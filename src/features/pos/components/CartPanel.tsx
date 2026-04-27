@@ -118,7 +118,7 @@ export function CartPanel({
             min={0}
             value={discount || ""}
             onChange={(event) => onDiscountChange(Number(event.target.value) || 0)}
-            placeholder="0"
+            placeholder="٠"
             className="h-10 text-end num"
           />
         </div>
