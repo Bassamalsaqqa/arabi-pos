@@ -51,10 +51,20 @@ export function useI18n() {
   return ctx;
 }
 
+/** Pick the most natural Intl locale for a given app locale + currency. */
+function intlLocale(locale: Locale, currency?: string) {
+  if (locale === "ar") {
+    // Use Palestinian Arabic for ILS so the symbol/format matches local expectations.
+    if (currency === "ILS") return "ar-PS";
+    return "ar-EG";
+  }
+  return "en-US";
+}
+
 /** Format money using current store currency. Tabular numerals applied via .num class. */
-export function formatMoney(amount: number, currency = "EGP", locale: Locale = "ar") {
+export function formatMoney(amount: number, currency = "ILS", locale: Locale = "ar") {
   try {
-    return new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-US", {
+    return new Intl.NumberFormat(intlLocale(locale, currency), {
       style: "currency",
       currency,
       maximumFractionDigits: 2,
@@ -65,12 +75,12 @@ export function formatMoney(amount: number, currency = "EGP", locale: Locale = "
 }
 
 export function formatNumber(n: number, locale: Locale = "ar") {
-  return new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-US").format(n);
+  return new Intl.NumberFormat(intlLocale(locale)).format(n);
 }
 
 export function formatDateTime(iso: string, locale: Locale = "ar") {
   const d = new Date(iso);
-  return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-US", {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(d);
@@ -78,5 +88,5 @@ export function formatDateTime(iso: string, locale: Locale = "ar") {
 
 export function formatDate(iso: string, locale: Locale = "ar") {
   const d = new Date(iso);
-  return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-US", { dateStyle: "medium" }).format(d);
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium" }).format(d);
 }
