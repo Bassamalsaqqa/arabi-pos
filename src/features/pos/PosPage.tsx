@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Search, Trash2, Plus, Minus, X, CreditCard, Coins, UserCheck, ShoppingBag, ArrowLeft, Wallet } from "lucide-react";
+import { Search, Trash2, Plus, Minus, X, CreditCard, Coins, UserCheck, ArrowLeft, Wallet, Maximize2, Minimize2 } from "lucide-react";
 import { toast } from "sonner";
 import type { ModifierGroup, Product, OrderItemModifier, PaymentMethod } from "@/types";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Link } from "react-router-dom";
+import { useFullscreen } from "@/hooks/useFullscreen";
+import { pickDefaultImage } from "@/assets/products";
 
 interface CartLine {
   key: string;
@@ -35,6 +37,7 @@ export default function PosPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const { isFullscreen, toggle: toggleFs } = useFullscreen();
 
   const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: () => api.categories.list() });
   const { data: products = [] } = useQuery({ queryKey: ["products"], queryFn: () => api.products.list() });
@@ -149,20 +152,33 @@ export default function PosPage() {
   return (
     <div className="h-screen flex flex-col bg-muted/30">
       {/* Top status bar */}
-      <header className="h-14 px-4 flex items-center justify-between bg-card border-b shrink-0">
+      <header className="h-14 px-4 flex items-center justify-between bg-card border-b shrink-0 gap-3">
         <Button variant="ghost" size="sm" asChild className="gap-2">
           <Link to="/"><ArrowLeft className="h-4 w-4 rtl:rotate-180" />{t("nav.dashboard")}</Link>
         </Button>
-        <div className="flex items-center gap-4 text-sm">
+        <div className="flex items-center gap-3 sm:gap-5 text-sm">
           <div className="hidden sm:flex items-center gap-2">
             <span className="text-muted-foreground">{t("pos.todayShort")}:</span>
             <span className="font-semibold num">{money(report?.totalSales ?? 0)}</span>
           </div>
-          <div className="hidden sm:flex items-center gap-2">
+          <div className="hidden md:flex items-center gap-2">
             <span className="text-muted-foreground">{t("pos.session")}:</span>
             <span className="font-semibold num">{money(stats?.totalSales ?? 0)}</span>
           </div>
-          <div className="h-2 w-2 rounded-full bg-success animate-pulse" />
+          <div className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
+            <span className="hidden sm:inline text-xs text-muted-foreground">{t("dashboard.openSession")}</span>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={toggleFs}
+            className="gap-1.5"
+            title={isFullscreen ? t("pos.exitFullscreen") : t("pos.fullscreen")}
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            <span className="hidden lg:inline">{isFullscreen ? t("pos.exitFullscreen") : t("pos.fullscreen")}</span>
+          </Button>
         </div>
       </header>
 
@@ -218,27 +234,33 @@ export default function PosPage() {
             {filteredProducts.length === 0 ? (
               <div className="card-surface p-10 text-center text-sm text-muted-foreground">{t("common.empty")}</div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
-                {filteredProducts.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => onProductClick(p)}
-                    className="group card-surface text-start p-4 hover:border-primary hover:shadow-md transition-all active:scale-[0.98]"
-                  >
-                    <div className="aspect-square rounded-xl bg-gradient-to-br from-primary-soft to-muted mb-3 flex items-center justify-center text-primary">
-                      <ShoppingBag className="h-10 w-10 opacity-60" />
-                    </div>
-                    <div className="font-semibold text-sm leading-tight line-clamp-2 min-h-[2.5rem]">{p.name}</div>
-                    <div className="mt-2 flex items-center justify-between">
-                      <div className="text-base font-bold text-primary num">{money(p.price)}</div>
-                      {p.modifierGroupIds.length > 0 && (
-                        <span className="text-[10px] uppercase tracking-wide bg-accent-soft text-accent px-1.5 py-0.5 rounded">
-                          {locale === "ar" ? "إضافات" : "opt"}
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                ))}
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 pb-2">
+                {filteredProducts.map((p) => {
+                  const img = p.imageUrl || pickDefaultImage(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => onProductClick(p)}
+                      className="group card-surface text-start p-3 hover:border-primary hover:shadow-md transition-all active:scale-[0.98] overflow-hidden"
+                    >
+                      <div className="aspect-square rounded-xl bg-muted mb-3 overflow-hidden relative">
+                        <img
+                          src={img}
+                          alt={p.name}
+                          loading="lazy"
+                          className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        {p.modifierGroupIds.length > 0 && (
+                          <span className="absolute top-2 end-2 text-[10px] font-bold uppercase tracking-wide bg-accent text-accent-foreground px-1.5 py-0.5 rounded shadow">
+                            {locale === "ar" ? "خيارات" : "opt"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-semibold text-sm leading-tight line-clamp-2 min-h-[2.5rem]">{p.name}</div>
+                      <div className="mt-2 text-base font-bold text-primary num">{money(p.price)}</div>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
