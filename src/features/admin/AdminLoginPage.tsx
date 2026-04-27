@@ -1,0 +1,97 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "@/services/api";
+import { useI18n } from "@/i18n/I18nProvider";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Shield, Loader2, ArrowLeft, Globe } from "lucide-react";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+
+export default function AdminLoginPage() {
+  const { t, locale, setLocale } = useI18n();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("admin@cashier.app");
+  const [password, setPassword] = useState("password");
+  const [loading, setLoading] = useState(false);
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await api.admin.login(email, password);
+      toast.success(t("admin.login.title"));
+      navigate("/admin", { replace: true });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen grid lg:grid-cols-2 bg-background">
+      {/* Brand panel */}
+      <div className="hidden lg:flex relative bg-slate-900 text-white p-12 flex-col justify-between overflow-hidden">
+        <div className="absolute inset-0 opacity-20" style={{
+          backgroundImage:
+            "radial-gradient(circle at 20% 20%, hsl(var(--primary)) 0%, transparent 40%), radial-gradient(circle at 80% 80%, hsl(var(--primary-glow)) 0%, transparent 40%)",
+        }} />
+        <div className="relative flex items-center gap-3">
+          <div className="h-12 w-12 rounded-2xl bg-white/10 backdrop-blur flex items-center justify-center">
+            <Shield className="h-7 w-7" />
+          </div>
+          <div className="text-2xl font-bold">{t("admin.title")}</div>
+        </div>
+        <div className="relative space-y-4">
+          <h2 className="text-4xl font-extrabold leading-tight">{t("admin.subtitle")}</h2>
+          <p className="text-white/70 text-lg">
+            {locale === "ar"
+              ? "إدارة المتاجر، الاشتراكات، الفواتير، والمستخدمين عبر المنصة."
+              : "Manage tenants, subscriptions, billing and users across the platform."}
+          </p>
+        </div>
+        <div className="relative text-sm text-white/60">© {new Date().getFullYear()} {t("app.name")}</div>
+      </div>
+
+      {/* Form */}
+      <div className="flex items-center justify-center p-6 sm:p-10">
+        <div className="w-full max-w-md">
+          <div className="flex justify-between mb-6">
+            <Button asChild variant="ghost" size="sm" className="gap-2">
+              <Link to="/login"><ArrowLeft className="h-4 w-4 rtl:rotate-180" />{t("admin.backToApp")}</Link>
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setLocale(locale === "ar" ? "en" : "ar")} className="gap-2">
+              <Globe className="h-4 w-4" />
+              {locale === "ar" ? "English" : "العربية"}
+            </Button>
+          </div>
+
+          <div className="lg:hidden flex items-center gap-3 mb-8">
+            <div className="h-11 w-11 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+              <Shield className="h-6 w-6" />
+            </div>
+            <div className="text-xl font-bold">{t("admin.title")}</div>
+          </div>
+
+          <h1 className="text-3xl font-bold mb-2">{t("admin.login.title")}</h1>
+          <p className="text-muted-foreground mb-8">{t("admin.login.subtitle")}</p>
+
+          <form onSubmit={onSubmit} className="space-y-5">
+            <div className="space-y-2">
+              <Label htmlFor="email">{t("admin.email")}</Label>
+              <Input id="email" type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className="h-12" dir="ltr" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">{t("login.password")}</Label>
+              <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" dir="ltr" />
+            </div>
+            <Button type="submit" className="w-full h-12 text-base bg-slate-900 hover:bg-slate-800 text-white" disabled={loading}>
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("login.submit")}
+            </Button>
+            <p className="text-xs text-muted-foreground text-center">{t("login.demo")}</p>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
