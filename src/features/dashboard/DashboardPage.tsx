@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
-import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
+import { useI18n, formatDateLong, formatDateTime } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { useMoney } from "@/hooks/useMoney";
 import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
@@ -25,7 +25,7 @@ export default function DashboardPage() {
     <PageContainer>
       <PageHeader
         title={t("dashboard.title")}
-        subtitle={new Date().toLocaleDateString(locale === "ar" ? "ar-EG" : "en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+        subtitle={formatDateLong(new Date().toISOString(), locale)}
         actions={
           <Button asChild size="lg" className="bg-gradient-primary shadow-glow gap-2">
             <Link to="/pos">

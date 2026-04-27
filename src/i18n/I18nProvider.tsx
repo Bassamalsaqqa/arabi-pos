@@ -61,12 +61,13 @@ export function useI18n() {
 
 /** Pick the most natural Intl locale for a given app locale + currency. */
 function intlLocale(locale: Locale, currency?: string) {
+  const numberSystem = "u-nu-arab";
   if (locale === "ar") {
     // Use Palestinian Arabic for ILS so the symbol/format matches local expectations.
-    if (currency === "ILS") return "ar-PS";
-    return "ar-EG";
+    if (currency === "ILS") return `ar-PS-${numberSystem}`;
+    return `ar-EG-${numberSystem}`;
   }
-  return "en-US";
+  return `en-US-${numberSystem}`;
 }
 
 /** Format money using current store currency. Tabular numerals applied via .num class. */
@@ -97,4 +98,14 @@ export function formatDateTime(iso: string, locale: Locale = "ar") {
 export function formatDate(iso: string, locale: Locale = "ar") {
   const d = new Date(iso);
   return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium" }).format(d);
+}
+
+export function formatDateLong(iso: string, locale: Locale = "ar") {
+  const d = new Date(iso);
+  return new Intl.DateTimeFormat(intlLocale(locale), {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(d);
 }
