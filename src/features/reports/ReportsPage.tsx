@@ -1,0 +1,85 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/services/api";
+import { useI18n, formatDate } from "@/i18n/I18nProvider";
+import { useMoney } from "@/hooks/useMoney";
+import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
+import { Coins, CreditCard, UserCheck, Receipt, TrendingUp, ShoppingCart } from "lucide-react";
+import { Input } from "@/components/ui/input";
+
+export default function ReportsPage() {
+  const { t, locale } = useI18n();
+  const money = useMoney();
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const { data: report } = useQuery({
+    queryKey: ["report", date],
+    queryFn: () => api.reports.daily(new Date(date)),
+  });
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title={t("reports.title")}
+        subtitle={formatDate(new Date(date).toISOString(), locale)}
+        actions={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />}
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        <StatTile label={t("dashboard.todaySales")} value={money(report?.totalSales ?? 0)} icon={<TrendingUp className="h-4 w-4" />} tone="success" />
+        <StatTile label={t("dashboard.todayOrders")} value={String(report?.totalOrders ?? 0)} icon={<ShoppingCart className="h-4 w-4" />} />
+        <StatTile label={t("dashboard.todayExpenses")} value={money(report?.totalExpenses ?? 0)} icon={<Receipt className="h-4 w-4" />} tone="warning" />
+        <StatTile label={t("reports.profit")} value={money(report?.estimatedProfit ?? 0)} hint={t("reports.profitNote")} icon={<TrendingUp className="h-4 w-4" />} tone="info" />
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-4">
+        <div className="card-surface p-5">
+          <h2 className="font-semibold mb-4">{t("reports.byPayment")}</h2>
+          <div className="space-y-2">
+            <PayRow icon={<Coins className="h-4 w-4" />} label={t("pos.cash")} value={money(report?.totalCash ?? 0)} tone="success" />
+            <PayRow icon={<CreditCard className="h-4 w-4" />} label={t("pos.card")} value={money(report?.totalCard ?? 0)} tone="info" />
+            <PayRow icon={<UserCheck className="h-4 w-4" />} label={t("pos.debt")} value={money(report?.totalDebt ?? 0)} tone="warning" />
+          </div>
+          <div className="mt-4 pt-4 border-t flex items-center justify-between text-sm">
+            <span className="text-muted-foreground">{t("common.discount")}</span>
+            <span className="font-semibold num">{money(report?.totalDiscount ?? 0)}</span>
+          </div>
+        </div>
+
+        <div className="card-surface p-5">
+          <h2 className="font-semibold mb-4">{t("dashboard.topProducts")}</h2>
+          {(report?.topProducts.length ?? 0) === 0 ? (
+            <div className="text-sm text-muted-foreground text-center py-8">{t("common.empty")}</div>
+          ) : (
+            <div className="space-y-2">
+              {report!.topProducts.map((p, i) => (
+                <div key={p.productId} className="flex items-center gap-3 p-2 rounded-lg hover:bg-muted/40">
+                  <div className="h-8 w-8 rounded-lg bg-primary-soft text-primary flex items-center justify-center text-sm font-bold">{i + 1}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-medium text-sm truncate">{p.name}</div>
+                    <div className="text-xs text-muted-foreground">×<span className="num">{p.quantity}</span></div>
+                  </div>
+                  <div className="font-semibold num">{money(p.total)}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </PageContainer>
+  );
+}
+
+function PayRow({ icon, label, value, tone }: { icon: React.ReactNode; label: string; value: string; tone: "success" | "info" | "warning" }) {
+  const cls: Record<string, string> = {
+    success: "bg-success/15 text-success",
+    info: "bg-info/15 text-info",
+    warning: "bg-accent-soft text-accent",
+  };
+  return (
+    <div className="flex items-center gap-3 p-3 rounded-xl bg-muted/40">
+      <div className={`h-9 w-9 rounded-lg flex items-center justify-center ${cls[tone]}`}>{icon}</div>
+      <div className="flex-1 text-sm font-medium">{label}</div>
+      <div className="font-semibold num">{value}</div>
+    </div>
+  );
+}

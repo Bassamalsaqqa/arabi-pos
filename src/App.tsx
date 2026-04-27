@@ -3,24 +3,68 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import Index from "./pages/Index.tsx";
-import NotFound from "./pages/NotFound.tsx";
 
-const queryClient = new QueryClient();
+import { I18nProvider } from "@/i18n/I18nProvider";
+import { AuthProvider } from "@/app/AuthProvider";
+import { StoreProvider } from "@/app/StoreProvider";
+import { ProtectedRoute } from "@/app/ProtectedRoute";
+import { AppShell } from "@/app/AppShell";
+
+import LoginPage from "@/features/auth/LoginPage";
+import DashboardPage from "@/features/dashboard/DashboardPage";
+import PosPage from "@/features/pos/PosPage";
+import CategoriesPage from "@/features/categories/CategoriesPage";
+import ProductsPage from "@/features/products/ProductsPage";
+import ModifiersPage from "@/features/modifiers/ModifiersPage";
+import CashSessionsPage from "@/features/cash-sessions/CashSessionsPage";
+import ReportsPage from "@/features/reports/ReportsPage";
+import ExpensesPage from "@/features/expenses/ExpensesPage";
+import SupplierBillsPage from "@/features/supplier-bills/SupplierBillsPage";
+import CustomerDebtsPage from "@/features/customer-debts/CustomerDebtsPage";
+import SettingsPage from "@/features/settings/SettingsPage";
+import UsersPage from "@/features/users/UsersPage";
+import NotFound from "./pages/NotFound";
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false } },
+});
+
+const Protected = ({ children }: { children: React.ReactNode }) => (
+  <ProtectedRoute>
+    <AppShell>{children}</AppShell>
+  </ProtectedRoute>
+);
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
-    <TooltipProvider>
-      <Toaster />
-      <Sonner />
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Index />} />
-          {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
-    </TooltipProvider>
+    <I18nProvider>
+      <AuthProvider>
+        <StoreProvider>
+          <TooltipProvider delayDuration={150}>
+            <Toaster />
+            <Sonner position="top-center" richColors closeButton />
+            <BrowserRouter>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/" element={<Protected><DashboardPage /></Protected>} />
+                <Route path="/pos" element={<Protected><PosPage /></Protected>} />
+                <Route path="/categories" element={<Protected><CategoriesPage /></Protected>} />
+                <Route path="/products" element={<Protected><ProductsPage /></Protected>} />
+                <Route path="/modifiers" element={<Protected><ModifiersPage /></Protected>} />
+                <Route path="/cash-sessions" element={<Protected><CashSessionsPage /></Protected>} />
+                <Route path="/reports" element={<Protected><ReportsPage /></Protected>} />
+                <Route path="/expenses" element={<Protected><ExpensesPage /></Protected>} />
+                <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
+                <Route path="/customer-debts" element={<Protected><CustomerDebtsPage /></Protected>} />
+                <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
+                <Route path="/users" element={<Protected><UsersPage /></Protected>} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </BrowserRouter>
+          </TooltipProvider>
+        </StoreProvider>
+      </AuthProvider>
+    </I18nProvider>
   </QueryClientProvider>
 );
 

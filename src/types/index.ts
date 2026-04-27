@@ -1,0 +1,209 @@
+// Multi-tenant POS — all entities scoped to a Store via storeId.
+// These mirror what the Laravel REST API will return.
+
+export type ID = string;
+export type ISODate = string;
+
+export type Currency = string; // e.g. "EGP", "SAR", "AED"
+export type PaymentMethod = "cash" | "card" | "debt";
+
+export interface Store {
+  id: ID;
+  name: string;
+  currency: Currency;
+  phone?: string;
+  address?: string;
+  taxNumber?: string;
+  /** Free-text business type chosen by the owner (no hardcoded categories). */
+  businessType?: string;
+  logoUrl?: string;
+}
+
+export type UserRole = "owner" | "manager" | "cashier";
+
+export interface User {
+  id: ID;
+  storeId: ID;
+  name: string;
+  username: string;
+  role: UserRole;
+  active: boolean;
+  createdAt: ISODate;
+}
+
+export interface Category {
+  id: ID;
+  storeId: ID;
+  name: string;
+  color?: string; // hsl token or hex; UI only
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface Product {
+  id: ID;
+  storeId: ID;
+  categoryId: ID;
+  name: string;
+  price: number;
+  cost?: number; // estimated cost — used for rough profit
+  sku?: string;
+  imageUrl?: string;
+  active: boolean;
+  modifierGroupIds: ID[];
+}
+
+export type ModifierSelectionType = "single" | "multiple";
+
+export interface ModifierGroup {
+  id: ID;
+  storeId: ID;
+  name: string;
+  selectionType: ModifierSelectionType;
+  required: boolean;
+  minSelect?: number;
+  maxSelect?: number;
+  options: ModifierOption[];
+}
+
+export interface ModifierOption {
+  id: ID;
+  groupId: ID;
+  name: string;
+  priceDelta: number;
+}
+
+export interface CashSession {
+  id: ID;
+  storeId: ID;
+  openedByUserId: ID;
+  openedAt: ISODate;
+  closedAt?: ISODate;
+  openingFloat: number;
+  closingAmount?: number;
+  expectedCash?: number;
+  difference?: number;
+  status: "open" | "closed";
+  notes?: string;
+}
+
+export interface OrderItemModifier {
+  groupId: ID;
+  optionId: ID;
+  name: string;
+  priceDelta: number;
+}
+
+export interface OrderItem {
+  id: ID;
+  productId: ID;
+  name: string;
+  unitPrice: number;
+  quantity: number;
+  modifiers: OrderItemModifier[];
+  /** unitPrice + sum(modifiers) ) * quantity */
+  lineTotal: number;
+}
+
+export interface Payment {
+  id: ID;
+  method: PaymentMethod;
+  amount: number;
+  customerId?: ID; // when method = "debt"
+}
+
+export interface Order {
+  id: ID;
+  storeId: ID;
+  cashSessionId?: ID;
+  cashierId: ID;
+  items: OrderItem[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  payments: Payment[];
+  status: "completed" | "void";
+  customerId?: ID;
+  createdAt: ISODate;
+  note?: string;
+}
+
+export interface Expense {
+  id: ID;
+  storeId: ID;
+  cashSessionId?: ID;
+  category: string; // free-text label, configurable
+  amount: number;
+  note?: string;
+  createdAt: ISODate;
+  createdByUserId: ID;
+}
+
+export interface Supplier {
+  id: ID;
+  storeId: ID;
+  name: string;
+  phone?: string;
+  note?: string;
+}
+
+export interface SupplierBillPayment {
+  id: ID;
+  billId: ID;
+  amount: number;
+  paidAt: ISODate;
+  method: "cash" | "card" | "transfer";
+  note?: string;
+}
+
+export interface SupplierBill {
+  id: ID;
+  storeId: ID;
+  supplierId: ID;
+  supplierName: string;
+  invoiceNumber?: string;
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  dueDate?: ISODate;
+  createdAt: ISODate;
+  status: "unpaid" | "partial" | "paid";
+  payments: SupplierBillPayment[];
+  note?: string;
+}
+
+export interface Customer {
+  id: ID;
+  storeId: ID;
+  name: string;
+  phone?: string;
+  note?: string;
+  totalDebt: number;
+}
+
+export type CustomerDebtType = "charge" | "payment";
+
+export interface CustomerDebt {
+  id: ID;
+  storeId: ID;
+  customerId: ID;
+  customerName: string;
+  type: CustomerDebtType;
+  amount: number;
+  orderId?: ID;
+  createdAt: ISODate;
+  note?: string;
+}
+
+export interface DailySalesSummary {
+  date: ISODate;
+  totalSales: number;
+  totalOrders: number;
+  totalCash: number;
+  totalCard: number;
+  totalDebt: number;
+  totalDiscount: number;
+  totalExpenses: number;
+  estimatedProfit: number;
+  topProducts: Array<{ productId: ID; name: string; quantity: number; total: number }>;
+}
