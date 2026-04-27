@@ -9,10 +9,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Plus, Trash2, Pencil, Search, Package } from "lucide-react";
+import { Plus, Trash2, Pencil, Search } from "lucide-react";
 import type { Product } from "@/types";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
+import { pickDefaultImage } from "@/assets/products";
 
 export default function ProductsPage() {
   const { t } = useI18n();
@@ -90,7 +91,12 @@ export default function ProductsPage() {
                   <tr key={p.id} className="hover:bg-muted/30">
                     <td className="p-3">
                       <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-lg bg-primary-soft text-primary flex items-center justify-center"><Package className="h-4 w-4" /></div>
+                        <img
+                          src={p.imageUrl || pickDefaultImage(p.id)}
+                          alt={p.name}
+                          loading="lazy"
+                          className="h-10 w-10 rounded-lg object-cover bg-muted shrink-0"
+                        />
                         <span className="font-medium">{p.name}</span>
                       </div>
                     </td>
@@ -133,30 +139,43 @@ function ProductDialog({
   const [name, setName] = useState(initial?.name ?? "");
   const [price, setPrice] = useState<number>(initial?.price ?? 0);
   const [cost, setCost] = useState<number>(initial?.cost ?? 0);
+  const [imageUrl, setImageUrl] = useState<string>(initial?.imageUrl ?? "");
   const [categoryId, setCategoryId] = useState<string>(initial?.categoryId ?? categories[0]?.id ?? "");
   const [modifierGroupIds, setModifierGroupIds] = useState<string[]>(initial?.modifierGroupIds ?? []);
 
+  const previewSrc = imageUrl || pickDefaultImage(initial?.id ?? name ?? "x");
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle>{initial ? t("common.edit") : t("products.add")}</DialogTitle></DialogHeader>
-        <div className="space-y-4 max-h-[60vh] overflow-y-auto scroll-soft">
-          <div>
-            <Label className="mb-1.5 block">{t("common.name")}</Label>
+      <DialogContent className="max-w-lg p-0 overflow-hidden">
+        <DialogHeader className="px-6 pt-6 pb-4 border-b">
+          <DialogTitle>{initial ? t("common.edit") : t("products.add")}</DialogTitle>
+        </DialogHeader>
+        <div className="px-6 py-5 space-y-4 max-h-[65vh] overflow-y-auto scroll-soft">
+          <div className="flex items-center gap-4">
+            <img src={previewSrc} alt="" className="h-20 w-20 rounded-xl object-cover bg-muted shrink-0" />
+            <div className="flex-1 space-y-1.5">
+              <Label>{t("common.imageUrl")}</Label>
+              <Input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…" dir="ltr" />
+              <p className="text-xs text-muted-foreground">{t("common.imageHint")}</p>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label>{t("common.name")}</Label>
             <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label className="mb-1.5 block">{t("common.price")}</Label>
+            <div className="space-y-1.5">
+              <Label>{t("common.price")}</Label>
               <Input type="number" min={0} value={price || ""} onChange={(e) => setPrice(Number(e.target.value) || 0)} className="text-end num" />
             </div>
-            <div>
-              <Label className="mb-1.5 block">{t("common.cost")}</Label>
+            <div className="space-y-1.5">
+              <Label>{t("common.cost")}</Label>
               <Input type="number" min={0} value={cost || ""} onChange={(e) => setCost(Number(e.target.value) || 0)} className="text-end num" />
             </div>
           </div>
-          <div>
-            <Label className="mb-1.5 block">{t("common.category")}</Label>
+          <div className="space-y-1.5">
+            <Label>{t("common.category")}</Label>
             <Select value={categoryId} onValueChange={setCategoryId}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -164,25 +183,25 @@ function ProductDialog({
               </SelectContent>
             </Select>
           </div>
-          <div>
-            <Label className="mb-1.5 block">{t("modifiers.title")}</Label>
-            <div className="space-y-1.5">
+          <div className="space-y-1.5">
+            <Label>{t("modifiers.title")}</Label>
+            <div className="space-y-1 rounded-lg border p-2">
               {groups.map((g: any) => (
-                <label key={g.id} className="flex items-center gap-2 p-2 rounded-lg hover:bg-muted cursor-pointer">
+                <label key={g.id} className="flex items-center gap-3 p-2 rounded-md hover:bg-muted cursor-pointer">
                   <Checkbox checked={modifierGroupIds.includes(g.id)} onCheckedChange={(v) => {
                     setModifierGroupIds((prev) => v ? [...prev, g.id] : prev.filter((x) => x !== g.id));
                   }} />
                   <span className="text-sm">{g.name}</span>
                 </label>
               ))}
-              {groups.length === 0 && <div className="text-xs text-muted-foreground">{t("common.empty")}</div>}
+              {groups.length === 0 && <div className="text-xs text-muted-foreground p-2">{t("common.empty")}</div>}
             </div>
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="px-6 py-4 border-t bg-muted/30 gap-2 sm:gap-2">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           <Button disabled={!name.trim() || !categoryId} className="bg-gradient-primary"
-            onClick={() => onSubmit({ name: name.trim(), price, cost, categoryId, modifierGroupIds })}>
+            onClick={() => onSubmit({ name: name.trim(), price, cost, categoryId, modifierGroupIds, imageUrl: imageUrl.trim() || undefined })}>
             {t("common.save")}
           </Button>
         </DialogFooter>
