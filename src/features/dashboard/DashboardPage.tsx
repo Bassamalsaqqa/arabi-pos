@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
+import type { TranslationKey } from "@/i18n/dictionaries";
 import { useMoney } from "@/hooks/useMoney";
 import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
 import { ShoppingCart, Receipt, Wallet, TrendingUp, Users, Truck, ArrowLeft } from "lucide-react";
@@ -96,7 +97,7 @@ export default function DashboardPage() {
                   <div className="text-end">
                     <div className="font-semibold num">{money(o.total)}</div>
                     <div className="text-xs text-muted-foreground">
-                      {o.payments.map((p) => t(`pos.${p.method}` as any)).join(" + ")}
+                      {o.payments.map((p) => t(`pos.${p.method}` as TranslationKey)).join(" + ")}
                     </div>
                   </div>
                 </div>

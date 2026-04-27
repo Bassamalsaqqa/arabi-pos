@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useStore } from "@/app/StoreProvider";
@@ -12,12 +12,11 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Check, RotateCcw, Palette } from "lucide-react";
 import { toast } from "sonner";
 
-const CURRENCIES = ["ILS", "JOD", "USD", "EUR", "EGP", "SAR", "AED", "KWD", "QAR"];
-
 export default function SettingsPage() {
   const { t, locale } = useI18n();
   const { store, refresh } = useStore();
   const { theme, setTheme, applyPreset, reset } = useTheme();
+  const { data: currencies = [] } = useQuery({ queryKey: ["settings", "currencies"], queryFn: () => api.store.listCurrencies() });
 
   const [name, setName] = useState("");
   const [businessType, setBusinessType] = useState("");
@@ -25,6 +24,9 @@ export default function SettingsPage() {
   const [phone, setPhone] = useState("");
   const [taxNumber, setTaxNumber] = useState("");
   const [address, setAddress] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [sidebarDisplayName, setSidebarDisplayName] = useState("");
+  const [sidebarTagline, setSidebarTagline] = useState("");
 
   useEffect(() => {
     if (store) {
@@ -34,11 +36,29 @@ export default function SettingsPage() {
       setPhone(store.phone ?? "");
       setTaxNumber(store.taxNumber ?? "");
       setAddress(store.address ?? "");
+      setLogoUrl(store.sidebar?.logoUrl ?? store.logoUrl ?? "");
+      setSidebarDisplayName(store.sidebar?.displayName ?? store.name);
+      setSidebarTagline(store.sidebar?.tagline ?? store.businessType ?? "");
     }
   }, [store]);
 
   const saveMut = useMutation({
-    mutationFn: () => api.store.updateStore({ name, businessType, currency, phone, taxNumber, address }),
+    mutationFn: () => api.store.updateStore({
+      name,
+      businessType,
+      currency,
+      phone,
+      taxNumber,
+      address,
+      logoUrl,
+      theme,
+      sidebar: {
+        ...(store?.sidebar ?? {}),
+        displayName: sidebarDisplayName.trim() || name,
+        tagline: sidebarTagline.trim(),
+        logoUrl: logoUrl.trim(),
+      },
+    }),
     onSuccess: () => { refresh(); toast.success(t("common.save")); },
   });
 
@@ -62,9 +82,21 @@ export default function SettingsPage() {
             <Select value={currency} onValueChange={setCurrency}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {CURRENCIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                {currencies.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
               </SelectContent>
             </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>{locale === "ar" ? "اسم الشريط الجانبي" : "Sidebar name"}</Label>
+            <Input value={sidebarDisplayName} onChange={(e) => setSidebarDisplayName(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>{locale === "ar" ? "وصف الشريط الجانبي" : "Sidebar tagline"}</Label>
+            <Input value={sidebarTagline} onChange={(e) => setSidebarTagline(e.target.value)} />
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label>{locale === "ar" ? "رابط الشعار" : "Logo URL"}</Label>
+            <Input value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} dir="ltr" />
           </div>
           <div className="space-y-1.5">
             <Label>{t("common.phone")}</Label>

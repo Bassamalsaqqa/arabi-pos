@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Plus, Trash2, Pencil, Search } from "lucide-react";
-import type { Product } from "@/types";
+import type { Category, ModifierGroup, Product } from "@/types";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
 import { pickDefaultImage } from "@/assets/products";
@@ -132,9 +132,20 @@ export default function ProductsPage() {
   );
 }
 
+type ProductDialogSubmit = Omit<Product, "id" | "storeId" | "active">;
+
+interface ProductDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (data: ProductDialogSubmit) => void;
+  initial?: Product;
+  categories: Category[];
+  groups: ModifierGroup[];
+}
+
 function ProductDialog({
   open, onClose, onSubmit, initial, categories, groups,
-}: any) {
+}: ProductDialogProps) {
   const { t } = useI18n();
   const [name, setName] = useState(initial?.name ?? "");
   const [price, setPrice] = useState<number>(initial?.price ?? 0);
@@ -179,14 +190,14 @@ function ProductDialog({
             <Select value={categoryId} onValueChange={setCategoryId}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {categories.map((c: any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                {categories.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
             <Label>{t("modifiers.title")}</Label>
             <div className="space-y-1 rounded-lg border p-2">
-              {groups.map((g: any) => (
+              {groups.map((g) => (
                 <label key={g.id} className="flex items-center gap-3 p-2 rounded-md hover:bg-muted cursor-pointer">
                   <Checkbox checked={modifierGroupIds.includes(g.id)} onCheckedChange={(v) => {
                     setModifierGroupIds((prev) => v ? [...prev, g.id] : prev.filter((x) => x !== g.id));

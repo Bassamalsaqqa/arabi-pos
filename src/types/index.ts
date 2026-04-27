@@ -17,6 +17,25 @@ export interface Store {
   /** Free-text business type chosen by the owner (no hardcoded categories). */
   businessType?: string;
   logoUrl?: string;
+  theme?: StoreThemeSettings;
+  sidebar?: StoreSidebarSettings;
+}
+
+export interface StoreThemeSettings {
+  primary: string;
+  primaryGlow: string;
+  primarySoft: string;
+  sidebar: string;
+  sidebarAccent: string;
+  sidebarForeground: string;
+  sidebarAccentForeground: string;
+}
+
+export interface StoreSidebarSettings {
+  logoUrl?: string;
+  logoInitials?: string;
+  displayName?: string;
+  tagline?: string;
 }
 
 export type UserRole = "owner" | "manager" | "cashier";
@@ -206,4 +225,18 @@ export interface DailySalesSummary {
   totalExpenses: number;
   estimatedProfit: number;
   topProducts: Array<{ productId: ID; name: string; quantity: number; total: number }>;
+}
+
+export interface Tenant {
+  id: ID;
+  name: string;
+  ownerName: string;
+  ownerEmail: string;
+  city: string;
+  plan: "trial" | "basic" | "pro";
+  status: "active" | "suspended" | "trial";
+  createdAt: ISODate;
+  monthlyRevenue: number;
+  storesCount: number;
+  usersCount: number;
 }

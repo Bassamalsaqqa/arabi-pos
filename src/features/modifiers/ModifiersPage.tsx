@@ -22,7 +22,7 @@ export default function ModifiersPage() {
   const [optionForGroup, setOptionForGroup] = useState<ModifierGroup | null>(null);
 
   const createMut = useMutation({
-    mutationFn: (d: any) => api.modifiers.createGroup(d),
+    mutationFn: (d: Omit<ModifierGroup, "id" | "storeId">) => api.modifiers.createGroup(d),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["modifierGroups"] }); toast.success(t("common.save")); setOpenAdd(false); },
   });
   const removeMut = useMutation({
@@ -88,7 +88,7 @@ export default function ModifiersPage() {
   );
 }
 
-function GroupDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (d: any) => void }) {
+function GroupDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (d: Omit<ModifierGroup, "id" | "storeId">) => void }) {
   const { t } = useI18n();
   const [name, setName] = useState("");
   const [selectionType, setSelectionType] = useState<ModifierSelectionType>("single");

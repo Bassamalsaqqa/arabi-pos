@@ -15,6 +15,7 @@ import type {
   Store,
   Supplier,
   SupplierBill,
+  Tenant,
   User,
 } from "@/types";
 import {
@@ -22,11 +23,28 @@ import {
 } from "@/assets/products";
 
 export const STORE_ID = "store_1";
+export const currencies = ["ILS", "JOD", "USD", "EUR", "EGP", "SAR", "AED", "KWD", "QAR"];
+export const categoryColors = ["168 76% 36%", "38 92% 50%", "212 90% 50%", "286 70% 50%", "358 75% 52%", "152 64% 38%"];
 
 export const store: Store = {
   id: STORE_ID,
   name: "كافيه رام الله",
   currency: "ILS",
+  logoUrl: "",
+  sidebar: {
+    displayName: "POS",
+    tagline: "POS",
+    logoInitials: "POS",
+  },
+  theme: {
+    primary: "168 76% 36%",
+    primaryGlow: "168 76% 46%",
+    primarySoft: "168 70% 94%",
+    sidebar: "222 36% 12%",
+    sidebarAccent: "222 30% 18%",
+    sidebarForeground: "0 0% 98%",
+    sidebarAccentForeground: "0 0% 98%",
+  },
   phone: "0599000000",
   address: "رام الله، فلسطين",
   taxNumber: "",
@@ -177,20 +195,6 @@ export const orders: Order[] = [
 ];
 
 // ===== SaaS Admin (super-admin) mock data =====
-
-export interface Tenant {
-  id: string;
-  name: string;
-  ownerName: string;
-  ownerEmail: string;
-  city: string;
-  plan: "trial" | "basic" | "pro";
-  status: "active" | "suspended" | "trial";
-  createdAt: string;
-  monthlyRevenue: number;
-  storesCount: number;
-  usersCount: number;
-}
 
 export const tenants: Tenant[] = [
   { id: "t_1", name: "كافيه رام الله", ownerName: "محمد أبو سعدة", ownerEmail: "owner@ramallah-cafe.ps", city: "رام الله", plan: "pro", status: "active", createdAt: new Date(Date.now() - 86400000 * 90).toISOString(), monthlyRevenue: 99, storesCount: 1, usersCount: 4 },

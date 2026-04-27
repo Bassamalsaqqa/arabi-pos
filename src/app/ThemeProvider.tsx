@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useStore } from "@/app/StoreProvider";
+import type { StoreThemeSettings } from "@/types";
 
 /**
  * Lightweight theme customization.
@@ -9,13 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
  * plug straight into `hsl(var(--primary))` etc.
  */
 
-export interface ThemeSettings {
-  primary: string;          // "168 76% 36%"
-  primaryGlow: string;      // "168 76% 46%"
-  primarySoft: string;      // "168 70% 94%"
-  sidebar: string;          // "222 36% 12%"
-  sidebarAccent: string;    // "222 30% 18%"
-}
+export type ThemeSettings = StoreThemeSettings;
 
 export const DEFAULT_THEME: ThemeSettings = {
   primary: "168 76% 36%",
@@ -23,6 +19,8 @@ export const DEFAULT_THEME: ThemeSettings = {
   primarySoft: "168 70% 94%",
   sidebar: "222 36% 12%",
   sidebarAccent: "222 30% 18%",
+  sidebarForeground: "0 0% 98%",
+  sidebarAccentForeground: "0 0% 98%",
 };
 
 export interface ThemePreset {
@@ -36,23 +34,23 @@ export const THEME_PRESETS: ThemePreset[] = [
   { id: "teal", labelAr: "تركوازي (افتراضي)", labelEn: "Teal", theme: DEFAULT_THEME },
   {
     id: "indigo", labelAr: "نيلي", labelEn: "Indigo",
-    theme: { primary: "243 75% 55%", primaryGlow: "243 80% 65%", primarySoft: "243 90% 96%", sidebar: "240 30% 12%", sidebarAccent: "240 25% 18%" },
+    theme: { ...DEFAULT_THEME, primary: "243 75% 55%", primaryGlow: "243 80% 65%", primarySoft: "243 90% 96%", sidebar: "240 30% 12%", sidebarAccent: "240 25% 18%" },
   },
   {
     id: "rose", labelAr: "وردي", labelEn: "Rose",
-    theme: { primary: "346 77% 49%", primaryGlow: "346 85% 60%", primarySoft: "346 90% 96%", sidebar: "340 25% 14%", sidebarAccent: "340 20% 20%" },
+    theme: { ...DEFAULT_THEME, primary: "346 77% 49%", primaryGlow: "346 85% 60%", primarySoft: "346 90% 96%", sidebar: "340 25% 14%", sidebarAccent: "340 20% 20%" },
   },
   {
     id: "emerald", labelAr: "زمردي", labelEn: "Emerald",
-    theme: { primary: "152 70% 38%", primaryGlow: "152 70% 48%", primarySoft: "152 80% 94%", sidebar: "160 30% 11%", sidebarAccent: "160 25% 17%" },
+    theme: { ...DEFAULT_THEME, primary: "152 70% 38%", primaryGlow: "152 70% 48%", primarySoft: "152 80% 94%", sidebar: "160 30% 11%", sidebarAccent: "160 25% 17%" },
   },
   {
     id: "amber", labelAr: "كهرماني", labelEn: "Amber",
-    theme: { primary: "32 95% 50%", primaryGlow: "32 95% 60%", primarySoft: "32 100% 94%", sidebar: "25 30% 13%", sidebarAccent: "25 25% 19%" },
+    theme: { ...DEFAULT_THEME, primary: "32 95% 50%", primaryGlow: "32 95% 60%", primarySoft: "32 100% 94%", sidebar: "25 30% 13%", sidebarAccent: "25 25% 19%" },
   },
   {
     id: "slate", labelAr: "رمادي", labelEn: "Slate",
-    theme: { primary: "215 28% 35%", primaryGlow: "215 28% 45%", primarySoft: "215 25% 94%", sidebar: "220 16% 18%", sidebarAccent: "220 15% 24%" },
+    theme: { ...DEFAULT_THEME, primary: "215 28% 35%", primaryGlow: "215 28% 45%", primarySoft: "215 25% 94%", sidebar: "220 16% 18%", sidebarAccent: "220 15% 24%" },
   },
 ];
 
@@ -65,7 +63,9 @@ function applyToRoot(theme: ThemeSettings) {
   r.style.setProperty("--primary-soft", theme.primarySoft);
   r.style.setProperty("--ring", theme.primary);
   r.style.setProperty("--sidebar-background", theme.sidebar);
+  r.style.setProperty("--sidebar-foreground", theme.sidebarForeground);
   r.style.setProperty("--sidebar-accent", theme.sidebarAccent);
+  r.style.setProperty("--sidebar-accent-foreground", theme.sidebarAccentForeground);
   r.style.setProperty("--sidebar-border", theme.sidebarAccent);
   r.style.setProperty("--sidebar-primary", theme.primaryGlow);
   r.style.setProperty("--sidebar-ring", theme.primaryGlow);
@@ -89,6 +89,7 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const { store } = useStore();
   const [theme, setThemeState] = useState<ThemeSettings>(() => {
     if (typeof window === "undefined") return DEFAULT_THEME;
     try {
@@ -97,6 +98,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } catch {/* ignore */}
     return DEFAULT_THEME;
   });
+
+  useEffect(() => {
+    if (store?.theme) setThemeState({ ...DEFAULT_THEME, ...store.theme });
+  }, [store?.theme]);
 
   useEffect(() => {
     applyToRoot(theme);

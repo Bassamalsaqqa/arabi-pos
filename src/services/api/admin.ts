@@ -1,4 +1,4 @@
-import type { Tenant } from "./mockData";
+import type { Tenant } from "@/types";
 import { tenants } from "./mockData";
 import { ok } from "./_utils";
 

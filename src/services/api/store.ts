@@ -1,5 +1,5 @@
 import type { Store, User } from "@/types";
-import { store, users } from "./mockData";
+import { currencies, store, users } from "./mockData";
 import { ok } from "./_utils";
 
 export const storeApi = {
@@ -8,5 +8,6 @@ export const storeApi = {
     Object.assign(store, patch);
     return ok<Store>({ ...store });
   },
+  listCurrencies: () => ok<string[]>([...currencies]),
   listUsers: () => ok<User[]>(users.map((u) => ({ ...u }))),
 };

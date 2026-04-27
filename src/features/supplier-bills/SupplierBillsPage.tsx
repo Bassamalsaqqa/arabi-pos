@@ -11,7 +11,17 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Plus, Truck, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
-import type { SupplierBill } from "@/types";
+import type { Supplier, SupplierBill } from "@/types";
+
+type SupplierBillCreateInput = {
+  supplierId: string;
+  supplierName: string;
+  invoiceNumber?: string;
+  totalAmount: number;
+  dueDate?: string;
+};
+
+type SupplierBillPaymentMethod = "cash" | "card" | "transfer";
 
 export default function SupplierBillsPage() {
   const { t, locale } = useI18n();
@@ -26,11 +36,11 @@ export default function SupplierBillsPage() {
   const unpaidCount = bills.filter((b) => b.status !== "paid").length;
 
   const createMut = useMutation({
-    mutationFn: (d: any) => api.supplierBills.create(d),
+    mutationFn: (d: SupplierBillCreateInput) => api.supplierBills.create(d),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["bills"] }); toast.success(t("common.save")); setOpenAdd(false); },
   });
   const payMut = useMutation({
-    mutationFn: ({ id, amount, method }: { id: string; amount: number; method: "cash" | "card" | "transfer" }) =>
+    mutationFn: ({ id, amount, method }: { id: string; amount: number; method: SupplierBillPaymentMethod }) =>
       api.supplierBills.pay(id, { amount, method }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["bills"] }); toast.success(t("bills.payNow")); setPayBill(null); },
   });
@@ -104,7 +114,17 @@ function BillStatus({ status }: { status: SupplierBill["status"] }) {
   return <span className={`text-xs font-semibold px-2 py-1 rounded-full ${m.cls}`}>{m.label}</span>;
 }
 
-function BillDialog({ open, onClose, onSubmit, suppliers }: any) {
+function BillDialog({
+  open,
+  onClose,
+  onSubmit,
+  suppliers,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (data: SupplierBillCreateInput) => void;
+  suppliers: Supplier[];
+}) {
   const { t } = useI18n();
   const [supplierId, setSupplierId] = useState<string>(suppliers[0]?.id ?? "");
   const [invoiceNumber, setInv] = useState("");
@@ -120,7 +140,7 @@ function BillDialog({ open, onClose, onSubmit, suppliers }: any) {
             <Select value={supplierId} onValueChange={setSupplierId}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {suppliers.map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                {suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -134,7 +154,7 @@ function BillDialog({ open, onClose, onSubmit, suppliers }: any) {
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           <Button disabled={!supplierId || totalAmount <= 0} className="bg-gradient-primary"
             onClick={() => {
-              const sup = suppliers.find((s: any) => s.id === supplierId);
+              const sup = suppliers.find((s) => s.id === supplierId);
               onSubmit({ supplierId, supplierName: sup?.name ?? "—", invoiceNumber: invoiceNumber || undefined, totalAmount, dueDate: dueDate || undefined });
             }}>{t("common.save")}</Button>
         </DialogFooter>
@@ -143,11 +163,11 @@ function BillDialog({ open, onClose, onSubmit, suppliers }: any) {
   );
 }
 
-function PayDialog({ bill, onClose, onSubmit }: { bill: SupplierBill | null; onClose: () => void; onSubmit: (amount: number, method: "cash" | "card" | "transfer") => void }) {
+function PayDialog({ bill, onClose, onSubmit }: { bill: SupplierBill | null; onClose: () => void; onSubmit: (amount: number, method: SupplierBillPaymentMethod) => void }) {
   const { t } = useI18n();
   const money = useMoney();
   const [amount, setAmount] = useState(0);
-  const [method, setMethod] = useState<"cash" | "card" | "transfer">("cash");
+  const [method, setMethod] = useState<SupplierBillPaymentMethod>("cash");
   return (
     <Dialog open={!!bill} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -161,7 +181,7 @@ function PayDialog({ bill, onClose, onSubmit }: { bill: SupplierBill | null; onC
             <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="number" autoFocus value={amount || ""} onChange={(e) => setAmount(Number(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
             <div>
               <Label className="mb-1.5 block">{t("pos.payment")}</Label>
-              <Select value={method} onValueChange={(v) => setMethod(v as any)}>
+              <Select value={method} onValueChange={(v) => setMethod(v as SupplierBillPaymentMethod)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="cash">{t("pos.cash")}</SelectItem>

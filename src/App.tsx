@@ -42,9 +42,9 @@ const Protected = ({ children }: { children: React.ReactNode }) => (
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <I18nProvider>
-      <ThemeProvider>
-        <AuthProvider>
-          <StoreProvider>
+      <AuthProvider>
+        <StoreProvider>
+          <ThemeProvider>
             <TooltipProvider delayDuration={150}>
               <Toaster />
               <Sonner position="top-center" richColors closeButton />
@@ -69,9 +69,9 @@ const App = () => (
                 </Routes>
               </BrowserRouter>
             </TooltipProvider>
-          </StoreProvider>
-        </AuthProvider>
-      </ThemeProvider>
+          </ThemeProvider>
+        </StoreProvider>
+      </AuthProvider>
     </I18nProvider>
   </QueryClientProvider>
 );

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -11,12 +11,11 @@ import { Plus, Trash2, Pencil } from "lucide-react";
 import type { Category } from "@/types";
 import { toast } from "sonner";
 
-const COLORS = ["168 76% 36%", "38 92% 50%", "212 90% 50%", "286 70% 50%", "358 75% 52%", "152 64% 38%"];
-
 export default function CategoriesPage() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: () => api.categories.list() });
+  const { data: colors = [] } = useQuery({ queryKey: ["categories", "colors"], queryFn: () => api.categories.listColors() });
   const [edit, setEdit] = useState<Category | null>(null);
   const [openAdd, setOpenAdd] = useState(false);
 
@@ -61,11 +60,13 @@ export default function CategoriesPage() {
 
       <CategoryDialog
         open={openAdd}
+        colors={colors}
         onClose={() => setOpenAdd(false)}
         onSubmit={(data) => createMut.mutate({ ...data, sortOrder: categories.length + 1, active: true })}
       />
       <CategoryDialog
         open={!!edit}
+        colors={colors}
         initial={edit ?? undefined}
         onClose={() => setEdit(null)}
         onSubmit={(data) => edit && updateMut.mutate({ id: edit.id, patch: data })}
@@ -75,11 +76,16 @@ export default function CategoriesPage() {
 }
 
 function CategoryDialog({
-  open, onClose, onSubmit, initial,
-}: { open: boolean; onClose: () => void; onSubmit: (d: { name: string; color: string }) => void; initial?: Category }) {
+  open, onClose, onSubmit, initial, colors,
+}: { open: boolean; onClose: () => void; onSubmit: (d: { name: string; color: string }) => void; initial?: Category; colors: string[] }) {
   const { t } = useI18n();
   const [name, setName] = useState(initial?.name ?? "");
-  const [color, setColor] = useState(initial?.color ?? COLORS[0]);
+  const [color, setColor] = useState(initial?.color ?? colors[0] ?? "168 76% 36%");
+
+  useEffect(() => {
+    setName(initial?.name ?? "");
+    setColor(initial?.color ?? colors[0] ?? "168 76% 36%");
+  }, [initial, colors]);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -93,7 +99,7 @@ function CategoryDialog({
           <div>
             <Label className="mb-1.5 block">Color</Label>
             <div className="flex gap-2 flex-wrap">
-              {COLORS.map((c) => (
+              {colors.map((c) => (
                 <button key={c} onClick={() => setColor(c)}
                   className={`h-9 w-9 rounded-lg border-2 ${color === c ? "border-foreground" : "border-transparent"}`}
                   style={{ backgroundColor: `hsl(${c})` }} />

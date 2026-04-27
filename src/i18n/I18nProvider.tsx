@@ -23,6 +23,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
+    document.documentElement.dataset.locale = locale;
+    document.body.dir = dir;
     localStorage.setItem(LS_KEY, locale);
   }, [locale, dir]);
 
@@ -42,7 +44,13 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(() => ({ locale, dir, setLocale, t }), [locale, dir, setLocale, t]);
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+  return (
+    <I18nContext.Provider value={value}>
+      <div dir={dir} data-locale={locale} className="min-h-screen">
+        {children}
+      </div>
+    </I18nContext.Provider>
+  );
 }
 
 export function useI18n() {

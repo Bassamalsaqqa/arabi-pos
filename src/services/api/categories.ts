@@ -1,9 +1,10 @@
 import type { Category } from "@/types";
-import { categories } from "./mockData";
+import { categories, categoryColors } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
 export const categoriesApi = {
   list: () => ok<Category[]>(categories.filter((c) => c.storeId === getCurrentStoreId()).map((c) => ({ ...c }))),
+  listColors: () => ok<string[]>([...categoryColors]),
   create: (data: Omit<Category, "id" | "storeId">) => {
     const cat: Category = { ...data, id: uid("c"), storeId: getCurrentStoreId() };
     categories.push(cat);

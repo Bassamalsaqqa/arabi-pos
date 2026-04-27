@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/services/api";
 import { useI18n, formatDate, formatMoney } from "@/i18n/I18nProvider";
+import type { TranslationKey } from "@/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe } from "lucide-react";
 import { toast } from "sonner";
-import type { Tenant } from "@/services/api/mockData";
+import type { Tenant } from "@/types";
 
 function StatCard({ label, value, icon, tone = "default" }: { label: string; value: string; icon: React.ReactNode; tone?: "default" | "success" | "warning" }) {
   const toneCls: Record<string, string> = {
@@ -33,7 +34,7 @@ function PlanBadge({ plan }: { plan: Tenant["plan"] }) {
     basic: "bg-info/15 text-info",
     pro: "bg-primary-soft text-primary",
   };
-  return <span className={`text-xs font-semibold px-2 py-1 rounded-full ${map[plan]}`}>{t(`admin.plan.${plan}` as any)}</span>;
+  return <span className={`text-xs font-semibold px-2 py-1 rounded-full ${map[plan]}`}>{t(`admin.plan.${plan}` as TranslationKey)}</span>;
 }
 
 function StatusBadge({ status }: { status: Tenant["status"] }) {

@@ -1,5 +1,6 @@
 import { NavLink } from "@/components/NavLink";
 import { useI18n } from "@/i18n/I18nProvider";
+import type { TranslationKey } from "@/i18n/dictionaries";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import {
@@ -44,10 +45,14 @@ const items: NavItem[] = [
 ];
 
 export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t, locale, setLocale } = useI18n();
+  const { t, locale, dir, setLocale } = useI18n();
   const { logout, user } = useAuth();
   const { store } = useStore();
   const navigate = useNavigate();
+  const sidebarName = store?.sidebar?.displayName || store?.name || t("app.name");
+  const sidebarTagline = store?.sidebar?.tagline || store?.businessType || t("app.tagline");
+  const logoUrl = store?.sidebar?.logoUrl || store?.logoUrl;
+  const logoInitials = store?.sidebar?.logoInitials || sidebarName.slice(0, 2).toUpperCase();
 
   const handleLogout = async () => {
     await logout();
@@ -70,18 +75,23 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           "bg-sidebar text-sidebar-foreground border-sidebar-border",
           "border-s lg:border-s-0 lg:border-e",
           "flex flex-col transition-transform duration-300",
-          open ? "translate-x-0" : "translate-x-full lg:translate-x-0",
+          open ? "translate-x-0" : dir === "rtl" ? "translate-x-full lg:translate-x-0" : "-translate-x-full lg:translate-x-0",
         ].join(" ")}
-        style={{}}
         aria-label="Sidebar"
       >
         <div className="px-5 py-5 flex items-center gap-3 border-b border-sidebar-border">
-          <div className="h-11 w-11 rounded-xl bg-gradient-primary flex items-center justify-center shadow-glow">
-            <StoreIcon className="h-6 w-6 text-primary-foreground" />
+          <div className="h-11 w-11 rounded-xl bg-gradient-primary flex items-center justify-center shadow-glow overflow-hidden text-primary-foreground font-bold">
+            {logoUrl ? (
+              <img src={logoUrl} alt="" className="h-full w-full object-cover" />
+            ) : logoInitials ? (
+              <span className="text-sm">{logoInitials}</span>
+            ) : (
+              <StoreIcon className="h-6 w-6" />
+            )}
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-base truncate">{store?.name ?? t("app.name")}</div>
-            <div className="text-xs text-sidebar-foreground/60 truncate">{t("app.tagline")}</div>
+            <div className="font-bold text-base truncate">{sidebarName}</div>
+            <div className="text-xs text-sidebar-foreground/60 truncate">{sidebarTagline}</div>
           </div>
         </div>
 
@@ -117,7 +127,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium truncate">{user?.name}</div>
-              <div className="text-xs text-sidebar-foreground/60">{t(`users.role.${user?.role ?? "cashier"}` as any)}</div>
+              <div className="text-xs text-sidebar-foreground/60">{t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}</div>
             </div>
             <Button size="icon" variant="ghost" onClick={handleLogout} title={t("nav.logout")}>
               <LogOut className="h-4 w-4" />
@@ -155,7 +165,7 @@ function MobileTopBar({ onOpen }: { onOpen: () => void }) {
         >
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
         </button>
-        <div className="font-semibold">{store?.name ?? t("app.name")}</div>
+        <div className="font-semibold">{store?.sidebar?.displayName || store?.name || t("app.name")}</div>
         <div className="w-9" />
       </div>
     </header>

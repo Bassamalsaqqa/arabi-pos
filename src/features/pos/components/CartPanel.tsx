@@ -1,0 +1,191 @@
+import { CreditCard, Coins, Minus, Pause, Plus, RotateCcw, Trash2, UserCheck, X, XCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { Customer, PaymentMethod } from "@/types";
+import { lineTotal, lineUnitPrice } from "../utils/cart";
+import type { CartLine } from "../types";
+
+interface CartPanelProps {
+  cart: CartLine[];
+  customers: Customer[];
+  discount: number;
+  subtotal: number;
+  total: number;
+  paymentMethod: PaymentMethod;
+  customerId?: string;
+  canComplete: boolean;
+  isCompleting: boolean;
+  heldCount: number;
+  money: (amount: number) => string;
+  onClear: () => void;
+  onHold: () => void;
+  onOpenHeldCarts: () => void;
+  onVoid: () => void;
+  onRefundPlaceholder: () => void;
+  onUpdateQuantity: (key: string, delta: number) => void;
+  onRemoveLine: (key: string) => void;
+  onDiscountChange: (discount: number) => void;
+  onPaymentMethodChange: (method: PaymentMethod) => void;
+  onCustomerChange: (customerId: string) => void;
+  onComplete: () => void;
+}
+
+export function CartPanel({
+  cart,
+  customers,
+  discount,
+  subtotal,
+  total,
+  paymentMethod,
+  customerId,
+  canComplete,
+  isCompleting,
+  heldCount,
+  money,
+  onClear,
+  onHold,
+  onOpenHeldCarts,
+  onVoid,
+  onRefundPlaceholder,
+  onUpdateQuantity,
+  onRemoveLine,
+  onDiscountChange,
+  onPaymentMethodChange,
+  onCustomerChange,
+  onComplete,
+}: CartPanelProps) {
+  const { t } = useI18n();
+
+  return (
+    <aside className="col-span-12 lg:col-span-4 card-elevated flex flex-col min-h-0">
+      <div className="p-4 border-b flex items-center justify-between">
+        <div className="font-bold text-lg">{t("pos.cart")}</div>
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={onOpenHeldCarts} className="gap-1">
+            <RotateCcw className="h-4 w-4" /> {t("pos.resumeHeld")} {heldCount > 0 && <span className="num">({heldCount})</span>}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onClear} disabled={cart.length === 0} className="text-destructive hover:text-destructive gap-1">
+            <Trash2 className="h-4 w-4" /> {t("pos.clearCart")}
+          </Button>
+        </div>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-soft p-3">
+        {cart.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-center text-sm text-muted-foreground p-6">
+            {t("pos.emptyCart")}
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {cart.map((line) => (
+              <li key={line.key} className="rounded-xl border bg-card p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-sm truncate">{line.product.name}</div>
+                    {line.modifiers.length > 0 && (
+                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                        {line.modifiers.map((modifier) => modifier.name).join(" • ")}
+                      </div>
+                    )}
+                    <div className="text-xs text-muted-foreground mt-1 num">
+                      {money(lineUnitPrice(line))} × {line.quantity}
+                    </div>
+                  </div>
+                  <button onClick={() => onRemoveLine(line.key)} className="p-1 rounded hover:bg-muted text-muted-foreground"><X className="h-4 w-4" /></button>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => onUpdateQuantity(line.key, -1)}><Minus className="h-3.5 w-3.5" /></Button>
+                    <div className="w-8 text-center font-semibold num">{line.quantity}</div>
+                    <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => onUpdateQuantity(line.key, 1)}><Plus className="h-3.5 w-3.5" /></Button>
+                  </div>
+                  <div className="font-bold num">{money(lineTotal(line))}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="border-t p-4 space-y-3">
+        <div className="grid grid-cols-2 gap-2 items-center">
+          <Label htmlFor="discount" className="text-sm">{t("pos.discount")}</Label>
+          <Input
+            id="discount"
+            type="number"
+            min={0}
+            value={discount || ""}
+            onChange={(event) => onDiscountChange(Number(event.target.value) || 0)}
+            placeholder="0"
+            className="h-10 text-end num"
+          />
+        </div>
+
+        <div className="space-y-1.5 text-sm">
+          <div className="flex justify-between"><span className="text-muted-foreground">{t("common.subtotal")}</span><span className="num">{money(subtotal)}</span></div>
+          <div className="flex justify-between"><span className="text-muted-foreground">{t("common.discount")}</span><span className="num">- {money(discount || 0)}</span></div>
+          <div className="flex justify-between text-lg font-bold pt-2 border-t"><span>{t("common.total")}</span><span className="text-primary num">{money(total)}</span></div>
+        </div>
+
+        <div>
+          <div className="text-xs font-semibold text-muted-foreground mb-1.5">{t("pos.payment")}</div>
+          <div className="grid grid-cols-3 gap-2">
+            <PayButton active={paymentMethod === "cash"} onClick={() => onPaymentMethodChange("cash")} icon={<Coins className="h-4 w-4" />} label={t("pos.cash")} />
+            <PayButton active={paymentMethod === "card"} onClick={() => onPaymentMethodChange("card")} icon={<CreditCard className="h-4 w-4" />} label={t("pos.card")} />
+            <PayButton active={paymentMethod === "debt"} onClick={() => onPaymentMethodChange("debt")} icon={<UserCheck className="h-4 w-4" />} label={t("pos.debt")} />
+          </div>
+          {paymentMethod === "debt" && (
+            <div className="mt-2">
+              <Select value={customerId} onValueChange={onCustomerChange}>
+                <SelectTrigger className="h-10"><SelectValue placeholder={t("pos.selectCustomer")} /></SelectTrigger>
+                <SelectContent>
+                  {customers.map((customer) => (
+                    <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </div>
+
+        <Button
+          size="lg"
+          className="w-full h-14 text-base font-bold bg-gradient-primary shadow-glow"
+          disabled={!canComplete || isCompleting}
+          onClick={onComplete}
+        >
+          {t("pos.complete")} • <span className="num ms-1">{money(total)}</span>
+        </Button>
+
+        <div className="grid grid-cols-3 gap-2">
+          <Button variant="outline" onClick={onHold} disabled={cart.length === 0} className="gap-1">
+            <Pause className="h-4 w-4" /> {t("pos.holdCart")}
+          </Button>
+          <Button variant="outline" onClick={onVoid} disabled={cart.length === 0} className="gap-1 text-destructive hover:text-destructive">
+            <XCircle className="h-4 w-4" /> {t("pos.voidCart")}
+          </Button>
+          <Button variant="outline" onClick={onRefundPlaceholder} className="gap-1">
+            <RotateCcw className="h-4 w-4" /> {t("pos.refund")}
+          </Button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function PayButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`h-12 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition-all ${
+        active ? "border-primary bg-primary-soft text-primary shadow-sm" : "bg-card hover:border-primary/50"
+      }`}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
