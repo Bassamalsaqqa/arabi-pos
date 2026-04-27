@@ -95,6 +95,12 @@ export default function LoginPage() {
             </Button>
             <p className="text-xs text-muted-foreground text-center">{t("login.demo")}</p>
           </form>
+
+          <div className="mt-8 pt-6 border-t text-center">
+            <a href="/admin/login" className="text-sm text-muted-foreground hover:text-primary transition-colors">
+              {t("login.adminLink")} ↗
+            </a>
+          </div>
         </div>
       </div>
     </div>

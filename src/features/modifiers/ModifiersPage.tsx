@@ -101,7 +101,7 @@ function GroupDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () =
         <div className="space-y-4">
           <div><Label className="mb-1.5 block">{t("common.name")}</Label><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div>
-            <Label className="mb-1.5 block">{t("common.required")}</Label>
+            <Label className="mb-1.5 block">{t("modifiers.selectionType")}</Label>
             <Select value={selectionType} onValueChange={(v) => setSelectionType(v as ModifierSelectionType)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>

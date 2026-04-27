@@ -17,17 +17,20 @@ import type {
   SupplierBill,
   User,
 } from "@/types";
+import {
+  coffee, juice, sandwich, pizza, cake, soda, croissant, salad,
+} from "@/assets/products";
 
 export const STORE_ID = "store_1";
 
 export const store: Store = {
   id: STORE_ID,
-  name: "متجري",
-  currency: "EGP",
-  phone: "01000000000",
-  address: "—",
+  name: "كافيه رام الله",
+  currency: "ILS",
+  phone: "0599000000",
+  address: "رام الله، فلسطين",
   taxNumber: "",
-  businessType: "",
+  businessType: "مقهى",
 };
 
 export const users: User[] = [
@@ -36,81 +39,86 @@ export const users: User[] = [
 ];
 
 export const categories: Category[] = [
-  { id: "c_1", storeId: STORE_ID, name: "القسم الأول", color: "168 76% 36%", sortOrder: 1, active: true },
-  { id: "c_2", storeId: STORE_ID, name: "القسم الثاني", color: "38 92% 50%", sortOrder: 2, active: true },
-  { id: "c_3", storeId: STORE_ID, name: "القسم الثالث", color: "212 90% 50%", sortOrder: 3, active: true },
-  { id: "c_4", storeId: STORE_ID, name: "القسم الرابع", color: "286 70% 50%", sortOrder: 4, active: true },
+  { id: "c_1", storeId: STORE_ID, name: "مشروبات ساخنة", color: "20 80% 45%", sortOrder: 1, active: true },
+  { id: "c_2", storeId: STORE_ID, name: "مشروبات باردة", color: "212 90% 50%", sortOrder: 2, active: true },
+  { id: "c_3", storeId: STORE_ID, name: "ساندويتشات", color: "38 92% 50%", sortOrder: 3, active: true },
+  { id: "c_4", storeId: STORE_ID, name: "حلويات", color: "286 70% 50%", sortOrder: 4, active: true },
 ];
 
 export const modifierGroups: ModifierGroup[] = [
   {
-    id: "mg_1",
-    storeId: STORE_ID,
-    name: "الحجم",
-    selectionType: "single",
-    required: true,
-    minSelect: 1,
-    maxSelect: 1,
+    id: "mg_1", storeId: STORE_ID, name: "الحجم",
+    selectionType: "single", required: true, minSelect: 1, maxSelect: 1,
     options: [
       { id: "mo_1", groupId: "mg_1", name: "صغير", priceDelta: 0 },
-      { id: "mo_2", groupId: "mg_1", name: "وسط", priceDelta: 5 },
-      { id: "mo_3", groupId: "mg_1", name: "كبير", priceDelta: 10 },
+      { id: "mo_2", groupId: "mg_1", name: "وسط", priceDelta: 3 },
+      { id: "mo_3", groupId: "mg_1", name: "كبير", priceDelta: 6 },
     ],
   },
   {
-    id: "mg_2",
-    storeId: STORE_ID,
-    name: "إضافات",
-    selectionType: "multiple",
-    required: false,
-    minSelect: 0,
-    maxSelect: 5,
+    id: "mg_2", storeId: STORE_ID, name: "إضافات",
+    selectionType: "multiple", required: false, minSelect: 0, maxSelect: 5,
     options: [
-      { id: "mo_4", groupId: "mg_2", name: "إضافة 1", priceDelta: 3 },
-      { id: "mo_5", groupId: "mg_2", name: "إضافة 2", priceDelta: 4 },
-      { id: "mo_6", groupId: "mg_2", name: "إضافة 3", priceDelta: 2 },
+      { id: "mo_4", groupId: "mg_2", name: "حليب إضافي", priceDelta: 2 },
+      { id: "mo_5", groupId: "mg_2", name: "شوت إسبريسو", priceDelta: 4 },
+      { id: "mo_6", groupId: "mg_2", name: "سيرب فانيلا", priceDelta: 3 },
     ],
   },
 ];
 
-const productNames = [
-  "منتج أ", "منتج ب", "منتج ج", "منتج د", "منتج هـ",
-  "منتج و", "منتج ز", "منتج ح", "منتج ط", "منتج ي",
-  "منتج ك", "منتج ل", "منتج م", "منتج ن", "منتج س", "منتج ع",
+interface SeedProduct { name: string; price: number; cost: number; cat: string; img: string; mods: string[]; }
+const seed: SeedProduct[] = [
+  { name: "قهوة سادة", price: 8, cost: 3, cat: "c_1", img: coffee, mods: ["mg_1", "mg_2"] },
+  { name: "كابتشينو", price: 12, cost: 4, cat: "c_1", img: coffee, mods: ["mg_1", "mg_2"] },
+  { name: "لاتيه", price: 14, cost: 5, cat: "c_1", img: coffee, mods: ["mg_1", "mg_2"] },
+  { name: "نسكافيه", price: 10, cost: 3, cat: "c_1", img: coffee, mods: ["mg_1"] },
+  { name: "عصير برتقال طازج", price: 12, cost: 4, cat: "c_2", img: juice, mods: ["mg_1"] },
+  { name: "عصير ليمون نعنع", price: 10, cost: 3, cat: "c_2", img: juice, mods: ["mg_1"] },
+  { name: "مياه معدنية", price: 4, cost: 1, cat: "c_2", img: soda, mods: [] },
+  { name: "مشروب غازي", price: 6, cost: 2, cat: "c_2", img: soda, mods: [] },
+  { name: "ساندويتش جبنة", price: 18, cost: 7, cat: "c_3", img: sandwich, mods: [] },
+  { name: "ساندويتش دجاج", price: 28, cost: 12, cat: "c_3", img: sandwich, mods: [] },
+  { name: "ساندويتش تونة", price: 22, cost: 9, cat: "c_3", img: sandwich, mods: [] },
+  { name: "بيتزا مارغريتا", price: 35, cost: 14, cat: "c_3", img: pizza, mods: [] },
+  { name: "سلطة خضراء", price: 20, cost: 6, cat: "c_3", img: salad, mods: [] },
+  { name: "كرواسون سادة", price: 8, cost: 3, cat: "c_4", img: croissant, mods: [] },
+  { name: "كرواسون شوكولاتة", price: 10, cost: 4, cat: "c_4", img: croissant, mods: [] },
+  { name: "كيكة شوكولاتة", price: 15, cost: 5, cat: "c_4", img: cake, mods: [] },
 ];
 
-export const products: Product[] = productNames.map((name, i) => ({
+export const products: Product[] = seed.map((s, i) => ({
   id: `p_${i + 1}`,
   storeId: STORE_ID,
-  categoryId: categories[i % categories.length].id,
-  name,
-  price: 15 + (i % 6) * 5,
-  cost: 7 + (i % 4) * 2,
+  categoryId: s.cat,
+  name: s.name,
+  price: s.price,
+  cost: s.cost,
   active: true,
-  modifierGroupIds: i % 3 === 0 ? ["mg_1", "mg_2"] : i % 2 === 0 ? ["mg_1"] : [],
+  modifierGroupIds: s.mods,
+  imageUrl: s.img,
 }));
 
 export const customers: Customer[] = [
-  { id: "cu_1", storeId: STORE_ID, name: "عميل 1", phone: "0100", totalDebt: 120 },
-  { id: "cu_2", storeId: STORE_ID, name: "عميل 2", phone: "0101", totalDebt: 45 },
-  { id: "cu_3", storeId: STORE_ID, name: "عميل 3", phone: "0102", totalDebt: 0 },
+  { id: "cu_1", storeId: STORE_ID, name: "أحمد سعيد", phone: "0599111222", totalDebt: 120 },
+  { id: "cu_2", storeId: STORE_ID, name: "سامي عيسى", phone: "0598222333", totalDebt: 45 },
+  { id: "cu_3", storeId: STORE_ID, name: "ليلى عبد", phone: "0597333444", totalDebt: 0 },
 ];
 
 export const customerDebts: CustomerDebt[] = [
-  { id: "d_1", storeId: STORE_ID, customerId: "cu_1", customerName: "عميل 1", type: "charge", amount: 80, createdAt: new Date(Date.now() - 86400000 * 3).toISOString(), note: "طلب آجل" },
-  { id: "d_2", storeId: STORE_ID, customerId: "cu_1", customerName: "عميل 1", type: "charge", amount: 40, createdAt: new Date(Date.now() - 86400000).toISOString() },
-  { id: "d_3", storeId: STORE_ID, customerId: "cu_2", customerName: "عميل 2", type: "charge", amount: 70, createdAt: new Date(Date.now() - 86400000 * 5).toISOString() },
-  { id: "d_4", storeId: STORE_ID, customerId: "cu_2", customerName: "عميل 2", type: "payment", amount: 25, createdAt: new Date(Date.now() - 86400000 * 2).toISOString() },
+  { id: "d_1", storeId: STORE_ID, customerId: "cu_1", customerName: "أحمد سعيد", type: "charge", amount: 80, createdAt: new Date(Date.now() - 86400000 * 3).toISOString(), note: "طلب آجل" },
+  { id: "d_2", storeId: STORE_ID, customerId: "cu_1", customerName: "أحمد سعيد", type: "charge", amount: 40, createdAt: new Date(Date.now() - 86400000).toISOString() },
+  { id: "d_3", storeId: STORE_ID, customerId: "cu_2", customerName: "سامي عيسى", type: "charge", amount: 70, createdAt: new Date(Date.now() - 86400000 * 5).toISOString() },
+  { id: "d_4", storeId: STORE_ID, customerId: "cu_2", customerName: "سامي عيسى", type: "payment", amount: 25, createdAt: new Date(Date.now() - 86400000 * 2).toISOString() },
 ];
 
 export const suppliers: Supplier[] = [
-  { id: "sp_1", storeId: STORE_ID, name: "مورد 1", phone: "0111" },
-  { id: "sp_2", storeId: STORE_ID, name: "مورد 2", phone: "0112" },
+  { id: "sp_1", storeId: STORE_ID, name: "مورد رام الله للمواد الغذائية", phone: "022950000" },
+  { id: "sp_2", storeId: STORE_ID, name: "محمصة القدس", phone: "022980000" },
 ];
 
 export const supplierBills: SupplierBill[] = [
   {
-    id: "sb_1", storeId: STORE_ID, supplierId: "sp_1", supplierName: "مورد 1",
+    id: "sb_1", storeId: STORE_ID, supplierId: "sp_1", supplierName: "مورد رام الله للمواد الغذائية",
     invoiceNumber: "INV-1001", totalAmount: 1200, paidAmount: 400, remainingAmount: 800,
     dueDate: new Date(Date.now() + 86400000 * 6).toISOString(),
     createdAt: new Date(Date.now() - 86400000 * 4).toISOString(),
@@ -118,7 +126,7 @@ export const supplierBills: SupplierBill[] = [
     payments: [{ id: "sbp_1", billId: "sb_1", amount: 400, paidAt: new Date(Date.now() - 86400000 * 2).toISOString(), method: "cash" }],
   },
   {
-    id: "sb_2", storeId: STORE_ID, supplierId: "sp_2", supplierName: "مورد 2",
+    id: "sb_2", storeId: STORE_ID, supplierId: "sp_2", supplierName: "محمصة القدس",
     invoiceNumber: "INV-1002", totalAmount: 600, paidAmount: 0, remainingAmount: 600,
     dueDate: new Date(Date.now() + 86400000 * 2).toISOString(),
     createdAt: new Date(Date.now() - 86400000 * 1).toISOString(),
@@ -141,29 +149,19 @@ export const expenses: Expense[] = [
   { id: "e_2", storeId: STORE_ID, category: "صيانة", amount: 120, createdAt: new Date(Date.now() - 86400000).toISOString(), createdByUserId: "u_1" },
 ];
 
-// Build a few mock orders for "today" so the dashboard/report look alive.
-function mkOrder(i: number, totals: { method: "cash" | "card" | "debt"; total: number; items: Array<{ pid: string; qty: number }> }): Order {
+function mkOrder(i: number, totals: { method: "cash" | "card" | "debt"; items: Array<{ pid: string; qty: number }> }): Order {
   const lineItems = totals.items.map((it, idx) => {
     const p = products.find((x) => x.id === it.pid)!;
     return {
       id: `oi_${i}_${idx}`,
-      productId: p.id,
-      name: p.name,
-      unitPrice: p.price,
-      quantity: it.qty,
-      modifiers: [],
-      lineTotal: p.price * it.qty,
+      productId: p.id, name: p.name, unitPrice: p.price, quantity: it.qty,
+      modifiers: [], lineTotal: p.price * it.qty,
     };
   });
   const subtotal = lineItems.reduce((s, x) => s + x.lineTotal, 0);
   return {
-    id: `o_${i}`,
-    storeId: STORE_ID,
-    cashierId: "u_2",
-    items: lineItems,
-    subtotal,
-    discount: 0,
-    total: subtotal,
+    id: `o_${i}`, storeId: STORE_ID, cashierId: "u_2",
+    items: lineItems, subtotal, discount: 0, total: subtotal,
     payments: [{ id: `pay_${i}`, method: totals.method, amount: subtotal }],
     status: "completed",
     createdAt: new Date(Date.now() - i * 1000 * 60 * 17).toISOString(),
@@ -171,9 +169,34 @@ function mkOrder(i: number, totals: { method: "cash" | "card" | "debt"; total: n
 }
 
 export const orders: Order[] = [
-  mkOrder(1, { method: "cash", total: 0, items: [{ pid: "p_1", qty: 2 }, { pid: "p_3", qty: 1 }] }),
-  mkOrder(2, { method: "card", total: 0, items: [{ pid: "p_2", qty: 1 }, { pid: "p_5", qty: 2 }] }),
-  mkOrder(3, { method: "cash", total: 0, items: [{ pid: "p_4", qty: 3 }] }),
-  mkOrder(4, { method: "debt", total: 0, items: [{ pid: "p_6", qty: 1 }, { pid: "p_1", qty: 1 }] }),
-  mkOrder(5, { method: "cash", total: 0, items: [{ pid: "p_7", qty: 2 }] }),
+  mkOrder(1, { method: "cash", items: [{ pid: "p_1", qty: 2 }, { pid: "p_3", qty: 1 }] }),
+  mkOrder(2, { method: "card", items: [{ pid: "p_2", qty: 1 }, { pid: "p_5", qty: 2 }] }),
+  mkOrder(3, { method: "cash", items: [{ pid: "p_4", qty: 3 }] }),
+  mkOrder(4, { method: "debt", items: [{ pid: "p_9", qty: 1 }, { pid: "p_1", qty: 1 }] }),
+  mkOrder(5, { method: "cash", items: [{ pid: "p_12", qty: 2 }] }),
+];
+
+// ===== SaaS Admin (super-admin) mock data =====
+
+export interface Tenant {
+  id: string;
+  name: string;
+  ownerName: string;
+  ownerEmail: string;
+  city: string;
+  plan: "trial" | "basic" | "pro";
+  status: "active" | "suspended" | "trial";
+  createdAt: string;
+  monthlyRevenue: number;
+  storesCount: number;
+  usersCount: number;
+}
+
+export const tenants: Tenant[] = [
+  { id: "t_1", name: "كافيه رام الله", ownerName: "محمد أبو سعدة", ownerEmail: "owner@ramallah-cafe.ps", city: "رام الله", plan: "pro", status: "active", createdAt: new Date(Date.now() - 86400000 * 90).toISOString(), monthlyRevenue: 99, storesCount: 1, usersCount: 4 },
+  { id: "t_2", name: "مطعم البيرة", ownerName: "ياسر خليل", ownerEmail: "info@bireh-resto.ps", city: "البيرة", plan: "basic", status: "active", createdAt: new Date(Date.now() - 86400000 * 60).toISOString(), monthlyRevenue: 49, storesCount: 1, usersCount: 3 },
+  { id: "t_3", name: "بيتزا نابلس", ownerName: "أسامة طافش", ownerEmail: "owner@nablus-pizza.ps", city: "نابلس", plan: "trial", status: "trial", createdAt: new Date(Date.now() - 86400000 * 10).toISOString(), monthlyRevenue: 0, storesCount: 1, usersCount: 2 },
+  { id: "t_4", name: "حلويات الخليل", ownerName: "إبراهيم نمر", ownerEmail: "sales@hebron-sweets.ps", city: "الخليل", plan: "pro", status: "active", createdAt: new Date(Date.now() - 86400000 * 200).toISOString(), monthlyRevenue: 99, storesCount: 2, usersCount: 7 },
+  { id: "t_5", name: "سندويتشات بيت لحم", ownerName: "جورج عيسى", ownerEmail: "owner@bethlehem-sand.ps", city: "بيت لحم", plan: "basic", status: "suspended", createdAt: new Date(Date.now() - 86400000 * 150).toISOString(), monthlyRevenue: 0, storesCount: 1, usersCount: 2 },
+  { id: "t_6", name: "كافيه جنين", ownerName: "أحلام شاهين", ownerEmail: "owner@jenin-cafe.ps", city: "جنين", plan: "basic", status: "active", createdAt: new Date(Date.now() - 86400000 * 45).toISOString(), monthlyRevenue: 49, storesCount: 1, usersCount: 2 },
 ];

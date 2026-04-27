@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { I18nProvider } from "@/i18n/I18nProvider";
+import { ThemeProvider } from "@/app/ThemeProvider";
 import { AuthProvider } from "@/app/AuthProvider";
 import { StoreProvider } from "@/app/StoreProvider";
 import { ProtectedRoute } from "@/app/ProtectedRoute";
@@ -23,6 +24,9 @@ import SupplierBillsPage from "@/features/supplier-bills/SupplierBillsPage";
 import CustomerDebtsPage from "@/features/customer-debts/CustomerDebtsPage";
 import SettingsPage from "@/features/settings/SettingsPage";
 import UsersPage from "@/features/users/UsersPage";
+import AdminLoginPage from "@/features/admin/AdminLoginPage";
+import AdminDashboardPage from "@/features/admin/AdminDashboardPage";
+import AdminProtectedRoute from "@/features/admin/AdminProtectedRoute";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient({
@@ -38,32 +42,36 @@ const Protected = ({ children }: { children: React.ReactNode }) => (
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <I18nProvider>
-      <AuthProvider>
-        <StoreProvider>
-          <TooltipProvider delayDuration={150}>
-            <Toaster />
-            <Sonner position="top-center" richColors closeButton />
-            <BrowserRouter>
-              <Routes>
-                <Route path="/login" element={<LoginPage />} />
-                <Route path="/" element={<Protected><DashboardPage /></Protected>} />
-                <Route path="/pos" element={<Protected><PosPage /></Protected>} />
-                <Route path="/categories" element={<Protected><CategoriesPage /></Protected>} />
-                <Route path="/products" element={<Protected><ProductsPage /></Protected>} />
-                <Route path="/modifiers" element={<Protected><ModifiersPage /></Protected>} />
-                <Route path="/cash-sessions" element={<Protected><CashSessionsPage /></Protected>} />
-                <Route path="/reports" element={<Protected><ReportsPage /></Protected>} />
-                <Route path="/expenses" element={<Protected><ExpensesPage /></Protected>} />
-                <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
-                <Route path="/customer-debts" element={<Protected><CustomerDebtsPage /></Protected>} />
-                <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
-                <Route path="/users" element={<Protected><UsersPage /></Protected>} />
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </BrowserRouter>
-          </TooltipProvider>
-        </StoreProvider>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <StoreProvider>
+            <TooltipProvider delayDuration={150}>
+              <Toaster />
+              <Sonner position="top-center" richColors closeButton />
+              <BrowserRouter>
+                <Routes>
+                  <Route path="/login" element={<LoginPage />} />
+                  <Route path="/admin/login" element={<AdminLoginPage />} />
+                  <Route path="/admin" element={<AdminProtectedRoute><AdminDashboardPage /></AdminProtectedRoute>} />
+                  <Route path="/" element={<Protected><DashboardPage /></Protected>} />
+                  <Route path="/pos" element={<Protected><PosPage /></Protected>} />
+                  <Route path="/categories" element={<Protected><CategoriesPage /></Protected>} />
+                  <Route path="/products" element={<Protected><ProductsPage /></Protected>} />
+                  <Route path="/modifiers" element={<Protected><ModifiersPage /></Protected>} />
+                  <Route path="/cash-sessions" element={<Protected><CashSessionsPage /></Protected>} />
+                  <Route path="/reports" element={<Protected><ReportsPage /></Protected>} />
+                  <Route path="/expenses" element={<Protected><ExpensesPage /></Protected>} />
+                  <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
+                  <Route path="/customer-debts" element={<Protected><CustomerDebtsPage /></Protected>} />
+                  <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
+                  <Route path="/users" element={<Protected><UsersPage /></Protected>} />
+                  <Route path="*" element={<NotFound />} />
+                </Routes>
+              </BrowserRouter>
+            </TooltipProvider>
+          </StoreProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </I18nProvider>
   </QueryClientProvider>
 );

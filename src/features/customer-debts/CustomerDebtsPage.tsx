@@ -105,7 +105,7 @@ export default function CustomerDebtsPage() {
             </>
           ) : (
             <div className="h-full flex items-center justify-center text-sm text-muted-foreground p-12 text-center">
-              {locale === "ar" ? "اختر عميل من القائمة لعرض التفاصيل" : "Select a customer to see details"}
+              {t("debts.selectHint")}
             </div>
           )}
         </div>
