@@ -1,6 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { Globe, LayoutDashboard, LogOut, Package, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
+import { Globe, LayoutDashboard, LogOut, Package, PanelLeftClose, PanelLeftOpen, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
+import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
 import { NavLink } from "@/components/NavLink";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/app/AuthProvider";
@@ -33,6 +34,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
   const { t, locale, dir, setLocale } = useI18n();
   const { logout, user } = useAuth();
   const { store } = useStore();
+  const { visible: desktopVisible, hide: hideDesktopSidebar } = useSidebarVisibility();
   const navigate = useNavigate();
   const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
   const sidebarName = sidebarSettings?.displayName || store?.name || t("app.name");
@@ -60,12 +62,15 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           "bg-sidebar text-sidebar-foreground border-sidebar-border",
           "border-s lg:border-s-0 lg:border-e",
           "flex flex-col transition-transform duration-300",
+          // mobile open vs closed
           open ? "translate-x-0" : dir === "rtl" ? "translate-x-full lg:translate-x-0" : "-translate-x-full lg:translate-x-0",
+          // desktop hidden state
+          desktopVisible ? "" : "lg:hidden",
         ].join(" ")}
         aria-label="Sidebar"
       >
         <div className="px-5 py-5 flex items-center gap-3 border-b border-sidebar-border">
-          <div className="h-11 w-11 rounded-xl bg-gradient-primary flex items-center justify-center shadow-glow overflow-hidden text-primary-foreground font-bold">
+          <div className="h-11 w-11 rounded-xl bg-gradient-primary flex items-center justify-center shadow-glow overflow-hidden text-primary-foreground font-bold shrink-0">
             {logoUrl ? (
               <img src={logoUrl} alt="" className="h-full w-full object-cover" />
             ) : logoPlaceholder ? (
@@ -74,10 +79,20 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
               <StoreIcon className="h-6 w-6" />
             )}
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="font-bold text-base truncate">{sidebarName}</div>
             <div className="text-xs text-sidebar-muted truncate">{sidebarTagline}</div>
           </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden lg:inline-flex h-8 w-8 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-active shrink-0"
+            onClick={hideDesktopSidebar}
+            title={t("sidebar.hide")}
+            aria-label={t("sidebar.hide")}
+          >
+            <PanelLeftClose className="h-4 w-4 rtl:rotate-180" />
+          </Button>
         </div>
 
         <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-1">
@@ -125,7 +140,17 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <SidebarVisibilityProvider>
+      <AppShellInner>{children}</AppShellInner>
+    </SidebarVisibilityProvider>
+  );
+}
+
+function AppShellInner({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const { visible, show } = useSidebarVisibility();
+  const { t } = useI18n();
   return (
     <div className="min-h-screen flex w-full bg-background">
       <AppSidebar open={open} onClose={() => setOpen(false)} />
@@ -133,6 +158,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         <MobileTopBar onOpen={() => setOpen(true)} />
         <main className="flex-1 min-w-0">{children}</main>
       </div>
+      {!visible && (
+        <Button
+          onClick={show}
+          size="icon"
+          variant="secondary"
+          title={t("sidebar.show")}
+          aria-label={t("sidebar.show")}
+          className="hidden lg:inline-flex fixed top-4 start-4 z-50 h-10 w-10 rounded-full shadow-lg border bg-card hover:bg-muted"
+        >
+          <PanelLeftOpen className="h-5 w-5 rtl:rotate-180" />
+        </Button>
+      )}
     </div>
   );
 }
