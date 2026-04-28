@@ -14,6 +14,7 @@ import type { Category, ModifierGroup, Product } from "@/types";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
 import { pickDefaultImage } from "@/assets/products";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 export default function ProductsPage() {
   const { t } = useI18n();
@@ -178,11 +179,11 @@ function ProductDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>{t("common.price")}</Label>
-              <Input type="number" min={0} value={price || ""} onChange={(e) => setPrice(Number(e.target.value) || 0)} className="text-end num" />
+              <Input type="text" inputMode="decimal" value={price || ""} onChange={(e) => setPrice(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" />
             </div>
             <div className="space-y-1.5">
               <Label>{t("common.cost")}</Label>
-              <Input type="number" min={0} value={cost || ""} onChange={(e) => setCost(Number(e.target.value) || 0)} className="text-end num" />
+              <Input type="text" inputMode="decimal" value={cost || ""} onChange={(e) => setCost(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" />
             </div>
           </div>
           <div className="space-y-1.5">

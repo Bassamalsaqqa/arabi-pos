@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { Customer, PaymentMethod } from "@/types";
 import { lineTotal, lineUnitPrice } from "../utils/cart";
 import type { CartLine } from "../types";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 interface CartPanelProps {
   cart: CartLine[];
@@ -114,11 +115,12 @@ export function CartPanel({
           <Label htmlFor="discount" className="text-sm">{t("pos.discount")}</Label>
           <Input
             id="discount"
-            type="number"
+            type="text"
+            inputMode="decimal"
             min={0}
             value={discount || ""}
-            onChange={(event) => onDiscountChange(Number(event.target.value) || 0)}
-            placeholder="٠"
+            onChange={(event) => onDiscountChange(parseLocalizedNumber(event.target.value) || 0)}
+            placeholder="0"
             className="h-10 text-end num"
           />
         </div>

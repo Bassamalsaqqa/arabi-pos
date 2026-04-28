@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Plus, Users, ArrowDownLeft, ArrowUpRight, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Customer } from "@/types";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 export default function CustomerDebtsPage() {
   const { t, locale } = useI18n();
@@ -152,7 +153,7 @@ function PayDialog({ open, customer, onClose, onSubmit }: { open: boolean; custo
               <span className="text-muted-foreground">{t("debts.totalDebt")}</span>
               <span className="font-semibold num text-destructive">{money(customer.totalDebt)}</span>
             </div>
-            <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="number" autoFocus value={amt || ""} onChange={(e) => setAmt(Number(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
+            <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="text" inputMode="decimal" autoFocus value={amt || ""} onChange={(e) => setAmt(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
           </div>
         )}
         <DialogFooter>

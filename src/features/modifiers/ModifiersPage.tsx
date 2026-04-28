@@ -12,6 +12,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ModifierGroup, ModifierSelectionType } from "@/types";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 export default function ModifiersPage() {
   const { t } = useI18n();
@@ -136,7 +137,7 @@ function OptionDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () 
         <div className="space-y-4">
           <div><Label className="mb-1.5 block">{t("common.name")}</Label><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div><Label className="mb-1.5 block">{t("common.price")}</Label>
-            <Input type="number" value={priceDelta || ""} onChange={(e) => setPriceDelta(Number(e.target.value) || 0)} className="text-end num" /></div>
+            <Input type="text" inputMode="decimal" value={priceDelta || ""} onChange={(e) => setPriceDelta(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" /></div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>

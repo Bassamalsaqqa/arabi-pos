@@ -12,6 +12,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Plus, Truck, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { Supplier, SupplierBill } from "@/types";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 type SupplierBillCreateInput = {
   supplierId: string;
@@ -146,7 +147,7 @@ function BillDialog({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div><Label className="mb-1.5 block">{t("bills.invoiceNumber")}</Label><Input value={invoiceNumber} onChange={(e) => setInv(e.target.value)} /></div>
-            <div><Label className="mb-1.5 block">{t("common.total")}</Label><Input type="number" value={totalAmount || ""} onChange={(e) => setTotal(Number(e.target.value) || 0)} className="text-end num" /></div>
+            <div><Label className="mb-1.5 block">{t("common.total")}</Label><Input type="text" inputMode="decimal" value={totalAmount || ""} onChange={(e) => setTotal(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" /></div>
           </div>
           <div><Label className="mb-1.5 block">{t("bills.dueDate")}</Label><Input type="date" value={dueDate} onChange={(e) => setDue(e.target.value)} /></div>
         </div>
@@ -178,7 +179,7 @@ function PayDialog({ bill, onClose, onSubmit }: { bill: SupplierBill | null; onC
               <span className="text-muted-foreground">{t("bills.remaining")}</span>
               <span className="font-semibold num">{money(bill.remainingAmount)}</span>
             </div>
-            <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="number" autoFocus value={amount || ""} onChange={(e) => setAmount(Number(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
+            <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="text" inputMode="decimal" autoFocus value={amount || ""} onChange={(e) => setAmount(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
             <div>
               <Label className="mb-1.5 block">{t("pos.payment")}</Label>
               <Select value={method} onValueChange={(v) => setMethod(v as SupplierBillPaymentMethod)}>

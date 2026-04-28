@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Wallet, Coins, CreditCard, Receipt, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 export default function CashSessionsPage() {
   const { t, locale } = useI18n();
@@ -118,7 +119,7 @@ function OpenDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () =>
         <DialogHeader><DialogTitle>{t("session.open")}</DialogTitle></DialogHeader>
         <div>
           <Label className="mb-1.5 block">{t("session.openingFloat")}</Label>
-          <Input type="number" autoFocus value={v || ""} onChange={(e) => setV(Number(e.target.value) || 0)} className="text-end num h-12 text-lg" />
+          <Input type="text" inputMode="decimal" autoFocus value={v || ""} onChange={(e) => setV(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
@@ -145,7 +146,7 @@ function CloseDialog({ open, onClose, onSubmit, expected }: { open: boolean; onC
           </div>
           <div>
             <Label className="mb-1.5 block">{t("session.closingAmount")}</Label>
-            <Input type="number" autoFocus value={v || ""} onChange={(e) => setV(Number(e.target.value) || 0)} className="text-end num h-12 text-lg" />
+            <Input type="text" inputMode="decimal" autoFocus value={v || ""} onChange={(e) => setV(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" />
           </div>
           {v > 0 && (
             <div className="flex items-center justify-between text-sm">

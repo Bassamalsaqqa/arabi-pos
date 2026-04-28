@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 export default function ExpensesPage() {
   const { t, locale } = useI18n();
@@ -81,7 +82,7 @@ function ExpenseDialog({ open, onClose, onSubmit }: { open: boolean; onClose: ()
         <DialogHeader><DialogTitle>{t("expenses.add")}</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <div><Label className="mb-1.5 block">{t("expenses.category")}</Label><Input autoFocus value={category} onChange={(e) => setCategory(e.target.value)} placeholder="—" /></div>
-          <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="number" value={amount || ""} onChange={(e) => setAmount(Number(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
+          <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="text" inputMode="decimal" value={amount || ""} onChange={(e) => setAmount(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
           <div><Label className="mb-1.5 block">{t("common.note")}</Label><Input value={note} onChange={(e) => setNote(e.target.value)} /></div>
         </div>
         <DialogFooter>
