@@ -12,6 +12,8 @@ export interface PosCartSnapshot {
   lines: CartLine[];
   discount: number;
   paymentMethod: PaymentMethod;
+  cashReceived: number;
+  changeDue: number;
   customerId?: string;
 }
 

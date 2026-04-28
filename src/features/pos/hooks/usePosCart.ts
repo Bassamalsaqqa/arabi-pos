@@ -3,6 +3,7 @@ import type { OrderItemModifier, PaymentMethod, Product } from "@/types";
 import {
   addProductLine,
   canCompleteCart,
+  cashChangeDue,
   cartSubtotal,
   cartTotal,
   removeCartLine,
@@ -31,15 +32,17 @@ export function usePosCart(hasOpenSession: boolean) {
   const [lines, setLines] = useState<CartLine[]>([]);
   const [discount, setDiscountState] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [cashReceived, setCashReceivedState] = useState(0);
   const [customerId, setCustomerId] = useState<string | undefined>();
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>(readHeldCarts);
-
-  const snapshot: PosCartSnapshot = useMemo(
-    () => ({ lines, discount, paymentMethod, customerId }),
-    [lines, discount, paymentMethod, customerId],
-  );
   const subtotal = useMemo(() => cartSubtotal(lines), [lines]);
   const total = useMemo(() => cartTotal(lines, discount), [lines, discount]);
+  const effectiveCashReceived = paymentMethod === "cash" ? cashReceived : 0;
+  const changeDue = paymentMethod === "cash" ? cashChangeDue(total, effectiveCashReceived) : 0;
+  const snapshot: PosCartSnapshot = useMemo(
+    () => ({ lines, discount, paymentMethod, cashReceived: effectiveCashReceived, changeDue, customerId }),
+    [lines, discount, paymentMethod, effectiveCashReceived, changeDue, customerId],
+  );
   const canComplete = canCompleteCart(snapshot, hasOpenSession);
 
   const persistHeldCarts = (next: HeldCart[]) => {
@@ -51,6 +54,7 @@ export function usePosCart(hasOpenSession: boolean) {
     setLines([]);
     setDiscountState(0);
     setPaymentMethod("cash");
+    setCashReceivedState(0);
     setCustomerId(undefined);
   };
 
@@ -80,9 +84,15 @@ export function usePosCart(hasOpenSession: boolean) {
     setLines(heldCart.lines);
     setDiscountState(heldCart.discount);
     setPaymentMethod(heldCart.paymentMethod);
+    setCashReceivedState(heldCart.paymentMethod === "cash" ? heldCart.cashReceived || 0 : 0);
     setCustomerId(heldCart.customerId);
     persistHeldCarts(heldCarts.filter((cart) => cart.id !== id));
     return heldCart;
+  };
+
+  const updatePaymentMethod = (method: PaymentMethod) => {
+    setPaymentMethod(method);
+    setCashReceivedState(0);
   };
 
   return {
@@ -93,6 +103,8 @@ export function usePosCart(hasOpenSession: boolean) {
     heldCarts,
     subtotal,
     total,
+    cashReceived: effectiveCashReceived,
+    changeDue,
     canComplete,
     snapshot,
     addProduct,
@@ -101,7 +113,8 @@ export function usePosCart(hasOpenSession: boolean) {
     clearCart,
     voidCart,
     setDiscount,
-    setPaymentMethod,
+    setPaymentMethod: updatePaymentMethod,
+    setCashReceived: (value: number) => setCashReceivedState(Math.max(0, value || 0)),
     setCustomerId,
     holdCart,
     resumeHeldCart,

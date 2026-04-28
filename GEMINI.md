@@ -17,6 +17,19 @@ You are Gemini CLI, an expert software engineer specialized in React, TypeScript
 4. **Expense Tracking:** Maintain the integrity of expense tracking logic, ensuring that expenses are correctly categorized and reflected in reports.
 5. **POS Integrity:** The POS module (`src/features/pos`) is critical. Ensure cart calculations, discounts, and payment processing logic are robust and well-tested.
 
+## Recent Features & Architecture
+### Phase 2 Cash Tender UI
+- **Cash Received Input:** Prominent input in the POS cart panel for tracking cash received.
+- **Quick Tender:** Dynamic buttons for exact amount and common rounded-up amounts.
+- **Change Calculation:** Real-time display of remaining amount or change due.
+- **Validation:** "Complete Sale" button is strictly guarded by cart state, session availability, and payment sufficiency.
+
+### POS Contract Hardening
+- **Order Statuses:** Standardized lifecycle: `held`, `completed`, `voided`, `refunded`, `partially_refunded`.
+- **Session Linkage:** Every order now explicitly requires a `cashSessionId`.
+- **Payload Consistency:** `buildPosOrderInput` utility ensures consistent order data structure across the app.
+- **Snapshot Preservation:** Order items preserve critical data (price, modifiers) at the time of sale.
+
 ## Workflow
 - **Research:** Always check `src/types/index.ts` for data models before implementing new features.
 - **Validation:** Run `npm run lint` and `npm run test` after significant changes.

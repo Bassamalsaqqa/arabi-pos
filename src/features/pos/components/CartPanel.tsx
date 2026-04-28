@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Customer, PaymentMethod } from "@/types";
-import { lineTotal, lineUnitPrice } from "../utils/cart";
+import { cashRemaining, cashTenderOptions, lineTotal, lineUnitPrice } from "../utils/cart";
 import type { CartLine } from "../types";
 import { parseLocalizedNumber } from "@/utils/numbers";
 
@@ -15,6 +15,8 @@ interface CartPanelProps {
   discount: number;
   subtotal: number;
   total: number;
+  cashReceived: number;
+  changeDue: number;
   paymentMethod: PaymentMethod;
   customerId?: string;
   canComplete: boolean;
@@ -29,6 +31,7 @@ interface CartPanelProps {
   onUpdateQuantity: (key: string, delta: number) => void;
   onRemoveLine: (key: string) => void;
   onDiscountChange: (discount: number) => void;
+  onCashReceivedChange: (cashReceived: number) => void;
   onPaymentMethodChange: (method: PaymentMethod) => void;
   onCustomerChange: (customerId: string) => void;
   onComplete: () => void;
@@ -40,6 +43,8 @@ export function CartPanel({
   discount,
   subtotal,
   total,
+  cashReceived,
+  changeDue,
   paymentMethod,
   customerId,
   canComplete,
@@ -54,11 +59,27 @@ export function CartPanel({
   onUpdateQuantity,
   onRemoveLine,
   onDiscountChange,
+  onCashReceivedChange,
   onPaymentMethodChange,
   onCustomerChange,
   onComplete,
 }: CartPanelProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = locale === "ar"
+      ? {
+          cashReceived: "المبلغ المستلم",
+        exactAmount: "المبلغ المطلوب",
+        remainingAmount: "المتبقي",
+        changeDue: "الباقي",
+      }
+    : {
+        cashReceived: "Cash received",
+        exactAmount: "Exact amount",
+        remainingAmount: "Remaining",
+        changeDue: "Change due",
+      };
+  const remaining = cashRemaining(total, cashReceived);
+  const tenderOptions = cashTenderOptions(total);
 
   return (
     <aside className="col-span-12 lg:col-span-4 card-elevated flex flex-col min-h-0">
@@ -148,6 +169,50 @@ export function CartPanel({
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          )}
+          {paymentMethod === "cash" && (
+            <div className="mt-3 rounded-xl border bg-primary-soft/40 p-3 space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="cash-received" className="text-sm font-semibold">{copy.cashReceived}</Label>
+                <Input
+                  id="cash-received"
+                  type="text"
+                  inputMode="decimal"
+                  value={cashReceived || ""}
+                  onChange={(event) => onCashReceivedChange(parseLocalizedNumber(event.target.value) || 0)}
+                  placeholder="0"
+                  className="h-14 text-end text-2xl font-bold num"
+                />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {tenderOptions.map((amount, index) => (
+                  <Button
+                    key={amount}
+                    type="button"
+                    variant={index === 0 ? "default" : "outline"}
+                    size="sm"
+                    className="h-10 min-w-20 flex-1 sm:flex-none"
+                    onClick={() => onCashReceivedChange(amount)}
+                  >
+                    <span className="num">{index === 0 ? copy.exactAmount : money(amount)}</span>
+                  </Button>
+                ))}
+              </div>
+              <div className="rounded-lg bg-card p-3 text-sm space-y-1.5">
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">{t("common.total")}</span>
+                  <span className="font-semibold num">{money(total)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">{copy.cashReceived}</span>
+                  <span className="font-semibold num">{money(cashReceived || 0)}</span>
+                </div>
+                <div className={`flex justify-between gap-3 pt-1 border-t text-base font-bold ${remaining > 0 ? "text-destructive" : "text-success"}`}>
+                  <span>{remaining > 0 ? copy.remainingAmount : copy.changeDue}</span>
+                  <span className="num">{money(remaining > 0 ? remaining : changeDue)}</span>
+                </div>
+              </div>
             </div>
           )}
         </div>

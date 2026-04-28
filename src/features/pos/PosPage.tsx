@@ -40,7 +40,7 @@ export default function PosPage() {
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
   const [heldCartsOpen, setHeldCartsOpen] = useState(false);
   const cart = usePosCart(!!session);
-  const completeMutation = usePosCheckout(user, () => {
+  const completeMutation = usePosCheckout(user, session?.id, () => {
     toast.success(t("pos.saleCompleted"));
     cart.clearCart();
   });
@@ -95,6 +95,8 @@ export default function PosPage() {
           discount={cart.discount}
           subtotal={cart.subtotal}
           total={cart.total}
+          cashReceived={cart.cashReceived}
+          changeDue={cart.changeDue}
           paymentMethod={cart.paymentMethod}
           customerId={cart.customerId}
           canComplete={cart.canComplete}
@@ -114,6 +116,7 @@ export default function PosPage() {
           onUpdateQuantity={cart.updateQuantity}
           onRemoveLine={cart.removeLine}
           onDiscountChange={cart.setDiscount}
+          onCashReceivedChange={cart.setCashReceived}
           onPaymentMethodChange={cart.setPaymentMethod}
           onCustomerChange={cart.setCustomerId}
           onComplete={() => completeMutation.mutate(cart.snapshot, {

@@ -200,10 +200,18 @@ export interface OrderItem {
   lineTotal: number;
 }
 
+export const ORDER_STATUSES = ["held", "completed", "voided", "refunded", "partially_refunded"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
 export interface Payment {
   id: ID;
   method: PaymentMethod;
+  /** Amount applied to the order total. */
   amount: number;
+  /** Amount the customer handed over; normally only present for cash payments. */
+  tenderedAmount?: number;
+  /** Amount returned to the customer; normally only present for cash payments. */
+  changeAmount?: number;
   customerId?: ID; // when method = "debt"
 }
 
@@ -217,7 +225,7 @@ export interface Order {
   discount: number;
   total: number;
   payments: Payment[];
-  status: "completed" | "void";
+  status: OrderStatus;
   customerId?: ID;
   createdAt: ISODate;
   note?: string;

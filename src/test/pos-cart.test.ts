@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import { ORDER_STATUSES, type OrderStatus, type Product } from "@/types";
+import type { CartLine, PosCartSnapshot } from "@/features/pos/types";
+import { canCompleteCart, cashChangeDue, cashRemaining, cashTenderOptions } from "@/features/pos/utils/cart";
+import { buildPosOrderInput } from "@/features/pos/utils/checkout";
+import { ordersApi, type CreateOrderInput } from "@/services/api/orders";
+import { orders } from "@/services/api/mockData";
+
+const product: Product = {
+  id: "p_test",
+  storeId: "store_1",
+  categoryId: "c_test",
+  name: "Test product",
+  price: 25,
+  active: true,
+  modifierGroupIds: [],
+};
+
+const line: CartLine = {
+  key: "p_test::",
+  product,
+  quantity: 2,
+  modifiers: [],
+};
+
+function snapshot(patch: Partial<PosCartSnapshot>): PosCartSnapshot {
+  return {
+    lines: [line],
+    discount: 0,
+    paymentMethod: "cash",
+    cashReceived: 0,
+    changeDue: 0,
+    ...patch,
+  };
+}
+
+describe("POS cash tender helpers", () => {
+  it("calculates change due for overpayment", () => {
+    expect(cashChangeDue(50, 70)).toBe(20);
+  });
+
+  it("does not return negative change", () => {
+    expect(cashChangeDue(50, 40)).toBe(0);
+  });
+
+  it("calculates remaining cash tender", () => {
+    expect(cashRemaining(50, 40)).toBe(10);
+  });
+
+  it("does not return negative remaining cash tender", () => {
+    expect(cashRemaining(50, 70)).toBe(0);
+  });
+
+  it("builds exact and rounded quick tender options", () => {
+    expect(cashTenderOptions(43)).toEqual([43, 45, 50, 60, 100]);
+  });
+
+  it("returns no quick tender options for an empty total", () => {
+    expect(cashTenderOptions(0)).toEqual([]);
+  });
+});
+
+describe("POS order contract", () => {
+  it("includes the active cash session id on completed order payloads", () => {
+    const input = buildPosOrderInput(snapshot({ cashReceived: 50 }), "u_cashier", "cs_open_1");
+
+    expect(input.cashSessionId).toBe("cs_open_1");
+  });
+
+  it("mock API preserves the payload cash session id on created orders", async () => {
+    const input = buildPosOrderInput(snapshot({ cashReceived: 50 }), "u_cashier", "cs_contract_test");
+    const order = await ordersApi.create(input);
+
+    try {
+      expect(order.status).toBe("completed");
+      expect(order.cashSessionId).toBe("cs_contract_test");
+    } finally {
+      const createdIndex = orders.findIndex((item) => item.id === order.id);
+      if (createdIndex >= 0) orders.splice(createdIndex, 1);
+    }
+  });
+
+  it("includes tendered and change amounts for cash payments", () => {
+    const input = buildPosOrderInput(snapshot({ cashReceived: 70, changeDue: 20 }), "u_cashier", "cs_open_1");
+
+    expect(input.payments[0]).toMatchObject({
+      method: "cash",
+      amount: 50,
+      tenderedAmount: 70,
+      changeAmount: 20,
+    });
+  });
+
+  it("does not include tendered or change amounts for card payments", () => {
+    const input = buildPosOrderInput(snapshot({ paymentMethod: "card", cashReceived: 70, changeDue: 20 }), "u_cashier", "cs_open_1");
+
+    expect(input.payments[0].method).toBe("card");
+    expect("tenderedAmount" in input.payments[0]).toBe(false);
+    expect("changeAmount" in input.payments[0]).toBe(false);
+  });
+
+  it("includes customerId for debt payments", () => {
+    const input = buildPosOrderInput(snapshot({ paymentMethod: "debt", customerId: "cu_1" }), "u_cashier", "cs_open_1");
+
+    expect(input.customerId).toBe("cu_1");
+    expect(input.payments[0]).toMatchObject({
+      method: "debt",
+      amount: 50,
+      customerId: "cu_1",
+    });
+  });
+
+  it("snapshots item names, prices, modifiers, and line totals", () => {
+    const input = buildPosOrderInput(snapshot({
+      lines: [{
+        ...line,
+        modifiers: [{ groupId: "mg_1", optionId: "mo_1", name: "Large", priceDelta: 5 }],
+      }],
+    }), "u_cashier", "cs_open_1");
+
+    expect(input.items[0]).toMatchObject({
+      productId: "p_test",
+      name: "Test product",
+      unitPrice: 25,
+      quantity: 2,
+      modifiers: [{ name: "Large", priceDelta: 5 }],
+      lineTotal: 60,
+    });
+  });
+
+  it("accepts the hardened order statuses", () => {
+    const statuses: OrderStatus[] = ["held", "completed", "voided", "refunded", "partially_refunded"];
+
+    expect(ORDER_STATUSES).toEqual(statuses);
+  });
+
+  it("mock API rejects completed order creation without a cash session id", () => {
+    const input = buildPosOrderInput(snapshot({ cashReceived: 50 }), "u_cashier", "cs_open_1");
+
+    expect(() => ordersApi.create({ ...input, cashSessionId: undefined } as unknown as CreateOrderInput)).toThrow(
+      "cashSessionId is required to create a completed POS order",
+    );
+  });
+});
+
+describe("POS completion rules", () => {
+  it("blocks cash sales when received cash is less than total", () => {
+    expect(canCompleteCart(snapshot({ cashReceived: 49 }), true)).toBe(false);
+  });
+
+  it("allows cash sales when received cash covers total", () => {
+    expect(canCompleteCart(snapshot({ cashReceived: 50 }), true)).toBe(true);
+  });
+
+  it("keeps card completion unchanged", () => {
+    expect(canCompleteCart(snapshot({ paymentMethod: "card", cashReceived: 0 }), true)).toBe(true);
+  });
+
+  it("keeps debt customer requirement unchanged", () => {
+    expect(canCompleteCart(snapshot({ paymentMethod: "debt", customerId: undefined }), true)).toBe(false);
+    expect(canCompleteCart(snapshot({ paymentMethod: "debt", customerId: "cu_1" }), true)).toBe(true);
+  });
+});

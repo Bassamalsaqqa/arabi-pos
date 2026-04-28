@@ -1,9 +1,10 @@
 import type { Order, OrderItem, Payment } from "@/types";
-import { orders, customers, customerDebts, cashSessions } from "./mockData";
+import { orders, customers, customerDebts } from "./mockData";
 import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
 export interface CreateOrderInput {
   cashierId: string;
+  cashSessionId: string;
   items: Array<Omit<OrderItem, "id" | "lineTotal"> & { lineTotal?: number }>;
   discount: number;
   payments: Array<Omit<Payment, "id">>;
@@ -20,19 +21,30 @@ export const ordersApi = {
     return ok(arr.map((o) => ({ ...o })));
   },
   create: (input: CreateOrderInput) => {
+    if (!input.cashSessionId) {
+      throw new Error("cashSessionId is required to create a completed POS order");
+    }
+
     const items: OrderItem[] = input.items.map((it) => {
       const modSum = it.modifiers.reduce((s, m) => s + m.priceDelta, 0);
       const lineTotal = (it.unitPrice + modSum) * it.quantity;
-      return { ...it, id: uid("oi"), lineTotal };
+      return {
+        id: uid("oi"),
+        productId: it.productId,
+        name: it.name,
+        unitPrice: it.unitPrice,
+        quantity: it.quantity,
+        modifiers: it.modifiers.map((modifier) => ({ ...modifier })),
+        lineTotal,
+      };
     });
     const subtotal = items.reduce((s, x) => s + x.lineTotal, 0);
     const total = Math.max(0, subtotal - input.discount);
-    const openSession = cashSessions.find((c) => c.storeId === getCurrentStoreId() && c.status === "open");
     const payments: Payment[] = input.payments.map((p) => ({ ...p, id: uid("pay") }));
     const order: Order = {
       id: uid("o"),
       storeId: getCurrentStoreId(),
-      cashSessionId: openSession?.id,
+      cashSessionId: input.cashSessionId,
       cashierId: input.cashierId,
       items, subtotal, discount: input.discount, total, payments,
       status: "completed",

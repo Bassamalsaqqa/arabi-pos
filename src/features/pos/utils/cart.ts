@@ -21,6 +21,24 @@ export function cartTotal(lines: CartLine[], discount: number) {
   return Math.max(0, cartSubtotal(lines) - Math.max(0, discount || 0));
 }
 
+export function cashChangeDue(total: number, received: number) {
+  return Math.max(0, Math.max(0, received || 0) - Math.max(0, total || 0));
+}
+
+export function cashRemaining(total: number, received: number) {
+  return Math.max(0, Math.max(0, total || 0) - Math.max(0, received || 0));
+}
+
+export function cashTenderOptions(total: number) {
+  const safeTotal = Math.max(0, total || 0);
+  if (safeTotal === 0) return [];
+
+  const roundTo = (step: number) => Math.ceil(safeTotal / step) * step;
+  return Array.from(new Set([safeTotal, roundTo(5), roundTo(10), roundTo(20), roundTo(50), roundTo(100)]))
+    .filter((amount) => amount >= safeTotal)
+    .slice(0, 5);
+}
+
 export function addProductLine(lines: CartLine[], product: Product, modifiers: OrderItemModifier[] = []) {
   const key = makeCartLineKey(product.id, modifiers);
   const existing = lines.find((line) => line.key === key);
@@ -47,5 +65,10 @@ export function hasDebtCustomerRequirement(paymentMethod: PaymentMethod, custome
 }
 
 export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boolean) {
-  return snapshot.lines.length > 0 && hasOpenSession && !hasDebtCustomerRequirement(snapshot.paymentMethod, snapshot.customerId);
+  if (snapshot.lines.length === 0 || !hasOpenSession) return false;
+  if (hasDebtCustomerRequirement(snapshot.paymentMethod, snapshot.customerId)) return false;
+  if (snapshot.paymentMethod === "cash") {
+    return cashRemaining(cartTotal(snapshot.lines, snapshot.discount), snapshot.cashReceived) === 0;
+  }
+  return true;
 }
