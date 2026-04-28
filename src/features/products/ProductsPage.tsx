@@ -210,7 +210,7 @@ function ProductDialog({
             </div>
           </div>
         </div>
-        <DialogFooter className="px-6 py-4 border-t bg-muted/30 gap-2 sm:gap-2">
+        <DialogFooter className="px-6 py-4 border-t bg-muted/30">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           <Button disabled={!name.trim() || !categoryId} className="bg-gradient-primary"
             onClick={() => onSubmit({ name: name.trim(), price, cost, categoryId, modifierGroupIds, imageUrl: imageUrl.trim() || undefined })}>
