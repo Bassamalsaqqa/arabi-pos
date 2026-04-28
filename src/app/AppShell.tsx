@@ -62,12 +62,15 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           "bg-sidebar text-sidebar-foreground border-sidebar-border",
           "border-s lg:border-s-0 lg:border-e",
           "flex flex-col transition-transform duration-300",
+          // mobile open vs closed
           open ? "translate-x-0" : dir === "rtl" ? "translate-x-full lg:translate-x-0" : "-translate-x-full lg:translate-x-0",
+          // desktop hidden state
+          desktopVisible ? "" : "lg:hidden",
         ].join(" ")}
         aria-label="Sidebar"
       >
         <div className="px-5 py-5 flex items-center gap-3 border-b border-sidebar-border">
-          <div className="h-11 w-11 rounded-xl bg-gradient-primary flex items-center justify-center shadow-glow overflow-hidden text-primary-foreground font-bold">
+          <div className="h-11 w-11 rounded-xl bg-gradient-primary flex items-center justify-center shadow-glow overflow-hidden text-primary-foreground font-bold shrink-0">
             {logoUrl ? (
               <img src={logoUrl} alt="" className="h-full w-full object-cover" />
             ) : logoPlaceholder ? (
@@ -76,10 +79,20 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
               <StoreIcon className="h-6 w-6" />
             )}
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="font-bold text-base truncate">{sidebarName}</div>
             <div className="text-xs text-sidebar-muted truncate">{sidebarTagline}</div>
           </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden lg:inline-flex h-8 w-8 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-active shrink-0"
+            onClick={hideDesktopSidebar}
+            title={t("sidebar.hide")}
+            aria-label={t("sidebar.hide")}
+          >
+            <PanelLeftClose className="h-4 w-4 rtl:rotate-180" />
+          </Button>
         </div>
 
         <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-1">
