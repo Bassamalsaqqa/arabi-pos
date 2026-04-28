@@ -36,6 +36,11 @@ You are Gemini CLI, an expert software engineer specialized in React, TypeScript
 - **Session Linkage:** Cash expenses require a `cashSessionId`. Non-cash expenses omit it.
 - **Validation:** API throws an error if a cash expense is created without a session ID.
 
+### MVP Contract Decisions
+- **Catalog Management:** Categories, products, and modifiers use deactivation (`active: false`) instead of hard deletion.
+- **Tax Model:** MVP operates on a tax-inclusive/tax-neutral basis; no tax calculations are performed by the frontend.
+- **Receipt Sequence:** Backend must enforce per-store sequential `receiptNumber` generation.
+
 ## Workflow
 - **Research:** Always check `src/types/index.ts` for data models before implementing new features.
 - **Validation:** Run `npm run lint` and `npm run test` after significant changes.
