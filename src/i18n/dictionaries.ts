@@ -98,6 +98,8 @@ const ar = {
   "pos.allCategories": "جميع الأقسام",
   "pos.fullscreen": "ملء الشاشة",
   "pos.exitFullscreen": "إنهاء ملء الشاشة",
+  "sidebar.hide": "إخفاء القائمة",
+  "sidebar.show": "إظهار القائمة",
   "pos.holdCart": "تعليق",
   "pos.resumeHeld": "استرجاع",
   "pos.heldCarts": "الفواتير المعلقة",
