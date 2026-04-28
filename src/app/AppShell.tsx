@@ -34,6 +34,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
   const { t, locale, dir, setLocale } = useI18n();
   const { logout, user } = useAuth();
   const { store } = useStore();
+  const { visible: desktopVisible, hide: hideDesktopSidebar } = useSidebarVisibility();
   const navigate = useNavigate();
   const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
   const sidebarName = sidebarSettings?.displayName || store?.name || t("app.name");
