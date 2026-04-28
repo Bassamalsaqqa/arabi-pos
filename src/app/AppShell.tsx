@@ -140,7 +140,17 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <SidebarVisibilityProvider>
+      <AppShellInner>{children}</AppShellInner>
+    </SidebarVisibilityProvider>
+  );
+}
+
+function AppShellInner({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const { visible, show } = useSidebarVisibility();
+  const { t } = useI18n();
   return (
     <div className="min-h-screen flex w-full bg-background">
       <AppSidebar open={open} onClose={() => setOpen(false)} />
@@ -148,6 +158,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         <MobileTopBar onOpen={() => setOpen(true)} />
         <main className="flex-1 min-w-0">{children}</main>
       </div>
+      {!visible && (
+        <Button
+          onClick={show}
+          size="icon"
+          variant="secondary"
+          title={t("sidebar.show")}
+          aria-label={t("sidebar.show")}
+          className="hidden lg:inline-flex fixed top-4 start-4 z-50 h-10 w-10 rounded-full shadow-lg border bg-card hover:bg-muted"
+        >
+          <PanelLeftOpen className="h-5 w-5 rtl:rotate-180" />
+        </Button>
+      )}
     </div>
   );
 }
