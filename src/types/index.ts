@@ -6,6 +6,21 @@ export type ISODate = string;
 
 export type Currency = string; // e.g. "EGP", "SAR", "AED"
 export type PaymentMethod = "cash" | "card" | "debt";
+export type StoreLocale = "ar" | "en";
+
+export interface StoreAppearanceSettings {
+  primary: string;
+  primaryGlow: string;
+  primarySoft: string;
+  accent: string;
+  accentForeground: string;
+  accentSoft: string;
+  sidebarBackground: string;
+  sidebarForeground: string;
+  sidebarMutedForeground: string;
+  sidebarActiveBackground: string;
+  sidebarActiveForeground: string;
+}
 
 export interface Store {
   id: ID;
@@ -17,6 +32,7 @@ export interface Store {
   /** Free-text business type chosen by the owner (no hardcoded categories). */
   businessType?: string;
   logoUrl?: string;
+  settings?: StoreSettings;
   theme?: StoreThemeSettings;
   sidebar?: StoreSidebarSettings;
 }
@@ -25,10 +41,14 @@ export interface StoreThemeSettings {
   primary: string;
   primaryGlow: string;
   primarySoft: string;
-  sidebar: string;
-  sidebarAccent: string;
+  accent: string;
+  accentForeground: string;
+  accentSoft: string;
+  sidebarBackground: string;
   sidebarForeground: string;
-  sidebarAccentForeground: string;
+  sidebarMutedForeground: string;
+  sidebarActiveBackground: string;
+  sidebarActiveForeground: string;
 }
 
 export interface StoreSidebarSettings {
@@ -36,6 +56,62 @@ export interface StoreSidebarSettings {
   logoInitials?: string;
   displayName?: string;
   tagline?: string;
+  logoPlaceholder?: string;
+}
+
+export interface StoreProfileSettings {
+  storeName: string;
+  businessType: string;
+  phone: string;
+  taxNumber: string;
+  address: string;
+}
+
+export interface StoreCurrencySettings {
+  code: Currency;
+  available: Currency[];
+}
+
+export interface StoreLocalizationSettings {
+  defaultLocale: StoreLocale;
+  availableLocales: StoreLocale[];
+}
+
+export interface StorePaymentSettings {
+  cashEnabled: boolean;
+  cardEnabled: boolean;
+  debtEnabled: boolean;
+}
+
+export interface StoreReceiptSettings {
+  enabled: boolean;
+  includeLogo: boolean;
+  includeTaxNumber: boolean;
+  footerNote: string;
+  placeholder: string;
+}
+
+export interface StoreRoleSettings {
+  enabled: boolean;
+  placeholder: string;
+}
+
+export interface StorePresetSettings {
+  enabled: boolean;
+  businessTypes: string[];
+  categories: string[];
+}
+
+export interface StoreSettings {
+  profile: StoreProfileSettings;
+  appearance: StoreAppearanceSettings;
+  sidebar: StoreSidebarSettings;
+  currency: StoreCurrencySettings;
+  localization: StoreLocalizationSettings;
+  payments: StorePaymentSettings;
+  receipt: StoreReceiptSettings;
+  roles: StoreRoleSettings;
+  presets: StorePresetSettings;
 }
 
 export type UserRole = "owner" | "manager" | "cashier";

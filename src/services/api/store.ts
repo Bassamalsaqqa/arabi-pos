@@ -1,13 +1,212 @@
-import type { Store, User } from "@/types";
+import type {
+  Currency,
+  PaymentMethod,
+  Store,
+  StoreLocale,
+  StoreSettings,
+  User,
+} from "@/types";
 import { currencies, store, users } from "./mockData";
 import { ok } from "./_utils";
 
+const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
+const AVAILABLE_PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "debt"];
+
+function cloneStore(value: Store): Store {
+  if (typeof structuredClone === "function") return structuredClone(value);
+  return JSON.parse(JSON.stringify(value)) as Store;
+}
+
+function initialsFromName(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "POS";
+}
+
+function createDefaultSettings(source: Partial<Store>): StoreSettings {
+  const displayName = source.sidebar?.displayName || source.name || "POS";
+  const businessType = source.businessType || "";
+  const logoUrl = source.sidebar?.logoUrl || source.logoUrl || "";
+  return {
+    profile: {
+      storeName: source.name || displayName,
+      businessType,
+      phone: source.phone || "",
+      taxNumber: source.taxNumber || "",
+      address: source.address || "",
+    },
+    appearance: {
+      primary: source.theme?.primary || "168 76% 36%",
+      primaryGlow: source.theme?.primaryGlow || "168 76% 46%",
+      primarySoft: source.theme?.primarySoft || "168 70% 94%",
+      accent: source.theme?.accent || "38 92% 50%",
+      accentForeground: source.theme?.accentForeground || "30 50% 14%",
+      accentSoft: source.theme?.accentSoft || "38 95% 94%",
+      sidebarBackground: source.theme?.sidebarBackground || "222 36% 12%",
+      sidebarForeground: source.theme?.sidebarForeground || "220 16% 88%",
+      sidebarMutedForeground: source.theme?.sidebarMutedForeground || "220 12% 68%",
+      sidebarActiveBackground: source.theme?.sidebarActiveBackground || "222 30% 18%",
+      sidebarActiveForeground: source.theme?.sidebarActiveForeground || "0 0% 100%",
+    },
+    sidebar: {
+      displayName,
+      tagline: source.sidebar?.tagline || businessType,
+      logoInitials: source.sidebar?.logoInitials || initialsFromName(displayName),
+      logoPlaceholder: source.sidebar?.logoPlaceholder || initialsFromName(displayName),
+      logoUrl,
+    },
+    currency: {
+      code: (source.currency || "EGP") as Currency,
+      available: [...currencies],
+    },
+    localization: {
+      defaultLocale: "ar",
+      availableLocales: [...AVAILABLE_LOCALES],
+    },
+    payments: {
+      cashEnabled: true,
+      cardEnabled: true,
+      debtEnabled: true,
+    },
+    receipt: {
+      enabled: true,
+      includeLogo: true,
+      includeTaxNumber: true,
+      footerNote: "شكرا لزيارتكم",
+      placeholder: "خانة إعداد المستندات المطبوعة ستستكمل قريبا.",
+    },
+    roles: {
+      enabled: false,
+      placeholder: "سيتم توسيع إدارة الصلاحيات بعد اتصال مصدر إدارة المستخدمين.",
+    },
+    presets: {
+      enabled: true,
+      businessTypes: ["مقهى", "مطعم", "سندويشات", "بقالة", "محل بيع استهلاكية"],
+      categories: ["مشروبات ساخنة", "مشروبات باردة", "سندويشات", "حلويات"],
+    },
+  };
+}
+
+function mergeSettings(base: StoreSettings, patch?: Partial<StoreSettings>): StoreSettings {
+  if (!patch) return cloneStore({ ...store, settings: base }).settings!;
+  return {
+    profile: {
+      ...base.profile,
+      ...patch.profile,
+    },
+    appearance: {
+      ...base.appearance,
+      ...patch.appearance,
+    },
+    sidebar: {
+      ...base.sidebar,
+      ...patch.sidebar,
+    },
+    currency: {
+      ...base.currency,
+      ...patch.currency,
+      available: patch.currency?.available ?? base.currency.available,
+    },
+    localization: {
+      ...base.localization,
+      ...patch.localization,
+      availableLocales: patch.localization?.availableLocales ?? base.localization.availableLocales,
+    },
+    payments: {
+      ...base.payments,
+      ...patch.payments,
+    },
+    receipt: {
+      ...base.receipt,
+      ...patch.receipt,
+    },
+    roles: {
+      ...base.roles,
+      ...patch.roles,
+    },
+    presets: {
+      ...base.presets,
+      ...patch.presets,
+      businessTypes: patch.presets?.businessTypes ?? base.presets.businessTypes,
+      categories: patch.presets?.categories ?? base.presets.categories,
+    },
+  };
+}
+
+function syncStoreShape(target: Store): Store {
+  const currentSettings = target.settings ?? createDefaultSettings(target);
+  const mergedSettings = mergeSettings(currentSettings, target.settings);
+  const name = mergedSettings.profile.storeName.trim() || target.name;
+  const logoUrl = mergedSettings.sidebar.logoUrl?.trim() || target.logoUrl || "";
+
+  target.settings = mergedSettings;
+  target.name = name;
+  target.currency = mergedSettings.currency.code;
+  target.phone = mergedSettings.profile.phone;
+  target.address = mergedSettings.profile.address;
+  target.taxNumber = mergedSettings.profile.taxNumber;
+  target.businessType = mergedSettings.profile.businessType;
+  target.logoUrl = logoUrl;
+  target.theme = { ...mergedSettings.appearance };
+  target.sidebar = {
+    ...mergedSettings.sidebar,
+    displayName: mergedSettings.sidebar.displayName?.trim() || name,
+    tagline: mergedSettings.sidebar.tagline?.trim() || mergedSettings.profile.businessType,
+    logoInitials: mergedSettings.sidebar.logoInitials?.trim() || initialsFromName(name),
+    logoPlaceholder: mergedSettings.sidebar.logoPlaceholder?.trim() || initialsFromName(name),
+    logoUrl,
+  };
+  return target;
+}
+
+function applyStorePatch(patch: Partial<Store>) {
+  const settingsBase = store.settings ?? createDefaultSettings(store);
+  const nextSettings = mergeSettings(settingsBase, patch.settings);
+
+  if (patch.theme) {
+    nextSettings.appearance = {
+      ...nextSettings.appearance,
+      ...patch.theme,
+    };
+  }
+
+  if (patch.sidebar) {
+    nextSettings.sidebar = {
+      ...nextSettings.sidebar,
+      ...patch.sidebar,
+    };
+  }
+
+  if (patch.name !== undefined) nextSettings.profile.storeName = patch.name;
+  if (patch.currency !== undefined) nextSettings.currency.code = patch.currency;
+  if (patch.phone !== undefined) nextSettings.profile.phone = patch.phone;
+  if (patch.address !== undefined) nextSettings.profile.address = patch.address;
+  if (patch.taxNumber !== undefined) nextSettings.profile.taxNumber = patch.taxNumber;
+  if (patch.businessType !== undefined) nextSettings.profile.businessType = patch.businessType;
+  if (patch.logoUrl !== undefined) nextSettings.sidebar.logoUrl = patch.logoUrl;
+
+  store.settings = nextSettings;
+  syncStoreShape(store);
+}
+
 export const storeApi = {
-  getCurrentStore: () => ok<Store>({ ...store }),
+  getCurrentStore: () => ok<Store>(syncStoreShape(cloneStore(store))),
+  getStoreSettings: () => ok<StoreSettings>(cloneStore(syncStoreShape(store)).settings!),
   updateStore: (patch: Partial<Store>) => {
-    Object.assign(store, patch);
-    return ok<Store>({ ...store });
+    applyStorePatch(patch);
+    return ok<Store>(cloneStore(syncStoreShape(store)));
+  },
+  updateStoreSettings: (patch: Partial<StoreSettings>) => {
+    applyStorePatch({ settings: patch });
+    return ok<StoreSettings>(cloneStore(syncStoreShape(store)).settings!);
   },
   listCurrencies: () => ok<string[]>([...currencies]),
+  listLocales: () => ok<StoreLocale[]>([...AVAILABLE_LOCALES]),
+  listPaymentMethods: () => ok<PaymentMethod[]>([...AVAILABLE_PAYMENT_METHODS]),
+  listBusinessTypePresets: () => ok<string[]>(cloneStore(syncStoreShape(store)).settings!.presets.businessTypes),
+  listCategoryPresets: () => ok<string[]>(cloneStore(syncStoreShape(store)).settings!.presets.categories),
   listUsers: () => ok<User[]>(users.map((u) => ({ ...u }))),
 };

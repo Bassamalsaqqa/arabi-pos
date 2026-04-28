@@ -1,26 +1,29 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useStore } from "@/app/StoreProvider";
-import type { StoreThemeSettings } from "@/types";
+import type { StoreAppearanceSettings } from "@/types";
 
-/**
- * Lightweight theme customization.
- * Persists primary + sidebar HSL strings in localStorage and writes
- * them into the corresponding CSS variables on :root.
- *
- * Colors are stored as raw HSL component strings ("H S% L%") so they
- * plug straight into `hsl(var(--primary))` etc.
- */
-
-export type ThemeSettings = StoreThemeSettings;
+export type ThemeSettings = StoreAppearanceSettings;
 
 export const DEFAULT_THEME: ThemeSettings = {
   primary: "168 76% 36%",
   primaryGlow: "168 76% 46%",
   primarySoft: "168 70% 94%",
-  sidebar: "222 36% 12%",
-  sidebarAccent: "222 30% 18%",
-  sidebarForeground: "0 0% 98%",
-  sidebarAccentForeground: "0 0% 98%",
+  accent: "38 92% 50%",
+  accentForeground: "30 50% 14%",
+  accentSoft: "38 95% 94%",
+  sidebarBackground: "222 36% 12%",
+  sidebarForeground: "220 16% 88%",
+  sidebarMutedForeground: "220 12% 68%",
+  sidebarActiveBackground: "222 30% 18%",
+  sidebarActiveForeground: "0 0% 100%",
 };
 
 export interface ThemePreset {
@@ -33,24 +36,99 @@ export interface ThemePreset {
 export const THEME_PRESETS: ThemePreset[] = [
   { id: "teal", labelAr: "تركوازي (افتراضي)", labelEn: "Teal", theme: DEFAULT_THEME },
   {
-    id: "indigo", labelAr: "نيلي", labelEn: "Indigo",
-    theme: { ...DEFAULT_THEME, primary: "243 75% 55%", primaryGlow: "243 80% 65%", primarySoft: "243 90% 96%", sidebar: "240 30% 12%", sidebarAccent: "240 25% 18%" },
+    id: "indigo",
+    labelAr: "نيلي",
+    labelEn: "Indigo",
+    theme: {
+      ...DEFAULT_THEME,
+      primary: "243 75% 55%",
+      primaryGlow: "243 80% 65%",
+      primarySoft: "243 90% 96%",
+      accent: "248 90% 60%",
+      accentForeground: "0 0% 100%",
+      accentSoft: "248 100% 96%",
+      sidebarBackground: "240 30% 12%",
+      sidebarForeground: "220 16% 92%",
+      sidebarMutedForeground: "220 12% 70%",
+      sidebarActiveBackground: "240 25% 18%",
+      sidebarActiveForeground: "0 0% 100%",
+    },
   },
   {
-    id: "rose", labelAr: "وردي", labelEn: "Rose",
-    theme: { ...DEFAULT_THEME, primary: "346 77% 49%", primaryGlow: "346 85% 60%", primarySoft: "346 90% 96%", sidebar: "340 25% 14%", sidebarAccent: "340 20% 20%" },
+    id: "rose",
+    labelAr: "وردي",
+    labelEn: "Rose",
+    theme: {
+      ...DEFAULT_THEME,
+      primary: "346 77% 49%",
+      primaryGlow: "346 85% 60%",
+      primarySoft: "346 90% 96%",
+      accent: "346 82% 58%",
+      accentForeground: "0 0% 100%",
+      accentSoft: "346 100% 96%",
+      sidebarBackground: "340 25% 14%",
+      sidebarForeground: "220 16% 94%",
+      sidebarMutedForeground: "220 10% 72%",
+      sidebarActiveBackground: "340 20% 20%",
+      sidebarActiveForeground: "0 0% 100%",
+    },
   },
   {
-    id: "emerald", labelAr: "زمردي", labelEn: "Emerald",
-    theme: { ...DEFAULT_THEME, primary: "152 70% 38%", primaryGlow: "152 70% 48%", primarySoft: "152 80% 94%", sidebar: "160 30% 11%", sidebarAccent: "160 25% 17%" },
+    id: "emerald",
+    labelAr: "زمردي",
+    labelEn: "Emerald",
+    theme: {
+      ...DEFAULT_THEME,
+      primary: "152 70% 38%",
+      primaryGlow: "152 70% 48%",
+      primarySoft: "152 80% 94%",
+      accent: "158 84% 44%",
+      accentForeground: "0 0% 100%",
+      accentSoft: "158 85% 95%",
+      sidebarBackground: "160 30% 11%",
+      sidebarForeground: "220 16% 92%",
+      sidebarMutedForeground: "220 10% 70%",
+      sidebarActiveBackground: "160 25% 17%",
+      sidebarActiveForeground: "0 0% 100%",
+    },
   },
   {
-    id: "amber", labelAr: "كهرماني", labelEn: "Amber",
-    theme: { ...DEFAULT_THEME, primary: "32 95% 50%", primaryGlow: "32 95% 60%", primarySoft: "32 100% 94%", sidebar: "25 30% 13%", sidebarAccent: "25 25% 19%" },
+    id: "amber",
+    labelAr: "كهرماني",
+    labelEn: "Amber",
+    theme: {
+      ...DEFAULT_THEME,
+      primary: "32 95% 50%",
+      primaryGlow: "32 95% 60%",
+      primarySoft: "32 100% 94%",
+      accent: "28 96% 55%",
+      accentForeground: "30 50% 12%",
+      accentSoft: "28 100% 95%",
+      sidebarBackground: "25 30% 13%",
+      sidebarForeground: "220 16% 92%",
+      sidebarMutedForeground: "220 10% 72%",
+      sidebarActiveBackground: "25 25% 19%",
+      sidebarActiveForeground: "0 0% 100%",
+    },
   },
   {
-    id: "slate", labelAr: "رمادي", labelEn: "Slate",
-    theme: { ...DEFAULT_THEME, primary: "215 28% 35%", primaryGlow: "215 28% 45%", primarySoft: "215 25% 94%", sidebar: "220 16% 18%", sidebarAccent: "220 15% 24%" },
+    id: "slate",
+    labelAr: "رمادي",
+    labelEn: "Slate",
+    theme: {
+      ...DEFAULT_THEME,
+      primary: "215 28% 35%",
+      primaryGlow: "215 28% 45%",
+      primarySoft: "215 25% 94%",
+      accent: "215 16% 46%",
+      accentForeground: "0 0% 100%",
+      accentSoft: "215 30% 95%",
+      sidebarBackground: "220 16% 18%",
+      sidebarForeground: "220 14% 92%",
+      sidebarMutedForeground: "220 8% 68%",
+      sidebarActiveBackground: "220 15% 24%",
+      sidebarActiveForeground: "0 0% 100%",
+    },
   },
 ];
 
@@ -62,16 +140,26 @@ function applyToRoot(theme: ThemeSettings) {
   r.style.setProperty("--primary-glow", theme.primaryGlow);
   r.style.setProperty("--primary-soft", theme.primarySoft);
   r.style.setProperty("--ring", theme.primary);
-  r.style.setProperty("--sidebar-background", theme.sidebar);
+  r.style.setProperty("--accent", theme.accent);
+  r.style.setProperty("--accent-foreground", theme.accentForeground);
+  r.style.setProperty("--accent-soft", theme.accentSoft);
+  r.style.setProperty("--sidebar-background", theme.sidebarBackground);
   r.style.setProperty("--sidebar-foreground", theme.sidebarForeground);
-  r.style.setProperty("--sidebar-accent", theme.sidebarAccent);
-  r.style.setProperty("--sidebar-accent-foreground", theme.sidebarAccentForeground);
-  r.style.setProperty("--sidebar-border", theme.sidebarAccent);
+  r.style.setProperty("--sidebar-muted-foreground", theme.sidebarMutedForeground);
+  r.style.setProperty("--sidebar-active-background", theme.sidebarActiveBackground);
+  r.style.setProperty("--sidebar-active-foreground", theme.sidebarActiveForeground);
+  r.style.setProperty("--sidebar-accent", theme.sidebarActiveBackground);
+  r.style.setProperty("--sidebar-accent-foreground", theme.sidebarActiveForeground);
+  r.style.setProperty("--sidebar-border", theme.sidebarActiveBackground);
   r.style.setProperty("--sidebar-primary", theme.primaryGlow);
   r.style.setProperty("--sidebar-ring", theme.primaryGlow);
   r.style.setProperty(
     "--gradient-primary",
     `linear-gradient(135deg, hsl(${theme.primary}), hsl(${theme.primaryGlow}))`,
+  );
+  r.style.setProperty(
+    "--gradient-accent",
+    `linear-gradient(135deg, hsl(${theme.accent}), hsl(${theme.primaryGlow}))`,
   );
   r.style.setProperty(
     "--shadow-glow",
@@ -95,23 +183,30 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     try {
       const raw = localStorage.getItem(LS_KEY);
       if (raw) return { ...DEFAULT_THEME, ...JSON.parse(raw) };
-    } catch {/* ignore */}
+    } catch {
+      // ignore
+    }
     return DEFAULT_THEME;
   });
 
   useEffect(() => {
-    if (store?.theme) setThemeState({ ...DEFAULT_THEME, ...store.theme });
-  }, [store?.theme]);
+    const next = store?.settings?.appearance ?? store?.theme;
+    if (next) setThemeState({ ...DEFAULT_THEME, ...next });
+  }, [store?.settings?.appearance, store?.theme]);
 
   useEffect(() => {
     applyToRoot(theme);
-    try { localStorage.setItem(LS_KEY, JSON.stringify(theme)); } catch {/* ignore */}
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(theme));
+    } catch {
+      // ignore
+    }
   }, [theme]);
 
-  const setTheme = useCallback((t: ThemeSettings) => setThemeState(t), []);
+  const setTheme = useCallback((next: ThemeSettings) => setThemeState(next), []);
   const applyPreset = useCallback((id: string) => {
-    const p = THEME_PRESETS.find((x) => x.id === id);
-    if (p) setThemeState(p.theme);
+    const preset = THEME_PRESETS.find((item) => item.id === id);
+    if (preset) setThemeState(preset.theme);
   }, []);
   const reset = useCallback(() => setThemeState(DEFAULT_THEME), []);
 

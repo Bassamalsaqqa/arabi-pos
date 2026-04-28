@@ -1,32 +1,17 @@
+import { useState, type ComponentType, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import { Globe, LayoutDashboard, LogOut, Package, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
-import { useI18n } from "@/i18n/I18nProvider";
-import type { TranslationKey } from "@/i18n/dictionaries";
+import { Button } from "@/components/ui/button";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
-import {
-  LayoutDashboard,
-  ShoppingCart,
-  Tag,
-  Package,
-  SlidersHorizontal,
-  Wallet,
-  BarChart3,
-  Receipt,
-  Truck,
-  Users,
-  Settings,
-  Store as StoreIcon,
-  LogOut,
-  Globe,
-} from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { TranslationKey } from "@/i18n/dictionaries";
 
 interface NavItem {
   to: string;
   labelKey: Parameters<ReturnType<typeof useI18n>["t"]>[0];
-  icon: React.ComponentType<{ className?: string }>;
+  icon: ComponentType<{ className?: string }>;
 }
 
 const items: NavItem[] = [
@@ -49,10 +34,11 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
   const { logout, user } = useAuth();
   const { store } = useStore();
   const navigate = useNavigate();
-  const sidebarName = store?.sidebar?.displayName || store?.name || t("app.name");
-  const sidebarTagline = store?.sidebar?.tagline || store?.businessType || t("app.tagline");
-  const logoUrl = store?.sidebar?.logoUrl || store?.logoUrl;
-  const logoInitials = store?.sidebar?.logoInitials || sidebarName.slice(0, 2).toUpperCase();
+  const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
+  const sidebarName = sidebarSettings?.displayName || store?.name || t("app.name");
+  const sidebarTagline = sidebarSettings?.tagline || store?.businessType || t("app.tagline");
+  const logoUrl = sidebarSettings?.logoUrl || store?.logoUrl;
+  const logoPlaceholder = sidebarSettings?.logoPlaceholder || sidebarSettings?.logoInitials || sidebarName.slice(0, 2).toUpperCase();
 
   const handleLogout = async () => {
     await logout();
@@ -61,7 +47,6 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
 
   return (
     <>
-      {/* Mobile/tablet overlay */}
       {open && (
         <div
           className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden"
@@ -83,15 +68,15 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           <div className="h-11 w-11 rounded-xl bg-gradient-primary flex items-center justify-center shadow-glow overflow-hidden text-primary-foreground font-bold">
             {logoUrl ? (
               <img src={logoUrl} alt="" className="h-full w-full object-cover" />
-            ) : logoInitials ? (
-              <span className="text-sm">{logoInitials}</span>
+            ) : logoPlaceholder ? (
+              <span className="text-sm">{logoPlaceholder}</span>
             ) : (
               <StoreIcon className="h-6 w-6" />
             )}
           </div>
           <div className="min-w-0">
             <div className="font-bold text-base truncate">{sidebarName}</div>
-            <div className="text-xs text-sidebar-foreground/60 truncate">{sidebarTagline}</div>
+            <div className="text-xs text-sidebar-muted truncate">{sidebarTagline}</div>
           </div>
         </div>
 
@@ -102,8 +87,8 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
               to={it.to}
               end={it.to === "/"}
               onClick={onClose}
-              className="group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
-              activeClassName="!bg-sidebar-accent !text-sidebar-accent-foreground shadow-sm"
+              className="group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-sidebar-muted hover:bg-sidebar-active hover:text-sidebar-active-foreground transition-colors"
+              activeClassName="!bg-sidebar-active !text-sidebar-active-foreground shadow-sm"
             >
               <it.icon className="h-5 w-5 shrink-0 opacity-90 group-hover:opacity-100" />
               <span className="truncate">{t(it.labelKey)}</span>
@@ -115,19 +100,19 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           <Button
             variant="ghost"
             size="sm"
-            className="w-full justify-start gap-2 text-sidebar-foreground/80 hover:text-sidebar-accent-foreground hover:bg-sidebar-accent"
+            className="w-full justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-active"
             onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
           >
             <Globe className="h-4 w-4" />
             {locale === "ar" ? "English" : "العربية"}
           </Button>
           <div className="px-2 py-2 flex items-center gap-3">
-            <div className="h-9 w-9 rounded-full bg-sidebar-accent flex items-center justify-center font-semibold">
+            <div className="h-9 w-9 rounded-full bg-sidebar-active flex items-center justify-center font-semibold">
               {user?.name?.[0] ?? "?"}
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium truncate">{user?.name}</div>
-              <div className="text-xs text-sidebar-foreground/60">{t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}</div>
+              <div className="text-xs text-sidebar-muted">{t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}</div>
             </div>
             <Button size="icon" variant="ghost" onClick={handleLogout} title={t("nav.logout")}>
               <LogOut className="h-4 w-4" />
@@ -139,7 +124,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="min-h-screen flex w-full bg-background">
@@ -155,6 +140,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 function MobileTopBar({ onOpen }: { onOpen: () => void }) {
   const { t } = useI18n();
   const { store } = useStore();
+  const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
   return (
     <header className="lg:hidden sticky top-0 z-20 bg-background/80 backdrop-blur border-b">
       <div className="px-4 h-14 flex items-center justify-between">
@@ -163,9 +149,9 @@ function MobileTopBar({ onOpen }: { onOpen: () => void }) {
           className="p-2 rounded-lg hover:bg-muted"
           aria-label="Open menu"
         >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
         </button>
-        <div className="font-semibold">{store?.sidebar?.displayName || store?.name || t("app.name")}</div>
+        <div className="font-semibold">{sidebarSettings?.displayName || store?.name || t("app.name")}</div>
         <div className="w-9" />
       </div>
     </header>

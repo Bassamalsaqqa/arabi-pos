@@ -1,197 +1,624 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Check, RotateCcw, CreditCard, Wallet } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useStore } from "@/app/StoreProvider";
-import { useTheme, THEME_PRESETS, DEFAULT_THEME } from "@/app/ThemeProvider";
-import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { DEFAULT_THEME, THEME_PRESETS, useTheme } from "@/app/ThemeProvider";
+import type { StoreSettings } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Check, RotateCcw, Palette } from "lucide-react";
-import { toast } from "sonner";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { SettingsSection } from "./components/SettingsSection";
+
+function cloneSettings(settings: StoreSettings): StoreSettings {
+  return JSON.parse(JSON.stringify(settings)) as StoreSettings;
+}
+
+function splitLines(value: string) {
+  return value
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
 
 export default function SettingsPage() {
   const { t, locale } = useI18n();
   const { store, refresh } = useStore();
   const { theme, setTheme, applyPreset, reset } = useTheme();
-  const { data: currencies = [] } = useQuery({ queryKey: ["settings", "currencies"], queryFn: () => api.store.listCurrencies() });
 
-  const [name, setName] = useState("");
-  const [businessType, setBusinessType] = useState("");
-  const [currency, setCurrency] = useState("ILS");
-  const [phone, setPhone] = useState("");
-  const [taxNumber, setTaxNumber] = useState("");
-  const [address, setAddress] = useState("");
-  const [logoUrl, setLogoUrl] = useState("");
-  const [sidebarDisplayName, setSidebarDisplayName] = useState("");
-  const [sidebarTagline, setSidebarTagline] = useState("");
+  const { data: storeSettings } = useQuery({
+    queryKey: ["settings", "store"],
+    queryFn: () => api.store.getStoreSettings(),
+  });
+  const { data: currencies = [] } = useQuery({
+    queryKey: ["settings", "currencies"],
+    queryFn: () => api.store.listCurrencies(),
+  });
+  const { data: locales = [] } = useQuery({
+    queryKey: ["settings", "locales"],
+    queryFn: () => api.store.listLocales(),
+  });
+  const { data: paymentMethods = [] } = useQuery({
+    queryKey: ["settings", "payment-methods"],
+    queryFn: () => api.store.listPaymentMethods(),
+  });
+  const { data: businessTypePresets = [] } = useQuery({
+    queryKey: ["settings", "business-type-presets"],
+    queryFn: () => api.store.listBusinessTypePresets(),
+  });
+  const { data: categoryPresets = [] } = useQuery({
+    queryKey: ["settings", "category-presets"],
+    queryFn: () => api.store.listCategoryPresets(),
+  });
+
+  const [draft, setDraft] = useState<StoreSettings | null>(null);
 
   useEffect(() => {
-    if (store) {
-      setName(store.name);
-      setBusinessType(store.businessType ?? "");
-      setCurrency(store.currency);
-      setPhone(store.phone ?? "");
-      setTaxNumber(store.taxNumber ?? "");
-      setAddress(store.address ?? "");
-      setLogoUrl(store.sidebar?.logoUrl ?? store.logoUrl ?? "");
-      setSidebarDisplayName(store.sidebar?.displayName ?? store.name);
-      setSidebarTagline(store.sidebar?.tagline ?? store.businessType ?? "");
+    if (storeSettings) {
+      setDraft(cloneSettings(storeSettings));
     }
-  }, [store]);
+  }, [storeSettings]);
+
+  const settings = draft ?? storeSettings ?? store?.settings ?? null;
+  const copy = useMemo(() => (
+    locale === "ar"
+      ? {
+          saved: "تم حفظ الإعدادات",
+          ownerArea: "مساحة المالك",
+          storeProfile: "الملف التجاري",
+          storeProfileHint: "البيانات الأساسية التي تظهر في مواضع التطبيق المختلفة.",
+          themeCustomization: "تخصيص المظهر",
+          themeCustomizationHint: "اختر ألوان الاستخدام الرئيسية والشريط الجانبي.",
+          sidebarCustomization: "تخصيص الشريط الجانبي",
+          sidebarCustomizationHint: "الاسم، الشعار، والنص التوضيحي يتحكم بالهوية البصرية في كل الشاشات.",
+          storeDisplayName: "اسم الظهور",
+          sidebarPreview: "معاينة الشريط",
+          logoUrl: "رابط الشعار",
+          logoPlaceholder: "بديل الشعار",
+          sidebarTagline: "النص التوضيحي",
+          currencySettings: "إعداد العملة",
+          currencySettingsHint: "العملة الافتراضية وقائمة العملات المتاحة.",
+          availableCurrencies: "العملات المتاحة",
+          languageSettings: "إعدادات اللغة",
+          languageSettingsHint: "اختر اللغة الافتراضية واللغات المتاحة للمتجر.",
+          defaultLanguage: "اللغة الافتراضية",
+          languageArabic: "العربية",
+          languageEnglish: "English",
+          languageArabicHint: "تعمل باتجاه RTL.",
+          languageEnglishHint: "تعمل باتجاه LTR.",
+          paymentMethods: "طرق الدفع",
+          paymentMethodsHint: "تمكين الطرق التي يسمح بها المتجر في شاشة البيع.",
+          paymentMethod: { cash: "تسديد نقداً", card: "بطاقة", debt: "دين" },
+          receiptSettings: "إعدادات الفاتورة",
+          receiptSettingsHint: "التحكم الأولي بمركبات المطبوعات في المستقبل.",
+          receiptEnabled: "تمكين الفاتورة",
+          receiptEnabledHint: "تمكين إصدار مخرجات البيع.",
+          receiptIncludeLogo: "إظهار الشعار",
+          receiptIncludeTaxNumber: "إظهار الرقم الضريبي",
+          receiptFooterNote: "ملاحظة التذييل",
+          receiptPlaceholderTitle: "قالب الفاتورة",
+          rolesSettings: "إعدادات الصلاحيات",
+          rolesSettingsHint: "مرجع للتوسع الفني في مرحلة لاحقة.",
+          rolesEnabled: "تمكين الصلاحيات",
+          rolesEnabledHint: "الحقوق المتقدمة ستكون متاحة بعد اتصال الخادم.",
+          rolesPlaceholderTitle: "قالب الصلاحيات",
+          businessPresets: "قوالب النشاط",
+          businessPresetsHint: "أداة تنظيم جاهزة للاستخدام في المستقبل.",
+          presetsEnabled: "تمكين القوالب",
+          presetsEnabledHint: "القوالب ستعمل كمدخل بادئ عند اتصال الخادم.",
+          businessTypes: "أنواع النشاط",
+          categoryPresets: "تصنيفات الأقسام",
+          presetsPlaceholderTitle: "قالب القوالب",
+          presetsPlaceholderHint: "سيتم ربط هذه القوالب بخدمة مستقبلية لإدارة البيانات.",
+          saveChanges: "حفظ التغييرات",
+          themeReset: "استرجاع الافتراضي",
+        }
+      : {
+          saved: "Settings saved",
+          ownerArea: "Owner area",
+          storeProfile: "Store profile",
+          storeProfileHint: "Core details shown across the app.",
+          themeCustomization: "Theme customization",
+          themeCustomizationHint: "Choose the primary and sidebar colors used by the UI.",
+          sidebarCustomization: "Sidebar customization",
+          sidebarCustomizationHint: "Name, logo, and tagline define the visible store identity.",
+          storeDisplayName: "Display name",
+          sidebarPreview: "Sidebar preview",
+          logoUrl: "Logo URL",
+          logoPlaceholder: "Logo placeholder",
+          sidebarTagline: "Tagline",
+          currencySettings: "Currency settings",
+          currencySettingsHint: "Default currency and the supported currency list.",
+          availableCurrencies: "Available currencies",
+          languageSettings: "Language settings",
+          languageSettingsHint: "Choose the default language and the languages the store can use.",
+          defaultLanguage: "Default language",
+          languageArabic: "Arabic",
+          languageEnglish: "English",
+          languageArabicHint: "Uses RTL direction.",
+          languageEnglishHint: "Uses LTR direction.",
+          paymentMethods: "Payment methods",
+          paymentMethodsHint: "Enable the payment methods the store accepts at checkout.",
+          paymentMethod: { cash: "Cash payment", card: "Card payment", debt: "On account" },
+          receiptSettings: "Receipt settings",
+          receiptSettingsHint: "Placeholder control surface for printed receipts.",
+          receiptEnabled: "Enable receipts",
+          receiptEnabledHint: "Allow printed sale output.",
+          receiptIncludeLogo: "Show logo",
+          receiptIncludeTaxNumber: "Show tax number",
+          receiptFooterNote: "Footer note",
+          receiptPlaceholderTitle: "Receipt template",
+          rolesSettings: "Roles settings",
+          rolesSettingsHint: "Placeholder for future permission management.",
+          rolesEnabled: "Enable roles",
+          rolesEnabledHint: "Advanced permissions will be added when user management is connected.",
+          rolesPlaceholderTitle: "Roles template",
+          businessPresets: "Business presets",
+          businessPresetsHint: "Seed presets for future quick setup flows.",
+          presetsEnabled: "Enable presets",
+          presetsEnabledHint: "Presets will act as starter values once backend persistence exists.",
+          businessTypes: "Business types",
+          categoryPresets: "Category presets",
+          presetsPlaceholderTitle: "Preset template",
+          presetsPlaceholderHint: "These presets will later connect to a persisted control service.",
+          saveChanges: "Save changes",
+          themeReset: "Reset to default",
+        }
+  ), [locale]);
 
   const saveMut = useMutation({
-    mutationFn: () => api.store.updateStore({
-      name,
-      businessType,
-      currency,
-      phone,
-      taxNumber,
-      address,
-      logoUrl,
-      theme,
-      sidebar: {
-        ...(store?.sidebar ?? {}),
-        displayName: sidebarDisplayName.trim() || name,
-        tagline: sidebarTagline.trim(),
-        logoUrl: logoUrl.trim(),
-      },
-    }),
-    onSuccess: () => { refresh(); toast.success(t("common.save")); },
+    mutationFn: () => {
+      if (!draft) throw new Error("settings not ready");
+      return api.store.updateStoreSettings(draft);
+    },
+    onSuccess: async (saved) => {
+      setDraft(cloneSettings(saved));
+      await refresh();
+      toast.success(copy.saved);
+    },
   });
+
+  const updateProfile = (patch: Partial<StoreSettings["profile"]>) => {
+    setDraft((current) => (current ? { ...current, profile: { ...current.profile, ...patch } } : current));
+  };
+
+  const updateAppearance = (patch: Partial<StoreSettings["appearance"]>) => {
+    setDraft((current) => {
+      if (!current) return current;
+      const next = { ...current, appearance: { ...current.appearance, ...patch } };
+      setTheme({ ...DEFAULT_THEME, ...next.appearance });
+      return next;
+    });
+  };
+
+  const updateSidebar = (patch: Partial<StoreSettings["sidebar"]>) => {
+    setDraft((current) => (current ? { ...current, sidebar: { ...current.sidebar, ...patch } } : current));
+  };
+
+  const updateCurrency = (code: string) => {
+    setDraft((current) => (current ? { ...current, currency: { ...current.currency, code } } : current));
+  };
+
+  const updateLocalization = (patch: Partial<StoreSettings["localization"]>) => {
+    setDraft((current) => (current ? { ...current, localization: { ...current.localization, ...patch } } : current));
+  };
+
+  const updatePayments = (patch: Partial<StoreSettings["payments"]>) => {
+    setDraft((current) => (current ? { ...current, payments: { ...current.payments, ...patch } } : current));
+  };
+
+  const updateReceipt = (patch: Partial<StoreSettings["receipt"]>) => {
+    setDraft((current) => (current ? { ...current, receipt: { ...current.receipt, ...patch } } : current));
+  };
+
+  const updateRoles = (patch: Partial<StoreSettings["roles"]>) => {
+    setDraft((current) => (current ? { ...current, roles: { ...current.roles, ...patch } } : current));
+  };
+
+  const updatePresets = (patch: Partial<StoreSettings["presets"]>) => {
+    setDraft((current) => (current ? { ...current, presets: { ...current.presets, ...patch } } : current));
+  };
+
+  const currentTheme = useMemo(() => settings?.appearance ?? theme, [settings?.appearance, theme]);
+  const sidebarName = settings?.sidebar.displayName || settings?.profile.storeName || store?.name || t("app.name");
+
+  if (!settings) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("settings.title")} />
+        <div className="card-surface p-6 text-sm text-muted-foreground">{t("common.empty")}</div>
+      </PageContainer>
+    );
+  }
+
+  const themePresetId = THEME_PRESETS.find((preset) =>
+    preset.theme.primary === currentTheme.primary &&
+    preset.theme.accent === currentTheme.accent &&
+    preset.theme.sidebarBackground === currentTheme.sidebarBackground &&
+    preset.theme.sidebarActiveBackground === currentTheme.sidebarActiveBackground,
+  )?.id;
+
+  const save = () => saveMut.mutate();
 
   return (
     <PageContainer>
-      <PageHeader title={t("settings.title")} />
+      <PageHeader
+        title={t("settings.title")}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => { reset(); updateAppearance(DEFAULT_THEME); }}>
+              <RotateCcw className="h-4 w-4" />
+              {copy.themeReset}
+            </Button>
+            <Button className="bg-gradient-primary gap-2" onClick={save} disabled={saveMut.isPending}>
+              <Check className="h-4 w-4" />
+              {copy.saveChanges}
+            </Button>
+          </div>
+        }
+      />
 
-      {/* Store info */}
-      <div className="card-surface p-6 max-w-3xl mb-6">
-        <div className="grid sm:grid-cols-2 gap-5">
-          <div className="space-y-1.5">
-            <Label>{t("settings.storeName")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="grid gap-6 xl:grid-cols-2">
+        <SettingsSection
+          title={copy.storeProfile}
+          description={copy.storeProfileHint}
+          actions={<Badge variant="secondary">{copy.ownerArea}</Badge>}
+        >
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field label={t("settings.storeName")}>
+              <Input value={settings.profile.storeName} onChange={(e) => updateProfile({ storeName: e.target.value })} />
+            </Field>
+            <Field label={t("settings.businessType")}>
+              <Input value={settings.profile.businessType} onChange={(e) => updateProfile({ businessType: e.target.value })} placeholder={t("settings.businessTypeHint")} />
+            </Field>
+            <Field label={t("common.phone")}>
+              <Input value={settings.profile.phone} onChange={(e) => updateProfile({ phone: e.target.value })} dir="ltr" className="num" />
+            </Field>
+            <Field label={t("settings.taxNumber")}>
+              <Input value={settings.profile.taxNumber} onChange={(e) => updateProfile({ taxNumber: e.target.value })} dir="ltr" className="num" />
+            </Field>
+            <Field label={t("settings.address")} className="sm:col-span-2">
+              <Textarea value={settings.profile.address} onChange={(e) => updateProfile({ address: e.target.value })} rows={3} />
+            </Field>
           </div>
-          <div className="space-y-1.5">
-            <Label>{t("settings.businessType")}</Label>
-            <Input value={businessType} onChange={(e) => setBusinessType(e.target.value)} placeholder={t("settings.businessTypeHint")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t("settings.currency")}</Label>
-            <Select value={currency} onValueChange={setCurrency}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {currencies.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>{locale === "ar" ? "اسم الشريط الجانبي" : "Sidebar name"}</Label>
-            <Input value={sidebarDisplayName} onChange={(e) => setSidebarDisplayName(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{locale === "ar" ? "وصف الشريط الجانبي" : "Sidebar tagline"}</Label>
-            <Input value={sidebarTagline} onChange={(e) => setSidebarTagline(e.target.value)} />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label>{locale === "ar" ? "رابط الشعار" : "Logo URL"}</Label>
-            <Input value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} dir="ltr" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t("common.phone")}</Label>
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} className="num" dir="ltr" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t("settings.taxNumber")}</Label>
-            <Input value={taxNumber} onChange={(e) => setTaxNumber(e.target.value)} className="num" dir="ltr" />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label>{t("settings.address")}</Label>
-            <Input value={address} onChange={(e) => setAddress(e.target.value)} />
-          </div>
-        </div>
-        <div className="mt-6 flex justify-end">
-          <Button className="bg-gradient-primary" onClick={() => saveMut.mutate()} disabled={saveMut.isPending}>
-            {t("common.save")}
-          </Button>
-        </div>
-      </div>
+        </SettingsSection>
 
-      {/* Theme */}
-      <div className="card-surface p-6 max-w-3xl">
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-primary-soft text-primary flex items-center justify-center">
-              <Palette className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-bold text-lg leading-tight">{t("settings.theme")}</h2>
-              <p className="text-xs text-muted-foreground">{t("settings.themePreset")}</p>
-            </div>
-          </div>
-          <Button variant="ghost" size="sm" onClick={reset} className="gap-1.5">
-            <RotateCcw className="h-3.5 w-3.5" />
-            {t("settings.themeReset")}
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
-          {THEME_PRESETS.map((p) => {
-            const active = p.theme.primary === theme.primary && p.theme.sidebar === theme.sidebar;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => applyPreset(p.id)}
-                className={`relative text-start rounded-xl border-2 p-3 transition-all hover:shadow-md ${active ? "border-primary shadow-md" : "border-border"}`}
-              >
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="h-8 w-8 rounded-lg" style={{ background: `linear-gradient(135deg, hsl(${p.theme.primary}), hsl(${p.theme.primaryGlow}))` }} />
-                  <div className="h-8 w-8 rounded-lg" style={{ background: `hsl(${p.theme.sidebar})` }} />
-                </div>
-                <div className="text-sm font-semibold">{locale === "ar" ? p.labelAr : p.labelEn}</div>
-                {active && (
-                  <div className="absolute top-2 end-2 h-5 w-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
-                    <Check className="h-3 w-3" />
+        <SettingsSection
+          title={copy.themeCustomization}
+          description={copy.themeCustomizationHint}
+          actions={themePresetId ? <Badge>{themePresetId}</Badge> : null}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            {THEME_PRESETS.map((preset) => {
+              const active = preset.id === themePresetId;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    applyPreset(preset.id);
+                    updateAppearance(preset.theme);
+                  }}
+                  className={`relative rounded-xl border p-3 text-start transition-shadow hover:shadow-md ${active ? "border-primary shadow-md" : "border-border"}`}
+                >
+                  <div className="mb-3 flex items-center gap-2">
+                    <div className="h-8 w-8 rounded-lg" style={{ background: `linear-gradient(135deg, hsl(${preset.theme.primary}), hsl(${preset.theme.primaryGlow}))` }} />
+                    <div className="h-8 w-8 rounded-lg" style={{ background: `hsl(${preset.theme.sidebarBackground})` }} />
                   </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
+                  <div className="text-sm font-semibold">{locale === "ar" ? preset.labelAr : preset.labelEn}</div>
+                  {active ? (
+                    <div className="absolute end-2 top-2 rounded-full bg-primary p-1 text-primary-foreground">
+                      <Check className="h-3 w-3" />
+                    </div>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="grid sm:grid-cols-2 gap-5">
-          <ColorField
-            label={t("settings.primaryColor")}
-            value={theme.primary}
-            onChange={(hsl, glow, soft) => setTheme({ ...theme, primary: hsl, primaryGlow: glow, primarySoft: soft })}
-            kind="primary"
-          />
-          <ColorField
-            label={t("settings.sidebarColor")}
-            value={theme.sidebar}
-            onChange={(hsl, accent) => setTheme({ ...theme, sidebar: hsl, sidebarAccent: accent })}
-            kind="sidebar"
-          />
-        </div>
+          <div className="mt-6 grid gap-5 sm:grid-cols-2">
+            <ColorControl
+              label={t("settings.primaryColor")}
+              value={currentTheme.primary}
+              onChange={(hex) => updateAppearance(hexToThemePatch(hex, "primary"))}
+            />
+            <ColorControl
+              label={locale === "ar" ? "لون التمييز" : "Accent color"}
+              value={currentTheme.accent}
+              onChange={(hex) => updateAppearance(hexToThemePatch(hex, "accent"))}
+            />
+            <ColorControl
+              label={locale === "ar" ? "خلفية الشريط الجانبي" : "Sidebar background"}
+              value={currentTheme.sidebarBackground}
+              onChange={(hex) => updateAppearance(hexToThemePatch(hex, "sidebarBackground"))}
+            />
+            <ColorControl
+              label={locale === "ar" ? "لون نص الشريط الجانبي" : "Sidebar text color"}
+              value={currentTheme.sidebarForeground}
+              onChange={(hex) => updateAppearance(hexToThemePatch(hex, "sidebarForeground"))}
+            />
+            <ColorControl
+              label={locale === "ar" ? "لون النص الهامس بالشريط الجانبي" : "Sidebar muted text"}
+              value={currentTheme.sidebarMutedForeground}
+              onChange={(hex) => updateAppearance(hexToThemePatch(hex, "sidebarMutedForeground"))}
+            />
+            <ColorControl
+              label={locale === "ar" ? "خلفية العنصر النشط" : "Active item background"}
+              value={currentTheme.sidebarActiveBackground}
+              onChange={(hex) => updateAppearance(hexToThemePatch(hex, "sidebarActiveBackground"))}
+            />
+            <ColorControl
+              label={locale === "ar" ? "لون نص العنصر النشط" : "Active item text"}
+              value={currentTheme.sidebarActiveForeground}
+              onChange={(hex) => updateAppearance(hexToThemePatch(hex, "sidebarActiveForeground"))}
+            />
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title={copy.sidebarCustomization}
+          description={copy.sidebarCustomizationHint}
+        >
+          <div className="grid gap-5">
+            <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-center">
+              <Field label={copy.storeDisplayName}>
+                <Input value={settings.sidebar.displayName} onChange={(e) => updateSidebar({ displayName: e.target.value })} />
+              </Field>
+              <div className="rounded-xl border bg-muted/30 p-4">
+                <div className="mb-2 text-xs font-medium text-muted-foreground">{copy.sidebarPreview}</div>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl bg-sidebar-active text-sidebar-active-foreground font-semibold">
+                    {settings.sidebar.logoUrl ? (
+                      <img src={settings.sidebar.logoUrl} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="text-xs">{settings.sidebar.logoPlaceholder || settings.sidebar.logoInitials || "POS"}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold">{sidebarName}</div>
+                    <div className="truncate text-xs text-sidebar-muted">{settings.sidebar.tagline || settings.profile.businessType}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <Field label={copy.logoUrl}>
+              <Input value={settings.sidebar.logoUrl || ""} onChange={(e) => updateSidebar({ logoUrl: e.target.value })} dir="ltr" />
+            </Field>
+            <Field label={copy.logoPlaceholder}>
+              <Input value={settings.sidebar.logoPlaceholder || ""} onChange={(e) => updateSidebar({ logoPlaceholder: e.target.value })} />
+            </Field>
+            <Field label={copy.sidebarTagline}>
+              <Input value={settings.sidebar.tagline || ""} onChange={(e) => updateSidebar({ tagline: e.target.value })} />
+            </Field>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title={copy.currencySettings}
+          description={copy.currencySettingsHint}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t("settings.currency")}>
+              <Select value={settings.currency.code} onValueChange={updateCurrency}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {currencies.map((currency) => (
+                    <SelectItem key={currency} value={currency}>{currency}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label={copy.availableCurrencies}>
+              <div className="flex flex-wrap gap-2 rounded-md border bg-muted/20 p-3">
+                {currencies.map((currency) => (
+                  <Badge key={currency} variant={currency === settings.currency.code ? "default" : "secondary"}>{currency}</Badge>
+                ))}
+              </div>
+            </Field>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title={copy.languageSettings}
+          description={copy.languageSettingsHint}
+        >
+          <div className="grid gap-5">
+            <Field label={copy.defaultLanguage}>
+              <Select value={settings.localization.defaultLocale} onValueChange={(value) => updateLocalization({ defaultLocale: value as StoreSettings["localization"]["defaultLocale"] })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {locales.map((localeCode) => (
+                    <SelectItem key={localeCode} value={localeCode}>
+                      {localeCode === "ar" ? copy.languageArabic : copy.languageEnglish}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {locales.map((localeCode) => {
+                const checked = settings.localization.availableLocales.includes(localeCode);
+                return (
+                  <label key={localeCode} className="flex items-center gap-3 rounded-xl border px-4 py-3">
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={(next) => {
+                        const availableLocales = next
+                          ? Array.from(new Set([...settings.localization.availableLocales, localeCode]))
+                          : settings.localization.availableLocales.filter((item) => item !== localeCode);
+                        updateLocalization({ availableLocales: availableLocales.length ? availableLocales : [settings.localization.defaultLocale] });
+                      }}
+                    />
+                    <div>
+                      <div className="font-medium">{localeCode === "ar" ? copy.languageArabic : copy.languageEnglish}</div>
+                      <div className="text-xs text-muted-foreground">{localeCode === "ar" ? copy.languageArabicHint : copy.languageEnglishHint}</div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title={copy.paymentMethods}
+          description={copy.paymentMethodsHint}
+        >
+          <div className="grid gap-3">
+            {paymentMethods.map((method) => {
+              const checked =
+                method === "cash" ? settings.payments.cashEnabled :
+                method === "card" ? settings.payments.cardEnabled :
+                settings.payments.debtEnabled;
+              return (
+                <label key={method} className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-xl bg-primary-soft text-primary flex items-center justify-center">
+                      {method === "cash" ? <Wallet className="h-5 w-5" /> : <CreditCard className="h-5 w-5" />}
+                    </div>
+                    <div>
+                      <div className="font-medium">
+                        {method === "cash" ? t("pos.cash") : method === "card" ? t("pos.card") : t("pos.debt")}
+                      </div>
+                      <div className="text-xs text-muted-foreground">{copy.paymentMethod[method as "cash" | "card" | "debt"]}</div>
+                    </div>
+                  </div>
+                  <Switch
+                    checked={checked}
+                    onCheckedChange={(next) => {
+                      if (method === "cash") updatePayments({ cashEnabled: next });
+                      if (method === "card") updatePayments({ cardEnabled: next });
+                      if (method === "debt") updatePayments({ debtEnabled: next });
+                    }}
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title={copy.receiptSettings}
+          description={copy.receiptSettingsHint}
+        >
+          <div className="grid gap-4">
+            <div className="flex items-center justify-between rounded-xl border px-4 py-3">
+              <div>
+                <div className="font-medium">{copy.receiptEnabled}</div>
+                <div className="text-xs text-muted-foreground">{copy.receiptEnabledHint}</div>
+              </div>
+              <Switch checked={settings.receipt.enabled} onCheckedChange={(next) => updateReceipt({ enabled: next })} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex items-center gap-3 rounded-xl border px-4 py-3">
+                <Checkbox checked={settings.receipt.includeLogo} onCheckedChange={(next) => updateReceipt({ includeLogo: Boolean(next) })} />
+                <span>{copy.receiptIncludeLogo}</span>
+              </label>
+              <label className="flex items-center gap-3 rounded-xl border px-4 py-3">
+                <Checkbox checked={settings.receipt.includeTaxNumber} onCheckedChange={(next) => updateReceipt({ includeTaxNumber: Boolean(next) })} />
+                <span>{copy.receiptIncludeTaxNumber}</span>
+              </label>
+            </div>
+            <Field label={copy.receiptFooterNote}>
+              <Textarea value={settings.receipt.footerNote} onChange={(e) => updateReceipt({ footerNote: e.target.value })} rows={3} />
+            </Field>
+            <div className="rounded-xl border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
+              <div className="font-medium text-foreground">{copy.receiptPlaceholderTitle}</div>
+              <p className="mt-1">{settings.receipt.placeholder}</p>
+            </div>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title={copy.rolesSettings}
+          description={copy.rolesSettingsHint}
+        >
+          <div className="grid gap-4">
+            <div className="flex items-center justify-between rounded-xl border px-4 py-3">
+              <div>
+                <div className="font-medium">{copy.rolesEnabled}</div>
+                <div className="text-xs text-muted-foreground">{copy.rolesEnabledHint}</div>
+              </div>
+              <Switch checked={settings.roles.enabled} onCheckedChange={(next) => updateRoles({ enabled: next })} />
+            </div>
+            <div className="rounded-xl border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
+              <div className="font-medium text-foreground">{copy.rolesPlaceholderTitle}</div>
+              <p className="mt-1">{settings.roles.placeholder}</p>
+            </div>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title={copy.businessPresets}
+          description={copy.businessPresetsHint}
+        >
+          <div className="grid gap-4">
+            <div className="flex items-center justify-between rounded-xl border px-4 py-3">
+              <div>
+                <div className="font-medium">{copy.presetsEnabled}</div>
+                <div className="text-xs text-muted-foreground">{copy.presetsEnabledHint}</div>
+              </div>
+              <Switch checked={settings.presets.enabled} onCheckedChange={(next) => updatePresets({ enabled: next })} />
+            </div>
+            <Field label={copy.businessTypes}>
+              <Textarea
+                value={(settings.presets.businessTypes.length ? settings.presets.businessTypes : businessTypePresets).join("\n")}
+                onChange={(e) => updatePresets({ businessTypes: splitLines(e.target.value) })}
+                rows={4}
+              />
+            </Field>
+            <Field label={copy.categoryPresets}>
+              <Textarea
+                value={(settings.presets.categories.length ? settings.presets.categories : categoryPresets).join("\n")}
+                onChange={(e) => updatePresets({ categories: splitLines(e.target.value) })}
+                rows={4}
+              />
+            </Field>
+            <div className="rounded-xl border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
+              <div className="font-medium text-foreground">{copy.presetsPlaceholderTitle}</div>
+              <p className="mt-1">{copy.presetsPlaceholderHint}</p>
+            </div>
+          </div>
+        </SettingsSection>
       </div>
     </PageContainer>
   );
 }
 
-interface ColorFieldProps {
+function Field({
+  label,
+  children,
+  className,
+}: {
   label: string;
-  value: string;
-  kind: "primary" | "sidebar";
-  onChange: (hsl: string, second: string, third?: string) => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`space-y-1.5 ${className ?? ""}`}>
+      <Label>{label}</Label>
+      {children}
+    </div>
+  );
 }
 
-/**
- * Color picker that converts hex <-> HSL strings used by our CSS vars,
- * and derives sensible related shades (glow/soft for primary, accent for sidebar).
- */
-function ColorField({ label, value, kind, onChange }: ColorFieldProps) {
+function ColorControl({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (hex: string) => void;
+}) {
   const hex = hslStringToHex(value);
   return (
     <div className="space-y-1.5">
@@ -200,37 +627,50 @@ function ColorField({ label, value, kind, onChange }: ColorFieldProps) {
         <input
           type="color"
           value={hex}
-          onChange={(e) => {
-            const { h, s, l } = hexToHsl(e.target.value);
-            const main = `${h} ${s}% ${l}%`;
-            if (kind === "primary") {
-              const glow = `${h} ${s}% ${Math.min(95, l + 10)}%`;
-              const soft = `${h} ${Math.max(40, s - 6)}% 94%`;
-              onChange(main, glow, soft);
-            } else {
-              const accent = `${h} ${Math.max(15, s - 6)}% ${Math.min(30, l + 6)}%`;
-              onChange(main, accent);
-            }
-          }}
-          className="h-10 w-14 rounded-md border cursor-pointer bg-transparent"
+          onChange={(e) => onChange(e.target.value)}
+          className="h-10 w-14 rounded-md border bg-transparent cursor-pointer"
           aria-label={label}
         />
-        <Input dir="ltr" value={hex} readOnly className="font-mono text-sm uppercase" />
+        <Input value={hex} readOnly dir="ltr" className="font-mono text-sm uppercase" />
       </div>
     </div>
   );
 }
 
-// --- color utilities ---
+function hexToHsl(hex: string): { h: number; s: number; l: number } {
+  const clean = hex.replace("#", "");
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
 
-function hslStringToHex(hsl: string): string {
-  const m = hsl.match(/(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%/);
-  if (!m) return "#000000";
-  return hslToHex(Number(m[1]), Number(m[2]), Number(m[3]));
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      case b:
+        h = (r - g) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+
+  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
 }
 
 function hslToHex(h: number, s: number, l: number): string {
-  s /= 100; l /= 100;
+  s /= 100;
+  l /= 100;
   const k = (n: number) => (n + h / 30) % 12;
   const a = s * Math.min(l, 1 - l);
   const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
@@ -238,26 +678,46 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
 }
 
-function hexToHsl(hex: string): { h: number; s: number; l: number } {
-  const m = hex.replace("#", "");
-  const r = parseInt(m.slice(0, 2), 16) / 255;
-  const g = parseInt(m.slice(2, 4), 16) / 255;
-  const b = parseInt(m.slice(4, 6), 16) / 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  let h = 0, s = 0;
-  const l = (max + min) / 2;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
-      case g: h = (b - r) / d + 2; break;
-      case b: h = (r - g) / d + 4; break;
-    }
-    h /= 6;
-  }
-  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+function hslStringToHex(hsl: string): string {
+  const match = hsl.match(/(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%/);
+  if (!match) return "#000000";
+  return hslToHex(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
-// Export for potential future use
-export { DEFAULT_THEME };
+function hexToThemePatch(hex: string, field: keyof StoreSettings["appearance"]): Partial<StoreSettings["appearance"]> {
+  const { h, s, l } = hexToHsl(hex);
+  const main = `${h} ${s}% ${l}%`;
+  if (field === "primary") {
+    return {
+      primary: main,
+      primaryGlow: `${h} ${s}% ${Math.min(95, l + 10)}%`,
+      primarySoft: `${h} ${Math.max(40, s - 6)}% 94%`,
+    };
+  }
+  if (field === "accent") {
+    return {
+      accent: main,
+      accentForeground: l > 55 ? "30 50% 12%" : "0 0% 100%",
+      accentSoft: `${h} ${Math.max(35, s - 10)}% ${Math.min(96, l + 35)}%`,
+    };
+  }
+  if (field === "sidebarBackground") {
+    return {
+      sidebarBackground: main,
+      sidebarActiveBackground: `${h} ${Math.max(18, s - 6)}% ${Math.min(30, l + 6)}%`,
+    };
+  }
+  if (field === "sidebarForeground") {
+    return { sidebarForeground: main };
+  }
+  if (field === "sidebarMutedForeground") {
+    return { sidebarMutedForeground: main };
+  }
+  if (field === "sidebarActiveBackground") {
+    return { sidebarActiveBackground: main };
+  }
+  if (field === "sidebarActiveForeground") {
+    return { sidebarActiveForeground: main };
+  }
+  return {};
+}
