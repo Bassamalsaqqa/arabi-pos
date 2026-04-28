@@ -4,7 +4,8 @@ import type { CartLine, PosCartSnapshot } from "@/features/pos/types";
 import { canCompleteCart, cashChangeDue, cashRemaining, cashTenderOptions } from "@/features/pos/utils/cart";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { ordersApi, type CreateOrderInput } from "@/services/api/orders";
-import { orders } from "@/services/api/mockData";
+import { expenses, orders } from "@/services/api/mockData";
+import { expensesApi } from "@/services/api/expenses";
 
 const product: Product = {
   id: "p_test",
@@ -74,6 +75,7 @@ describe("POS order contract", () => {
     try {
       expect(order.status).toBe("completed");
       expect(order.cashSessionId).toBe("cs_contract_test");
+      expect(order.receiptNumber).toMatch(/^R-\d{6}$/);
     } finally {
       const createdIndex = orders.findIndex((item) => item.id === order.id);
       if (createdIndex >= 0) orders.splice(createdIndex, 1);
@@ -140,6 +142,34 @@ describe("POS order contract", () => {
     expect(() => ordersApi.create({ ...input, cashSessionId: undefined } as unknown as CreateOrderInput)).toThrow(
       "cashSessionId is required to create a completed POS order",
     );
+  });
+});
+
+describe("Expense contract", () => {
+  it("allows non-cash expenses without a cash session id", async () => {
+    const expense = await expensesApi.create({
+      category: "Contract test",
+      amount: 10,
+      paymentMethod: "card",
+      createdByUserId: "u_test",
+    });
+
+    try {
+      expect(expense.paymentMethod).toBe("card");
+      expect(expense.cashSessionId).toBeUndefined();
+    } finally {
+      const createdIndex = expenses.findIndex((item) => item.id === expense.id);
+      if (createdIndex >= 0) expenses.splice(createdIndex, 1);
+    }
+  });
+
+  it("rejects cash expenses without a cash session id", () => {
+    expect(() => expensesApi.create({
+      category: "Contract test",
+      amount: 10,
+      paymentMethod: "cash",
+      createdByUserId: "u_test",
+    })).toThrow("cashSessionId is required for cash expenses");
   });
 });
 

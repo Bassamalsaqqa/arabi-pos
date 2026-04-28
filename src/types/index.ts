@@ -218,6 +218,7 @@ export interface Payment {
 export interface Order {
   id: ID;
   storeId: ID;
+  receiptNumber: string;
   cashSessionId?: ID;
   cashierId: ID;
   items: OrderItem[];
@@ -231,12 +232,15 @@ export interface Order {
   note?: string;
 }
 
+export type ExpensePaymentMethod = "cash" | "card" | "transfer" | "other";
+
 export interface Expense {
   id: ID;
   storeId: ID;
   cashSessionId?: ID;
   category: string; // free-text label, configurable
   amount: number;
+  paymentMethod: ExpensePaymentMethod;
   note?: string;
   createdAt: ISODate;
   createdByUserId: ID;

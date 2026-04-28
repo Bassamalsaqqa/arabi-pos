@@ -12,6 +12,14 @@ export interface CreateOrderInput {
   note?: string;
 }
 
+function nextReceiptNumber() {
+  const maxReceipt = orders.reduce((max, order) => {
+    const numericPart = Number(order.receiptNumber?.replace(/\D/g, "") || 0);
+    return Math.max(max, numericPart);
+  }, 0);
+  return `R-${String(maxReceipt + 1).padStart(6, "0")}`;
+}
+
 export const ordersApi = {
   list: (params?: { today?: boolean; limit?: number }) => {
     let arr = orders.filter((o) => o.storeId === getCurrentStoreId());
@@ -44,6 +52,7 @@ export const ordersApi = {
     const order: Order = {
       id: uid("o"),
       storeId: getCurrentStoreId(),
+      receiptNumber: nextReceiptNumber(),
       cashSessionId: input.cashSessionId,
       cashierId: input.cashierId,
       items, subtotal, discount: input.discount, total, payments,

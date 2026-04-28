@@ -224,8 +224,8 @@ export const cashSessions: CashSession[] = [
 ];
 
 export const expenses: Expense[] = [
-  { id: "e_1", storeId: STORE_ID, category: "مواصلات", amount: 50, createdAt: new Date().toISOString(), createdByUserId: "u_2" },
-  { id: "e_2", storeId: STORE_ID, category: "صيانة", amount: 120, createdAt: new Date(Date.now() - 86400000).toISOString(), createdByUserId: "u_1" },
+  { id: "e_1", storeId: STORE_ID, category: "مواصلات", amount: 50, paymentMethod: "other", createdAt: new Date().toISOString(), createdByUserId: "u_2" },
+  { id: "e_2", storeId: STORE_ID, category: "صيانة", amount: 120, paymentMethod: "other", createdAt: new Date(Date.now() - 86400000).toISOString(), createdByUserId: "u_1" },
 ];
 
 function mkOrder(i: number, totals: { method: "cash" | "card" | "debt"; items: Array<{ pid: string; qty: number }> }): Order {
@@ -239,7 +239,7 @@ function mkOrder(i: number, totals: { method: "cash" | "card" | "debt"; items: A
   });
   const subtotal = lineItems.reduce((s, x) => s + x.lineTotal, 0);
   return {
-    id: `o_${i}`, storeId: STORE_ID, cashierId: "u_2",
+    id: `o_${i}`, storeId: STORE_ID, receiptNumber: `R-${String(i).padStart(6, "0")}`, cashierId: "u_2",
     items: lineItems, subtotal, discount: 0, total: subtotal,
     payments: [{ id: `pay_${i}`, method: totals.method, amount: subtotal }],
     status: "completed",

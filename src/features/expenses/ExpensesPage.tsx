@@ -25,7 +25,7 @@ export default function ExpensesPage() {
 
   const createMut = useMutation({
     mutationFn: (d: { category: string; amount: number; note?: string }) =>
-      api.expenses.create({ ...d, createdByUserId: user?.id ?? "u_1" }),
+      api.expenses.create({ ...d, paymentMethod: "other", createdByUserId: user?.id ?? "u_1" }),
     onSuccess: () => { qc.invalidateQueries(); toast.success(t("common.save")); setOpen(false); },
   });
   const removeMut = useMutation({

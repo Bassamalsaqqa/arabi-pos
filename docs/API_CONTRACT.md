@@ -1,0 +1,851 @@
+# Frontend API Contract
+
+This document describes the current frontend-facing API and data contracts used by `src/services/api/*` and `src/types/index.ts`. The current implementation is a mock API; Laravel controllers should preserve these shapes unless a frontend migration is planned.
+
+## Global Rules
+
+- All business data is scoped to a `Store` through `storeId`.
+- Authenticated requests should derive `storeId` from auth/session context, not from client input.
+- API responses must be JSON only, including errors.
+- IDs are strings. Dates are ISO strings.
+- Numeric money fields are numbers in the store currency unless explicitly documented otherwise.
+- The backend must recalculate totals, line totals, balances, debt totals, and cash session totals. Reject invalid frontend totals.
+- Orders are never hard deleted. Use statuses and audit fields for lifecycle changes.
+- Valid order statuses are `held`, `completed`, `voided`, `refunded`, `partially_refunded`.
+- Completed POS order creation requires `cashSessionId`.
+- Completed POS orders must receive a human-readable sequential `receiptNumber`.
+- Order items are price snapshots. They must not depend on future product or modifier price changes.
+- `Payment.amount` means amount applied to the order total.
+- `Payment.tenderedAmount` and `Payment.changeAmount` are cash-only and should normally be absent for card/debt.
+- Debt order payment requires `customerId`.
+- MVP tax behavior: no tax calculation. All prices are tax-inclusive or tax-neutral, and order totals do not calculate tax.
+
+Suggested JSON error shape:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "cashSessionId is required",
+    "details": {}
+  }
+}
+```
+
+## Auth
+
+TypeScript source types: `User`, `UserRole`
+
+### POST `/api/auth/login`
+
+Request:
+
+```ts
+{
+  username: string;
+  password: string;
+}
+```
+
+Response:
+
+```ts
+User
+```
+
+`User` required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  name: string;
+  username: string;
+  role: "owner" | "manager" | "cashier";
+  active: boolean;
+  createdAt: ISODate;
+}
+```
+
+Invariants:
+
+- Reject inactive users.
+- Return JSON errors for invalid credentials.
+- Future backend should set an HTTP-only session cookie or return the chosen token contract.
+
+### POST `/api/auth/logout`
+
+Request: none.
+
+Response:
+
+```ts
+{ ok: true }
+```
+
+### GET `/api/auth/current`
+
+Response:
+
+```ts
+User | null
+```
+
+## Store Current And Settings
+
+TypeScript source types: `Store`, `StoreSettings`, `StoreThemeSettings`, `StoreSidebarSettings`, `StoreLocale`, `PaymentMethod`
+
+### GET `/api/store/current`
+
+Response:
+
+```ts
+Store
+```
+
+`Store` required fields:
+
+```ts
+{
+  id: ID;
+  name: string;
+  currency: Currency;
+}
+```
+
+Optional fields:
+
+```ts
+{
+  phone?: string;
+  address?: string;
+  taxNumber?: string;
+  businessType?: string;
+  logoUrl?: string;
+  settings?: StoreSettings;
+  theme?: StoreThemeSettings;
+  sidebar?: StoreSidebarSettings;
+}
+```
+
+### PATCH `/api/store/current`
+
+Request:
+
+```ts
+Partial<Store>
+```
+
+Response:
+
+```ts
+Store
+```
+
+### GET `/api/store/settings`
+
+Response:
+
+```ts
+StoreSettings
+```
+
+Required settings groups:
+
+```ts
+{
+  profile: StoreProfileSettings;
+  appearance: StoreAppearanceSettings;
+  sidebar: StoreSidebarSettings;
+  currency: StoreCurrencySettings;
+  localization: StoreLocalizationSettings;
+  payments: StorePaymentSettings;
+  receipt: StoreReceiptSettings;
+  roles: StoreRoleSettings;
+  presets: StorePresetSettings;
+}
+```
+
+### PATCH `/api/store/settings`
+
+Request:
+
+```ts
+Partial<StoreSettings>
+```
+
+Response:
+
+```ts
+StoreSettings
+```
+
+Additional lookup endpoints:
+
+- GET `/api/store/currencies` -> `Currency[]`
+- GET `/api/store/locales` -> `StoreLocale[]`
+- GET `/api/store/payment-methods` -> `PaymentMethod[]`
+- GET `/api/store/business-type-presets` -> `string[]`
+- GET `/api/store/category-presets` -> `string[]`
+- GET `/api/store/users` -> `User[]`
+
+Invariants:
+
+- Store settings drive theme, sidebar display, currency, language, and available payment methods.
+- Do not trust client-sent `storeId`; infer it from authenticated context.
+
+## Categories
+
+TypeScript source type: `Category`
+
+Required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  name: string;
+  sortOrder: number;
+  active: boolean;
+}
+```
+
+Optional fields:
+
+```ts
+{ color?: string }
+```
+
+Endpoints:
+
+- GET `/api/categories` -> `Category[]`
+- GET `/api/categories/colors` -> `string[]`
+- POST `/api/categories`
+- PATCH `/api/categories/{id}`
+- PATCH `/api/categories/{id}/deactivate`
+
+Create request:
+
+```ts
+Omit<Category, "id" | "storeId">
+```
+
+Update request:
+
+```ts
+Partial<Category>
+```
+
+Invariants:
+
+- Categories are store-scoped.
+- `sortOrder` controls display order.
+- Categories must not be hard deleted after products or orders may reference them. Deactivation sets `active = false`.
+
+## Products
+
+TypeScript source type: `Product`
+
+Required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  categoryId: ID;
+  name: string;
+  price: number;
+  active: boolean;
+  modifierGroupIds: ID[];
+}
+```
+
+Optional fields:
+
+```ts
+{
+  cost?: number;
+  sku?: string;
+  imageUrl?: string;
+}
+```
+
+Endpoints:
+
+- GET `/api/products?categoryId={id}&search={query}` -> `Product[]`
+- POST `/api/products`
+- PATCH `/api/products/{id}`
+- PATCH `/api/products/{id}/deactivate`
+
+Create request:
+
+```ts
+Omit<Product, "id" | "storeId">
+```
+
+Update request:
+
+```ts
+Partial<Product>
+```
+
+Invariants:
+
+- Product prices are mutable catalog prices.
+- Completed order items must snapshot `name`, `unitPrice`, and modifier prices at sale time.
+- Products must not be hard deleted after orders may reference them. Deactivation sets `active = false`.
+
+## Modifier Groups And Options
+
+TypeScript source types: `ModifierGroup`, `ModifierOption`, `ModifierSelectionType`
+
+`ModifierGroup` required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  name: string;
+  selectionType: "single" | "multiple";
+  required: boolean;
+  options: ModifierOption[];
+}
+```
+
+`ModifierGroup` optional fields:
+
+```ts
+{
+  minSelect?: number;
+  maxSelect?: number;
+}
+```
+
+`ModifierOption` required fields:
+
+```ts
+{
+  id: ID;
+  groupId: ID;
+  name: string;
+  priceDelta: number;
+}
+```
+
+Endpoints:
+
+- GET `/api/modifier-groups` -> `ModifierGroup[]`
+- GET `/api/modifier-groups?ids[]=id` -> `ModifierGroup[]`
+- POST `/api/modifier-groups`
+- PATCH `/api/modifier-groups/{id}`
+- PATCH `/api/modifier-groups/{id}/deactivate`
+- POST `/api/modifier-groups/{groupId}/options`
+- PATCH `/api/modifier-groups/{groupId}/options/{optionId}/deactivate`
+
+Create group request:
+
+```ts
+Omit<ModifierGroup, "id" | "storeId" | "options"> & {
+  options?: Omit<ModifierOption, "id" | "groupId">[];
+}
+```
+
+Add option request:
+
+```ts
+Omit<ModifierOption, "id" | "groupId">
+```
+
+Invariants:
+
+- Modifier groups are store-scoped.
+- Options belong to a group.
+- Order item modifiers must snapshot `name` and `priceDelta`.
+- Modifier groups/options must not be hard deleted after orders may reference them. Prefer deactivation or archival flags.
+
+## Cash Sessions
+
+TypeScript source type: `CashSession`
+
+Required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  openedByUserId: ID;
+  openedAt: ISODate;
+  openingFloat: number;
+  status: "open" | "closed";
+}
+```
+
+Optional fields:
+
+```ts
+{
+  closedAt?: ISODate;
+  closingAmount?: number;
+  expectedCash?: number;
+  difference?: number;
+  notes?: string;
+}
+```
+
+Endpoints:
+
+- GET `/api/cash-sessions/current` -> `CashSession | null`
+- GET `/api/cash-sessions` -> `CashSession[]`
+- POST `/api/cash-sessions/open`
+- POST `/api/cash-sessions/{id}/close`
+- GET `/api/cash-sessions/{id}/stats`
+
+Open request:
+
+```ts
+{
+  openingFloat: number;
+  openedByUserId: string;
+  notes?: string;
+}
+```
+
+Close request:
+
+```ts
+{
+  closingAmount: number;
+}
+```
+
+Stats response:
+
+```ts
+{
+  orders: number;
+  totalSales: number;
+  cashSales: number;
+  cardSales: number;
+  debtSales: number;
+  expenses: number;
+  expectedCash: number;
+} | null
+```
+
+Invariants:
+
+- Completed POS orders require an open cash session and explicit `cashSessionId`.
+- Only one open cash session per store should be allowed.
+- Backend should calculate `expectedCash = openingFloat + cash payments - cash expenses`.
+
+## Orders
+
+TypeScript source types: `Order`, `OrderItem`, `OrderItemModifier`, `OrderStatus`, `CreateOrderInput`
+
+`Order` required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  receiptNumber: string;
+  cashierId: ID;
+  items: OrderItem[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  payments: Payment[];
+  status: "held" | "completed" | "voided" | "refunded" | "partially_refunded";
+  createdAt: ISODate;
+}
+```
+
+`Order` optional fields:
+
+```ts
+{
+  cashSessionId?: ID;
+  customerId?: ID;
+  note?: string;
+}
+```
+
+Completed POS order creation request:
+
+```ts
+{
+  cashierId: string;
+  cashSessionId: string;
+  items: Array<Omit<OrderItem, "id" | "lineTotal"> & { lineTotal?: number }>;
+  discount: number;
+  payments: Array<Omit<Payment, "id">>;
+  customerId?: string;
+  note?: string;
+}
+```
+
+Endpoints:
+
+- GET `/api/orders?today=true&limit=10` -> `Order[]`
+- POST `/api/orders` -> `Order`
+
+`OrderItem` snapshot required fields:
+
+```ts
+{
+  id: ID;
+  productId: ID;
+  name: string;
+  unitPrice: number;
+  quantity: number;
+  modifiers: OrderItemModifier[];
+  lineTotal: number;
+}
+```
+
+`OrderItemModifier` snapshot required fields:
+
+```ts
+{
+  groupId: ID;
+  optionId: ID;
+  name: string;
+  priceDelta: number;
+}
+```
+
+Invariants:
+
+- Completed POS order creation requires `cashSessionId`.
+- Completed POS orders must receive a per-store sequential human-readable `receiptNumber`. The mock API uses `R-000001` style local sequencing; Laravel must enforce per-store uniqueness and sequencing transactionally.
+- Backend must verify `cashSessionId` belongs to the current store and is open.
+- Backend must recalculate:
+  - each `lineTotal = (unitPrice + sum(modifier.priceDelta)) * quantity`
+  - `subtotal = sum(lineTotal)`
+  - `total = max(0, subtotal - discount)`
+  - payment applied amounts against `total`
+- MVP tax behavior is tax-inclusive/tax-neutral. Do not calculate or add tax fields to order totals yet.
+- Never hard delete orders.
+- Use `voided`, not `void`.
+- Order item `name`, `unitPrice`, modifier `name`, modifier `priceDelta`, and `lineTotal` are sale-time snapshots.
+
+## Payments
+
+TypeScript source types: `Payment`, `PaymentMethod`
+
+Required fields:
+
+```ts
+{
+  id: ID;
+  method: "cash" | "card" | "debt";
+  amount: number;
+}
+```
+
+Optional fields:
+
+```ts
+{
+  tenderedAmount?: number;
+  changeAmount?: number;
+  customerId?: ID;
+}
+```
+
+Payment is embedded in `Order.payments`. There is no standalone payment endpoint in the current frontend contract.
+
+Invariants:
+
+- `amount` is the amount applied to the order total.
+- For cash:
+  - `tenderedAmount` is amount handed over by the customer.
+  - `changeAmount` is amount returned to the customer.
+  - `tenderedAmount >= amount`.
+  - `changeAmount = tenderedAmount - amount`.
+- For card and debt, `tenderedAmount` and `changeAmount` should be absent.
+- Debt payment requires `customerId`.
+
+## Customers And Customer Debts
+
+TypeScript source types: `Customer`, `CustomerDebt`, `CustomerDebtType`
+
+`Customer` required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  name: string;
+  totalDebt: number;
+}
+```
+
+`Customer` optional fields:
+
+```ts
+{
+  phone?: string;
+  note?: string;
+}
+```
+
+`CustomerDebt` required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  customerId: ID;
+  customerName: string;
+  type: "charge" | "payment";
+  amount: number;
+  createdAt: ISODate;
+}
+```
+
+`CustomerDebt` optional fields:
+
+```ts
+{
+  orderId?: ID;
+  note?: string;
+}
+```
+
+Endpoints:
+
+- GET `/api/customers` -> `Customer[]`
+- POST `/api/customers` -> `Customer`
+- GET `/api/customers/{customerId}/debts` -> `CustomerDebt[]`
+- POST `/api/customers/{customerId}/payments` -> `CustomerDebt | null`
+- GET `/api/customer-debts/total-outstanding` -> `number`
+
+Create customer request:
+
+```ts
+Omit<Customer, "id" | "storeId" | "totalDebt">
+```
+
+Record payment request:
+
+```ts
+{
+  amount: number;
+  note?: string;
+}
+```
+
+Invariants:
+
+- Debt order creation should add a `CustomerDebt` charge and increase `Customer.totalDebt`.
+- Debt payment records reduce `Customer.totalDebt`, never below zero.
+- Backend should recalculate customer debt totals from ledger entries or maintain them transactionally.
+
+## Expenses
+
+TypeScript source type: `Expense`
+
+Expense payment method:
+
+```ts
+"cash" | "card" | "transfer" | "other"
+```
+
+Required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  category: string;
+  amount: number;
+  paymentMethod: "cash" | "card" | "transfer" | "other";
+  createdAt: ISODate;
+  createdByUserId: ID;
+}
+```
+
+Optional fields:
+
+```ts
+{
+  cashSessionId?: ID;
+  note?: string;
+}
+```
+
+Endpoints:
+
+- GET `/api/expenses?today=true` -> `Expense[]`
+- POST `/api/expenses` -> `Expense`
+- PATCH `/api/expenses/{id}/void` -> `{ ok: true }`
+
+Create request:
+
+```ts
+Omit<Expense, "id" | "storeId" | "createdAt" | "cashSessionId"> & {
+  cashSessionId?: string;
+}
+```
+
+Invariants:
+
+- Expenses are store-scoped.
+- If `paymentMethod = "cash"`, `cashSessionId` is required and must point to an open session in the current store.
+- If `paymentMethod` is `card`, `transfer`, or `other`, `cashSessionId` may be omitted.
+- Expenses should not be hard deleted after backend implementation; use void/audit semantics.
+
+## Supplier Bills
+
+TypeScript source types: `Supplier`, `SupplierBill`, `SupplierBillPayment`
+
+`Supplier` required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  name: string;
+}
+```
+
+`Supplier` optional fields:
+
+```ts
+{
+  phone?: string;
+  note?: string;
+}
+```
+
+`SupplierBill` required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  supplierId: ID;
+  supplierName: string;
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  createdAt: ISODate;
+  status: "unpaid" | "partial" | "paid";
+  payments: SupplierBillPayment[];
+}
+```
+
+`SupplierBill` optional fields:
+
+```ts
+{
+  invoiceNumber?: string;
+  dueDate?: ISODate;
+  note?: string;
+}
+```
+
+`SupplierBillPayment` required fields:
+
+```ts
+{
+  id: ID;
+  billId: ID;
+  amount: number;
+  paidAt: ISODate;
+  method: "cash" | "card" | "transfer";
+}
+```
+
+Optional payment fields:
+
+```ts
+{ note?: string }
+```
+
+Endpoints:
+
+- GET `/api/suppliers` -> `Supplier[]`
+- POST `/api/suppliers` -> `Supplier`
+- GET `/api/supplier-bills` -> `SupplierBill[]`
+- POST `/api/supplier-bills` -> `SupplierBill`
+- POST `/api/supplier-bills/{billId}/payments` -> `SupplierBill | null`
+
+Create supplier request:
+
+```ts
+Omit<Supplier, "id" | "storeId">
+```
+
+Create bill request:
+
+```ts
+{
+  supplierId: string;
+  supplierName: string;
+  invoiceNumber?: string;
+  totalAmount: number;
+  dueDate?: string;
+  note?: string;
+}
+```
+
+Pay bill request:
+
+```ts
+{
+  amount: number;
+  method: "cash" | "card" | "transfer";
+  note?: string;
+}
+```
+
+Invariants:
+
+- Backend must recalculate `paidAmount`, `remainingAmount`, and `status`.
+- Supplier bills are store-scoped.
+
+## Reports Daily
+
+TypeScript source type: `DailySalesSummary`
+
+Endpoint:
+
+- GET `/api/reports/daily?date=YYYY-MM-DD` -> `DailySalesSummary`
+
+Response:
+
+```ts
+{
+  date: ISODate;
+  totalSales: number;
+  totalOrders: number;
+  totalCash: number;
+  totalCard: number;
+  totalDebt: number;
+  totalDiscount: number;
+  totalExpenses: number;
+  estimatedProfit: number;
+  topProducts: Array<{
+    productId: ID;
+    name: string;
+    quantity: number;
+    total: number;
+  }>;
+}
+```
+
+Invariants:
+
+- Reports are store-scoped.
+- Backend should derive report values from persisted orders, payments, expenses, and product cost snapshots or cost policy.
+- Current frontend expects a single-day summary.
+
+## Remaining Backend Blockers
+
+- `Order.cashSessionId` is optional in the general `Order` type to allow held/refunded historical shapes, but completed POS creation requires it.
+- Cash session stats in the mock include fallback date-based matching for old seed orders without `cashSessionId`. Backend should rely on explicit `cashSessionId` for completed orders.
+- Refund and void workflows are typed but not yet represented by dedicated frontend endpoints.
+- Card payment authorization details are not modeled yet.
+- Fiscal receipt compliance, receipt printing layout, and receipt settings remain placeholders.

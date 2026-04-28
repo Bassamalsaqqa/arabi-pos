@@ -26,9 +26,15 @@ You are Gemini CLI, an expert software engineer specialized in React, TypeScript
 
 ### POS Contract Hardening
 - **Order Statuses:** Standardized lifecycle: `held`, `completed`, `voided`, `refunded`, `partially_refunded`.
+- **Receipt Numbering:** Every order now generates a sequential `receiptNumber` (e.g., `R-000001`).
 - **Session Linkage:** Every order now explicitly requires a `cashSessionId`.
 - **Payload Consistency:** `buildPosOrderInput` utility ensures consistent order data structure across the app.
 - **Snapshot Preservation:** Order items preserve critical data (price, modifiers) at the time of sale.
+
+### Expense Contract Hardening
+- **Payment Methods:** Expenses now include a `paymentMethod` (`cash`, `card`, `transfer`, `other`).
+- **Session Linkage:** Cash expenses require a `cashSessionId`. Non-cash expenses omit it.
+- **Validation:** API throws an error if a cash expense is created without a session ID.
 
 ## Workflow
 - **Research:** Always check `src/types/index.ts` for data models before implementing new features.
