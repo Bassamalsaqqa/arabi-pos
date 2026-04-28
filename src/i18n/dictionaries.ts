@@ -307,6 +307,8 @@ const en: Record<TranslationKey, string> = {
   "pos.allCategories": "All categories",
   "pos.fullscreen": "Fullscreen",
   "pos.exitFullscreen": "Exit fullscreen",
+  "sidebar.hide": "Hide sidebar",
+  "sidebar.show": "Show sidebar",
   "pos.holdCart": "Hold",
   "pos.resumeHeld": "Resume",
   "pos.heldCarts": "Held tickets",
