@@ -200,7 +200,7 @@ export const storeApi = {
     return ok<Store>(cloneStore(syncStoreShape(store)));
   },
   updateStoreSettings: (patch: Partial<StoreSettings>) => {
-    applyStorePatch({ settings: patch });
+    applyStorePatch({ settings: patch as StoreSettings });
     return ok<StoreSettings>(cloneStore(syncStoreShape(store)).settings!);
   },
   listCurrencies: () => ok<string[]>([...currencies]),
