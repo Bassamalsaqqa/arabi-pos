@@ -1,6 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { Globe, LayoutDashboard, LogOut, Package, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
+import { Globe, LayoutDashboard, LogOut, Package, PanelLeftClose, PanelLeftOpen, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
+import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
 import { NavLink } from "@/components/NavLink";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/app/AuthProvider";
