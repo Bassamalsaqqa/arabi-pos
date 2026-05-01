@@ -1,4 +1,4 @@
-import type { Order, OrderItem, Payment } from "@/types";
+import type { Order, OrderItem, OrderStatus, Payment } from "@/types";
 import { orders, customers, customerDebts } from "./mockData";
 import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
@@ -12,21 +12,52 @@ export interface CreateOrderInput {
   note?: string;
 }
 
-function nextReceiptNumber() {
+export interface RefundLineInput {
+  /** OrderItem id from the original order. */
+  orderItemId: string;
+  /** Quantity being refunded (must be <= original quantity not yet refunded). */
+  quantity: number;
+}
+
+export interface CreateRefundInput {
+  originalOrderId: string;
+  cashierId: string;
+  cashSessionId: string;
+  lines: RefundLineInput[];
+  /** Method used to issue the refund. */
+  refundMethod: "cash" | "card" | "debt";
+  customerId?: string;
+  note?: string;
+}
+
+function nextReceiptNumber(prefix = "R") {
   const maxReceipt = orders.reduce((max, order) => {
     const numericPart = Number(order.receiptNumber?.replace(/\D/g, "") || 0);
     return Math.max(max, numericPart);
   }, 0);
-  return `R-${String(maxReceipt + 1).padStart(6, "0")}`;
+  return `${prefix}-${String(maxReceipt + 1).padStart(6, "0")}`;
 }
 
 export const ordersApi = {
-  list: (params?: { today?: boolean; limit?: number }) => {
+  list: (params?: { today?: boolean; limit?: number; search?: string }) => {
     let arr = orders.filter((o) => o.storeId === getCurrentStoreId());
     if (params?.today) arr = arr.filter((o) => isToday(o.createdAt));
+    if (params?.search) {
+      const q = params.search.trim().toLowerCase();
+      if (q) {
+        arr = arr.filter((o) =>
+          o.receiptNumber.toLowerCase().includes(q) ||
+          o.items.some((it) => it.name.toLowerCase().includes(q)),
+        );
+      }
+    }
     arr = [...arr].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
     if (params?.limit) arr = arr.slice(0, params.limit);
     return ok(arr.map((o) => ({ ...o })));
+  },
+  getById: (id: string) => {
+    const order = orders.find((o) => o.id === id && o.storeId === getCurrentStoreId());
+    return ok(order ? { ...order } : null);
   },
   create: (input: CreateOrderInput) => {
     if (!input.cashSessionId) {
@@ -60,10 +91,11 @@ export const ordersApi = {
       customerId: input.customerId,
       createdAt: new Date().toISOString(),
       note: input.note,
+      refundedAmount: 0,
     };
     orders.unshift(order);
 
-    // If any payment is on debt, charge the customer.
+    // Charge debt for any debt payments.
     const debtPayments = payments.filter((p) => p.method === "debt");
     for (const dp of debtPayments) {
       const cid = dp.customerId ?? input.customerId;
@@ -78,5 +110,93 @@ export const ordersApi = {
     }
 
     return ok(order);
+  },
+  refund: (input: CreateRefundInput) => {
+    const original = orders.find((o) => o.id === input.originalOrderId && o.storeId === getCurrentStoreId());
+    if (!original) throw new Error("original order not found");
+    if (original.refundOfOrderId) throw new Error("cannot refund a refund");
+
+    // Already refunded quantities per item.
+    const alreadyRefunded: Record<string, number> = {};
+    for (const o of orders) {
+      if (o.refundOfOrderId !== original.id) continue;
+      for (const it of o.items) alreadyRefunded[it.productId] = (alreadyRefunded[it.productId] || 0) + Math.abs(it.quantity);
+    }
+
+    const refundItems: OrderItem[] = [];
+    for (const line of input.lines) {
+      const orig = original.items.find((it) => it.id === line.orderItemId);
+      if (!orig) continue;
+      const remaining = orig.quantity - (alreadyRefunded[orig.productId] || 0);
+      const qty = Math.min(line.quantity, remaining);
+      if (qty <= 0) continue;
+      refundItems.push({
+        id: uid("oi"),
+        productId: orig.productId,
+        name: orig.name,
+        unitPrice: orig.unitPrice,
+        quantity: -qty,
+        modifiers: orig.modifiers.map((m) => ({ ...m })),
+        lineTotal: -((orig.unitPrice + orig.modifiers.reduce((s, m) => s + m.priceDelta, 0)) * qty),
+      });
+    }
+
+    if (refundItems.length === 0) throw new Error("nothing to refund");
+
+    const subtotal = refundItems.reduce((s, x) => s + x.lineTotal, 0); // negative
+    const total = subtotal; // no discount on refunds
+
+    const refundPayment: Payment = {
+      id: uid("pay"),
+      method: input.refundMethod,
+      amount: total, // negative
+      ...(input.refundMethod === "debt" ? { customerId: input.customerId ?? original.customerId } : {}),
+    };
+
+    const refund: Order = {
+      id: uid("o"),
+      storeId: getCurrentStoreId(),
+      receiptNumber: nextReceiptNumber("RF"),
+      cashSessionId: input.cashSessionId,
+      cashierId: input.cashierId,
+      items: refundItems,
+      subtotal,
+      discount: 0,
+      total,
+      payments: [refundPayment],
+      status: "completed",
+      customerId: input.customerId ?? original.customerId,
+      createdAt: new Date().toISOString(),
+      note: input.note,
+      refundOfOrderId: original.id,
+    };
+    orders.unshift(refund);
+
+    // Update original status & refundedAmount.
+    original.refundedAmount = (original.refundedAmount || 0) + Math.abs(total);
+    const newAlreadyRefundedQty = original.items.reduce((s, it) => {
+      const refundedQty = (alreadyRefunded[it.productId] || 0) +
+        (refundItems.find((r) => r.productId === it.productId) ? Math.abs(refundItems.find((r) => r.productId === it.productId)!.quantity) : 0);
+      return s + Math.min(it.quantity, refundedQty);
+    }, 0);
+    const totalQty = original.items.reduce((s, it) => s + it.quantity, 0);
+    const nextStatus: OrderStatus = newAlreadyRefundedQty >= totalQty ? "refunded" : "partially_refunded";
+    original.status = nextStatus;
+
+    // If refund issued via debt, reduce customer debt (negative charge).
+    if (input.refundMethod === "debt") {
+      const cid = input.customerId ?? original.customerId;
+      if (cid) {
+        const cust = customers.find((c) => c.id === cid);
+        if (cust) cust.totalDebt += total; // total is negative
+        customerDebts.unshift({
+          id: uid("d"), storeId: getCurrentStoreId(), customerId: cid,
+          customerName: cust?.name ?? "—", type: "payment", amount: Math.abs(total),
+          orderId: refund.id, createdAt: refund.createdAt, note: "مرتجع",
+        });
+      }
+    }
+
+    return ok(refund);
   },
 };

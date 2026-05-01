@@ -1,10 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
-import type { User } from "@/types";
+import type { Order, User } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { buildPosOrderInput } from "../utils/checkout";
 
-export function usePosCheckout(user: User | null | undefined, cashSessionId: string | undefined, onCompleted: () => void) {
+export function usePosCheckout(
+  user: User | null | undefined,
+  cashSessionId: string | undefined,
+  onCompleted: (order: Order) => void,
+) {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -13,8 +17,8 @@ export function usePosCheckout(user: User | null | undefined, cashSessionId: str
       if (!cashSessionId) throw new Error("cashSessionId is required to complete a POS sale");
       return api.orders.create(buildPosOrderInput(cart, user.id, cashSessionId));
     },
-    onSuccess: () => {
-      onCompleted();
+    onSuccess: (order) => {
+      onCompleted(order);
       queryClient.invalidateQueries();
     },
   });

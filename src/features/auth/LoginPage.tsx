@@ -14,7 +14,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const state = location.state as { from?: { pathname?: string } } | null;
-  const from = state?.from?.pathname ?? "/";
+  const from = state?.from?.pathname ?? "/pos";
 
   const [username, setUsername] = useState("owner");
   const [password, setPassword] = useState("password");
