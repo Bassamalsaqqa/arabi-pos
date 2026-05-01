@@ -31,6 +31,7 @@ function snapshot(patch: Partial<PosCartSnapshot>): PosCartSnapshot {
     paymentMethod: "cash",
     cashReceived: 0,
     changeDue: 0,
+    payments: [],
     ...patch,
   };
 }
