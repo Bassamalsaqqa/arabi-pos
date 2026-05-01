@@ -66,9 +66,18 @@ export function hasDebtCustomerRequirement(paymentMethod: PaymentMethod, custome
 
 export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boolean) {
   if (snapshot.lines.length === 0 || !hasOpenSession) return false;
-  if (hasDebtCustomerRequirement(snapshot.paymentMethod, snapshot.customerId)) return false;
-  if (snapshot.paymentMethod === "cash") {
-    return cashRemaining(cartTotal(snapshot.lines, snapshot.discount), snapshot.cashReceived) === 0;
+  const total = cartTotal(snapshot.lines, snapshot.discount);
+  const paidSoFar = (snapshot.payments || []).reduce((s, p) => s + p.amount, 0);
+  const remainingDue = Math.max(0, total - paidSoFar);
+
+  if ((snapshot.payments || []).length === 0) {
+    if (hasDebtCustomerRequirement(snapshot.paymentMethod, snapshot.customerId)) return false;
+    if (snapshot.paymentMethod === "cash") {
+      return cashRemaining(total, snapshot.cashReceived) === 0;
+    }
+    return true;
   }
-  return true;
+
+  if (snapshot.payments.some((p) => p.method === "debt" && !p.customerId) && !snapshot.customerId) return false;
+  return remainingDue === 0;
 }
