@@ -230,6 +230,10 @@ export interface Order {
   customerId?: ID;
   createdAt: ISODate;
   note?: string;
+  /** When set, this order is a refund of another order. Totals will be negative. */
+  refundOfOrderId?: ID;
+  /** Tracks total refunded amount on the original order (set on the original). */
+  refundedAmount?: number;
 }
 
 export type ExpensePaymentMethod = "cash" | "card" | "transfer" | "other";
