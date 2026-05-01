@@ -160,3 +160,38 @@
 .scroll-soft::-webkit-scrollbar { width: 8px; height: 8px; }
 .scroll-soft::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 8px; }
 .scroll-soft::-webkit-scrollbar-track { background: transparent; }
+
+/* ============================
+   Print: thermal-style receipt
+   ============================ */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  /* Hide everything by default. */
+  body * {
+    visibility: hidden !important;
+  }
+  /* Show only the receipt itself. */
+  [data-receipt],
+  [data-receipt] * {
+    visibility: visible !important;
+  }
+  [data-receipt] {
+    position: absolute !important;
+    inset-inline-start: 0 !important;
+    top: 0 !important;
+    width: 80mm !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+  }
+}
+
