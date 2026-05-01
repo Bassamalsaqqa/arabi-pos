@@ -152,6 +152,8 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { visible, show } = useSidebarVisibility();
   const { t } = useI18n();
+  const location = useLocation();
+  const onPos = location.pathname.startsWith("/pos");
   return (
     <div className="min-h-screen flex w-full bg-background">
       <AppSidebar open={open} onClose={() => setOpen(false)} />
@@ -171,6 +173,18 @@ function AppShellInner({ children }: { children: ReactNode }) {
           <PanelLeftOpen className="h-5 w-5 rtl:rotate-180" />
         </Button>
       )}
+      {!onPos && (
+        <Button
+          asChild
+          className="fixed bottom-6 end-6 z-40 h-14 ps-5 pe-6 rounded-full shadow-glow bg-gradient-primary gap-2 text-base font-bold"
+          title={t("pos.quickAccess")}
+        >
+          <Link to="/pos">
+            <ShoppingCart className="h-5 w-5" />
+            <span className="hidden sm:inline">{t("pos.quickAccess")}</span>
+          </Link>
+        </Button>
+      )}
     </div>
   );
 }
@@ -181,7 +195,7 @@ function MobileTopBar({ onOpen }: { onOpen: () => void }) {
   const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
   return (
     <header className="lg:hidden sticky top-0 z-20 bg-background/80 backdrop-blur border-b">
-      <div className="px-4 h-14 flex items-center justify-between">
+      <div className="px-4 h-14 flex items-center justify-between gap-2">
         <button
           onClick={onOpen}
           className="p-2 rounded-lg hover:bg-muted"
@@ -189,9 +203,15 @@ function MobileTopBar({ onOpen }: { onOpen: () => void }) {
         >
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
         </button>
-        <div className="font-semibold">{sidebarSettings?.displayName || store?.name || t("app.name")}</div>
-        <div className="w-9" />
+        <div className="font-semibold flex-1 truncate text-center">{sidebarSettings?.displayName || store?.name || t("app.name")}</div>
+        <Button asChild size="sm" className="bg-gradient-primary gap-1.5 h-9">
+          <Link to="/pos">
+            <ShoppingCart className="h-4 w-4" />
+            <span className="text-xs font-semibold">{t("nav.pos")}</span>
+          </Link>
+        </Button>
       </div>
     </header>
   );
 }
+
