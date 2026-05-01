@@ -14,6 +14,7 @@ import { AppShell } from "@/app/AppShell";
 import LoginPage from "@/features/auth/LoginPage";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import PosPage from "@/features/pos/PosPage";
+import OrdersPage from "@/features/orders/OrdersPage";
 import CategoriesPage from "@/features/categories/CategoriesPage";
 import ProductsPage from "@/features/products/ProductsPage";
 import ModifiersPage from "@/features/modifiers/ModifiersPage";
@@ -55,6 +56,7 @@ const App = () => (
                   <Route path="/admin" element={<AdminProtectedRoute><AdminDashboardPage /></AdminProtectedRoute>} />
                   <Route path="/" element={<Protected><DashboardPage /></Protected>} />
                   <Route path="/pos" element={<Protected><PosPage /></Protected>} />
+                  <Route path="/orders" element={<Protected><OrdersPage /></Protected>} />
                   <Route path="/categories" element={<Protected><CategoriesPage /></Protected>} />
                   <Route path="/products" element={<Protected><ProductsPage /></Protected>} />
                   <Route path="/modifiers" element={<Protected><ModifiersPage /></Protected>} />
