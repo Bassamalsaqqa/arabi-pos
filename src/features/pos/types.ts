@@ -8,6 +8,14 @@ export interface CartLine {
   modifiers: OrderItemModifier[];
 }
 
+export interface PendingPayment {
+  method: PaymentMethod;
+  amount: number;
+  customerId?: string;
+  tenderedAmount?: number;
+  changeAmount?: number;
+}
+
 export interface PosCartSnapshot {
   lines: CartLine[];
   discount: number;
@@ -15,6 +23,8 @@ export interface PosCartSnapshot {
   cashReceived: number;
   changeDue: number;
   customerId?: string;
+  /** Partial payments already taken (split tender). Empty for single-tender sales. */
+  payments: PendingPayment[];
 }
 
 export interface HeldCart extends PosCartSnapshot {

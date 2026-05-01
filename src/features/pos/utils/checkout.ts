@@ -5,12 +5,23 @@ import { cartTotal, lineTotal } from "./cart";
 
 export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cashSessionId: string): CreateOrderInput {
   const total = cartTotal(cart.lines, cart.discount);
-  const payment: Omit<Payment, "id"> = {
-    method: cart.paymentMethod,
-    amount: total,
-    ...(cart.paymentMethod === "cash" ? { tenderedAmount: cart.cashReceived, changeAmount: cart.changeDue } : {}),
-    ...(cart.paymentMethod === "debt" ? { customerId: cart.customerId } : {}),
-  };
+  const paidSoFar = cart.payments.reduce((s, p) => s + p.amount, 0);
+  const remaining = Math.max(0, total - paidSoFar);
+
+  const payments: Array<Omit<Payment, "id">> = cart.payments.map((p) => ({ ...p }));
+
+  // Add the "current tab" payment for the unpaid remainder, if any.
+  if (remaining > 0) {
+    const finalPayment: Omit<Payment, "id"> = {
+      method: cart.paymentMethod,
+      amount: remaining,
+      ...(cart.paymentMethod === "cash"
+        ? { tenderedAmount: cart.cashReceived, changeAmount: cart.changeDue }
+        : {}),
+      ...(cart.paymentMethod === "debt" ? { customerId: cart.customerId } : {}),
+    };
+    payments.push(finalPayment);
+  }
 
   return {
     cashierId,
@@ -24,7 +35,9 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
       lineTotal: lineTotal(line),
     })),
     discount: cart.discount || 0,
-    payments: [payment],
-    customerId: cart.paymentMethod === "debt" ? cart.customerId : undefined,
+    payments,
+    customerId:
+      payments.find((p) => p.method === "debt")?.customerId ??
+      (cart.paymentMethod === "debt" ? cart.customerId : undefined),
   };
 }
