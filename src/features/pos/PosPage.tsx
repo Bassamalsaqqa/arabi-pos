@@ -1,19 +1,20 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import type { Product } from "@/types";
+import type { Order, Product } from "@/types";
 import { CartPanel } from "./components/CartPanel";
 import { CategoryRail } from "./components/CategoryRail";
 import { HeldCartsDialog } from "./components/HeldCartsDialog";
 import { ModifierDialog } from "./components/ModifierDialog";
+import { OpenSessionDialog } from "./components/OpenSessionDialog";
 import { PosStatusBar } from "./components/PosStatusBar";
 import { ProductGrid } from "./components/ProductGrid";
-import { SessionRequired } from "./components/SessionRequired";
+import { ReceiptDialog } from "./components/ReceiptDialog";
 import { usePosCart } from "./hooks/usePosCart";
 import { usePosCheckout } from "./hooks/usePosCheckout";
 
@@ -21,12 +22,13 @@ export default function PosPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
   const { user } = useAuth();
+  const qc = useQueryClient();
   const { isFullscreen, toggle: toggleFullscreen } = useFullscreen();
 
   const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: () => api.categories.list() });
   const { data: products = [] } = useQuery({ queryKey: ["products"], queryFn: () => api.products.list() });
   const { data: modifierGroups = [] } = useQuery({ queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list() });
-  const { data: session } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
+  const { data: session, isLoading: sessionLoading } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
   const { data: customers = [] } = useQuery({ queryKey: ["customers"], queryFn: () => api.customerDebts.listCustomers() });
   const { data: report } = useQuery({ queryKey: ["report", "today"], queryFn: () => api.reports.daily() });
   const { data: stats } = useQuery({
@@ -39,10 +41,22 @@ export default function PosPage() {
   const [search, setSearch] = useState("");
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
   const [heldCartsOpen, setHeldCartsOpen] = useState(false);
+  const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const cart = usePosCart(!!session);
-  const completeMutation = usePosCheckout(user, session?.id, () => {
+
+  const completeMutation = usePosCheckout(user, session?.id, (order) => {
     toast.success(t("pos.saleCompleted"));
+    setLastReceipt(order);
     cart.clearCart();
+  });
+
+  const openSessionMut = useMutation({
+    mutationFn: (openingFloat: number) =>
+      api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2" }),
+    onSuccess: () => {
+      qc.invalidateQueries();
+      toast.success(t("session.opened"));
+    },
   });
 
   const filteredProducts = useMemo(() => {
@@ -63,14 +77,14 @@ export default function PosPage() {
     cart.addProduct(product);
   };
 
-  if (!session) return <SessionRequired />;
+  const noSession = !sessionLoading && !session;
 
   return (
     <div className="h-screen flex flex-col bg-muted/30">
       <PosStatusBar
         todaySales={money(report?.totalSales ?? 0)}
         sessionSales={money(stats?.totalSales ?? 0)}
-        sessionStatus={`${t("dashboard.openSession")} · ${formatDateTime(session.openedAt, locale)}`}
+        sessionStatus={session ? `${t("dashboard.openSession")} · ${formatDateTime(session.openedAt, locale)}` : t("dashboard.noSession")}
         isFullscreen={isFullscreen}
         onToggleFullscreen={toggleFullscreen}
       />
@@ -99,6 +113,9 @@ export default function PosPage() {
           changeDue={cart.changeDue}
           paymentMethod={cart.paymentMethod}
           customerId={cart.customerId}
+          payments={cart.payments}
+          paidSoFar={cart.paidSoFar}
+          remainingDue={cart.remainingDue}
           canComplete={cart.canComplete}
           isCompleting={completeMutation.isPending}
           heldCount={cart.heldCarts.length}
@@ -112,13 +129,14 @@ export default function PosPage() {
             cart.voidCart();
             toast.success(t("pos.cartVoided"));
           }}
-          onRefundPlaceholder={() => toast.info(t("pos.refundPlaceholder"))}
           onUpdateQuantity={cart.updateQuantity}
           onRemoveLine={cart.removeLine}
           onDiscountChange={cart.setDiscount}
           onCashReceivedChange={cart.setCashReceived}
           onPaymentMethodChange={cart.setPaymentMethod}
           onCustomerChange={cart.setCustomerId}
+          onAddSplitPayment={cart.addSplitPayment}
+          onRemoveSplitPayment={cart.removeSplitPayment}
           onComplete={() => completeMutation.mutate(cart.snapshot, {
             onError: (error: unknown) => toast.error(String(error instanceof Error ? error.message : error)),
           })}
@@ -145,6 +163,21 @@ export default function PosPage() {
             toast.success(t("pos.cartResumed"));
           }
         }}
+      />
+
+      <OpenSessionDialog
+        open={noSession}
+        required
+        onClose={() => {}}
+        submitting={openSessionMut.isPending}
+        onSubmit={(v) => openSessionMut.mutate(v)}
+      />
+
+      <ReceiptDialog
+        order={lastReceipt}
+        open={!!lastReceipt}
+        autoPrint={false}
+        onClose={() => setLastReceipt(null)}
       />
     </div>
   );
