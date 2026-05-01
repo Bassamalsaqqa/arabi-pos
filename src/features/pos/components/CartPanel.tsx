@@ -1,4 +1,5 @@
-import { CreditCard, Coins, Minus, Pause, Plus, RotateCcw, Trash2, UserCheck, X, XCircle } from "lucide-react";
+import { Link } from "react-router-dom";
+import { CreditCard, Coins, Minus, Pause, Plus, Receipt as ReceiptIcon, RotateCcw, Trash2, UserCheck, X, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -6,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Customer, PaymentMethod } from "@/types";
 import { cashRemaining, cashTenderOptions, lineTotal, lineUnitPrice } from "../utils/cart";
-import type { CartLine } from "../types";
+import type { CartLine, PendingPayment } from "../types";
 import { parseLocalizedNumber } from "@/utils/numbers";
 
 interface CartPanelProps {
@@ -19,6 +20,9 @@ interface CartPanelProps {
   changeDue: number;
   paymentMethod: PaymentMethod;
   customerId?: string;
+  payments: PendingPayment[];
+  paidSoFar: number;
+  remainingDue: number;
   canComplete: boolean;
   isCompleting: boolean;
   heldCount: number;
@@ -27,13 +31,14 @@ interface CartPanelProps {
   onHold: () => void;
   onOpenHeldCarts: () => void;
   onVoid: () => void;
-  onRefundPlaceholder: () => void;
   onUpdateQuantity: (key: string, delta: number) => void;
   onRemoveLine: (key: string) => void;
   onDiscountChange: (discount: number) => void;
   onCashReceivedChange: (cashReceived: number) => void;
   onPaymentMethodChange: (method: PaymentMethod) => void;
   onCustomerChange: (customerId: string) => void;
+  onAddSplitPayment: (method: PaymentMethod, amount: number, opts?: { customerId?: string; tenderedAmount?: number; changeAmount?: number }) => void;
+  onRemoveSplitPayment: (index: number) => void;
   onComplete: () => void;
 }
 
@@ -47,6 +52,9 @@ export function CartPanel({
   changeDue,
   paymentMethod,
   customerId,
+  payments,
+  paidSoFar,
+  remainingDue,
   canComplete,
   isCompleting,
   heldCount,
@@ -55,42 +63,63 @@ export function CartPanel({
   onHold,
   onOpenHeldCarts,
   onVoid,
-  onRefundPlaceholder,
   onUpdateQuantity,
   onRemoveLine,
   onDiscountChange,
   onCashReceivedChange,
   onPaymentMethodChange,
   onCustomerChange,
+  onAddSplitPayment,
+  onRemoveSplitPayment,
   onComplete,
 }: CartPanelProps) {
   const { t, locale } = useI18n();
   const copy = locale === "ar"
       ? {
           cashReceived: "المبلغ المستلم",
-        exactAmount: "المبلغ المطلوب",
-        remainingAmount: "المتبقي",
-        changeDue: "الباقي",
-      }
-    : {
-        cashReceived: "Cash received",
-        exactAmount: "Exact amount",
-        remainingAmount: "Remaining",
-        changeDue: "Change due",
-      };
-  const remaining = cashRemaining(total, cashReceived);
-  const tenderOptions = cashTenderOptions(total);
+          exactAmount: "المبلغ المطلوب",
+          remainingAmount: "المتبقي",
+          changeDue: "الباقي",
+        }
+      : {
+          cashReceived: "Cash received",
+          exactAmount: "Exact amount",
+          remainingAmount: "Remaining",
+          changeDue: "Change due",
+        };
+  const remaining = cashRemaining(remainingDue, cashReceived);
+  const tenderOptions = cashTenderOptions(remainingDue);
+  const hasSplit = payments.length > 0;
+  const isPartial = hasSplit && remainingDue > 0;
+
+  const methodIcon = (m: PaymentMethod) =>
+    m === "cash" ? <Coins className="h-3.5 w-3.5" /> : m === "card" ? <CreditCard className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5" />;
+
+  const handleAddSplit = () => {
+    if (paymentMethod === "debt" && !customerId) return;
+    if (paymentMethod === "cash") {
+      const amount = Math.min(remainingDue, Math.max(0, cashReceived));
+      if (amount <= 0) return;
+      onAddSplitPayment("cash", amount, { tenderedAmount: cashReceived, changeAmount: changeDue });
+    } else {
+      // For card/debt, add the full remaining as one split-payment slice.
+      onAddSplitPayment(paymentMethod, remainingDue, paymentMethod === "debt" ? { customerId } : {});
+    }
+  };
 
   return (
     <aside className="col-span-12 lg:col-span-4 card-elevated flex flex-col min-h-0">
-      <div className="p-4 border-b flex items-center justify-between">
+      <div className="p-4 border-b flex items-center justify-between gap-2 flex-wrap">
         <div className="font-bold text-lg">{t("pos.cart")}</div>
         <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" asChild className="gap-1">
+            <Link to="/orders"><ReceiptIcon className="h-4 w-4" /><span className="hidden sm:inline">{t("pos.viewOrders")}</span></Link>
+          </Button>
           <Button variant="ghost" size="sm" onClick={onOpenHeldCarts} className="gap-1">
             <RotateCcw className="h-4 w-4" /> {t("pos.resumeHeld")} {heldCount > 0 && <span className="num">({heldCount})</span>}
           </Button>
           <Button variant="ghost" size="sm" onClick={onClear} disabled={cart.length === 0} className="text-destructive hover:text-destructive gap-1">
-            <Trash2 className="h-4 w-4" /> {t("pos.clearCart")}
+            <Trash2 className="h-4 w-4" /> <span className="hidden sm:inline">{t("pos.clearCart")}</span>
           </Button>
         </div>
       </div>
@@ -152,6 +181,36 @@ export function CartPanel({
           <div className="flex justify-between text-lg font-bold pt-2 border-t"><span>{t("common.total")}</span><span className="text-primary num">{money(total)}</span></div>
         </div>
 
+        {/* Split payments list */}
+        {payments.length > 0 && (
+          <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>{t("pos.split.payments")}</span>
+              <span>{t("pos.split.paid")}: <span className="num">{money(paidSoFar)}</span></span>
+            </div>
+            <ul className="space-y-1.5">
+              {payments.map((p, i) => (
+                <li key={i} className="flex items-center justify-between gap-2 text-sm bg-card border rounded-lg px-2.5 py-1.5">
+                  <div className="flex items-center gap-2">
+                    {methodIcon(p.method)}
+                    <span>{t(`pos.${p.method}` as "pos.cash")}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold num">{money(p.amount)}</span>
+                    <button onClick={() => onRemoveSplitPayment(i)} className="text-muted-foreground hover:text-destructive p-0.5" aria-label={t("pos.split.remove")}>
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-between text-sm font-semibold pt-1 border-t">
+              <span>{t("pos.split.remaining")}</span>
+              <span className={`num ${remainingDue > 0 ? "text-accent" : "text-success"}`}>{money(remainingDue)}</span>
+            </div>
+          </div>
+        )}
+
         <div>
           <div className="text-xs font-semibold text-muted-foreground mb-1.5">{t("pos.payment")}</div>
           <div className="grid grid-cols-3 gap-2">
@@ -171,7 +230,7 @@ export function CartPanel({
               </Select>
             </div>
           )}
-          {paymentMethod === "cash" && (
+          {paymentMethod === "cash" && remainingDue > 0 && (
             <div className="mt-3 rounded-xl border bg-primary-soft/40 p-3 space-y-3">
               <div className="space-y-1.5">
                 <Label htmlFor="cash-received" className="text-sm font-semibold">{copy.cashReceived}</Label>
@@ -201,8 +260,8 @@ export function CartPanel({
               </div>
               <div className="rounded-lg bg-card p-3 text-sm space-y-1.5">
                 <div className="flex justify-between gap-3">
-                  <span className="text-muted-foreground">{t("common.total")}</span>
-                  <span className="font-semibold num">{money(total)}</span>
+                  <span className="text-muted-foreground">{hasSplit ? t("pos.split.remaining") : t("common.total")}</span>
+                  <span className="font-semibold num">{money(remainingDue)}</span>
                 </div>
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">{copy.cashReceived}</span>
@@ -215,6 +274,26 @@ export function CartPanel({
               </div>
             </div>
           )}
+
+          {/* Add split payment button — visible when cart has lines */}
+          {cart.length > 0 && remainingDue > 0 && (
+            <div className="mt-2 flex flex-col gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full gap-2"
+                onClick={handleAddSplit}
+                disabled={
+                  (paymentMethod === "cash" && (cashReceived <= 0)) ||
+                  (paymentMethod === "debt" && !customerId)
+                }
+              >
+                <Plus className="h-4 w-4" /> {t("pos.split.add")}
+              </Button>
+              <p className="text-[11px] text-muted-foreground text-center">{t("pos.split.help")}</p>
+            </div>
+          )}
         </div>
 
         <Button
@@ -223,18 +302,15 @@ export function CartPanel({
           disabled={!canComplete || isCompleting}
           onClick={onComplete}
         >
-          {t("pos.complete")} • <span className="num ms-1">{money(total)}</span>
+          {t("pos.complete")} • <span className="num ms-1">{money(isPartial ? remainingDue : total)}</span>
         </Button>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" onClick={onHold} disabled={cart.length === 0} className="gap-1">
             <Pause className="h-4 w-4" /> {t("pos.holdCart")}
           </Button>
           <Button variant="outline" onClick={onVoid} disabled={cart.length === 0} className="gap-1 text-destructive hover:text-destructive">
             <XCircle className="h-4 w-4" /> {t("pos.voidCart")}
-          </Button>
-          <Button variant="outline" onClick={onRefundPlaceholder} className="gap-1">
-            <RotateCcw className="h-4 w-4" /> {t("pos.refund")}
           </Button>
         </div>
       </div>
