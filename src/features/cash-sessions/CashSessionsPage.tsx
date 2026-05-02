@@ -8,8 +8,9 @@ import { PageContainer, PageHeader, StatTile, EmptyState } from "@/components/Pa
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Wallet, Coins, CreditCard, Receipt, TrendingUp } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Wallet, Coins, CreditCard, Receipt, TrendingUp, AlertCircle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { parseLocalizedNumber } from "@/utils/numbers";
 
