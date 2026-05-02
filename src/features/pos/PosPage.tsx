@@ -163,6 +163,7 @@ export default function PosPage() {
             toast.success(t("pos.cartResumed"));
           }
         }}
+        onCancel={(id) => cart.cancelHeldCart(id)}
       />
 
       <OpenSessionDialog
@@ -170,7 +171,7 @@ export default function PosPage() {
         required
         onClose={() => {}}
         submitting={openSessionMut.isPending}
-        onSubmit={(v) => openSessionMut.mutate(v)}
+        onSubmit={(openingFloat, note) => openSessionMut.mutate({ openingFloat, note })}
       />
 
       <ReceiptDialog
