@@ -357,11 +357,37 @@ export function CartPanel({
           <Button variant="outline" onClick={onHold} disabled={cart.length === 0} className="gap-1">
             <Pause className="h-4 w-4" /> {t("pos.holdCart")}
           </Button>
-          <Button variant="outline" onClick={onVoid} disabled={cart.length === 0} className="gap-1 text-destructive hover:text-destructive">
+          <Button
+            variant="outline"
+            onClick={() => setVoidConfirmOpen(true)}
+            disabled={cart.length === 0}
+            className="gap-1 text-destructive hover:text-destructive"
+          >
             <XCircle className="h-4 w-4" /> {t("pos.voidCart")}
           </Button>
         </div>
       </div>
+
+      <AlertDialog open={voidConfirmOpen} onOpenChange={setVoidConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("pos.void.confirm")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("pos.void.confirmHint")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                onVoid();
+                setVoidConfirmOpen(false);
+              }}
+            >
+              {t("pos.voidCart")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </aside>
   );
 }
