@@ -1,6 +1,30 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CreditCard, Coins, Minus, Pause, Plus, Receipt as ReceiptIcon, RotateCcw, Trash2, UserCheck, X, XCircle } from "lucide-react";
+import {
+  AlertCircle,
+  CreditCard,
+  Coins,
+  Minus,
+  Pause,
+  Plus,
+  Receipt as ReceiptIcon,
+  RotateCcw,
+  Trash2,
+  UserCheck,
+  X,
+  XCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
