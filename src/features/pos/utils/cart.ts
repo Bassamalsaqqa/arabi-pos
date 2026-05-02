@@ -29,14 +29,20 @@ export function cashRemaining(total: number, received: number) {
   return Math.max(0, Math.max(0, total || 0) - Math.max(0, received || 0));
 }
 
-export function cashTenderOptions(total: number) {
+/**
+ * Quick-tender presets for the cash drawer.
+ * First entry is always the exact amount due. Remaining entries are
+ * common ILS notes (10/20/50/100/200) that cover the balance.
+ * Notes that don't cover the total are filtered out so the cashier
+ * can't accidentally short-tender by tapping a small note.
+ */
+export function cashTenderOptions(total: number): number[] {
   const safeTotal = Math.max(0, total || 0);
   if (safeTotal === 0) return [];
-
-  const roundTo = (step: number) => Math.ceil(safeTotal / step) * step;
-  return Array.from(new Set([safeTotal, roundTo(5), roundTo(10), roundTo(20), roundTo(50), roundTo(100)]))
-    .filter((amount) => amount >= safeTotal)
-    .slice(0, 5);
+  const NOTES = [10, 20, 50, 100, 200];
+  const usable = NOTES.filter((note) => note >= safeTotal);
+  // De-dup in case the exact total equals a note value.
+  return Array.from(new Set<number>([safeTotal, ...usable]));
 }
 
 export function addProductLine(lines: CartLine[], product: Product, modifiers: OrderItemModifier[] = []) {
