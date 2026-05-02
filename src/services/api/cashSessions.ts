@@ -21,7 +21,7 @@ export const cashSessionsApi = {
     cashSessions.unshift(s);
     return ok(s);
   },
-  close: (id: string, data: { closingAmount: number }) => {
+  close: (id: string, data: { closingAmount: number; notes?: string }) => {
     const s = cashSessions.find((c) => c.id === id);
     if (!s) return ok(null);
     const sessionOrders = orders.filter((o) => o.cashSessionId === id || (s.status === "open" && new Date(o.createdAt) >= new Date(s.openedAt)));
@@ -33,6 +33,7 @@ export const cashSessionsApi = {
     s.expectedCash = expectedCash;
     s.difference = data.closingAmount - expectedCash;
     s.status = "closed";
+    if (data.notes) s.notes = s.notes ? `${s.notes}\n— ${data.notes}` : data.notes;
     return ok({ ...s });
   },
   /** Aggregate stats for an open session — useful in POS sidebar. */
