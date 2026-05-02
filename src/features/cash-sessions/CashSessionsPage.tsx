@@ -107,62 +107,219 @@ export default function CashSessionsPage() {
         </div>
       )}
 
-      <OpenDialog open={openOpen} onClose={() => setOpenOpen(false)} onSubmit={(v) => openMut.mutate(v)} />
-      <CloseDialog open={openClose} onClose={() => setOpenClose(false)} expected={stats?.expectedCash ?? 0} onSubmit={(v) => closeMut.mutate(v)} />
+      <OpenDialog
+        open={openOpen}
+        onClose={() => setOpenOpen(false)}
+        onSubmit={(openingFloat, notes) => openMut.mutate({ openingFloat, notes })}
+        submitting={openMut.isPending}
+      />
+      <CloseDialog
+        open={openClose}
+        onClose={() => setOpenClose(false)}
+        openingFloat={current?.openingFloat ?? 0}
+        cashSales={stats?.cashSales ?? 0}
+        sessionExpenses={stats?.expenses ?? 0}
+        expected={stats?.expectedCash ?? 0}
+        onSubmit={(closingAmount, notes) => closeMut.mutate({ closingAmount, notes })}
+        submitting={closeMut.isPending}
+      />
     </PageContainer>
   );
 }
 
-function OpenDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (v: number) => void }) {
+function OpenDialog({
+  open,
+  onClose,
+  onSubmit,
+  submitting,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (openingFloat: number, notes?: string) => void;
+  submitting?: boolean;
+}) {
   const { t } = useI18n();
   const [v, setV] = useState(0);
+  const [note, setNote] = useState("");
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        <DialogHeader><DialogTitle>{t("session.open")}</DialogTitle></DialogHeader>
-        <div>
-          <Label className="mb-1.5 block">{t("session.openingFloat")}</Label>
-          <Input type="text" inputMode="decimal" autoFocus value={v || ""} onChange={(e) => setV(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" />
+        <DialogHeader>
+          <div className="h-12 w-12 rounded-xl bg-primary-soft text-primary flex items-center justify-center mb-2">
+            <Wallet className="h-6 w-6" />
+          </div>
+          <DialogTitle>{t("session.open")}</DialogTitle>
+          <DialogDescription>{t("dashboard.startSession")}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="opening-float-page" className="text-sm font-semibold">
+              {t("session.openingFloat")} <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="opening-float-page"
+              type="text"
+              inputMode="decimal"
+              autoFocus
+              value={v || ""}
+              onChange={(e) => setV(parseLocalizedNumber(e.target.value) || 0)}
+              className="text-end num h-14 text-2xl font-bold"
+              placeholder="0"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="opening-note-page" className="text-sm">
+              {t("session.openNote")}{" "}
+              <span className="text-xs text-muted-foreground font-normal">({t("common.optional")})</span>
+            </Label>
+            <Textarea
+              id="opening-note-page"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={t("session.notePlaceholder")}
+              rows={2}
+              className="resize-none"
+            />
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button onClick={() => onSubmit(v)} className="bg-gradient-primary">{t("session.open")}</Button>
+          <Button
+            onClick={() => onSubmit(v, note.trim() || undefined)}
+            disabled={submitting}
+            className="bg-gradient-primary"
+          >
+            {t("session.open")}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
-function CloseDialog({ open, onClose, onSubmit, expected }: { open: boolean; onClose: () => void; onSubmit: (v: number) => void; expected: number }) {
+function CloseDialog({
+  open,
+  onClose,
+  onSubmit,
+  openingFloat,
+  cashSales,
+  sessionExpenses,
+  expected,
+  submitting,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (closingAmount: number, notes?: string) => void;
+  openingFloat: number;
+  cashSales: number;
+  sessionExpenses: number;
+  expected: number;
+  submitting?: boolean;
+}) {
   const { t } = useI18n();
   const money = useMoney();
   const [v, setV] = useState(0);
-  const diff = v - expected;
+  const [note, setNote] = useState("");
+  const counted = v;
+  const diff = counted - expected;
+  const hasCount = counted > 0;
+  const diffTone = !hasCount
+    ? "text-muted-foreground"
+    : Math.abs(diff) < 0.01
+      ? "text-success"
+      : diff > 0
+        ? "text-info"
+        : "text-accent";
+  const diffLabel = !hasCount
+    ? t("session.difference")
+    : Math.abs(diff) < 0.01
+      ? t("session.diffMatch")
+      : diff > 0
+        ? t("session.diffOver")
+        : t("session.diffShort");
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>{t("session.close")}</DialogTitle></DialogHeader>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("session.close")}</DialogTitle>
+          <DialogDescription>{t("session.summary")}</DialogDescription>
+        </DialogHeader>
+
         <div className="space-y-4">
-          <div className="card-surface p-3 text-sm flex items-center justify-between">
-            <span className="text-muted-foreground">{t("session.expectedCash")}</span>
-            <span className="font-semibold num">{money(expected)}</span>
-          </div>
-          <div>
-            <Label className="mb-1.5 block">{t("session.closingAmount")}</Label>
-            <Input type="text" inputMode="decimal" autoFocus value={v || ""} onChange={(e) => setV(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" />
-          </div>
-          {v > 0 && (
-            <div className="flex items-center justify-between text-sm">
-              <span>{t("session.difference")}</span>
-              <span className={`font-bold num ${diff < 0 ? "text-destructive" : "text-success"}`}>{money(diff)}</span>
+          <div className="rounded-xl border bg-muted/30 p-3 text-sm space-y-2">
+            <Row label={t("session.openingFloat")} value={money(openingFloat)} />
+            <Row label={t("session.cashSales")} value={`+ ${money(cashSales)}`} valueClass="text-success" />
+            <Row label={t("session.expensesInSession")} value={`- ${money(sessionExpenses)}`} valueClass="text-accent" />
+            <div className="border-t pt-2 mt-1">
+              <Row label={t("session.expectedCash")} value={money(expected)} bold />
             </div>
-          )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="closing-amount" className="text-sm font-semibold">
+              {t("session.closingAmount")} <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="closing-amount"
+              type="text"
+              inputMode="decimal"
+              autoFocus
+              value={v || ""}
+              onChange={(e) => setV(parseLocalizedNumber(e.target.value) || 0)}
+              className="text-end num h-14 text-2xl font-bold"
+              placeholder="0"
+            />
+          </div>
+
+          <div className="rounded-xl border bg-card p-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              {Math.abs(diff) < 0.01 && hasCount ? (
+                <CheckCircle2 className="h-5 w-5 text-success shrink-0" />
+              ) : (
+                <AlertCircle className={`h-5 w-5 shrink-0 ${diffTone}`} />
+              )}
+              <span className="text-sm font-semibold truncate">{diffLabel}</span>
+            </div>
+            <span className={`font-bold num text-lg ${diffTone}`}>{money(hasCount ? Math.abs(diff) : 0)}</span>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="closing-note" className="text-sm">
+              {t("session.closeNote")}{" "}
+              <span className="text-xs text-muted-foreground font-normal">({t("common.optional")})</span>
+            </Label>
+            <Textarea
+              id="closing-note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={t("session.notePlaceholder")}
+              rows={2}
+              className="resize-none"
+            />
+          </div>
         </div>
+
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button variant="destructive" onClick={() => onSubmit(v)}>{t("session.close")}</Button>
+          <Button
+            variant="destructive"
+            onClick={() => onSubmit(v, note.trim() || undefined)}
+            disabled={submitting || !hasCount}
+          >
+            {t("session.close")}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function Row({ label, value, valueClass, bold }: { label: string; value: string; valueClass?: string; bold?: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className={`text-muted-foreground ${bold ? "text-foreground font-semibold" : ""}`}>{label}</span>
+      <span className={`num ${bold ? "font-bold text-base" : "font-medium"} ${valueClass ?? ""}`}>{value}</span>
+    </div>
   );
 }
