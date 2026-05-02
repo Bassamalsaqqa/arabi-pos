@@ -145,7 +145,7 @@ export function CartPanel({
           <Button variant="ghost" size="sm" onClick={onOpenHeldCarts} className="gap-1">
             <RotateCcw className="h-4 w-4" /> {t("pos.resumeHeld")} {heldCount > 0 && <span className="num">({heldCount})</span>}
           </Button>
-          <Button variant="ghost" size="sm" onClick={onClear} disabled={cart.length === 0} className="text-destructive hover:text-destructive gap-1">
+          <Button variant="ghost" size="sm" onClick={() => setVoidConfirmOpen(true)} disabled={cart.length === 0} className="text-destructive hover:text-destructive gap-1">
             <Trash2 className="h-4 w-4" /> <span className="hidden sm:inline">{t("pos.clearCart")}</span>
           </Button>
         </div>
