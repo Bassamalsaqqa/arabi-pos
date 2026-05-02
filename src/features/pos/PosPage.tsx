@@ -52,7 +52,7 @@ export default function PosPage() {
 
   const openSessionMut = useMutation({
     mutationFn: ({ openingFloat, note }: { openingFloat: number; note?: string }) =>
-      api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2", note }),
+      api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2", notes: note }),
     onSuccess: () => {
       qc.invalidateQueries();
       toast.success(t("session.opened"));
