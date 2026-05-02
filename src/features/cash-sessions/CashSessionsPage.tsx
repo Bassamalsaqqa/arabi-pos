@@ -31,11 +31,13 @@ export default function CashSessionsPage() {
   const [openClose, setOpenClose] = useState(false);
 
   const openMut = useMutation({
-    mutationFn: (openingFloat: number) => api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2" }),
+    mutationFn: ({ openingFloat, notes }: { openingFloat: number; notes?: string }) =>
+      api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2", notes }),
     onSuccess: () => { qc.invalidateQueries(); toast.success(t("session.opened")); setOpenOpen(false); },
   });
   const closeMut = useMutation({
-    mutationFn: (closingAmount: number) => api.cashSessions.close(current!.id, { closingAmount }),
+    mutationFn: ({ closingAmount, notes }: { closingAmount: number; notes?: string }) =>
+      api.cashSessions.close(current!.id, { closingAmount, notes }),
     onSuccess: () => { qc.invalidateQueries(); toast.success(t("session.closed")); setOpenClose(false); },
   });
 
