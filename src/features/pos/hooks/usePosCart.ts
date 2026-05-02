@@ -184,5 +184,6 @@ export function usePosCart(hasOpenSession: boolean) {
     removeSplitPayment,
     holdCart,
     resumeHeldCart,
+    cancelHeldCart,
   };
 }
