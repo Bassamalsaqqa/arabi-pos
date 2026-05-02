@@ -131,6 +131,9 @@ export function CartPanel({
     }
   };
 
+  const [voidConfirmOpen, setVoidConfirmOpen] = useState(false);
+  const debtMissingCustomer = paymentMethod === "debt" && !customerId;
+
   return (
     <aside className="col-span-12 lg:col-span-4 card-elevated flex flex-col min-h-0">
       <div className="p-4 border-b flex items-center justify-between gap-2 flex-wrap">
