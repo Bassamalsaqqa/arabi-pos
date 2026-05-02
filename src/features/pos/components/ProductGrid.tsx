@@ -1,4 +1,5 @@
-import { Search } from "lucide-react";
+import type { RefObject } from "react";
+import { ScanLine, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { pickDefaultImage } from "@/assets/products";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -10,25 +11,35 @@ interface ProductGridProps {
   onSearchChange: (value: string) => void;
   onProductClick: (product: Product) => void;
   money: (amount: number) => string;
+  searchInputRef?: RefObject<HTMLInputElement>;
 }
 
-export function ProductGrid({ products, search, onSearchChange, onProductClick, money }: ProductGridProps) {
+export function ProductGrid({ products, search, onSearchChange, onProductClick, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
 
   return (
     <section className="col-span-9 lg:col-span-6 flex flex-col min-h-0 gap-3">
       <div className="relative">
-        <Search className="absolute top-1/2 -translate-y-1/2 start-3 h-4 w-4 text-muted-foreground pointer-events-none" />
+        <ScanLine className="absolute top-1/2 -translate-y-1/2 start-3 h-5 w-5 text-primary/70 pointer-events-none" />
         <Input
+          ref={searchInputRef}
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
-          placeholder={t("common.search")}
-          className="ps-9 h-12 bg-card"
+          placeholder={t("pos.searchPlaceholder")}
+          aria-label={t("pos.searchPlaceholder")}
+          autoFocus
+          className="ps-10 pe-24 h-12 bg-card text-base font-medium border-2 focus-visible:border-primary"
         />
+        <kbd className="hidden sm:inline-flex absolute top-1/2 -translate-y-1/2 end-3 items-center gap-1 px-2 py-0.5 text-[10px] font-mono font-semibold rounded border bg-muted text-muted-foreground pointer-events-none">
+          {t("pos.shortcut.search")}
+        </kbd>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto scroll-soft">
         {products.length === 0 ? (
-          <div className="card-surface p-10 text-center text-sm text-muted-foreground">{t("common.empty")}</div>
+          <div className="card-surface p-10 text-center">
+            <Search className="h-8 w-8 text-muted-foreground/60 mx-auto mb-3" />
+            <div className="text-sm font-medium text-muted-foreground">{t("common.empty")}</div>
+          </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 pb-2">
             {products.map((product) => {
@@ -38,7 +49,8 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
                 <button
                   key={product.id}
                   onClick={() => onProductClick(product)}
-                  className="group card-surface text-start p-3 hover:border-primary hover:shadow-md transition-all active:scale-[0.98] overflow-hidden"
+                  aria-label={`${product.name} — ${money(product.price)}`}
+                  className="group card-surface text-start p-3 hover:border-primary hover:shadow-md transition-all active:scale-[0.98] overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   <div className="aspect-square rounded-xl bg-muted mb-3 overflow-hidden relative">
                     <img

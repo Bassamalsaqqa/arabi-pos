@@ -51,8 +51,8 @@ export default function PosPage() {
   });
 
   const openSessionMut = useMutation({
-    mutationFn: (openingFloat: number) =>
-      api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2" }),
+    mutationFn: ({ openingFloat, note }: { openingFloat: number; note?: string }) =>
+      api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2", notes: note }),
     onSuccess: () => {
       qc.invalidateQueries();
       toast.success(t("session.opened"));
@@ -163,6 +163,7 @@ export default function PosPage() {
             toast.success(t("pos.cartResumed"));
           }
         }}
+        onCancel={(id) => cart.cancelHeldCart(id)}
       />
 
       <OpenSessionDialog
@@ -170,7 +171,7 @@ export default function PosPage() {
         required
         onClose={() => {}}
         submitting={openSessionMut.isPending}
-        onSubmit={(v) => openSessionMut.mutate(v)}
+        onSubmit={(openingFloat, note) => openSessionMut.mutate({ openingFloat, note })}
       />
 
       <ReceiptDialog

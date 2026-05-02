@@ -53,8 +53,12 @@ describe("POS cash tender helpers", () => {
     expect(cashRemaining(50, 70)).toBe(0);
   });
 
-  it("builds exact and rounded quick tender options", () => {
-    expect(cashTenderOptions(43)).toEqual([43, 45, 50, 60, 100]);
+  it("offers exact total plus ILS notes that cover the balance", () => {
+    expect(cashTenderOptions(43)).toEqual([43, 50, 100, 200]);
+  });
+
+  it("dedupes when the total exactly matches a standard ILS note", () => {
+    expect(cashTenderOptions(50)).toEqual([50, 100, 200]);
   });
 
   it("returns no quick tender options for an empty total", () => {
