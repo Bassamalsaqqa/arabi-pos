@@ -135,6 +135,10 @@ export function usePosCart(hasOpenSession: boolean) {
     return heldCart;
   };
 
+  const cancelHeldCart = (id: string) => {
+    persistHeldCarts(heldCarts.filter((cart) => cart.id !== id));
+  };
+
   const setPaymentMethod = (method: PaymentMethod) => {
     setPaymentMethodState(method);
     setCashReceivedState(0);
