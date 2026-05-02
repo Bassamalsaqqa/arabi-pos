@@ -246,15 +246,36 @@ export function CartPanel({
             <PayButton active={paymentMethod === "debt"} onClick={() => onPaymentMethodChange("debt")} icon={<UserCheck className="h-4 w-4" />} label={t("pos.debt")} />
           </div>
           {paymentMethod === "debt" && (
-            <div className="mt-2">
+            <div className="mt-3 space-y-2">
               <Select value={customerId} onValueChange={onCustomerChange}>
-                <SelectTrigger className="h-10"><SelectValue placeholder={t("pos.selectCustomer")} /></SelectTrigger>
+                <SelectTrigger className="h-11"><SelectValue placeholder={t("pos.selectCustomer")} /></SelectTrigger>
                 <SelectContent>
-                  {customers.map((customer) => (
-                    <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>
-                  ))}
+                  {customers.length === 0 ? (
+                    <div className="px-2 py-3 text-sm text-muted-foreground text-center">{t("common.empty")}</div>
+                  ) : (
+                    customers.map((customer) => (
+                      <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>
+                    ))
+                  )}
                 </SelectContent>
               </Select>
+              {debtMissingCustomer && cart.length > 0 && (
+                <div className="flex items-start gap-2 rounded-lg border border-accent/50 bg-accent-soft/50 p-2.5 text-xs text-accent-foreground">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-accent" />
+                  <span>{t("pos.debt.warning")}</span>
+                </div>
+              )}
+            </div>
+          )}
+          {paymentMethod === "card" && remainingDue > 0 && (
+            <div className="mt-3 rounded-xl border bg-info/10 p-3 flex items-start gap-3">
+              <div className="h-10 w-10 rounded-lg bg-info/15 text-info flex items-center justify-center shrink-0">
+                <CreditCard className="h-5 w-5" />
+              </div>
+              <div className="text-sm flex-1 min-w-0">
+                <div className="font-semibold">{t("pos.card.terminalTitle")}</div>
+                <div className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{t("pos.card.terminal")}</div>
+              </div>
             </div>
           )}
           {paymentMethod === "cash" && remainingDue > 0 && (
