@@ -33,6 +33,7 @@ import type { Customer, PaymentMethod } from "@/types";
 import { cashRemaining, cashTenderOptions, lineTotal, lineUnitPrice } from "../utils/cart";
 import type { CartLine, PendingPayment } from "../types";
 import { parseLocalizedNumber } from "@/utils/numbers";
+import { NumericKeypad } from "./NumericKeypad";
 
 interface CartPanelProps {
   cart: CartLine[];
@@ -190,16 +191,19 @@ export function CartPanel({
       <div className="border-t p-4 space-y-3">
         <div className="grid grid-cols-2 gap-2 items-center">
           <Label htmlFor="discount" className="text-sm">{t("pos.discount")}</Label>
-          <Input
-            id="discount"
-            type="text"
-            inputMode="decimal"
-            min={0}
-            value={discount || ""}
-            onChange={(event) => onDiscountChange(parseLocalizedNumber(event.target.value) || 0)}
-            placeholder="0"
-            className="h-10 text-end num"
-          />
+          <div className="flex items-center gap-2">
+            <Input
+              id="discount"
+              type="text"
+              inputMode="decimal"
+              min={0}
+              value={discount || ""}
+              onChange={(event) => onDiscountChange(parseLocalizedNumber(event.target.value) || 0)}
+              placeholder="0"
+              className="h-10 text-end num flex-1"
+            />
+            <NumericKeypad value={discount} onChange={onDiscountChange} />
+          </div>
         </div>
 
         <div className="space-y-1.5 text-sm">
@@ -282,15 +286,22 @@ export function CartPanel({
             <div className="mt-3 rounded-xl border bg-primary-soft/40 p-3 space-y-3">
               <div className="space-y-1.5">
                 <Label htmlFor="cash-received" className="text-sm font-semibold">{copy.cashReceived}</Label>
-                <Input
-                  id="cash-received"
-                  type="text"
-                  inputMode="decimal"
-                  value={cashReceived || ""}
-                  onChange={(event) => onCashReceivedChange(parseLocalizedNumber(event.target.value) || 0)}
-                  placeholder="0"
-                  className="h-14 text-end text-2xl font-bold num"
-                />
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="cash-received"
+                    type="text"
+                    inputMode="decimal"
+                    value={cashReceived || ""}
+                    onChange={(event) => onCashReceivedChange(parseLocalizedNumber(event.target.value) || 0)}
+                    placeholder="0"
+                    className="h-14 text-end text-2xl font-bold num flex-1"
+                  />
+                  <NumericKeypad
+                    value={cashReceived}
+                    onChange={onCashReceivedChange}
+                    triggerClassName="h-14 w-14"
+                  />
+                </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 {tenderOptions.map((amount, index) => (
