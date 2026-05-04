@@ -210,6 +210,11 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
           </div>
         )}
       </div>
+      <BarcodeScanDialog
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        onSubmit={(code) => onSearchChange(code)}
+      />
     </section>
   );
 }
