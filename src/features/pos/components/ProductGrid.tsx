@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type RefObject } from "react";
-import { LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
+import { Camera, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { pickDefaultImage } from "@/assets/products";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types";
+import { BarcodeScanDialog } from "./BarcodeScanDialog";
 
 interface ProductGridProps {
   products: Product[];
