@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type RefObject } from "react";
-import { LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
+import { Camera, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { pickDefaultImage } from "@/assets/products";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types";
+import { BarcodeScanDialog } from "./BarcodeScanDialog";
 
 interface ProductGridProps {
   products: Product[];
@@ -104,6 +105,7 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
   }, [products, favorites, favoritesOnly]);
 
   const isMasonry = layout === "masonry";
+  const [scanOpen, setScanOpen] = useState(false);
 
   return (
     <section className="col-span-9 lg:col-span-6 flex flex-col min-h-0 gap-3">
@@ -117,11 +119,16 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
             placeholder={t("pos.searchPlaceholder")}
             aria-label={t("pos.searchPlaceholder")}
             autoFocus
-            className="ps-10 pe-24 h-14 bg-card text-lg font-medium border-2 focus-visible:border-primary"
+            className="ps-10 pe-14 h-14 bg-card text-lg font-medium border-2 focus-visible:border-primary"
           />
-          <kbd className="hidden sm:inline-flex absolute top-1/2 -translate-y-1/2 end-3 items-center gap-1 px-2 py-0.5 text-[10px] font-mono font-semibold rounded border bg-muted text-muted-foreground pointer-events-none">
-            {t("pos.shortcut.search")}
-          </kbd>
+          <button
+            type="button"
+            onClick={() => setScanOpen(true)}
+            aria-label={t("pos.scan.open")}
+            className="absolute top-1/2 -translate-y-1/2 end-2 h-10 w-10 inline-flex items-center justify-center rounded-md border bg-card hover:bg-primary-soft hover:border-primary text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Camera className="h-5 w-5" />
+          </button>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -203,6 +210,11 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
           </div>
         )}
       </div>
+      <BarcodeScanDialog
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        onSubmit={(code) => onSearchChange(code)}
+      />
     </section>
   );
 }
