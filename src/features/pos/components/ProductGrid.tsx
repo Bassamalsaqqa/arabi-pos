@@ -13,6 +13,8 @@ interface ProductGridProps {
   search: string;
   onSearchChange: (value: string) => void;
   onProductClick: (product: Product) => void;
+  /** Called when the cashier presses Enter or submits the manual barcode dialog. */
+  onScanCode?: (code: string) => void;
   money: (amount: number) => string;
   searchInputRef?: RefObject<HTMLInputElement>;
 }
@@ -63,7 +65,7 @@ function getStockState(product: Product): { state: StockState; qty?: number } {
   return { state: "unknown" };
 }
 
-export function ProductGrid({ products, search, onSearchChange, onProductClick, money, searchInputRef }: ProductGridProps) {
+export function ProductGrid({ products, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -116,6 +118,12 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
             ref={searchInputRef}
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && onScanCode && search.trim()) {
+                event.preventDefault();
+                onScanCode(search.trim());
+              }
+            }}
             placeholder={t("pos.searchPlaceholder")}
             aria-label={t("pos.searchPlaceholder")}
             autoFocus
@@ -213,7 +221,10 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
       <BarcodeScanDialog
         open={scanOpen}
         onClose={() => setScanOpen(false)}
-        onSubmit={(code) => onSearchChange(code)}
+        onSubmit={(code) => {
+          if (onScanCode) onScanCode(code);
+          else onSearchChange(code);
+        }}
       />
     </section>
   );
