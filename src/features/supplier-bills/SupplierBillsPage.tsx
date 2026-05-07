@@ -369,6 +369,13 @@ function PayDialog({ bill, sessionOpen, onClose, onSubmit }: { bill: SupplierBil
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState<SupplierBillPaymentMethod>("cash");
   const cashBlocked = method === "cash" && !sessionOpen;
+
+  useEffect(() => {
+    if (!bill) return;
+    setAmount(0);
+    setMethod(sessionOpen ? "cash" : "transfer");
+  }, [bill?.id, sessionOpen]);
+
   return (
     <Dialog open={!!bill} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
