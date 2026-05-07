@@ -64,7 +64,11 @@ export default function PosPage() {
     if (activeCategoryId) nextProducts = nextProducts.filter((product) => product.categoryId === activeCategoryId);
     if (search.trim()) {
       const query = search.trim().toLowerCase();
-      nextProducts = nextProducts.filter((product) => product.name.toLowerCase().includes(query));
+      nextProducts = nextProducts.filter((product) =>
+        product.name.toLowerCase().includes(query) ||
+        product.sku?.toLowerCase().includes(query) ||
+        product.barcode?.toLowerCase().includes(query),
+      );
     }
     return nextProducts;
   }, [products, activeCategoryId, search]);
@@ -75,6 +79,18 @@ export default function PosPage() {
       return;
     }
     cart.addProduct(product);
+  };
+
+  const handleScanCode = async (code: string) => {
+    const trimmed = code.trim();
+    if (!trimmed) return;
+    const match = await api.products.findByCode(trimmed);
+    if (!match) {
+      toast.error(t("pos.scan.notFound"));
+      return;
+    }
+    onProductClick(match);
+    setSearch("");
   };
 
   const noSession = !sessionLoading && !session;
@@ -101,6 +117,7 @@ export default function PosPage() {
           search={search}
           onSearchChange={setSearch}
           onProductClick={onProductClick}
+          onScanCode={handleScanCode}
           money={money}
         />
         <CartPanel
