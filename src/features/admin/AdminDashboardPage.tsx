@@ -46,23 +46,17 @@ function StatCard({ label, value, icon, tone = "default" }: { label: string; val
 
 function PlanBadge({ plan }: { plan: Tenant["plan"] }) {
   const { t } = useI18n();
-  const map: Record<Tenant["plan"], string> = {
-    trial: "bg-muted text-muted-foreground",
-    basic: "bg-info/15 text-info",
-    pro: "bg-primary-soft text-primary",
-  };
-  return <span className={`text-xs font-semibold px-2 py-1 rounded-full ${map[plan]}`}>{t(`admin.plan.${plan}` as TranslationKey)}</span>;
+  return <StatusPill tone={PLAN_TONE[plan]}>{t(`admin.plan.${plan}` as TranslationKey)}</StatusPill>;
 }
 
 function StatusBadge({ status }: { status: Tenant["status"] }) {
   const { t } = useI18n();
-  const map: Record<Tenant["status"], { cls: string; label: string }> = {
-    active: { cls: "bg-success/15 text-success", label: t("admin.tenants.active") },
-    trial: { cls: "bg-accent-soft text-accent", label: t("admin.tenants.trial") },
-    suspended: { cls: "bg-destructive/15 text-destructive", label: t("admin.tenants.suspended") },
+  const labelKey: Record<Tenant["status"], TranslationKey> = {
+    active: "admin.tenants.active",
+    trial: "admin.tenants.trial",
+    suspended: "admin.tenants.suspended",
   };
-  const m = map[status];
-  return <span className={`text-xs font-semibold px-2 py-1 rounded-full ${m.cls}`}>{m.label}</span>;
+  return <StatusPill tone={STATUS_TONE[status]}>{t(labelKey[status])}</StatusPill>;
 }
 
 export default function AdminDashboardPage() {
