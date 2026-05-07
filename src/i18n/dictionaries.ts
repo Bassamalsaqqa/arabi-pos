@@ -514,6 +514,7 @@ const en: Record<TranslationKey, string> = {
   "common.imageUrl": "Image URL",
   "common.imageHint": "Leave empty to use a default image",
   "common.color": "Color",
+  "common.demoOnly": "Demo only",
   "login.title": "Sign in",
   "login.subtitle": "Enter your credentials to continue",
   "login.username": "Username",
