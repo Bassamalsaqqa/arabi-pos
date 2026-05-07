@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
@@ -166,12 +166,12 @@ export default function ProductsPage() {
                   const cat = categories.find((c) => c.id === p.categoryId);
                   return (
                     <tr key={p.id} className="hover:bg-muted/30">
-                      <td className="p-3">
-                        <div className="flex items-center gap-3">
+                      <td className="p-3 max-w-[16rem]">
+                        <div className="flex items-center gap-3 min-w-0">
                           <img src={p.imageUrl || pickDefaultImage(p.id)} alt={p.name} loading="lazy" className="h-10 w-10 rounded-lg object-cover bg-muted shrink-0" />
-                          <div>
-                            <div className="font-medium">{p.name}</div>
-                            <div className="text-xs text-muted-foreground" dir="ltr">{p.barcode ?? ""}</div>
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">{p.name}</div>
+                            {p.barcode && <div className="text-[11px] text-muted-foreground truncate" dir="ltr">{p.barcode}</div>}
                           </div>
                         </div>
                       </td>
@@ -186,16 +186,18 @@ export default function ProductsPage() {
                         </span>
                       </td>
                       <td className="p-3 text-center">{stockBadge(p, t)}</td>
-                      <td className="p-3 text-end whitespace-nowrap">
-                        <Button size="icon" variant="ghost" onClick={() => setEdit(p)} aria-label={t("common.edit")}><Pencil className="h-4 w-4" /></Button>
-                        <Button size="icon" variant="ghost" onClick={() => dupMut.mutate(p.id)} aria-label={t("products.duplicate")}><Copy className="h-4 w-4" /></Button>
-                        <Button size="icon" variant="ghost" onClick={() => setAdjustFor(p)} aria-label={t("products.adjustStock")}><Boxes className="h-4 w-4" /></Button>
-                        <Button size="icon" variant="ghost" onClick={() => setHistoryFor(p)} aria-label={t("products.history")}><History className="h-4 w-4" /></Button>
-                        {p.active ? (
-                          <Button size="icon" variant="ghost" className="text-destructive" onClick={() => archiveMut.mutate(p.id)} aria-label={t("products.archive")}><Archive className="h-4 w-4" /></Button>
-                        ) : (
-                          <Button size="icon" variant="ghost" onClick={() => restoreMut.mutate(p.id)} aria-label={t("products.restore")}><ArchiveRestore className="h-4 w-4" /></Button>
-                        )}
+                      <td className="p-3 text-end">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-0.5">
+                          <Button size="icon" variant="ghost" onClick={() => setEdit(p)} aria-label={t("common.edit")}><Pencil className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" onClick={() => dupMut.mutate(p.id)} aria-label={t("products.duplicate")}><Copy className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" onClick={() => setAdjustFor(p)} aria-label={t("products.adjustStock")}><Boxes className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" onClick={() => setHistoryFor(p)} aria-label={t("products.history")}><History className="h-4 w-4" /></Button>
+                          {p.active ? (
+                            <Button size="icon" variant="ghost" className="text-destructive" onClick={() => archiveMut.mutate(p.id)} aria-label={t("products.archive")}><Archive className="h-4 w-4" /></Button>
+                          ) : (
+                            <Button size="icon" variant="ghost" onClick={() => restoreMut.mutate(p.id)} aria-label={t("products.restore")}><ArchiveRestore className="h-4 w-4" /></Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -233,20 +235,39 @@ interface ProductDialogProps {
 
 function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }: ProductDialogProps) {
   const { t } = useI18n();
-  const [name, setName] = useState(initial?.name ?? "");
-  const [price, setPrice] = useState<number>(initial?.price ?? 0);
-  const [cost, setCost] = useState<number>(initial?.cost ?? 0);
-  const [imageUrl, setImageUrl] = useState<string>(initial?.imageUrl ?? "");
-  const [categoryId, setCategoryId] = useState<string>(initial?.categoryId ?? categories[0]?.id ?? "");
-  const [modifierGroupIds, setModifierGroupIds] = useState<string[]>(initial?.modifierGroupIds ?? []);
-  const [sku, setSku] = useState(initial?.sku ?? "");
-  const [barcode, setBarcode] = useState(initial?.barcode ?? "");
-  const [productType, setProductType] = useState<ProductType>(initial?.productType ?? "retail_item");
-  const [unit, setUnit] = useState<ProductUnit>(initial?.unit ?? "piece");
-  const [trackStock, setTrackStock] = useState<boolean>(initial?.trackStock ?? false);
-  const [stockQty, setStockQty] = useState<number>(initial?.stockQty ?? 0);
-  const [lowStockThreshold, setLowStockThreshold] = useState<number>(initial?.lowStockThreshold ?? 5);
-  const [active, setActive] = useState<boolean>(initial?.active ?? true);
+  const [name, setName] = useState("");
+  const [price, setPrice] = useState<number>(0);
+  const [cost, setCost] = useState<number>(0);
+  const [imageUrl, setImageUrl] = useState<string>("");
+  const [categoryId, setCategoryId] = useState<string>("");
+  const [modifierGroupIds, setModifierGroupIds] = useState<string[]>([]);
+  const [sku, setSku] = useState("");
+  const [barcode, setBarcode] = useState("");
+  const [productType, setProductType] = useState<ProductType>("retail_item");
+  const [unit, setUnit] = useState<ProductUnit>("piece");
+  const [trackStock, setTrackStock] = useState<boolean>(false);
+  const [stockQty, setStockQty] = useState<number>(0);
+  const [lowStockThreshold, setLowStockThreshold] = useState<number>(5);
+  const [active, setActive] = useState<boolean>(true);
+
+  // Sync local state whenever the dialog opens or the edited product changes.
+  useEffect(() => {
+    if (!open) return;
+    setName(initial?.name ?? "");
+    setPrice(initial?.price ?? 0);
+    setCost(initial?.cost ?? 0);
+    setImageUrl(initial?.imageUrl ?? "");
+    setCategoryId(initial?.categoryId ?? categories[0]?.id ?? "");
+    setModifierGroupIds(initial?.modifierGroupIds ?? []);
+    setSku(initial?.sku ?? "");
+    setBarcode(initial?.barcode ?? "");
+    setProductType(initial?.productType ?? "retail_item");
+    setUnit(initial?.unit ?? "piece");
+    setTrackStock(initial?.trackStock ?? false);
+    setStockQty(initial?.stockQty ?? 0);
+    setLowStockThreshold(initial?.lowStockThreshold ?? 5);
+    setActive(initial?.active ?? true);
+  }, [open, initial, categories]);
 
   const previewSrc = imageUrl || pickDefaultImage(initial?.id ?? name ?? "x");
 
@@ -395,6 +416,19 @@ function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | 
   const [delta, setDelta] = useState(0);
   const [reason, setReason] = useState<StockMovementReason>("restock");
   const [note, setNote] = useState("");
+
+  // Reset whenever a new product is selected (or dialog reopens).
+  useEffect(() => {
+    if (!product) return;
+    setDelta(0);
+    setReason("restock");
+    setNote("");
+  }, [product]);
+
+  const current = product?.stockQty ?? 0;
+  const next = current + delta;
+  const invalid = next < 0;
+
   return (
     <Dialog open={!!product} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -403,11 +437,22 @@ function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | 
           <div className="space-y-4">
             <div className="card-surface p-3 text-sm flex items-center justify-between">
               <span className="font-medium">{product.name}</span>
-              <span className="text-muted-foreground num">{product.stockQty ?? 0}</span>
+              <span className="text-muted-foreground"><span className="me-1">{t("products.stock.current")}:</span><span className="num font-semibold">{current}</span></span>
             </div>
             <div>
               <Label className="mb-1.5 block">{t("products.adjust.delta")}</Label>
               <Input type="text" inputMode="decimal" autoFocus value={delta || ""} onChange={(e) => setDelta(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" />
+            </div>
+            <div className={`rounded-md border p-3 text-sm flex items-center justify-between ${invalid ? "border-destructive/40 bg-destructive/10 text-destructive" : "bg-muted/30"}`}>
+              <span>
+                <span className="text-muted-foreground me-1">{t("products.stock.preview")}:</span>
+                <span className="num">{current}</span>
+                <span className="mx-1">{delta >= 0 ? "+" : "−"}</span>
+                <span className="num">{Math.abs(delta)}</span>
+                <span className="mx-1">=</span>
+                <span className="num font-semibold">{next}</span>
+              </span>
+              {invalid && <span className="text-xs font-semibold">{t("products.stock.negativeInvalid")}</span>}
             </div>
             <div>
               <Label className="mb-1.5 block">{t("products.adjust.reason")}</Label>
@@ -428,7 +473,7 @@ function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | 
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={delta === 0} className="bg-gradient-primary" onClick={() => { onSubmit(delta, reason, note.trim() || undefined); setDelta(0); setNote(""); }}>
+          <Button disabled={delta === 0 || invalid} className="bg-gradient-primary" onClick={() => onSubmit(delta, reason, note.trim() || undefined)}>
             {t("common.save")}
           </Button>
         </DialogFooter>

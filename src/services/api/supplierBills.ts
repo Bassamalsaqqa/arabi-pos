@@ -10,11 +10,26 @@ function recalc(bill: SupplierBill) {
 
 export const supplierBillsApi = {
   listSuppliers: () => ok<Supplier[]>(suppliers.filter((s) => s.storeId === getCurrentStoreId()).map((s) => ({ ...s }))),
+  getSupplier: (id: string) => {
+    const s = suppliers.find((x) => x.id === id && x.storeId === getCurrentStoreId());
+    return ok<Supplier | null>(s ? { ...s } : null);
+  },
   createSupplier: (data: Omit<Supplier, "id" | "storeId">) => {
     const s: Supplier = { ...data, id: uid("sp"), storeId: getCurrentStoreId() };
     suppliers.push(s);
     return ok(s);
   },
+  updateSupplier: (id: string, patch: Partial<Omit<Supplier, "id" | "storeId">>) => {
+    const s = suppliers.find((x) => x.id === id);
+    if (s) Object.assign(s, patch);
+    return ok(s ? { ...s } : null);
+  },
+  listBillsBySupplier: (supplierId: string) =>
+    ok<SupplierBill[]>(
+      supplierBills
+        .filter((b) => b.storeId === getCurrentStoreId() && b.supplierId === supplierId)
+        .map((b) => ({ ...b, payments: [...b.payments] })),
+    ),
   list: () => ok<SupplierBill[]>(supplierBills.filter((b) => b.storeId === getCurrentStoreId()).map((b) => ({ ...b, payments: [...b.payments] }))),
   create: (data: { supplierId: string; supplierName: string; invoiceNumber?: string; totalAmount: number; dueDate?: string; note?: string }) => {
     const b: SupplierBill = {

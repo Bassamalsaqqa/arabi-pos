@@ -1,12 +1,18 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { useI18n, formatDate } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
-import { Users, Plus, Info, Check } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Users, Plus, Info, Check, Pencil } from "lucide-react";
 import { toast } from "sonner";
-import type { UserRole } from "@/types";
+import type { User, UserRole } from "@/types";
 
 const ROLES: UserRole[] = ["owner", "manager", "cashier"];
 
@@ -20,17 +26,31 @@ const PERMS: Array<{ key: TranslationKey; allow: Record<UserRole, boolean> }> = 
   { key: "users.perm.settings",     allow: { owner: true,  manager: false, cashier: false } },
 ];
 
+type UserFormData = { name: string; username: string; role: UserRole; active: boolean };
+
 export default function UsersPage() {
   const { t, locale } = useI18n();
+  const qc = useQueryClient();
   const { data: users = [] } = useQuery({ queryKey: ["users"], queryFn: () => api.store.listUsers() });
+  const [edit, setEdit] = useState<User | "new" | null>(null);
 
-  const mockToast = (msg: string) => toast(msg, { description: t("common.demoOnly") });
+  const saveMut = useMutation({
+    mutationFn: (data: UserFormData & { id?: string }) =>
+      data.id
+        ? api.store.updateUser(data.id, { name: data.name, username: data.username, role: data.role, active: data.active })
+        : api.store.createUser({ name: data.name, username: data.username, role: data.role, active: data.active }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["users"] }); toast.success(t("common.save")); setEdit(null); },
+  });
+  const toggleMut = useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) => api.store.setUserActive(id, active),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+  });
 
   return (
     <PageContainer>
       <PageHeader
         title={t("users.title")}
-        actions={<Button onClick={() => mockToast(t("users.add"))} className="bg-gradient-primary gap-2"><Plus className="h-4 w-4" />{t("users.add")}</Button>}
+        actions={<Button onClick={() => setEdit("new")} className="bg-gradient-primary gap-2"><Plus className="h-4 w-4" />{t("users.add")}</Button>}
       />
 
       <div className="card-surface p-3 mb-4 flex items-start gap-2 text-sm border-info/30 bg-info/5">
@@ -68,8 +88,8 @@ export default function UsersPage() {
                 </td>
                 <td className="p-3 hidden sm:table-cell num text-muted-foreground">{formatDate(u.createdAt, locale)}</td>
                 <td className="p-3 text-end whitespace-nowrap">
-                  <Button size="sm" variant="ghost" onClick={() => mockToast(t("users.edit"))}>{t("common.edit")}</Button>
-                  <Button size="sm" variant="ghost" className={u.active ? "text-destructive" : ""} onClick={() => mockToast(u.active ? t("users.deactivate") : t("users.activate"))}>
+                  <Button size="icon" variant="ghost" onClick={() => setEdit(u)} aria-label={t("users.edit")}><Pencil className="h-4 w-4" /></Button>
+                  <Button size="sm" variant="ghost" className={u.active ? "text-destructive" : ""} onClick={() => toggleMut.mutate({ id: u.id, active: !u.active })}>
                     {u.active ? t("users.deactivate") : t("users.activate")}
                   </Button>
                 </td>
@@ -102,6 +122,62 @@ export default function UsersPage() {
           </tbody>
         </table>
       </div>
+
+      <UserDialog
+        target={edit}
+        onClose={() => setEdit(null)}
+        onSubmit={(d) => saveMut.mutate({ ...d, id: edit && edit !== "new" ? edit.id : undefined })}
+      />
     </PageContainer>
+  );
+}
+
+function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null; onClose: () => void; onSubmit: (d: UserFormData) => void }) {
+  const { t } = useI18n();
+  const editing = target && target !== "new" ? target : null;
+  const open = target !== null;
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
+  const [role, setRole] = useState<UserRole>("cashier");
+  const [active, setActive] = useState(true);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(editing?.name ?? "");
+    setUsername(editing?.username ?? "");
+    setRole(editing?.role ?? "cashier");
+    setActive(editing?.active ?? true);
+  }, [open, editing]);
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{editing ? t("users.edit") : t("users.add")}</DialogTitle></DialogHeader>
+        <div className="space-y-4">
+          <div><Label className="mb-1.5 block">{t("common.name")}</Label><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div><Label className="mb-1.5 block">{t("login.username")}</Label><Input value={username} onChange={(e) => setUsername(e.target.value)} dir="ltr" /></div>
+          <div>
+            <Label className="mb-1.5 block">{t("users.role")}</Label>
+            <Select value={role} onValueChange={(v) => setRole(v as UserRole)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {ROLES.map((r) => <SelectItem key={r} value={r}>{t(`users.role.${r}` as TranslationKey)}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <label className="flex items-center gap-3 h-10 rounded-md border px-3">
+            <Switch checked={active} onCheckedChange={setActive} />
+            <span className="text-sm">{active ? t("common.active") : t("common.inactive")}</span>
+          </label>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button disabled={!name.trim() || !username.trim()} className="bg-gradient-primary"
+            onClick={() => onSubmit({ name: name.trim(), username: username.trim(), role, active })}>
+            {t("common.save")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
@@ -99,7 +99,17 @@ function ExpenseDialog({ open, onClose, sessionOpen, onSubmit }: { open: boolean
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState(0);
   const [note, setNote] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<ExpensePaymentMethod>("cash");
+  const [paymentMethod, setPaymentMethod] = useState<ExpensePaymentMethod>(sessionOpen ? "cash" : "other");
+
+  // Reset whenever the dialog opens fresh; default payment method depends on session state.
+  useEffect(() => {
+    if (!open) return;
+    setCategory("");
+    setAmount(0);
+    setNote("");
+    setPaymentMethod(sessionOpen ? "cash" : "other");
+  }, [open, sessionOpen]);
+
   const cashWithoutSession = paymentMethod === "cash" && !sessionOpen;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -130,7 +140,7 @@ function ExpenseDialog({ open, onClose, sessionOpen, onSubmit }: { open: boolean
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           <Button disabled={!category.trim() || amount <= 0 || cashWithoutSession} className="bg-gradient-primary"
-            onClick={() => { onSubmit({ category: category.trim(), amount, note: note.trim() || undefined, paymentMethod }); setCategory(""); setAmount(0); setNote(""); setPaymentMethod("cash"); }}>
+            onClick={() => onSubmit({ category: category.trim(), amount, note: note.trim() || undefined, paymentMethod })}>
             {t("common.save")}
           </Button>
         </DialogFooter>
