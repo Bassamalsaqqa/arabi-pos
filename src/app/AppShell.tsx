@@ -15,20 +15,50 @@ interface NavItem {
   icon: ComponentType<{ className?: string }>;
 }
 
-const items: NavItem[] = [
-  { to: "/", labelKey: "nav.dashboard", icon: LayoutDashboard },
-  { to: "/pos", labelKey: "nav.pos", icon: ShoppingCart },
-  { to: "/orders", labelKey: "nav.orders", icon: ListOrdered },
-  { to: "/categories", labelKey: "nav.categories", icon: Tag },
-  { to: "/products", labelKey: "nav.products", icon: Package },
-  { to: "/modifiers", labelKey: "nav.modifiers", icon: SlidersHorizontal },
-  { to: "/cash-sessions", labelKey: "nav.cashSessions", icon: Wallet },
-  { to: "/reports", labelKey: "nav.reports", icon: BarChart3 },
-  { to: "/expenses", labelKey: "nav.expenses", icon: Receipt },
-  { to: "/supplier-bills", labelKey: "nav.supplierBills", icon: Truck },
-  { to: "/customer-debts", labelKey: "nav.customerDebts", icon: Users },
-  { to: "/settings", labelKey: "nav.settings", icon: Settings },
-  { to: "/users", labelKey: "nav.users", icon: Users },
+interface NavGroup {
+  labelKey: NavItem["labelKey"];
+  items: NavItem[];
+}
+
+const groups: NavGroup[] = [
+  {
+    labelKey: "nav.group.workspace",
+    items: [
+      { to: "/", labelKey: "nav.dashboard", icon: LayoutDashboard },
+      { to: "/pos", labelKey: "nav.pos", icon: ShoppingCart },
+      { to: "/orders", labelKey: "nav.orders", icon: ListOrdered },
+    ],
+  },
+  {
+    labelKey: "nav.group.catalog",
+    items: [
+      { to: "/categories", labelKey: "nav.categories", icon: Tag },
+      { to: "/products", labelKey: "nav.products", icon: Package },
+      { to: "/modifiers", labelKey: "nav.modifiers", icon: SlidersHorizontal },
+    ],
+  },
+  {
+    labelKey: "nav.group.operations",
+    items: [
+      { to: "/cash-sessions", labelKey: "nav.cashSessions", icon: Wallet },
+      { to: "/expenses", labelKey: "nav.expenses", icon: Receipt },
+      { to: "/supplier-bills", labelKey: "nav.supplierBills", icon: Truck },
+      { to: "/customer-debts", labelKey: "nav.customerDebts", icon: Users },
+    ],
+  },
+  {
+    labelKey: "nav.group.insights",
+    items: [
+      { to: "/reports", labelKey: "nav.reports", icon: BarChart3 },
+    ],
+  },
+  {
+    labelKey: "nav.group.admin",
+    items: [
+      { to: "/settings", labelKey: "nav.settings", icon: Settings },
+      { to: "/users", labelKey: "nav.users", icon: Users },
+    ],
+  },
 ];
 
 export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -71,7 +101,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
         aria-label="Sidebar"
       >
         <div className="px-5 py-5 flex items-center gap-3 border-b border-sidebar-border">
-          <div className="h-11 w-11 rounded-xl bg-gradient-primary flex items-center justify-center shadow-glow overflow-hidden text-primary-foreground font-bold shrink-0">
+          <div className="h-11 w-11 rounded-xl bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden font-bold shrink-0 ring-1 ring-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">
             {logoUrl ? (
               <img src={logoUrl} alt="" className="h-full w-full object-cover" />
             ) : logoPlaceholder ? (
@@ -82,7 +112,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           </div>
           <div className="min-w-0 flex-1">
             <div className="font-bold text-base truncate">{sidebarName}</div>
-            <div className="text-xs text-sidebar-muted truncate">{sidebarTagline}</div>
+            <div className="text-[11px] uppercase tracking-wider text-sidebar-muted truncate">{sidebarTagline}</div>
           </div>
           <Button
             variant="ghost"
@@ -96,41 +126,50 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           </Button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-1">
-          {items.map((it) => (
-            <NavLink
-              key={it.to}
-              to={it.to}
-              end={it.to === "/"}
-              onClick={onClose}
-              className="group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-sidebar-muted hover:bg-sidebar-active hover:text-sidebar-active-foreground transition-colors"
-              activeClassName="!bg-sidebar-active !text-sidebar-active-foreground shadow-sm"
-            >
-              <it.icon className="h-5 w-5 shrink-0 opacity-90 group-hover:opacity-100" />
-              <span className="truncate">{t(it.labelKey)}</span>
-            </NavLink>
+        <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-5">
+          {groups.map((group) => (
+            <div key={group.labelKey} className="space-y-1">
+              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-muted/80">
+                {t(group.labelKey)}
+              </div>
+              {group.items.map((it) => (
+                <NavLink
+                  key={it.to}
+                  to={it.to}
+                  end={it.to === "/"}
+                  onClick={onClose}
+                  className="group relative flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-active-foreground transition-colors before:absolute before:inset-y-1.5 before:start-0 before:w-[3px] before:rounded-full before:bg-transparent"
+                  activeClassName="!bg-sidebar-active !text-sidebar-active-foreground shadow-[var(--shadow-xs)] before:!bg-sidebar-primary"
+                >
+                  <span className="h-7 w-7 rounded-lg bg-sidebar-accent/40 group-hover:bg-sidebar-accent flex items-center justify-center shrink-0 transition-colors">
+                    <it.icon className="h-4 w-4 opacity-90 group-hover:opacity-100" />
+                  </span>
+                  <span className="truncate">{t(it.labelKey)}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
 
-        <div className="px-3 py-4 border-t border-sidebar-border space-y-2">
+        <div className="px-3 py-3 border-t border-sidebar-border space-y-2">
           <Button
             variant="ghost"
             size="sm"
-            className="w-full justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-active"
+            className="w-full justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent rounded-lg"
             onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
           >
             <Globe className="h-4 w-4" />
             {locale === "ar" ? "English" : "العربية"}
           </Button>
-          <div className="px-2 py-2 flex items-center gap-3">
-            <div className="h-9 w-9 rounded-full bg-sidebar-active flex items-center justify-center font-semibold">
+          <div className="px-2 py-2 flex items-center gap-3 rounded-xl bg-sidebar-accent/40">
+            <div className="h-9 w-9 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center font-semibold">
               {user?.name?.[0] ?? "?"}
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium truncate">{user?.name}</div>
-              <div className="text-xs text-sidebar-muted">{t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}</div>
+              <div className="text-[10px] uppercase tracking-wider text-sidebar-muted">{t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}</div>
             </div>
-            <Button size="icon" variant="ghost" onClick={handleLogout} title={t("nav.logout")}>
+            <Button size="icon" variant="ghost" onClick={handleLogout} title={t("nav.logout")} className="text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent">
               <LogOut className="h-4 w-4" />
             </Button>
           </div>
