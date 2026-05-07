@@ -208,4 +208,17 @@ export const ordersApi = {
 
     return ok(refund);
   },
+  voidCompleted: (input: VoidOrderInput) => {
+    const o = orders.find((x) => x.id === input.orderId && x.storeId === getCurrentStoreId());
+    if (!o) throw new Error("order not found");
+    if (o.refundOfOrderId) throw new Error("cannot void a refund order");
+    if (o.status === "voided") return ok({ ...o });
+    if (o.status === "refunded" || o.status === "partially_refunded") {
+      throw new Error("cannot void a refunded order");
+    }
+    o.status = "voided";
+    o.voidReason = input.reason;
+    o.voidedAt = new Date().toISOString();
+    return ok({ ...o });
+  },
 };
