@@ -6,7 +6,9 @@ import { useI18n, formatDate, formatMoney } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe } from "lucide-react";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe, Info, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import type { Tenant } from "@/types";
 
