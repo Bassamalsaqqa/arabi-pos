@@ -258,7 +258,7 @@ export default function SettingsPage() {
               <RotateCcw className="h-4 w-4" />
               {copy.themeReset}
             </Button>
-            <Button className="bg-gradient-primary gap-2" onClick={save} disabled={saveMut.isPending}>
+            <Button className="gap-2" onClick={save} disabled={saveMut.isPending}>
               <Check className="h-4 w-4" />
               {copy.saveChanges}
             </Button>

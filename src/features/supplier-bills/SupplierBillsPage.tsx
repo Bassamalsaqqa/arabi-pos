@@ -190,7 +190,7 @@ function SupplierDialog({ target, onClose, onSubmit }: { target: Supplier | "new
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} className="bg-gradient-primary"
+          <Button disabled={!name.trim()} className=""
             onClick={() => onSubmit({ name: name.trim(), phone: phone.trim() || undefined, note: note.trim() || undefined })}>
             {t("common.save")}
           </Button>
@@ -349,7 +349,7 @@ function BillDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={noSuppliers || !supplierId || totalAmount <= 0} className="bg-gradient-primary"
+          <Button disabled={noSuppliers || !supplierId || totalAmount <= 0} className=""
             onClick={() => {
               const sup = suppliers.find((s) => s.id === supplierId);
               onSubmit({ supplierId, supplierName: sup?.name ?? "—", invoiceNumber: invoiceNumber || undefined, totalAmount, dueDate: dueDate || undefined });
@@ -405,7 +405,7 @@ function PayDialog({ bill, sessionOpen, onClose, onSubmit }: { bill: SupplierBil
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={amount <= 0 || cashBlocked || (bill ? amount > bill.remainingAmount : false)} className="bg-gradient-primary"
+          <Button disabled={amount <= 0 || cashBlocked || (bill ? amount > bill.remainingAmount : false)} className=""
             onClick={() => { onSubmit(amount, method); setAmount(0); }}>{t("common.confirm")}</Button>
         </DialogFooter>
       </DialogContent>

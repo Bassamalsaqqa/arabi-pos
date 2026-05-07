@@ -43,7 +43,7 @@ export default function ModifiersPage() {
     <PageContainer>
       <PageHeader
         title={t("modifiers.title")}
-        actions={<Button onClick={() => setOpenAdd(true)} className="bg-gradient-primary gap-2"><Plus className="h-4 w-4" />{t("modifiers.add")}</Button>}
+        actions={<Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("modifiers.add")}</Button>}
       />
 
       {groups.length === 0 ? (
@@ -118,7 +118,7 @@ function GroupDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () =
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} className="bg-gradient-primary" onClick={() => { onSubmit({ name: name.trim(), selectionType, required, options: [] }); setName(""); }}>{t("common.save")}</Button>
+          <Button disabled={!name.trim()} className="" onClick={() => { onSubmit({ name: name.trim(), selectionType, required, options: [] }); setName(""); }}>{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -141,7 +141,7 @@ function OptionDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () 
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} className="bg-gradient-primary" onClick={() => { onSubmit({ name: name.trim(), priceDelta }); setName(""); setPriceDelta(0); }}>{t("common.save")}</Button>
+          <Button disabled={!name.trim()} className="" onClick={() => { onSubmit({ name: name.trim(), priceDelta }); setName(""); setPriceDelta(0); }}>{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
