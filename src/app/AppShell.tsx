@@ -243,7 +243,7 @@ function MobileTopBar({ onOpen }: { onOpen: () => void }) {
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
         </button>
         <div className="font-semibold flex-1 truncate text-center">{sidebarSettings?.displayName || store?.name || t("app.name")}</div>
-        <Button asChild size="sm" className="bg-gradient-primary gap-1.5 h-9">
+        <Button asChild size="sm" className="gap-1.5 h-9">
           <Link to="/pos">
             <ShoppingCart className="h-4 w-4" />
             <span className="text-xs font-semibold">{t("nav.pos")}</span>

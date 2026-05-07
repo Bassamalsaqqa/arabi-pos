@@ -86,7 +86,7 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting, require
           <Button
             onClick={() => onSubmit(v, note.trim() || undefined)}
             disabled={submitting}
-            className="bg-gradient-primary"
+            
           >
             {t("session.open")}
           </Button>

@@ -117,7 +117,7 @@ export function HeldCartsDialog({ open, heldCarts, onClose, onResume, onCancel }
                     <Button
                       type="button"
                       size="sm"
-                      className="flex-1 bg-gradient-primary"
+                      className="flex-1"
                       onClick={() => onResume(cart.id)}
                     >
                       {t("pos.resumeHeld")}
