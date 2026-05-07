@@ -11,6 +11,21 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe, Info, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import type { Tenant } from "@/types";
+import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
+import { FilterBar } from "@/components/PageHeader";
+
+const PLAN_TONE: Record<Tenant["plan"], StatusPillTone> = {
+  trial: "neutral",
+  basic: "info",
+  pro: "primary",
+};
+
+const STATUS_TONE: Record<Tenant["status"], StatusPillTone> = {
+  active: "success",
+  trial: "warning",
+  suspended: "danger",
+};
+
 
 function StatCard({ label, value, icon, tone = "default" }: { label: string; value: string; icon: React.ReactNode; tone?: "default" | "success" | "warning" }) {
   const toneCls: Record<string, string> = {
@@ -31,23 +46,17 @@ function StatCard({ label, value, icon, tone = "default" }: { label: string; val
 
 function PlanBadge({ plan }: { plan: Tenant["plan"] }) {
   const { t } = useI18n();
-  const map: Record<Tenant["plan"], string> = {
-    trial: "bg-muted text-muted-foreground",
-    basic: "bg-info/15 text-info",
-    pro: "bg-primary-soft text-primary",
-  };
-  return <span className={`text-xs font-semibold px-2 py-1 rounded-full ${map[plan]}`}>{t(`admin.plan.${plan}` as TranslationKey)}</span>;
+  return <StatusPill tone={PLAN_TONE[plan]}>{t(`admin.plan.${plan}` as TranslationKey)}</StatusPill>;
 }
 
 function StatusBadge({ status }: { status: Tenant["status"] }) {
   const { t } = useI18n();
-  const map: Record<Tenant["status"], { cls: string; label: string }> = {
-    active: { cls: "bg-success/15 text-success", label: t("admin.tenants.active") },
-    trial: { cls: "bg-accent-soft text-accent", label: t("admin.tenants.trial") },
-    suspended: { cls: "bg-destructive/15 text-destructive", label: t("admin.tenants.suspended") },
+  const labelKey: Record<Tenant["status"], TranslationKey> = {
+    active: "admin.tenants.active",
+    trial: "admin.tenants.trial",
+    suspended: "admin.tenants.suspended",
   };
-  const m = map[status];
-  return <span className={`text-xs font-semibold px-2 py-1 rounded-full ${m.cls}`}>{m.label}</span>;
+  return <StatusPill tone={STATUS_TONE[status]}>{t(labelKey[status])}</StatusPill>;
 }
 
 export default function AdminDashboardPage() {
@@ -136,7 +145,7 @@ export default function AdminDashboardPage() {
           <StatCard label={t("admin.mrr")} value={formatMoney(stats.mrr, "USD", locale)} icon={<TrendingUp className="h-5 w-5" />} tone="success" />
         </div>
 
-        <div className="card-surface p-3 mb-4 flex flex-col md:flex-row gap-2">
+        <FilterBar>
           <div className="relative flex-1">
             <Search className="absolute top-1/2 -translate-y-1/2 start-3 h-4 w-4 text-muted-foreground pointer-events-none" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("common.search")} className="ps-9" />
@@ -159,12 +168,12 @@ export default function AdminDashboardPage() {
               <SelectItem value="suspended">{t("admin.tenants.suspended")}</SelectItem>
             </SelectContent>
           </Select>
-        </div>
+        </FilterBar>
 
-        <div className="card-surface overflow-hidden">
+        <div className="surface-panel overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
+            <table className="data-table">
+              <thead>
                 <tr>
                   <th className="text-start p-3">{t("admin.tenants")}</th>
                   <th className="text-start p-3 hidden md:table-cell">{t("admin.owner")}</th>

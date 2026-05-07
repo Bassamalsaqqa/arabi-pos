@@ -397,7 +397,7 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
         </div>
         <DialogFooter className="px-6 py-4 border-t bg-muted/30">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim() || !categoryId} className=""
+          <Button disabled={!name.trim() || !categoryId}
             onClick={() => onSubmit({
               name: name.trim(), price, cost, categoryId, modifierGroupIds,
               imageUrl: imageUrl.trim() || undefined,
@@ -478,7 +478,7 @@ function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | 
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={delta === 0 || invalid} className="" onClick={() => onSubmit(delta, reason, note.trim() || undefined)}>
+          <Button disabled={delta === 0 || invalid} onClick={() => onSubmit(delta, reason, note.trim() || undefined)}>
             {t("common.save")}
           </Button>
         </DialogFooter>

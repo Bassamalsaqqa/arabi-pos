@@ -93,7 +93,7 @@ export function ModifierDialog({ product, groups, onClose, onConfirm }: Modifier
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button onClick={handleConfirm} disabled={!valid} className="bg-gradient-primary">{t("pos.addToCart")}</Button>
+          <Button onClick={handleConfirm} disabled={!valid}>{t("pos.addToCart")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

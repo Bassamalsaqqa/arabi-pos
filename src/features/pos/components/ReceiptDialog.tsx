@@ -40,7 +40,7 @@ export function ReceiptDialog({ order, originalReceiptNumber, open, onClose, aut
           <Button variant="outline" onClick={onClose} className="gap-2">
             <X className="h-4 w-4" /> {t("common.close")}
           </Button>
-          <Button onClick={() => window.print()} className="gap-2 bg-gradient-primary">
+          <Button onClick={() => window.print()} className="gap-2">
             <Printer className="h-4 w-4" /> {t("receipt.printNow")}
           </Button>
         </DialogFooter>

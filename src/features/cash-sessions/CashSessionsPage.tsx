@@ -73,7 +73,7 @@ export default function CashSessionsPage() {
           <div className="h-14 w-14 rounded-2xl bg-primary-soft text-primary mx-auto flex items-center justify-center mb-3"><Wallet className="h-7 w-7" /></div>
           <h2 className="text-lg font-bold">{t("dashboard.noSession")}</h2>
           <p className="text-sm text-muted-foreground mb-4">{t("dashboard.startSession")}</p>
-          <Button size="lg" className="" onClick={() => setOpenOpen(true)}>{t("session.open")}</Button>
+          <Button size="lg" onClick={() => setOpenOpen(true)}>{t("session.open")}</Button>
         </div>
       )}
 
@@ -187,7 +187,7 @@ function OpenDialog({
           <Button
             onClick={() => onSubmit(v, note.trim() || undefined)}
             disabled={submitting}
-            className=""
+           
           >
             {t("session.open")}
           </Button>

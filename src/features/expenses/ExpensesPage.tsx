@@ -151,7 +151,7 @@ function ExpenseDialog({ open, onClose, sessionOpen, onSubmit }: { open: boolean
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!category.trim() || amount <= 0 || cashWithoutSession} className=""
+          <Button disabled={!category.trim() || amount <= 0 || cashWithoutSession}
             onClick={() => onSubmit({ category: category.trim(), amount, note: note.trim() || undefined, paymentMethod })}>
             {t("common.save")}
           </Button>
