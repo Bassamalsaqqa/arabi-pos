@@ -100,7 +100,7 @@ export default function SupplierBillsPage() {
       )}
 
       <BillDialog open={openAdd} onClose={() => setOpenAdd(false)} suppliers={suppliers} onSubmit={(d) => createMut.mutate(d)} />
-      <PayDialog bill={payBill} onClose={() => setPayBill(null)} onSubmit={(amount, method) => payBill && payMut.mutate({ id: payBill.id, amount, method })} />
+      <PayDialog bill={payBill} sessionOpen={!!session} onClose={() => setPayBill(null)} onSubmit={(amount, method) => payBill && payMut.mutate({ id: payBill.id, amount, method })} />
     </PageContainer>
   );
 }
