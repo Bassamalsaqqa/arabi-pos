@@ -99,7 +99,17 @@ function ExpenseDialog({ open, onClose, sessionOpen, onSubmit }: { open: boolean
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState(0);
   const [note, setNote] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<ExpensePaymentMethod>("cash");
+  const [paymentMethod, setPaymentMethod] = useState<ExpensePaymentMethod>(sessionOpen ? "cash" : "other");
+
+  // Reset whenever the dialog opens fresh; default payment method depends on session state.
+  useEffect(() => {
+    if (!open) return;
+    setCategory("");
+    setAmount(0);
+    setNote("");
+    setPaymentMethod(sessionOpen ? "cash" : "other");
+  }, [open, sessionOpen]);
+
   const cashWithoutSession = paymentMethod === "cash" && !sessionOpen;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
