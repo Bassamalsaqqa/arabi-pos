@@ -84,6 +84,12 @@ const storeSettings: StoreSettings = {
     businessTypes: ["مقهى", "مطعم", "سندويتشات", "بقالة", "محل بيع استهلاكيات"],
     categories: ["مشروبات ساخنة", "مشروبات باردة", "سندويتشات", "حلويات"],
   },
+  operations: {
+    operatingMode: "hybrid",
+    inventoryMode: "both",
+    inputMode: "hybrid",
+    permissionMode: "cashier_self_service",
+  },
 };
 
 export const store: Store = {

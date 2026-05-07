@@ -87,6 +87,12 @@ function createDefaultSettings(source: Partial<Store>): StoreSettings {
       businessTypes: ["مقهى", "مطعم", "سندويشات", "بقالة", "محل بيع استهلاكية"],
       categories: ["مشروبات ساخنة", "مشروبات باردة", "سندويشات", "حلويات"],
     },
+    operations: {
+      operatingMode: "hybrid",
+      inventoryMode: "both",
+      inputMode: "hybrid",
+      permissionMode: "cashier_self_service",
+    },
   };
 }
 
@@ -132,6 +138,10 @@ function mergeSettings(base: StoreSettings, patch?: Partial<StoreSettings>): Sto
       ...patch.presets,
       businessTypes: patch.presets?.businessTypes ?? base.presets.businessTypes,
       categories: patch.presets?.categories ?? base.presets.categories,
+    },
+    operations: {
+      ...base.operations,
+      ...patch.operations,
     },
   };
 }
