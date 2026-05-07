@@ -17,6 +17,7 @@ export default function DashboardPage() {
   const { data: orders = [] } = useQuery({ queryKey: ["orders", "recent"], queryFn: () => api.orders.list({ today: true, limit: 6 }) });
   const { data: debt = 0 } = useQuery({ queryKey: ["debts", "outstanding"], queryFn: () => api.customerDebts.totalOutstanding() });
   const { data: bills = [] } = useQuery({ queryKey: ["bills"], queryFn: () => api.supplierBills.list() });
+  const { data: lowStock = [] } = useQuery({ queryKey: ["products", "lowStock"], queryFn: () => api.products.lowStock() });
 
   const unpaidBills = bills.filter((b) => b.status !== "paid");
   const unpaidTotal = unpaidBills.reduce((s, b) => s + b.remainingAmount, 0);
@@ -125,6 +126,25 @@ export default function DashboardPage() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className="card-surface p-5 mt-4">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-semibold text-lg">{t("dashboard.lowStock")}</h2>
+          <Button asChild variant="ghost" size="sm"><Link to="/products">{t("dashboard.viewAll")}</Link></Button>
+        </div>
+        {lowStock.length === 0 ? (
+          <div className="text-sm text-muted-foreground py-4 text-center">{t("dashboard.lowStock.empty")}</div>
+        ) : (
+          <div className="divide-y">
+            {lowStock.slice(0, 5).map((p) => (
+              <div key={p.id} className="py-2 flex items-center justify-between text-sm">
+                <span className="font-medium">{p.name}</span>
+                <span className="num text-destructive font-semibold">{p.stockQty ?? 0}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </PageContainer>
   );
