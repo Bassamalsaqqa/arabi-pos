@@ -166,12 +166,12 @@ export default function ProductsPage() {
                   const cat = categories.find((c) => c.id === p.categoryId);
                   return (
                     <tr key={p.id} className="hover:bg-muted/30">
-                      <td className="p-3">
-                        <div className="flex items-center gap-3">
+                      <td className="p-3 max-w-[16rem]">
+                        <div className="flex items-center gap-3 min-w-0">
                           <img src={p.imageUrl || pickDefaultImage(p.id)} alt={p.name} loading="lazy" className="h-10 w-10 rounded-lg object-cover bg-muted shrink-0" />
-                          <div>
-                            <div className="font-medium">{p.name}</div>
-                            <div className="text-xs text-muted-foreground" dir="ltr">{p.barcode ?? ""}</div>
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">{p.name}</div>
+                            {p.barcode && <div className="text-[11px] text-muted-foreground truncate" dir="ltr">{p.barcode}</div>}
                           </div>
                         </div>
                       </td>
@@ -186,16 +186,18 @@ export default function ProductsPage() {
                         </span>
                       </td>
                       <td className="p-3 text-center">{stockBadge(p, t)}</td>
-                      <td className="p-3 text-end whitespace-nowrap">
-                        <Button size="icon" variant="ghost" onClick={() => setEdit(p)} aria-label={t("common.edit")}><Pencil className="h-4 w-4" /></Button>
-                        <Button size="icon" variant="ghost" onClick={() => dupMut.mutate(p.id)} aria-label={t("products.duplicate")}><Copy className="h-4 w-4" /></Button>
-                        <Button size="icon" variant="ghost" onClick={() => setAdjustFor(p)} aria-label={t("products.adjustStock")}><Boxes className="h-4 w-4" /></Button>
-                        <Button size="icon" variant="ghost" onClick={() => setHistoryFor(p)} aria-label={t("products.history")}><History className="h-4 w-4" /></Button>
-                        {p.active ? (
-                          <Button size="icon" variant="ghost" className="text-destructive" onClick={() => archiveMut.mutate(p.id)} aria-label={t("products.archive")}><Archive className="h-4 w-4" /></Button>
-                        ) : (
-                          <Button size="icon" variant="ghost" onClick={() => restoreMut.mutate(p.id)} aria-label={t("products.restore")}><ArchiveRestore className="h-4 w-4" /></Button>
-                        )}
+                      <td className="p-3 text-end">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-0.5">
+                          <Button size="icon" variant="ghost" onClick={() => setEdit(p)} aria-label={t("common.edit")}><Pencil className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" onClick={() => dupMut.mutate(p.id)} aria-label={t("products.duplicate")}><Copy className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" onClick={() => setAdjustFor(p)} aria-label={t("products.adjustStock")}><Boxes className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" onClick={() => setHistoryFor(p)} aria-label={t("products.history")}><History className="h-4 w-4" /></Button>
+                          {p.active ? (
+                            <Button size="icon" variant="ghost" className="text-destructive" onClick={() => archiveMut.mutate(p.id)} aria-label={t("products.archive")}><Archive className="h-4 w-4" /></Button>
+                          ) : (
+                            <Button size="icon" variant="ghost" onClick={() => restoreMut.mutate(p.id)} aria-label={t("products.restore")}><ArchiveRestore className="h-4 w-4" /></Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
