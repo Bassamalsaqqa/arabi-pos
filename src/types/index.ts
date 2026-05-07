@@ -321,6 +321,8 @@ export interface SupplierBillPayment {
   paidAt: ISODate;
   method: "cash" | "card" | "transfer";
   note?: string;
+  /** Mock-only linkage to the cash session active when this payment was recorded. */
+  cashSessionId?: ID;
 }
 
 export interface SupplierBill {
