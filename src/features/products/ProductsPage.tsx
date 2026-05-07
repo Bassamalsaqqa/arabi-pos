@@ -414,6 +414,19 @@ function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | 
   const [delta, setDelta] = useState(0);
   const [reason, setReason] = useState<StockMovementReason>("restock");
   const [note, setNote] = useState("");
+
+  // Reset whenever a new product is selected (or dialog reopens).
+  useEffect(() => {
+    if (!product) return;
+    setDelta(0);
+    setReason("restock");
+    setNote("");
+  }, [product]);
+
+  const current = product?.stockQty ?? 0;
+  const next = current + delta;
+  const invalid = next < 0;
+
   return (
     <Dialog open={!!product} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -422,11 +435,22 @@ function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | 
           <div className="space-y-4">
             <div className="card-surface p-3 text-sm flex items-center justify-between">
               <span className="font-medium">{product.name}</span>
-              <span className="text-muted-foreground num">{product.stockQty ?? 0}</span>
+              <span className="text-muted-foreground"><span className="me-1">{t("products.stock.current")}:</span><span className="num font-semibold">{current}</span></span>
             </div>
             <div>
               <Label className="mb-1.5 block">{t("products.adjust.delta")}</Label>
               <Input type="text" inputMode="decimal" autoFocus value={delta || ""} onChange={(e) => setDelta(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" />
+            </div>
+            <div className={`rounded-md border p-3 text-sm flex items-center justify-between ${invalid ? "border-destructive/40 bg-destructive/10 text-destructive" : "bg-muted/30"}`}>
+              <span>
+                <span className="text-muted-foreground me-1">{t("products.stock.preview")}:</span>
+                <span className="num">{current}</span>
+                <span className="mx-1">{delta >= 0 ? "+" : "−"}</span>
+                <span className="num">{Math.abs(delta)}</span>
+                <span className="mx-1">=</span>
+                <span className="num font-semibold">{next}</span>
+              </span>
+              {invalid && <span className="text-xs font-semibold">{t("products.stock.negativeInvalid")}</span>}
             </div>
             <div>
               <Label className="mb-1.5 block">{t("products.adjust.reason")}</Label>
@@ -447,7 +471,7 @@ function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | 
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={delta === 0} className="bg-gradient-primary" onClick={() => { onSubmit(delta, reason, note.trim() || undefined); setDelta(0); setNote(""); }}>
+          <Button disabled={delta === 0 || invalid} className="bg-gradient-primary" onClick={() => onSubmit(delta, reason, note.trim() || undefined)}>
             {t("common.save")}
           </Button>
         </DialogFooter>
