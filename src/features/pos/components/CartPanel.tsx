@@ -153,13 +153,18 @@ export function CartPanel({
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto scroll-soft p-3">
         {cart.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-center text-sm text-muted-foreground p-6">
-            {t("pos.emptyCart")}
+          <div className="h-full flex flex-col items-center justify-center text-center p-6 gap-3">
+            <div className="h-14 w-14 rounded-2xl bg-[hsl(var(--surface-soft))] flex items-center justify-center">
+              <ReceiptIcon className="h-7 w-7 text-muted-foreground/70" />
+            </div>
+            <div className="text-sm font-medium text-muted-foreground max-w-[12rem]">
+              {t("pos.emptyCart")}
+            </div>
           </div>
         ) : (
           <ul className="space-y-2">
             {cart.map((line) => (
-              <li key={line.key} className="rounded-xl border bg-card p-3">
+              <li key={line.key} className="rounded-xl border bg-card p-3 hover:border-primary/30 transition-colors">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-sm truncate">{line.product.name}</div>
@@ -172,15 +177,15 @@ export function CartPanel({
                       {money(lineUnitPrice(line))} × {line.quantity}
                     </div>
                   </div>
-                  <button onClick={() => onRemoveLine(line.key)} className="p-1 rounded hover:bg-muted text-muted-foreground"><X className="h-4 w-4" /></button>
+                  <button onClick={() => onRemoveLine(line.key)} aria-label={t("common.delete")} className="p-1.5 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"><X className="h-4 w-4" /></button>
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1">
-                    <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => onUpdateQuantity(line.key, -1)}><Minus className="h-3.5 w-3.5" /></Button>
-                    <div className="w-8 text-center font-semibold num">{line.quantity}</div>
-                    <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => onUpdateQuantity(line.key, 1)}><Plus className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon" variant="outline" className="h-9 w-9 rounded-lg" onClick={() => onUpdateQuantity(line.key, -1)}><Minus className="h-3.5 w-3.5" /></Button>
+                    <div className="w-9 text-center font-semibold num">{line.quantity}</div>
+                    <Button size="icon" variant="outline" className="h-9 w-9 rounded-lg" onClick={() => onUpdateQuantity(line.key, 1)}><Plus className="h-3.5 w-3.5" /></Button>
                   </div>
-                  <div className="font-bold num">{money(lineTotal(line))}</div>
+                  <div className="money-pill">{money(lineTotal(line))}</div>
                 </div>
               </li>
             ))}
@@ -209,7 +214,14 @@ export function CartPanel({
         <div className="space-y-1.5 text-sm">
           <div className="flex justify-between"><span className="text-muted-foreground">{t("common.subtotal")}</span><span className="num">{money(subtotal)}</span></div>
           <div className="flex justify-between"><span className="text-muted-foreground">{t("common.discount")}</span><span className="num">- {money(discount || 0)}</span></div>
-          <div className="flex justify-between text-lg font-bold pt-2 border-t"><span>{t("common.total")}</span><span className="text-primary num">{money(total)}</span></div>
+        </div>
+
+        <div className="pos-total-panel flex items-end justify-between">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.12em] text-white/60 font-semibold">{t("common.total")}</div>
+            <div className="text-[11px] text-white/50 mt-0.5">{cart.length} {t("pos.cart")}</div>
+          </div>
+          <div className="text-3xl font-extrabold num text-white tracking-tight">{money(total)}</div>
         </div>
 
         {/* Split payments list */}
@@ -243,11 +255,11 @@ export function CartPanel({
         )}
 
         <div>
-          <div className="text-xs font-semibold text-muted-foreground mb-1.5">{t("pos.payment")}</div>
+          <div className="section-label mb-2">{t("pos.payment")}</div>
           <div className="grid grid-cols-3 gap-2">
-            <PayButton active={paymentMethod === "cash"} onClick={() => onPaymentMethodChange("cash")} icon={<Coins className="h-4 w-4" />} label={t("pos.cash")} />
-            <PayButton active={paymentMethod === "card"} onClick={() => onPaymentMethodChange("card")} icon={<CreditCard className="h-4 w-4" />} label={t("pos.card")} />
-            <PayButton active={paymentMethod === "debt"} onClick={() => onPaymentMethodChange("debt")} icon={<UserCheck className="h-4 w-4" />} label={t("pos.debt")} />
+            <PayButton active={paymentMethod === "cash"} onClick={() => onPaymentMethodChange("cash")} icon={<Coins className="h-5 w-5" />} label={t("pos.cash")} />
+            <PayButton active={paymentMethod === "card"} onClick={() => onPaymentMethodChange("card")} icon={<CreditCard className="h-5 w-5" />} label={t("pos.card")} />
+            <PayButton active={paymentMethod === "debt"} onClick={() => onPaymentMethodChange("debt")} icon={<UserCheck className="h-5 w-5" />} label={t("pos.debt")} />
           </div>
           {paymentMethod === "debt" && (
             <div className="mt-3 space-y-2">
@@ -283,9 +295,9 @@ export function CartPanel({
             </div>
           )}
           {paymentMethod === "cash" && remainingDue > 0 && (
-            <div className="mt-3 rounded-xl border bg-primary-soft/40 p-3 space-y-3">
+            <div className="mt-3 pos-receipt-card p-3 space-y-3">
               <div className="space-y-1.5">
-                <Label htmlFor="cash-received" className="text-sm font-semibold">{copy.cashReceived}</Label>
+                <Label htmlFor="cash-received" className="section-label">{copy.cashReceived}</Label>
                 <div className="flex items-center gap-2">
                   <Input
                     id="cash-received"
@@ -294,7 +306,7 @@ export function CartPanel({
                     value={cashReceived || ""}
                     onChange={(event) => onCashReceivedChange(parseLocalizedNumber(event.target.value) || 0)}
                     placeholder="0"
-                    className="h-14 text-end text-2xl font-bold num flex-1"
+                    className="h-14 text-end text-2xl font-bold num flex-1 border-2 focus-visible:border-primary"
                   />
                   <NumericKeypad
                     value={cashReceived}
@@ -305,19 +317,17 @@ export function CartPanel({
               </div>
               <div className="flex flex-wrap gap-2">
                 {tenderOptions.map((amount, index) => (
-                  <Button
+                  <button
                     key={amount}
                     type="button"
-                    variant={index === 0 ? "default" : "outline"}
-                    size="sm"
-                    className="h-10 min-w-20 flex-1 sm:flex-none"
+                    className={`cash-chip flex-1 sm:flex-none ${index === 0 ? "cash-chip-strong" : ""}`}
                     onClick={() => onCashReceivedChange(amount)}
                   >
                     <span className="num">{index === 0 ? copy.exactAmount : money(amount)}</span>
-                  </Button>
+                  </button>
                 ))}
               </div>
-              <div className="rounded-lg bg-card p-3 text-sm space-y-1.5">
+              <div className="rounded-lg bg-card border p-3 text-sm space-y-1.5">
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">{hasSplit ? t("pos.split.remaining") : t("common.total")}</span>
                   <span className="font-semibold num">{money(remainingDue)}</span>
@@ -326,7 +336,7 @@ export function CartPanel({
                   <span className="text-muted-foreground">{copy.cashReceived}</span>
                   <span className="font-semibold num">{money(cashReceived || 0)}</span>
                 </div>
-                <div className={`flex justify-between gap-3 pt-1 border-t text-base font-bold ${remaining > 0 ? "text-destructive" : "text-success"}`}>
+                <div className={`flex justify-between gap-3 pt-2 mt-1 border-t text-base font-bold ${remaining > 0 ? "text-destructive" : "text-success"}`}>
                   <span>{remaining > 0 ? copy.remainingAmount : copy.changeDue}</span>
                   <span className="num">{money(remaining > 0 ? remaining : changeDue)}</span>
                 </div>
@@ -355,27 +365,29 @@ export function CartPanel({
           )}
         </div>
 
-        <Button
-          size="lg"
-          className="w-full h-14 text-base font-bold bg-gradient-primary shadow-glow"
+        <button
+          type="button"
+          className="pos-action-primary"
           disabled={!canComplete || isCompleting}
           onClick={onComplete}
         >
-          {t("pos.complete")} • <span className="num ms-1">{money(isPartial ? remainingDue : total)}</span>
-        </Button>
+          <span>{t("pos.complete")}</span>
+          <span className="opacity-60">•</span>
+          <span className="num">{money(isPartial ? remainingDue : total)}</span>
+        </button>
 
         <div className="grid grid-cols-2 gap-2">
-          <Button variant="outline" onClick={onHold} disabled={cart.length === 0} className="gap-1">
+          <button type="button" onClick={onHold} disabled={cart.length === 0} className="pos-action-secondary disabled:opacity-50 disabled:cursor-not-allowed">
             <Pause className="h-4 w-4" /> {t("pos.holdCart")}
-          </Button>
-          <Button
-            variant="outline"
+          </button>
+          <button
+            type="button"
             onClick={() => setVoidConfirmOpen(true)}
             disabled={cart.length === 0}
-            className="gap-1 text-destructive hover:text-destructive"
+            className="pos-action-secondary text-destructive hover:bg-destructive/10 hover:border-destructive/40 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <XCircle className="h-4 w-4" /> {t("pos.voidCart")}
-          </Button>
+          </button>
         </div>
       </div>
 
@@ -408,11 +420,12 @@ function PayButton({ active, onClick, icon, label }: { active: boolean; onClick:
     <button
       type="button"
       onClick={onClick}
-      className={`h-12 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition-all ${
-        active ? "border-primary bg-primary-soft text-primary shadow-sm" : "bg-card hover:border-primary/50"
-      }`}
+      aria-pressed={active}
+      className={`pay-tile text-xs font-semibold ${active ? "pay-tile-active" : ""}`}
     >
-      {icon}
+      <span className={`h-7 w-7 rounded-lg flex items-center justify-center ${active ? "bg-primary/15" : "bg-muted text-muted-foreground"}`}>
+        {icon}
+      </span>
       <span>{label}</span>
     </button>
   );

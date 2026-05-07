@@ -17,11 +17,13 @@ export function DemoLimitationsCard() {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
   return (
-    <div className="card-elevated p-4 mb-4 border-s-4 border-s-info bg-info/5">
+    <div className="surface-warning p-4 mb-4 border-s-4 border-s-warning shadow-[var(--shadow-xs)]">
       <div className="flex items-start gap-3">
-        <Info className="h-5 w-5 text-info shrink-0 mt-0.5" />
+        <div className="h-9 w-9 rounded-xl bg-warning/20 text-warning-foreground flex items-center justify-center shrink-0">
+          <Info className="h-5 w-5" />
+        </div>
         <div className="flex-1 min-w-0">
-          <div className="font-semibold text-sm text-info">{t("demo.title")}</div>
+          <div className="font-semibold text-sm">{t("demo.title")}</div>
           <ul className="mt-2 grid sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground list-disc ps-4">
             {ITEMS.map((k) => (
               <li key={k}>{t(k)}</li>

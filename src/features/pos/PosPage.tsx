@@ -96,7 +96,7 @@ export default function PosPage() {
   const noSession = !sessionLoading && !session;
 
   return (
-    <div className="h-screen flex flex-col bg-muted/30">
+    <div className="h-screen flex flex-col pos-canvas">
       <PosStatusBar
         todaySales={money(report?.totalSales ?? 0)}
         sessionSales={money(stats?.totalSales ?? 0)}
