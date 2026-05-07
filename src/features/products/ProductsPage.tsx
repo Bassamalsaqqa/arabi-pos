@@ -114,11 +114,12 @@ export default function ProductsPage() {
   return (
     <PageContainer>
       <PageHeader
+        eyebrow={t("nav.group.catalog")}
         title={t("products.title")}
-        actions={<Button onClick={() => setOpenAdd(true)} className="bg-gradient-primary gap-2"><Plus className="h-4 w-4" />{t("products.add")}</Button>}
+        actions={<Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("products.add")}</Button>}
       />
 
-      <div className="card-surface p-3 mb-4 flex flex-col lg:flex-row gap-2">
+      <FilterBar label={t("common.search")}>
         <div className="relative flex-1">
           <Search className="absolute top-1/2 -translate-y-1/2 start-3 h-4 w-4 text-muted-foreground pointer-events-none" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("common.search")} className="ps-9" />
@@ -138,66 +139,68 @@ export default function ProductsPage() {
             <SelectItem value="inactive">{t("products.inactiveOnly")}</SelectItem>
           </SelectContent>
         </Select>
-        <label className="inline-flex items-center gap-2 text-sm px-3 rounded-md border bg-card cursor-pointer">
+        <label className="inline-flex items-center gap-2 text-sm h-10 px-3 rounded-md border bg-card cursor-pointer">
           <Checkbox checked={lowStockOnly} onCheckedChange={(v) => setLowStockOnly(!!v)} />
           {t("products.lowStockOnly")}
         </label>
-      </div>
+      </FilterBar>
 
       {products.length === 0 ? (
-        <EmptyState title={t("common.empty")} />
+        <EmptyState title={t("common.empty")} icon={<Boxes className="h-5 w-5" />} />
       ) : (
-        <div className="card-surface overflow-hidden">
+        <div className="surface-panel overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
+            <table className="data-table">
+              <thead>
                 <tr>
-                  <th className="text-start p-3">{t("common.name")}</th>
-                  <th className="text-start p-3 hidden md:table-cell">{t("common.category")}</th>
-                  <th className="text-start p-3 hidden lg:table-cell">{t("products.sku")}</th>
-                  <th className="text-start p-3 hidden lg:table-cell">{t("products.type")}</th>
-                  <th className="text-end p-3">{t("common.price")}</th>
-                  <th className="text-end p-3 hidden xl:table-cell">{t("common.cost")}</th>
-                  <th className="text-center p-3">{t("common.status")}</th>
-                  <th className="text-center p-3">{t("products.stockQty")}</th>
-                  <th className="text-end p-3">{t("common.actions")}</th>
+                  <th>{t("common.name")}</th>
+                  <th className="hidden md:table-cell">{t("common.category")}</th>
+                  <th className="hidden lg:table-cell">{t("products.sku")}</th>
+                  <th className="hidden lg:table-cell">{t("products.type")}</th>
+                  <th className="!text-end">{t("common.price")}</th>
+                  <th className="!text-end hidden xl:table-cell">{t("common.cost")}</th>
+                  <th className="!text-center">{t("common.status")}</th>
+                  <th className="!text-center">{t("products.stockQty")}</th>
+                  <th className="!text-end">{t("common.actions")}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody>
                 {products.map((p) => {
                   const cat = categories.find((c) => c.id === p.categoryId);
                   return (
-                    <tr key={p.id} className="hover:bg-muted/30">
-                      <td className="p-3 max-w-[16rem]">
+                    <tr key={p.id}>
+                      <td className="max-w-[16rem]">
                         <div className="flex items-center gap-3 min-w-0">
-                          <img src={p.imageUrl || pickDefaultImage(p.id)} alt={p.name} loading="lazy" className="h-10 w-10 rounded-lg object-cover bg-muted shrink-0" />
+                          <div className="h-10 w-10 rounded-lg surface-soft overflow-hidden shrink-0">
+                            <img src={p.imageUrl || pickDefaultImage(p.id)} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+                          </div>
                           <div className="min-w-0">
                             <div className="font-medium truncate">{p.name}</div>
-                            {p.barcode && <div className="text-[11px] text-muted-foreground truncate" dir="ltr">{p.barcode}</div>}
+                            {p.barcode && <div className="text-[11px] text-muted-foreground truncate num" dir="ltr">{p.barcode}</div>}
                           </div>
                         </div>
                       </td>
-                      <td className="p-3 hidden md:table-cell text-muted-foreground">{cat?.name ?? "—"}</td>
-                      <td className="p-3 hidden lg:table-cell num text-xs text-muted-foreground" dir="ltr">{p.sku ?? "—"}</td>
-                      <td className="p-3 hidden lg:table-cell text-xs">{p.productType ? t(TYPE_KEYS[p.productType]) : "—"}</td>
-                      <td className="p-3 text-end font-semibold num">{money(p.price)}</td>
-                      <td className="p-3 text-end text-muted-foreground hidden xl:table-cell num">{p.cost ? money(p.cost) : "—"}</td>
-                      <td className="p-3 text-center">
-                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${p.active ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>
+                      <td className="hidden md:table-cell text-muted-foreground">{cat?.name ?? "—"}</td>
+                      <td className="hidden lg:table-cell num text-xs text-muted-foreground" dir="ltr">{p.sku ?? "—"}</td>
+                      <td className="hidden lg:table-cell text-xs">{p.productType ? t(TYPE_KEYS[p.productType]) : "—"}</td>
+                      <td className="text-end"><Money value={p.price} className="font-semibold" /></td>
+                      <td className="text-end text-muted-foreground hidden xl:table-cell">{p.cost ? <Money value={p.cost} /> : "—"}</td>
+                      <td className="text-center">
+                        <StatusPill tone={p.active ? "success" : "neutral"}>
                           {p.active ? t("common.active") : t("common.inactive")}
-                        </span>
+                        </StatusPill>
                       </td>
-                      <td className="p-3 text-center">{stockBadge(p, t)}</td>
-                      <td className="p-3 text-end">
+                      <td className="text-center"><StockBadge p={p} t={t} /></td>
+                      <td className="text-end">
                         <div className="inline-flex flex-wrap items-center justify-end gap-0.5">
-                          <Button size="icon" variant="ghost" onClick={() => setEdit(p)} aria-label={t("common.edit")}><Pencil className="h-4 w-4" /></Button>
-                          <Button size="icon" variant="ghost" onClick={() => dupMut.mutate(p.id)} aria-label={t("products.duplicate")}><Copy className="h-4 w-4" /></Button>
-                          <Button size="icon" variant="ghost" onClick={() => setAdjustFor(p)} aria-label={t("products.adjustStock")}><Boxes className="h-4 w-4" /></Button>
-                          <Button size="icon" variant="ghost" onClick={() => setHistoryFor(p)} aria-label={t("products.history")}><History className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg hover:bg-muted" onClick={() => setEdit(p)} aria-label={t("common.edit")}><Pencil className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg hover:bg-muted" onClick={() => dupMut.mutate(p.id)} aria-label={t("products.duplicate")}><Copy className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg hover:bg-muted" onClick={() => setAdjustFor(p)} aria-label={t("products.adjustStock")}><Boxes className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg hover:bg-muted" onClick={() => setHistoryFor(p)} aria-label={t("products.history")}><History className="h-4 w-4" /></Button>
                           {p.active ? (
-                            <Button size="icon" variant="ghost" className="text-destructive" onClick={() => archiveMut.mutate(p.id)} aria-label={t("products.archive")}><Archive className="h-4 w-4" /></Button>
+                            <Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => archiveMut.mutate(p.id)} aria-label={t("products.archive")}><Archive className="h-4 w-4" /></Button>
                           ) : (
-                            <Button size="icon" variant="ghost" onClick={() => restoreMut.mutate(p.id)} aria-label={t("products.restore")}><ArchiveRestore className="h-4 w-4" /></Button>
+                            <Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg hover:bg-muted" onClick={() => restoreMut.mutate(p.id)} aria-label={t("products.restore")}><ArchiveRestore className="h-4 w-4" /></Button>
                           )}
                         </div>
                       </td>
