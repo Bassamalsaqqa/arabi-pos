@@ -257,7 +257,7 @@ function SupplierDetailDrawer({ supplier, bills, onClose, money, locale }: { sup
                           {b.payments.map((p) => (
                             <div key={p.id} className="flex items-center justify-between gap-2">
                               <span className="text-muted-foreground">
-                                {formatDate(p.paidAt, locale)} · {t(`pos.${p.method === "transfer" ? "card" : p.method}` as never)}
+                                {formatDate(p.paidAt, locale)} · {p.method === "cash" ? t("pos.cash") : p.method === "card" ? t("pos.card") : t("bills.method.transfer")}
                               </span>
                               <span className="flex items-center gap-1.5">
                                 {p.method === "cash" && p.cashSessionId && (
