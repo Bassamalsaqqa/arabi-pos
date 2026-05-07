@@ -30,6 +30,7 @@ export default function SupplierBillsPage() {
   const qc = useQueryClient();
   const { data: bills = [] } = useQuery({ queryKey: ["bills"], queryFn: () => api.supplierBills.list() });
   const { data: suppliers = [] } = useQuery({ queryKey: ["suppliers"], queryFn: () => api.supplierBills.listSuppliers() });
+  const { data: session } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
   const [openAdd, setOpenAdd] = useState(false);
   const [payBill, setPayBill] = useState<SupplierBill | null>(null);
 
