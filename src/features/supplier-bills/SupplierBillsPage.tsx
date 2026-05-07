@@ -310,18 +310,34 @@ function BillDialog({
   suppliers: Supplier[];
 }) {
   const { t } = useI18n();
-  const [supplierId, setSupplierId] = useState<string>(suppliers[0]?.id ?? "");
+  const [supplierId, setSupplierId] = useState<string>("");
   const [invoiceNumber, setInv] = useState("");
   const [totalAmount, setTotal] = useState(0);
   const [dueDate, setDue] = useState("");
+  const noSuppliers = suppliers.length === 0;
+
+  useEffect(() => {
+    if (!open) return;
+    setSupplierId((prev) => prev || suppliers[0]?.id || "");
+    setInv("");
+    setTotal(0);
+    setDue("");
+  }, [open, suppliers]);
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("bills.add")}</DialogTitle></DialogHeader>
         <div className="space-y-4">
+          {noSuppliers && (
+            <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>{t("bills.noSuppliers")}</span>
+            </div>
+          )}
           <div>
             <Label className="mb-1.5 block">{t("bills.supplier")}</Label>
-            <Select value={supplierId} onValueChange={setSupplierId}>
+            <Select value={supplierId} onValueChange={setSupplierId} disabled={noSuppliers}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
@@ -336,7 +352,7 @@ function BillDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!supplierId || totalAmount <= 0} className="bg-gradient-primary"
+          <Button disabled={noSuppliers || !supplierId || totalAmount <= 0} className="bg-gradient-primary"
             onClick={() => {
               const sup = suppliers.find((s) => s.id === supplierId);
               onSubmit({ supplierId, supplierName: sup?.name ?? "—", invoiceNumber: invoiceNumber || undefined, totalAmount, dueDate: dueDate || undefined });
