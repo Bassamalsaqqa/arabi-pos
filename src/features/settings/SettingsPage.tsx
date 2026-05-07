@@ -588,6 +588,74 @@ export default function SettingsPage() {
             </div>
           </div>
         </SettingsSection>
+
+        <SettingsSection title={t("ops.title")} description={t("ops.hint")}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t("ops.operatingMode")}>
+              <Select
+                value={settings.operations.operatingMode}
+                onValueChange={(v) =>
+                  setDraft((cur) => (cur ? { ...cur, operations: { ...cur.operations, operatingMode: v as StoreSettings["operations"]["operatingMode"] } } : cur))
+                }
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="retail">{t("ops.operatingMode.retail")}</SelectItem>
+                  <SelectItem value="food_service">{t("ops.operatingMode.food_service")}</SelectItem>
+                  <SelectItem value="hybrid">{t("ops.operatingMode.hybrid")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label={t("ops.inventoryMode")}>
+              <Select
+                value={settings.operations.inventoryMode}
+                onValueChange={(v) =>
+                  setDraft((cur) => (cur ? { ...cur, operations: { ...cur.operations, inventoryMode: v as StoreSettings["operations"]["inventoryMode"] } } : cur))
+                }
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="simple_stock">{t("ops.inventoryMode.simple_stock")}</SelectItem>
+                  <SelectItem value="recipe_ingredients">{t("ops.inventoryMode.recipe_ingredients")}</SelectItem>
+                  <SelectItem value="both">{t("ops.inventoryMode.both")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label={t("ops.inputMode")}>
+              <Select
+                value={settings.operations.inputMode}
+                onValueChange={(v) =>
+                  setDraft((cur) => (cur ? { ...cur, operations: { ...cur.operations, inputMode: v as StoreSettings["operations"]["inputMode"] } } : cur))
+                }
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="touch_first">{t("ops.inputMode.touch_first")}</SelectItem>
+                  <SelectItem value="barcode_first">{t("ops.inputMode.barcode_first")}</SelectItem>
+                  <SelectItem value="keyboard_mouse">{t("ops.inputMode.keyboard_mouse")}</SelectItem>
+                  <SelectItem value="hybrid">{t("ops.inputMode.hybrid")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label={t("ops.permissionMode")}>
+              <Select
+                value={settings.operations.permissionMode}
+                onValueChange={(v) =>
+                  setDraft((cur) => (cur ? { ...cur, operations: { ...cur.operations, permissionMode: v as StoreSettings["operations"]["permissionMode"] } } : cur))
+                }
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cashier_self_service">{t("ops.permissionMode.cashier_self_service")}</SelectItem>
+                  <SelectItem value="manager_pin_optional">{t("ops.permissionMode.manager_pin_optional")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <div className="sm:col-span-2 rounded-xl border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
+              {t("ops.permissionNote")}
+            </div>
+          </div>
+        </SettingsSection>
       </div>
     </PageContainer>
   );
