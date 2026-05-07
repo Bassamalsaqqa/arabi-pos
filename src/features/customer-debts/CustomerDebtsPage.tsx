@@ -41,7 +41,7 @@ export default function CustomerDebtsPage() {
   return (
     <PageContainer>
       <PageHeader title={t("debts.title")}
-        actions={<Button onClick={() => setOpenAdd(true)} className="bg-gradient-primary gap-2"><Plus className="h-4 w-4" />{t("debts.addCustomer")}</Button>} />
+        actions={<Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("debts.addCustomer")}</Button>} />
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
         <StatTile label={t("debts.totalDebt")} value={money(total)} icon={<Users className="h-4 w-4" />} tone="destructive" />
@@ -80,7 +80,7 @@ export default function CustomerDebtsPage() {
                   <div className="text-sm text-muted-foreground num">{selected.phone}</div>
                   <div className="mt-2 text-sm">{t("debts.totalDebt")}: <span className="font-bold num text-destructive">{money(selected.totalDebt)}</span></div>
                 </div>
-                <Button onClick={() => setOpenPay(true)} disabled={selected.totalDebt <= 0} className="bg-gradient-primary">{t("debts.recordPayment")}</Button>
+                <Button onClick={() => setOpenPay(true)} disabled={selected.totalDebt <= 0} className="">{t("debts.recordPayment")}</Button>
               </div>
               <div>
                 <div className="font-semibold text-sm mb-2">{t("debts.history")}</div>
@@ -132,7 +132,7 @@ function AddCustomerDialog({ open, onClose, onSubmit }: { open: boolean; onClose
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} className="bg-gradient-primary" onClick={() => { onSubmit({ name: name.trim(), phone: phone.trim() || undefined }); setName(""); setPhone(""); }}>{t("common.save")}</Button>
+          <Button disabled={!name.trim()} className="" onClick={() => { onSubmit({ name: name.trim(), phone: phone.trim() || undefined }); setName(""); setPhone(""); }}>{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -158,7 +158,7 @@ function PayDialog({ open, customer, onClose, onSubmit }: { open: boolean; custo
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={amt <= 0 || (customer && amt > customer.totalDebt)} className="bg-gradient-primary" onClick={() => { onSubmit(amt); setAmt(0); }}>{t("common.confirm")}</Button>
+          <Button disabled={amt <= 0 || (customer && amt > customer.totalDebt)} className="" onClick={() => { onSubmit(amt); setAmt(0); }}>{t("common.confirm")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

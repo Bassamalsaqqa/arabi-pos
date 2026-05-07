@@ -36,7 +36,7 @@ export default function CategoriesPage() {
     <PageContainer>
       <PageHeader
         title={t("categories.title")}
-        actions={<Button onClick={() => setOpenAdd(true)} className="bg-gradient-primary gap-2"><Plus className="h-4 w-4" />{t("categories.add")}</Button>}
+        actions={<Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("categories.add")}</Button>}
       />
 
       {categories.length === 0 ? (
@@ -109,7 +109,7 @@ function CategoryDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), color }); setName(""); }} className="bg-gradient-primary">{t("common.save")}</Button>
+          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), color }); setName(""); }} className="">{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

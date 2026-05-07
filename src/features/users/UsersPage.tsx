@@ -50,7 +50,7 @@ export default function UsersPage() {
     <PageContainer>
       <PageHeader
         title={t("users.title")}
-        actions={<Button onClick={() => setEdit("new")} className="bg-gradient-primary gap-2"><Plus className="h-4 w-4" />{t("users.add")}</Button>}
+        actions={<Button onClick={() => setEdit("new")} className="gap-2"><Plus className="h-4 w-4" />{t("users.add")}</Button>}
       />
 
       <div className="card-surface p-3 mb-4 flex items-start gap-2 text-sm border-info/30 bg-info/5">
@@ -172,7 +172,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim() || !username.trim()} className="bg-gradient-primary"
+          <Button disabled={!name.trim() || !username.trim()} className=""
             onClick={() => onSubmit({ name: name.trim(), username: username.trim(), role, active })}>
             {t("common.save")}
           </Button>
