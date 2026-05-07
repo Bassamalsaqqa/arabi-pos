@@ -4,6 +4,8 @@ import { api } from "@/services/api";
 import { useI18n, formatDate } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { PageContainer, PageHeader, EmptyState, StatTile } from "@/components/PageHeader";
+import { StatusPill } from "@/components/StatusPill";
+import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -59,11 +61,12 @@ export default function SupplierBillsPage() {
   return (
     <PageContainer>
       <PageHeader
+        eyebrow={t("nav.group.operations")}
         title={t("bills.title")}
         actions={
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setSupplierEdit("new")} className="gap-2"><Plus className="h-4 w-4" />{t("suppliers.add")}</Button>
-            <Button onClick={() => setOpenAdd(true)} className="bg-gradient-primary gap-2"><Plus className="h-4 w-4" />{t("bills.add")}</Button>
+            <Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("bills.add")}</Button>
           </div>
         }
       />
@@ -74,28 +77,28 @@ export default function SupplierBillsPage() {
         <StatTile label={t("bills.title")} value={String(bills.length)} icon={<Truck className="h-4 w-4" />} />
       </div>
 
-      <div className="card-surface overflow-hidden mb-6">
+      <div className="surface-panel overflow-hidden mb-6">
         <div className="px-4 py-3 border-b font-semibold flex items-center gap-2"><Users className="h-4 w-4" />{t("suppliers.title")}</div>
         {suppliers.length === 0 ? (
           <div className="p-6 text-center text-sm text-muted-foreground">{t("common.empty")}</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
+          <table className="data-table">
+            <thead>
               <tr>
-                <th className="text-start p-3">{t("common.name")}</th>
-                <th className="text-start p-3 hidden sm:table-cell">{t("common.phone")}</th>
-                <th className="text-start p-3 hidden md:table-cell">{t("common.note")}</th>
-                <th className="text-end p-3"></th>
+                <th>{t("common.name")}</th>
+                <th className="hidden sm:table-cell">{t("common.phone")}</th>
+                <th className="hidden md:table-cell">{t("common.note")}</th>
+                <th className="!text-end"></th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody>
               {suppliers.map((s) => (
-                <tr key={s.id} className="hover:bg-muted/30 cursor-pointer" onClick={() => setSupplierDetail(s)}>
-                  <td className="p-3 font-medium">{s.name}</td>
-                  <td className="p-3 hidden sm:table-cell num text-muted-foreground" dir="ltr">{s.phone ?? "—"}</td>
-                  <td className="p-3 hidden md:table-cell text-muted-foreground truncate max-w-[20rem]">{s.note ?? "—"}</td>
-                  <td className="p-3 text-end" onClick={(e) => e.stopPropagation()}>
-                    <Button size="icon" variant="ghost" onClick={() => setSupplierEdit(s)} aria-label={t("suppliers.edit")}><Pencil className="h-4 w-4" /></Button>
+                <tr key={s.id} className="cursor-pointer" onClick={() => setSupplierDetail(s)}>
+                  <td className="font-medium">{s.name}</td>
+                  <td className="hidden sm:table-cell num text-muted-foreground" dir="ltr">{s.phone ?? "—"}</td>
+                  <td className="hidden md:table-cell text-muted-foreground truncate max-w-[20rem]">{s.note ?? "—"}</td>
+                  <td className="text-end" onClick={(e) => e.stopPropagation()}>
+                    <Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg hover:bg-muted" onClick={() => setSupplierEdit(s)} aria-label={t("suppliers.edit")}><Pencil className="h-4 w-4" /></Button>
                   </td>
                 </tr>
               ))}
@@ -104,36 +107,36 @@ export default function SupplierBillsPage() {
         )}
       </div>
 
-      {bills.length === 0 ? <EmptyState title={t("common.empty")} /> : (
-        <div className="card-surface overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
+      {bills.length === 0 ? <EmptyState title={t("common.empty")} icon={<Truck className="h-5 w-5" />} /> : (
+        <div className="surface-panel overflow-hidden">
+          <table className="data-table">
+            <thead>
               <tr>
-                <th className="text-start p-3">{t("bills.supplier")}</th>
-                <th className="text-start p-3 hidden md:table-cell">{t("bills.invoiceNumber")}</th>
-                <th className="text-start p-3 hidden lg:table-cell">{t("bills.dueDate")}</th>
-                <th className="text-end p-3">{t("common.total")}</th>
-                <th className="text-end p-3">{t("bills.paid")}</th>
-                <th className="text-end p-3">{t("bills.remaining")}</th>
-                <th className="text-center p-3">{t("common.status")}</th>
-                <th className="text-end p-3"></th>
+                <th>{t("bills.supplier")}</th>
+                <th className="hidden md:table-cell">{t("bills.invoiceNumber")}</th>
+                <th className="hidden lg:table-cell">{t("bills.dueDate")}</th>
+                <th className="!text-end">{t("common.total")}</th>
+                <th className="!text-end">{t("bills.paid")}</th>
+                <th className="!text-end">{t("bills.remaining")}</th>
+                <th className="!text-center">{t("common.status")}</th>
+                <th className="!text-end"></th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody>
               {bills.map((b) => {
                 const liveName = suppliers.find((s) => s.id === b.supplierId)?.name ?? b.supplierName;
                 return (
-                <tr key={b.id} className="hover:bg-muted/30">
-                  <td className="p-3 font-medium">{liveName}</td>
-                  <td className="p-3 hidden md:table-cell text-muted-foreground">{b.invoiceNumber ?? "—"}</td>
-                  <td className="p-3 hidden lg:table-cell num text-muted-foreground">{b.dueDate ? formatDate(b.dueDate, locale) : "—"}</td>
-                  <td className="p-3 text-end font-semibold num">{money(b.totalAmount)}</td>
-                  <td className="p-3 text-end num text-success">{money(b.paidAmount)}</td>
-                  <td className="p-3 text-end num font-semibold text-accent">{money(b.remainingAmount)}</td>
-                  <td className="p-3 text-center"><BillStatus status={b.status} dueDate={b.dueDate} /></td>
-                  <td className="p-3 text-end">
+                <tr key={b.id}>
+                  <td className="font-medium">{liveName}</td>
+                  <td className="hidden md:table-cell text-muted-foreground">{b.invoiceNumber ?? "—"}</td>
+                  <td className="hidden lg:table-cell num text-muted-foreground">{b.dueDate ? formatDate(b.dueDate, locale) : "—"}</td>
+                  <td className="text-end"><Money value={b.totalAmount} className="font-semibold" /></td>
+                  <td className="text-end"><Money value={b.paidAmount} className="text-[hsl(var(--success))]" /></td>
+                  <td className="text-end"><Money value={b.remainingAmount} variant="pill" /></td>
+                  <td className="text-center"><BillStatus status={b.status} dueDate={b.dueDate} /></td>
+                  <td className="text-end">
                     {b.status !== "paid" && (
-                      <Button size="sm" onClick={() => setPayBill(b)} className="bg-primary">{t("bills.payNow")}</Button>
+                      <Button size="sm" onClick={() => setPayBill(b)}>{t("bills.payNow")}</Button>
                     )}
                   </td>
                 </tr>
@@ -286,16 +289,10 @@ function SupplierDetailDrawer({ supplier, bills, onClose, money, locale }: { sup
 function BillStatus({ status, dueDate }: { status: SupplierBill["status"]; dueDate?: string }) {
   const { t } = useI18n();
   const overdue = status !== "paid" && dueDate && new Date(dueDate) < new Date();
-  if (overdue) {
-    return <span className="text-xs font-semibold px-2 py-1 rounded-full bg-destructive/15 text-destructive">{t("bills.statusOverdue")}</span>;
-  }
-  const map = {
-    paid: { cls: "bg-success/15 text-success", label: t("bills.statusPaid") },
-    partial: { cls: "bg-info/15 text-info", label: t("bills.statusPartial") },
-    unpaid: { cls: "bg-destructive/15 text-destructive", label: t("bills.statusUnpaid") },
-  };
-  const m = map[status];
-  return <span className={`text-xs font-semibold px-2 py-1 rounded-full ${m.cls}`}>{m.label}</span>;
+  if (overdue) return <StatusPill tone="danger">{t("bills.statusOverdue")}</StatusPill>;
+  if (status === "paid") return <StatusPill tone="success">{t("bills.statusPaid")}</StatusPill>;
+  if (status === "partial") return <StatusPill tone="warning">{t("bills.statusPartial")}</StatusPill>;
+  return <StatusPill tone="danger">{t("bills.statusUnpaid")}</StatusPill>;
 }
 
 function BillDialog({
