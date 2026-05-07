@@ -328,6 +328,26 @@ const ar = {
   "admin.suspend": "إيقاف",
   "admin.activate": "تفعيل",
   "admin.viewStore": "فتح المتجر",
+
+  "ops.title": "إعداد طريقة العمل",
+  "ops.hint": "تحدد هذه الإعدادات شكل شاشة الكاشير وتدفق العمل اليومي.",
+  "ops.operatingMode": "نمط النشاط",
+  "ops.operatingMode.retail": "بيع تجزئة (بقالة/مينى ماركت)",
+  "ops.operatingMode.food_service": "مطاعم/مقاهي",
+  "ops.operatingMode.hybrid": "هجين (تجزئة + مطعم)",
+  "ops.inventoryMode": "إدارة المخزون",
+  "ops.inventoryMode.simple_stock": "كميات بسيطة",
+  "ops.inventoryMode.recipe_ingredients": "وصفات ومكونات",
+  "ops.inventoryMode.both": "الاثنان معاً",
+  "ops.inputMode": "أسلوب الإدخال",
+  "ops.inputMode.touch_first": "لمس أولاً (تابلت)",
+  "ops.inputMode.barcode_first": "باركود أولاً",
+  "ops.inputMode.keyboard_mouse": "لوحة مفاتيح وفأرة",
+  "ops.inputMode.hybrid": "مزيج",
+  "ops.permissionMode": "صلاحيات الكاشير",
+  "ops.permissionMode.cashier_self_service": "خدمة ذاتية للكاشير (افتراضي)",
+  "ops.permissionMode.manager_pin_optional": "تأكيد المدير برمز PIN (اختياري)",
+  "ops.permissionNote": "بشكل افتراضي يحق للكاشير تنفيذ المرتجعات والإلغاء والخصم وإغلاق الجلسة بدون موافقة مدير. يمكن تفعيل التأكيد لاحقاً.",
 } as const;
 
 export type TranslationKey = keyof typeof ar;
