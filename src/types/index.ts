@@ -102,6 +102,20 @@ export interface StorePresetSettings {
   categories: string[];
 }
 
+export type OperatingMode = "retail" | "food_service" | "hybrid";
+export type InventoryMode = "simple_stock" | "recipe_ingredients" | "both";
+export type InputMode = "touch_first" | "barcode_first" | "keyboard_mouse" | "hybrid";
+export type PermissionMode = "cashier_self_service" | "manager_pin_optional";
+
+export interface StoreOperationsSettings {
+  operatingMode: OperatingMode;
+  inventoryMode: InventoryMode;
+  inputMode: InputMode;
+  permissionMode: PermissionMode;
+  /** Optional 4-6 digit PIN surface; only enforced when permissionMode requires it. */
+  managerPin?: string;
+}
+
 export interface StoreSettings {
   profile: StoreProfileSettings;
   appearance: StoreAppearanceSettings;
@@ -112,6 +126,7 @@ export interface StoreSettings {
   receipt: StoreReceiptSettings;
   roles: StoreRoleSettings;
   presets: StorePresetSettings;
+  operations: StoreOperationsSettings;
 }
 
 export type UserRole = "owner" | "manager" | "cashier";
@@ -135,6 +150,16 @@ export interface Category {
   active: boolean;
 }
 
+export type ProductUnit = "piece" | "box" | "kg" | "liter";
+export type ProductType = "retail_item" | "prepared_item" | "service";
+
+export interface RecipeIngredient {
+  id: ID;
+  name: string;
+  quantity: number;
+  unit: ProductUnit;
+}
+
 export interface Product {
   id: ID;
   storeId: ID;
@@ -143,9 +168,33 @@ export interface Product {
   price: number;
   cost?: number; // estimated cost — used for rough profit
   sku?: string;
+  /** Barcode (EAN/UPC/etc.) — used for keyboard-wedge scanner matching. */
+  barcode?: string;
   imageUrl?: string;
   active: boolean;
   modifierGroupIds: ID[];
+  /** Inventory tracking flag — when false, stock fields are ignored. */
+  trackStock?: boolean;
+  stockQty?: number;
+  lowStockThreshold?: number;
+  unit?: ProductUnit;
+  productType?: ProductType;
+  /** Mock-only placeholder for prepared-item recipes. */
+  recipe?: RecipeIngredient[];
+}
+
+export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale";
+
+export interface StockMovement {
+  id: ID;
+  storeId: ID;
+  productId: ID;
+  productName: string;
+  delta: number;
+  reason: StockMovementReason;
+  note?: string;
+  createdAt: ISODate;
+  createdByUserId?: ID;
 }
 
 export type ModifierSelectionType = "single" | "multiple";
@@ -234,6 +283,11 @@ export interface Order {
   refundOfOrderId?: ID;
   /** Tracks total refunded amount on the original order (set on the original). */
   refundedAmount?: number;
+  /** Reason captured when the order is voided after completion. */
+  voidReason?: string;
+  voidedAt?: ISODate;
+  /** Free-text reason captured when a refund is recorded. */
+  refundReason?: string;
 }
 
 export type ExpensePaymentMethod = "cash" | "card" | "transfer" | "other";
