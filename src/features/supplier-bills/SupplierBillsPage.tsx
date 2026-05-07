@@ -224,17 +224,17 @@ function SupplierDetailDrawer({ supplier, bills, onClose, money, locale }: { sup
               </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <div className="card-surface p-3 text-center">
+              <div className="surface-soft p-3 text-center">
                 <div className="text-[11px] text-muted-foreground">{t("common.total")}</div>
                 <div className="font-semibold num">{money(totals.total)}</div>
               </div>
-              <div className="card-surface p-3 text-center">
+              <div className="surface-soft p-3 text-center">
                 <div className="text-[11px] text-muted-foreground">{t("bills.paid")}</div>
-                <div className="font-semibold num text-success">{money(totals.paid)}</div>
+                <div className="font-semibold num text-[hsl(var(--success))]">{money(totals.paid)}</div>
               </div>
-              <div className="card-surface p-3 text-center">
+              <div className="surface-soft p-3 text-center">
                 <div className="text-[11px] text-muted-foreground">{t("bills.remaining")}</div>
-                <div className="font-semibold num text-accent">{money(totals.remaining)}</div>
+                <div className="font-semibold num text-[hsl(var(--warning))]">{money(totals.remaining)}</div>
               </div>
             </div>
             <div>
