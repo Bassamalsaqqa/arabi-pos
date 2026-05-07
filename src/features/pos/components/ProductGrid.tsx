@@ -51,19 +51,15 @@ function saveFavorites(favs: Set<string>) {
  */
 type StockState = "out" | "low" | "in" | "unknown";
 function getStockState(product: Product): { state: StockState; qty?: number } {
-  const p = product as Product & {
-    stockQty?: number;
-    inStock?: boolean;
-    lowStockThreshold?: number;
-  };
-  if (typeof p.stockQty === "number") {
-    const threshold = typeof p.lowStockThreshold === "number" ? p.lowStockThreshold : 5;
-    if (p.stockQty <= 0) return { state: "out", qty: p.stockQty };
-    if (p.stockQty <= threshold) return { state: "low", qty: p.stockQty };
-    return { state: "in", qty: p.stockQty };
-  }
-  if (typeof p.inStock === "boolean") return { state: p.inStock ? "in" : "out" };
-  return { state: "unknown" };
+  // Only products that explicitly opt into trackStock have stock state.
+  // Prepared/service items typically have trackStock=false and must NOT be
+  // shown as out-of-stock.
+  if (product.trackStock !== true) return { state: "unknown" };
+  const qty = typeof product.stockQty === "number" ? product.stockQty : 0;
+  const threshold = typeof product.lowStockThreshold === "number" ? product.lowStockThreshold : 5;
+  if (qty <= 0) return { state: "out", qty };
+  if (qty <= threshold) return { state: "low", qty };
+  return { state: "in", qty };
 }
 
 export function ProductGrid({ products, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {

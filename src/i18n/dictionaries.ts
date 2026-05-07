@@ -56,6 +56,7 @@ const ar = {
   "common.imageUrl": "رابط الصورة",
   "common.imageHint": "اتركه فارغاً لاستخدام صورة افتراضية",
   "common.color": "اللون",
+  "common.demoOnly": "وضع تجريبي فقط",
 
   "login.title": "تسجيل الدخول",
   "login.subtitle": "أدخل بيانات حسابك للمتابعة",
@@ -513,6 +514,7 @@ const en: Record<TranslationKey, string> = {
   "common.imageUrl": "Image URL",
   "common.imageHint": "Leave empty to use a default image",
   "common.color": "Color",
+  "common.demoOnly": "Demo only",
   "login.title": "Sign in",
   "login.subtitle": "Enter your credentials to continue",
   "login.username": "Username",

@@ -30,6 +30,7 @@ export default function SupplierBillsPage() {
   const qc = useQueryClient();
   const { data: bills = [] } = useQuery({ queryKey: ["bills"], queryFn: () => api.supplierBills.list() });
   const { data: suppliers = [] } = useQuery({ queryKey: ["suppliers"], queryFn: () => api.supplierBills.listSuppliers() });
+  const { data: session } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
   const [openAdd, setOpenAdd] = useState(false);
   const [payBill, setPayBill] = useState<SupplierBill | null>(null);
 
@@ -84,7 +85,7 @@ export default function SupplierBillsPage() {
                   <td className="p-3 text-end num text-success">{money(b.paidAmount)}</td>
                   <td className="p-3 text-end num font-semibold text-accent">{money(b.remainingAmount)}</td>
                   <td className="p-3 text-center">
-                    <BillStatus status={b.status} />
+                    <BillStatus status={b.status} dueDate={b.dueDate} />
                   </td>
                   <td className="p-3 text-end">
                     {b.status !== "paid" && (
@@ -99,13 +100,17 @@ export default function SupplierBillsPage() {
       )}
 
       <BillDialog open={openAdd} onClose={() => setOpenAdd(false)} suppliers={suppliers} onSubmit={(d) => createMut.mutate(d)} />
-      <PayDialog bill={payBill} onClose={() => setPayBill(null)} onSubmit={(amount, method) => payBill && payMut.mutate({ id: payBill.id, amount, method })} />
+      <PayDialog bill={payBill} sessionOpen={!!session} onClose={() => setPayBill(null)} onSubmit={(amount, method) => payBill && payMut.mutate({ id: payBill.id, amount, method })} />
     </PageContainer>
   );
 }
 
-function BillStatus({ status }: { status: SupplierBill["status"] }) {
+function BillStatus({ status, dueDate }: { status: SupplierBill["status"]; dueDate?: string }) {
   const { t } = useI18n();
+  const overdue = status !== "paid" && dueDate && new Date(dueDate) < new Date();
+  if (overdue) {
+    return <span className="text-xs font-semibold px-2 py-1 rounded-full bg-destructive/15 text-destructive">{t("bills.statusOverdue")}</span>;
+  }
   const map = {
     paid: { cls: "bg-success/15 text-success", label: t("bills.statusPaid") },
     partial: { cls: "bg-info/15 text-info", label: t("bills.statusPartial") },
@@ -164,11 +169,12 @@ function BillDialog({
   );
 }
 
-function PayDialog({ bill, onClose, onSubmit }: { bill: SupplierBill | null; onClose: () => void; onSubmit: (amount: number, method: SupplierBillPaymentMethod) => void }) {
+function PayDialog({ bill, sessionOpen, onClose, onSubmit }: { bill: SupplierBill | null; sessionOpen: boolean; onClose: () => void; onSubmit: (amount: number, method: SupplierBillPaymentMethod) => void }) {
   const { t } = useI18n();
   const money = useMoney();
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState<SupplierBillPaymentMethod>("cash");
+  const cashBlocked = method === "cash" && !sessionOpen;
   return (
     <Dialog open={!!bill} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -181,21 +187,27 @@ function PayDialog({ bill, onClose, onSubmit }: { bill: SupplierBill | null; onC
             </div>
             <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="text" inputMode="decimal" autoFocus value={amount || ""} onChange={(e) => setAmount(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
             <div>
-              <Label className="mb-1.5 block">{t("pos.payment")}</Label>
+              <Label className="mb-1.5 block">{t("bills.payment.method")}</Label>
               <Select value={method} onValueChange={(v) => setMethod(v as SupplierBillPaymentMethod)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="cash">{t("pos.cash")}</SelectItem>
                   <SelectItem value="card">{t("pos.card")}</SelectItem>
-                  <SelectItem value="transfer">Transfer</SelectItem>
+                  <SelectItem value="transfer">{t("bills.method.transfer")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+            {cashBlocked && (
+              <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                <span>{t("bills.requireSession")}</span>
+              </div>
+            )}
           </div>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={amount <= 0 || (bill && amount > bill.remainingAmount)} className="bg-gradient-primary"
+          <Button disabled={amount <= 0 || cashBlocked || (bill ? amount > bill.remainingAmount : false)} className="bg-gradient-primary"
             onClick={() => { onSubmit(amount, method); setAmount(0); }}>{t("common.confirm")}</Button>
         </DialogFooter>
       </DialogContent>

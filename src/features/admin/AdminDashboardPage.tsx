@@ -6,7 +6,9 @@ import { useI18n, formatDate, formatMoney } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe } from "lucide-react";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe, Info, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import type { Tenant } from "@/types";
 
@@ -54,17 +56,24 @@ export default function AdminDashboardPage() {
   const navigate = useNavigate();
   const { data: tenants = [] } = useQuery({ queryKey: ["admin", "tenants"], queryFn: () => api.admin.listTenants() });
   const [search, setSearch] = useState("");
+  const [planFilter, setPlanFilter] = useState<"all" | Tenant["plan"]>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | Tenant["status"]>("all");
+  const [detail, setDetail] = useState<Tenant | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return tenants;
-    return tenants.filter((tn) =>
-      tn.name.toLowerCase().includes(q) ||
-      tn.ownerName.toLowerCase().includes(q) ||
-      tn.ownerEmail.toLowerCase().includes(q) ||
-      tn.city.toLowerCase().includes(q),
-    );
-  }, [tenants, search]);
+    return tenants.filter((tn) => {
+      if (planFilter !== "all" && tn.plan !== planFilter) return false;
+      if (statusFilter !== "all" && tn.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        tn.name.toLowerCase().includes(q) ||
+        tn.ownerName.toLowerCase().includes(q) ||
+        tn.ownerEmail.toLowerCase().includes(q) ||
+        tn.city.toLowerCase().includes(q)
+      );
+    });
+  }, [tenants, search, planFilter, statusFilter]);
 
   const stats = useMemo(() => {
     const active = tenants.filter((t) => t.status === "active").length;
@@ -115,6 +124,11 @@ export default function AdminDashboardPage() {
       </header>
 
       <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto">
+        <div className="mb-4 flex items-start gap-2 rounded-md border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-sm">
+          <Info className="h-4 w-4 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
+          <span>{t("admin.demoBanner")}</span>
+        </div>
+
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <StatCard label={t("admin.tenants.total")} value={String(tenants.length)} icon={<StoreIcon className="h-5 w-5" />} />
           <StatCard label={t("admin.tenants.active")} value={String(stats.active)} icon={<StoreIcon className="h-5 w-5" />} tone="success" />
@@ -122,11 +136,29 @@ export default function AdminDashboardPage() {
           <StatCard label={t("admin.mrr")} value={formatMoney(stats.mrr, "USD", locale)} icon={<TrendingUp className="h-5 w-5" />} tone="success" />
         </div>
 
-        <div className="card-surface p-3 mb-4">
-          <div className="relative">
+        <div className="card-surface p-3 mb-4 flex flex-col md:flex-row gap-2">
+          <div className="relative flex-1">
             <Search className="absolute top-1/2 -translate-y-1/2 start-3 h-4 w-4 text-muted-foreground pointer-events-none" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("common.search")} className="ps-9" />
           </div>
+          <Select value={planFilter} onValueChange={(v) => setPlanFilter(v as typeof planFilter)}>
+            <SelectTrigger className="md:w-44"><SelectValue placeholder={t("admin.filters.plan")} /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("common.all")}</SelectItem>
+              <SelectItem value="trial">{t("admin.plan.trial")}</SelectItem>
+              <SelectItem value="basic">{t("admin.plan.basic")}</SelectItem>
+              <SelectItem value="pro">{t("admin.plan.pro")}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+            <SelectTrigger className="md:w-44"><SelectValue placeholder={t("admin.filters.status")} /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("common.all")}</SelectItem>
+              <SelectItem value="active">{t("admin.tenants.active")}</SelectItem>
+              <SelectItem value="trial">{t("admin.tenants.trial")}</SelectItem>
+              <SelectItem value="suspended">{t("admin.tenants.suspended")}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="card-surface overflow-hidden">
@@ -146,7 +178,7 @@ export default function AdminDashboardPage() {
               </thead>
               <tbody className="divide-y">
                 {filtered.map((tn) => (
-                  <tr key={tn.id} className="hover:bg-muted/30">
+                  <tr key={tn.id} className="hover:bg-muted/30 cursor-pointer" onClick={() => setDetail(tn)}>
                     <td className="p-3">
                       <div className="font-semibold">{tn.name}</div>
                       <div className="text-xs text-muted-foreground" dir="ltr">{tn.ownerEmail}</div>
@@ -157,7 +189,7 @@ export default function AdminDashboardPage() {
                     <td className="p-3 text-center"><StatusBadge status={tn.status} /></td>
                     <td className="p-3 text-end font-semibold num hidden md:table-cell">{formatMoney(tn.monthlyRevenue, "USD", locale)}</td>
                     <td className="p-3 text-end num text-muted-foreground hidden lg:table-cell">{formatDate(tn.createdAt, locale)}</td>
-                    <td className="p-3 text-end">
+                    <td className="p-3 text-end" onClick={(e) => e.stopPropagation()}>
                       {tn.status === "suspended" ? (
                         <Button size="sm" variant="outline" onClick={() => toggleMut.mutate({ id: tn.id, status: "active" })}>{t("admin.activate")}</Button>
                       ) : (
@@ -174,6 +206,62 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       </div>
+
+      <Sheet open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
+        <SheetContent className="w-full sm:max-w-md">
+          <SheetHeader><SheetTitle>{t("admin.tenantDetails")}</SheetTitle></SheetHeader>
+          {detail && (
+            <div className="mt-6 space-y-4 text-sm">
+              <div>
+                <div className="text-xs text-muted-foreground">{t("admin.tenants")}</div>
+                <div className="font-semibold text-base">{detail.name}</div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <div className="text-xs text-muted-foreground">{t("admin.owner")}</div>
+                  <div>{detail.ownerName}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">{t("admin.city")}</div>
+                  <div>{detail.city}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">{t("admin.email")}</div>
+                  <div dir="ltr" className="text-xs">{detail.ownerEmail}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">{t("admin.joinedAt")}</div>
+                  <div className="num">{formatDate(detail.createdAt, locale)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">{t("admin.plan")}</div>
+                  <div><PlanBadge plan={detail.plan} /></div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">{t("common.status")}</div>
+                  <div><StatusBadge status={detail.status} /></div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">{t("admin.mrr")}</div>
+                  <div className="font-semibold num">{formatMoney(detail.monthlyRevenue, "USD", locale)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">{t("admin.users")}</div>
+                  <div className="num">{detail.usersCount}</div>
+                </div>
+              </div>
+              <div className="rounded-md border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-xs flex items-start gap-2">
+                <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                <span>{t("admin.demoOnly")}</span>
+              </div>
+              <Button className="w-full gap-2" onClick={() => toast(t("admin.openImpersonate"), { description: t("admin.demoOnly") })}>
+                <ExternalLink className="h-4 w-4" />
+                {t("admin.openImpersonate")}
+              </Button>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

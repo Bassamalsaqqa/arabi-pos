@@ -26,7 +26,7 @@ export default function PosPage() {
   const { isFullscreen, toggle: toggleFullscreen } = useFullscreen();
 
   const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: () => api.categories.list() });
-  const { data: products = [] } = useQuery({ queryKey: ["products"], queryFn: () => api.products.list() });
+  const { data: products = [] } = useQuery({ queryKey: ["products", "pos"], queryFn: () => api.products.list({ active: "active" }) });
   const { data: modifierGroups = [] } = useQuery({ queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list() });
   const { data: session, isLoading: sessionLoading } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
   const { data: customers = [] } = useQuery({ queryKey: ["customers"], queryFn: () => api.customerDebts.listCustomers() });
