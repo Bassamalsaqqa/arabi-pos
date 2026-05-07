@@ -241,15 +241,36 @@ function SupplierDetailDrawer({ supplier, bills, onClose, money, locale }: { sup
               ) : (
                 <div className="divide-y border rounded-md">
                   {related.map((b) => (
-                    <div key={b.id} className="p-3 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="font-medium">{b.invoiceNumber ?? `#${b.id.slice(-5)}`}</div>
-                        <div className="text-xs text-muted-foreground num">{formatDate(b.createdAt, locale)}</div>
+                    <div key={b.id} className="p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="font-medium">{b.invoiceNumber ?? `#${b.id.slice(-5)}`}</div>
+                          <div className="text-xs text-muted-foreground num">{formatDate(b.createdAt, locale)}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="font-semibold num">{money(b.totalAmount)}</div>
+                          <div className="text-xs num text-accent">{money(b.remainingAmount)}</div>
+                        </div>
                       </div>
-                      <div className="text-end">
-                        <div className="font-semibold num">{money(b.totalAmount)}</div>
-                        <div className="text-xs num text-accent">{money(b.remainingAmount)}</div>
-                      </div>
+                      {b.payments.length > 0 && (
+                        <div className="text-xs space-y-1 ps-2 border-s">
+                          {b.payments.map((p) => (
+                            <div key={p.id} className="flex items-center justify-between gap-2">
+                              <span className="text-muted-foreground">
+                                {formatDate(p.paidAt, locale)} · {t(`pos.${p.method === "transfer" ? "card" : p.method}` as never)}
+                              </span>
+                              <span className="flex items-center gap-1.5">
+                                {p.method === "cash" && p.cashSessionId && (
+                                  <span className="px-1.5 py-0.5 rounded bg-info/15 text-info text-[10px] font-semibold uppercase">
+                                    {t("bills.payment.session")}
+                                  </span>
+                                )}
+                                <span className="num font-medium">{money(p.amount)}</span>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
