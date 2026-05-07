@@ -145,7 +145,7 @@ export default function AdminDashboardPage() {
           <StatCard label={t("admin.mrr")} value={formatMoney(stats.mrr, "USD", locale)} icon={<TrendingUp className="h-5 w-5" />} tone="success" />
         </div>
 
-        <div className="card-surface p-3 mb-4 flex flex-col md:flex-row gap-2">
+        <FilterBar>
           <div className="relative flex-1">
             <Search className="absolute top-1/2 -translate-y-1/2 start-3 h-4 w-4 text-muted-foreground pointer-events-none" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("common.search")} className="ps-9" />
