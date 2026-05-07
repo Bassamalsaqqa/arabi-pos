@@ -28,6 +28,14 @@ export interface CreateRefundInput {
   refundMethod: "cash" | "card" | "debt";
   customerId?: string;
   note?: string;
+  /** Optional reason captured by the cashier. */
+  reason?: string;
+}
+
+export interface VoidOrderInput {
+  orderId: string;
+  reason: string;
+  userId?: string;
 }
 
 function nextReceiptNumber(prefix = "R") {
