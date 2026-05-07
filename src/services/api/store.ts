@@ -219,4 +219,24 @@ export const storeApi = {
   listBusinessTypePresets: () => ok<string[]>(cloneStore(syncStoreShape(store)).settings!.presets.businessTypes),
   listCategoryPresets: () => ok<string[]>(cloneStore(syncStoreShape(store)).settings!.presets.categories),
   listUsers: () => ok<User[]>(users.map((u) => ({ ...u }))),
+  createUser: (data: Omit<User, "id" | "storeId" | "createdAt">) => {
+    const u: User = {
+      ...data,
+      id: `u_${Date.now().toString(36)}`,
+      storeId: store.id,
+      createdAt: new Date().toISOString(),
+    };
+    users.push(u);
+    return ok({ ...u });
+  },
+  updateUser: (id: string, patch: Partial<Omit<User, "id" | "storeId" | "createdAt">>) => {
+    const u = users.find((x) => x.id === id);
+    if (u) Object.assign(u, patch);
+    return ok(u ? { ...u } : null);
+  },
+  setUserActive: (id: string, active: boolean) => {
+    const u = users.find((x) => x.id === id);
+    if (u) u.active = active;
+    return ok(u ? { ...u } : null);
+  },
 };
