@@ -168,7 +168,7 @@ export default function AdminDashboardPage() {
               <SelectItem value="suspended">{t("admin.tenants.suspended")}</SelectItem>
             </SelectContent>
           </Select>
-        </div>
+        </FilterBar>
 
         <div className="card-surface overflow-hidden">
           <div className="overflow-x-auto">
