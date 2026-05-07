@@ -5,7 +5,9 @@ import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { useMoney } from "@/hooks/useMoney";
 import { useAuth } from "@/app/AuthProvider";
-import { PageContainer, PageHeader, EmptyState } from "@/components/PageHeader";
+import { PageContainer, PageHeader, EmptyState, FilterBar } from "@/components/PageHeader";
+import { StatusPill } from "@/components/StatusPill";
+import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,15 +41,15 @@ const REASON_KEYS: Record<StockMovementReason, TranslationKey> = {
   sale: "products.adjust.reason.sale",
 };
 
-function stockBadge(p: Product, t: (k: TranslationKey) => string) {
+function StockBadge({ p, t }: { p: Product; t: (k: TranslationKey) => string }) {
   if (!p.trackStock) {
-    return <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{t("products.stock.notTracked")}</span>;
+    return <StatusPill tone="neutral">{t("products.stock.notTracked")}</StatusPill>;
   }
   const qty = p.stockQty ?? 0;
   const threshold = p.lowStockThreshold ?? 5;
-  if (qty <= 0) return <span className="text-xs px-2 py-0.5 rounded-full bg-destructive/15 text-destructive font-semibold num">{t("products.stock.out")}</span>;
-  if (qty <= threshold) return <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 font-semibold num">{t("products.stock.low")} · {qty}</span>;
-  return <span className="text-xs px-2 py-0.5 rounded-full bg-success/15 text-success font-semibold num">{t("products.stock.in")} · {qty}</span>;
+  if (qty <= 0) return <StatusPill tone="danger">{t("products.stock.out")}</StatusPill>;
+  if (qty <= threshold) return <StatusPill tone="warning">{t("products.stock.low")} · <span className="num">{qty}</span></StatusPill>;
+  return <StatusPill tone="success">{t("products.stock.in")} · <span className="num">{qty}</span></StatusPill>;
 }
 
 export default function ProductsPage() {
