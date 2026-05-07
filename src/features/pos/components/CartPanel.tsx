@@ -153,13 +153,18 @@ export function CartPanel({
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto scroll-soft p-3">
         {cart.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-center text-sm text-muted-foreground p-6">
-            {t("pos.emptyCart")}
+          <div className="h-full flex flex-col items-center justify-center text-center p-6 gap-3">
+            <div className="h-14 w-14 rounded-2xl bg-[hsl(var(--surface-soft))] flex items-center justify-center">
+              <ReceiptIcon className="h-7 w-7 text-muted-foreground/70" />
+            </div>
+            <div className="text-sm font-medium text-muted-foreground max-w-[12rem]">
+              {t("pos.emptyCart")}
+            </div>
           </div>
         ) : (
           <ul className="space-y-2">
             {cart.map((line) => (
-              <li key={line.key} className="rounded-xl border bg-card p-3">
+              <li key={line.key} className="rounded-xl border bg-card p-3 hover:border-primary/30 transition-colors">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-sm truncate">{line.product.name}</div>
@@ -172,15 +177,15 @@ export function CartPanel({
                       {money(lineUnitPrice(line))} × {line.quantity}
                     </div>
                   </div>
-                  <button onClick={() => onRemoveLine(line.key)} className="p-1 rounded hover:bg-muted text-muted-foreground"><X className="h-4 w-4" /></button>
+                  <button onClick={() => onRemoveLine(line.key)} aria-label={t("common.delete")} className="p-1.5 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"><X className="h-4 w-4" /></button>
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1">
-                    <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => onUpdateQuantity(line.key, -1)}><Minus className="h-3.5 w-3.5" /></Button>
-                    <div className="w-8 text-center font-semibold num">{line.quantity}</div>
-                    <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => onUpdateQuantity(line.key, 1)}><Plus className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon" variant="outline" className="h-9 w-9 rounded-lg" onClick={() => onUpdateQuantity(line.key, -1)}><Minus className="h-3.5 w-3.5" /></Button>
+                    <div className="w-9 text-center font-semibold num">{line.quantity}</div>
+                    <Button size="icon" variant="outline" className="h-9 w-9 rounded-lg" onClick={() => onUpdateQuantity(line.key, 1)}><Plus className="h-3.5 w-3.5" /></Button>
                   </div>
-                  <div className="font-bold num">{money(lineTotal(line))}</div>
+                  <div className="money-pill">{money(lineTotal(line))}</div>
                 </div>
               </li>
             ))}
