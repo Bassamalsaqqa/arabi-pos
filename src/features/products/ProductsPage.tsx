@@ -233,20 +233,39 @@ interface ProductDialogProps {
 
 function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }: ProductDialogProps) {
   const { t } = useI18n();
-  const [name, setName] = useState(initial?.name ?? "");
-  const [price, setPrice] = useState<number>(initial?.price ?? 0);
-  const [cost, setCost] = useState<number>(initial?.cost ?? 0);
-  const [imageUrl, setImageUrl] = useState<string>(initial?.imageUrl ?? "");
-  const [categoryId, setCategoryId] = useState<string>(initial?.categoryId ?? categories[0]?.id ?? "");
-  const [modifierGroupIds, setModifierGroupIds] = useState<string[]>(initial?.modifierGroupIds ?? []);
-  const [sku, setSku] = useState(initial?.sku ?? "");
-  const [barcode, setBarcode] = useState(initial?.barcode ?? "");
-  const [productType, setProductType] = useState<ProductType>(initial?.productType ?? "retail_item");
-  const [unit, setUnit] = useState<ProductUnit>(initial?.unit ?? "piece");
-  const [trackStock, setTrackStock] = useState<boolean>(initial?.trackStock ?? false);
-  const [stockQty, setStockQty] = useState<number>(initial?.stockQty ?? 0);
-  const [lowStockThreshold, setLowStockThreshold] = useState<number>(initial?.lowStockThreshold ?? 5);
-  const [active, setActive] = useState<boolean>(initial?.active ?? true);
+  const [name, setName] = useState("");
+  const [price, setPrice] = useState<number>(0);
+  const [cost, setCost] = useState<number>(0);
+  const [imageUrl, setImageUrl] = useState<string>("");
+  const [categoryId, setCategoryId] = useState<string>("");
+  const [modifierGroupIds, setModifierGroupIds] = useState<string[]>([]);
+  const [sku, setSku] = useState("");
+  const [barcode, setBarcode] = useState("");
+  const [productType, setProductType] = useState<ProductType>("retail_item");
+  const [unit, setUnit] = useState<ProductUnit>("piece");
+  const [trackStock, setTrackStock] = useState<boolean>(false);
+  const [stockQty, setStockQty] = useState<number>(0);
+  const [lowStockThreshold, setLowStockThreshold] = useState<number>(5);
+  const [active, setActive] = useState<boolean>(true);
+
+  // Sync local state whenever the dialog opens or the edited product changes.
+  useEffect(() => {
+    if (!open) return;
+    setName(initial?.name ?? "");
+    setPrice(initial?.price ?? 0);
+    setCost(initial?.cost ?? 0);
+    setImageUrl(initial?.imageUrl ?? "");
+    setCategoryId(initial?.categoryId ?? categories[0]?.id ?? "");
+    setModifierGroupIds(initial?.modifierGroupIds ?? []);
+    setSku(initial?.sku ?? "");
+    setBarcode(initial?.barcode ?? "");
+    setProductType(initial?.productType ?? "retail_item");
+    setUnit(initial?.unit ?? "piece");
+    setTrackStock(initial?.trackStock ?? false);
+    setStockQty(initial?.stockQty ?? 0);
+    setLowStockThreshold(initial?.lowStockThreshold ?? 5);
+    setActive(initial?.active ?? true);
+  }, [open, initial, categories]);
 
   const previewSrc = imageUrl || pickDefaultImage(initial?.id ?? name ?? "x");
 
