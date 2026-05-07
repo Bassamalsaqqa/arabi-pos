@@ -1,113 +1,77 @@
+# Demo-readiness hardening pass
 
-# P0 Wiring & Refund Correctness Plan
+Frontend/mock only. No backend, no Supabase, no DB. All data via `src/services/api`.
 
-Frontend/mock only. No backend, no Supabase. All data via `src/services/api/*`. Arabic-first RTL preserved with logical Tailwind utilities.
+## 1. BillDialog reset (`src/features/supplier-bills/SupplierBillsPage.tsx`)
 
-## 1. Refund correctness (the real fix)
+Add `useEffect([open, suppliers])` that, when `open === true`:
+- `supplierId = supplierId || suppliers[0]?.id || ""`
+- `invoiceNumber = ""`, `totalAmount = 0`, `dueDate = ""`
 
-`src/services/api/orders.ts` currently keys `alreadyRefunded` by `productId`, so two cart lines for the same product (different modifiers) share refund quotas. Fix:
+If `suppliers.length === 0`: render an inline warning row inside the dialog ("Add a supplier first") and disable Save.
 
-- Extend `OrderItem` with optional `refundOfOrderItemId?: ID` (for refund line traceability). Original lines stay untouched.
-- In `refund()`: build `alreadyRefunded: Record<string, number>` keyed by **original order item id**, by summing `refundOfOrderItemId` across prior refund orders of this original.
-- For each `RefundLineInput`, look up the original `OrderItem` by `id`, compute remaining = `orig.quantity - already[orig.id]`, clamp, and stamp the new refund line with `refundOfOrderItemId: orig.id`.
-- Recompute original `status` by summing refunded qty per original line id (not per product). Persist `refundReason` before returning.
-- Tests: extend `src/test/pos-cart.test.ts` (or new `src/test/orders-refund.test.ts`) with a scenario: same product, two cart lines (A: no modifier, B: extra-shot modifier). Refund all of A, confirm B is still fully refundable; refund B, confirm correct totals/status.
+## 2. PayDialog reset
 
-## 2. RefundDialog UX
+Add `useEffect([bill?.id, sessionOpen])`:
+- on bill open: `amount = 0`, `method = sessionOpen ? "cash" : "transfer"`
 
-`src/features/pos/components/RefundDialog.tsx`:
-- Compute `alreadyRefunded` per original line id from `api.orders.list` (filter `refundOfOrderId === order.id`) or accept it via prop from `OrdersPage`.
-- For each row show: original qty, already refunded, remaining refundable, modifier summary.
-- Cap +/- and input to `remaining`.
-- Add a `reason` `<Textarea>` (optional but encouraged); pass into `onSubmit` as `reason`.
+Disable Save when `amount <= 0 || amount > bill.remainingAmount || cashBlocked`. Keep existing red cash-without-session guard.
 
-## 3. Products page (`src/features/products/ProductsPage.tsx`)
+## 3. Supplier rename consistency (Option A)
 
-Form (add/edit dialog):
-- Fields: name, price, cost, category, **sku, barcode, productType (retail/prepared/service), unit (piece/box/kg/liter), trackStock toggle, stockQty, lowStockThreshold, active**.
-- When `productType === 'prepared_item'` and store `inventoryMode` is `recipe_ingredients`/`both`, render a placeholder "Recipe (mock)" section listing rows from `recipe[]` with add/remove (no calculations).
+In SupplierBillsPage main bills table and SupplierDetailDrawer, derive display name as `suppliers.find(s => s.id === bill.supplierId)?.name ?? bill.supplierName`. Snapshot `supplierName` stays for historical fallback.
 
-Table:
-- Columns: name, sku/barcode, type, unit, price, stock badge (`not tracked` / `in stock` / `low` / `out`), active chip.
-- Filters bar: category select, active filter (all/active/inactive), low-stock-only switch — pass through to `productsApi.list`.
-- Actions per row: Edit, Duplicate (`productsApi.duplicate`), Archive/Restore (`archive`/`restore` instead of delete), Adjust Stock (opens dialog: delta number, reason select restock/correction/damage/waste/return, note → `productsApi.adjustStock`), History (drawer/sheet listing `productsApi.movements(id)`).
+## 4. Cash session linkage on bill payments
 
-## 4. POS scanner & search wiring
+- `src/types/index.ts`: add `cashSessionId?: ID` to `SupplierBillPayment`.
+- `src/services/api/supplierBills.ts`: `pay()` accepts optional `cashSessionId`; persisted on the payment record.
+- `SupplierBillsPage`: when submitting PayDialog with `method === "cash"`, pass `session?.id`.
+- `SupplierDetailDrawer`: bill row expands to list payments; cash payments with `cashSessionId` show a small "session" chip (i18n key `bills.payment.session`).
 
-- `ProductGrid` search already filters in-memory by name; extend to also match `sku` / `barcode`. Keep API list parameter `search` flowing in `PosPage`.
-- On `Enter` in search: call `productsApi.findByCode(value)`. If match: if product has required modifier groups, open `ModifierDialog`; else add to cart directly and clear input. If no match, `toast.error(t("pos.scan.notFound"))`.
-- `BarcodeScanDialog` "manual entry" submit: same `findByCode` path; show inline error if not found.
-- Tile state: when `product.trackStock && (stockQty ?? 0) <= 0`, render disabled tile with "out of stock" overlay; clicking opens a small confirm "Override and add anyway?" toast/dialog.
-- Camera section keeps explicit "demo only — no real scanning" copy.
+## 5. Recipe placeholder copy (`src/features/products/ProductsPage.tsx`)
 
-## 5. Orders page void
+Replace existing prepared_item recipe placeholder text with explicit copy (and AR equivalent in `src/i18n/dictionaries.ts`):
+- EN: "Recipe ingredients are planned for inventory phase. No automatic deduction yet."
+- AR: "مكونات الوصفة مخططة لمرحلة المخزون. لا يوجد خصم تلقائي بعد."
 
-`src/features/orders/OrdersPage.tsx`:
-- For rows where `status === 'completed'` and not `refundOfOrderId`, expose **Void** action (in row menu).
-- Reason `<Textarea>` inside `AlertDialog` confirm; call `api.orders.voidCompleted({ orderId, reason })`.
-- Hide Void on refunds, refunded, partially_refunded, voided, held.
-- Show status badge for `voided` plus `voidReason` and `voidedAt` in row detail.
+No editor built.
 
-## 6. Expenses MVP
+## 6. Demo Limitations card
 
-`src/features/expenses/ExpensesPage.tsx` and `src/services/api/expenses.ts`:
-- Dialog adds `paymentMethod` select (cash/card/transfer/other).
-- If cash: read open session via `api.cashSessions.current()` (existing). If none open, disable submit and show inline warning. On create, attach `cashSessionId`.
-- List columns include payment method; cash rows show small "Session #…" chip.
-- Replace destructive "delete" with "Void" wording (still archive in mock).
+New small component `src/components/DemoLimitationsCard.tsx`. Render in `DashboardPage` (top section, collapsible/dismissible per session via local state — not persisted). Bullet list (i18n keyed):
+- Mock data resets on reload
+- Payments are not real
+- Barcode scanning is keyboard/manual demo
+- Recipe deduction is not active
+- Admin impersonation is demo-only
 
-## 7. Supplier bills MVP
+## 7. Smoke tests (`src/test/`)
 
-`src/features/supplier-bills/SupplierBillsPage.tsx`:
-- Tabs/sections: **Suppliers** (create/edit name, phone, note via `api.supplierBills` — extend with supplier CRUD if needed) and **Bills**.
-- Bill create: supplier select, invoice number, total, due date, note.
-- Payment dialog: amount, method (cash/card/transfer), note. Cash requires open session + warning when missing.
-- Status chip: paid/partial/unpaid; if `dueDate` past and not paid → "overdue" chip in destructive tone.
-- Supplier row click opens a sheet/drawer with bill history & total payable.
+Add `supplier-bills.test.ts`:
+- `pay()` with `cashSessionId` stores it on the payment
+- `updateSupplier()` mutates name; `listBillsBySupplier()` still resolves by id
+- `pay()` recalc transitions: unpaid → partial → paid
 
-## 8. Users page MVP
+Existing 27 tests must remain green.
 
-`src/features/users/UsersPage.tsx`:
-- Replace placeholder. Table of users from `api.users` (or extend) with name, username, role, active.
-- Create/edit dialog: name, username, role select (owner/manager/cashier), active toggle.
-- Deactivate action toggles `active`.
-- Top banner card: "Cashier self-service is active. Manager PIN can be enabled in Settings → Operations." No PIN enforcement.
-- Permission matrix: static read-only table (rows: POS, Refunds, Void, Cash sessions, Products, Reports, Settings; columns: owner/manager/cashier with check/dot icons).
+## 8. Manual QA notes (reported in final answer)
 
-## 9. Admin/SaaS demo polish
+Add Bill open/close/reopen, Pay across bills, supplier rename reflection, cash payment session chip, recipe copy, demo card visible, AR/EN labels.
 
-`src/features/admin/AdminDashboardPage.tsx`:
-- Add filter row: plan (all/trial/basic/pro), status (all/active/suspended/trial), search.
-- Tenant row → opens **Sheet** detail drawer (owner, plan, stores/users count, monthlyRevenue, createdAt).
-- Drawer button "Open store / impersonate (demo)" → toast "Demo mode — no real billing".
-- Banner across top: "Demo data only. No real billing or provisioning."
+## 9. Verification
 
-## 10. Dashboard & Reports
+Run `npm run build`, `npm run lint`, `npm run test`. Report exact output and any failures.
 
-- `DashboardPage`: add **Low stock alert** card listing `api.products.lowStock()` (top 5, with link to Products page filtered).
-- `ReportsPage`: add cards/sections:
-  - Refunds total (count + amount, sum of refund orders)
-  - Voids total
-  - Discounts total
-  - Expenses total
-  - Supplier payables (sum of `remainingAmount`)
-  - Customer debts (sum of `totalDebt`)
-  - Low-stock count
-- Add three buttons (CSV / PDF / Print) → all toast `"Mock export only"`.
+## Technical notes
 
-## 11. i18n
-
-Add AR/EN keys for all new labels in `src/i18n/dictionaries.ts` (refund reason/remaining, stock badges, archive/restore, void reason, demo banner, mock export, permission matrix, etc.).
-
-## 12. Verification
-
-Run at the end:
-- `npm run build`
-- `npm run lint`
-- `npm run test`
-
-Report exact output and any failures honestly.
+- No new mockData fields beyond `cashSessionId` on payments.
+- No UI imports from `mockData`.
+- Logical Tailwind utilities only (`ms`/`me`/`text-start`/`text-end`).
+- I18n keys added in both `ar` and `en` blocks of `dictionaries.ts`.
 
 ## Out of scope
 
-No real PDF, no camera, no PIN enforcement, no real auth, no Supabase, no architecture rewrite.
+- Real recipe editor / ingredient deduction
+- Real barcode scanner
+- Backend, Supabase, DB
+- New admin or reports features
