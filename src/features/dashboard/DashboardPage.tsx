@@ -7,6 +7,7 @@ import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
 import { ShoppingCart, Receipt, Wallet, TrendingUp, Users, Truck, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
+import { DemoLimitationsCard } from "@/components/DemoLimitationsCard";
 
 export default function DashboardPage() {
   const { t, locale } = useI18n();
@@ -36,6 +37,8 @@ export default function DashboardPage() {
           </Button>
         }
       />
+
+      <DemoLimitationsCard />
 
       {/* Session banner */}
       <div className="mb-6">

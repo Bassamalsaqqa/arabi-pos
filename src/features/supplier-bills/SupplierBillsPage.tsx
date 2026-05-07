@@ -46,8 +46,8 @@ export default function SupplierBillsPage() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["bills"] }); toast.success(t("common.save")); setOpenAdd(false); },
   });
   const payMut = useMutation({
-    mutationFn: ({ id, amount, method }: { id: string; amount: number; method: SupplierBillPaymentMethod }) =>
-      api.supplierBills.pay(id, { amount, method }),
+    mutationFn: ({ id, amount, method, cashSessionId }: { id: string; amount: number; method: SupplierBillPaymentMethod; cashSessionId?: string }) =>
+      api.supplierBills.pay(id, { amount, method, cashSessionId }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["bills"] }); toast.success(t("bills.payNow")); setPayBill(null); },
   });
   const supplierMut = useMutation({
@@ -120,9 +120,11 @@ export default function SupplierBillsPage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {bills.map((b) => (
+              {bills.map((b) => {
+                const liveName = suppliers.find((s) => s.id === b.supplierId)?.name ?? b.supplierName;
+                return (
                 <tr key={b.id} className="hover:bg-muted/30">
-                  <td className="p-3 font-medium">{b.supplierName}</td>
+                  <td className="p-3 font-medium">{liveName}</td>
                   <td className="p-3 hidden md:table-cell text-muted-foreground">{b.invoiceNumber ?? "—"}</td>
                   <td className="p-3 hidden lg:table-cell num text-muted-foreground">{b.dueDate ? formatDate(b.dueDate, locale) : "—"}</td>
                   <td className="p-3 text-end font-semibold num">{money(b.totalAmount)}</td>
@@ -135,14 +137,20 @@ export default function SupplierBillsPage() {
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
 
       <BillDialog open={openAdd} onClose={() => setOpenAdd(false)} suppliers={suppliers} onSubmit={(d) => createMut.mutate(d)} />
-      <PayDialog bill={payBill} sessionOpen={!!session} onClose={() => setPayBill(null)} onSubmit={(amount, method) => payBill && payMut.mutate({ id: payBill.id, amount, method })} />
+      <PayDialog
+        bill={payBill}
+        sessionOpen={!!session}
+        onClose={() => setPayBill(null)}
+        onSubmit={(amount, method) => payBill && payMut.mutate({ id: payBill.id, amount, method, cashSessionId: method === "cash" ? session?.id : undefined })}
+      />
       <SupplierDialog
         target={supplierEdit}
         onClose={() => setSupplierEdit(null)}
@@ -233,15 +241,36 @@ function SupplierDetailDrawer({ supplier, bills, onClose, money, locale }: { sup
               ) : (
                 <div className="divide-y border rounded-md">
                   {related.map((b) => (
-                    <div key={b.id} className="p-3 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="font-medium">{b.invoiceNumber ?? `#${b.id.slice(-5)}`}</div>
-                        <div className="text-xs text-muted-foreground num">{formatDate(b.createdAt, locale)}</div>
+                    <div key={b.id} className="p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="font-medium">{b.invoiceNumber ?? `#${b.id.slice(-5)}`}</div>
+                          <div className="text-xs text-muted-foreground num">{formatDate(b.createdAt, locale)}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="font-semibold num">{money(b.totalAmount)}</div>
+                          <div className="text-xs num text-accent">{money(b.remainingAmount)}</div>
+                        </div>
                       </div>
-                      <div className="text-end">
-                        <div className="font-semibold num">{money(b.totalAmount)}</div>
-                        <div className="text-xs num text-accent">{money(b.remainingAmount)}</div>
-                      </div>
+                      {b.payments.length > 0 && (
+                        <div className="text-xs space-y-1 ps-2 border-s">
+                          {b.payments.map((p) => (
+                            <div key={p.id} className="flex items-center justify-between gap-2">
+                              <span className="text-muted-foreground">
+                                {formatDate(p.paidAt, locale)} · {p.method === "cash" ? t("pos.cash") : p.method === "card" ? t("pos.card") : t("bills.method.transfer")}
+                              </span>
+                              <span className="flex items-center gap-1.5">
+                                {p.method === "cash" && p.cashSessionId && (
+                                  <span className="px-1.5 py-0.5 rounded bg-info/15 text-info text-[10px] font-semibold uppercase">
+                                    {t("bills.payment.session")}
+                                  </span>
+                                )}
+                                <span className="num font-medium">{money(p.amount)}</span>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -281,18 +310,34 @@ function BillDialog({
   suppliers: Supplier[];
 }) {
   const { t } = useI18n();
-  const [supplierId, setSupplierId] = useState<string>(suppliers[0]?.id ?? "");
+  const [supplierId, setSupplierId] = useState<string>("");
   const [invoiceNumber, setInv] = useState("");
   const [totalAmount, setTotal] = useState(0);
   const [dueDate, setDue] = useState("");
+  const noSuppliers = suppliers.length === 0;
+
+  useEffect(() => {
+    if (!open) return;
+    setSupplierId((prev) => prev || suppliers[0]?.id || "");
+    setInv("");
+    setTotal(0);
+    setDue("");
+  }, [open, suppliers]);
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("bills.add")}</DialogTitle></DialogHeader>
         <div className="space-y-4">
+          {noSuppliers && (
+            <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>{t("bills.noSuppliers")}</span>
+            </div>
+          )}
           <div>
             <Label className="mb-1.5 block">{t("bills.supplier")}</Label>
-            <Select value={supplierId} onValueChange={setSupplierId}>
+            <Select value={supplierId} onValueChange={setSupplierId} disabled={noSuppliers}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
@@ -307,7 +352,7 @@ function BillDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!supplierId || totalAmount <= 0} className="bg-gradient-primary"
+          <Button disabled={noSuppliers || !supplierId || totalAmount <= 0} className="bg-gradient-primary"
             onClick={() => {
               const sup = suppliers.find((s) => s.id === supplierId);
               onSubmit({ supplierId, supplierName: sup?.name ?? "—", invoiceNumber: invoiceNumber || undefined, totalAmount, dueDate: dueDate || undefined });
@@ -324,6 +369,13 @@ function PayDialog({ bill, sessionOpen, onClose, onSubmit }: { bill: SupplierBil
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState<SupplierBillPaymentMethod>("cash");
   const cashBlocked = method === "cash" && !sessionOpen;
+
+  useEffect(() => {
+    if (!bill) return;
+    setAmount(0);
+    setMethod(sessionOpen ? "cash" : "transfer");
+  }, [bill?.id, sessionOpen]);
+
   return (
     <Dialog open={!!bill} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>

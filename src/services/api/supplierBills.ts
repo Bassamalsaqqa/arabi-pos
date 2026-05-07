@@ -43,10 +43,21 @@ export const supplierBillsApi = {
     supplierBills.unshift(b);
     return ok(b);
   },
-  pay: (billId: string, data: { amount: number; method: SupplierBillPayment["method"]; note?: string }) => {
+  pay: (
+    billId: string,
+    data: { amount: number; method: SupplierBillPayment["method"]; note?: string; cashSessionId?: string },
+  ) => {
     const b = supplierBills.find((x) => x.id === billId);
     if (!b) return ok(null);
-    const p: SupplierBillPayment = { id: uid("sbp"), billId, amount: data.amount, method: data.method, note: data.note, paidAt: new Date().toISOString() };
+    const p: SupplierBillPayment = {
+      id: uid("sbp"),
+      billId,
+      amount: data.amount,
+      method: data.method,
+      note: data.note,
+      cashSessionId: data.method === "cash" ? data.cashSessionId : undefined,
+      paidAt: new Date().toISOString(),
+    };
     b.payments.push(p);
     recalc(b);
     return ok({ ...b, payments: [...b.payments] });
