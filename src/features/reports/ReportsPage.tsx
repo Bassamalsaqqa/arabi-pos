@@ -53,8 +53,8 @@ export default function ReportsPage() {
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
-        <div className="card-surface p-5">
-          <h2 className="font-semibold mb-4">{t("reports.byPayment")}</h2>
+        <div className="surface-panel p-5">
+          <div className="section-label mb-3">{t("reports.byPayment")}</div>
           <div className="space-y-2">
             <PayRow icon={<Coins className="h-4 w-4" />} label={t("pos.cash")} value={money(report?.totalCash ?? 0)} tone="success" />
             <PayRow icon={<CreditCard className="h-4 w-4" />} label={t("pos.card")} value={money(report?.totalCard ?? 0)} tone="info" />
@@ -62,12 +62,12 @@ export default function ReportsPage() {
           </div>
           <div className="mt-4 pt-4 border-t flex items-center justify-between text-sm">
             <span className="text-muted-foreground">{t("common.discount")}</span>
-            <span className="font-semibold num">{money(report?.totalDiscount ?? 0)}</span>
+            <span className="font-semibold num money">{money(report?.totalDiscount ?? 0)}</span>
           </div>
         </div>
 
-        <div className="card-surface p-5">
-          <h2 className="font-semibold mb-4">{t("dashboard.topProducts")}</h2>
+        <div className="surface-panel p-5">
+          <div className="section-label mb-3">{t("dashboard.topProducts")}</div>
           {(report?.topProducts.length ?? 0) === 0 ? (
             <div className="text-sm text-muted-foreground text-center py-8">{t("common.empty")}</div>
           ) : (
@@ -79,7 +79,7 @@ export default function ReportsPage() {
                     <div className="font-medium text-sm truncate">{p.name}</div>
                     <div className="text-xs text-muted-foreground">×<span className="num">{p.quantity}</span></div>
                   </div>
-                  <div className="font-semibold num">{money(p.total)}</div>
+                  <div className="font-semibold num money">{money(p.total)}</div>
                 </div>
               ))}
             </div>
