@@ -110,7 +110,7 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
     <section className="col-span-9 lg:col-span-6 flex flex-col min-h-0 gap-3">
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
-          <ScanLine className="absolute top-1/2 -translate-y-1/2 start-3 h-5 w-5 text-primary/70 pointer-events-none" />
+          <ScanLine className="absolute top-1/2 -translate-y-1/2 start-3 h-5 w-5 text-primary pointer-events-none" />
           <Input
             ref={searchInputRef}
             value={search}
@@ -124,15 +124,16 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
             placeholder={t("pos.searchPlaceholder")}
             aria-label={t("pos.searchPlaceholder")}
             autoFocus
-            className="ps-10 pe-14 h-14 bg-card text-lg font-medium border-2 focus-visible:border-primary"
+            className="ps-10 pe-16 h-14 bg-card text-lg font-medium border-2 rounded-xl shadow-[var(--shadow-xs)] focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30"
           />
           <button
             type="button"
             onClick={() => setScanOpen(true)}
             aria-label={t("pos.scan.open")}
-            className="absolute top-1/2 -translate-y-1/2 end-2 h-10 w-10 inline-flex items-center justify-center rounded-md border bg-card hover:bg-primary-soft hover:border-primary text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="absolute top-1/2 -translate-y-1/2 end-2 h-10 px-3 inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:brightness-110 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Camera className="h-5 w-5" />
+            <Camera className="h-4 w-4" />
+            <span className="hidden md:inline text-xs font-semibold uppercase tracking-wide">{t("pos.scan.open")}</span>
           </button>
         </div>
         <div className="flex items-center gap-2">
@@ -246,7 +247,7 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
   return (
     <div
       className={cn(
-        "relative group card-surface overflow-hidden transition-all hover:border-primary hover:shadow-lg",
+        "group interactive-card overflow-hidden",
         masonry && "mb-4 break-inside-avoid",
         isOut && "opacity-60",
       )}
@@ -265,11 +266,12 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
         }}
         aria-label={`${product.name} — ${money(product.price)}`}
         aria-disabled={isOut}
-        className="block w-full text-start p-4 active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+        className="block w-full text-start p-3 active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-2xl"
       >
         <div
           className={cn(
-            "rounded-xl bg-muted mb-3 overflow-hidden relative",
+            "rounded-xl mb-3 overflow-hidden relative ring-1 ring-black/5",
+            "bg-[hsl(var(--surface-sunken))]",
             masonry ? "w-full" : "aspect-square",
           )}
         >
@@ -282,27 +284,36 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
               masonry ? "h-auto" : "absolute inset-0 h-full",
             )}
           />
+          {/* subtle top sheen for depth */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-1/3 bg-gradient-to-b from-black/10 to-transparent" />
           {product.modifierGroupIds.length > 0 && (
-            <span className="absolute top-2 end-2 text-[11px] font-bold uppercase tracking-wide bg-accent text-accent-foreground px-2 py-0.5 rounded shadow">
-              {locale === "ar" ? "خيارات" : "opt"}
+            <span className="absolute top-2 end-2 status-pill status-pill-info shadow-sm">
+              {locale === "ar" ? "خيارات" : "OPT"}
             </span>
           )}
           {stock.state === "out" && (
-            <span className="absolute bottom-2 start-2 text-[11px] font-bold uppercase tracking-wide bg-destructive text-destructive-foreground px-2 py-0.5 rounded shadow">
+            <span className="absolute bottom-2 start-2 status-pill status-pill-danger shadow-sm">
               {t("pos.stock.out")}
             </span>
           )}
           {stock.state === "low" && (
-            <span className="absolute bottom-2 start-2 text-[11px] font-bold uppercase tracking-wide bg-amber-500 text-white px-2 py-0.5 rounded shadow num">
+            <span className="absolute bottom-2 start-2 status-pill status-pill-warning shadow-sm">
               {t("pos.stock.low")}
               {typeof stock.qty === "number" ? ` · ${stock.qty}` : ""}
             </span>
           )}
         </div>
-        <div className="font-semibold text-base leading-tight line-clamp-2 min-h-[2.75rem]">
+        <div className="font-semibold text-sm leading-tight line-clamp-2 min-h-[2.5rem]">
           {product.name}
         </div>
-        <div className="mt-2 text-xl font-bold text-primary num">{money(product.price)}</div>
+        <div className="mt-2 flex items-center justify-between">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {product.sku || ""}
+          </span>
+          <span className="money-pill text-primary border border-primary/15">
+            {money(product.price)}
+          </span>
+        </div>
       </button>
 
       <button
@@ -314,9 +325,9 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
         aria-label={pinned ? t("pos.unpin") : t("pos.pin")}
         aria-pressed={pinned}
         className={cn(
-          "absolute top-2 start-2 h-8 w-8 inline-flex items-center justify-center rounded-full border bg-card/90 backdrop-blur-sm shadow-sm transition-colors",
+          "absolute top-2 start-2 h-8 w-8 inline-flex items-center justify-center rounded-full border bg-card/95 backdrop-blur-sm shadow-sm transition-colors",
           "hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-          pinned ? "text-amber-500 border-amber-300" : "text-muted-foreground",
+          pinned ? "text-amber-500 border-amber-300 bg-amber-50" : "text-muted-foreground",
         )}
       >
         <Star className={cn("h-4 w-4", pinned && "fill-current")} />
