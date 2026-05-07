@@ -85,7 +85,7 @@ export default function SupplierBillsPage() {
                   <td className="p-3 text-end num text-success">{money(b.paidAmount)}</td>
                   <td className="p-3 text-end num font-semibold text-accent">{money(b.remainingAmount)}</td>
                   <td className="p-3 text-center">
-                    <BillStatus status={b.status} />
+                    <BillStatus status={b.status} dueDate={b.dueDate} />
                   </td>
                   <td className="p-3 text-end">
                     {b.status !== "paid" && (
