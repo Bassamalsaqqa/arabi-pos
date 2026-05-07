@@ -85,3 +85,12 @@ See `AGENTS.md`. Short version:
 - `src/services/api/mockData.ts` is the single source of mock data — never imported by pages.
 - Domain contracts live in `src/types`.
 - Direction is centralized in `src/i18n/I18nProvider.tsx`; use logical Tailwind utilities (`ms`, `me`, `ps`, `pe`, `start`, `end`, `border-s`, `border-e`).
+
+## Documentation
+
+- [`docs/FRONTEND_DEMO_FREEZE.md`](docs/FRONTEND_DEMO_FREEZE.md) — current frontend snapshot, mock limits, manual QA checklist.
+- [`docs/BACKEND_PLANNING.md`](docs/BACKEND_PLANNING.md) — recommended stack, auth/RBAC, tenant/cash/inventory/order models.
+- [`docs/API_CONTRACT_BACKEND_DRAFT.md`](docs/API_CONTRACT_BACKEND_DRAFT.md) — draft REST contract for the future backend.
+- [`docs/DATABASE_MODEL_DRAFT.md`](docs/DATABASE_MODEL_DRAFT.md) — draft MySQL schema, indexes, soft-delete strategy.
+- [`docs/IMPLEMENTATION_SEQUENCE.md`](docs/IMPLEMENTATION_SEQUENCE.md) — phased plan from frozen mock to production backend.
+- [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) — original frontend-side service contracts.
