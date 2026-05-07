@@ -9,6 +9,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { PageContainer, PageHeader, EmptyState } from "@/components/PageHeader";
+import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
+import { Money } from "@/components/Money";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -16,12 +18,12 @@ import type { Order, OrderStatus } from "@/types";
 import { ReceiptDialog } from "@/features/pos/components/ReceiptDialog";
 import { RefundDialog } from "@/features/pos/components/RefundDialog";
 
-const statusTone: Record<OrderStatus, string> = {
-  completed: "bg-success/15 text-success",
-  refunded: "bg-destructive/15 text-destructive",
-  partially_refunded: "bg-accent-soft text-accent",
-  held: "bg-muted text-muted-foreground",
-  voided: "bg-muted text-muted-foreground",
+const statusTone: Record<OrderStatus, StatusPillTone> = {
+  completed: "success",
+  refunded: "danger",
+  partially_refunded: "warning",
+  held: "neutral",
+  voided: "danger",
 };
 
 export default function OrdersPage() {
@@ -70,13 +72,13 @@ export default function OrdersPage() {
 
   return (
     <PageContainer>
-      <PageHeader title={t("orders.title")} subtitle={t("orders.subtitle")} />
+      <PageHeader eyebrow={t("nav.group.workspace")} title={t("orders.title")} subtitle={t("orders.subtitle")} />
 
-      <div className="card-elevated p-4 mb-4 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+      <div className="surface-panel p-3 mb-4 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
         <Tabs value={filter} onValueChange={(v) => setFilter(v as "today" | "all")}>
           <TabsList>
-            <TabsTrigger value="today">{t("orders.filter.today")}</TabsTrigger>
-            <TabsTrigger value="all">{t("orders.filter.all")}</TabsTrigger>
+            <TabsTrigger value="today" className="data-[state=active]:bg-primary-soft data-[state=active]:text-primary">{t("orders.filter.today")}</TabsTrigger>
+            <TabsTrigger value="all" className="data-[state=active]:bg-primary-soft data-[state=active]:text-primary">{t("orders.filter.all")}</TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="relative flex-1 max-w-md">
@@ -91,58 +93,58 @@ export default function OrdersPage() {
       </div>
 
       {orders.length === 0 ? (
-        <EmptyState title={t("common.empty")} />
+        <EmptyState title={t("common.empty")} icon={<Printer className="h-5 w-5" />} />
       ) : (
-        <div className="card-surface overflow-hidden">
+        <div className="surface-panel overflow-hidden">
           <div className="overflow-x-auto scroll-soft">
-            <table className="w-full text-sm min-w-[760px]">
-              <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
+            <table className="data-table min-w-[760px]">
+              <thead>
                 <tr>
-                  <th className="text-start p-3">{t("orders.column.receipt")}</th>
-                  <th className="text-start p-3">{t("orders.column.date")}</th>
-                  <th className="text-end p-3">{t("orders.column.items")}</th>
-                  <th className="text-start p-3">{t("orders.column.method")}</th>
-                  <th className="text-end p-3">{t("orders.column.total")}</th>
-                  <th className="text-start p-3">{t("orders.column.status")}</th>
-                  <th className="text-end p-3">{t("common.actions")}</th>
+                  <th>{t("orders.column.receipt")}</th>
+                  <th>{t("orders.column.date")}</th>
+                  <th className="!text-end">{t("orders.column.items")}</th>
+                  <th>{t("orders.column.method")}</th>
+                  <th className="!text-end">{t("orders.column.total")}</th>
+                  <th>{t("orders.column.status")}</th>
+                  <th className="!text-end">{t("common.actions")}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody>
                 {orders.map((o) => {
                   const isRefund = !!o.refundOfOrderId;
                   const itemQty = o.items.reduce((s, it) => s + Math.abs(it.quantity), 0);
                   const methods = Array.from(new Set(o.payments.map((p) => t(`pos.${p.method}` as "pos.cash"))));
                   return (
-                    <tr key={o.id} className="hover:bg-muted/30">
-                      <td className="p-3 num font-semibold">
+                    <tr key={o.id}>
+                      <td className="num font-semibold">
                         {o.receiptNumber}
                         {isRefund && <span className="ms-2 text-xs text-destructive">↩</span>}
                       </td>
-                      <td className="p-3 num text-muted-foreground">{formatDateTime(o.createdAt, locale)}</td>
-                      <td className="p-3 text-end num">{itemQty}</td>
-                      <td className="p-3 text-muted-foreground">{methods.join(" + ")}</td>
-                      <td className={`p-3 text-end font-bold num ${isRefund ? "text-destructive" : ""}`}>
-                        {isRefund ? `- ${money(Math.abs(o.total))}` : money(o.total)}
+                      <td className="num text-muted-foreground">{formatDateTime(o.createdAt, locale)}</td>
+                      <td className="text-end num">{itemQty}</td>
+                      <td className="text-muted-foreground">{methods.join(" + ")}</td>
+                      <td className="text-end">
+                        <Money value={o.total} variant="pill" signed={isRefund} className={isRefund ? "text-destructive" : ""} />
                       </td>
-                      <td className="p-3">
-                        <span className={`inline-flex items-center px-2 py-1 rounded-md text-xs font-medium ${statusTone[o.status]}`}>
+                      <td>
+                        <StatusPill tone={statusTone[o.status]}>
                           {t(`orders.status.${o.status}` as "orders.status.completed")}
-                        </span>
+                        </StatusPill>
                       </td>
-                      <td className="p-3 text-end">
+                      <td className="text-end">
                         <div className="inline-flex items-center gap-1">
-                          <Button size="sm" variant="ghost" className="gap-1" onClick={() => setReceiptOrder(o)} title={t("orders.viewReceipt")}>
+                          <Button size="sm" variant="ghost" className="gap-1 h-8 rounded-lg" onClick={() => setReceiptOrder(o)} title={t("orders.viewReceipt")}>
                             <Printer className="h-4 w-4" />
                             <span className="hidden md:inline">{t("orders.viewReceipt")}</span>
                           </Button>
                           {!isRefund && o.status !== "refunded" && o.status !== "voided" && (
-                            <Button size="sm" variant="ghost" className="gap-1 text-accent hover:text-accent" onClick={() => setRefundOrder(o)}>
+                            <Button size="sm" variant="ghost" className="gap-1 h-8 rounded-lg text-[hsl(var(--warning))] hover:bg-[hsl(var(--warning-soft))]" onClick={() => setRefundOrder(o)}>
                               <RotateCcw className="h-4 w-4" />
                               <span className="hidden md:inline">{t("orders.refund")}</span>
                             </Button>
                           )}
                           {!isRefund && o.status === "completed" && (
-                            <Button size="sm" variant="ghost" className="gap-1 text-destructive hover:text-destructive" onClick={() => setVoidOrder(o)}>
+                            <Button size="sm" variant="ghost" className="gap-1 h-8 rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setVoidOrder(o)}>
                               <Ban className="h-4 w-4" />
                               <span className="hidden md:inline">{t("orders.void")}</span>
                             </Button>
