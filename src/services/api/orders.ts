@@ -1,4 +1,4 @@
-import type { Order, OrderItem, OrderStatus, Payment } from "@/types";
+import type { Order, OrderItem, Payment } from "@/types";
 import { orders, customers, customerDebts } from "./mockData";
 import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
