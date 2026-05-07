@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Camera, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
+import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { pickDefaultImage } from "@/assets/products";
@@ -256,10 +257,19 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
     >
       <button
         type="button"
-        onClick={() => onClick(product)}
-        disabled={isOut}
+        onClick={() => {
+          if (isOut) {
+            toast(t("pos.stock.overrideTitle"), {
+              description: t("pos.stock.overrideHint"),
+              action: { label: t("pos.stock.override"), onClick: () => onClick(product) },
+            });
+            return;
+          }
+          onClick(product);
+        }}
         aria-label={`${product.name} — ${money(product.price)}`}
-        className="block w-full text-start p-4 active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+        aria-disabled={isOut}
+        className="block w-full text-start p-4 active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
       >
         <div
           className={cn(
