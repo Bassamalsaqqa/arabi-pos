@@ -247,6 +247,8 @@ export interface OrderItem {
   modifiers: OrderItemModifier[];
   /** unitPrice + sum(modifiers) ) * quantity */
   lineTotal: number;
+  /** When this item is on a refund order, the original order item being refunded. */
+  refundOfOrderItemId?: ID;
 }
 
 export const ORDER_STATUSES = ["held", "completed", "voided", "refunded", "partially_refunded"] as const;

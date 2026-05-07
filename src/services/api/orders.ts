@@ -1,4 +1,4 @@
-import type { Order, OrderItem, OrderStatus, Payment } from "@/types";
+import type { Order, OrderItem, Payment } from "@/types";
 import { orders, customers, customerDebts } from "./mockData";
 import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
@@ -67,6 +67,19 @@ export const ordersApi = {
     const order = orders.find((o) => o.id === id && o.storeId === getCurrentStoreId());
     return ok(order ? { ...order } : null);
   },
+  /** Returns refunded quantity per original order item id for the given order. */
+  refundedByItem: (originalOrderId: string) => {
+    const map: Record<string, number> = {};
+    for (const o of orders) {
+      if (o.refundOfOrderId !== originalOrderId) continue;
+      for (const it of o.items) {
+        const k = it.refundOfOrderItemId;
+        if (!k) continue;
+        map[k] = (map[k] || 0) + Math.abs(it.quantity);
+      }
+    }
+    return ok(map);
+  },
   create: (input: CreateOrderInput) => {
     if (!input.cashSessionId) {
       throw new Error("cashSessionId is required to create a completed POS order");
@@ -123,19 +136,24 @@ export const ordersApi = {
     const original = orders.find((o) => o.id === input.originalOrderId && o.storeId === getCurrentStoreId());
     if (!original) throw new Error("original order not found");
     if (original.refundOfOrderId) throw new Error("cannot refund a refund");
+    if (original.status === "voided") throw new Error("cannot refund a voided order");
 
-    // Already refunded quantities per item.
+    // Already refunded quantities keyed by ORIGINAL ORDER ITEM ID.
     const alreadyRefunded: Record<string, number> = {};
     for (const o of orders) {
       if (o.refundOfOrderId !== original.id) continue;
-      for (const it of o.items) alreadyRefunded[it.productId] = (alreadyRefunded[it.productId] || 0) + Math.abs(it.quantity);
+      for (const it of o.items) {
+        const key = it.refundOfOrderItemId;
+        if (!key) continue;
+        alreadyRefunded[key] = (alreadyRefunded[key] || 0) + Math.abs(it.quantity);
+      }
     }
 
     const refundItems: OrderItem[] = [];
     for (const line of input.lines) {
       const orig = original.items.find((it) => it.id === line.orderItemId);
       if (!orig) continue;
-      const remaining = orig.quantity - (alreadyRefunded[orig.productId] || 0);
+      const remaining = orig.quantity - (alreadyRefunded[orig.id] || 0);
       const qty = Math.min(line.quantity, remaining);
       if (qty <= 0) continue;
       refundItems.push({
@@ -146,6 +164,7 @@ export const ordersApi = {
         quantity: -qty,
         modifiers: orig.modifiers.map((m) => ({ ...m })),
         lineTotal: -((orig.unitPrice + orig.modifiers.reduce((s, m) => s + m.priceDelta, 0)) * qty),
+        refundOfOrderItemId: orig.id,
       });
     }
 
@@ -177,20 +196,23 @@ export const ordersApi = {
       createdAt: new Date().toISOString(),
       note: input.note,
       refundOfOrderId: original.id,
+      refundReason: input.reason,
     };
     orders.unshift(refund);
-    refund.refundReason = input.reason;
 
-    // Update original status & refundedAmount.
+    // Update original status & refundedAmount, computed PER ORIGINAL LINE ID.
     original.refundedAmount = (original.refundedAmount || 0) + Math.abs(total);
-    const newAlreadyRefundedQty = original.items.reduce((s, it) => {
-      const refundedQty = (alreadyRefunded[it.productId] || 0) +
-        (refundItems.find((r) => r.productId === it.productId) ? Math.abs(refundItems.find((r) => r.productId === it.productId)!.quantity) : 0);
-      return s + Math.min(it.quantity, refundedQty);
-    }, 0);
+    const refundedThisCall: Record<string, number> = {};
+    for (const r of refundItems) {
+      const k = r.refundOfOrderItemId!;
+      refundedThisCall[k] = (refundedThisCall[k] || 0) + Math.abs(r.quantity);
+    }
     const totalQty = original.items.reduce((s, it) => s + it.quantity, 0);
-    const nextStatus: OrderStatus = newAlreadyRefundedQty >= totalQty ? "refunded" : "partially_refunded";
-    original.status = nextStatus;
+    const refundedQty = original.items.reduce((s, it) => {
+      const done = (alreadyRefunded[it.id] || 0) + (refundedThisCall[it.id] || 0);
+      return s + Math.min(it.quantity, done);
+    }, 0);
+    original.status = refundedQty >= totalQty ? "refunded" : "partially_refunded";
 
     // If refund issued via debt, reduce customer debt (negative charge).
     if (input.refundMethod === "debt") {

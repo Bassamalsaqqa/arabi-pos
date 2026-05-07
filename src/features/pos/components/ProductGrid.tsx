@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Camera, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
+import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { pickDefaultImage } from "@/assets/products";
@@ -13,6 +14,8 @@ interface ProductGridProps {
   search: string;
   onSearchChange: (value: string) => void;
   onProductClick: (product: Product) => void;
+  /** Called when the cashier presses Enter or submits the manual barcode dialog. */
+  onScanCode?: (code: string) => void;
   money: (amount: number) => string;
   searchInputRef?: RefObject<HTMLInputElement>;
 }
@@ -63,7 +66,7 @@ function getStockState(product: Product): { state: StockState; qty?: number } {
   return { state: "unknown" };
 }
 
-export function ProductGrid({ products, search, onSearchChange, onProductClick, money, searchInputRef }: ProductGridProps) {
+export function ProductGrid({ products, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -116,6 +119,12 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
             ref={searchInputRef}
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && onScanCode && search.trim()) {
+                event.preventDefault();
+                onScanCode(search.trim());
+              }
+            }}
             placeholder={t("pos.searchPlaceholder")}
             aria-label={t("pos.searchPlaceholder")}
             autoFocus
@@ -213,7 +222,10 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
       <BarcodeScanDialog
         open={scanOpen}
         onClose={() => setScanOpen(false)}
-        onSubmit={(code) => onSearchChange(code)}
+        onSubmit={(code) => {
+          if (onScanCode) onScanCode(code);
+          else onSearchChange(code);
+        }}
       />
     </section>
   );
@@ -245,10 +257,19 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
     >
       <button
         type="button"
-        onClick={() => onClick(product)}
-        disabled={isOut}
+        onClick={() => {
+          if (isOut) {
+            toast(t("pos.stock.overrideTitle"), {
+              description: t("pos.stock.overrideHint"),
+              action: { label: t("pos.stock.override"), onClick: () => onClick(product) },
+            });
+            return;
+          }
+          onClick(product);
+        }}
         aria-label={`${product.name} — ${money(product.price)}`}
-        className="block w-full text-start p-4 active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+        aria-disabled={isOut}
+        className="block w-full text-start p-4 active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
       >
         <div
           className={cn(

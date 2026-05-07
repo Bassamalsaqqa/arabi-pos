@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Coins, CreditCard, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
+import { api } from "@/services/api";
 import type { Order, PaymentMethod } from "@/types";
 import type { CreateRefundInput } from "@/services/api/orders";
 import { toast } from "sonner";
@@ -25,11 +28,18 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
   const money = useMoney();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [reason, setReason] = useState("");
+
+  const { data: alreadyMap = {} } = useQuery({
+    queryKey: ["orders", "refundedByItem", order?.id],
+    queryFn: () => (order ? api.orders.refundedByItem(order.id) : Promise.resolve({} as Record<string, number>)),
+    enabled: !!order && open,
+  });
 
   useEffect(() => {
     if (open && order) {
       setQuantities(Object.fromEntries(order.items.map((it) => [it.id, 0])));
-      // Default refund method to the dominant original payment method.
+      setReason("");
       const dominant = order.payments[0]?.method ?? "cash";
       setMethod(dominant);
     }
@@ -67,6 +77,7 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
       lines,
       refundMethod: method as "cash" | "card" | "debt",
       customerId: order.customerId,
+      reason: reason.trim() || undefined,
     });
   };
 
@@ -84,14 +95,22 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
 
           <div className="rounded-xl border divide-y max-h-[40vh] overflow-y-auto scroll-soft">
             {order?.items.map((it) => {
+              const already = alreadyMap[it.id] || 0;
+              const remaining = Math.max(0, it.quantity - already);
               const qty = quantities[it.id] ?? 0;
+              const modSummary = it.modifiers.map((m) => m.name).join(", ");
               return (
                 <div key={it.id} className="p-3 flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="font-medium truncate">{it.name}</div>
                     <div className="text-xs text-muted-foreground num">
-                      {money(it.unitPrice)} × {it.quantity}
+                      {money(it.unitPrice)} · {t("orders.refundDialog.original")}: {it.quantity}
+                      {already > 0 && (
+                        <> · {t("orders.refundDialog.alreadyRefunded")}: {already}</>
+                      )}
+                      <> · {t("orders.refundDialog.remaining")}: {remaining}</>
                     </div>
+                    {modSummary && <div className="text-xs text-muted-foreground truncate">— {modSummary}</div>}
                   </div>
                   <div className="flex items-center gap-2">
                     <Button
@@ -105,18 +124,19 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
                       className="h-9 w-14 text-center num"
                       value={qty}
                       onChange={(e) => {
-                        const v = Math.max(0, Math.min(it.quantity, Number(e.target.value) || 0));
+                        const v = Math.max(0, Math.min(remaining, Number(e.target.value) || 0));
                         setQuantities((p) => ({ ...p, [it.id]: v }));
                       }}
+                      disabled={remaining === 0}
                     />
                     <Button
                       size="icon"
                       variant="outline"
                       className="h-9 w-9"
-                      disabled={qty >= it.quantity}
-                      onClick={() => setQuantities((p) => ({ ...p, [it.id]: Math.min(it.quantity, qty + 1) }))}
+                      disabled={qty >= remaining}
+                      onClick={() => setQuantities((p) => ({ ...p, [it.id]: Math.min(remaining, qty + 1) }))}
                     >+</Button>
-                    <span className="text-xs text-muted-foreground num w-10 text-end">/ {it.quantity}</span>
+                    <span className="text-xs text-muted-foreground num w-10 text-end">/ {remaining}</span>
                   </div>
                 </div>
               );
@@ -130,6 +150,16 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
               <MethodTile active={method === "card"} onClick={() => setMethod("card")} icon={<CreditCard className="h-4 w-4" />} label={t("pos.card")} />
               <MethodTile active={method === "debt"} onClick={() => setMethod("debt")} icon={<UserCheck className="h-4 w-4" />} label={t("pos.debt")} />
             </div>
+          </div>
+
+          <div>
+            <Label className="text-sm font-semibold mb-2 block">{t("orders.refundDialog.reason")}</Label>
+            <Textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={t("orders.refundDialog.reasonPh")}
+              rows={2}
+            />
           </div>
 
           <div className="rounded-xl border bg-muted/40 p-3 flex items-center justify-between">

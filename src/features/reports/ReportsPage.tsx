@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api } from "@/services/api";
 import { useI18n, formatDate } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
-import { Coins, CreditCard, UserCheck, Receipt, TrendingUp, ShoppingCart } from "lucide-react";
+import { Coins, CreditCard, UserCheck, Receipt, TrendingUp, ShoppingCart, FileDown, Printer, Ban, RotateCcw, Truck, AlertCircle, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export default function ReportsPage() {
@@ -15,13 +17,32 @@ export default function ReportsPage() {
     queryKey: ["report", date],
     queryFn: () => api.reports.daily(new Date(date)),
   });
+  const { data: orders = [] } = useQuery({ queryKey: ["orders", "all"], queryFn: () => api.orders.list() });
+  const { data: bills = [] } = useQuery({ queryKey: ["bills"], queryFn: () => api.supplierBills.list() });
+  const { data: customers = [] } = useQuery({ queryKey: ["customers"], queryFn: () => api.customerDebts.listCustomers() });
+  const { data: lowStock = [] } = useQuery({ queryKey: ["products", "lowStock"], queryFn: () => api.products.lowStock() });
+
+  const refundsCount = orders.filter((o) => o.refundOfOrderId).length;
+  const refundsTotal = orders.filter((o) => o.refundOfOrderId).reduce((s, o) => s + Math.abs(o.total), 0);
+  const voidsCount = orders.filter((o) => o.status === "voided").length;
+  const payable = bills.reduce((s, b) => s + b.remainingAmount, 0);
+  const customerDebts = customers.reduce((s, c) => s + c.totalDebt, 0);
+
+  const mockExport = () => toast(t("reports.export.mock"));
 
   return (
     <PageContainer>
       <PageHeader
         title={t("reports.title")}
         subtitle={formatDate(new Date(date).toISOString(), locale)}
-        actions={<Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />}
+        actions={
+          <div className="flex items-center gap-2 flex-wrap">
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />
+            <Button variant="outline" size="sm" className="gap-1" onClick={mockExport}><FileDown className="h-4 w-4" />{t("reports.export.csv")}</Button>
+            <Button variant="outline" size="sm" className="gap-1" onClick={mockExport}><FileDown className="h-4 w-4" />{t("reports.export.pdf")}</Button>
+            <Button variant="outline" size="sm" className="gap-1" onClick={mockExport}><Printer className="h-4 w-4" />{t("reports.export.print")}</Button>
+          </div>
+        }
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
@@ -64,6 +85,14 @@ export default function ReportsPage() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-6">
+        <StatTile label={t("reports.refunds")} value={`${refundsCount} · ${money(refundsTotal)}`} icon={<RotateCcw className="h-4 w-4" />} tone="destructive" />
+        <StatTile label={t("reports.voids")} value={String(voidsCount)} icon={<Ban className="h-4 w-4" />} tone="warning" />
+        <StatTile label={t("reports.suppliersPayable")} value={money(payable)} icon={<Truck className="h-4 w-4" />} tone="warning" />
+        <StatTile label={t("dashboard.totalDebt")} value={money(customerDebts)} icon={<Users className="h-4 w-4" />} tone="destructive" />
+        <StatTile label={t("reports.lowStockCount")} value={String(lowStock.length)} icon={<AlertCircle className="h-4 w-4" />} tone="warning" />
       </div>
     </PageContainer>
   );

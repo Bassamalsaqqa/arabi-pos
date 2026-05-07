@@ -196,3 +196,53 @@ describe("POS completion rules", () => {
     expect(canCompleteCart(snapshot({ paymentMethod: "debt", customerId: "cu_1" }), true)).toBe(true);
   });
 });
+
+describe("Refund tracks per original order item id", () => {
+  it("refunds same product on different lines independently", async () => {
+    // Seed an order directly into the mock store with two lines for the same product.
+    const orderId = `o_test_${Date.now()}`;
+    const lineA = { id: "oi_A", productId: "p_1", name: "قهوة سادة", unitPrice: 8, quantity: 2, modifiers: [], lineTotal: 16 };
+    const lineB = { id: "oi_B", productId: "p_1", name: "قهوة سادة", unitPrice: 8, quantity: 3, modifiers: [{ groupId: "mg_1", optionId: "mo_2", name: "وسط", priceDelta: 3 }], lineTotal: 33 };
+    orders.unshift({
+      id: orderId, storeId: "store_1", receiptNumber: "R-999998", cashSessionId: "cs_open_1",
+      cashierId: "u_2", items: [lineA, lineB], subtotal: 49, discount: 0, total: 49,
+      payments: [{ id: "pay_t", method: "cash", amount: 49 }],
+      status: "completed", createdAt: new Date().toISOString(), refundedAmount: 0,
+    });
+
+    try {
+      // Refund all of A, none of B.
+      await ordersApi.refund({
+        originalOrderId: orderId, cashierId: "u_2", cashSessionId: "cs_open_1",
+        lines: [{ orderItemId: "oi_A", quantity: 2 }], refundMethod: "cash",
+      });
+      const map1 = await ordersApi.refundedByItem(orderId);
+      expect(map1.oi_A).toBe(2);
+      expect(map1.oi_B ?? 0).toBe(0);
+      const original1 = (await ordersApi.list()).find((o) => o.id === orderId)!;
+      expect(original1.status).toBe("partially_refunded");
+
+      // Now refund all of B.
+      await ordersApi.refund({
+        originalOrderId: orderId, cashierId: "u_2", cashSessionId: "cs_open_1",
+        lines: [{ orderItemId: "oi_B", quantity: 3 }], refundMethod: "cash",
+      });
+      const map2 = await ordersApi.refundedByItem(orderId);
+      expect(map2.oi_A).toBe(2);
+      expect(map2.oi_B).toBe(3);
+      const original2 = (await ordersApi.list()).find((o) => o.id === orderId)!;
+      expect(original2.status).toBe("refunded");
+
+      // Cannot over-refund a line.
+      expect(() => ordersApi.refund({
+        originalOrderId: orderId, cashierId: "u_2", cashSessionId: "cs_open_1",
+        lines: [{ orderItemId: "oi_A", quantity: 1 }], refundMethod: "cash",
+      })).toThrow("nothing to refund");
+    } finally {
+      // Cleanup: remove test order and any refunds of it.
+      for (let i = orders.length - 1; i >= 0; i--) {
+        if (orders[i].id === orderId || orders[i].refundOfOrderId === orderId) orders.splice(i, 1);
+      }
+    }
+  });
+});
