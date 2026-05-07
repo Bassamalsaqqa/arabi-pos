@@ -17,7 +17,7 @@ export function PosStatusBar({ todaySales, sessionSales, sessionStatus, isFullsc
   const { visible: sidebarVisible, toggle: toggleSidebar } = useSidebarVisibility();
 
   return (
-    <header className="px-4 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between bg-card border-b shrink-0 gap-2">
+    <header className="px-4 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between pos-status-strip shrink-0 gap-2">
       <div className="flex items-center gap-2 min-w-0">
         <Button
           variant="ghost"
@@ -43,18 +43,18 @@ export function PosStatusBar({ todaySales, sessionSales, sessionStatus, isFullsc
           <ShortcutChip label={t("pos.shortcut.hold")} />
         </div>
       </div>
-      <div className="flex items-center gap-3 sm:gap-5 text-sm flex-wrap">
+      <div className="flex items-center gap-3 sm:gap-4 text-sm flex-wrap">
         <div className="hidden sm:flex items-center gap-2">
-          <span className="text-muted-foreground">{t("pos.todayShort")}:</span>
-          <span className="font-semibold num">{todaySales}</span>
+          <span className="text-white/60 text-xs uppercase tracking-wide">{t("pos.todayShort")}</span>
+          <span className="font-semibold num text-white">{todaySales}</span>
         </div>
-        <div className="hidden md:flex items-center gap-2">
-          <span className="text-muted-foreground">{t("pos.session")}:</span>
-          <span className="font-semibold num">{sessionSales}</span>
+        <div className="hidden md:flex items-center gap-2 ps-3 border-s border-white/10">
+          <span className="text-white/60 text-xs uppercase tracking-wide">{t("pos.session")}</span>
+          <span className="font-semibold num text-white">{sessionSales}</span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="inline-flex items-center gap-2 rounded-full bg-success/15 ring-1 ring-success/40 px-2.5 py-1 text-xs">
           <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
-          <span className="hidden sm:inline text-xs text-muted-foreground">{sessionStatus}</span>
+          <span className="hidden sm:inline text-success-foreground/90 font-medium">{sessionStatus}</span>
         </div>
         <Button
           variant="outline"
