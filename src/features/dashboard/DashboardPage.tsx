@@ -3,11 +3,13 @@ import { api } from "@/services/api";
 import { useI18n, formatDateLong, formatDateTime } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { useMoney } from "@/hooks/useMoney";
-import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
-import { ShoppingCart, Receipt, Wallet, TrendingUp, Users, Truck, ArrowLeft } from "lucide-react";
+import { PageContainer, PageHeader, StatTile, EmptyState } from "@/components/PageHeader";
+import { ShoppingCart, Receipt, Wallet, TrendingUp, Users, Truck, ArrowLeft, Package } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import { DemoLimitationsCard } from "@/components/DemoLimitationsCard";
+import { StatusPill } from "@/components/StatusPill";
+import { Money } from "@/components/Money";
 
 export default function DashboardPage() {
   const { t, locale } = useI18n();
@@ -26,10 +28,11 @@ export default function DashboardPage() {
   return (
     <PageContainer>
       <PageHeader
+        eyebrow={t("dashboard.title")}
         title={t("dashboard.title")}
         subtitle={formatDateLong(new Date().toISOString(), locale)}
         actions={
-          <Button asChild size="lg" className="bg-gradient-primary shadow-glow gap-2">
+          <Button asChild size="lg" className="gap-2">
             <Link to="/pos">
               <ShoppingCart className="h-5 w-5" />
               {t("nav.pos")}
@@ -41,16 +44,19 @@ export default function DashboardPage() {
       <DemoLimitationsCard />
 
       {/* Session banner */}
-      <div className="mb-6">
+      <section className="mb-6">
+        <div className="section-label mb-2">{t("nav.cashSessions")}</div>
         {session ? (
-          <div className="card-elevated p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-s-4 border-s-success">
-            <div>
-              <div className="text-xs uppercase tracking-wide text-success font-semibold">{t("dashboard.openSession")}</div>
-              <div className="text-base font-medium mt-1">
-                {t("session.openedAt")}: <span className="num">{formatDateTime(session.openedAt, locale)}</span>
-              </div>
-              <div className="text-sm text-muted-foreground">
-                {t("session.openingFloat")}: <span className="num">{money(session.openingFloat)}</span>
+          <div className="surface-panel p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-s-4 border-s-[hsl(var(--success))]">
+            <div className="flex items-start gap-3">
+              <StatusPill tone="success">{t("dashboard.openSession")}</StatusPill>
+              <div>
+                <div className="text-sm font-medium">
+                  {t("session.openedAt")}: <span className="num">{formatDateTime(session.openedAt, locale)}</span>
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  {t("session.openingFloat")}: <Money value={session.openingFloat} />
+                </div>
               </div>
             </div>
             <Button asChild variant="outline">
@@ -58,35 +64,41 @@ export default function DashboardPage() {
             </Button>
           </div>
         ) : (
-          <div className="card-elevated p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-s-4 border-s-accent">
-            <div>
-              <div className="text-xs uppercase tracking-wide text-accent font-semibold">{t("dashboard.noSession")}</div>
-              <div className="text-base font-medium mt-1">{t("dashboard.startSession")}</div>
+          <div className="surface-panel p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-s-4 border-s-[hsl(var(--warning))]">
+            <div className="flex items-start gap-3">
+              <StatusPill tone="warning">{t("dashboard.noSession")}</StatusPill>
+              <div className="text-sm font-medium">{t("dashboard.startSession")}</div>
             </div>
-            <Button asChild className="bg-accent text-accent-foreground hover:bg-accent/90">
+            <Button asChild>
               <Link to="/cash-sessions">{t("session.open")}</Link>
             </Button>
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
-        <StatTile label={t("dashboard.todaySales")} value={money(report?.totalSales ?? 0)} icon={<TrendingUp className="h-5 w-5" />} tone="success" />
-        <StatTile label={t("dashboard.todayOrders")} value={String(report?.totalOrders ?? 0)} icon={<ShoppingCart className="h-5 w-5" />} />
-        <StatTile label={t("dashboard.todayExpenses")} value={money(report?.totalExpenses ?? 0)} icon={<Receipt className="h-5 w-5" />} tone="warning" />
-        <StatTile label={t("dashboard.estimatedProfit")} value={money(report?.estimatedProfit ?? 0)} icon={<Wallet className="h-5 w-5" />} tone="info" />
-        <StatTile label={t("dashboard.totalDebt")} value={money(debt)} icon={<Users className="h-5 w-5" />} tone="destructive" />
-        <StatTile label={t("dashboard.unpaidBills")} value={money(unpaidTotal)} hint={`${unpaidBills.length} ${t("bills.title")}`} icon={<Truck className="h-5 w-5" />} tone="warning" />
-      </div>
+      <section className="mb-6">
+        <div className="section-label mb-2">{t("dashboard.todaySales")}</div>
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+          <StatTile label={t("dashboard.todaySales")} value={money(report?.totalSales ?? 0)} icon={<TrendingUp className="h-5 w-5" />} tone="success" />
+          <StatTile label={t("dashboard.todayOrders")} value={String(report?.totalOrders ?? 0)} icon={<ShoppingCart className="h-5 w-5" />} tone="primary" />
+          <StatTile label={t("dashboard.todayExpenses")} value={money(report?.totalExpenses ?? 0)} icon={<Receipt className="h-5 w-5" />} tone="warning" />
+          <StatTile label={t("dashboard.estimatedProfit")} value={money(report?.estimatedProfit ?? 0)} icon={<Wallet className="h-5 w-5" />} tone="info" />
+          <StatTile label={t("dashboard.totalDebt")} value={money(debt)} icon={<Users className="h-5 w-5" />} tone="destructive" />
+          <StatTile label={t("dashboard.unpaidBills")} value={money(unpaidTotal)} hint={`${unpaidBills.length} ${t("bills.title")}`} icon={<Truck className="h-5 w-5" />} tone="warning" />
+        </div>
+      </section>
 
-      <div className="grid lg:grid-cols-3 gap-4">
-        <div className="card-surface p-5 lg:col-span-2">
+      <section className="grid lg:grid-cols-3 gap-4">
+        <div className="surface-panel p-5 lg:col-span-2">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-lg">{t("dashboard.recentOrders")}</h2>
+            <div>
+              <div className="section-label">{t("dashboard.recentOrders")}</div>
+              <h2 className="font-semibold text-lg mt-0.5">{t("dashboard.recentOrders")}</h2>
+            </div>
             <Button asChild variant="ghost" size="sm"><Link to="/reports">{t("nav.reports")}</Link></Button>
           </div>
           {orders.length === 0 ? (
-            <div className="text-sm text-muted-foreground py-8 text-center">{t("common.empty")}</div>
+            <EmptyState title={t("common.empty")} icon={<Receipt className="h-5 w-5" />} />
           ) : (
             <div className="divide-y">
               {orders.map((o) => (
@@ -99,8 +111,8 @@ export default function DashboardPage() {
                     <div className="text-xs text-muted-foreground num">{formatDateTime(o.createdAt, locale)}</div>
                   </div>
                   <div className="text-end">
-                    <div className="font-semibold num">{money(o.total)}</div>
-                    <div className="text-xs text-muted-foreground">
+                    <Money value={o.total} variant="pill" />
+                    <div className="text-xs text-muted-foreground mt-1">
                       {o.payments.map((p) => t(`pos.${p.method}` as TranslationKey)).join(" + ")}
                     </div>
                   </div>
@@ -110,10 +122,11 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <div className="card-surface p-5">
-          <h2 className="font-semibold text-lg mb-4">{t("dashboard.topProducts")}</h2>
+        <div className="surface-panel p-5">
+          <div className="section-label">{t("dashboard.topProducts")}</div>
+          <h2 className="font-semibold text-lg mt-0.5 mb-4">{t("dashboard.topProducts")}</h2>
           {(report?.topProducts.length ?? 0) === 0 ? (
-            <div className="text-sm text-muted-foreground py-8 text-center">{t("common.empty")}</div>
+            <EmptyState title={t("common.empty")} icon={<Package className="h-5 w-5" />} />
           ) : (
             <div className="space-y-3">
               {report!.topProducts.map((p, i) => (
@@ -123,32 +136,41 @@ export default function DashboardPage() {
                     <div className="text-sm font-medium truncate">{p.name}</div>
                     <div className="text-xs text-muted-foreground">×<span className="num">{p.quantity}</span></div>
                   </div>
-                  <div className="text-sm font-semibold num">{money(p.total)}</div>
+                  <Money value={p.total} className="text-sm font-semibold" />
                 </div>
               ))}
             </div>
           )}
         </div>
-      </div>
+      </section>
 
-      <div className="card-surface p-5 mt-4">
+      <section className="surface-panel p-5 mt-4 border-s-4 border-s-[hsl(var(--warning))]">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-semibold text-lg">{t("dashboard.lowStock")}</h2>
+          <div>
+            <div className="section-label">{t("dashboard.lowStock")}</div>
+            <h2 className="font-semibold text-lg mt-0.5">{t("dashboard.lowStock")}</h2>
+          </div>
           <Button asChild variant="ghost" size="sm"><Link to="/products">{t("dashboard.viewAll")}</Link></Button>
         </div>
         {lowStock.length === 0 ? (
           <div className="text-sm text-muted-foreground py-4 text-center">{t("dashboard.lowStock.empty")}</div>
         ) : (
           <div className="divide-y">
-            {lowStock.slice(0, 5).map((p) => (
-              <div key={p.id} className="py-2 flex items-center justify-between text-sm">
-                <span className="font-medium">{p.name}</span>
-                <span className="num text-destructive font-semibold">{p.stockQty ?? 0}</span>
-              </div>
-            ))}
+            {lowStock.slice(0, 5).map((p) => {
+              const qty = p.stockQty ?? 0;
+              const tone = qty <= 0 ? "danger" : "warning";
+              return (
+                <div key={p.id} className="py-2 flex items-center justify-between text-sm">
+                  <span className="font-medium">{p.name}</span>
+                  <StatusPill tone={tone}>
+                    <span className="num">{qty}</span>
+                  </StatusPill>
+                </div>
+              );
+            })}
           </div>
         )}
-      </div>
+      </section>
     </PageContainer>
   );
 }
