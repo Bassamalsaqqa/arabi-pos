@@ -46,8 +46,8 @@ export default function SupplierBillsPage() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["bills"] }); toast.success(t("common.save")); setOpenAdd(false); },
   });
   const payMut = useMutation({
-    mutationFn: ({ id, amount, method }: { id: string; amount: number; method: SupplierBillPaymentMethod }) =>
-      api.supplierBills.pay(id, { amount, method }),
+    mutationFn: ({ id, amount, method, cashSessionId }: { id: string; amount: number; method: SupplierBillPaymentMethod; cashSessionId?: string }) =>
+      api.supplierBills.pay(id, { amount, method, cashSessionId }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["bills"] }); toast.success(t("bills.payNow")); setPayBill(null); },
   });
   const supplierMut = useMutation({
@@ -120,9 +120,11 @@ export default function SupplierBillsPage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {bills.map((b) => (
+              {bills.map((b) => {
+                const liveName = suppliers.find((s) => s.id === b.supplierId)?.name ?? b.supplierName;
+                return (
                 <tr key={b.id} className="hover:bg-muted/30">
-                  <td className="p-3 font-medium">{b.supplierName}</td>
+                  <td className="p-3 font-medium">{liveName}</td>
                   <td className="p-3 hidden md:table-cell text-muted-foreground">{b.invoiceNumber ?? "—"}</td>
                   <td className="p-3 hidden lg:table-cell num text-muted-foreground">{b.dueDate ? formatDate(b.dueDate, locale) : "—"}</td>
                   <td className="p-3 text-end font-semibold num">{money(b.totalAmount)}</td>
@@ -135,14 +137,20 @@ export default function SupplierBillsPage() {
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
 
       <BillDialog open={openAdd} onClose={() => setOpenAdd(false)} suppliers={suppliers} onSubmit={(d) => createMut.mutate(d)} />
-      <PayDialog bill={payBill} sessionOpen={!!session} onClose={() => setPayBill(null)} onSubmit={(amount, method) => payBill && payMut.mutate({ id: payBill.id, amount, method })} />
+      <PayDialog
+        bill={payBill}
+        sessionOpen={!!session}
+        onClose={() => setPayBill(null)}
+        onSubmit={(amount, method) => payBill && payMut.mutate({ id: payBill.id, amount, method, cashSessionId: method === "cash" ? session?.id : undefined })}
+      />
       <SupplierDialog
         target={supplierEdit}
         onClose={() => setSupplierEdit(null)}
