@@ -151,24 +151,38 @@ export const modifierGroups: ModifierGroup[] = [
   },
 ];
 
-interface SeedProduct { name: string; price: number; cost: number; cat: string; img: string; mods: string[]; }
+interface SeedProduct {
+  name: string;
+  price: number;
+  cost: number;
+  cat: string;
+  img: string;
+  mods: string[];
+  sku: string;
+  barcode: string;
+  trackStock: boolean;
+  stockQty: number;
+  lowStockThreshold: number;
+  unit: "piece" | "box" | "kg" | "liter";
+  productType: "retail_item" | "prepared_item" | "service";
+}
 const seed: SeedProduct[] = [
-  { name: "قهوة سادة", price: 8, cost: 3, cat: "c_1", img: coffee, mods: ["mg_1", "mg_2"] },
-  { name: "كابتشينو", price: 12, cost: 4, cat: "c_1", img: coffee, mods: ["mg_1", "mg_2"] },
-  { name: "لاتيه", price: 14, cost: 5, cat: "c_1", img: coffee, mods: ["mg_1", "mg_2"] },
-  { name: "نسكافيه", price: 10, cost: 3, cat: "c_1", img: coffee, mods: ["mg_1"] },
-  { name: "عصير برتقال طازج", price: 12, cost: 4, cat: "c_2", img: juice, mods: ["mg_1"] },
-  { name: "عصير ليمون نعنع", price: 10, cost: 3, cat: "c_2", img: juice, mods: ["mg_1"] },
-  { name: "مياه معدنية", price: 4, cost: 1, cat: "c_2", img: soda, mods: [] },
-  { name: "مشروب غازي", price: 6, cost: 2, cat: "c_2", img: soda, mods: [] },
-  { name: "ساندويتش جبنة", price: 18, cost: 7, cat: "c_3", img: sandwich, mods: [] },
-  { name: "ساندويتش دجاج", price: 28, cost: 12, cat: "c_3", img: sandwich, mods: [] },
-  { name: "ساندويتش تونة", price: 22, cost: 9, cat: "c_3", img: sandwich, mods: [] },
-  { name: "بيتزا مارغريتا", price: 35, cost: 14, cat: "c_3", img: pizza, mods: [] },
-  { name: "سلطة خضراء", price: 20, cost: 6, cat: "c_3", img: salad, mods: [] },
-  { name: "كرواسون سادة", price: 8, cost: 3, cat: "c_4", img: croissant, mods: [] },
-  { name: "كرواسون شوكولاتة", price: 10, cost: 4, cat: "c_4", img: croissant, mods: [] },
-  { name: "كيكة شوكولاتة", price: 15, cost: 5, cat: "c_4", img: cake, mods: [] },
+  { name: "قهوة سادة", price: 8, cost: 3, cat: "c_1", img: coffee, mods: ["mg_1", "mg_2"], sku: "BEV-001", barcode: "6291041500011", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "كابتشينو", price: 12, cost: 4, cat: "c_1", img: coffee, mods: ["mg_1", "mg_2"], sku: "BEV-002", barcode: "6291041500028", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "لاتيه", price: 14, cost: 5, cat: "c_1", img: coffee, mods: ["mg_1", "mg_2"], sku: "BEV-003", barcode: "6291041500035", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "نسكافيه", price: 10, cost: 3, cat: "c_1", img: coffee, mods: ["mg_1"], sku: "BEV-004", barcode: "6291041500042", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "عصير برتقال طازج", price: 12, cost: 4, cat: "c_2", img: juice, mods: ["mg_1"], sku: "BEV-010", barcode: "6291041500059", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "عصير ليمون نعنع", price: 10, cost: 3, cat: "c_2", img: juice, mods: ["mg_1"], sku: "BEV-011", barcode: "6291041500066", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "مياه معدنية", price: 4, cost: 1, cat: "c_2", img: soda, mods: [], sku: "RTL-100", barcode: "6281007021015", trackStock: true, stockQty: 48, lowStockThreshold: 12, unit: "piece", productType: "retail_item" },
+  { name: "مشروب غازي", price: 6, cost: 2, cat: "c_2", img: soda, mods: [], sku: "RTL-101", barcode: "5449000000996", trackStock: true, stockQty: 6, lowStockThreshold: 8, unit: "piece", productType: "retail_item" },
+  { name: "ساندويتش جبنة", price: 18, cost: 7, cat: "c_3", img: sandwich, mods: [], sku: "FOOD-001", barcode: "6291041500110", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "ساندويتش دجاج", price: 28, cost: 12, cat: "c_3", img: sandwich, mods: [], sku: "FOOD-002", barcode: "6291041500127", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "ساندويتش تونة", price: 22, cost: 9, cat: "c_3", img: sandwich, mods: [], sku: "FOOD-003", barcode: "6291041500134", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "بيتزا مارغريتا", price: 35, cost: 14, cat: "c_3", img: pizza, mods: [], sku: "FOOD-010", barcode: "6291041500141", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "سلطة خضراء", price: 20, cost: 6, cat: "c_3", img: salad, mods: [], sku: "FOOD-020", barcode: "6291041500158", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "كرواسون سادة", price: 8, cost: 3, cat: "c_4", img: croissant, mods: [], sku: "BAK-001", barcode: "6291041500165", trackStock: true, stockQty: 14, lowStockThreshold: 6, unit: "piece", productType: "retail_item" },
+  { name: "كرواسون شوكولاتة", price: 10, cost: 4, cat: "c_4", img: croissant, mods: [], sku: "BAK-002", barcode: "6291041500172", trackStock: true, stockQty: 0, lowStockThreshold: 6, unit: "piece", productType: "retail_item" },
+  { name: "كيكة شوكولاتة", price: 15, cost: 5, cat: "c_4", img: cake, mods: [], sku: "BAK-010", barcode: "6291041500189", trackStock: true, stockQty: 3, lowStockThreshold: 4, unit: "piece", productType: "retail_item" },
 ];
 
 export const products: Product[] = seed.map((s, i) => ({
@@ -181,7 +195,16 @@ export const products: Product[] = seed.map((s, i) => ({
   active: true,
   modifierGroupIds: s.mods,
   imageUrl: s.img,
+  sku: s.sku,
+  barcode: s.barcode,
+  trackStock: s.trackStock,
+  stockQty: s.stockQty,
+  lowStockThreshold: s.lowStockThreshold,
+  unit: s.unit,
+  productType: s.productType,
 }));
+
+export const stockMovements: import("@/types").StockMovement[] = [];
 
 export const customers: Customer[] = [
   { id: "cu_1", storeId: STORE_ID, name: "أحمد سعيد", phone: "0599111222", totalDebt: 120 },
