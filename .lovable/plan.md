@@ -1,120 +1,180 @@
-# POS visual / art-direction pass
 
-Frontend visual only. No backend, no API, no workflow changes. Tests must stay green.
+# Visual Pass 2 — Back-office Visual Consistency
 
-## Direction
+Extend the warm commerce visual language already shipped on the POS screen across the rest of the app. UI/styling only. No backend, no API/contract changes, no new features, no workflow changes. Tests must keep passing.
 
-Move the app away from generic teal SaaS toward warm modern commerce:
-- Warm off-white canvas (subtle radial highlights), deep ink text
-- Mature commerce green primary (replaces the pale teal), warm amber accent
-- Stronger semantic palette with `*-soft` companions (success / warning / info / destructive)
-- Stronger borders, clear focus ring, tabular numerals everywhere money appears
-- Selected/active states get filled surfaces + 2px ring, never just a hover tint
+All work uses utility classes already present in `src/index.css` (`.surface-panel`, `.surface-soft`, `.surface-selected`, `.interactive-card`, `.status-pill[-success|-warning|-danger|-info|-neutral|-primary]`, `.money-pill`, `.section-label`, `.data-table`, plus existing `.stat-tile`, `.card-surface`). Logical Tailwind utilities only (`ms/me/ps/pe/start/end`).
 
-No new pages, no new features, no token renames that break Tailwind classes already used in the codebase (`primary`, `primary-soft`, `accent`, `accent-soft`, `success`, `warning`, `info`, `destructive`, `muted`, `card`, `sidebar-*` all keep their names — values change).
+## Shared building blocks (small, additive)
 
-## 1. `src/index.css` — design tokens + component classes
+1. `src/components/PageHeader.tsx`
+   - Stronger title hierarchy: small uppercase eyebrow above title (optional `eyebrow` prop), tighter `text-xl sm:text-2xl` weight-700, subtitle muted, action area aligned to end with `gap-2`.
+   - Add bottom hairline divider option, keep density compact (mb-5 not mb-6).
+   - `EmptyState` gains optional `icon` prop with rounded icon container using `surface-soft`.
+   - `StatTile` keeps API; tone classes mapped to new semantic tokens (`success-soft`, `warning-soft`, `info-soft`, `destructive-soft`, `primary-soft`).
 
-Replace the palette HSL values; add new tokens (`--surface-soft`, `--surface-raised`, `--success-soft`, `--warning-soft`, `--info-soft`, `--destructive-soft`, `--border-strong`, `--shadow-xs`, `--shadow-inset`, `--gradient-canvas`).
+2. New tiny helper `src/components/StatusPill.tsx` (pure presentational, no logic):
+   - Props: `tone: "success"|"warning"|"danger"|"info"|"neutral"|"primary"`, `children`, optional `icon`.
+   - Renders `<span class="status-pill status-pill-{tone}">…</span>`.
+   - Used to normalize all badges across pages.
 
-Add reusable `@layer components` classes (used by the patches below; not pushed into every page in this pass):
+3. New tiny helper `src/components/Money.tsx`:
+   - Props: `value: number`, `variant?: "plain"|"pill"`, optional `currency` from store.
+   - Plain variant returns `<span class="num money">…</span>`; pill variant wraps with `.money-pill`. Used in tables/order totals/dashboard.
 
-- `.surface-panel` · `.surface-soft` · `.surface-selected` · `.surface-warning` · `.surface-danger`
-- `.interactive-card` · `.interactive-card-selected`
-- `.status-pill` + `-success/-warning/-danger/-info/-neutral/-primary`
-- `.money-pill` · `.section-label`
-- `.pos-canvas` · `.pos-status-strip` · `.pos-total-panel` · `.pos-receipt-card`
-- `.pos-action-primary` · `.pos-action-secondary`
-- `.cash-chip` (banknote-style) · `.pay-tile` + `.pay-tile-active`
-- `.data-table` (opt-in table polish)
+4. New `src/components/DataTable` is **not** introduced — to avoid rewrites, we just apply the `.data-table` className to existing `<table>` elements (or to the shadcn `Table` wrapper via `className`).
 
-Body gets a fixed warm radial-gradient canvas. `.num` gets tighter tracking and money LTR isolation helper.
+## App shell / Sidebar (`src/app/AppShell.tsx`)
 
-## 2. POS canvas, status bar, category rail (`src/features/pos/PosPage.tsx`, `PosStatusBar.tsx`, `CategoryRail.tsx`)
+- Brand block: replace flat gradient square with rounded `surface-selected`-style container using `--sidebar-primary` background, subtle inner shadow.
+- Nav rows:
+  - default: muted text, icon in 28×28 rounded container with `bg-sidebar-accent/40`.
+  - hover: `bg-sidebar-accent`, icon container brightens.
+  - active: `bg-sidebar-active-background text-sidebar-active-foreground`, leading 3px accent bar (`before:`) in `--sidebar-primary` using logical inset (`before:inset-inline-start-0`).
+- Section dividers between groups: POS / Operations / Catalog / Reports / Admin (using `section-label` mini headers, no business reorg, just visual grouping of existing items).
+- Footer user block: avatar in `surface-selected`, role displayed as `status-pill-info` mini-pill.
+- Locale toggle becomes a quiet `pos-action-secondary`-styled button.
+- Mobile top bar: replace `bg-gradient-primary` POS button with `pos-action-primary` size-sm variant; title gets eyebrow.
+- RTL preserved (already uses `start/end` and `rtl:rotate-180`).
 
-- PosPage root → `.pos-canvas` instead of `bg-muted/30`.
-- StatusBar → `.pos-status-strip` (dark brand strip), live session dot becomes a small filled chip with text legible on dark.
-- CategoryRail:
-  - selected button: filled `bg-primary text-primary-foreground` with a 3px start-edge accent bar
-  - inactive: `hover:bg-surface-soft`
-  - count rendered as a small rounded badge instead of dimmed plain number
-  - "All categories" gets a tiny sparkles-style indicator so it reads as intentional
+## Dashboard (`src/features/dashboard/DashboardPage.tsx`)
 
-## 3. Product grid (`ProductGrid.tsx`)
+- Wrap content into 4 visual groups with `section-label` headers:
+  1. Today performance (existing stat tiles, retoned per semantic palette).
+  2. Cash / session status (single wide `surface-panel` with current session indicator using `status-pill-info` / `status-pill-warning` if closed).
+  3. Alerts (low-stock list as a `surface-panel` with `status-pill-warning`/`status-pill-danger` per row, urgent visual: leading accent bar).
+  4. Recent activity (compact `.data-table`).
+- StatTile icons containerized via existing `tone` prop, semantic mapping fixed.
+- `DemoLimitationsCard` integrated as a `surface-soft` panel inside the page grid (not floating), with `status-pill-info` "Demo" label.
 
-- Search field becomes a real "scan field": thicker border, `font-mono` placeholder hint, scanner button on the right rendered as a brand chip (filled primary on hover) with a subtle `Scan` label on wider screens.
-- Layout toggle group: filled active state with shadow.
-- Favorites toggle button: filled amber when active.
-- ProductCard:
-  - uses `.interactive-card`, hover lifts -1px
-  - image area gets a subtle inner ring + soft top gradient overlay, removing the "plain square jpg" feel
-  - price moves into a `.money-pill` at the bottom-end corner
-  - modifier badge → `.status-pill-primary`; out-of-stock → `.status-pill-danger`; low → `.status-pill-warning` (no raw amber-500)
-  - pin button: filled amber when pinned, neutral otherwise
+## Back-office tables
 
-## 4. Cart panel (`CartPanel.tsx`)
+For each page below, the change pattern is identical and minimal:
+- Page header: switch to upgraded `PageHeader` (add eyebrow + subtitle where existing copy supports it; otherwise leave subtitle).
+- Filter/search row: wrap in `.surface-panel p-3 flex flex-wrap items-center gap-2` to look like a control bar instead of raw inputs. Add `.section-label` "Filters".
+- Table: add `data-table` class to existing `<table>` (or `Table` via `className`); keep shadcn cells.
+- Status columns: replace ad-hoc `Badge` with `<StatusPill tone="…">` using the normalized mapping below.
+- Money columns: wrap in `<Money>` (plain in cells, pill for totals/footer rows).
+- Action column: icon buttons get a shared `h-8 w-8 rounded-lg hover:bg-muted` shell; destructive icons use `text-destructive hover:bg-destructive/10`.
+- Empty result: `EmptyState` with icon.
 
-- Header tightened, secondary actions use ghost buttons; clear-cart icon-only on small screens.
-- Empty state: receipt icon, helper line, fixed visual weight.
-- Line items: `.interactive-card`-style rows, qty stepper buttons get larger touch targets (10×10), line total uses `.money-pill`, remove button is a small ghost icon button with hover-destructive.
-- Totals block split into:
-  - light subtotal/discount rows
-  - dedicated `.pos-total-panel` (dark green gradient) for the **Total** with eyebrow label and big tabular amount
-- Payment method buttons → `.pay-tile` / `.pay-tile-active` with icon + label.
-- Cash received panel → `.pos-receipt-card` with quick-tender buttons rendered as `.cash-chip` (banknote chips); first option uses `.cash-chip-strong`.
-- Remaining/change due gets `.surface-danger` or `.surface-soft` block with success-tinted change.
-- Complete sale button → `.pos-action-primary` (premium gradient + glow + inset highlight); disabled state visibly muted.
-- Hold/Void → `.pos-action-secondary`; void uses a destructive text tone but not a screaming red fill.
+Pages touched (file paths):
+- `src/features/products/ProductsPage.tsx`
+- `src/features/orders/OrdersPage.tsx`
+- `src/features/expenses/ExpensesPage.tsx`
+- `src/features/supplier-bills/SupplierBillsPage.tsx`
+- `src/features/customer-debts/CustomerDebtsPage.tsx`
+- `src/features/cash-sessions/CashSessionsPage.tsx`
+- `src/features/users/UsersPage.tsx`
+- `src/features/admin/AdminDashboardPage.tsx`
+- `src/features/reports/ReportsPage.tsx`
 
-## 5. Stat tiles, dashboard, demo card (`src/components/PageHeader.tsx`, `DashboardPage.tsx`, `DemoLimitationsCard.tsx`)
+No business logic, no query/mutation, no API changes.
 
-- `StatTile` icon container expands the tone map (`primary` keeps soft green, `success` warmer, etc.) and receives a subtle gradient background via `.stat-tile`.
-- Section labels on the dashboard use `.section-label`.
-- Low-stock card on the dashboard gets a left accent bar and the items become `.status-pill-warning` rows.
-- `DemoLimitationsCard` uses `.surface-warning` instead of plain info bg, icon container, and a tighter chip layout — still dismissible.
+## Status badge normalization (mapping)
 
-## 6. Page header / shared back-office polish
+```text
+success  → completed, paid, active, open session, in stock
+warning  → partial, low stock, due soon, demo limitation
+danger   → voided, overdue, out of stock, inactive (destructive), refunded
+info     → card, demo info, session indicator, note
+neutral  → not tracked, archived, n/a
+primary  → selected filter, currently-active workflow
+```
 
-- `PageHeader` title uses tighter tracking; subtitle uses `.section-label` look.
-- `EmptyState` gets icon slot + softer dashed border surface.
-- Apply `.data-table` opt-in classes to the SupplierBills, Orders, Products, Expenses tables for consistent header background, hover row, padding.
-- Status badges across these pages migrate to `.status-pill-*` instead of one-off `bg-success/15` strings (no behavior change, only className swaps).
+Implemented by replacing existing `Badge variant=…` usages with `<StatusPill tone=…>`. Translation keys unchanged.
 
-## 7. Selected states audit
+## Products page specifics
 
-- Sidebar active: keep existing `--sidebar-active-*` tokens, but bump contrast (already in token update).
-- Tabs/filters in Reports/Orders/Products: use `.pay-tile`-style or `.surface-selected` to match category rail.
-- Active language toggle in i18n switcher: filled primary.
-- All semantic chips re-mapped:
-  - paid / completed / in stock / open → success
-  - low / partial / due soon / demo → warning
-  - out / voided / overdue / destructive → danger
-  - card / admin / demo info → info
-  - active workflow selection → primary
+- Product name cell: 36×36 rounded `surface-soft` container for image/initial + name + SKU below in `text-xs text-muted-foreground num`.
+- Stock cell: number + `StatusPill` (success/warning/danger).
+- Price/cost columns: `<Money plain>`; margin shown in `status-pill-neutral`.
+- Filter bar: search input + category select + status toggle group (active uses `surface-selected`).
+- Action group consolidated into icon row.
 
-## 8. Constraints I will respect
+## Orders page specifics
 
-- No changes to `src/services/api/*`, `src/types`, mock data, hooks, or any test.
-- All Tailwind class names that other components already reference (`primary`, `accent`, `success`, etc.) keep working — only HSL values change.
-- Logical Tailwind utilities only (`ms/me/ps/pe/start/end/text-start/text-end`, `border-s/border-e`).
-- Arabic stays Cairo, English stays Inter; money/SKU/barcode keep `dir="ltr"` isolation.
-- No glassmorphism spam, no neon, no animation gimmicks. One subtle background gradient on the canvas, one on the total panel — that's it.
+- Tabs (All/Open/Completed/Voided) get clear selected state using existing shadcn Tabs + add `data-[state=active]:surface-selected` styling via className.
+- Order rows: status pill normalized; total in `money-pill`; refund/void icons in destructive style with confirm dialog already in place (untouched).
+- Order detail dialog/footer (if present): total area uses `pos-total-panel` mini variant.
 
-## 9. Verification
+## Expenses + Supplier Bills + Customer Debts + Cash Sessions
 
-After edits run:
+- Payment method badges → `status-pill-info` (card), `status-pill-neutral` (cash), `status-pill-primary` (transfer).
+- Cash session indicator chip: `status-pill-info` with dot.
+- Bill status: paid=success, partial=warning, overdue=danger, draft=neutral.
+- Supplier detail drawer (existing): summary tiles use `stat-tile`; history rows use `.data-table`.
+- Cash sessions table: open=success, closed=neutral, variance>0 shows `status-pill-warning`.
 
+## Reports
+
+- Each report section wrapped in `surface-panel` with `section-label` header.
+- Export buttons styled as `pos-action-secondary` (quiet).
+- KPI numbers use `text-2xl font-bold num` with semantic tone hint underneath.
+- No chart library changes — only container/spacing.
+
+## Settings
+
+- Existing `SettingsSection` upgraded: eyebrow `section-label`, grouped inside `surface-panel`, form rows in 2-col grid on `lg`.
+- Operating mode selector: 3 cards using `interactive-card` + `interactive-card-selected` for active mode (Retail/Food/Hybrid).
+- Theme/receipt/sidebar preview cards (if present) wrapped in `surface-soft`.
+- No new settings.
+
+## Dialogs / Sheets / Empty states
+
+- Add a small wrapper convention (no new component): dialog headers use eyebrow + title pattern; footers right-align primary, use `pos-action-secondary` for cancel.
+- `EmptyState` used wherever lists are empty (products with no filter match, orders, expenses, etc.).
+
+## Button cleanup
+
+- Remove inline `bg-gradient-primary` from generic primary buttons in back-office headers; rely on default `Button` variant which already maps to `--primary`.
+- Floating POS quick-access FAB keeps gradient (it's the hero CTA).
+- Destructive actions: `variant="ghost"` + `text-destructive hover:bg-destructive/10` for icon buttons; `variant="destructive"` only inside confirm dialogs.
+
+## Files likely touched
+
+```
+src/index.css                                    (only minor: add 1-2 helper rules if needed for tabs/active)
+src/app/AppShell.tsx
+src/components/PageHeader.tsx
+src/components/DemoLimitationsCard.tsx
+src/components/StatusPill.tsx                    (new)
+src/components/Money.tsx                         (new)
+src/features/dashboard/DashboardPage.tsx
+src/features/products/ProductsPage.tsx
+src/features/orders/OrdersPage.tsx
+src/features/expenses/ExpensesPage.tsx
+src/features/supplier-bills/SupplierBillsPage.tsx
+src/features/customer-debts/CustomerDebtsPage.tsx
+src/features/cash-sessions/CashSessionsPage.tsx
+src/features/users/UsersPage.tsx
+src/features/admin/AdminDashboardPage.tsx
+src/features/reports/ReportsPage.tsx
+src/features/settings/SettingsPage.tsx
+src/features/settings/components/SettingsSection.tsx
+```
+
+No file under `src/features/pos/**` is modified (already done in Pass 1). No file under `src/services/**` or `src/types/**` is touched.
+
+## Verification
+
+Run at the end and report exact output:
 ```
 npm run build
 npm run lint
 npm run test
 ```
 
-Report exact output. The 30 existing tests must remain green; 0 lint errors expected (pre-existing warnings are fine).
+Acceptance:
+- Build succeeds.
+- Lint clean (or pre-existing warnings only — no new errors).
+- 30/30 tests still pass.
+- Manual visual check: AR + EN, sidebar collapsed/open, dashboard, each table page, one dialog.
 
-## Out of scope
+## Out of scope / known limitations
 
-- New pages, new features, new dialogs.
-- Backend, Supabase, DB, real scanner, real payments.
-- Recipe editor.
-- Sidebar restructure (only color contrast tweaks via tokens).
+- No animation library changes.
+- No new translation keys (reuse existing).
+- Charts retain current rendering library.
+- Mobile drawer interactions unchanged beyond styling.
+- Dark mode tokens already exist; only spot checks, no dark-mode-specific redesign.
