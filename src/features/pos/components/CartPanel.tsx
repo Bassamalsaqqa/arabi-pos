@@ -415,11 +415,12 @@ function PayButton({ active, onClick, icon, label }: { active: boolean; onClick:
     <button
       type="button"
       onClick={onClick}
-      className={`h-12 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition-all ${
-        active ? "border-primary bg-primary-soft text-primary shadow-sm" : "bg-card hover:border-primary/50"
-      }`}
+      aria-pressed={active}
+      className={`pay-tile text-xs font-semibold ${active ? "pay-tile-active" : ""}`}
     >
-      {icon}
+      <span className={`h-7 w-7 rounded-lg flex items-center justify-center ${active ? "bg-primary/15" : "bg-muted text-muted-foreground"}`}>
+        {icon}
+      </span>
       <span>{label}</span>
     </button>
   );
