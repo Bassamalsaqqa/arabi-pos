@@ -67,6 +67,19 @@ export const ordersApi = {
     const order = orders.find((o) => o.id === id && o.storeId === getCurrentStoreId());
     return ok(order ? { ...order } : null);
   },
+  /** Returns refunded quantity per original order item id for the given order. */
+  refundedByItem: (originalOrderId: string) => {
+    const map: Record<string, number> = {};
+    for (const o of orders) {
+      if (o.refundOfOrderId !== originalOrderId) continue;
+      for (const it of o.items) {
+        const k = it.refundOfOrderItemId;
+        if (!k) continue;
+        map[k] = (map[k] || 0) + Math.abs(it.quantity);
+      }
+    }
+    return ok(map);
+  },
   create: (input: CreateOrderInput) => {
     if (!input.cashSessionId) {
       throw new Error("cashSessionId is required to create a completed POS order");
