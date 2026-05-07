@@ -179,6 +179,7 @@ export const ordersApi = {
       refundOfOrderId: original.id,
     };
     orders.unshift(refund);
+    refund.refundReason = input.reason;
 
     // Update original status & refundedAmount.
     original.refundedAmount = (original.refundedAmount || 0) + Math.abs(total);
