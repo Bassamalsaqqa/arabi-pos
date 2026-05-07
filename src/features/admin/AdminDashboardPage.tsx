@@ -56,17 +56,24 @@ export default function AdminDashboardPage() {
   const navigate = useNavigate();
   const { data: tenants = [] } = useQuery({ queryKey: ["admin", "tenants"], queryFn: () => api.admin.listTenants() });
   const [search, setSearch] = useState("");
+  const [planFilter, setPlanFilter] = useState<"all" | Tenant["plan"]>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | Tenant["status"]>("all");
+  const [detail, setDetail] = useState<Tenant | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return tenants;
-    return tenants.filter((tn) =>
-      tn.name.toLowerCase().includes(q) ||
-      tn.ownerName.toLowerCase().includes(q) ||
-      tn.ownerEmail.toLowerCase().includes(q) ||
-      tn.city.toLowerCase().includes(q),
-    );
-  }, [tenants, search]);
+    return tenants.filter((tn) => {
+      if (planFilter !== "all" && tn.plan !== planFilter) return false;
+      if (statusFilter !== "all" && tn.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        tn.name.toLowerCase().includes(q) ||
+        tn.ownerName.toLowerCase().includes(q) ||
+        tn.ownerEmail.toLowerCase().includes(q) ||
+        tn.city.toLowerCase().includes(q)
+      );
+    });
+  }, [tenants, search, planFilter, statusFilter]);
 
   const stats = useMemo(() => {
     const active = tenants.filter((t) => t.status === "active").length;
