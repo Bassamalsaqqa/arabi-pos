@@ -6,6 +6,8 @@ import type { TranslationKey } from "@/i18n/dictionaries";
 import { useMoney } from "@/hooks/useMoney";
 import { useAuth } from "@/app/AuthProvider";
 import { PageContainer, PageHeader, EmptyState } from "@/components/PageHeader";
+import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
+import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +23,13 @@ const METHOD_KEYS: Record<ExpensePaymentMethod, TranslationKey> = {
   card: "expenses.method.card",
   transfer: "expenses.method.transfer",
   other: "expenses.method.other",
+};
+
+const METHOD_TONE: Record<ExpensePaymentMethod, StatusPillTone> = {
+  cash: "neutral",
+  card: "info",
+  transfer: "primary",
+  other: "neutral",
 };
 
 export default function ExpensesPage() {
@@ -52,37 +61,40 @@ export default function ExpensesPage() {
   return (
     <PageContainer>
       <PageHeader
+        eyebrow={t("nav.group.operations")}
         title={t("expenses.title")}
         subtitle={`${t("common.total")}: ${money(total)}`}
-        actions={<Button onClick={() => setOpen(true)} className="bg-gradient-primary gap-2"><Plus className="h-4 w-4" />{t("expenses.add")}</Button>}
+        actions={<Button onClick={() => setOpen(true)} className="gap-2"><Plus className="h-4 w-4" />{t("expenses.add")}</Button>}
       />
-      {list.length === 0 ? <EmptyState title={t("common.empty")} /> : (
-        <div className="card-surface overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
+      {list.length === 0 ? <EmptyState title={t("common.empty")} icon={<Archive className="h-5 w-5" />} /> : (
+        <div className="surface-panel overflow-hidden">
+          <table className="data-table">
+            <thead>
               <tr>
-                <th className="text-start p-3">{t("expenses.category")}</th>
-                <th className="text-start p-3 hidden md:table-cell">{t("common.note")}</th>
-                <th className="text-center p-3">{t("expenses.method")}</th>
-                <th className="text-start p-3">{t("common.date")}</th>
-                <th className="text-end p-3">{t("common.amount")}</th>
-                <th className="p-3 w-12"></th>
+                <th>{t("expenses.category")}</th>
+                <th className="hidden md:table-cell">{t("common.note")}</th>
+                <th className="!text-center">{t("expenses.method")}</th>
+                <th>{t("common.date")}</th>
+                <th className="!text-end">{t("common.amount")}</th>
+                <th className="w-12"></th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody>
               {list.map((e) => (
-                <tr key={e.id} className="hover:bg-muted/30">
-                  <td className="p-3 font-medium">{e.category}</td>
-                  <td className="p-3 text-muted-foreground hidden md:table-cell">{e.note ?? "—"}</td>
-                  <td className="p-3 text-center">
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-muted">{t(METHOD_KEYS[e.paymentMethod])}</span>
-                    {e.paymentMethod === "cash" && e.cashSessionId && (
-                      <span className="ms-1 text-[10px] text-muted-foreground">· {t("expenses.session")}</span>
-                    )}
+                <tr key={e.id}>
+                  <td className="font-medium">{e.category}</td>
+                  <td className="text-muted-foreground hidden md:table-cell">{e.note ?? "—"}</td>
+                  <td className="text-center">
+                    <div className="inline-flex flex-col items-center gap-1">
+                      <StatusPill tone={METHOD_TONE[e.paymentMethod]}>{t(METHOD_KEYS[e.paymentMethod])}</StatusPill>
+                      {e.paymentMethod === "cash" && e.cashSessionId && (
+                        <StatusPill tone="info">{t("expenses.session")}</StatusPill>
+                      )}
+                    </div>
                   </td>
-                  <td className="p-3 num text-sm text-muted-foreground">{formatDateTime(e.createdAt, locale)}</td>
-                  <td className="p-3 text-end font-semibold num">{money(e.amount)}</td>
-                  <td className="p-3"><Button size="icon" variant="ghost" className="text-destructive" aria-label={t("expenses.void")} onClick={() => removeMut.mutate(e.id)}><Archive className="h-4 w-4" /></Button></td>
+                  <td className="num text-sm text-muted-foreground">{formatDateTime(e.createdAt, locale)}</td>
+                  <td className="text-end"><Money value={e.amount} variant="pill" /></td>
+                  <td><Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive" aria-label={t("expenses.void")} onClick={() => removeMut.mutate(e.id)}><Archive className="h-4 w-4" /></Button></td>
                 </tr>
               ))}
             </tbody>
