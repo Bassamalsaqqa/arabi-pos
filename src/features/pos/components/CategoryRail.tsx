@@ -1,5 +1,7 @@
 import type { Category, Product } from "@/types";
 import { useI18n } from "@/i18n/I18nProvider";
+import { cn } from "@/lib/utils";
+import { LayoutGrid } from "lucide-react";
 
 interface CategoryRailProps {
   categories: Category[];
@@ -12,39 +14,75 @@ export function CategoryRail({ categories, products, activeCategoryId, onSelect 
   const { t } = useI18n();
 
   return (
-    <aside className="col-span-3 lg:col-span-2 card-surface p-2 overflow-y-auto scroll-soft">
-      <button
+    <aside className="col-span-3 lg:col-span-2 surface-panel p-2 overflow-y-auto scroll-soft">
+      <RailButton
+        active={activeCategoryId === null}
         onClick={() => onSelect(null)}
-        className={`w-full text-start px-3 py-3 rounded-xl mb-1 font-medium transition-colors ${
-          activeCategoryId === null ? "bg-primary text-primary-foreground shadow-md" : "hover:bg-muted"
-        }`}
-      >
-        {t("pos.allCategories")}
-        <div className="text-xs opacity-70 mt-0.5">{products.length}</div>
-      </button>
+        label={t("pos.allCategories")}
+        count={products.length}
+        leading={<LayoutGrid className="h-4 w-4" />}
+      />
       {categories.map((category) => {
         const count = products.filter((product) => product.categoryId === category.id).length;
         const active = activeCategoryId === category.id;
-
         return (
-          <button
+          <RailButton
             key={category.id}
+            active={active}
             onClick={() => onSelect(category.id)}
-            className={`w-full text-start px-3 py-3 rounded-xl mb-1 font-medium transition-colors ${
-              active ? "bg-primary text-primary-foreground shadow-md" : "hover:bg-muted"
-            }`}
-          >
-            <div className="flex items-center gap-2">
+            label={category.name}
+            count={count}
+            leading={
               <span
-                className="h-2.5 w-2.5 rounded-full"
+                className="h-2.5 w-2.5 rounded-full ring-2 ring-white/40"
                 style={{ backgroundColor: category.color ? `hsl(${category.color})` : "hsl(var(--primary))" }}
               />
-              <span className="truncate">{category.name}</span>
-            </div>
-            <div className="text-xs opacity-70 mt-0.5 num">{count}</div>
-          </button>
+            }
+          />
         );
       })}
     </aside>
+  );
+}
+
+interface RailButtonProps {
+  active: boolean;
+  onClick: () => void;
+  label: string;
+  count: number;
+  leading: React.ReactNode;
+}
+
+function RailButton({ active, onClick, label, count, leading }: RailButtonProps) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "relative w-full text-start ps-4 pe-3 py-3 rounded-xl mb-1 font-medium transition-all duration-150",
+        "flex items-center justify-between gap-2",
+        active
+          ? "bg-primary text-primary-foreground shadow-[var(--shadow-md)]"
+          : "hover:bg-[hsl(var(--surface-soft))] text-foreground",
+      )}
+    >
+      {active && (
+        <span className="absolute start-0 top-2 bottom-2 w-1 rounded-e-full bg-accent" aria-hidden />
+      )}
+      <span className="flex items-center gap-2 min-w-0">
+        {leading}
+        <span className="truncate">{label}</span>
+      </span>
+      <span
+        className={cn(
+          "shrink-0 inline-flex items-center justify-center min-w-[1.5rem] h-5 px-1.5 rounded-full text-[11px] font-semibold num",
+          active
+            ? "bg-white/20 text-primary-foreground"
+            : "bg-[hsl(var(--surface-sunken))] text-muted-foreground",
+        )}
+      >
+        {count}
+      </span>
+    </button>
   );
 }
