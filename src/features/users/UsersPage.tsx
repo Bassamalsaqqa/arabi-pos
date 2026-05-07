@@ -172,7 +172,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim() || !username.trim()} className=""
+          <Button disabled={!name.trim() || !username.trim()}
             onClick={() => onSubmit({ name: name.trim(), username: username.trim(), role, active })}>
             {t("common.save")}
           </Button>

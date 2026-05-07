@@ -109,7 +109,7 @@ function CategoryDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), color }); setName(""); }} className="">{t("common.save")}</Button>
+          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), color }); setName(""); }}>{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
