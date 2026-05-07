@@ -170,10 +170,10 @@ export default function AdminDashboardPage() {
           </Select>
         </FilterBar>
 
-        <div className="card-surface overflow-hidden">
+        <div className="surface-panel overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
+            <table className="data-table">
+              <thead>
                 <tr>
                   <th className="text-start p-3">{t("admin.tenants")}</th>
                   <th className="text-start p-3 hidden md:table-cell">{t("admin.owner")}</th>
