@@ -11,6 +11,21 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe, Info, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import type { Tenant } from "@/types";
+import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
+import { FilterBar } from "@/components/PageHeader";
+
+const PLAN_TONE: Record<Tenant["plan"], StatusPillTone> = {
+  trial: "neutral",
+  basic: "info",
+  pro: "primary",
+};
+
+const STATUS_TONE: Record<Tenant["status"], StatusPillTone> = {
+  active: "success",
+  trial: "warning",
+  suspended: "danger",
+};
+
 
 function StatCard({ label, value, icon, tone = "default" }: { label: string; value: string; icon: React.ReactNode; tone?: "default" | "success" | "warning" }) {
   const toneCls: Record<string, string> = {
