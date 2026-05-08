@@ -388,5 +388,17 @@ function BranchTypeSelect({ value, onChange }: { value: StoreBranchType; onChang
   );
 }
 
+function PresetSelect({ value, onChange }: { value: StarterPreset; onChange: (v: StarterPreset) => void }) {
+  const { t } = useI18n();
+  return (
+    <Select value={value} onValueChange={(v) => onChange(v as StarterPreset)}>
+      <SelectTrigger><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {STARTER_PRESETS.map((p) => <SelectItem key={p} value={p}>{t(`admin.preset.${p}` as const)}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
 // Re-export the selects so the dashboard can use them in the detail drawer if needed.
-export { BranchTypeSelect, BillingSelect, PlanSelect, StatusSelect };
+export { BranchTypeSelect, BillingSelect, PlanSelect, StatusSelect, PresetSelect };
