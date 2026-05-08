@@ -390,16 +390,40 @@ export interface DailySalesSummary {
   topProducts: Array<{ productId: ID; name: string; quantity: number; total: number }>;
 }
 
+export type TenantPlan = "trial" | "basic" | "pro";
+export type TenantStatus = "active" | "trial" | "suspended";
+export type TenantBillingMode = "manual";
+export type TenantBillingStatus = "ok" | "due" | "overdue" | "paused";
+
 export interface Tenant {
   id: ID;
+  /** Public identifier used at login (e.g. "abu-khalaf"). */
+  companyCode?: string;
   name: string;
+  /** Optional Arabic display name. */
+  nameAr?: string;
   ownerName: string;
   ownerEmail: string;
   city: string;
-  plan: "trial" | "basic" | "pro";
-  status: "active" | "suspended" | "trial";
+  plan: TenantPlan;
+  status: TenantStatus;
+  billingMode?: TenantBillingMode;
+  billingStatus?: TenantBillingStatus;
   createdAt: ISODate;
   monthlyRevenue: number;
   storesCount: number;
   usersCount: number;
 }
+
+/** Resolved login session — what consumers (AuthProvider) hold. */
+export interface AuthSession {
+  user: User;
+  tenant: Tenant;
+  /** Branches the user can access within the tenant. */
+  stores: Store[];
+  /** Currently selected branch, or null when user must pick one. */
+  selectedStore: Store | null;
+  /** Role-derived ability strings (mock — informational only). */
+  abilities: string[];
+}
+
