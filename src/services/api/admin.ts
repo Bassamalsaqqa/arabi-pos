@@ -154,6 +154,8 @@ export const adminApi = {
     const seed = buildPresetSeed(payload.preset ?? "blank", storeId);
     categories.push(...seed.categories);
     products.push(...seed.products);
+
+    const owner: User = {
       id: uid("u"),
       tenantId,
       storeId,
