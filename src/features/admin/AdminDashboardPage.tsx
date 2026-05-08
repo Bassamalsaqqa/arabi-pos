@@ -182,6 +182,10 @@ export default function AdminDashboardPage() {
               <SelectItem value="suspended">{t("admin.tenants.suspended")}</SelectItem>
             </SelectContent>
           </Select>
+          <Button onClick={() => setCreateOpen(true)} className="gap-2">
+            <Plus className="h-4 w-4" />
+            {t("admin.createCompany")}
+          </Button>
         </FilterBar>
 
         <div className="surface-panel overflow-hidden">
