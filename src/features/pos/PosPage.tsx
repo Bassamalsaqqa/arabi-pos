@@ -187,7 +187,7 @@ export default function PosPage() {
 
       <OpenSessionDialog
         open={noSession}
-        onClose={() => { window.location.href = "/"; }}
+        onClose={() => navigate("/")}
         submitting={openSessionMut.isPending}
         onSubmit={(openingFloat, note) => openSessionMut.mutate({ openingFloat, note })}
       />
