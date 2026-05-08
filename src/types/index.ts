@@ -22,9 +22,17 @@ export interface StoreAppearanceSettings {
   sidebarActiveForeground: string;
 }
 
+export type StoreBranchType = "main" | "market" | "cafe" | "warehouse" | "other";
+
 export interface Store {
   id: ID;
+  /** Tenant (company) this branch belongs to. Optional only for legacy mock seeds. */
+  tenantId?: ID;
   name: string;
+  /** Optional Arabic display name for branch. */
+  nameAr?: string;
+  /** Branch classification — used purely for UI badges. */
+  branchType?: StoreBranchType;
   currency: Currency;
   phone?: string;
   address?: string;
