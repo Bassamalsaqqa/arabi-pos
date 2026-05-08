@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Store } from "@/types";
 import { api } from "@/services/api";
+import { useAuth } from "./AuthProvider";
 
 interface StoreContextValue {
   store: Store | null;
@@ -12,17 +13,19 @@ const StoreContext = createContext<StoreContextValue | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [store, setStore] = useState<Store | null>(null);
+  const { selectedStore } = useAuth();
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     const s = await api.store.getCurrentStore();
     setStore(s);
-  };
-
-  useEffect(() => {
-    refresh();
   }, []);
 
-  const value = useMemo(() => ({ store, refresh, setStore }), [store]);
+  // Refresh whenever the auth-selected store id changes (login, branch switch, logout).
+  useEffect(() => {
+    refresh();
+  }, [selectedStore?.id, refresh]);
+
+  const value = useMemo(() => ({ store, refresh, setStore }), [store, refresh]);
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
@@ -32,7 +35,7 @@ export function useStore() {
   return ctx;
 }
 
-/** Helper: returns currency code (defaults to EGP) for use with formatMoney. */
+/** Currency code helper (defaults to ILS, the SaaS default). */
 export function useCurrency() {
   const { store } = useStore();
   return store?.currency ?? "ILS";
