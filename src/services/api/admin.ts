@@ -151,7 +151,9 @@ export const adminApi = {
     });
     stores.push(store);
 
-    const owner: User = {
+    const seed = buildPresetSeed(payload.preset ?? "blank", storeId);
+    categories.push(...seed.categories);
+    products.push(...seed.products);
       id: uid("u"),
       tenantId,
       storeId,
@@ -194,7 +196,9 @@ export const adminApi = {
       phone: payload.phone ?? "",
     });
     stores.push(store);
-    // Grant access to tenant owners and managers
+    const seed = buildPresetSeed(payload.preset ?? "blank", storeId);
+    categories.push(...seed.categories);
+    products.push(...seed.products);
     users.forEach((u) => {
       if (u.tenantId === tenantId && (u.role === "owner" || u.role === "manager")) {
         const ids = u.storeIds && u.storeIds.length > 0 ? u.storeIds : [u.storeId];
