@@ -8,11 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe, Info, ExternalLink } from "lucide-react";
+import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe, Info, ExternalLink, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import type { Tenant } from "@/types";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
 import { FilterBar } from "@/components/PageHeader";
+import { CreateTenantSheet, EditTenantSheet, AddBranchSheet } from "./components/TenantForms";
+import { PLAN_LIMITS } from "@/services/api/admin";
 
 const PLAN_TONE: Record<Tenant["plan"], StatusPillTone> = {
   trial: "neutral",
@@ -68,6 +70,18 @@ export default function AdminDashboardPage() {
   const [planFilter, setPlanFilter] = useState<"all" | Tenant["plan"]>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | Tenant["status"]>("all");
   const [detail, setDetail] = useState<Tenant | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [addBranchOpen, setAddBranchOpen] = useState(false);
+
+  // Refresh detail object when tenants list updates
+  const detailLive = detail ? tenants.find((tn) => tn.id === detail.id) ?? detail : null;
+
+  const { data: branches = [] } = useQuery({
+    queryKey: ["admin", "tenant-stores", detailLive?.id],
+    queryFn: () => api.admin.listTenantStores(detailLive!.id),
+    enabled: !!detailLive,
+  });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -168,6 +182,10 @@ export default function AdminDashboardPage() {
               <SelectItem value="suspended">{t("admin.tenants.suspended")}</SelectItem>
             </SelectContent>
           </Select>
+          <Button onClick={() => setCreateOpen(true)} className="gap-2">
+            <Plus className="h-4 w-4" />
+            {t("admin.createCompany")}
+          </Button>
         </FilterBar>
 
         <div className="surface-panel overflow-hidden">
@@ -216,49 +234,107 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      <Sheet open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
-        <SheetContent className="w-full sm:max-w-md">
+      <Sheet open={!!detailLive} onOpenChange={(o) => !o && setDetail(null)}>
+        <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
           <SheetHeader><SheetTitle>{t("admin.tenantDetails")}</SheetTitle></SheetHeader>
-          {detail && (
-            <div className="mt-6 space-y-4 text-sm">
-              <div>
-                <div className="text-xs text-muted-foreground">{t("admin.tenants")}</div>
-                <div className="font-semibold text-base">{detail.name}</div>
+          {detailLive && (
+            <div className="mt-6 space-y-5 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-base">{detailLive.name}</div>
+                  {detailLive.nameAr && <div className="text-xs text-muted-foreground" dir="rtl">{detailLive.nameAr}</div>}
+                  <div className="text-xs text-muted-foreground mt-1" dir="ltr">{detailLive.companyCode}</div>
+                </div>
+                <Button size="sm" variant="outline" className="gap-2" onClick={() => setEditOpen(true)}>
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t("admin.editCompany")}
+                </Button>
               </div>
+
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-xs text-muted-foreground">{t("admin.owner")}</div>
-                  <div>{detail.ownerName}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">{t("admin.city")}</div>
-                  <div>{detail.city}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">{t("admin.email")}</div>
-                  <div dir="ltr" className="text-xs">{detail.ownerEmail}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">{t("admin.joinedAt")}</div>
-                  <div className="num">{formatDate(detail.createdAt, locale)}</div>
-                </div>
+                <DetailItem label={t("admin.owner")} value={detailLive.ownerName} />
+                <DetailItem label={t("admin.city")} value={detailLive.city || "—"} />
+                <DetailItem label={t("admin.email")} value={detailLive.ownerEmail || "—"} ltr />
+                <DetailItem label={t("admin.joinedAt")} value={formatDate(detailLive.createdAt, locale)} />
                 <div>
                   <div className="text-xs text-muted-foreground">{t("admin.plan")}</div>
-                  <div><PlanBadge plan={detail.plan} /></div>
+                  <div className="flex items-center gap-2 mt-1">
+                    <PlanBadge plan={detailLive.plan} />
+                    {(() => {
+                      const usage = api.admin.getTenantUsage(detailLive.id);
+                      return usage.exceedsBranches || usage.exceedsUsers ? (
+                        <StatusPill tone="warning" icon={<AlertTriangle />}>{t("admin.planLimitsExceeded")}</StatusPill>
+                      ) : null;
+                    })()}
+                  </div>
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">{t("common.status")}</div>
-                  <div><StatusBadge status={detail.status} /></div>
+                  <div className="mt-1"><StatusBadge status={detailLive.status} /></div>
                 </div>
                 <div>
-                  <div className="text-xs text-muted-foreground">{t("admin.mrr")}</div>
-                  <div className="font-semibold num">{formatMoney(detail.monthlyRevenue, "USD", locale)}</div>
+                  <div className="text-xs text-muted-foreground">{t("admin.billingStatus")}</div>
+                  <div className="mt-1">
+                    <StatusPill tone={detailLive.billingStatus === "ok" ? "success" : detailLive.billingStatus === "due" ? "warning" : detailLive.billingStatus === "overdue" ? "danger" : "neutral"}>
+                      {t(`admin.billingStatus.${detailLive.billingStatus ?? "ok"}` as TranslationKey)}
+                    </StatusPill>
+                  </div>
                 </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">{t("admin.users")}</div>
-                  <div className="num">{detail.usersCount}</div>
+                <DetailItem label={t("admin.mrr")} value={formatMoney(detailLive.monthlyRevenue, "USD", locale)} />
+                <DetailItem label={t("admin.branchesCount")} value={String(branches.length)} />
+                <DetailItem label={t("admin.usersCount")} value={String(detailLive.usersCount)} />
+              </div>
+
+              <div className="rounded-md border bg-muted/30 p-3 text-xs">
+                <div className="font-medium mb-1">{t("admin.planLimits")}</div>
+                <div className="text-muted-foreground">
+                  {t("admin.branches")}: {PLAN_LIMITS[detailLive.plan].branches} · {t("admin.users")}: {PLAN_LIMITS[detailLive.plan].users}
                 </div>
               </div>
+
+              <div className="rounded-md border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-xs flex items-start gap-2">
+                <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                <span>{t("admin.manualBilling")}</span>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <div className="font-semibold">{t("admin.branches")}</div>
+                  <Button size="sm" variant="outline" className="gap-2" onClick={() => setAddBranchOpen(true)}>
+                    <Plus className="h-3.5 w-3.5" />
+                    {t("admin.addBranch")}
+                  </Button>
+                </div>
+                <div className="surface-panel overflow-hidden">
+                  <table className="data-table text-xs">
+                    <thead>
+                      <tr>
+                        <th className="text-start p-2">{t("admin.branchName")}</th>
+                        <th className="text-start p-2">{t("admin.branchType")}</th>
+                        <th className="text-start p-2">{t("admin.address")}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {branches.map((b) => (
+                        <tr key={b.id}>
+                          <td className="p-2">
+                            <div className="font-medium">{b.name}</div>
+                            {b.nameAr && <div className="text-muted-foreground" dir="rtl">{b.nameAr}</div>}
+                          </td>
+                          <td className="p-2 text-muted-foreground">
+                            {b.branchType ? t(`admin.branchType.${b.branchType}` as TranslationKey) : "—"}
+                          </td>
+                          <td className="p-2 text-muted-foreground">{b.address || "—"}</td>
+                        </tr>
+                      ))}
+                      {branches.length === 0 && (
+                        <tr><td colSpan={3} className="p-4 text-center text-muted-foreground">{t("common.empty")}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
               <div className="rounded-md border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-xs flex items-start gap-2">
                 <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
                 <span>{t("admin.demoOnly")}</span>
@@ -271,6 +347,19 @@ export default function AdminDashboardPage() {
           )}
         </SheetContent>
       </Sheet>
+
+      <CreateTenantSheet open={createOpen} onOpenChange={setCreateOpen} />
+      <EditTenantSheet tenant={detailLive} open={editOpen} onOpenChange={setEditOpen} />
+      {detailLive && <AddBranchSheet tenantId={detailLive.id} open={addBranchOpen} onOpenChange={setAddBranchOpen} />}
+    </div>
+  );
+}
+
+function DetailItem({ label, value, ltr }: { label: string; value: string; ltr?: boolean }) {
+  return (
+    <div>
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className={ltr ? "text-xs" : ""} dir={ltr ? "ltr" : undefined}>{value}</div>
     </div>
   );
 }

@@ -104,3 +104,52 @@ The sidebar shows a compact `BranchSwitcher`:
 - Role/ability checks on every protected mutation.
 - Tenant-scoped user CRUD; deny cross-tenant reads/writes.
 - Token rotation, session expiry, audit logging.
+
+## Admin-created tenant flow
+
+Platform admin (`/admin`) can create new tenants via the "Create company"
+sheet. Submitting calls `api.admin.createTenant(payload)` which mutates the
+shared mock arrays:
+
+- a new `Tenant` (defaults: `billingMode: "manual"`, `monthlyRevenue: 0`).
+- one initial `Store` (currency `ILS`, default settings via `makeStore`).
+- one `User` with `role: "owner"` whose `storeIds` contains the new store.
+
+After creation, the tenant is immediately loginable via `/login` with its
+company code + owner username (any non-empty password). Suspended tenants
+created from admin remain blocked at login.
+
+`api.admin.updateTenant`, `createTenantStore`, `listTenantStores`,
+`listTenantUsers`, `getTenantDetails`, `getTenantUsage`, `getPlanLimits`
+back the rest of the admin lifecycle UI. New branches grant access to every
+existing tenant owner/manager.
+
+## Mock password behavior
+
+`createTenant` does not store a password. `auth.login` accepts any non-empty
+string. Real password hashing/validation must be added by the backend.
+
+## Plan limits
+
+Limits are advisory in the mock — the UI only shows a warning badge when
+exceeded; nothing is blocked at creation time.
+
+| Plan  | Branches | Users |
+| ----- | -------- | ----- |
+| trial | 1        | 3     |
+| basic | 1        | 5     |
+| pro   | 3        | 20    |
+
+## Branch creation behavior
+
+Defaults: `currency: "ILS"`, locale `ar`, `branchType: "other"` if not set.
+Owner and manager users in the same tenant automatically gain access to the
+new branch (`storeIds` is appended).
+
+## Known limitations (admin lifecycle)
+
+- Plan limits are not enforced (warning only).
+- Only an owner user is auto-created — additional users must be added later.
+- `branchType` and `businessType` are cosmetic; no business logic is bound.
+- Owner email is not validated.
+- `monthlyRevenue` is mock-only and never recalculated from orders.

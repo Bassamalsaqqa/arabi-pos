@@ -95,7 +95,7 @@ export const categoryColors = ["168 76% 36%", "38 92% 50%", "212 90% 50%", "286 
 /** Back-compat alias — equals the Abu Khalaf Main branch id. */
 export const STORE_ID = "store_1";
 
-function makeSettings(name: string, businessType: string, locale: "ar" | "en" = "ar"): StoreSettings {
+export function makeSettings(name: string, businessType: string, locale: "ar" | "en" = "ar"): StoreSettings {
   return {
     profile: { storeName: name, businessType, phone: "", taxNumber: "", address: "" },
     appearance: {
@@ -143,7 +143,7 @@ function makeSettings(name: string, businessType: string, locale: "ar" | "en" = 
   };
 }
 
-function makeStore(id: string, tenantId: string, name: string, opts: {
+export function makeStore(id: string, tenantId: string, name: string, opts: {
   nameAr?: string;
   branchType?: Store["branchType"];
   businessType: string;
