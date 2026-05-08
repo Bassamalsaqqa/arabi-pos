@@ -12,6 +12,7 @@ import { ProtectedRoute } from "@/app/ProtectedRoute";
 import { AppShell } from "@/app/AppShell";
 
 import LoginPage from "@/features/auth/LoginPage";
+import SelectStorePage from "@/features/auth/SelectStorePage";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import PosPage from "@/features/pos/PosPage";
 import OrdersPage from "@/features/orders/OrdersPage";
@@ -52,6 +53,7 @@ const App = () => (
               <BrowserRouter>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
+                  <Route path="/select-store" element={<ProtectedRoute><SelectStorePage /></ProtectedRoute>} />
                   <Route path="/admin/login" element={<AdminLoginPage />} />
                   <Route path="/admin" element={<AdminProtectedRoute><AdminDashboardPage /></AdminProtectedRoute>} />
                   <Route path="/" element={<Protected><DashboardPage /></Protected>} />

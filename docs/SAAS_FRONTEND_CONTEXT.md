@@ -1,0 +1,106 @@
+# SaaS Frontend Context (mock)
+
+Locked decisions for the multi-tenant POS frontend. Frontend/mock only — no
+backend, Supabase or database is wired in this phase.
+
+## Login model
+
+All clients use the same app URL. Login form requires:
+
+1. `companyCode` — slug-style identifier of the tenant (e.g. `abu-khalaf`).
+2. `username` — case-insensitive.
+3. `password` — accepted as long as it is non-empty (mock).
+
+Auth helpers live in `src/services/api/auth.ts`:
+
+- `login(companyCode, username, password, rememberCompany?)` — throws
+  `InvalidCredentialsError` for bad code/user, `TenantSuspendedError` for
+  suspended tenants.
+- `selectStore(storeId)` — switches the active branch.
+- `current()` — restores session from `localStorage`.
+- `rememberedCompanyCode()` — used to prefill the login form.
+
+## Tenant / Store / User model
+
+- **Tenant** = company. UI label: "company / business account".
+- **Store** = branch inside a tenant. UI label: "branch".
+- **User** belongs to a tenant and may have access to one or more stores via
+  `storeIds` (defaults to `[storeId]`).
+
+A user with multiple accessible stores is sent to `/select-store` after
+login; a user with one store is sent straight to `/pos`.
+
+## Store scoping
+
+All business APIs (`categories`, `products`, `modifiers`, `cashSessions`,
+`orders`, `expenses`, `supplierBills`, `customerDebts`, `reports`) read
+the active store id from `getCurrentStoreId()` in `src/services/api/_utils.ts`.
+Switching branches via `auth.selectStore` therefore re-scopes every list.
+
+`api.store.getCurrentStore()` returns the currently selected branch (or the
+legacy `STORE_ID` fallback before login).
+
+User APIs (`api.store.listUsers/createUser/updateUser/setUserActive`) are
+tenant-scoped:
+
+- owner/manager see all users in their tenant.
+- cashier sees only themselves.
+- new users default to `tenantId = current tenant`, `storeId = selected
+  store`, `storeIds = [selectedStore]` unless explicitly provided.
+
+## localStorage session keys
+
+Defined in `src/services/api/_utils.ts → SESSION_KEYS`:
+
+| Key                       | Purpose                                |
+| ------------------------- | -------------------------------------- |
+| `pos.currentTenantId`     | Active tenant id                       |
+| `pos.currentStoreId`      | Active branch id                       |
+| `pos.currentUserId`       | Logged-in user id                      |
+| `pos.rememberedCompanyCode` | Prefill for the login form           |
+
+## Mock demo credentials
+
+Password for all demo users is `password`.
+
+| Company code      | Username  | Notes                                   |
+| ----------------- | --------- | --------------------------------------- |
+| `abu-khalaf`      | `owner`   | Pro plan, **2 branches** → /select-store|
+| `abu-khalaf`      | `manager` | Same two branches                       |
+| `abu-khalaf`      | `cashier` | Single branch (Main)                    |
+| `demo-cafe`       | `owner`   | Trial plan, single branch               |
+| `suspended-shop`  | `owner`   | **Blocked** at login (suspended)        |
+
+Default currency for all seeded stores is `ILS`.
+
+## Branch switch behavior
+
+The sidebar shows a compact `BranchSwitcher`:
+
+- Always shows tenant name + current branch.
+- If the user has more than one accessible branch, opens a dropdown.
+- Picking a branch:
+  1. Clears known POS-local caches (`pos.heldCarts*`, `pos.cart*`,
+     `pos.favorites*`).
+  2. Calls `auth.selectStore(storeId)`.
+  3. Invalidates all React Query queries.
+  4. Navigates to `/pos`.
+
+## Known mock limitations
+
+- Passwords are never validated.
+- Roles and abilities are derived locally — no server check.
+- Nothing prevents tampering with `localStorage` to escalate access.
+- Cross-tenant isolation is enforced only by client-side filters.
+- No audit log, no rate limiting, no token refresh.
+- `STORE_ID` (`store_1`) remains as a back-compat fallback so unit tests and
+  pre-login UI keep working; remove it once a real backend is wired.
+
+## What the backend must enforce later
+
+- Real password hashing + authentication.
+- Tenant status check (suspended → 403).
+- Server-side store scoping on every list/mutation.
+- Role/ability checks on every protected mutation.
+- Tenant-scoped user CRUD; deny cross-tenant reads/writes.
+- Token rotation, session expiry, audit logging.

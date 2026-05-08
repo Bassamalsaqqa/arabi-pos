@@ -6,8 +6,8 @@ import type {
   StoreSettings,
   User,
 } from "@/types";
-import { currencies, store, users } from "./mockData";
-import { ok } from "./_utils";
+import { currencies, stores, users } from "./mockData";
+import { getCurrentStoreId, getCurrentTenantId, getCurrentUser, ok } from "./_utils";
 
 const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
 const AVAILABLE_PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "debt"];
@@ -24,6 +24,11 @@ function initialsFromName(name: string) {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("") || "POS";
+}
+
+function getActiveStore(): Store {
+  const id = getCurrentStoreId();
+  return stores.find((s) => s.id === id) ?? stores[0];
 }
 
 function createDefaultSettings(source: Partial<Store>): StoreSettings {
@@ -97,20 +102,11 @@ function createDefaultSettings(source: Partial<Store>): StoreSettings {
 }
 
 function mergeSettings(base: StoreSettings, patch?: Partial<StoreSettings>): StoreSettings {
-  if (!patch) return cloneStore({ ...store, settings: base }).settings!;
+  if (!patch) return JSON.parse(JSON.stringify(base)) as StoreSettings;
   return {
-    profile: {
-      ...base.profile,
-      ...patch.profile,
-    },
-    appearance: {
-      ...base.appearance,
-      ...patch.appearance,
-    },
-    sidebar: {
-      ...base.sidebar,
-      ...patch.sidebar,
-    },
+    profile: { ...base.profile, ...patch.profile },
+    appearance: { ...base.appearance, ...patch.appearance },
+    sidebar: { ...base.sidebar, ...patch.sidebar },
     currency: {
       ...base.currency,
       ...patch.currency,
@@ -121,28 +117,16 @@ function mergeSettings(base: StoreSettings, patch?: Partial<StoreSettings>): Sto
       ...patch.localization,
       availableLocales: patch.localization?.availableLocales ?? base.localization.availableLocales,
     },
-    payments: {
-      ...base.payments,
-      ...patch.payments,
-    },
-    receipt: {
-      ...base.receipt,
-      ...patch.receipt,
-    },
-    roles: {
-      ...base.roles,
-      ...patch.roles,
-    },
+    payments: { ...base.payments, ...patch.payments },
+    receipt: { ...base.receipt, ...patch.receipt },
+    roles: { ...base.roles, ...patch.roles },
     presets: {
       ...base.presets,
       ...patch.presets,
       businessTypes: patch.presets?.businessTypes ?? base.presets.businessTypes,
       categories: patch.presets?.categories ?? base.presets.categories,
     },
-    operations: {
-      ...base.operations,
-      ...patch.operations,
-    },
+    operations: { ...base.operations, ...patch.operations },
   };
 }
 
@@ -173,23 +157,12 @@ function syncStoreShape(target: Store): Store {
 }
 
 function applyStorePatch(patch: Partial<Store>) {
-  const settingsBase = store.settings ?? createDefaultSettings(store);
+  const target = getActiveStore();
+  const settingsBase = target.settings ?? createDefaultSettings(target);
   const nextSettings = mergeSettings(settingsBase, patch.settings);
 
-  if (patch.theme) {
-    nextSettings.appearance = {
-      ...nextSettings.appearance,
-      ...patch.theme,
-    };
-  }
-
-  if (patch.sidebar) {
-    nextSettings.sidebar = {
-      ...nextSettings.sidebar,
-      ...patch.sidebar,
-    };
-  }
-
+  if (patch.theme) nextSettings.appearance = { ...nextSettings.appearance, ...patch.theme };
+  if (patch.sidebar) nextSettings.sidebar = { ...nextSettings.sidebar, ...patch.sidebar };
   if (patch.name !== undefined) nextSettings.profile.storeName = patch.name;
   if (patch.currency !== undefined) nextSettings.currency.code = patch.currency;
   if (patch.phone !== undefined) nextSettings.profile.phone = patch.phone;
@@ -198,44 +171,63 @@ function applyStorePatch(patch: Partial<Store>) {
   if (patch.businessType !== undefined) nextSettings.profile.businessType = patch.businessType;
   if (patch.logoUrl !== undefined) nextSettings.sidebar.logoUrl = patch.logoUrl;
 
-  store.settings = nextSettings;
-  syncStoreShape(store);
+  target.settings = nextSettings;
+  syncStoreShape(target);
+}
+
+function visibleUsers(): User[] {
+  const tenantId = getCurrentTenantId();
+  const me = getCurrentUser();
+  if (!tenantId || !me) return users.map((u) => ({ ...u }));
+  const scoped = users.filter((u) => u.tenantId === tenantId);
+  if (me.role === "cashier") return [{ ...me }];
+  return scoped.map((u) => ({ ...u }));
 }
 
 export const storeApi = {
-  getCurrentStore: () => ok<Store>(syncStoreShape(cloneStore(store))),
-  getStoreSettings: () => ok<StoreSettings>(cloneStore(syncStoreShape(store)).settings!),
+  getCurrentStore: () => ok<Store>(syncStoreShape(cloneStore(getActiveStore()))),
+  getStoreSettings: () => ok<StoreSettings>(cloneStore(syncStoreShape(getActiveStore())).settings!),
   updateStore: (patch: Partial<Store>) => {
     applyStorePatch(patch);
-    return ok<Store>(cloneStore(syncStoreShape(store)));
+    return ok<Store>(cloneStore(syncStoreShape(getActiveStore())));
   },
   updateStoreSettings: (patch: Partial<StoreSettings>) => {
     applyStorePatch({ settings: patch as StoreSettings });
-    return ok<StoreSettings>(cloneStore(syncStoreShape(store)).settings!);
+    return ok<StoreSettings>(cloneStore(syncStoreShape(getActiveStore())).settings!);
   },
   listCurrencies: () => ok<string[]>([...currencies]),
   listLocales: () => ok<StoreLocale[]>([...AVAILABLE_LOCALES]),
   listPaymentMethods: () => ok<PaymentMethod[]>([...AVAILABLE_PAYMENT_METHODS]),
-  listBusinessTypePresets: () => ok<string[]>(cloneStore(syncStoreShape(store)).settings!.presets.businessTypes),
-  listCategoryPresets: () => ok<string[]>(cloneStore(syncStoreShape(store)).settings!.presets.categories),
-  listUsers: () => ok<User[]>(users.map((u) => ({ ...u }))),
-  createUser: (data: Omit<User, "id" | "storeId" | "createdAt">) => {
+  listBusinessTypePresets: () =>
+    ok<string[]>(cloneStore(syncStoreShape(getActiveStore())).settings!.presets.businessTypes),
+  listCategoryPresets: () =>
+    ok<string[]>(cloneStore(syncStoreShape(getActiveStore())).settings!.presets.categories),
+  listUsers: () => ok<User[]>(visibleUsers()),
+  createUser: (data: Omit<User, "id" | "storeId" | "createdAt"> & { storeId?: string; storeIds?: string[]; tenantId?: string }) => {
+    const activeStore = getActiveStore();
+    const tenantId = data.tenantId ?? getCurrentTenantId() ?? activeStore.tenantId;
+    const storeId = data.storeId ?? activeStore.id;
+    const storeIds = data.storeIds ?? [storeId];
     const u: User = {
       ...data,
       id: `u_${Date.now().toString(36)}`,
-      storeId: store.id,
+      storeId,
+      storeIds,
+      tenantId,
       createdAt: new Date().toISOString(),
     };
     users.push(u);
     return ok({ ...u });
   },
   updateUser: (id: string, patch: Partial<Omit<User, "id" | "storeId" | "createdAt">>) => {
-    const u = users.find((x) => x.id === id);
+    const tenantId = getCurrentTenantId();
+    const u = users.find((x) => x.id === id && (!tenantId || x.tenantId === tenantId));
     if (u) Object.assign(u, patch);
     return ok(u ? { ...u } : null);
   },
   setUserActive: (id: string, active: boolean) => {
-    const u = users.find((x) => x.id === id);
+    const tenantId = getCurrentTenantId();
+    const u = users.find((x) => x.id === id && (!tenantId || x.tenantId === tenantId));
     if (u) u.active = active;
     return ok(u ? { ...u } : null);
   },

@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Store as StoreIcon, Globe, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { api } from "@/services/api";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -16,32 +18,42 @@ export default function LoginPage() {
   const state = location.state as { from?: { pathname?: string } } | null;
   const from = state?.from?.pathname ?? "/pos";
 
-  const [companyCode, setCompanyCode] = useState("abu-khalaf");
+  const remembered = api.auth.rememberedCompanyCode();
+  const [companyCode, setCompanyCode] = useState(remembered ?? "abu-khalaf");
   const [username, setUsername] = useState("owner");
   const [password, setPassword] = useState("password");
+  const [rememberCompany, setRememberCompany] = useState(Boolean(remembered));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (remembered) setRememberCompany(true);
+  }, [remembered]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      const session = await login(companyCode, username, password, true);
+      const session = await login(companyCode, username, password, rememberCompany);
       toast.success(t("login.title"));
       if (session.stores.length > 1 && !session.selectedStore) {
-        navigate("/pos", { replace: true });
+        navigate("/select-store", { replace: true });
       } else {
         navigate(from, { replace: true });
       }
     } catch (err) {
       const name = err instanceof Error ? err.name : "";
-      setError(name === "TenantSuspendedError"
-        ? "This company account is suspended. Contact platform support."
-        : "Wrong company, username or password");
+      setError(name === "TenantSuspendedError" ? t("login.tenantSuspended") : t("login.invalidCompanyLogin"));
     } finally {
       setLoading(false);
     }
+  };
+
+  const fillDemo = (code: string, user: string) => {
+    setCompanyCode(code);
+    setUsername(user);
+    setPassword("password");
   };
 
   return (
@@ -96,8 +108,8 @@ export default function LoginPage() {
 
           <form onSubmit={onSubmit} className="space-y-5">
             <div className="space-y-2">
-              <Label htmlFor="companyCode">Company code</Label>
-              <Input id="companyCode" autoFocus value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} placeholder="abu-khalaf" className="h-12" />
+              <Label htmlFor="companyCode">{t("login.companyCode")}</Label>
+              <Input id="companyCode" autoFocus value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} placeholder={t("login.companyCodePlaceholder")} className="h-12" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="username">{t("login.username")}</Label>
@@ -107,15 +119,19 @@ export default function LoginPage() {
               <Label htmlFor="password">{t("login.password")}</Label>
               <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" />
             </div>
+            <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+              <Checkbox checked={rememberCompany} onCheckedChange={(v) => setRememberCompany(Boolean(v))} />
+              <span>{t("login.rememberCompany")}</span>
+            </label>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="submit" className="w-full h-12 text-base bg-gradient-primary hover:opacity-95 shadow-glow" disabled={loading}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("login.submit")}
             </Button>
             <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
-              <div className="font-semibold">Demo companies</div>
-              <button type="button" className="block text-start hover:underline" onClick={() => { setCompanyCode("abu-khalaf"); setUsername("owner"); }}>abu-khalaf / owner</button>
-              <button type="button" className="block text-start hover:underline" onClick={() => { setCompanyCode("demo-cafe"); setUsername("owner"); }}>demo-cafe / owner</button>
-              <button type="button" className="block text-start hover:underline" onClick={() => { setCompanyCode("suspended-shop"); setUsername("owner"); }}>suspended-shop / owner (blocked)</button>
+              <div className="font-semibold">{t("login.demoCompanies")}</div>
+              <button type="button" className="block text-start hover:underline" onClick={() => fillDemo("abu-khalaf", "owner")}>{t("login.demo.akOwner")}</button>
+              <button type="button" className="block text-start hover:underline" onClick={() => fillDemo("demo-cafe", "owner")}>{t("login.demo.dcOwner")}</button>
+              <button type="button" className="block text-start hover:underline" onClick={() => fillDemo("suspended-shop", "owner")}>{t("login.demo.suspended")}</button>
             </div>
           </form>
 
