@@ -6,7 +6,8 @@ import type {
   CreateTenantPayload,
   UpdateTenantPatch,
 } from "@/services/api/admin";
-import { DuplicateCompanyCodeError, ValidationError } from "@/services/api/admin";
+import { DuplicateCompanyCodeError, ValidationError, STARTER_PRESETS } from "@/services/api/admin";
+import type { StarterPreset } from "@/services/api/admin";
 import { useI18n } from "@/i18n/I18nProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,7 @@ const empty: CreateTenantPayload = {
   name: "", companyCode: "", ownerName: "", ownerUsername: "",
   ownerEmail: "", plan: "trial", status: "trial", billingStatus: "ok",
   branchName: "", branchType: "main", businessType: "", city: "", address: "",
+  preset: "blank",
 };
 
 export function CreateTenantSheet({ open, onOpenChange }: CreateProps) {
