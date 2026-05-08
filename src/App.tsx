@@ -53,6 +53,7 @@ const App = () => (
               <BrowserRouter>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
+                  <Route path="/select-store" element={<ProtectedRoute><SelectStorePage /></ProtectedRoute>} />
                   <Route path="/admin/login" element={<AdminLoginPage />} />
                   <Route path="/admin" element={<AdminProtectedRoute><AdminDashboardPage /></AdminProtectedRoute>} />
                   <Route path="/" element={<Protected><DashboardPage /></Protected>} />
