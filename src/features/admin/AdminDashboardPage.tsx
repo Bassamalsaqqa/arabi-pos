@@ -70,6 +70,18 @@ export default function AdminDashboardPage() {
   const [planFilter, setPlanFilter] = useState<"all" | Tenant["plan"]>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | Tenant["status"]>("all");
   const [detail, setDetail] = useState<Tenant | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [addBranchOpen, setAddBranchOpen] = useState(false);
+
+  // Refresh detail object when tenants list updates
+  const detailLive = detail ? tenants.find((tn) => tn.id === detail.id) ?? detail : null;
+
+  const { data: branches = [] } = useQuery({
+    queryKey: ["admin", "tenant-stores", detailLive?.id],
+    queryFn: () => api.admin.listTenantStores(detailLive!.id),
+    enabled: !!detailLive,
+  });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
