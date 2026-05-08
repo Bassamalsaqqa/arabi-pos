@@ -141,7 +141,12 @@ export type UserRole = "owner" | "manager" | "cashier";
 
 export interface User {
   id: ID;
+  /** Default branch for the user (kept for back-compat). */
   storeId: ID;
+  /** Tenant (company) this user belongs to. */
+  tenantId?: ID;
+  /** Branches this user is allowed to access. */
+  storeIds?: ID[];
   name: string;
   username: string;
   role: UserRole;
