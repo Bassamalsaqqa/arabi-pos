@@ -200,17 +200,18 @@ function AppShellInner({ children }: { children: ReactNode }) {
         <MobileTopBar onOpen={() => setOpen(true)} />
         <main className="flex-1 min-w-0">{children}</main>
       </div>
-      {!visible && (
-        <Button
+      {!visible && !onPos && (
+        <button
           onClick={show}
-          size="icon"
-          variant="secondary"
           title={t("sidebar.show")}
           aria-label={t("sidebar.show")}
-          className="hidden lg:inline-flex fixed top-4 start-4 z-50 h-10 w-10 rounded-full shadow-lg border bg-card hover:bg-muted"
+          className="hidden lg:flex group fixed top-20 start-0 z-40 items-center gap-1.5 h-10 ps-1.5 pe-2.5 rounded-e-full border border-s-0 border-sidebar-border bg-sidebar text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent shadow-md transition-all hover:ps-2 hover:pe-3"
         >
-          <PanelLeftOpen className="h-5 w-5 rtl:rotate-180" />
-        </Button>
+          <PanelLeftOpen className="h-4 w-4 rtl:rotate-180" />
+          <span className="text-[11px] font-medium uppercase tracking-wider opacity-0 max-w-0 overflow-hidden group-hover:opacity-100 group-hover:max-w-[120px] transition-all">
+            {t("sidebar.show")}
+          </span>
+        </button>
       )}
       {!onPos && (
         <Button
