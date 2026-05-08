@@ -49,7 +49,7 @@ export function CreateTenantSheet({ open, onOpenChange }: CreateProps) {
     onSuccess: (res) => {
       toast.success(t("admin.tenantCreated"), { description: t("admin.loginAvailable") });
       qc.invalidateQueries({ queryKey: ["admin", "tenants"] });
-      qc.invalidateQueries({ queryKey: ["admin", "tenant-stores", res.tenant.id] });
+      qc.invalidateQueries({ queryKey: ["admin", "tenant-branch-stats", res.tenant.id] });
       onOpenChange(false);
     },
     onError: (e: unknown) => {
@@ -258,7 +258,7 @@ export function AddBranchSheet({ tenantId, open, onOpenChange }: AddBranchProps)
     mutationFn: (p: CreateBranchPayload) => api.admin.createTenantStore(tenantId, p),
     onSuccess: () => {
       toast.success(t("admin.branchCreated"));
-      qc.invalidateQueries({ queryKey: ["admin", "tenant-stores", tenantId] });
+      qc.invalidateQueries({ queryKey: ["admin", "tenant-branch-stats", tenantId] });
       qc.invalidateQueries({ queryKey: ["admin", "tenants"] });
       onOpenChange(false);
     },
