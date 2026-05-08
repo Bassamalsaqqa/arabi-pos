@@ -114,6 +114,16 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
             <div className="font-bold text-base truncate">{sidebarName}</div>
             <div className="text-[11px] uppercase tracking-wider text-sidebar-muted truncate">{sidebarTagline}</div>
           </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden lg:inline-flex h-8 w-8 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-active shrink-0"
+            onClick={hideDesktopSidebar}
+            title={t("sidebar.hide")}
+            aria-label={t("sidebar.hide")}
+          >
+            <PanelLeftClose className="h-4 w-4 rtl:rotate-180" />
+          </Button>
         </div>
 
         <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-5">
