@@ -1,39 +1,73 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { User } from "@/types";
+import type { AuthSession, Store, Tenant, User } from "@/types";
 import { api } from "@/services/api";
 
 interface AuthContextValue {
   user: User | null;
+  tenant: Tenant | null;
+  selectedStore: Store | null;
+  stores: Store[];
+  abilities: string[];
   loading: boolean;
-  login: (username: string, password: string) => Promise<User>;
+  login: (companyCode: string, username: string, password: string, rememberCompany?: boolean) => Promise<AuthSession>;
   logout: () => Promise<void>;
+  selectStore: (storeId: string) => Promise<AuthSession>;
+  refreshSession: () => Promise<void>;
+  /** Hook AppShell uses to clear React Query / held carts when branch changes. */
+  setOnStoreChange: (cb: ((storeId: string) => void) | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [onStoreChange, setOnStoreChange] = useState<((id: string) => void) | null>(null);
+
+  const refreshSession = useCallback(async () => {
+    const s = await api.auth.current();
+    setSession(s);
+  }, []);
 
   useEffect(() => {
-    api.auth.current().then((u) => {
-      setUser(u);
+    api.auth.current().then((s) => {
+      setSession(s);
       setLoading(false);
     });
   }, []);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const u = await api.auth.login(username, password);
-    setUser(u);
-    return u;
+  const login = useCallback(async (companyCode: string, username: string, password: string, rememberCompany?: boolean) => {
+    const s = await api.auth.login(companyCode, username, password, rememberCompany);
+    setSession(s);
+    return s;
   }, []);
 
   const logout = useCallback(async () => {
     await api.auth.logout();
-    setUser(null);
+    setSession(null);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout]);
+  const selectStore = useCallback(async (storeId: string) => {
+    const s = await api.auth.selectStore(storeId);
+    setSession(s);
+    if (onStoreChange) onStoreChange(storeId);
+    return s;
+  }, [onStoreChange]);
+
+  const value = useMemo<AuthContextValue>(() => ({
+    user: session?.user ?? null,
+    tenant: session?.tenant ?? null,
+    selectedStore: session?.selectedStore ?? null,
+    stores: session?.stores ?? [],
+    abilities: session?.abilities ?? [],
+    loading,
+    login,
+    logout,
+    selectStore,
+    refreshSession,
+    setOnStoreChange: (cb) => setOnStoreChange(() => cb),
+  }), [session, loading, login, logout, selectStore, refreshSession]);
+
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
