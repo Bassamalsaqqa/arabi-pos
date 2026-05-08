@@ -217,6 +217,21 @@ export const adminApi = {
   listTenantUsers: (tenantId: string) =>
     ok<User[]>(users.filter((u) => u.tenantId === tenantId).map((u) => ({ ...u }))),
 
+  /** Lightweight per-branch stats for the admin tenant detail UI. */
+  listTenantBranchStats: (tenantId: string) =>
+    ok(
+      stores
+        .filter((s) => s.tenantId === tenantId)
+        .map((s) => ({
+          store: { ...s },
+          productsCount: products.filter((p) => p.storeId === s.id).length,
+          ordersCount: orders.filter((o) => o.storeId === s.id).length,
+          usersCount: users.filter(
+            (u) => u.tenantId === tenantId && (u.storeIds ?? [u.storeId]).includes(s.id),
+          ).length,
+        })),
+    ),
+
   getTenantUsage: (tenantId: string): TenantUsage => {
     const tenant = tenants.find((t) => t.id === tenantId);
     const limits = tenant ? PLAN_LIMITS[tenant.plan] : PLAN_LIMITS.trial;
