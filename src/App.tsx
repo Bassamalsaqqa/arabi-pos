@@ -12,6 +12,7 @@ import { ProtectedRoute } from "@/app/ProtectedRoute";
 import { AppShell } from "@/app/AppShell";
 
 import LoginPage from "@/features/auth/LoginPage";
+import SelectStorePage from "@/features/auth/SelectStorePage";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import PosPage from "@/features/pos/PosPage";
 import OrdersPage from "@/features/orders/OrdersPage";
