@@ -22,6 +22,7 @@ import { usePosCheckout } from "./hooks/usePosCheckout";
 export default function PosPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const qc = useQueryClient();
   const { isFullscreen, toggle: toggleFullscreen } = useFullscreen();
