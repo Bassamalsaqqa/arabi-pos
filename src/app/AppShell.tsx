@@ -128,6 +128,8 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           </Button>
         </div>
 
+        <BranchSwitcher />
+
         <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-5">
           {groups.map((group) => (
             <div key={group.labelKey} className="space-y-1">
