@@ -16,17 +16,29 @@ export default function LoginPage() {
   const state = location.state as { from?: { pathname?: string } } | null;
   const from = state?.from?.pathname ?? "/pos";
 
+  const [companyCode, setCompanyCode] = useState("abu-khalaf");
   const [username, setUsername] = useState("owner");
   const [password, setPassword] = useState("password");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     setLoading(true);
     try {
-      await login(username, password);
+      const session = await login(companyCode, username, password, true);
       toast.success(t("login.title"));
-      navigate(from, { replace: true });
+      if (session.stores.length > 1 && !session.selectedStore) {
+        navigate("/pos", { replace: true });
+      } else {
+        navigate(from, { replace: true });
+      }
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "";
+      setError(name === "TenantSuspendedError"
+        ? "This company account is suspended. Contact platform support."
+        : "Wrong company, username or password");
     } finally {
       setLoading(false);
     }
