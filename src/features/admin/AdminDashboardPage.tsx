@@ -234,9 +234,6 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      <Sheet open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
-        <SheetContent className="w-full sm:max-w-md">
-          <SheetHeader><SheetTitle>{t("admin.tenantDetails")}</SheetTitle></SheetHeader>
       <Sheet open={!!detailLive} onOpenChange={(o) => !o && setDetail(null)}>
         <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
           <SheetHeader><SheetTitle>{t("admin.tenantDetails")}</SheetTitle></SheetHeader>
