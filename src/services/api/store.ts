@@ -59,7 +59,7 @@ function createDefaultSettings(source: Partial<Store>): StoreSettings {
       logoUrl,
     },
     currency: {
-      code: (source.currency || "EGP") as Currency,
+      code: (source.currency || "ILS") as Currency,
       available: [...currencies],
     },
     localization: {

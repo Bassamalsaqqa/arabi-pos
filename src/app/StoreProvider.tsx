@@ -35,5 +35,5 @@ export function useStore() {
 /** Helper: returns currency code (defaults to EGP) for use with formatMoney. */
 export function useCurrency() {
   const { store } = useStore();
-  return store?.currency ?? "EGP";
+  return store?.currency ?? "ILS";
 }
