@@ -181,7 +181,8 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
         {orderedProducts.length === 0 ? (
           <div className="card-surface p-10 text-center">
             <Search className="h-8 w-8 text-muted-foreground/60 mx-auto mb-3" />
-            <div className="text-sm font-medium text-muted-foreground">{t("common.empty")}</div>
+            <div className="text-sm font-medium">{t("branch.empty.title")}</div>
+            <div className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">{t("branch.empty.hint")}</div>
           </div>
         ) : isMasonry ? (
           <div className="columns-2 sm:columns-3 xl:columns-4 gap-4 pb-2 [column-fill:_balance]">

@@ -1,6 +1,10 @@
 import type { Store, Tenant, TenantBillingStatus, TenantPlan, TenantStatus, User, StoreBranchType } from "@/types";
-import { makeStore, stores, tenants, users } from "./mockData";
+import { categories, makeStore, orders, products, stores, tenants, users } from "./mockData";
 import { ok, uid } from "./_utils";
+import { buildPresetSeed, type StarterPreset } from "./_starterPresets";
+
+export type { StarterPreset } from "./_starterPresets";
+export { STARTER_PRESETS, inferPreset } from "./_starterPresets";
 
 export interface AdminUser {
   id: string;
@@ -43,6 +47,7 @@ export interface CreateTenantPayload {
   city?: string;
   address?: string;
   phone?: string;
+  preset?: StarterPreset;
 }
 
 export interface UpdateTenantPatch {
@@ -63,6 +68,7 @@ export interface CreateBranchPayload {
   businessType?: string;
   address?: string;
   phone?: string;
+  preset?: StarterPreset;
 }
 
 function requireField(value: string | undefined, field: string): string {
@@ -145,6 +151,10 @@ export const adminApi = {
     });
     stores.push(store);
 
+    const seed = buildPresetSeed(payload.preset ?? "blank", storeId);
+    categories.push(...seed.categories);
+    products.push(...seed.products);
+
     const owner: User = {
       id: uid("u"),
       tenantId,
@@ -188,7 +198,9 @@ export const adminApi = {
       phone: payload.phone ?? "",
     });
     stores.push(store);
-    // Grant access to tenant owners and managers
+    const seed = buildPresetSeed(payload.preset ?? "blank", storeId);
+    categories.push(...seed.categories);
+    products.push(...seed.products);
     users.forEach((u) => {
       if (u.tenantId === tenantId && (u.role === "owner" || u.role === "manager")) {
         const ids = u.storeIds && u.storeIds.length > 0 ? u.storeIds : [u.storeId];
@@ -204,6 +216,21 @@ export const adminApi = {
 
   listTenantUsers: (tenantId: string) =>
     ok<User[]>(users.filter((u) => u.tenantId === tenantId).map((u) => ({ ...u }))),
+
+  /** Lightweight per-branch stats for the admin tenant detail UI. */
+  listTenantBranchStats: (tenantId: string) =>
+    ok(
+      stores
+        .filter((s) => s.tenantId === tenantId)
+        .map((s) => ({
+          store: { ...s },
+          productsCount: products.filter((p) => p.storeId === s.id).length,
+          ordersCount: orders.filter((o) => o.storeId === s.id).length,
+          usersCount: users.filter(
+            (u) => u.tenantId === tenantId && (u.storeIds ?? [u.storeId]).includes(s.id),
+          ).length,
+        })),
+    ),
 
   getTenantUsage: (tenantId: string): TenantUsage => {
     const tenant = tenants.find((t) => t.id === tenantId);

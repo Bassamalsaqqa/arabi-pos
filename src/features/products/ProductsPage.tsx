@@ -146,7 +146,12 @@ export default function ProductsPage() {
       </FilterBar>
 
       {products.length === 0 ? (
-        <EmptyState title={t("common.empty")} icon={<Boxes className="h-5 w-5" />} />
+        <EmptyState
+          title={t("branch.empty.title")}
+          hint={t("branch.empty.hint")}
+          icon={<Boxes className="h-5 w-5" />}
+          action={<Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("products.add")}</Button>}
+        />
       ) : (
         <div className="surface-panel overflow-hidden">
           <div className="overflow-x-auto">

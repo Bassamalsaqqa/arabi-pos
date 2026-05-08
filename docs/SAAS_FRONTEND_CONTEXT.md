@@ -153,3 +153,30 @@ new branch (`storeIds` is appended).
 - `branchType` and `businessType` are cosmetic; no business logic is bound.
 - Owner email is not validated.
 - `monthlyRevenue` is mock-only and never recalculated from orders.
+
+## Starter presets (onboarding)
+
+`createTenant` and `createTenantStore` accept an optional `preset` field
+(`blank` | `cafe` | `market` | `bakery`). Non-blank presets seed a small
+set of categories and products via `buildPresetSeed()` so a new branch is
+not visually empty after creation.
+
+- `cafe` → Hot drinks, Cold drinks, Snacks
+- `market` → Beverages, Snacks, Dry goods
+- `bakery` → Bread, Pastries, Cakes
+- `blank` → no seed (empty-state UI guides the owner)
+
+`api.admin.listTenantBranchStats(tenantId)` returns `{store, productsCount,
+ordersCount, usersCount}` for the admin tenant detail UI.
+
+### Empty-branch UX
+
+- POS product grid: "No products yet" + hint to add products / pick preset.
+- Products page: empty state with an "Add product" CTA.
+- Dashboard: warning card when the active branch has zero products.
+
+### Known limitations (presets)
+
+- Presets are mock content; product images reuse existing assets.
+- No modifier groups are seeded by presets.
+- Preset choice is not stored on the branch after creation.

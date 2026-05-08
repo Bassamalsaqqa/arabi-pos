@@ -6,7 +6,8 @@ import type {
   CreateTenantPayload,
   UpdateTenantPatch,
 } from "@/services/api/admin";
-import { DuplicateCompanyCodeError, ValidationError } from "@/services/api/admin";
+import { DuplicateCompanyCodeError, ValidationError, STARTER_PRESETS } from "@/services/api/admin";
+import type { StarterPreset } from "@/services/api/admin";
 import { useI18n } from "@/i18n/I18nProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,7 @@ const empty: CreateTenantPayload = {
   name: "", companyCode: "", ownerName: "", ownerUsername: "",
   ownerEmail: "", plan: "trial", status: "trial", billingStatus: "ok",
   branchName: "", branchType: "main", businessType: "", city: "", address: "",
+  preset: "blank",
 };
 
 export function CreateTenantSheet({ open, onOpenChange }: CreateProps) {
@@ -47,7 +49,7 @@ export function CreateTenantSheet({ open, onOpenChange }: CreateProps) {
     onSuccess: (res) => {
       toast.success(t("admin.tenantCreated"), { description: t("admin.loginAvailable") });
       qc.invalidateQueries({ queryKey: ["admin", "tenants"] });
-      qc.invalidateQueries({ queryKey: ["admin", "tenant-stores", res.tenant.id] });
+      qc.invalidateQueries({ queryKey: ["admin", "tenant-branch-stats", res.tenant.id] });
       onOpenChange(false);
     },
     onError: (e: unknown) => {
@@ -137,6 +139,10 @@ export function CreateTenantSheet({ open, onOpenChange }: CreateProps) {
                 <Input value={form.phone ?? ""} onChange={(e) => set("phone", e.target.value)} dir="ltr" />
               </Field>
             </FieldRow>
+            <Field label={t("admin.preset")}>
+              <PresetSelect value={form.preset ?? "blank"} onChange={(v) => set("preset", v)} />
+              <div className="text-xs text-muted-foreground mt-1">{t("admin.preset.hint")}</div>
+            </Field>
           </Section>
 
           <div className="flex gap-2 pt-2">
@@ -252,7 +258,7 @@ export function AddBranchSheet({ tenantId, open, onOpenChange }: AddBranchProps)
     mutationFn: (p: CreateBranchPayload) => api.admin.createTenantStore(tenantId, p),
     onSuccess: () => {
       toast.success(t("admin.branchCreated"));
-      qc.invalidateQueries({ queryKey: ["admin", "tenant-stores", tenantId] });
+      qc.invalidateQueries({ queryKey: ["admin", "tenant-branch-stats", tenantId] });
       qc.invalidateQueries({ queryKey: ["admin", "tenants"] });
       onOpenChange(false);
     },
@@ -291,6 +297,10 @@ export function AddBranchSheet({ tenantId, open, onOpenChange }: AddBranchProps)
               <Input value={form.phone ?? ""} onChange={(e) => set("phone", e.target.value)} dir="ltr" />
             </Field>
           </FieldRow>
+          <Field label={t("admin.preset")}>
+            <PresetSelect value={form.preset ?? "blank"} onChange={(v) => set("preset", v)} />
+            <div className="text-xs text-muted-foreground mt-1">{t("admin.preset.hint")}</div>
+          </Field>
           <div className="flex gap-2 pt-2">
             <Button type="submit" disabled={mut.isPending} className="flex-1">{t("admin.create")}</Button>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("admin.cancel")}</Button>
@@ -378,5 +388,17 @@ function BranchTypeSelect({ value, onChange }: { value: StoreBranchType; onChang
   );
 }
 
+function PresetSelect({ value, onChange }: { value: StarterPreset; onChange: (v: StarterPreset) => void }) {
+  const { t } = useI18n();
+  return (
+    <Select value={value} onValueChange={(v) => onChange(v as StarterPreset)}>
+      <SelectTrigger><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {STARTER_PRESETS.map((p) => <SelectItem key={p} value={p}>{t(`admin.preset.${p}` as const)}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
 // Re-export the selects so the dashboard can use them in the detail drawer if needed.
-export { BranchTypeSelect, BillingSelect, PlanSelect, StatusSelect };
+export { BranchTypeSelect, BillingSelect, PlanSelect, StatusSelect, PresetSelect };
