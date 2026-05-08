@@ -297,8 +297,10 @@ export function AddBranchSheet({ tenantId, open, onOpenChange }: AddBranchProps)
               <Input value={form.phone ?? ""} onChange={(e) => set("phone", e.target.value)} dir="ltr" />
             </Field>
           </FieldRow>
-          <div className="flex gap-2 pt-2">
-            <Button type="submit" disabled={mut.isPending} className="flex-1">{t("admin.create")}</Button>
+          <Field label={t("admin.preset")}>
+            <PresetSelect value={form.preset ?? "blank"} onChange={(v) => set("preset", v)} />
+            <div className="text-xs text-muted-foreground mt-1">{t("admin.preset.hint")}</div>
+          </Field>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("admin.cancel")}</Button>
           </div>
         </form>
