@@ -16,17 +16,29 @@ export default function LoginPage() {
   const state = location.state as { from?: { pathname?: string } } | null;
   const from = state?.from?.pathname ?? "/pos";
 
+  const [companyCode, setCompanyCode] = useState("abu-khalaf");
   const [username, setUsername] = useState("owner");
   const [password, setPassword] = useState("password");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     setLoading(true);
     try {
-      await login(username, password);
+      const session = await login(companyCode, username, password, true);
       toast.success(t("login.title"));
-      navigate(from, { replace: true });
+      if (session.stores.length > 1 && !session.selectedStore) {
+        navigate("/pos", { replace: true });
+      } else {
+        navigate(from, { replace: true });
+      }
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "";
+      setError(name === "TenantSuspendedError"
+        ? "This company account is suspended. Contact platform support."
+        : "Wrong company, username or password");
     } finally {
       setLoading(false);
     }
@@ -84,17 +96,27 @@ export default function LoginPage() {
 
           <form onSubmit={onSubmit} className="space-y-5">
             <div className="space-y-2">
+              <Label htmlFor="companyCode">Company code</Label>
+              <Input id="companyCode" autoFocus value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} placeholder="abu-khalaf" className="h-12" />
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="username">{t("login.username")}</Label>
-              <Input id="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} className="h-12" />
+              <Input id="username" value={username} onChange={(e) => setUsername(e.target.value)} className="h-12" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">{t("login.password")}</Label>
               <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" />
             </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="submit" className="w-full h-12 text-base bg-gradient-primary hover:opacity-95 shadow-glow" disabled={loading}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("login.submit")}
             </Button>
-            <p className="text-xs text-muted-foreground text-center">{t("login.demo")}</p>
+            <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
+              <div className="font-semibold">Demo companies</div>
+              <button type="button" className="block text-start hover:underline" onClick={() => { setCompanyCode("abu-khalaf"); setUsername("owner"); }}>abu-khalaf / owner</button>
+              <button type="button" className="block text-start hover:underline" onClick={() => { setCompanyCode("demo-cafe"); setUsername("owner"); }}>demo-cafe / owner</button>
+              <button type="button" className="block text-start hover:underline" onClick={() => { setCompanyCode("suspended-shop"); setUsername("owner"); }}>suspended-shop / owner (blocked)</button>
+            </div>
           </form>
 
           <div className="mt-8 pt-6 border-t text-center">
