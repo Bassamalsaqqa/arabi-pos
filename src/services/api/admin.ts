@@ -1,6 +1,6 @@
-import type { Tenant } from "@/types";
-import { tenants } from "./mockData";
-import { ok } from "./_utils";
+import type { Store, Tenant, TenantBillingStatus, TenantPlan, TenantStatus, User, StoreBranchType } from "@/types";
+import { makeStore, stores, tenants, users } from "./mockData";
+import { ok, uid } from "./_utils";
 
 export interface AdminUser {
   id: string;
@@ -9,6 +9,74 @@ export interface AdminUser {
 }
 
 const ADMIN_LS_KEY = "pos.admin";
+
+export class DuplicateCompanyCodeError extends Error {
+  constructor() { super("admin/duplicate-company-code"); this.name = "DuplicateCompanyCodeError"; }
+}
+export class ValidationError extends Error {
+  constructor(public field: string) { super(`admin/validation:${field}`); this.name = "ValidationError"; }
+}
+
+export interface PlanLimits { branches: number; users: number }
+export const PLAN_LIMITS: Record<TenantPlan, PlanLimits> = {
+  trial: { branches: 1, users: 3 },
+  basic: { branches: 1, users: 5 },
+  pro:   { branches: 3, users: 20 },
+};
+
+export interface TenantUsage { branches: number; users: number; exceedsBranches: boolean; exceedsUsers: boolean }
+
+export interface CreateTenantPayload {
+  name: string;
+  nameAr?: string;
+  companyCode: string;
+  ownerName: string;
+  ownerUsername: string;
+  ownerEmail?: string;
+  plan?: TenantPlan;
+  status?: TenantStatus;
+  billingStatus?: TenantBillingStatus;
+  branchName: string;
+  branchNameAr?: string;
+  branchType?: StoreBranchType;
+  businessType?: string;
+  city?: string;
+  address?: string;
+  phone?: string;
+}
+
+export interface UpdateTenantPatch {
+  name?: string;
+  nameAr?: string;
+  plan?: TenantPlan;
+  status?: TenantStatus;
+  billingStatus?: TenantBillingStatus;
+  city?: string;
+  ownerName?: string;
+  ownerEmail?: string;
+}
+
+export interface CreateBranchPayload {
+  name: string;
+  nameAr?: string;
+  branchType?: StoreBranchType;
+  businessType?: string;
+  address?: string;
+  phone?: string;
+}
+
+function requireField(value: string | undefined, field: string): string {
+  const v = (value ?? "").trim();
+  if (!v) throw new ValidationError(field);
+  return v;
+}
+
+function recountTenant(tenantId: string) {
+  const t = tenants.find((x) => x.id === tenantId);
+  if (!t) return;
+  t.storesCount = stores.filter((s) => s.tenantId === tenantId).length;
+  t.usersCount = users.filter((u) => u.tenantId === tenantId).length;
+}
 
 export const adminApi = {
   login: async (_email: string, _password: string) => {
@@ -33,5 +101,135 @@ export const adminApi = {
     const t = tenants.find((x) => x.id === id);
     if (t) t.status = status;
     return ok(t ? { ...t } : null);
+  },
+
+  createTenant: async (payload: CreateTenantPayload) => {
+    const name = requireField(payload.name, "name");
+    const companyCode = requireField(payload.companyCode, "companyCode").toLowerCase();
+    const ownerName = requireField(payload.ownerName, "ownerName");
+    const ownerUsername = requireField(payload.ownerUsername, "ownerUsername").toLowerCase();
+    const branchName = requireField(payload.branchName, "branchName");
+
+    if (tenants.some((t) => (t.companyCode ?? "").toLowerCase() === companyCode)) {
+      throw new DuplicateCompanyCodeError();
+    }
+
+    const tenantId = uid("t");
+    const storeId = uid("s");
+
+    const tenant: Tenant = {
+      id: tenantId,
+      companyCode,
+      name,
+      nameAr: payload.nameAr,
+      ownerName,
+      ownerEmail: payload.ownerEmail ?? "",
+      city: payload.city ?? "",
+      plan: payload.plan ?? "trial",
+      status: payload.status ?? "trial",
+      billingMode: "manual",
+      billingStatus: payload.billingStatus ?? "ok",
+      createdAt: new Date().toISOString(),
+      monthlyRevenue: 0,
+      storesCount: 1,
+      usersCount: 1,
+    };
+    tenants.push(tenant);
+
+    const store = makeStore(storeId, tenantId, branchName, {
+      nameAr: payload.branchNameAr,
+      branchType: payload.branchType ?? "main",
+      businessType: payload.businessType ?? "",
+      address: payload.address ?? payload.city ?? "",
+      phone: payload.phone ?? "",
+    });
+    stores.push(store);
+
+    const owner: User = {
+      id: uid("u"),
+      tenantId,
+      storeId,
+      storeIds: [storeId],
+      name: ownerName,
+      username: ownerUsername,
+      role: "owner",
+      active: true,
+      createdAt: new Date().toISOString(),
+    };
+    users.push(owner);
+
+    return ok({ tenant: { ...tenant }, store: { ...store }, owner: { ...owner } });
+  },
+
+  updateTenant: async (id: string, patch: UpdateTenantPatch) => {
+    const t = tenants.find((x) => x.id === id);
+    if (!t) return ok<Tenant | null>(null);
+    if (patch.name !== undefined) t.name = requireField(patch.name, "name");
+    if (patch.nameAr !== undefined) t.nameAr = patch.nameAr;
+    if (patch.plan !== undefined) t.plan = patch.plan;
+    if (patch.status !== undefined) t.status = patch.status;
+    if (patch.billingStatus !== undefined) t.billingStatus = patch.billingStatus;
+    if (patch.city !== undefined) t.city = patch.city;
+    if (patch.ownerName !== undefined) t.ownerName = patch.ownerName;
+    if (patch.ownerEmail !== undefined) t.ownerEmail = patch.ownerEmail;
+    return ok<Tenant>({ ...t });
+  },
+
+  createTenantStore: async (tenantId: string, payload: CreateBranchPayload) => {
+    const tenant = tenants.find((t) => t.id === tenantId);
+    if (!tenant) throw new ValidationError("tenantId");
+    const name = requireField(payload.name, "name");
+    const storeId = uid("s");
+    const store = makeStore(storeId, tenantId, name, {
+      nameAr: payload.nameAr,
+      branchType: payload.branchType ?? "other",
+      businessType: payload.businessType ?? "",
+      address: payload.address ?? "",
+      phone: payload.phone ?? "",
+    });
+    stores.push(store);
+    // Grant access to tenant owners and managers
+    users.forEach((u) => {
+      if (u.tenantId === tenantId && (u.role === "owner" || u.role === "manager")) {
+        const ids = u.storeIds && u.storeIds.length > 0 ? u.storeIds : [u.storeId];
+        if (!ids.includes(storeId)) u.storeIds = [...ids, storeId];
+      }
+    });
+    recountTenant(tenantId);
+    return ok<Store>({ ...store });
+  },
+
+  listTenantStores: (tenantId: string) =>
+    ok<Store[]>(stores.filter((s) => s.tenantId === tenantId).map((s) => ({ ...s }))),
+
+  listTenantUsers: (tenantId: string) =>
+    ok<User[]>(users.filter((u) => u.tenantId === tenantId).map((u) => ({ ...u }))),
+
+  getTenantUsage: (tenantId: string): TenantUsage => {
+    const tenant = tenants.find((t) => t.id === tenantId);
+    const limits = tenant ? PLAN_LIMITS[tenant.plan] : PLAN_LIMITS.trial;
+    const branches = stores.filter((s) => s.tenantId === tenantId).length;
+    const userCount = users.filter((u) => u.tenantId === tenantId).length;
+    return {
+      branches,
+      users: userCount,
+      exceedsBranches: branches > limits.branches,
+      exceedsUsers: userCount > limits.users,
+    };
+  },
+
+  getPlanLimits: (plan: TenantPlan): PlanLimits => PLAN_LIMITS[plan],
+
+  getTenantDetails: (id: string) => {
+    const t = tenants.find((x) => x.id === id);
+    if (!t) return ok(null);
+    const branchList = stores.filter((s) => s.tenantId === id);
+    const userList = users.filter((u) => u.tenantId === id);
+    return ok({
+      tenant: { ...t },
+      branches: branchList.length,
+      users: userList.length,
+      limits: PLAN_LIMITS[t.plan],
+    });
   },
 };
