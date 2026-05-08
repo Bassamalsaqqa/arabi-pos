@@ -1,6 +1,10 @@
 import type { Store, Tenant, TenantBillingStatus, TenantPlan, TenantStatus, User, StoreBranchType } from "@/types";
-import { makeStore, stores, tenants, users } from "./mockData";
+import { categories, makeStore, orders, products, stores, tenants, users } from "./mockData";
 import { ok, uid } from "./_utils";
+import { buildPresetSeed, type StarterPreset } from "./_starterPresets";
+
+export type { StarterPreset } from "./_starterPresets";
+export { STARTER_PRESETS, inferPreset } from "./_starterPresets";
 
 export interface AdminUser {
   id: string;
