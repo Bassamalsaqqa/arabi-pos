@@ -183,6 +183,87 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
   );
 }
 
+function BranchSwitcher() {
+  const { tenant, stores, selectedStore, selectStore } = useAuth();
+  const { t, locale } = useI18n();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  if (!tenant) return null;
+
+  const tenantName = locale === "ar" && tenant.nameAr ? tenant.nameAr : tenant.name;
+  const branchName = selectedStore
+    ? (locale === "ar" && selectedStore.nameAr ? selectedStore.nameAr : selectedStore.name)
+    : t("branch.select");
+
+  const handlePick = async (id: string) => {
+    if (id === selectedStore?.id) return;
+    // Best-effort: clear known POS local caches so the new branch starts clean.
+    try {
+      const ls = window.localStorage;
+      Object.keys(ls).forEach((k) => {
+        if (k.startsWith("pos.heldCarts") || k.startsWith("pos.cart") || k.startsWith("pos.favorites")) {
+          ls.removeItem(k);
+        }
+      });
+    } catch {
+      /* noop */
+    }
+    await selectStore(id);
+    await queryClient.invalidateQueries();
+    navigate("/pos");
+  };
+
+  if (stores.length <= 1) {
+    return (
+      <div className="px-4 py-2 border-b border-sidebar-border">
+        <div className="flex items-center gap-2 text-xs text-sidebar-muted">
+          <Building2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate" title={tenantName}>{tenantName}</span>
+        </div>
+        <div className="mt-1 text-[11px] text-sidebar-muted/70 truncate" title={branchName}>{branchName}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-3 py-2 border-b border-sidebar-border">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="w-full flex items-center gap-2 rounded-lg px-2 py-2 text-start hover:bg-sidebar-accent transition-colors"
+            title={t("branch.switch")}
+          >
+            <div className="h-8 w-8 rounded-lg bg-sidebar-accent/60 flex items-center justify-center shrink-0">
+              <Building2 className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] uppercase tracking-wider text-sidebar-muted truncate">{tenantName}</div>
+              <div className="text-sm font-semibold truncate">{branchName}</div>
+            </div>
+            <ChevronsUpDown className="h-3.5 w-3.5 text-sidebar-muted shrink-0" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-64">
+          <DropdownMenuLabel>{t("branch.switch")}</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {stores.map((s) => {
+            const name = locale === "ar" && s.nameAr ? s.nameAr : s.name;
+            const active = s.id === selectedStore?.id;
+            return (
+              <DropdownMenuItem key={s.id} onClick={() => handlePick(s.id)} className="gap-2">
+                <Check className={`h-4 w-4 ${active ? "opacity-100" : "opacity-0"}`} />
+                <span className="flex-1 truncate">{name}</span>
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <SidebarVisibilityProvider>
