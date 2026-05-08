@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
@@ -21,6 +22,7 @@ import { usePosCheckout } from "./hooks/usePosCheckout";
 export default function PosPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const qc = useQueryClient();
   const { isFullscreen, toggle: toggleFullscreen } = useFullscreen();
@@ -185,8 +187,7 @@ export default function PosPage() {
 
       <OpenSessionDialog
         open={noSession}
-        required
-        onClose={() => {}}
+        onClose={() => navigate("/")}
         submitting={openSessionMut.isPending}
         onSubmit={(openingFloat, note) => openSessionMut.mutate({ openingFloat, note })}
       />
