@@ -78,8 +78,8 @@ export default function AdminDashboardPage() {
   const detailLive = detail ? tenants.find((tn) => tn.id === detail.id) ?? detail : null;
 
   const { data: branches = [] } = useQuery({
-    queryKey: ["admin", "tenant-stores", detailLive?.id],
-    queryFn: () => api.admin.listTenantStores(detailLive!.id),
+    queryKey: ["admin", "tenant-branch-stats", detailLive?.id],
+    queryFn: () => api.admin.listTenantBranchStats(detailLive!.id),
     enabled: !!detailLive,
   });
 
@@ -311,24 +311,29 @@ export default function AdminDashboardPage() {
                       <tr>
                         <th className="text-start p-2">{t("admin.branchName")}</th>
                         <th className="text-start p-2">{t("admin.branchType")}</th>
-                        <th className="text-start p-2">{t("admin.address")}</th>
+                        <th className="text-end p-2">{t("admin.productsCount")}</th>
+                        <th className="text-end p-2">{t("admin.ordersCount")}</th>
+                        <th className="text-end p-2">{t("admin.usersCount")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {branches.map((b) => (
+                      {branches.map(({ store: b, productsCount, ordersCount, usersCount }) => (
                         <tr key={b.id}>
                           <td className="p-2">
                             <div className="font-medium">{b.name}</div>
                             {b.nameAr && <div className="text-muted-foreground" dir="rtl">{b.nameAr}</div>}
+                            {b.address && <div className="text-muted-foreground">{b.address}</div>}
                           </td>
                           <td className="p-2 text-muted-foreground">
                             {b.branchType ? t(`admin.branchType.${b.branchType}` as TranslationKey) : "—"}
                           </td>
-                          <td className="p-2 text-muted-foreground">{b.address || "—"}</td>
+                          <td className="p-2 text-end num">{productsCount}</td>
+                          <td className="p-2 text-end num">{ordersCount}</td>
+                          <td className="p-2 text-end num">{usersCount}</td>
                         </tr>
                       ))}
                       {branches.length === 0 && (
-                        <tr><td colSpan={3} className="p-4 text-center text-muted-foreground">{t("common.empty")}</td></tr>
+                        <tr><td colSpan={5} className="p-4 text-center text-muted-foreground">{t("common.empty")}</td></tr>
                       )}
                     </tbody>
                   </table>
