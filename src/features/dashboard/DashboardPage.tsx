@@ -21,6 +21,7 @@ export default function DashboardPage() {
   const { data: debt = 0 } = useQuery({ queryKey: ["debts", "outstanding"], queryFn: () => api.customerDebts.totalOutstanding() });
   const { data: bills = [] } = useQuery({ queryKey: ["bills"], queryFn: () => api.supplierBills.list() });
   const { data: lowStock = [] } = useQuery({ queryKey: ["products", "lowStock"], queryFn: () => api.products.lowStock() });
+  const { data: allProducts = [] } = useQuery({ queryKey: ["products", "all-count"], queryFn: () => api.products.list({}) });
 
   const unpaidBills = bills.filter((b) => b.status !== "paid");
   const unpaidTotal = unpaidBills.reduce((s, b) => s + b.remainingAmount, 0);
@@ -42,6 +43,17 @@ export default function DashboardPage() {
       />
 
       <DemoLimitationsCard />
+
+      {allProducts.length === 0 && (
+        <div className="surface-panel p-4 mb-4 flex items-start gap-3 border-s-4 border-s-[hsl(var(--warning))]">
+          <Package className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
+          <div className="flex-1">
+            <div className="font-semibold">{t("branch.empty.title")}</div>
+            <div className="text-sm text-muted-foreground">{t("branch.empty.setupCard")}</div>
+          </div>
+          <Button asChild size="sm" variant="outline"><Link to="/products">{t("branch.empty.cta")}</Link></Button>
+        </div>
+      )}
 
       {/* Session banner */}
       <section className="mb-6">
