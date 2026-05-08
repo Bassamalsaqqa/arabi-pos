@@ -8,11 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe, Info, ExternalLink } from "lucide-react";
+import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe, Info, ExternalLink, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import type { Tenant } from "@/types";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
 import { FilterBar } from "@/components/PageHeader";
+import { CreateTenantSheet, EditTenantSheet, AddBranchSheet } from "./components/TenantForms";
+import { PLAN_LIMITS } from "@/services/api/admin";
 
 const PLAN_TONE: Record<Tenant["plan"], StatusPillTone> = {
   trial: "neutral",
