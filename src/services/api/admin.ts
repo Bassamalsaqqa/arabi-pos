@@ -47,9 +47,7 @@ export interface CreateTenantPayload {
   city?: string;
   address?: string;
   phone?: string;
-}
-
-export interface UpdateTenantPatch {
+  preset?: StarterPreset;
   name?: string;
   nameAr?: string;
   plan?: TenantPlan;
