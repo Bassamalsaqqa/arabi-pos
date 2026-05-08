@@ -48,6 +48,9 @@ export interface CreateTenantPayload {
   address?: string;
   phone?: string;
   preset?: StarterPreset;
+}
+
+export interface UpdateTenantPatch {
   name?: string;
   nameAr?: string;
   plan?: TenantPlan;
@@ -65,6 +68,7 @@ export interface CreateBranchPayload {
   businessType?: string;
   address?: string;
   phone?: string;
+  preset?: StarterPreset;
 }
 
 function requireField(value: string | undefined, field: string): string {
