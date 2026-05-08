@@ -139,6 +139,10 @@ export function CreateTenantSheet({ open, onOpenChange }: CreateProps) {
                 <Input value={form.phone ?? ""} onChange={(e) => set("phone", e.target.value)} dir="ltr" />
               </Field>
             </FieldRow>
+            <Field label={t("admin.preset")}>
+              <PresetSelect value={form.preset ?? "blank"} onChange={(v) => set("preset", v)} />
+              <div className="text-xs text-muted-foreground mt-1">{t("admin.preset.hint")}</div>
+            </Field>
           </Section>
 
           <div className="flex gap-2 pt-2">
