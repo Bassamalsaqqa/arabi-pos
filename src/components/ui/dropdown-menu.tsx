@@ -32,7 +32,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      "flex cursor-default select-none items-center justify-start rounded-sm px-2 py-1.5 text-start text-sm outline-none data-[state=open]:bg-accent focus:bg-accent",
+      "flex cursor-default select-none items-center justify-start rounded-sm ps-2 pe-2 py-1.5 text-start text-sm outline-none data-[state=open]:bg-accent focus:bg-accent",
       inset && "ps-8",
       className,
     )}
@@ -94,7 +94,7 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center justify-start rounded-sm px-2 py-1.5 text-start text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
+      "relative flex cursor-default select-none items-center justify-start rounded-sm ps-2 pe-2 py-1.5 text-start text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
       inset && "ps-8",
       className,
     )}
@@ -156,7 +156,7 @@ const DropdownMenuLabel = React.forwardRef<
 >(({ className, inset, ...props }, ref) => (
   <DropdownMenuPrimitive.Label
     ref={ref}
-    className={cn("px-2 py-1.5 text-start text-sm font-semibold", inset && "ps-8", className)}
+    className={cn("ps-2 pe-2 py-1.5 text-start text-sm font-semibold", inset && "ps-8", className)}
     {...props}
   />
 ));
