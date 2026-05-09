@@ -415,6 +415,101 @@ export interface Tenant {
   usersCount: number;
 }
 
+// ============================================================================
+// Platform-level SaaS billing (mock). Manual billing only — no payment gateway.
+// ============================================================================
+
+export type SubscriptionStatus =
+  | "trialing"
+  | "active"
+  | "past_due"
+  | "suspended"
+  | "cancelled"
+  | "expired";
+
+export type PlatformInvoiceStatus = "draft" | "issued" | "paid" | "overdue" | "void";
+
+export interface PlanDefinition {
+  id: ID;
+  code: TenantPlan;
+  name: string;
+  nameAr: string;
+  monthlyPrice: number;
+  yearlyPrice: number;
+  currency: Currency; // default ILS
+  maxBranches: number;
+  maxUsers: number;
+  maxProducts?: number;
+  features: string[];
+  active: boolean;
+  sortOrder: number;
+}
+
+export interface Subscription {
+  id: ID;
+  tenantId: ID;
+  planId: ID;
+  status: SubscriptionStatus;
+  startsAt: ISODate;
+  trialEndsAt?: ISODate;
+  currentPeriodStartsAt: ISODate;
+  currentPeriodEndsAt: ISODate;
+  renewsAt?: ISODate;
+  cancelledAt?: ISODate;
+  graceEndsAt?: ISODate;
+  billingStatus: TenantBillingStatus;
+  manualNote?: string;
+}
+
+export interface PlatformInvoice {
+  id: ID;
+  tenantId: ID;
+  subscriptionId: ID;
+  invoiceNumber: string;
+  amount: number;
+  currency: Currency; // default ILS
+  periodStart: ISODate;
+  periodEnd: ISODate;
+  issuedAt: ISODate;
+  dueDate: ISODate;
+  status: PlatformInvoiceStatus;
+  paidAt?: ISODate;
+  paymentMethod?: string;
+  note?: string;
+}
+
+export type PlatformAuditAction =
+  | "tenant.created"
+  | "branch.created"
+  | "tenant.suspended"
+  | "tenant.activated"
+  | "plan.changed"
+  | "subscription.extended"
+  | "subscription.paused"
+  | "subscription.resumed"
+  | "subscription.cancelled"
+  | "invoice.created"
+  | "invoice.paid"
+  | "invoice.voided"
+  | "impersonation.demo";
+
+export type PlatformAuditTargetType =
+  | "tenant"
+  | "branch"
+  | "subscription"
+  | "invoice"
+  | "plan";
+
+export interface PlatformAuditLog {
+  id: ID;
+  actorAdminId: ID;
+  action: PlatformAuditAction;
+  targetType: PlatformAuditTargetType;
+  targetId: ID;
+  message: string;
+  createdAt: ISODate;
+}
+
 /** Resolved login session — what consumers (AuthProvider) hold. */
 export interface AuthSession {
   user: User;
