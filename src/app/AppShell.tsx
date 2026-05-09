@@ -252,9 +252,15 @@ function BranchSwitcher() {
             const name = locale === "ar" && s.nameAr ? s.nameAr : s.name;
             const active = s.id === selectedStore?.id;
             return (
-              <DropdownMenuItem key={s.id} onClick={() => handlePick(s.id)} className="gap-2">
-                <Check className={`h-4 w-4 ${active ? "opacity-100" : "opacity-0"}`} />
-                <span className="flex-1 truncate">{name}</span>
+              <DropdownMenuItem
+                key={s.id}
+                onClick={() => handlePick(s.id)}
+                className="relative ps-8 pe-2"
+              >
+                <span className="absolute start-2 top-1/2 -translate-y-1/2 flex h-4 w-4 items-center justify-center">
+                  {active && <Check className="h-4 w-4" />}
+                </span>
+                <span className="flex-1 truncate text-start">{name}</span>
               </DropdownMenuItem>
             );
           })}
