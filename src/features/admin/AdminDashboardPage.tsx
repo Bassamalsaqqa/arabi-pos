@@ -324,6 +324,47 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              {/* Platform billing summary */}
+              <div className="rounded-md border p-3 space-y-2">
+                <div className="font-semibold text-sm">{t("admin.subscriptions.title")}</div>
+                {subscription ? (
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <DetailItem label={t("admin.subscriptions.status")} value={t(`admin.subscription.status.${subscription.status}` as TranslationKey)} />
+                    <DetailItem label={t("admin.subscriptions.startsAt")} value={formatDate(subscription.startsAt, locale)} />
+                    {subscription.trialEndsAt && <DetailItem label={t("admin.subscriptions.trialEndsAt")} value={formatDate(subscription.trialEndsAt, locale)} />}
+                    <DetailItem label={t("admin.subscriptions.currentPeriod")} value={`${formatDate(subscription.currentPeriodStartsAt, locale)} → ${formatDate(subscription.currentPeriodEndsAt, locale)}`} />
+                    {subscription.renewsAt && <DetailItem label={t("admin.subscriptions.renewsAt")} value={formatDate(subscription.renewsAt, locale)} />}
+                  </div>
+                ) : (
+                  <div className="text-xs text-muted-foreground">{t("common.empty")}</div>
+                )}
+              </div>
+
+              <div className="rounded-md border p-3 space-y-2">
+                <div className="font-semibold text-sm">{t("admin.invoices.title")}</div>
+                {tenantInvoices.slice(0, 3).map((i) => (
+                  <div key={i.id} className="flex items-center justify-between text-xs">
+                    <span className="font-mono">{i.invoiceNumber}</span>
+                    <span className="num">{formatMoney(i.amount, i.currency, locale)}</span>
+                    <StatusPill tone={i.status === "paid" ? "success" : i.status === "overdue" ? "danger" : i.status === "void" ? "neutral" : "info"}>
+                      {t(`admin.invoice.status.${i.status}` as TranslationKey)}
+                    </StatusPill>
+                  </div>
+                ))}
+                {tenantInvoices.length === 0 && <div className="text-xs text-muted-foreground">{t("common.empty")}</div>}
+              </div>
+
+              <div className="rounded-md border p-3 space-y-2">
+                <div className="font-semibold text-sm">{t("admin.audit.title")}</div>
+                {tenantAudit.map((log) => (
+                  <div key={log.id} className="text-xs flex items-center justify-between gap-2">
+                    <StatusPill tone="neutral">{t(`admin.audit.action.${log.action}` as TranslationKey)}</StatusPill>
+                    <span className="text-muted-foreground num">{formatDateTime(log.createdAt, locale)}</span>
+                  </div>
+                ))}
+                {tenantAudit.length === 0 && <div className="text-xs text-muted-foreground">{t("common.empty")}</div>}
+              </div>
+
               <div className="rounded-md border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-xs flex items-start gap-2">
                 <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
                 <span>{t("admin.demoOnly")}</span>
@@ -340,7 +381,8 @@ export default function AdminDashboardPage() {
       <CreateTenantSheet open={createOpen} onOpenChange={setCreateOpen} />
       <EditTenantSheet tenant={detailLive} open={editOpen} onOpenChange={setEditOpen} />
       {detailLive && <AddBranchSheet tenantId={detailLive.id} open={addBranchOpen} onOpenChange={setAddBranchOpen} />}
-    </div>
+      </div>
+    </AdminShell>
   );
 }
 
