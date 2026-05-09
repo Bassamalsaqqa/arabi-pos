@@ -183,8 +183,16 @@
     overflow-x: clip;
   }
 
+  /* Neutralize Radix scroll-lock compensation that otherwise shifts layout
+     when a Select/Dropdown opens. scrollbar-gutter on <html> already
+     reserves the gutter, so no compensation is needed. */
   body[data-scroll-locked] {
     margin-inline-end: 0 !important;
+    margin-right: 0 !important;
+    margin-left: 0 !important;
+    padding-right: 0 !important;
+    padding-left: 0 !important;
+    overflow: visible !important;
   }
 
   .num,
