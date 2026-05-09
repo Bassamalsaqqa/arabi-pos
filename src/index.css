@@ -167,6 +167,7 @@
 
   html {
     font-family: 'Cairo', 'Inter', system-ui, sans-serif;
+    scrollbar-gutter: stable;
   }
 
   html[dir="ltr"] {
@@ -178,6 +179,12 @@
     background: var(--gradient-canvas);
     background-attachment: fixed;
     font-feature-settings: "kern", "liga", "ss01";
+    /* Prevents Radix portal/scroll-lock scrollbar compensation from shifting the app when menus open. */
+    overflow-x: clip;
+  }
+
+  body[data-scroll-locked] {
+    margin-inline-end: 0 !important;
   }
 
   .num,
