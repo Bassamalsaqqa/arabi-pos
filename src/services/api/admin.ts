@@ -184,6 +184,14 @@ export const adminApi = {
     };
     users.push(owner);
 
+    createInitialSubscription(tenantId, tenant.plan, tenant.status);
+    appendAuditLog({
+      action: "tenant.created",
+      targetType: "tenant",
+      targetId: tenantId,
+      message: `Tenant ${tenant.name} created (${tenant.plan})`,
+    });
+
     return ok({ tenant: { ...tenant }, store: { ...store }, owner: { ...owner } });
   },
 
