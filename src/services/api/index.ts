@@ -13,6 +13,7 @@ import { supplierBillsApi } from "./supplierBills";
 import { customerDebtsApi } from "./customerDebts";
 import { reportsApi } from "./reports";
 import { adminApi } from "./admin";
+import { platformBillingApi } from "./platformBilling";
 
 export const api = {
   auth: authApi,
@@ -27,6 +28,7 @@ export const api = {
   customerDebts: customerDebtsApi,
   reports: reportsApi,
   admin: adminApi,
+  platform: platformBillingApi,
 };
 
 export type Api = typeof api;
