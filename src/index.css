@@ -183,16 +183,18 @@
     overflow-x: clip;
   }
 
-  /* Neutralize Radix scroll-lock compensation that otherwise shifts layout
-     when a Select/Dropdown opens. scrollbar-gutter on <html> already
-     reserves the gutter, so no compensation is needed. */
-  body[data-scroll-locked] {
-    margin-inline-end: 0 !important;
-    margin-right: 0 !important;
-    margin-left: 0 !important;
-    padding-right: 0 !important;
-    padding-left: 0 !important;
-    overflow: visible !important;
+  /* Neutralize Radix (react-remove-scroll) scroll-lock compensation.
+     `scrollbar-gutter: stable` on <html> already reserves the scrollbar
+     gutter, so no body padding/margin compensation is needed. We zero the
+     CSS variable Radix uses to compute the gap, and force the body to keep
+     its scrollbar reserved while locked — this prevents the right-side
+     swivel/glitch when a Select or DropdownMenu opens (RTL or LTR).
+     Higher specificity (html body) wins over Radix's injected styles. */
+  html body[data-scroll-locked] {
+    --removed-body-scroll-bar-size: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow-y: scroll !important;
   }
 
   .num,
