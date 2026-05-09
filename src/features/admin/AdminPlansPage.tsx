@@ -81,17 +81,20 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
   const { t } = useI18n();
   const [form, setForm] = useState<Partial<PlanDefinition>>({});
   const open = !!plan;
-  // reset form when opening
-  if (plan && form && Object.keys(form).length === 0) {
-    setForm({
-      monthlyPrice: plan.monthlyPrice,
-      yearlyPrice: plan.yearlyPrice,
-      maxBranches: plan.maxBranches,
-      maxUsers: plan.maxUsers,
-      maxProducts: plan.maxProducts,
-      active: plan.active,
-    });
-  }
+  useEffect(() => {
+    if (plan) {
+      setForm({
+        monthlyPrice: plan.monthlyPrice,
+        yearlyPrice: plan.yearlyPrice,
+        maxBranches: plan.maxBranches,
+        maxUsers: plan.maxUsers,
+        maxProducts: plan.maxProducts,
+        active: plan.active,
+      });
+    } else {
+      setForm({});
+    }
+  }, [plan]);
   return (
     <Sheet open={open} onOpenChange={(o) => { if (!o) { setForm({}); onClose(); } }}>
       <SheetContent className="w-full sm:max-w-md overflow-y-auto">
