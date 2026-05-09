@@ -44,17 +44,32 @@ export default function AdminInvoicesPage() {
 
   const voidMut = useMutation({ mutationFn: (id: string) => api.platform.voidInvoice(id), onSuccess: () => { invalidate(); toast.success(t("admin.invoices.void")); } });
 
+  const totals = useMemo(() => {
+    const due = invoices.filter((i) => i.status === "issued" || i.status === "overdue").reduce((s, i) => s + i.amount, 0);
+    const paid = invoices.filter((i) => i.status === "paid").reduce((s, i) => s + i.amount, 0);
+    return { due, paid, count: invoices.length };
+  }, [invoices]);
+
   return (
     <AdminShell>
-      <div className="mb-5 flex items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t("admin.invoices.title")}</h1>
-          <p className="text-sm text-muted-foreground mt-1">{t("admin.invoices.subtitle")}</p>
-        </div>
-        <Button onClick={() => setCreateOpen(true)} className="gap-2">
-          <Plus className="h-4 w-4" /> {t("admin.invoices.create")}
-        </Button>
-      </div>
+      <AdminPageHeader
+        eyebrow={t("admin.nav.invoices")}
+        title={t("admin.invoices.title")}
+        subtitle={t("admin.invoices.subtitle")}
+        icon={<FileText className="h-6 w-6" />}
+        actions={
+          <Button onClick={() => setCreateOpen(true)} className="gap-2">
+            <Plus className="h-4 w-4" /> {t("admin.invoices.create")}
+          </Button>
+        }
+        stats={
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <MicroStat tone="default" label={t("admin.invoices.title")} value={String(totals.count)} />
+            <MicroStat tone="info" label={t("admin.overview.invoicesDue")} value={formatMoney(totals.due, "ILS", locale)} />
+            <MicroStat tone="success" label={t("admin.invoice.status.paid")} value={formatMoney(totals.paid, "ILS", locale)} />
+          </div>
+        }
+      />
 
       <FilterBar>
         <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
@@ -86,22 +101,31 @@ export default function AdminInvoicesPage() {
               {filtered.map((i) => {
                 const tn = tenantById[i.tenantId];
                 return (
-                  <tr key={i.id}>
-                    <td className="p-3 font-mono text-xs">{i.invoiceNumber}</td>
-                    <td className="p-3">{tn?.name ?? i.tenantId}</td>
-                    <td className="p-3 text-end font-semibold num">{formatMoney(i.amount, i.currency, locale)}</td>
-                    <td className="p-3 hidden md:table-cell text-xs num">{formatDate(i.dueDate, locale)}</td>
-                    <td className="p-3 hidden lg:table-cell text-xs num">{formatDate(i.issuedAt, locale)}</td>
+                  <tr key={i.id} className="hover:bg-muted/30 transition-colors">
+                    <td className="p-3 font-mono text-xs text-primary">{i.invoiceNumber}</td>
+                    <td className="p-3">
+                      <div className="flex items-center gap-2.5">
+                        <TenantAvatar name={tn?.name} size="sm" />
+                        <span className="font-medium truncate">{tn?.name ?? i.tenantId}</span>
+                      </div>
+                    </td>
+                    <td className="p-3 text-end font-bold num">{formatMoney(i.amount, i.currency, locale)}</td>
+                    <td className="p-3 hidden md:table-cell text-xs num text-muted-foreground">{formatDate(i.dueDate, locale)}</td>
+                    <td className="p-3 hidden lg:table-cell text-xs num text-muted-foreground">{formatDate(i.issuedAt, locale)}</td>
                     <td className="p-3 text-center">
                       <StatusPill tone={STATUS_TONE[i.status]}>{t(`admin.invoice.status.${i.status}` as TranslationKey)}</StatusPill>
                     </td>
                     <td className="p-3 text-end">
                       <div className="inline-flex gap-1.5 justify-end">
                         {i.status !== "paid" && i.status !== "void" && (
-                          <Button size="sm" variant="outline" onClick={() => setPaying(i)}>{t("admin.invoices.markPaid")}</Button>
+                          <Button size="sm" variant="outline" onClick={() => setPaying(i)} className="gap-1.5">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> {t("admin.invoices.markPaid")}
+                          </Button>
                         )}
                         {i.status !== "void" && i.status !== "paid" && (
-                          <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => voidMut.mutate(i.id)}>{t("admin.invoices.void")}</Button>
+                          <Button size="sm" variant="outline" className="text-destructive hover:text-destructive gap-1.5" onClick={() => voidMut.mutate(i.id)}>
+                            <Ban className="h-3.5 w-3.5" /> {t("admin.invoices.void")}
+                          </Button>
                         )}
                       </div>
                     </td>
