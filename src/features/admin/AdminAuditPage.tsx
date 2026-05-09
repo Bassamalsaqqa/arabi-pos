@@ -54,7 +54,7 @@ export default function AdminAuditPage() {
                 <div className="relative">
                   <ActionGlyph action={log.action} />
                   {idx < logs.length - 1 && (
-                    <span className="absolute left-1/2 -translate-x-1/2 top-9 bottom-[-1rem] w-px bg-border" aria-hidden />
+                    <span className="absolute start-1/2 -translate-x-1/2 rtl:translate-x-1/2 top-9 bottom-[-1rem] w-px bg-border" aria-hidden />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
