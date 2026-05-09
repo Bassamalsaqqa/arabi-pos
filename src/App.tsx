@@ -64,7 +64,12 @@ const App = () => (
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/select-store" element={<ProtectedRoute><SelectStorePage /></ProtectedRoute>} />
                   <Route path="/admin/login" element={<AdminLoginPage />} />
-                  <Route path="/admin" element={<AdminProtectedRoute><AdminDashboardPage /></AdminProtectedRoute>} />
+                  <Route path="/admin" element={<Admin><AdminOverviewPage /></Admin>} />
+                  <Route path="/admin/tenants" element={<Admin><AdminDashboardPage /></Admin>} />
+                  <Route path="/admin/plans" element={<Admin><AdminPlansPage /></Admin>} />
+                  <Route path="/admin/subscriptions" element={<Admin><AdminSubscriptionsPage /></Admin>} />
+                  <Route path="/admin/invoices" element={<Admin><AdminInvoicesPage /></Admin>} />
+                  <Route path="/admin/audit" element={<Admin><AdminAuditPage /></Admin>} />
                   <Route path="/" element={<Protected><DashboardPage /></Protected>} />
                   <Route path="/pos" element={<Protected><PosPage /></Protected>} />
                   <Route path="/orders" element={<Protected><OrdersPage /></Protected>} />
