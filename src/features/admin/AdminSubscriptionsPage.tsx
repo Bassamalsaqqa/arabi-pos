@@ -45,7 +45,7 @@ export default function AdminSubscriptionsPage() {
   }, [subs, statusFilter, planFilter]);
 
   const tenantById = useMemo(() => Object.fromEntries(tenants.map((tn) => [tn.id, tn])), [tenants]);
-  const planById = useMemo(() => Object.fromEntries(plans.map((p) => [p.id, p])), [plans]);
+  
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin", "subscriptions"] });
