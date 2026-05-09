@@ -1,16 +1,15 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 import { api } from "@/services/api";
-import { useI18n, formatDate, formatMoney } from "@/i18n/I18nProvider";
+import { useI18n, formatDate, formatDateTime, formatMoney } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Shield, LogOut, Search, Store as StoreIcon, Users, TrendingUp, Globe, Info, ExternalLink, Plus, Pencil, AlertTriangle } from "lucide-react";
+import { Search, Store as StoreIcon, Users, TrendingUp, Info, ExternalLink, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
-import type { Tenant, PlatformInvoice } from "@/types";
+import type { Tenant } from "@/types";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
 import { FilterBar } from "@/components/PageHeader";
 import { CreateTenantSheet, EditTenantSheet, AddBranchSheet } from "./components/TenantForms";
@@ -63,9 +62,8 @@ function StatusBadge({ status }: { status: Tenant["status"] }) {
 }
 
 export default function AdminDashboardPage() {
-  const { t, locale, setLocale } = useI18n();
+  const { t, locale } = useI18n();
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const { data: tenants = [] } = useQuery({ queryKey: ["admin", "tenants"], queryFn: () => api.admin.listTenants() });
   const [search, setSearch] = useState("");
   const [planFilter, setPlanFilter] = useState<"all" | Tenant["plan"]>("all");
@@ -81,6 +79,22 @@ export default function AdminDashboardPage() {
   const { data: branches = [] } = useQuery({
     queryKey: ["admin", "tenant-branch-stats", detailLive?.id],
     queryFn: () => api.admin.listTenantBranchStats(detailLive!.id),
+    enabled: !!detailLive,
+  });
+
+  const { data: subscription = null } = useQuery({
+    queryKey: ["admin", "subscription", detailLive?.id],
+    queryFn: () => api.platform.getSubscriptionByTenant(detailLive!.id),
+    enabled: !!detailLive,
+  });
+  const { data: tenantInvoices = [] } = useQuery({
+    queryKey: ["admin", "tenant-invoices", detailLive?.id],
+    queryFn: () => api.platform.getInvoicesForTenant(detailLive!.id),
+    enabled: !!detailLive,
+  });
+  const { data: tenantAudit = [] } = useQuery({
+    queryKey: ["admin", "tenant-audit", detailLive?.id],
+    queryFn: () => api.platform.listAuditLogs({ targetId: detailLive!.id, limit: 3 }),
     enabled: !!detailLive,
   });
 
@@ -114,40 +128,9 @@ export default function AdminDashboardPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "tenants"] }),
   });
 
-  const handleLogout = async () => {
-    await api.admin.logout();
-    toast.success(t("nav.logout"));
-    navigate("/admin/login", { replace: true });
-  };
-
   return (
-    <div className="min-h-screen bg-background">
-      {/* Top bar */}
-      <header className="bg-slate-900 text-white">
-        <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between max-w-[1600px] mx-auto">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-white/10 flex items-center justify-center">
-              <Shield className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="font-bold leading-tight">{t("admin.title")}</div>
-              <div className="text-xs text-white/60">{t("admin.subtitle")}</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setLocale(locale === "ar" ? "en" : "ar")} className="gap-2 text-white hover:bg-white/10 hover:text-white">
-              <Globe className="h-4 w-4" />
-              {locale === "ar" ? "EN" : "AR"}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={handleLogout} className="gap-2 text-white hover:bg-white/10 hover:text-white">
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">{t("nav.logout")}</span>
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto">
+    <AdminShell>
+      <div>
         <div className="mb-4 flex items-start gap-2 rounded-md border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-sm">
           <Info className="h-4 w-4 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
           <span>{t("admin.demoBanner")}</span>
@@ -341,6 +324,47 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              {/* Platform billing summary */}
+              <div className="rounded-md border p-3 space-y-2">
+                <div className="font-semibold text-sm">{t("admin.subscriptions.title")}</div>
+                {subscription ? (
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <DetailItem label={t("admin.subscriptions.status")} value={t(`admin.subscription.status.${subscription.status}` as TranslationKey)} />
+                    <DetailItem label={t("admin.subscriptions.startsAt")} value={formatDate(subscription.startsAt, locale)} />
+                    {subscription.trialEndsAt && <DetailItem label={t("admin.subscriptions.trialEndsAt")} value={formatDate(subscription.trialEndsAt, locale)} />}
+                    <DetailItem label={t("admin.subscriptions.currentPeriod")} value={`${formatDate(subscription.currentPeriodStartsAt, locale)} → ${formatDate(subscription.currentPeriodEndsAt, locale)}`} />
+                    {subscription.renewsAt && <DetailItem label={t("admin.subscriptions.renewsAt")} value={formatDate(subscription.renewsAt, locale)} />}
+                  </div>
+                ) : (
+                  <div className="text-xs text-muted-foreground">{t("common.empty")}</div>
+                )}
+              </div>
+
+              <div className="rounded-md border p-3 space-y-2">
+                <div className="font-semibold text-sm">{t("admin.invoices.title")}</div>
+                {tenantInvoices.slice(0, 3).map((i) => (
+                  <div key={i.id} className="flex items-center justify-between text-xs">
+                    <span className="font-mono">{i.invoiceNumber}</span>
+                    <span className="num">{formatMoney(i.amount, i.currency, locale)}</span>
+                    <StatusPill tone={i.status === "paid" ? "success" : i.status === "overdue" ? "danger" : i.status === "void" ? "neutral" : "info"}>
+                      {t(`admin.invoice.status.${i.status}` as TranslationKey)}
+                    </StatusPill>
+                  </div>
+                ))}
+                {tenantInvoices.length === 0 && <div className="text-xs text-muted-foreground">{t("common.empty")}</div>}
+              </div>
+
+              <div className="rounded-md border p-3 space-y-2">
+                <div className="font-semibold text-sm">{t("admin.audit.title")}</div>
+                {tenantAudit.map((log) => (
+                  <div key={log.id} className="text-xs flex items-center justify-between gap-2">
+                    <StatusPill tone="neutral">{t(`admin.audit.action.${log.action}` as TranslationKey)}</StatusPill>
+                    <span className="text-muted-foreground num">{formatDateTime(log.createdAt, locale)}</span>
+                  </div>
+                ))}
+                {tenantAudit.length === 0 && <div className="text-xs text-muted-foreground">{t("common.empty")}</div>}
+              </div>
+
               <div className="rounded-md border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-xs flex items-start gap-2">
                 <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
                 <span>{t("admin.demoOnly")}</span>
@@ -357,7 +381,7 @@ export default function AdminDashboardPage() {
       <CreateTenantSheet open={createOpen} onOpenChange={setCreateOpen} />
       <EditTenantSheet tenant={detailLive} open={editOpen} onOpenChange={setEditOpen} />
       {detailLive && <AddBranchSheet tenantId={detailLive.id} open={addBranchOpen} onOpenChange={setAddBranchOpen} />}
-    </div>
+    </AdminShell>
   );
 }
 
