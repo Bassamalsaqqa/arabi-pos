@@ -13,6 +13,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { RefreshCw, CalendarPlus, Pause, Play, X } from "lucide-react";
+import { AdminPageHeader, MicroStat, TenantAvatar } from "./components/AdminBits";
 
 const STATUS_TONE: Record<SubscriptionStatus, StatusPillTone> = {
   trialing: "warning",
