@@ -11,8 +11,12 @@ import type {
   Expense,
   ModifierGroup,
   Order,
+  PlanDefinition,
+  PlatformAuditLog,
+  PlatformInvoice,
   Product,
   Store,
+  Subscription,
   Supplier,
   SupplierBill,
   Tenant,
@@ -425,4 +429,157 @@ export const orders: Order[] = [
   mkOrder("o_akm_1", "s_ak_market", "u_ak_mgr", 4, { method: "cash", items: [{ pid: "p_akm_1", qty: 4 }, { pid: "p_akm_4", qty: 2 }] }),
   mkOrder("o_akm_2", "s_ak_market", "u_ak_mgr", 5, { method: "card", items: [{ pid: "p_akm_6", qty: 1 }] }),
   mkOrder("o_dc_1", "s_dc_cafe", "u_dc_csh", 6, { method: "cash", items: [{ pid: "p_dc_1", qty: 2 }] }),
+];
+
+// ============================================================================
+// Platform billing (mock): plans, subscriptions, invoices, audit log.
+// ============================================================================
+
+const days = (n: number) => 86400000 * n;
+const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+
+export const planDefinitions: PlanDefinition[] = [
+  {
+    id: "plan_trial",
+    code: "trial",
+    name: "Trial",
+    nameAr: "تجريبي",
+    monthlyPrice: 0,
+    yearlyPrice: 0,
+    currency: "ILS",
+    maxBranches: 1,
+    maxUsers: 3,
+    maxProducts: 50,
+    features: ["POS", "Reports", "Basic inventory"],
+    active: true,
+    sortOrder: 1,
+  },
+  {
+    id: "plan_basic",
+    code: "basic",
+    name: "Basic",
+    nameAr: "أساسية",
+    monthlyPrice: 49,
+    yearlyPrice: 490,
+    currency: "ILS",
+    maxBranches: 1,
+    maxUsers: 5,
+    maxProducts: 500,
+    features: ["POS", "Reports", "Inventory", "Suppliers"],
+    active: true,
+    sortOrder: 2,
+  },
+  {
+    id: "plan_pro",
+    code: "pro",
+    name: "Pro",
+    nameAr: "احترافية",
+    monthlyPrice: 99,
+    yearlyPrice: 990,
+    currency: "ILS",
+    maxBranches: 3,
+    maxUsers: 20,
+    maxProducts: 5000,
+    features: ["Multi-branch POS", "Advanced reports", "Inventory", "Suppliers", "Customer debt"],
+    active: true,
+    sortOrder: 3,
+  },
+];
+
+function seedSubscription(tenant: Tenant): Subscription {
+  const planId =
+    tenant.plan === "trial" ? "plan_trial" : tenant.plan === "basic" ? "plan_basic" : "plan_pro";
+  const startsAt = tenant.createdAt;
+  const periodStart = iso(-days(5));
+  const periodEnd = iso(days(25));
+  let status: Subscription["status"] = "active";
+  let trialEndsAt: string | undefined;
+  if (tenant.status === "trial") {
+    status = "trialing";
+    trialEndsAt = iso(days(7));
+  } else if (tenant.status === "suspended") {
+    status = "suspended";
+  } else if (tenant.billingStatus === "overdue") {
+    status = "past_due";
+  }
+  return {
+    id: `sub_${tenant.id}`,
+    tenantId: tenant.id,
+    planId,
+    status,
+    startsAt,
+    trialEndsAt,
+    currentPeriodStartsAt: periodStart,
+    currentPeriodEndsAt: periodEnd,
+    renewsAt: periodEnd,
+    billingStatus: tenant.billingStatus ?? "ok",
+  };
+}
+
+export const subscriptions: Subscription[] = tenants.map(seedSubscription);
+
+export const platformInvoices: PlatformInvoice[] = [
+  {
+    id: "pinv_ak_1",
+    tenantId: "t_abu_khalaf",
+    subscriptionId: "sub_t_abu_khalaf",
+    invoiceNumber: "INV-2026-0001",
+    amount: 99,
+    currency: "ILS",
+    periodStart: iso(-days(35)),
+    periodEnd: iso(-days(5)),
+    issuedAt: iso(-days(35)),
+    dueDate: iso(-days(20)),
+    status: "paid",
+    paidAt: iso(-days(18)),
+    paymentMethod: "transfer",
+  },
+  {
+    id: "pinv_ak_2",
+    tenantId: "t_abu_khalaf",
+    subscriptionId: "sub_t_abu_khalaf",
+    invoiceNumber: "INV-2026-0002",
+    amount: 99,
+    currency: "ILS",
+    periodStart: iso(-days(5)),
+    periodEnd: iso(days(25)),
+    issuedAt: iso(-days(5)),
+    dueDate: iso(days(10)),
+    status: "issued",
+  },
+  {
+    id: "pinv_dc_1",
+    tenantId: "t_demo_cafe",
+    subscriptionId: "sub_t_demo_cafe",
+    invoiceNumber: "INV-2026-0003",
+    amount: 0,
+    currency: "ILS",
+    periodStart: iso(-days(14)),
+    periodEnd: iso(days(16)),
+    issuedAt: iso(-days(14)),
+    dueDate: iso(days(2)),
+    status: "draft",
+    note: "Trial — no charge yet",
+  },
+];
+
+export const auditLogs: PlatformAuditLog[] = [
+  {
+    id: "log_seed_1",
+    actorAdminId: "admin_1",
+    action: "tenant.created",
+    targetType: "tenant",
+    targetId: "t_abu_khalaf",
+    message: "Seeded tenant Abu Khalaf",
+    createdAt: iso(-days(200)),
+  },
+  {
+    id: "log_seed_2",
+    actorAdminId: "admin_1",
+    action: "invoice.paid",
+    targetType: "invoice",
+    targetId: "pinv_ak_1",
+    message: "Invoice INV-2026-0001 paid",
+    createdAt: iso(-days(18)),
+  },
 ];

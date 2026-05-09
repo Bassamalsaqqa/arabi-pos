@@ -1,97 +1,96 @@
-# SaaS Admin Tenant Lifecycle UI
+# Plan: SaaS Admin Control Panel
 
-Frontend-only mock. No backend, no Supabase, no DB. No visual redesign. Build/lint/tests must stay green. UI must keep using `src/services/api/*` (no direct `mockData` imports outside the api layer).
+Upgrade the single-page admin dashboard into a proper admin shell with five sub-routes, and add mock subscription / invoice / audit-log domains around the existing tenant lifecycle. Frontend + mock only.
 
-## 1. Mock API surface — `src/services/api/admin.ts`
+## 1. Types (`src/types/index.ts`)
 
-Add these methods (mutating the centralized `mockData` arrays via the api module — UI never imports `mockData`):
+Add (alongside existing `Tenant`):
 
-- `createTenant(payload)` → returns `{ tenant, store, owner }`
-  - Required: `name`, `companyCode`, `ownerName`, `ownerUsername`, initial branch `name`.
-  - `companyCode` normalized to lowercase; rejects duplicates with `DuplicateCompanyCodeError`.
-  - Creates: tenant (defaults `billingMode: "manual"`, `monthlyRevenue: 0`, `storesCount: 1`, `usersCount: 1`), one initial store via internal `makeStore`-style builder (currency `ILS`, locale `ar`), one owner user with `role: "owner"`, `username` from payload, `storeIds: [newStoreId]`, `active: true`.
-- `updateTenant(id, patch)` → patch `name`, `nameAr`, `plan`, `status`, `billingStatus`, `city`, `ownerName`, `ownerEmail`. Keeps existing `setTenantStatus` working.
-- `createTenantStore(tenantId, payload)` → adds a `Store` (branchType, businessType, address, phone, currency `ILS`, default settings/sidebar/theme). Bumps `tenant.storesCount`. Grants tenant owner access (`storeIds.push(newId)`) and any user with `role === "manager"`.
-- `listTenantStores(tenantId)` → returns only stores for that tenant.
-- `listTenantUsers(tenantId)` → for users count + showing in detail.
-- `getTenantDetails(id)` → tenant + counts (`branches`, `users`, `monthlyRevenue`) + plan limit info.
+- `PlanDefinition` — `id, code: TenantPlan, name, nameAr, monthlyPrice, yearlyPrice, currency: "ILS", maxBranches, maxUsers, maxProducts?, features: string[], active, sortOrder`
+- `SubscriptionStatus = "trialing" | "active" | "past_due" | "suspended" | "cancelled" | "expired"`
+- `Subscription` — fields per spec (tenantId, planId, status, dates, billingStatus, manualNote)
+- `PlatformInvoiceStatus = "draft" | "issued" | "paid" | "overdue" | "void"`
+- `PlatformInvoice` — fields per spec (currency default `"ILS"`)
+- `PlatformAuditAction` union (`tenant.created | branch.created | tenant.suspended | tenant.activated | plan.changed | subscription.extended | subscription.paused | subscription.resumed | subscription.cancelled | invoice.created | invoice.paid | invoice.voided | impersonation.demo`)
+- `PlatformAuditLog` — `id, actorAdminId, action, targetType, targetId, message, createdAt`
 
-To avoid UI importing `mockData`, expose seed/builder helpers inside `mockData.ts` (e.g. export `makeStore`, `makeSettings`) and call them from `admin.ts`. Use existing `uid()` from `_utils`.
+## 2. Mock data + API
 
-Plan limits constant in `admin.ts`:
+- `src/services/api/mockData.ts`: add in-memory arrays `planDefinitions`, `subscriptions`, `platformInvoices`, `auditLogs` plus seed helpers. Seed one subscription per existing tenant (status derived from `tenant.status`/`plan`) and 1–2 sample issued/paid invoices per tenant. Default currency `ILS`. Stays the only place mock data lives.
+- New module `src/services/api/platformBilling.ts` exposing all plan / subscription / invoice / audit methods listed in the spec, plus an internal `audit(action, …)` helper. Re-exported through `src/services/api/index.ts` as `api.platform`.
+- Extend `src/services/api/admin.ts`:
+  - On `createTenant` → also call `platformBilling.createInitialSubscription(tenantId, plan)`; append `tenant.created` audit log.
+  - On `createTenantStore` → audit `branch.created`.
+  - On `setTenantStatus`/`updateTenant` plan/status changes → call `platformBilling.changeTenantPlan` or status sync, append matching audit logs.
+- Mark-paid / void / extend / pause / resume / cancel all mutate in-memory and append audit entries. Suspending a tenant flips the subscription to `suspended`; resuming returns it to `active`/`trialing` based on date fields.
+
+## 3. Admin shell + routing (`src/App.tsx`, `src/features/admin/`)
+
+- New `AdminShell` component: renders the existing dark top bar plus a horizontal sub-nav with links to Overview / Tenants / Plans / Subscriptions / Invoices / Audit. Active link uses `NavLink`. Reuses current visual tokens (no redesign).
+- Routes (all wrapped in `AdminProtectedRoute`):
+  - `/admin` → `AdminOverviewPage` (new dashboard described in §4)
+  - `/admin/tenants` → `AdminTenantsPage` (existing tenant table + lifecycle UI moved out of `AdminDashboardPage`)
+  - `/admin/plans` → `AdminPlansPage`
+  - `/admin/subscriptions` → `AdminSubscriptionsPage`
+  - `/admin/invoices` → `AdminInvoicesPage`
+  - `/admin/audit` → `AdminAuditPage`
+- `AdminDashboardPage.tsx` is split: keep file as thin wrapper or delete and replace with `AdminOverviewPage`. Tenant table/sheet logic moves into `AdminTenantsPage` (no behavioral change). Tenant detail sheet gets new Subscription / Invoices / Audit sections that read from `api.platform`.
+
+## 4. Page contents (mock-only, current visual language)
+
+- **Overview**: stat cards (total tenants, active subs, trialing, past-due/overdue, MRR mock = sum of plan monthly prices for active subs in ILS, invoices due count). Two side panels: recent tenants (last 5) and recent audit logs (last 10). Quick-link buttons to other admin routes. Reuses `StatCard`, `StatusPill`, `FilterBar`.
+- **Plans**: card grid for `trial/basic/pro` with prices, limits, features, active toggle. Edit dialog (Sheet) updates plan via `api.platform.updatePlan`. Mock-only banner.
+- **Subscriptions**: filterable table (status, plan). Row actions: change plan, extend period (date picker → `extendSubscription`), pause/resume, cancel. Subscription dates rendered using existing `formatDate`.
+- **Invoices**: filterable table by status. "Create manual invoice" sheet (tenant + subscription select, period range, amount, due date, currency = ILS default, note). Row actions: mark paid (date + method + note), void. Invoice number auto-generated `INV-YYYY-####`.
+- **Audit**: chronological list/table of `PlatformAuditLog` entries with timestamp, action label, target name (tenant/branch/invoice resolved by id), message. Filter by action.
+
+## 5. i18n (`src/i18n/dictionaries.ts`)
+
+Add Arabic + English keys for all new labels: `admin.nav.*`, `admin.plans.*`, `admin.subscriptions.*`, `admin.subscription.status.*`, `admin.invoices.*`, `admin.invoice.status.*`, `admin.audit.*`, `admin.audit.action.*`, plus shared labels (trial ends, current period, renewal date, extend, change plan, mark paid, void, manual invoice). Keep ILS formatting via existing `formatMoney`.
+
+## 6. Tests (`src/test/`)
+
+New `src/test/platform-billing.test.ts` covering:
+
+- `createTenant` creates a `Subscription` + `tenant.created` audit log
+- `changeTenantPlan` updates `tenant.plan` and `subscription.planId` and audits `plan.changed`
+- `setTenantStatus("suspended")` flips subscription to `suspended` and audits `tenant.suspended`
+- `createInvoice` then `markInvoicePaid` updates status/`paidAt` and audits `invoice.paid`
+- `voidInvoice` sets status `void` and audits `invoice.voided`
+- `getInvoicesForTenant` filters correctly
+- audit log appended for tenant creation, plan change, invoice payment
+
+Existing `admin-tenants.test.ts` / `saas.test.ts` updated only where signatures changed; no behavior regressions.
+
+## 7. Docs
+
+Update `docs/SAAS_FRONTEND_CONTEXT.md`:
+
+- New admin routes list
+- Plan management model (mock plan editor, ILS, monthly/yearly)
+- Subscription date semantics (`startsAt`, `currentPeriodStart/End`, `trialEndsAt`, `renewsAt`, `graceEndsAt`)
+- Manual invoice model (`INV-YYYY-####`, statuses, mark-paid/void)
+- Audit log model and which actions are recorded
+- Known mock limitations (in-memory only, no email, no payments, manual MRR, impersonation demo-only)
+- Backend enforcement notes (what server must own: invoice numbering, period rollover, grace logic, audit immutability)
+
+## 8. Verification
+
+Run `npm run build`, `npm run lint`, `npm run test`. Report exact output, list of new/changed files, the new admin routes, and any honest limitations.
+
+## Constraints respected
+
+- No backend / Supabase / DB.
+- No POS workflow or visual redesign changes.
+- All admin data flows through `src/services/api/admin.ts` and the new `src/services/api/platformBilling.ts`; UI never imports `mockData`.
+- RTL/LTR handled by existing `I18nProvider` and logical Tailwind utilities.
+
+```text
+/admin
+  ├── overview   (stats + recent activity)
+  ├── tenants    (existing table + lifecycle)
+  ├── plans      (trial / basic / pro editor)
+  ├── subscriptions (status + period actions)
+  ├── invoices   (manual ILS invoices)
+  └── audit      (platform action log)
 ```
-trial: { branches: 1, users: 3 }
-basic: { branches: 1, users: 5 }
-pro:   { branches: 3, users: 20 }
-```
-Expose `getPlanLimits(plan)` and `getTenantUsage(tenantId)`. No hard enforcement — UI shows a warning badge when usage exceeds limits.
-
-Errors: export `DuplicateCompanyCodeError`, `ValidationError` (empty required fields).
-
-## 2. Admin UI — `src/features/admin/AdminDashboardPage.tsx`
-
-Keep current layout, top bar, stat cards, filter bar, and table. Additions:
-
-- **Toolbar button**: "Create Company" opens a `Sheet` with a creation form.
-- **Plan-limit warning badge** next to plan in table when usage exceeds limits (use existing `StatusPill` with `warning` tone).
-- **Tenant detail Sheet** expanded:
-  - Show: company code (LTR), plan, status, billing status (StatusPill), branches count, users count, monthly revenue (mock), manual billing note, demo-only impersonation notice (already there).
-  - "Edit Company" button → opens edit form (same Sheet swap or a sub-section with form fields).
-  - **Branches list**: table inside the Sheet listing tenant stores via `api.admin.listTenantStores(detail.id)`. Columns: name (with Arabic), branch type, address. "Add Branch" button → small inline form/Sheet.
-
-Split into focused components inside `src/features/admin/components/`:
-- `CreateTenantSheet.tsx`
-- `EditTenantSheet.tsx`
-- `TenantDetailSheet.tsx` (refactor of inline Sheet content)
-- `TenantBranchesList.tsx` + `AddBranchDialog.tsx`
-- `PlanLimitBadge.tsx`
-
-All forms use existing shadcn primitives (`Input`, `Select`, `Label`, `Button`). RTL-safe Tailwind utilities (`ms/me/ps/pe`).
-
-## 3. Auth interaction
-
-No change to `auth.ts` API. Newly created tenants are immediately mock-loginable because `authApi.login` reads from the same `tenants/users/stores` arrays. Verified via test.
-
-## 4. i18n — `src/i18n/dictionaries.ts`
-
-Add Arabic + English keys:
-- `admin.createCompany`, `admin.editCompany`, `admin.companyCode`, `admin.companyName`, `admin.companyNameAr`, `admin.ownerUsername`, `admin.ownerName`, `admin.ownerEmail`, `admin.initialBranch`, `admin.addBranch`, `admin.branches`, `admin.branchName`, `admin.branchNameAr`, `admin.branchType`, `admin.businessType`, `admin.address`, `admin.phone`, `admin.billingStatus`, `admin.billingStatus.{ok,due,overdue,paused}`, `admin.manualBilling`, `admin.planLimits`, `admin.planLimitsExceeded`, `admin.tenantCreated`, `admin.tenantUpdated`, `admin.companyCodeExists`, `admin.loginAvailable`, `admin.branchType.{main,market,cafe,warehouse,other}`, `admin.required`.
-
-No hardcoded English strings inside components except literal codes/usernames (LTR with `dir="ltr"`).
-
-## 5. Tests — `src/test/admin-tenants.test.ts`
-
-Cover:
-1. `createTenant` returns tenant + store + owner; tenant `storesCount === 1`, `usersCount === 1`.
-2. Duplicate `companyCode` throws `DuplicateCompanyCodeError`.
-3. Newly created active tenant: `authApi.login(code, owner, "x")` succeeds.
-4. Newly created suspended tenant: login throws `TenantSuspendedError`.
-5. `createTenantStore` adds store under tenant; `tenant.storesCount` incremented; owner gains access (`storeIds` updated).
-6. `listTenantStores(tenantId)` returns only stores for that tenant (no leakage from other tenants).
-
-Use existing test setup (`vitest`, `localStorage` shim).
-
-## 6. Docs — `docs/SAAS_FRONTEND_CONTEXT.md`
-
-Append sections:
-- **Admin-created tenant flow** — fields, defaults, immediate login.
-- **Mock password behavior** — admin sets username only; password remains any non-empty string at login time.
-- **Plan limits** — table with values, warning-only enforcement.
-- **Branch creation behavior** — owner auto-granted access, defaults (currency ILS, locale ar).
-- **Known limitations** — limits not enforced at creation, owner is the only user auto-created, branch type purely cosmetic, no email validation.
-
-## 7. Verification
-
-Run exactly:
-- `npm run build`
-- `npm run lint`
-- `npm run test`
-
-Return changed files, demo steps:
-1. `/admin/login` → any creds.
-2. Click "Create Company", fill (e.g. `companyCode: my-shop`, owner `owner`, branch `Main`), submit.
-3. Logout → `/login` → company `my-shop`, user `owner`, password `anything` → enters POS.
-
-## Non-goals
-
-- No edits to POS pages, no changes to `auth.ts` signatures, no schema changes outside additive `admin.ts` methods, no new routes.
