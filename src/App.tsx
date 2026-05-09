@@ -28,7 +28,16 @@ import SettingsPage from "@/features/settings/SettingsPage";
 import UsersPage from "@/features/users/UsersPage";
 import AdminLoginPage from "@/features/admin/AdminLoginPage";
 import AdminDashboardPage from "@/features/admin/AdminDashboardPage";
+import AdminOverviewPage from "@/features/admin/AdminOverviewPage";
+import AdminPlansPage from "@/features/admin/AdminPlansPage";
+import AdminSubscriptionsPage from "@/features/admin/AdminSubscriptionsPage";
+import AdminInvoicesPage from "@/features/admin/AdminInvoicesPage";
+import AdminAuditPage from "@/features/admin/AdminAuditPage";
 import AdminProtectedRoute from "@/features/admin/AdminProtectedRoute";
+
+const Admin = ({ children }: { children: React.ReactNode }) => (
+  <AdminProtectedRoute>{children}</AdminProtectedRoute>
+);
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient({
