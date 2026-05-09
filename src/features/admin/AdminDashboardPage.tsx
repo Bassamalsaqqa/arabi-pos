@@ -15,6 +15,7 @@ import { FilterBar } from "@/components/PageHeader";
 import { CreateTenantSheet, EditTenantSheet, AddBranchSheet } from "./components/TenantForms";
 import { PLAN_LIMITS } from "@/services/api/admin";
 import { AdminShell } from "./AdminShell";
+import { AdminPageHeader, MicroStat } from "./components/AdminBits";
 
 const PLAN_TONE: Record<Tenant["plan"], StatusPillTone> = {
   trial: "neutral",
