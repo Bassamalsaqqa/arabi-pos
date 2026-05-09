@@ -65,12 +65,29 @@ export default function AdminSubscriptionsPage() {
     onSuccess: () => { invalidate(); toast.success(t("admin.subscriptions.extend")); setExtendOf(null); },
   });
 
+  const summary = useMemo(() => ({
+    trialing: subs.filter((s) => s.status === "trialing").length,
+    active: subs.filter((s) => s.status === "active").length,
+    pastDue: subs.filter((s) => s.status === "past_due").length,
+    cancelled: subs.filter((s) => s.status === "cancelled" || s.status === "expired").length,
+  }), [subs]);
+
   return (
     <AdminShell>
-      <div className="mb-5">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t("admin.subscriptions.title")}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{t("admin.subscriptions.subtitle")}</p>
-      </div>
+      <AdminPageHeader
+        eyebrow={t("admin.nav.subscriptions")}
+        title={t("admin.subscriptions.title")}
+        subtitle={t("admin.subscriptions.subtitle")}
+        icon={<RefreshCw className="h-6 w-6" />}
+        stats={
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <MicroStat tone="warning" label={t("admin.subscription.status.trialing")} value={String(summary.trialing)} />
+            <MicroStat tone="success" label={t("admin.subscription.status.active")} value={String(summary.active)} />
+            <MicroStat tone="danger" label={t("admin.subscription.status.past_due")} value={String(summary.pastDue)} />
+            <MicroStat tone="default" label={t("admin.subscription.status.cancelled")} value={String(summary.cancelled)} />
+          </div>
+        }
+      />
 
       <FilterBar>
         <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
@@ -107,12 +124,16 @@ export default function AdminSubscriptionsPage() {
             <tbody className="divide-y">
               {filtered.map((s) => {
                 const tn = tenantById[s.tenantId];
-                const p = planById[s.planId];
                 return (
-                  <tr key={s.id}>
+                  <tr key={s.id} className="hover:bg-muted/30 transition-colors">
                     <td className="p-3">
-                      <div className="font-medium">{tn?.name ?? s.tenantId}</div>
-                      <div className="text-xs text-muted-foreground" dir="ltr">{tn?.companyCode}</div>
+                      <div className="flex items-center gap-3">
+                        <TenantAvatar name={tn?.name} size="sm" />
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">{tn?.name ?? s.tenantId}</div>
+                          <div className="text-xs text-muted-foreground" dir="ltr">{tn?.companyCode}</div>
+                        </div>
+                      </div>
                     </td>
                     <td className="p-3">
                       <Select value={s.planId} onValueChange={(planId) => changePlan.mutate({ tenantId: s.tenantId, planId })}>
@@ -125,19 +146,27 @@ export default function AdminSubscriptionsPage() {
                     <td className="p-3 text-center">
                       <StatusPill tone={STATUS_TONE[s.status]}>{t(`admin.subscription.status.${s.status}` as TranslationKey)}</StatusPill>
                     </td>
-                    <td className="p-3 hidden md:table-cell text-xs num">
+                    <td className="p-3 hidden md:table-cell text-xs num text-muted-foreground">
                       {formatDate(s.currentPeriodStartsAt, locale)} → {formatDate(s.currentPeriodEndsAt, locale)}
                     </td>
-                    <td className="p-3 hidden lg:table-cell text-xs num">{s.renewsAt ? formatDate(s.renewsAt, locale) : "—"}</td>
+                    <td className="p-3 hidden lg:table-cell text-xs num text-muted-foreground">{s.renewsAt ? formatDate(s.renewsAt, locale) : "—"}</td>
                     <td className="p-3 text-end">
                       <div className="inline-flex gap-1.5 flex-wrap justify-end">
-                        <Button size="sm" variant="outline" onClick={() => setExtendOf(s)}>{t("admin.subscriptions.extend")}</Button>
+                        <Button size="sm" variant="outline" onClick={() => setExtendOf(s)} className="gap-1.5">
+                          <CalendarPlus className="h-3.5 w-3.5" /> {t("admin.subscriptions.extend")}
+                        </Button>
                         {s.status === "suspended" || s.status === "cancelled" ? (
-                          <Button size="sm" variant="outline" onClick={() => resume.mutate(s.id)}>{t("admin.subscriptions.resume")}</Button>
+                          <Button size="sm" variant="outline" onClick={() => resume.mutate(s.id)} className="gap-1.5">
+                            <Play className="h-3.5 w-3.5" /> {t("admin.subscriptions.resume")}
+                          </Button>
                         ) : (
-                          <Button size="sm" variant="outline" onClick={() => pause.mutate(s.id)}>{t("admin.subscriptions.pause")}</Button>
+                          <Button size="sm" variant="outline" onClick={() => pause.mutate(s.id)} className="gap-1.5">
+                            <Pause className="h-3.5 w-3.5" /> {t("admin.subscriptions.pause")}
+                          </Button>
                         )}
-                        <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => cancel.mutate(s.id)}>{t("admin.subscriptions.cancel")}</Button>
+                        <Button size="sm" variant="outline" className="text-destructive hover:text-destructive gap-1.5" onClick={() => cancel.mutate(s.id)}>
+                          <X className="h-3.5 w-3.5" /> {t("admin.subscriptions.cancel")}
+                        </Button>
                       </div>
                     </td>
                   </tr>
