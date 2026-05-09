@@ -130,18 +130,26 @@ export default function AdminDashboardPage() {
 
   return (
     <AdminShell>
+      <AdminPageHeader
+        eyebrow={t("admin.nav.tenants")}
+        title={t("admin.tenants")}
+        subtitle={t("admin.demoBanner")}
+        icon={<StoreIcon className="h-6 w-6" />}
+        actions={
+          <Button onClick={() => setCreateOpen(true)} className="gap-2">
+            <Plus className="h-4 w-4" /> {t("admin.createCompany")}
+          </Button>
+        }
+        stats={
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <MicroStat tone="default" label={t("admin.tenants.total")} value={String(tenants.length)} />
+            <MicroStat tone="success" label={t("admin.tenants.active")} value={String(stats.active)} />
+            <MicroStat tone="warning" label={t("admin.tenants.trial")} value={String(stats.trial)} />
+            <MicroStat tone="danger" label={t("admin.tenants.suspended")} value={String(stats.suspended)} />
+          </div>
+        }
+      />
       <div>
-        <div className="mb-4 flex items-start gap-2 rounded-md border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-sm">
-          <Info className="h-4 w-4 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
-          <span>{t("admin.demoBanner")}</span>
-        </div>
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <StatCard label={t("admin.tenants.total")} value={String(tenants.length)} icon={<StoreIcon className="h-5 w-5" />} />
-          <StatCard label={t("admin.tenants.active")} value={String(stats.active)} icon={<StoreIcon className="h-5 w-5" />} tone="success" />
-          <StatCard label={t("admin.users")} value={String(stats.users)} icon={<Users className="h-5 w-5" />} />
-          <StatCard label={t("admin.mrr")} value={formatMoney(stats.mrr, "USD", locale)} icon={<TrendingUp className="h-5 w-5" />} tone="success" />
-        </div>
 
         <FilterBar>
           <div className="relative flex-1">
