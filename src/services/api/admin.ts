@@ -232,6 +232,12 @@ export const adminApi = {
       }
     });
     recountTenant(tenantId);
+    appendAuditLog({
+      action: "branch.created",
+      targetType: "branch",
+      targetId: storeId,
+      message: `Branch ${name} added to ${tenant.name}`,
+    });
     return ok<Store>({ ...store });
   },
 
