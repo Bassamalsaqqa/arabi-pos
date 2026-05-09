@@ -381,7 +381,6 @@ export default function AdminDashboardPage() {
       <CreateTenantSheet open={createOpen} onOpenChange={setCreateOpen} />
       <EditTenantSheet tenant={detailLive} open={editOpen} onOpenChange={setEditOpen} />
       {detailLive && <AddBranchSheet tenantId={detailLive.id} open={addBranchOpen} onOpenChange={setAddBranchOpen} />}
-      </div>
     </AdminShell>
   );
 }
