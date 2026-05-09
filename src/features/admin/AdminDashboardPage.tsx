@@ -62,9 +62,8 @@ function StatusBadge({ status }: { status: Tenant["status"] }) {
 }
 
 export default function AdminDashboardPage() {
-  const { t, locale, setLocale } = useI18n();
+  const { t, locale } = useI18n();
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const { data: tenants = [] } = useQuery({ queryKey: ["admin", "tenants"], queryFn: () => api.admin.listTenants() });
   const [search, setSearch] = useState("");
   const [planFilter, setPlanFilter] = useState<"all" | Tenant["plan"]>("all");
@@ -80,6 +79,22 @@ export default function AdminDashboardPage() {
   const { data: branches = [] } = useQuery({
     queryKey: ["admin", "tenant-branch-stats", detailLive?.id],
     queryFn: () => api.admin.listTenantBranchStats(detailLive!.id),
+    enabled: !!detailLive,
+  });
+
+  const { data: subscription = null } = useQuery({
+    queryKey: ["admin", "subscription", detailLive?.id],
+    queryFn: () => api.platform.getSubscriptionByTenant(detailLive!.id),
+    enabled: !!detailLive,
+  });
+  const { data: tenantInvoices = [] } = useQuery({
+    queryKey: ["admin", "tenant-invoices", detailLive?.id],
+    queryFn: () => api.platform.getInvoicesForTenant(detailLive!.id),
+    enabled: !!detailLive,
+  });
+  const { data: tenantAudit = [] } = useQuery({
+    queryKey: ["admin", "tenant-audit", detailLive?.id],
+    queryFn: () => api.platform.listAuditLogs({ targetId: detailLive!.id, limit: 3 }),
     enabled: !!detailLive,
   });
 
@@ -113,40 +128,9 @@ export default function AdminDashboardPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "tenants"] }),
   });
 
-  const handleLogout = async () => {
-    await api.admin.logout();
-    toast.success(t("nav.logout"));
-    navigate("/admin/login", { replace: true });
-  };
-
   return (
-    <div className="min-h-screen bg-background">
-      {/* Top bar */}
-      <header className="bg-slate-900 text-white">
-        <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between max-w-[1600px] mx-auto">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-white/10 flex items-center justify-center">
-              <Shield className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="font-bold leading-tight">{t("admin.title")}</div>
-              <div className="text-xs text-white/60">{t("admin.subtitle")}</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setLocale(locale === "ar" ? "en" : "ar")} className="gap-2 text-white hover:bg-white/10 hover:text-white">
-              <Globe className="h-4 w-4" />
-              {locale === "ar" ? "EN" : "AR"}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={handleLogout} className="gap-2 text-white hover:bg-white/10 hover:text-white">
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">{t("nav.logout")}</span>
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto">
+    <AdminShell>
+      <div>
         <div className="mb-4 flex items-start gap-2 rounded-md border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-sm">
           <Info className="h-4 w-4 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
           <span>{t("admin.demoBanner")}</span>
