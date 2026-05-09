@@ -186,7 +186,7 @@ const cancelSubscription = async (id: string) => {
 };
 
 /** Sync subscription status when tenant.status changes from admin lifecycle. */
-function syncSubscriptionFromTenantStatus(tenantId: string, tenantStatus: TenantStatus) {
+export function syncSubscriptionFromTenantStatus(tenantId: string, tenantStatus: TenantStatus) {
   const s = subscriptions.find((x) => x.tenantId === tenantId);
   if (!s) return;
   if (tenantStatus === "suspended") {
