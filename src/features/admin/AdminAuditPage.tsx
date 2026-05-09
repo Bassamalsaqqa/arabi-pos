@@ -6,8 +6,9 @@ import { api } from "@/services/api";
 import type { PlatformAuditAction } from "@/types";
 import { AdminShell } from "./AdminShell";
 import { FilterBar } from "@/components/PageHeader";
-import { StatusPill } from "@/components/StatusPill";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { ScrollText } from "lucide-react";
+import { AdminPageHeader, ActionGlyph, TenantAvatar } from "./components/AdminBits";
 
 const ACTIONS: PlatformAuditAction[] = [
   "tenant.created","branch.created","tenant.suspended","tenant.activated",
@@ -27,10 +28,12 @@ export default function AdminAuditPage() {
 
   return (
     <AdminShell>
-      <div className="mb-5">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t("admin.audit.title")}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{t("admin.audit.subtitle")}</p>
-      </div>
+      <AdminPageHeader
+        eyebrow={t("admin.nav.audit")}
+        title={t("admin.audit.title")}
+        subtitle={t("admin.audit.subtitle")}
+        icon={<ScrollText className="h-6 w-6" />}
+      />
 
       <FilterBar>
         <Select value={filter} onValueChange={(v) => setFilter(v as typeof filter)}>
@@ -43,37 +46,41 @@ export default function AdminAuditPage() {
       </FilterBar>
 
       <div className="surface-panel overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th className="text-start p-3">{t("admin.audit.action")}</th>
-                <th className="text-start p-3">{t("admin.audit.target")}</th>
-                <th className="text-start p-3">{t("admin.audit.message")}</th>
-                <th className="text-end p-3">{t("admin.audit.when")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {logs.map((log) => {
-                const targetName = log.targetType === "tenant" ? tenantById[log.targetId]?.name : null;
-                return (
-                  <tr key={log.id}>
-                    <td className="p-3"><StatusPill tone="neutral">{t(`admin.audit.action.${log.action}` as TranslationKey)}</StatusPill></td>
-                    <td className="p-3 text-xs">
-                      <div>{log.targetType}</div>
-                      <div className="text-muted-foreground">{targetName ?? log.targetId}</div>
-                    </td>
-                    <td className="p-3 text-sm">{log.message}</td>
-                    <td className="p-3 text-end text-xs num">{formatDateTime(log.createdAt, locale)}</td>
-                  </tr>
-                );
-              })}
-              {logs.length === 0 && (
-                <tr><td colSpan={4} className="p-10 text-center text-muted-foreground text-sm">{t("common.empty")}</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <ol className="relative">
+          {logs.map((log, idx) => {
+            const targetTenant = log.targetType === "tenant" ? tenantById[log.targetId] : null;
+            return (
+              <li key={log.id} className="flex items-start gap-4 px-4 sm:px-5 py-4 border-b last:border-b-0 hover:bg-muted/30 transition-colors relative">
+                <div className="relative">
+                  <ActionGlyph action={log.action} />
+                  {idx < logs.length - 1 && (
+                    <span className="absolute left-1/2 -translate-x-1/2 top-9 bottom-[-1rem] w-px bg-border" aria-hidden />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-semibold">{t(`admin.audit.action.${log.action}` as TranslationKey)}</span>
+                    <span className="text-[10px] uppercase tracking-wider text-muted-foreground rounded-full bg-muted px-2 py-0.5">{log.targetType}</span>
+                  </div>
+                  <div className="text-sm mt-1">{log.message}</div>
+                  {targetTenant && (
+                    <div className="flex items-center gap-2 mt-2 text-xs text-muted-foreground">
+                      <TenantAvatar name={targetTenant.name} size="sm" />
+                      <span className="font-medium">{targetTenant.name}</span>
+                      <span dir="ltr">· {targetTenant.companyCode}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="text-[11px] text-muted-foreground num shrink-0 text-end">
+                  {formatDateTime(log.createdAt, locale)}
+                </div>
+              </li>
+            );
+          })}
+          {logs.length === 0 && (
+            <li className="p-10 text-center text-muted-foreground text-sm">{t("common.empty")}</li>
+          )}
+        </ol>
       </div>
     </AdminShell>
   );
