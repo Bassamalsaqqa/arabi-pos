@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Shield, LogOut, Globe, LayoutDashboard, Building2, Layers, RefreshCw, FileText, ScrollText } from "lucide-react";
+import { Shield, LogOut, Globe, LayoutDashboard, Building2, Layers, RefreshCw, FileText, ScrollText, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -36,29 +36,61 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="bg-slate-900 text-white">
-        <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between max-w-[1600px] mx-auto">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-white/10 flex items-center justify-center">
+      <header
+        className="text-white relative overflow-hidden border-b border-white/5"
+        style={{
+          background:
+            "linear-gradient(135deg, hsl(220 32% 11%) 0%, hsl(220 30% 14%) 45%, hsl(158 40% 16%) 100%)",
+        }}
+      >
+        <div
+          className="absolute inset-0 opacity-30 pointer-events-none"
+          style={{
+            background:
+              "radial-gradient(600px 200px at 80% -20%, hsl(var(--primary-glow) / 0.55), transparent 60%), radial-gradient(500px 180px at 10% 120%, hsl(var(--accent) / 0.35), transparent 60%)",
+          }}
+        />
+        <div className="relative px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between max-w-[1600px] mx-auto">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="h-10 w-10 rounded-xl flex items-center justify-center shadow-lg ring-1 ring-white/15"
+              style={{ background: "var(--gradient-primary)" }}
+            >
               <Shield className="h-5 w-5" />
             </div>
-            <div>
-              <div className="font-bold leading-tight">{t("admin.title")}</div>
-              <div className="text-xs text-white/60">{t("admin.subtitle")}</div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-bold leading-tight tracking-tight">{t("admin.title")}</span>
+                <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/10 ring-1 ring-white/15 px-2 py-0.5 text-[10px] uppercase tracking-wider text-white/80">
+                  <Sparkles className="h-3 w-3" />
+                  Demo
+                </span>
+              </div>
+              <div className="text-xs text-white/60 truncate">{t("admin.subtitle")}</div>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setLocale(locale === "ar" ? "en" : "ar")} className="gap-2 text-white hover:bg-white/10 hover:text-white">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
+              className="gap-2 text-white hover:bg-white/10 hover:text-white ring-1 ring-white/10"
+            >
               <Globe className="h-4 w-4" />
               {locale === "ar" ? "EN" : "AR"}
             </Button>
-            <Button variant="ghost" size="sm" onClick={handleLogout} className="gap-2 text-white hover:bg-white/10 hover:text-white">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleLogout}
+              className="gap-2 text-white hover:bg-white/10 hover:text-white ring-1 ring-white/10"
+            >
               <LogOut className="h-4 w-4" />
               <span className="hidden sm:inline">{t("nav.logout")}</span>
             </Button>
           </div>
         </div>
-        <nav className="px-4 sm:px-6 lg:px-8 max-w-[1600px] mx-auto">
+        <nav className="relative px-4 sm:px-6 lg:px-8 max-w-[1600px] mx-auto">
           <ul className="flex items-center gap-1 overflow-x-auto -mb-px">
             {NAV.map((item) => (
               <li key={item.to}>
@@ -67,10 +99,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   end={item.end}
                   className={({ isActive }) =>
                     cn(
-                      "inline-flex items-center gap-2 px-3 py-2.5 text-sm border-b-2 whitespace-nowrap",
+                      "inline-flex items-center gap-2 px-3.5 py-3 text-sm border-b-2 whitespace-nowrap transition-colors",
                       isActive
-                        ? "border-white text-white"
-                        : "border-transparent text-white/70 hover:text-white",
+                        ? "border-[hsl(var(--primary-glow))] text-white bg-white/5"
+                        : "border-transparent text-white/65 hover:text-white hover:bg-white/5",
                     )
                   }
                 >
@@ -83,7 +115,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto">{children}</main>
+      <main className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto animate-fade-in">{children}</main>
     </div>
   );
 }
