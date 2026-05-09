@@ -2,6 +2,11 @@ import type { Store, Tenant, TenantBillingStatus, TenantPlan, TenantStatus, User
 import { categories, makeStore, orders, products, stores, tenants, users } from "./mockData";
 import { ok, uid } from "./_utils";
 import { buildPresetSeed, type StarterPreset } from "./_starterPresets";
+import {
+  appendAuditLog,
+  createInitialSubscription,
+  syncSubscriptionFromTenantStatus,
+} from "./platformBilling";
 
 export type { StarterPreset } from "./_starterPresets";
 export { STARTER_PRESETS, inferPreset } from "./_starterPresets";
@@ -105,7 +110,18 @@ export const adminApi = {
   listTenants: () => ok<Tenant[]>(tenants.map((t) => ({ ...t }))),
   setTenantStatus: (id: string, status: Tenant["status"]) => {
     const t = tenants.find((x) => x.id === id);
-    if (t) t.status = status;
+    if (t) {
+      const previous = t.status;
+      t.status = status;
+      syncSubscriptionFromTenantStatus(id, status);
+      if (previous !== status) {
+        if (status === "suspended") {
+          appendAuditLog({ action: "tenant.suspended", targetType: "tenant", targetId: id, message: `Tenant ${t.name} suspended` });
+        } else if (status === "active" && previous === "suspended") {
+          appendAuditLog({ action: "tenant.activated", targetType: "tenant", targetId: id, message: `Tenant ${t.name} activated` });
+        }
+      }
+    }
     return ok(t ? { ...t } : null);
   },
 
