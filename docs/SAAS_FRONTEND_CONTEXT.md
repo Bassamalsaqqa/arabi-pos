@@ -180,3 +180,75 @@ ordersCount, usersCount}` for the admin tenant detail UI.
 - Presets are mock content; product images reuse existing assets.
 - No modifier groups are seeded by presets.
 - Preset choice is not stored on the branch after creation.
+
+## Platform admin control panel
+
+The admin area is now a multi-route shell (`AdminShell`) wrapping every
+admin page with a shared dark top bar and horizontal sub-nav.
+
+### Admin routes
+
+- `/admin/login` — public admin login
+- `/admin` — `AdminOverviewPage` (tenants/subs/MRR/recent activity)
+- `/admin/tenants` — `AdminDashboardPage` (tenant lifecycle: create, edit,
+  add branch, suspend/activate; tenant detail drawer now also shows
+  current subscription, latest 3 invoices, and latest 3 audit logs)
+- `/admin/plans` — `AdminPlansPage` (trial/basic/pro plans, edit limits)
+- `/admin/subscriptions` — `AdminSubscriptionsPage` (filter, change plan,
+  extend, pause, resume, cancel)
+- `/admin/invoices` — `AdminInvoicesPage` (manual ILS invoices, mark paid,
+  void)
+- `/admin/audit` — `AdminAuditPage` (chronological log)
+
+All admin routes are wrapped by `AdminProtectedRoute`.
+
+### Plans (`api.platform.listPlans/updatePlan`)
+
+`PlanDefinition`: `{ code: trial|basic|pro, monthlyPrice, yearlyPrice (ILS),
+maxBranches, maxUsers, maxProducts?, features[], active }`. Editing in the
+UI mutates mock data only.
+
+### Subscriptions (`api.platform.*`)
+
+`Subscription` fields: `status` (`trialing|active|past_due|suspended|
+cancelled|expired`), `startsAt`, `trialEndsAt?`, `currentPeriodStartsAt`,
+`currentPeriodEndsAt`, `renewsAt?`, `cancelledAt?`, `billingStatus`.
+
+- `createInitialSubscription` runs automatically on `createTenant`.
+- `setTenantStatus` calls `syncSubscriptionFromTenantStatus` to mirror
+  suspended/active/trial back into the subscription.
+- `changeTenantPlan(tenantId, planId)` updates both tenant.plan and
+  subscription.planId and appends a `plan.changed` audit log.
+- `extend/pause/resume/cancel` mutate dates/status and append audit logs.
+
+### Invoices (manual)
+
+`PlatformInvoice` is mock and ILS-only. `createInvoice`, `markInvoicePaid`,
+and `voidInvoice` each append an `invoice.*` audit log. Invoice numbers
+follow `INV-YYYY-NNNN`.
+
+### Audit log
+
+`PlatformAuditLog` actions: `tenant.created`, `branch.created`,
+`tenant.suspended`, `tenant.activated`, `plan.changed`,
+`subscription.extended|paused|resumed|cancelled`, `invoice.created|paid|
+voided`, `impersonation.demo`. `listAuditLogs({ action?, targetType?,
+targetId?, limit? })` returns newest first.
+
+### Known mock limitations
+
+- All billing math is in-memory; refresh resets seed data.
+- MRR on the overview is the sum of `monthlyPrice` across active
+  subscriptions only — not real revenue.
+- No invoice PDF generation, no email, no payment gateway.
+- Pause/resume/cancel do not lock tenant POS access.
+- Plan edits do not retroactively re-validate existing tenants.
+
+### Backend enforcement requirements
+
+When the backend lands, the server (not the frontend) must enforce:
+- plan limits (branches, users, products)
+- subscription status gating tenant POS access
+- invoice issuance, dunning, and tax compliance
+- audit log immutability and actor identity from auth
+- atomic tenant.plan ↔ subscription.planId updates
