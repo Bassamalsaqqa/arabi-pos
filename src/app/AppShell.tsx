@@ -1,6 +1,6 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, ListOrdered, LogOut, Package, PanelLeftClose, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
+import { LayoutDashboard, ListOrdered, LogOut, Package, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
 import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
 import { TopBarSlotProvider } from "@/app/TopBarSlot";
 import { AppTopBar } from "@/components/layout/AppTopBar";
@@ -67,7 +67,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
   const { t, dir } = useI18n();
   const { logout, user } = useAuth();
   const { store } = useStore();
-  const { visible: desktopVisible, hide: hideDesktopSidebar } = useSidebarVisibility();
+  const { visible: desktopVisible } = useSidebarVisibility();
   const navigate = useNavigate();
   const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
   const sidebarName = sidebarSettings?.displayName || store?.name || t("app.name");
@@ -116,16 +116,6 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
             <div className="font-bold text-base truncate">{sidebarName}</div>
             <div className="text-[11px] uppercase tracking-wider text-sidebar-muted truncate">{sidebarTagline}</div>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hidden lg:inline-flex h-8 w-8 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-active shrink-0"
-            onClick={hideDesktopSidebar}
-            title={t("sidebar.hide")}
-            aria-label={t("sidebar.hide")}
-          >
-            <PanelLeftClose className="h-4 w-4 rtl:rotate-180" />
-          </Button>
         </div>
 
         
