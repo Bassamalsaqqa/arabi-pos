@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useStore } from "@/app/StoreProvider";
+import { useColorMode } from "@/app/ColorModeProvider";
 import type { StoreAppearanceSettings } from "@/types";
 
 export type ThemeSettings = StoreAppearanceSettings;
@@ -143,16 +144,36 @@ function applyToRoot(theme: ThemeSettings) {
   r.style.setProperty("--accent", theme.accent);
   r.style.setProperty("--accent-foreground", theme.accentForeground);
   r.style.setProperty("--accent-soft", theme.accentSoft);
-  r.style.setProperty("--sidebar-background", theme.sidebarBackground);
-  r.style.setProperty("--sidebar-foreground", theme.sidebarForeground);
-  r.style.setProperty("--sidebar-muted-foreground", theme.sidebarMutedForeground);
-  r.style.setProperty("--sidebar-active-background", theme.sidebarActiveBackground);
-  r.style.setProperty("--sidebar-active-foreground", theme.sidebarActiveForeground);
-  r.style.setProperty("--sidebar-accent", theme.sidebarActiveBackground);
-  r.style.setProperty("--sidebar-accent-foreground", theme.sidebarActiveForeground);
-  r.style.setProperty("--sidebar-border", theme.sidebarActiveBackground);
-  r.style.setProperty("--sidebar-primary", theme.primaryGlow);
-  r.style.setProperty("--sidebar-ring", theme.primaryGlow);
+  // Only override sidebar tokens in dark mode — light mode keeps the
+  // mode-driven light sidebar palette defined in index.css.
+  const isDark = r.classList.contains("dark");
+  const sidebarProps = [
+    "--sidebar-background",
+    "--sidebar-foreground",
+    "--sidebar-muted-foreground",
+    "--sidebar-active-background",
+    "--sidebar-active-foreground",
+    "--sidebar-accent",
+    "--sidebar-accent-foreground",
+    "--sidebar-border",
+    "--sidebar-primary",
+    "--sidebar-ring",
+  ];
+  if (isDark) {
+    r.style.setProperty("--sidebar-background", theme.sidebarBackground);
+    r.style.setProperty("--sidebar-foreground", theme.sidebarForeground);
+    r.style.setProperty("--sidebar-muted-foreground", theme.sidebarMutedForeground);
+    r.style.setProperty("--sidebar-active-background", theme.sidebarActiveBackground);
+    r.style.setProperty("--sidebar-active-foreground", theme.sidebarActiveForeground);
+    r.style.setProperty("--sidebar-accent", theme.sidebarActiveBackground);
+    r.style.setProperty("--sidebar-accent-foreground", theme.sidebarActiveForeground);
+    r.style.setProperty("--sidebar-border", theme.sidebarActiveBackground);
+    r.style.setProperty("--sidebar-primary", theme.primaryGlow);
+    r.style.setProperty("--sidebar-ring", theme.primaryGlow);
+  } else {
+    // Clear inline overrides so :root / .dark cascade wins.
+    sidebarProps.forEach((p) => r.style.removeProperty(p));
+  }
   r.style.setProperty(
     "--gradient-primary",
     `linear-gradient(135deg, hsl(${theme.primary}), hsl(${theme.primaryGlow}))`,
@@ -178,6 +199,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const { store } = useStore();
+  const { resolved } = useColorMode();
   const [theme, setThemeState] = useState<ThemeSettings>(() => {
     if (typeof window === "undefined") return DEFAULT_THEME;
     try {
@@ -201,7 +223,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
-  }, [theme]);
+  }, [theme, resolved]);
 
   const setTheme = useCallback((next: ThemeSettings) => setThemeState(next), []);
   const applyPreset = useCallback((id: string) => {
