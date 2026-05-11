@@ -110,7 +110,7 @@ export function AppTopBar({ onOpenMobileSidebar }: Props) {
           >
             {locale === "ar" ? "EN" : "ع"}
           </Button>
-          <ThemeToggle />
+          <SunMoonSwitch className="mx-1" />
           {location.pathname !== "/pos" && (
             <Button asChild size="sm" className="hidden sm:inline-flex gap-1.5 h-9 ms-1">
               <Link to="/pos">
