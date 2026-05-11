@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { Shield, LogOut, Globe, LayoutDashboard, Building2, Layers, RefreshCw, FileText, ScrollText, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { toast } from "sonner";
@@ -70,6 +71,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <ThemeToggle variant="topbar" />
             <Button
               variant="ghost"
               size="sm"
