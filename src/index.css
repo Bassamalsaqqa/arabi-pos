@@ -378,6 +378,10 @@
     color: hsl(var(--primary));
     box-shadow: 0 0 0 2px hsl(var(--primary) / 0.18), var(--shadow-xs);
   }
+  .dark .pay-tile-active {
+    color: hsl(var(--primary-foreground));
+    background: linear-gradient(180deg, hsl(var(--primary) / 0.35), hsl(var(--primary) / 0.18));
+  }
 
   /* Opt-in table polish */
   .data-table { @apply w-full text-sm; }
