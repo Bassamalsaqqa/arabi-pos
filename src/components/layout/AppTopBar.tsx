@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { HeaderBranchSwitcher } from "@/components/layout/HeaderBranchSwitcher";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useSidebarVisibility } from "@/app/SidebarVisibility";
@@ -39,7 +40,7 @@ interface Props {
 
 export function AppTopBar({ onOpenMobileSidebar }: Props) {
   const { t, locale, setLocale } = useI18n();
-  const { user, logout, tenant, selectedStore } = useAuth();
+  const { user, logout } = useAuth();
   const { store } = useStore();
   const { visible, toggle } = useSidebarVisibility();
   const { actions } = useTopBarSlot();
@@ -49,10 +50,6 @@ export function AppTopBar({ onOpenMobileSidebar }: Props) {
   const titleKey = TITLE_MAP[location.pathname] ?? "app.name";
   const title = t(titleKey);
 
-  const tenantName = tenant ? (locale === "ar" && tenant.nameAr ? tenant.nameAr : tenant.name) : null;
-  const branchName = selectedStore
-    ? (locale === "ar" && selectedStore.nameAr ? selectedStore.nameAr : selectedStore.name)
-    : null;
   const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
   const appName = sidebarSettings?.displayName || store?.name || t("app.name");
 
@@ -89,20 +86,12 @@ export function AppTopBar({ onOpenMobileSidebar }: Props) {
           )}
         </Button>
 
-        {/* Title + tenant/branch */}
-        <div className="min-w-0 flex items-center gap-2">
+        {/* Title + branch switcher */}
+        <div className="min-w-0 flex items-center gap-3">
           <h1 className="text-sm sm:text-base font-semibold tracking-tight truncate">{title}</h1>
-          {(tenantName || branchName) && (
-            <div className="hidden md:flex items-center gap-1.5 ps-3 ms-1 border-s border-border text-xs text-muted-foreground min-w-0">
-              <span className="truncate max-w-[140px]" title={tenantName ?? appName}>{tenantName ?? appName}</span>
-              {branchName && (
-                <>
-                  <span className="opacity-50">·</span>
-                  <span className="truncate max-w-[140px]" title={branchName}>{branchName}</span>
-                </>
-              )}
-            </div>
-          )}
+          <div className="hidden sm:block">
+            <HeaderBranchSwitcher />
+          </div>
         </div>
 
         {/* Page-specific actions slot */}

@@ -1,14 +1,11 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
-import { Building2, Check, ChevronsUpDown, Globe, LayoutDashboard, ListOrdered, LogOut, Package, PanelLeftClose, PanelLeftOpen, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
+import { Globe, LayoutDashboard, ListOrdered, LogOut, Package, PanelLeftClose, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
 import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
 import { TopBarSlotProvider } from "@/app/TopBarSlot";
 import { AppTopBar } from "@/components/layout/AppTopBar";
 import { NavLink } from "@/components/NavLink";
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/ThemeToggle";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -131,7 +128,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           </Button>
         </div>
 
-        <BranchSwitcher />
+        
 
         <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-5">
           {groups.map((group) => (
@@ -159,18 +156,15 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
         </nav>
 
         <div className="px-3 py-3 border-t border-sidebar-border space-y-2">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="flex-1 justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent rounded-lg"
-              onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
-            >
-              <Globe className="h-4 w-4" />
-              {locale === "ar" ? "English" : "العربية"}
-            </Button>
-            <ThemeToggle />
-          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent rounded-lg"
+            onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
+          >
+            <Globe className="h-4 w-4" />
+            {locale === "ar" ? "English" : "العربية"}
+          </Button>
           <div className="px-2 py-2 flex items-center gap-3 rounded-xl bg-sidebar-accent/40">
             <div className="h-9 w-9 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center font-semibold">
               {user?.name?.[0] ?? "?"}
@@ -186,93 +180,6 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
         </div>
       </aside>
     </>
-  );
-}
-
-function BranchSwitcher() {
-  const { tenant, stores, selectedStore, selectStore } = useAuth();
-  const { t, locale } = useI18n();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-
-  if (!tenant) return null;
-
-  const tenantName = locale === "ar" && tenant.nameAr ? tenant.nameAr : tenant.name;
-  const branchName = selectedStore
-    ? (locale === "ar" && selectedStore.nameAr ? selectedStore.nameAr : selectedStore.name)
-    : t("branch.select");
-
-  const handlePick = async (id: string) => {
-    if (id === selectedStore?.id) return;
-    // Best-effort: clear known POS local caches so the new branch starts clean.
-    try {
-      const ls = window.localStorage;
-      Object.keys(ls).forEach((k) => {
-        if (k.startsWith("pos.heldCarts") || k.startsWith("pos.cart") || k.startsWith("pos.favorites")) {
-          ls.removeItem(k);
-        }
-      });
-    } catch {
-      /* noop */
-    }
-    await selectStore(id);
-    await queryClient.invalidateQueries();
-    navigate("/pos");
-  };
-
-  if (stores.length <= 1) {
-    return (
-      <div className="px-4 py-2 border-b border-sidebar-border">
-        <div className="flex items-center gap-2 text-xs text-sidebar-muted">
-          <Building2 className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate" title={tenantName}>{tenantName}</span>
-        </div>
-        <div className="mt-1 text-[11px] text-sidebar-muted/70 truncate" title={branchName}>{branchName}</div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="px-3 py-2 border-b border-sidebar-border">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            className="w-full flex items-center gap-2 rounded-lg px-2 py-2 text-start hover:bg-sidebar-accent transition-colors"
-            title={t("branch.switch")}
-          >
-            <div className="h-8 w-8 rounded-lg bg-sidebar-accent/60 flex items-center justify-center shrink-0">
-              <Building2 className="h-4 w-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-[10px] uppercase tracking-wider text-sidebar-muted truncate">{tenantName}</div>
-              <div className="text-sm font-semibold truncate">{branchName}</div>
-            </div>
-            <ChevronsUpDown className="h-3.5 w-3.5 text-sidebar-muted shrink-0" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64">
-          <DropdownMenuLabel>{t("branch.switch")}</DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          {stores.map((s) => {
-            const name = locale === "ar" && s.nameAr ? s.nameAr : s.name;
-            const active = s.id === selectedStore?.id;
-            return (
-              <DropdownMenuItem
-                key={s.id}
-                onClick={() => handlePick(s.id)}
-                className="relative ps-8 pe-2"
-              >
-                <span className="absolute start-2 top-1/2 -translate-y-1/2 flex h-4 w-4 items-center justify-center">
-                  {active && <Check className="h-4 w-4" />}
-                </span>
-                <span className="flex-1 truncate text-start">{name}</span>
-              </DropdownMenuItem>
-            );
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
   );
 }
 
