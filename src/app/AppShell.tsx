@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Building2, Check, ChevronsUpDown, Globe, LayoutDashboard, ListOrdered, LogOut, Package, PanelLeftClose, PanelLeftOpen, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
 import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
+import { TopBarSlotProvider } from "@/app/TopBarSlot";
+import { AppTopBar } from "@/components/layout/AppTopBar";
 import { NavLink } from "@/components/NavLink";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -277,37 +279,25 @@ function BranchSwitcher() {
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <SidebarVisibilityProvider>
-      <AppShellInner>{children}</AppShellInner>
+      <TopBarSlotProvider>
+        <AppShellInner>{children}</AppShellInner>
+      </TopBarSlotProvider>
     </SidebarVisibilityProvider>
   );
 }
 
 function AppShellInner({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const { visible, show } = useSidebarVisibility();
   const { t } = useI18n();
   const location = useLocation();
   const onPos = location.pathname.startsWith("/pos");
   return (
     <div className="min-h-screen flex w-full bg-background">
       <AppSidebar open={open} onClose={() => setOpen(false)} />
-      <div className="flex-1 min-w-0 flex flex-col">
-        <MobileTopBar onOpen={() => setOpen(true)} />
-        <main className="flex-1 min-w-0">{children}</main>
+      <div className="flex-1 min-w-0 flex flex-col h-screen">
+        <AppTopBar onOpenMobileSidebar={() => setOpen(true)} />
+        <main className="flex-1 min-w-0 min-h-0 overflow-auto">{children}</main>
       </div>
-      {!visible && !onPos && (
-        <button
-          onClick={show}
-          title={t("sidebar.show")}
-          aria-label={t("sidebar.show")}
-          className="hidden lg:flex group fixed top-20 start-0 z-40 items-center gap-1.5 h-10 ps-1.5 pe-2.5 rounded-e-full border border-s-0 border-sidebar-border bg-sidebar text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent shadow-md transition-all hover:ps-2 hover:pe-3"
-        >
-          <PanelLeftOpen className="h-4 w-4 rtl:rotate-180" />
-          <span className="text-[11px] font-medium uppercase tracking-wider opacity-0 max-w-0 overflow-hidden group-hover:opacity-100 group-hover:max-w-[120px] transition-all">
-            {t("sidebar.show")}
-          </span>
-        </button>
-      )}
       {!onPos && (
         <Button
           asChild
@@ -321,33 +311,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
         </Button>
       )}
     </div>
-  );
-}
-
-function MobileTopBar({ onOpen }: { onOpen: () => void }) {
-  const { t } = useI18n();
-  const { store } = useStore();
-  const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
-  return (
-    <header className="lg:hidden sticky top-0 z-20 bg-background/80 backdrop-blur border-b">
-      <div className="px-4 h-14 flex items-center justify-between gap-2">
-        <button
-          onClick={onOpen}
-          className="p-2 rounded-lg hover:bg-muted"
-          aria-label="Open menu"
-        >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
-        </button>
-        <div className="font-semibold flex-1 truncate text-center">{sidebarSettings?.displayName || store?.name || t("app.name")}</div>
-        <ThemeToggle />
-        <Button asChild size="sm" className="gap-1.5 h-9">
-          <Link to="/pos">
-            <ShoppingCart className="h-4 w-4" />
-            <span className="text-xs font-semibold">{t("nav.pos")}</span>
-          </Link>
-        </Button>
-      </div>
-    </header>
   );
 }
 

@@ -13,7 +13,7 @@ import { CategoryRail } from "./components/CategoryRail";
 import { HeldCartsDialog } from "./components/HeldCartsDialog";
 import { ModifierDialog } from "./components/ModifierDialog";
 import { OpenSessionDialog } from "./components/OpenSessionDialog";
-import { PosStatusBar } from "./components/PosStatusBar";
+import { PosTopBarActions } from "./components/PosTopBarActions";
 import { ProductGrid } from "./components/ProductGrid";
 import { ReceiptDialog } from "./components/ReceiptDialog";
 import { usePosCart } from "./hooks/usePosCart";
@@ -98,8 +98,8 @@ export default function PosPage() {
   const noSession = !sessionLoading && !session;
 
   return (
-    <div className="h-screen flex flex-col pos-canvas">
-      <PosStatusBar
+    <div className="h-full min-h-0 overflow-hidden flex flex-col pos-canvas">
+      <PosTopBarActions
         todaySales={money(report?.totalSales ?? 0)}
         sessionSales={money(stats?.totalSales ?? 0)}
         sessionStatus={session ? `${t("dashboard.openSession")} · ${formatDateTime(session.openedAt, locale)}` : t("dashboard.noSession")}
