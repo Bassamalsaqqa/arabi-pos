@@ -1,6 +1,6 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Globe, LayoutDashboard, ListOrdered, LogOut, Package, PanelLeftClose, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
+import { LayoutDashboard, ListOrdered, LogOut, Package, PanelLeftClose, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
 import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
 import { TopBarSlotProvider } from "@/app/TopBarSlot";
 import { AppTopBar } from "@/components/layout/AppTopBar";
@@ -64,7 +64,7 @@ const groups: NavGroup[] = [
 ];
 
 export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t, locale, dir, setLocale } = useI18n();
+  const { t, dir } = useI18n();
   const { logout, user } = useAuth();
   const { store } = useStore();
   const { visible: desktopVisible, hide: hideDesktopSidebar } = useSidebarVisibility();
@@ -156,15 +156,6 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
         </nav>
 
         <div className="px-3 py-3 border-t border-sidebar-border space-y-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent rounded-lg"
-            onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
-          >
-            <Globe className="h-4 w-4" />
-            {locale === "ar" ? "English" : "العربية"}
-          </Button>
           <div className="px-2 py-2 flex items-center gap-3 rounded-xl bg-sidebar-accent/40">
             <div className="h-9 w-9 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center font-semibold">
               {user?.name?.[0] ?? "?"}
