@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { SunMoonSwitch } from "@/components/SunMoonSwitch";
 import { HeaderBranchSwitcher } from "@/components/layout/HeaderBranchSwitcher";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
