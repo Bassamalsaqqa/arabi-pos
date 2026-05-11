@@ -249,7 +249,7 @@
   /* ---------- Stat tiles ---------- */
   .stat-tile {
     @apply card-surface p-5 flex flex-col gap-2;
-    background-image: linear-gradient(180deg, hsl(0 0% 100%), hsl(36 28% 98%));
+    background-image: linear-gradient(180deg, hsl(var(--card)), hsl(var(--surface-soft)));
   }
 
   /* ---------- Interactive cards ---------- */
@@ -301,6 +301,12 @@
       radial-gradient(700px 400px at 0% 100%, hsl(36 90% 92% / 0.45), transparent 55%),
       hsl(var(--background));
   }
+  .dark .pos-canvas {
+    background:
+      radial-gradient(900px 500px at 100% 0%, hsl(158 50% 22% / 0.35), transparent 55%),
+      radial-gradient(700px 400px at 0% 100%, hsl(32 50% 18% / 0.30), transparent 55%),
+      hsl(var(--background));
+  }
 
   .pos-status-strip {
     background: linear-gradient(180deg, hsl(220 30% 13%), hsl(220 32% 11%));
@@ -316,7 +322,7 @@
 
   .pos-receipt-card {
     @apply rounded-2xl border shadow-[var(--shadow-xs)];
-    background-image: linear-gradient(180deg, hsl(0 0% 100%), hsl(36 28% 98%));
+    background-image: linear-gradient(180deg, hsl(var(--card)), hsl(var(--surface-soft)));
   }
 
   .pos-action-primary {
@@ -346,10 +352,7 @@
   /* Banknote-style cash chip */
   .cash-chip {
     @apply inline-flex items-center justify-center min-w-[72px] h-10 px-3 rounded-lg
-           border font-semibold num text-sm transition-all;
-    background: linear-gradient(180deg, hsl(36 50% 98%), hsl(36 40% 94%));
-    border-color: hsl(36 30% 80%);
-    color: hsl(28 50% 22%);
+           border font-semibold num text-sm transition-all bg-card text-foreground;
     box-shadow: var(--shadow-xs);
   }
   .cash-chip:hover {
