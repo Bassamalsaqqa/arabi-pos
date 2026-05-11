@@ -91,7 +91,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
       )}
       <aside
         className={[
-          "fixed lg:sticky top-0 z-40 h-screen w-72 shrink-0",
+          "fixed lg:sticky top-0 z-40 h-screen w-60 shrink-0",
           "bg-sidebar text-sidebar-foreground border-sidebar-border",
           "border-s lg:border-s-0 lg:border-e",
           "flex flex-col transition-transform duration-300",
