@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useStore } from "@/app/StoreProvider";
+import { useColorMode } from "@/app/ColorModeProvider";
 import type { StoreAppearanceSettings } from "@/types";
 
 export type ThemeSettings = StoreAppearanceSettings;
@@ -198,6 +199,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const { store } = useStore();
+  const { resolved } = useColorMode();
   const [theme, setThemeState] = useState<ThemeSettings>(() => {
     if (typeof window === "undefined") return DEFAULT_THEME;
     try {
@@ -221,7 +223,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
-  }, [theme]);
+  }, [theme, resolved]);
 
   const setTheme = useCallback((next: ThemeSettings) => setThemeState(next), []);
   const applyPreset = useCallback((id: string) => {
