@@ -131,7 +131,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
           </Button>
         </div>
 
-        <BranchSwitcher />
+        
 
         <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-5">
           {groups.map((group) => (
@@ -159,18 +159,15 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
         </nav>
 
         <div className="px-3 py-3 border-t border-sidebar-border space-y-2">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="flex-1 justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent rounded-lg"
-              onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
-            >
-              <Globe className="h-4 w-4" />
-              {locale === "ar" ? "English" : "العربية"}
-            </Button>
-            <ThemeToggle />
-          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent rounded-lg"
+            onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
+          >
+            <Globe className="h-4 w-4" />
+            {locale === "ar" ? "English" : "العربية"}
+          </Button>
           <div className="px-2 py-2 flex items-center gap-3 rounded-xl bg-sidebar-accent/40">
             <div className="h-9 w-9 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center font-semibold">
               {user?.name?.[0] ?? "?"}
