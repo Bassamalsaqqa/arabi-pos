@@ -90,7 +90,8 @@ export default function LoginPage() {
       {/* Form panel */}
       <div className="flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md">
-          <div className="flex justify-end mb-6">
+          <div className="flex justify-end items-center gap-1 mb-6">
+            <ThemeToggle />
             <Button variant="ghost" size="sm" onClick={() => setLocale(locale === "ar" ? "en" : "ar")} className="gap-2">
               <Globe className="h-4 w-4" />
               {locale === "ar" ? "English" : "العربية"}
