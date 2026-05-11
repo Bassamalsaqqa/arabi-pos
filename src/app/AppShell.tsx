@@ -64,7 +64,7 @@ const groups: NavGroup[] = [
 ];
 
 export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t, locale, dir, setLocale } = useI18n();
+  const { t, dir } = useI18n();
   const { logout, user } = useAuth();
   const { store } = useStore();
   const { visible: desktopVisible, hide: hideDesktopSidebar } = useSidebarVisibility();
