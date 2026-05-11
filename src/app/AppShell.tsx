@@ -5,6 +5,7 @@ import { Building2, Check, ChevronsUpDown, Globe, LayoutDashboard, ListOrdered, 
 import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
 import { NavLink } from "@/components/NavLink";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
@@ -156,15 +157,18 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
         </nav>
 
         <div className="px-3 py-3 border-t border-sidebar-border space-y-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent rounded-lg"
-            onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
-          >
-            <Globe className="h-4 w-4" />
-            {locale === "ar" ? "English" : "العربية"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="flex-1 justify-start gap-2 text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent rounded-lg"
+              onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
+            >
+              <Globe className="h-4 w-4" />
+              {locale === "ar" ? "English" : "العربية"}
+            </Button>
+            <ThemeToggle />
+          </div>
           <div className="px-2 py-2 flex items-center gap-3 rounded-xl bg-sidebar-accent/40">
             <div className="h-9 w-9 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center font-semibold">
               {user?.name?.[0] ?? "?"}
@@ -335,6 +339,7 @@ function MobileTopBar({ onOpen }: { onOpen: () => void }) {
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
         </button>
         <div className="font-semibold flex-1 truncate text-center">{sidebarSettings?.displayName || store?.name || t("app.name")}</div>
+        <ThemeToggle />
         <Button asChild size="sm" className="gap-1.5 h-9">
           <Link to="/pos">
             <ShoppingCart className="h-4 w-4" />

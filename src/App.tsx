@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { ThemeProvider } from "@/app/ThemeProvider";
+import { ColorModeProvider } from "@/app/ColorModeProvider";
 import { AuthProvider } from "@/app/AuthProvider";
 import { StoreProvider } from "@/app/StoreProvider";
 import { ProtectedRoute } from "@/app/ProtectedRoute";
@@ -53,6 +54,7 @@ const Protected = ({ children }: { children: React.ReactNode }) => (
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <I18nProvider>
+      <ColorModeProvider>
       <AuthProvider>
         <StoreProvider>
           <ThemeProvider>
@@ -90,6 +92,7 @@ const App = () => (
           </ThemeProvider>
         </StoreProvider>
       </AuthProvider>
+      </ColorModeProvider>
     </I18nProvider>
   </QueryClientProvider>
 );
