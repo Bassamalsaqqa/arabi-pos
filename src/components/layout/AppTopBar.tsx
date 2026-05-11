@@ -142,7 +142,7 @@ export function AppTopBar({ onOpenMobileSidebar }: Props) {
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuLabel>
                 <div className="font-semibold truncate">{user?.name}</div>
-                <div className="text-[11px] font-normal text-muted-foreground truncate">{user?.email ?? appName}</div>
+                <div className="text-[11px] font-normal text-muted-foreground truncate">{appName}</div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
