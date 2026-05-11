@@ -276,7 +276,7 @@
     letter-spacing: 0.05em;
   }
   .status-pill-success { background-color: hsl(var(--success-soft)); color: hsl(var(--success)); }
-  .status-pill-warning { background-color: hsl(var(--warning-soft)); color: hsl(28 60% 30%); }
+  .status-pill-warning { background-color: hsl(var(--warning-soft)); color: hsl(var(--warning)); }
   .status-pill-danger  { background-color: hsl(var(--destructive-soft)); color: hsl(var(--destructive)); }
   .status-pill-info    { background-color: hsl(var(--info-soft)); color: hsl(var(--info)); }
   .status-pill-neutral { background-color: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
