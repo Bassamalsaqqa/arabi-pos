@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Shield, Loader2, ArrowLeft, Globe } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { toast } from "sonner";
 
 export default function AdminLoginPage() {
@@ -31,7 +32,13 @@ export default function AdminLoginPage() {
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-background">
       {/* Brand panel */}
-      <div className="hidden lg:flex relative bg-slate-900 text-white p-12 flex-col justify-between overflow-hidden">
+      <div
+        className="hidden lg:flex relative text-white p-12 flex-col justify-between overflow-hidden"
+        style={{
+          background:
+            "linear-gradient(135deg, hsl(220 32% 11%) 0%, hsl(220 30% 14%) 45%, hsl(158 40% 16%) 100%)",
+        }}
+      >
         <div className="absolute inset-0 opacity-20" style={{
           backgroundImage:
             "radial-gradient(circle at 20% 20%, hsl(var(--primary)) 0%, transparent 40%), radial-gradient(circle at 80% 80%, hsl(var(--primary-glow)) 0%, transparent 40%)",
@@ -56,18 +63,21 @@ export default function AdminLoginPage() {
       {/* Form */}
       <div className="flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md">
-          <div className="flex justify-between mb-6">
+          <div className="flex justify-between items-center mb-6">
             <Button asChild variant="ghost" size="sm" className="gap-2">
               <Link to="/login"><ArrowLeft className="h-4 w-4 rtl:rotate-180" />{t("admin.backToApp")}</Link>
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setLocale(locale === "ar" ? "en" : "ar")} className="gap-2">
-              <Globe className="h-4 w-4" />
-              {locale === "ar" ? "English" : "العربية"}
-            </Button>
+            <div className="flex items-center gap-1">
+              <ThemeToggle />
+              <Button variant="ghost" size="sm" onClick={() => setLocale(locale === "ar" ? "en" : "ar")} className="gap-2">
+                <Globe className="h-4 w-4" />
+                {locale === "ar" ? "English" : "العربية"}
+              </Button>
+            </div>
           </div>
 
           <div className="lg:hidden flex items-center gap-3 mb-8">
-            <div className="h-11 w-11 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+            <div className="h-11 w-11 rounded-xl bg-gradient-primary text-primary-foreground flex items-center justify-center">
               <Shield className="h-6 w-6" />
             </div>
             <div className="text-xl font-bold">{t("admin.title")}</div>
@@ -85,7 +95,7 @@ export default function AdminLoginPage() {
               <Label htmlFor="password">{t("login.password")}</Label>
               <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" dir="ltr" />
             </div>
-            <Button type="submit" className="w-full h-12 text-base bg-slate-900 hover:bg-slate-800 text-white" disabled={loading}>
+            <Button type="submit" className="w-full h-12 text-base" disabled={loading}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("login.submit")}
             </Button>
             <p className="text-xs text-muted-foreground text-center">{t("login.demo")}</p>
