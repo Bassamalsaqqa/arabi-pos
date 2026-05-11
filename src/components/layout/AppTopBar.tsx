@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { HeaderBranchSwitcher } from "@/components/layout/HeaderBranchSwitcher";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useSidebarVisibility } from "@/app/SidebarVisibility";
