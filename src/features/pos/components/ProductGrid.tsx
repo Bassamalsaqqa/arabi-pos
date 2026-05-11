@@ -328,7 +328,7 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
         className={cn(
           "absolute top-2 start-2 h-8 w-8 inline-flex items-center justify-center rounded-full border bg-card/95 backdrop-blur-sm shadow-sm transition-colors",
           "hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-          pinned ? "text-amber-500 border-amber-300 bg-amber-50" : "text-muted-foreground",
+          pinned ? "text-amber-500 border-amber-400/60 bg-amber-50 dark:bg-amber-500/15 dark:border-amber-400/40 dark:text-amber-300" : "text-muted-foreground",
         )}
       >
         <Star className={cn("h-4 w-4", pinned && "fill-current")} />
