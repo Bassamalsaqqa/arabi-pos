@@ -1,7 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Building2, Check, ChevronsUpDown } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,15 +29,13 @@ export function HeaderBranchSwitcher() {
   if (stores.length <= 1) {
     return (
       <div
-        className="hidden md:inline-flex items-center gap-2 h-9 ps-1.5 pe-3 rounded-full border border-border bg-muted/40 text-xs min-w-0"
+        className="hidden md:inline-flex items-center gap-2 h-9 ps-1.5 pe-3 rounded-full border border-border bg-muted/40 text-foreground text-xs min-w-0"
         title={`${tenantName} · ${branchName}`}
       >
         <span className="h-6 w-6 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
           <Building2 className="h-3.5 w-3.5" />
         </span>
-        <span className="text-muted-foreground truncate max-w-[120px]">{tenantName}</span>
-        <span className="text-muted-foreground/60">·</span>
-        <span className="font-semibold truncate max-w-[140px]">{branchName}</span>
+        <span className="font-semibold truncate max-w-[160px]">{branchName}</span>
       </div>
     );
   }
@@ -63,23 +60,17 @@ export function HeaderBranchSwitcher() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 gap-2 ps-1.5 pe-2 rounded-full border-border bg-muted/40 hover:bg-muted/70 min-w-0"
+        <button
+          type="button"
           title={t("branch.switch")}
+          className="inline-flex items-center gap-2 h-9 ps-1.5 pe-2 rounded-full border border-border bg-muted/40 text-foreground hover:bg-muted hover:text-foreground transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="h-6 w-6 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
             <Building2 className="h-3.5 w-3.5" />
           </span>
-          <span className="hidden md:flex items-center gap-1.5 text-xs min-w-0">
-            <span className="text-muted-foreground truncate max-w-[100px]">{tenantName}</span>
-            <span className="text-muted-foreground/60">·</span>
-            <span className="font-semibold truncate max-w-[140px]">{branchName}</span>
-          </span>
-          <span className="md:hidden text-xs font-semibold truncate max-w-[120px]">{branchName}</span>
+          <span className="text-xs font-semibold truncate max-w-[160px]">{branchName}</span>
           <ChevronsUpDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-        </Button>
+        </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel className="flex items-center gap-2">
