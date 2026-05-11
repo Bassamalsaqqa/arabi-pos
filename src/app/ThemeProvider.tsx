@@ -135,18 +135,34 @@ export const THEME_PRESETS: ThemePreset[] = [
 
 const LS_KEY = "pos.theme";
 
+function softFromHsl(hsl: string, darkLightness = 18): string {
+  // Expects "H S% L%" — replace L with darkLightness.
+  const parts = hsl.trim().split(/\s+/);
+  if (parts.length >= 3) return `${parts[0]} ${parts[1]} ${darkLightness}%`;
+  return hsl;
+}
+
 function applyToRoot(theme: ThemeSettings) {
   const r = document.documentElement;
+  const isDark = r.classList.contains("dark");
+
   r.style.setProperty("--primary", theme.primary);
   r.style.setProperty("--primary-glow", theme.primaryGlow);
-  r.style.setProperty("--primary-soft", theme.primarySoft);
+  // In dark mode derive a dark "soft" so it stays a dark tinted surface
+  // (the light primarySoft from presets would otherwise blast white).
+  r.style.setProperty(
+    "--primary-soft",
+    isDark ? softFromHsl(theme.primary, 18) : theme.primarySoft,
+  );
   r.style.setProperty("--ring", theme.primary);
   r.style.setProperty("--accent", theme.accent);
   r.style.setProperty("--accent-foreground", theme.accentForeground);
-  r.style.setProperty("--accent-soft", theme.accentSoft);
+  r.style.setProperty(
+    "--accent-soft",
+    isDark ? softFromHsl(theme.accent, 18) : theme.accentSoft,
+  );
   // Only override sidebar tokens in dark mode — light mode keeps the
   // mode-driven light sidebar palette defined in index.css.
-  const isDark = r.classList.contains("dark");
   const sidebarProps = [
     "--sidebar-background",
     "--sidebar-foreground",
@@ -171,7 +187,6 @@ function applyToRoot(theme: ThemeSettings) {
     r.style.setProperty("--sidebar-primary", theme.primaryGlow);
     r.style.setProperty("--sidebar-ring", theme.primaryGlow);
   } else {
-    // Clear inline overrides so :root / .dark cascade wins.
     sidebarProps.forEach((p) => r.style.removeProperty(p));
   }
   r.style.setProperty(
