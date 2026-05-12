@@ -179,6 +179,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { t } = useI18n();
   const location = useLocation();
+  const navigate = useNavigate();
   const onPos = location.pathname.startsWith("/pos");
   return (
     <div className="min-h-screen flex w-full bg-background">
@@ -191,7 +192,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
         <AnimatedButton
           variant="shine"
           size="lg"
-          onClick={() => { window.location.assign("/pos"); }}
+          onClick={() => navigate("/pos")}
           title={t("pos.quickAccess")}
           className="fixed bottom-6 end-6 z-40 !rounded-full !px-6 shadow-glow gap-2"
         >
