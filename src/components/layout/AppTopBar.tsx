@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SunMoonSwitch } from "@/components/SunMoonSwitch";
+import { LangSwitch } from "@/components/LangSwitch";
 import { HeaderBranchSwitcher } from "@/components/layout/HeaderBranchSwitcher";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
