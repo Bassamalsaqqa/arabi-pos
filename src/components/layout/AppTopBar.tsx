@@ -102,15 +102,7 @@ export function AppTopBar({ onOpenMobileSidebar }: Props) {
 
         {/* Global actions */}
         <div className="flex items-center gap-1 shrink-0">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
-            className="h-9 px-2 text-xs font-semibold text-muted-foreground hover:text-foreground"
-            title={locale === "ar" ? "English" : "العربية"}
-          >
-            {locale === "ar" ? "EN" : "ع"}
-          </Button>
+          <LangSwitch className="mx-1" />
           <SunMoonSwitch className="mx-1" />
           {location.pathname !== "/pos" && (
             <AnimatedButton
