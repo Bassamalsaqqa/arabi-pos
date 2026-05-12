@@ -68,12 +68,9 @@ export default function AdminLoginPage() {
             <Button asChild variant="ghost" size="sm" className="gap-2">
               <Link to="/login"><ArrowLeft className="h-4 w-4 rtl:rotate-180" />{t("admin.backToApp")}</Link>
             </Button>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-2">
+              <LangSwitch />
               <ThemeToggle />
-              <Button variant="ghost" size="sm" onClick={() => setLocale(locale === "ar" ? "en" : "ar")} className="gap-2">
-                <Globe className="h-4 w-4" />
-                {locale === "ar" ? "English" : "العربية"}
-              </Button>
             </div>
           </div>
 
