@@ -12,9 +12,9 @@ interface Props {
  * code, two static side labels, color-themed background.
  */
 export function LangSwitch({ className }: Props) {
-  const { locale, setLocale, t } = useI18n();
+  const { locale, setLocale } = useI18n();
   const isAr = locale === "ar";
-  const label = t("language.toggle") || "Language";
+  const label = isAr ? "تبديل اللغة" : "Switch language";
 
   return (
     <label
