@@ -117,6 +117,14 @@ export default {
           "0%": { opacity: "1", transform: "scale(1)" },
           "100%": { opacity: "0", transform: "scale(0.95)" },
         },
+        "dialog-pop-in": {
+          "0%": { opacity: "0", transform: "translate(-50%, -50%) scale(0.4)" },
+          "100%": { opacity: "1", transform: "translate(-50%, -50%) scale(1)" },
+        },
+        "dialog-pop-out": {
+          "0%": { opacity: "1", transform: "translate(-50%, -50%) scale(1)" },
+          "100%": { opacity: "0", transform: "translate(-50%, -50%) scale(0.96)" },
+        },
         "overlay-in": { from: { opacity: "0" }, to: { opacity: "1" } },
         "overlay-out": { from: { opacity: "1" }, to: { opacity: "0" } },
       },
@@ -129,6 +137,8 @@ export default {
         "pop-out": "pop-out 150ms cubic-bezier(0.4, 0, 1, 1)",
         "pop-in-sm": "pop-in-sm 180ms cubic-bezier(0.34, 1.4, 0.64, 1)",
         "pop-out-sm": "pop-out-sm 120ms cubic-bezier(0.4, 0, 1, 1)",
+        "dialog-pop-in": "dialog-pop-in 320ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "dialog-pop-out": "dialog-pop-out 150ms cubic-bezier(0.4, 0, 1, 1)",
         "overlay-in": "overlay-in 200ms ease-out",
         "overlay-out": "overlay-out 150ms ease-in",
       },
