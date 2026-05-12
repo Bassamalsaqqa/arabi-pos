@@ -60,7 +60,7 @@ const App = () => (
           <ThemeProvider>
             <TooltipProvider delayDuration={150}>
               <Toaster />
-              <Sonner position="top-center" richColors closeButton />
+              <Sonner />
               <BrowserRouter>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
