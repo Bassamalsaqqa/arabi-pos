@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -126,9 +127,9 @@ export default function LoginPage() {
               <span>{t("login.rememberCompany")}</span>
             </label>
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full h-12 text-base bg-gradient-primary hover:opacity-95 shadow-glow" disabled={loading}>
+            <AnimatedButton variant="sweep" size="lg" block type="submit" disabled={loading} className="h-12">
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("login.submit")}
-            </Button>
+            </AnimatedButton>
             <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
               <div className="font-semibold">{t("login.demoCompanies")}</div>
               <button type="button" className="block text-start hover:underline" onClick={() => fillDemo("abu-khalaf", "owner")}>{t("login.demo.akOwner")}</button>

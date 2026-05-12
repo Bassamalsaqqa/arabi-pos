@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Coins, CreditCard, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -170,9 +171,9 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button variant="destructive" onClick={submit} disabled={submitting || totalSelected === 0}>
+          <AnimatedButton variant="warp" danger onClick={submit} disabled={submitting || totalSelected === 0}>
             {t("orders.refundDialog.confirm")}
-          </Button>
+          </AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
