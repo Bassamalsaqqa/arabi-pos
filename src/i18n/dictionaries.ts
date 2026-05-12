@@ -555,8 +555,8 @@ const ar = {
   "reports.voids": "الإلغاءات",
   "reports.suppliersPayable": "مستحقات الموردين",
   "reports.lowStockCount": "منتجات منخفضة المخزون",
-  "reports.export.csv": "تصدير CSV",
-  "reports.export.pdf": "تصدير PDF",
+  "reports.export.csv": "CSV",
+  "reports.export.pdf": "PDF",
   "reports.export.print": "طباعة",
   "reports.export.mock": "تصدير تجريبي فقط",
 
@@ -1196,8 +1196,8 @@ const en: Record<TranslationKey, string> = {
   "reports.voids": "Voids",
   "reports.suppliersPayable": "Supplier payables",
   "reports.lowStockCount": "Low-stock items",
-  "reports.export.csv": "Export CSV",
-  "reports.export.pdf": "Export PDF",
+  "reports.export.csv": "CSV",
+  "reports.export.pdf": "PDF",
   "reports.export.print": "Print",
   "reports.export.mock": "Mock export only",
 
