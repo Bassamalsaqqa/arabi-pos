@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Shield, Loader2, ArrowLeft } from "lucide-react";
 import { LangSwitch } from "@/components/LangSwitch";
 import { Link } from "react-router-dom";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { SunMoonSwitch } from "@/components/SunMoonSwitch";
 import { toast } from "sonner";
 
 export default function AdminLoginPage() {
@@ -71,7 +71,7 @@ export default function AdminLoginPage() {
             </Button>
             <div className="flex items-center gap-2">
               <LangSwitch />
-              <ThemeToggle />
+              <SunMoonSwitch />
             </div>
           </div>
 

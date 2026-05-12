@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { Shield, LogOut, LayoutDashboard, Building2, Layers, RefreshCw, FileText, ScrollText, Sparkles } from "lucide-react";
 import { LangSwitch } from "@/components/LangSwitch";
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { SunMoonSwitch } from "@/components/SunMoonSwitch";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { toast } from "sonner";
@@ -73,7 +73,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
           <div className="flex items-center gap-2">
             <LangSwitch />
-            <ThemeToggle variant="topbar" />
+            <SunMoonSwitch />
             <Button
               variant="ghost"
               size="sm"

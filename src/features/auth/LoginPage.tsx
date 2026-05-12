@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Store as StoreIcon, Loader2 } from "lucide-react";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { SunMoonSwitch } from "@/components/SunMoonSwitch";
 import { LangSwitch } from "@/components/LangSwitch";
 import { toast } from "sonner";
 import { api } from "@/services/api";
@@ -94,7 +94,7 @@ export default function LoginPage() {
         <div className="w-full max-w-md">
           <div className="flex justify-end items-center gap-2 mb-6">
             <LangSwitch />
-            <ThemeToggle />
+            <SunMoonSwitch />
           </div>
 
           <div className="lg:hidden flex items-center gap-3 mb-8">
