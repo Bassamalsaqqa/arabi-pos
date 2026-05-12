@@ -7,8 +7,18 @@
 
 /* Button-local accent — paired with --primary (green) for gradients.
    Teal/cyan reads cleanly on green without the muddy yellow-on-green clash. */
-:root { --ab-accent: 188 86% 38%; }
-.dark { --ab-accent: 188 80% 50%; }
+:root {
+  --ab-accent: 188 86% 38%;
+  /* Text on top of the primary→accent gradient. Light theme: white reads best
+     on the darker green/teal. */
+  --ab-on-gradient: 0 0% 100%;
+}
+.dark {
+  /* Pull the accent down a notch in dark mode so light text keeps strong
+     contrast across the whole gradient (avoids the "dark on dark" feel). */
+  --ab-accent: 188 70% 38%;
+  --ab-on-gradient: 0 0% 100%;
+}
 
 .ab {
   position: relative;
@@ -44,7 +54,7 @@
 /* ───────────── 1. SWEEP ─────────────
    Bold gradient, slides on hover. RTL-aware. */
 .ab--sweep {
-  color: hsl(var(--primary-foreground));
+  color: hsl(var(--ab-on-gradient));
   background: linear-gradient(
     90deg,
     hsl(var(--primary)) 0%,
@@ -65,7 +75,7 @@
 /* ───────────── 5. SHINE ─────────────
    Gradient + light streak. RTL-aware. */
 .ab--shine {
-  color: hsl(var(--primary-foreground));
+  color: hsl(var(--ab-on-gradient));
   background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   transition: box-shadow 0.3s ease;
 }
@@ -168,7 +178,7 @@
 .ab-flip__back {
   position: absolute;
   inset: 0;
-  color: hsl(var(--primary-foreground));
+  color: hsl(var(--ab-on-gradient));
   background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   transform: rotateY(180deg);
 }
@@ -314,8 +324,8 @@
   top: calc(50% - 0.28rem);
   width: 0.55rem;
   height: 0.55rem;
-  border-top: 2px solid hsl(var(--primary-foreground));
-  border-inline-end: 2px solid hsl(var(--primary-foreground));
+  border-top: 2px solid hsl(var(--ab-on-gradient));
+  border-inline-end: 2px solid hsl(var(--ab-on-gradient));
   transform: rotate(45deg);
 }
 [dir="rtl"] .ab-ce__arrow { transform: rotate(-135deg); }
@@ -334,7 +344,7 @@
   transition: color 0.45s cubic-bezier(0.65, 0, 0.076, 1);
 }
 .ab--circle-expand:hover .ab-ce__circle, .ab--circle-expand:focus-visible .ab-ce__circle { width: 100%; }
-.ab--circle-expand:hover .ab-ce__text, .ab--circle-expand:focus-visible .ab-ce__text { color: hsl(var(--primary-foreground)); }
+.ab--circle-expand:hover .ab-ce__text, .ab--circle-expand:focus-visible .ab-ce__text { color: hsl(var(--ab-on-gradient)); }
 .ab--circle-expand:active { transform: scale(0.97); }
 
 /* ───────────── 8. EXPAND (icon-only → reveals label) ───────────── */
@@ -360,7 +370,7 @@
   bottom: -20px;
   inset-inline-start: 50%;
   transform: translateX(-50%);
-  color: hsl(var(--primary-foreground));
+  color: hsl(var(--ab-on-gradient));
   font-size: 0;
   font-weight: 600;
   white-space: nowrap;
@@ -373,7 +383,7 @@
   border-radius: 999px;
   background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   border-color: transparent;
-  color: hsl(var(--primary-foreground));
+  color: hsl(var(--ab-on-gradient));
 }
 .ab--expand:hover .ab-exp__icon, .ab--expand:focus-visible .ab-exp__icon {
   transform: translateY(-200%);
@@ -411,7 +421,7 @@
   height: 1.6rem;
   border-radius: 50%;
   background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
-  color: hsl(var(--primary-foreground));
+  color: hsl(var(--ab-on-gradient));
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -426,10 +436,10 @@
 .ab--badge:hover, .ab--badge:focus-visible {
   background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   border-color: transparent;
-  color: hsl(var(--primary-foreground));
+  color: hsl(var(--ab-on-gradient));
 }
 .ab--badge:hover .ab-badge__icon, .ab--badge:focus-visible .ab-badge__icon {
-  background: hsl(var(--primary-foreground));
+  background: hsl(var(--ab-on-gradient));
   color: hsl(var(--primary));
 }
 .ab--badge:hover .ab-badge__icon svg:first-child, .ab--badge:focus-visible .ab-badge__icon svg:first-child {
@@ -462,7 +472,7 @@
 }
 .ab--icon-swap:hover, .ab--icon-swap:focus-visible {
   background: hsl(var(--ab-accent));
-  color: hsl(var(--accent-foreground));
+  color: hsl(var(--ab-on-gradient));
   border-color: hsl(var(--ab-accent));
 }
 .ab-is__inner {
