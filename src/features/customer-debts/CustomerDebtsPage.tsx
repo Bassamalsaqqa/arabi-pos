@@ -5,6 +5,7 @@ import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { PageContainer, PageHeader, StatTile, EmptyState } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -41,7 +42,7 @@ export default function CustomerDebtsPage() {
   return (
     <PageContainer>
       <PageHeader title={t("debts.title")}
-        actions={<Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("debts.addCustomer")}</Button>} />
+        actions={<AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("debts.addCustomer")}</AnimatedButton>} />
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
         <StatTile label={t("debts.totalDebt")} value={money(total)} icon={<Users className="h-4 w-4" />} tone="destructive" />
@@ -80,7 +81,7 @@ export default function CustomerDebtsPage() {
                   <div className="text-sm text-muted-foreground num">{selected.phone}</div>
                   <div className="mt-2 text-sm">{t("debts.totalDebt")}: <span className="font-bold num text-destructive">{money(selected.totalDebt)}</span></div>
                 </div>
-                <Button onClick={() => setOpenPay(true)} disabled={selected.totalDebt <= 0}>{t("debts.recordPayment")}</Button>
+                <AnimatedButton variant="flip" doneLabel={t("debts.recordPayment")} onClick={() => setOpenPay(true)} disabled={selected.totalDebt <= 0}>{t("debts.recordPayment")}</AnimatedButton>
               </div>
               <div>
                 <div className="font-semibold text-sm mb-2">{t("debts.history")}</div>

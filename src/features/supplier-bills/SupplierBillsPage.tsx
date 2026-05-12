@@ -7,6 +7,7 @@ import { PageContainer, PageHeader, EmptyState, StatTile } from "@/components/Pa
 import { StatusPill } from "@/components/StatusPill";
 import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -65,8 +66,8 @@ export default function SupplierBillsPage() {
         title={t("bills.title")}
         actions={
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setSupplierEdit("new")} className="gap-2"><Plus className="h-4 w-4" />{t("suppliers.add")}</Button>
-            <Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("bills.add")}</Button>
+            <AnimatedButton variant="spark" onClick={() => setSupplierEdit("new")}>{t("suppliers.add")}</AnimatedButton>
+            <AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("bills.add")}</AnimatedButton>
           </div>
         }
       />

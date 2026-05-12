@@ -185,13 +185,14 @@ function OpenDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button
+          <AnimatedButton
+            variant="flip"
+            doneLabel={t("session.open")}
             onClick={() => onSubmit(v, note.trim() || undefined)}
             disabled={submitting}
-           
           >
             {t("session.open")}
-          </Button>
+          </AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -303,13 +304,15 @@ function CloseDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button
-            variant="destructive"
+          <AnimatedButton
+            variant="warp"
+            danger
+            doneLabel={t("session.close")}
             onClick={() => onSubmit(v, note.trim() || undefined)}
             disabled={submitting || !hasCount}
           >
             {t("session.close")}
-          </Button>
+          </AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
