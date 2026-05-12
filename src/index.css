@@ -448,14 +448,23 @@
    Applied to both Sonner toasts and the legacy Radix Toast stack.
    ============================ */
 
+/* Toaster container — set width and offsets */
+[data-sonner-toaster] {
+  --width: 360px !important;
+  --offset-top: 1rem !important;
+  --offset-right: 1rem !important;
+  --offset-left: 1rem !important;
+}
+
 /* Shared card styling */
 .app-toast,
-[data-sonner-toast] {
+[data-sonner-toast][data-styled="true"] {
   display: flex !important;
-  align-items: flex-start;
-  gap: 0.65rem;
-  width: 100%;
-  padding: 0.85rem 1rem !important;
+  flex-direction: row !important;
+  align-items: flex-start !important;
+  gap: 0.65rem !important;
+  width: var(--width, 360px) !important;
+  padding: 0.85rem 2.25rem 0.95rem 1rem !important;
   background: hsl(var(--card)) !important;
   color: hsl(var(--foreground)) !important;
   border: 1px solid hsl(var(--border)) !important;
@@ -465,16 +474,20 @@
     0 2px 8px hsl(220 28% 12% / 0.08) !important;
   backdrop-filter: blur(12px);
   position: relative;
-  overflow: hidden;
+  overflow: hidden !important;
+}
+[dir="rtl"] [data-sonner-toast][data-styled="true"],
+[dir="rtl"] .app-toast {
+  padding: 0.85rem 1rem 0.95rem 2.25rem !important;
 }
 .dark .app-toast,
-.dark [data-sonner-toast] {
+.dark [data-sonner-toast][data-styled="true"] {
   box-shadow:
     0 8px 32px hsl(0 0% 0% / 0.5),
     0 2px 8px hsl(0 0% 0% / 0.35) !important;
 }
 
-/* Status accents (top border) — Sonner uses data-type, legacy uses data-variant */
+/* Status accents (top border) */
 [data-sonner-toast][data-type="success"],
 .app-toast[data-variant="success"] { border-top: 2px solid hsl(var(--success)) !important; }
 [data-sonner-toast][data-type="error"],
@@ -486,6 +499,7 @@
 [data-sonner-toast][data-type="loading"] { border-top: 2px solid hsl(var(--primary)) !important; }
 
 /* Title + description */
+[data-sonner-toast] [data-content] { flex: 1 1 auto; min-width: 0; }
 [data-sonner-toast] [data-title],
 .app-toast .toast-title {
   font-size: 0.82rem !important;
@@ -511,8 +525,9 @@
   align-items: center;
   justify-content: center;
   border-radius: 0.5rem !important;
-  margin-inline-end: 0.15rem;
+  margin: 0 !important;
 }
+[data-sonner-toast] [data-icon] > * { width: 1.1rem !important; height: 1.1rem !important; }
 [data-sonner-toast][data-type="success"] [data-icon] {
   background: hsl(var(--success) / 0.14) !important;
   color: hsl(var(--success)) !important;
@@ -548,37 +563,77 @@
   transition: opacity 0.2s ease, transform 0.15s ease;
   white-space: nowrap;
   line-height: 1;
+  margin: 0 !important;
 }
 [data-sonner-toast] [data-button]:hover { opacity: 0.9; }
 [data-sonner-toast] [data-button]:active { transform: scale(0.96); }
-
 [data-sonner-toast] [data-cancel] {
   background: hsl(var(--muted)) !important;
   color: hsl(var(--muted-foreground)) !important;
 }
 
-/* Close button (Sonner) */
+/* Close button (Sonner) — anchor inside the card top corner cleanly */
 [data-sonner-toast] [data-close-button] {
-  position: absolute;
-  top: 0.4rem;
-  inset-inline-end: 0.4rem;
-  width: 1.4rem;
-  height: 1.4rem;
-  border-radius: 0.35rem;
+  position: absolute !important;
+  top: 0.45rem !important;
+  inset-inline-end: 0.45rem !important;
+  inset-inline-start: auto !important;
+  left: auto !important;
+  right: auto !important;
+  transform: none !important;
+  width: 1.35rem !important;
+  height: 1.35rem !important;
+  border-radius: 0.35rem !important;
   background: transparent !important;
   border: none !important;
   color: hsl(var(--muted-foreground)) !important;
-  opacity: 0.7;
+  opacity: 0;
   transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+[data-sonner-toast]:hover [data-close-button],
+[data-sonner-toast] [data-close-button]:focus-visible {
+  opacity: 0.85;
 }
 [data-sonner-toast] [data-close-button]:hover {
   opacity: 1;
   background: hsl(var(--muted)) !important;
   color: hsl(var(--foreground)) !important;
 }
+[data-sonner-toast] [data-close-button] > svg { width: 0.85rem !important; height: 0.85rem !important; }
+
+/* Progress bar — pseudo element matching the toast duration.
+   Uses --toast-duration (set by Sonner-wrapper inline style); falls back to 4s. */
+@keyframes app-toast-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+[data-sonner-toast][data-styled="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: hsl(var(--primary));
+  transform-origin: left center;
+  animation: app-toast-progress var(--toast-duration, 4000ms) linear forwards;
+  pointer-events: none;
+}
+[dir="rtl"] [data-sonner-toast][data-styled="true"]::after {
+  transform-origin: right center;
+}
+[data-sonner-toast][data-type="success"]::after { background: hsl(var(--success)); }
+[data-sonner-toast][data-type="error"]::after { background: hsl(var(--destructive)); }
+[data-sonner-toast][data-type="warning"]::after { background: hsl(var(--warning)); }
+[data-sonner-toast][data-type="info"]::after { background: hsl(var(--info)); }
+[data-sonner-toast][data-type="loading"]::after,
+[data-sonner-toast][data-promise="true"]::after { display: none; }
+[data-sonner-toast]:hover::after,
+[data-sonner-toaster][data-hovered="true"] [data-sonner-toast]::after { animation-play-state: paused; }
 
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   [data-sonner-toast],
   .app-toast { animation: none !important; transition: none !important; }
+  [data-sonner-toast][data-styled="true"]::after { display: none; }
 }
