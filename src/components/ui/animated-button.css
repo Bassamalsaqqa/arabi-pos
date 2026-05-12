@@ -5,6 +5,11 @@
    has a directional meaning.
    ============================================================ */
 
+/* Button-local accent — paired with --primary (green) for gradients.
+   Teal/cyan reads cleanly on green without the muddy yellow-on-green clash. */
+:root { --ab-accent: 188 86% 38%; }
+.dark { --ab-accent: 188 80% 50%; }
+
 .ab {
   position: relative;
   display: inline-flex;
