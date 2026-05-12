@@ -489,9 +489,9 @@
   color: hsl(var(--secondary-foreground));
   border: 1px solid hsl(var(--border));
   border-radius: 999px;
-  padding: 0;
+  padding: 0 1.2rem;
   height: 2.4rem;
-  min-width: 7rem;
+  min-width: 0;
   transition: background 0.25s ease, border-color 0.25s ease, color 0.25s ease;
 }
 .ab--icon-swap:hover, .ab--icon-swap:focus-visible {
@@ -501,26 +501,25 @@
 }
 .ab-is__inner {
   position: relative;
-  display: flex;
+  display: inline-grid;
+  grid-template-areas: "stack";
   align-items: center;
-  justify-content: center;
-  width: 100%;
+  justify-items: center;
   height: 100%;
   overflow: hidden;
-  padding-inline: 1.2rem;
 }
 .ab-is__text, .ab-is__icon {
-  position: absolute;
-  inset: 0;
-  display: flex;
+  grid-area: stack;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
   font-size: 0.82rem;
   font-weight: 600;
   transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.ab-is__icon { transform: translateY(100%); }
-.ab--icon-swap:hover .ab-is__text, .ab--icon-swap:focus-visible .ab-is__text { transform: translateY(-100%); }
+.ab-is__icon { transform: translateY(120%); }
+.ab--icon-swap:hover .ab-is__text, .ab--icon-swap:focus-visible .ab-is__text { transform: translateY(-120%); }
 .ab--icon-swap:hover .ab-is__icon, .ab--icon-swap:focus-visible .ab-is__icon { transform: translateY(0); }
 .ab--icon-swap:active { transform: scale(0.97); }
 
