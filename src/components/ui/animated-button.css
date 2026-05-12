@@ -5,6 +5,11 @@
    has a directional meaning.
    ============================================================ */
 
+/* Button-local accent — paired with --primary (green) for gradients.
+   Teal/cyan reads cleanly on green without the muddy yellow-on-green clash. */
+:root { --ab-accent: 188 86% 38%; }
+.dark { --ab-accent: 188 80% 50%; }
+
 .ab {
   position: relative;
   display: inline-flex;
@@ -43,7 +48,7 @@
   background: linear-gradient(
     90deg,
     hsl(var(--primary)) 0%,
-    hsl(var(--accent)) 50%,
+    hsl(var(--ab-accent)) 50%,
     hsl(var(--primary)) 100%
   );
   background-size: 200% 100%;
@@ -61,7 +66,7 @@
    Gradient + light streak. RTL-aware. */
 .ab--shine {
   color: hsl(var(--primary-foreground));
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   transition: box-shadow 0.3s ease;
 }
 .ab--shine::before {
@@ -100,7 +105,7 @@
   position: absolute;
   inset: -2px;
   border-radius: calc(0.6rem + 2px);
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   z-index: -2;
   clip-path: polygon(0 0, 0 0, 100% 100%, 100% 100%);
   transition: clip-path 0.4s cubic-bezier(0.4, 0, 0.2, 1);
@@ -120,7 +125,7 @@
 }
 .ab--spark:hover::after, .ab--spark:focus-visible::after { border-color: transparent; }
 .ab--spark:hover, .ab--spark:focus-visible {
-  box-shadow: 0 0 18px hsl(var(--primary) / 0.22), 0 0 40px hsl(var(--accent) / 0.12);
+  box-shadow: 0 0 18px hsl(var(--primary) / 0.22), 0 0 40px hsl(var(--ab-accent) / 0.12);
 }
 .ab--spark:active::after { background: hsl(var(--primary-soft)); }
 
@@ -164,7 +169,7 @@
   position: absolute;
   inset: 0;
   color: hsl(var(--primary-foreground));
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   transform: rotateY(180deg);
 }
 .ab--flip:hover .ab-flip__inner, .ab--flip:focus-visible .ab-flip__inner { transform: rotateY(180deg); }
@@ -187,7 +192,7 @@
   border: 2px solid transparent;
   background:
     linear-gradient(hsl(var(--card)), hsl(var(--card))) padding-box,
-    linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent))) border-box;
+    linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent))) border-box;
   opacity: 0;
   transform: scale(1.15);
   transition: opacity 0.4s ease, transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
@@ -202,7 +207,7 @@
     90deg,
     transparent 0%,
     hsl(var(--primary) / 0.12) 30%,
-    hsl(var(--accent) / 0.18) 50%,
+    hsl(var(--ab-accent) / 0.18) 50%,
     hsl(var(--primary) / 0.12) 70%,
     transparent 100%
   );
@@ -226,7 +231,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -236,7 +241,7 @@
 }
 .ab--warp:hover, .ab--warp:focus-visible {
   border-color: transparent;
-  box-shadow: 0 0 20px hsl(var(--primary) / 0.18), 0 0 40px hsl(var(--accent) / 0.10);
+  box-shadow: 0 0 20px hsl(var(--primary) / 0.18), 0 0 40px hsl(var(--ab-accent) / 0.10);
 }
 .ab--warp:hover .ab-warp__ring, .ab--warp:focus-visible .ab-warp__ring { opacity: 1; transform: scale(1); }
 .ab--warp:hover .ab-warp__trail, .ab--warp:focus-visible .ab-warp__trail {
@@ -266,15 +271,15 @@
 .ab--warp.ab--danger .ab-warp__ring {
   background:
     linear-gradient(hsl(var(--card)), hsl(var(--card))) padding-box,
-    linear-gradient(135deg, hsl(var(--destructive)), hsl(var(--accent))) border-box;
+    linear-gradient(135deg, hsl(var(--destructive)), hsl(var(--ab-accent))) border-box;
 }
 .ab--warp.ab--danger .ab-warp__done {
-  background: linear-gradient(135deg, hsl(var(--destructive)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--destructive)), hsl(var(--ab-accent)));
   -webkit-background-clip: text;
   background-clip: text;
 }
 .ab--warp.ab--danger:hover, .ab--warp.ab--danger:focus-visible {
-  box-shadow: 0 0 20px hsl(var(--destructive) / 0.25), 0 0 40px hsl(var(--accent) / 0.10);
+  box-shadow: 0 0 20px hsl(var(--destructive) / 0.25), 0 0 40px hsl(var(--ab-accent) / 0.10);
 }
 
 /* ───────────── 4. CIRCLE EXPAND ─────────────
@@ -300,7 +305,7 @@
   width: 2.4rem;
   height: 2.4rem;
   border-radius: 999px;
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   transition: width 0.45s cubic-bezier(0.65, 0, 0.076, 1);
 }
 .ab-ce__arrow {
@@ -366,7 +371,7 @@
 .ab--expand:hover, .ab--expand:focus-visible {
   width: 7rem;
   border-radius: 999px;
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   border-color: transparent;
   color: hsl(var(--primary-foreground));
 }
@@ -405,7 +410,7 @@
   width: 1.6rem;
   height: 1.6rem;
   border-radius: 50%;
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   color: hsl(var(--primary-foreground));
   display: grid;
   place-items: center;
@@ -419,7 +424,7 @@
 [dir="rtl"] .ab-badge__icon svg.ab-badge__icon-copy { transform: scaleX(-1) translate(-150%, 150%); }
 
 .ab--badge:hover, .ab--badge:focus-visible {
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   border-color: transparent;
   color: hsl(var(--primary-foreground));
 }
@@ -456,9 +461,9 @@
   transition: background 0.25s ease, border-color 0.25s ease, color 0.25s ease;
 }
 .ab--icon-swap:hover, .ab--icon-swap:focus-visible {
-  background: hsl(var(--accent));
+  background: hsl(var(--ab-accent));
   color: hsl(var(--accent-foreground));
-  border-color: hsl(var(--accent));
+  border-color: hsl(var(--ab-accent));
 }
 .ab-is__inner {
   position: relative;
@@ -503,7 +508,7 @@
   position: absolute;
   inset: -2px;
   border-radius: calc(0.6rem + 2px);
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--ab-accent)));
   z-index: -2;
   clip-path: polygon(0% 100%, 0% 100%, 0% 100%, 0% 100%, 0% 100%);
   transition: clip-path 0.4s cubic-bezier(0.4, 0, 0.2, 1);
@@ -528,7 +533,7 @@
   direction: ltr;
 }
 .ab-tw__text-idle { transition: max-width 0.35s steps(8, end) 0.3s; }
-.ab-tw__text-done { max-width: 0; color: hsl(var(--accent)); transition: max-width 0.25s steps(6, end); }
+.ab-tw__text-done { max-width: 0; color: hsl(var(--ab-accent)); transition: max-width 0.25s steps(6, end); }
 .ab-tw__cursor {
   display: inline-block;
   width: 2px;
