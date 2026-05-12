@@ -137,6 +137,8 @@ export default {
         "pop-out": "pop-out 150ms cubic-bezier(0.4, 0, 1, 1)",
         "pop-in-sm": "pop-in-sm 180ms cubic-bezier(0.34, 1.4, 0.64, 1)",
         "pop-out-sm": "pop-out-sm 120ms cubic-bezier(0.4, 0, 1, 1)",
+        "dialog-pop-in": "dialog-pop-in 320ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "dialog-pop-out": "dialog-pop-out 150ms cubic-bezier(0.4, 0, 1, 1)",
         "overlay-in": "overlay-in 200ms ease-out",
         "overlay-out": "overlay-out 150ms ease-in",
       },
