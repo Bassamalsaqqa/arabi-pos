@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Printer, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Order } from "@/types";
@@ -40,9 +41,9 @@ export function ReceiptDialog({ order, originalReceiptNumber, open, onClose, aut
           <Button variant="outline" onClick={onClose} className="gap-2">
             <X className="h-4 w-4" /> {t("common.close")}
           </Button>
-          <Button onClick={() => window.print()} className="gap-2">
-            <Printer className="h-4 w-4" /> {t("receipt.printNow")}
-          </Button>
+          <AnimatedButton variant="sweep" onClick={() => window.print()}>
+            {t("receipt.printNow")}
+          </AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

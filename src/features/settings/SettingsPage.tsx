@@ -8,6 +8,7 @@ import { useStore } from "@/app/StoreProvider";
 import { DEFAULT_THEME, THEME_PRESETS, useTheme } from "@/app/ThemeProvider";
 import type { StoreSettings } from "@/types";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -254,14 +255,12 @@ export default function SettingsPage() {
         title={t("settings.title")}
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => { reset(); updateAppearance(DEFAULT_THEME); }}>
-              <RotateCcw className="h-4 w-4" />
+            <AnimatedButton variant="spark" onClick={() => { reset(); updateAppearance(DEFAULT_THEME); }}>
               {copy.themeReset}
-            </Button>
-            <Button className="gap-2" onClick={save} disabled={saveMut.isPending}>
-              <Check className="h-4 w-4" />
+            </AnimatedButton>
+            <AnimatedButton variant="sweep" onClick={save} disabled={saveMut.isPending}>
               {copy.saveChanges}
-            </Button>
+            </AnimatedButton>
           </div>
         }
       />

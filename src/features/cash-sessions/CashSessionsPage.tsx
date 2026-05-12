@@ -6,6 +6,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { useAuth } from "@/app/AuthProvider";
 import { PageContainer, PageHeader, StatTile, EmptyState } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -59,7 +60,7 @@ export default function CashSessionsPage() {
                 {t("session.openingFloat")}: <span className="num">{money(current.openingFloat)}</span>
               </div>
             </div>
-            <Button size="lg" onClick={() => setOpenClose(true)} variant="destructive">{t("session.close")}</Button>
+            <AnimatedButton variant="warp" size="lg" danger doneLabel={t("session.close")} onClick={() => setOpenClose(true)}>{t("session.close")}</AnimatedButton>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <StatTile label={t("session.cashSales")} value={money(stats?.cashSales ?? 0)} icon={<Coins className="h-4 w-4" />} tone="success" />
@@ -73,7 +74,7 @@ export default function CashSessionsPage() {
           <div className="h-14 w-14 rounded-2xl bg-primary-soft text-primary mx-auto flex items-center justify-center mb-3"><Wallet className="h-7 w-7" /></div>
           <h2 className="text-lg font-bold">{t("dashboard.noSession")}</h2>
           <p className="text-sm text-muted-foreground mb-4">{t("dashboard.startSession")}</p>
-          <Button size="lg" onClick={() => setOpenOpen(true)}>{t("session.open")}</Button>
+          <AnimatedButton variant="flip" size="lg" doneLabel={t("session.open")} onClick={() => setOpenOpen(true)}>{t("session.open")}</AnimatedButton>
         </div>
       )}
 
