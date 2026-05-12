@@ -32,11 +32,6 @@ export function LangSwitch({ className }: Props) {
       <div className="lang-switch__container">
         <div className="lang-switch__circle" aria-hidden="true">
           <Globe className="lang-switch__globe" />
-          {isAr ? (
-            <span className="lang-switch__code lang-switch__code--ar">ع</span>
-          ) : (
-            <span className="lang-switch__code">EN</span>
-          )}
         </div>
       </div>
     </label>
