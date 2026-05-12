@@ -153,8 +153,9 @@ export function CartPanel({
         </div>
       </div>
 
-      {/* Scrollable middle: cart items + checkout configuration.
-          The grand total + Complete button are pinned below and never scroll. */}
+      {/* Scroll region — ONLY cart items + ticket-level discount.
+          Everything checkout-related is pinned below so the cashier never scrolls
+          to switch payment, enter cash, see total, or tap Complete Sale. */}
       <div className="flex-1 min-h-0 overflow-y-auto scroll-soft">
         <div className="p-3">
           {cart.length === 0 ? (
@@ -198,184 +199,158 @@ export function CartPanel({
           )}
         </div>
 
-        {/* Checkout configuration (discount, payment method, cash UI, splits).
-            Lives inside the scrollable region so the pinned action bar below
-            stays visible at all times — even when the cash keypad expands. */}
-        <div className="border-t p-4 space-y-3">
-          <div className="grid grid-cols-2 gap-2 items-center">
-            <Label htmlFor="discount" className="text-sm">{t("pos.discount")}</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="discount"
-                type="text"
-                inputMode="decimal"
-                min={0}
-                value={discount || ""}
-                onChange={(event) => onDiscountChange(parseLocalizedNumber(event.target.value) || 0)}
-                placeholder="0"
-                className="h-10 text-end num flex-1"
-              />
-              <NumericKeypad value={discount} onChange={onDiscountChange} />
-            </div>
-          </div>
-
-          <div className="space-y-1.5 text-sm">
-            <div className="flex justify-between"><span className="text-muted-foreground">{t("common.subtotal")}</span><span className="num">{money(subtotal)}</span></div>
-            <div className="flex justify-between"><span className="text-muted-foreground">{t("common.discount")}</span><span className="num">- {money(discount || 0)}</span></div>
-          </div>
-
-          {/* Split payments list */}
-          {payments.length > 0 && (
-            <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
-              <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                <span>{t("pos.split.payments")}</span>
-                <span>{t("pos.split.paid")}: <span className="num">{money(paidSoFar)}</span></span>
-              </div>
-              <ul className="space-y-1.5">
-                {payments.map((p, i) => (
-                  <li key={i} className="flex items-center justify-between gap-2 text-sm bg-card border rounded-lg px-2.5 py-1.5">
-                    <div className="flex items-center gap-2">
-                      {methodIcon(p.method)}
-                      <span>{t(`pos.${p.method}` as "pos.cash")}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold num">{money(p.amount)}</span>
-                      <button onClick={() => onRemoveSplitPayment(i)} className="text-muted-foreground hover:text-destructive p-0.5" aria-label={t("pos.split.remove")}>
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex justify-between text-sm font-semibold pt-1 border-t">
-                <span>{t("pos.split.remaining")}</span>
-                <span className={`num ${remainingDue > 0 ? "text-accent" : "text-success"}`}>{money(remainingDue)}</span>
+        {/* Ticket-level discount — belongs to the items, scrolls with them */}
+        {cart.length > 0 && (
+          <div className="border-t p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="discount" className="text-sm text-muted-foreground">{t("pos.discount")}</Label>
+              <div className="flex items-center gap-2 max-w-[60%]">
+                <Input
+                  id="discount"
+                  type="text"
+                  inputMode="decimal"
+                  min={0}
+                  value={discount || ""}
+                  onChange={(event) => onDiscountChange(parseLocalizedNumber(event.target.value) || 0)}
+                  placeholder="0"
+                  className="h-9 text-end num flex-1"
+                />
+                <NumericKeypad value={discount} onChange={onDiscountChange} />
               </div>
             </div>
-          )}
-
-          <div>
-            <div className="section-label mb-2">{t("pos.payment")}</div>
-            <div className="grid grid-cols-3 gap-2">
-              <PayButton active={paymentMethod === "cash"} onClick={() => onPaymentMethodChange("cash")} icon={<Coins className="h-5 w-5" />} label={t("pos.cash")} />
-              <PayButton active={paymentMethod === "card"} onClick={() => onPaymentMethodChange("card")} icon={<CreditCard className="h-5 w-5" />} label={t("pos.card")} />
-              <PayButton active={paymentMethod === "debt"} onClick={() => onPaymentMethodChange("debt")} icon={<UserCheck className="h-5 w-5" />} label={t("pos.debt")} />
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>{t("common.subtotal")}</span>
+              <span className="num">{money(subtotal)}</span>
             </div>
-            {paymentMethod === "debt" && (
-              <div className="mt-3 space-y-2">
-                <Select value={customerId} onValueChange={onCustomerChange}>
-                  <SelectTrigger className="h-11"><SelectValue placeholder={t("pos.selectCustomer")} /></SelectTrigger>
-                  <SelectContent>
-                    {customers.length === 0 ? (
-                      <div className="px-2 py-3 text-sm text-muted-foreground text-center">{t("common.empty")}</div>
-                    ) : (
-                      customers.map((customer) => (
-                        <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
-                {debtMissingCustomer && cart.length > 0 && (
-                  <div className="flex items-start gap-2 rounded-lg border border-accent/50 bg-accent-soft/50 p-2.5 text-xs text-accent-foreground">
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-accent" />
-                    <span>{t("pos.debt.warning")}</span>
-                  </div>
-                )}
-              </div>
-            )}
-            {paymentMethod === "card" && remainingDue > 0 && (
-              <div className="mt-3 rounded-xl border bg-info/10 p-3 flex items-start gap-3">
-                <div className="h-10 w-10 rounded-lg bg-info/15 text-info flex items-center justify-center shrink-0">
-                  <CreditCard className="h-5 w-5" />
-                </div>
-                <div className="text-sm flex-1 min-w-0">
-                  <div className="font-semibold">{t("pos.card.terminalTitle")}</div>
-                  <div className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{t("pos.card.terminal")}</div>
-                </div>
-              </div>
-            )}
-            {paymentMethod === "cash" && remainingDue > 0 && (
-              <div className="mt-3 pos-receipt-card p-3 space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="cash-received" className="section-label">{copy.cashReceived}</Label>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      id="cash-received"
-                      type="text"
-                      inputMode="decimal"
-                      value={cashReceived || ""}
-                      onChange={(event) => onCashReceivedChange(parseLocalizedNumber(event.target.value) || 0)}
-                      placeholder="0"
-                      className="h-14 text-end text-2xl font-bold num flex-1 border-2 focus-visible:border-primary"
-                    />
-                    <NumericKeypad
-                      value={cashReceived}
-                      onChange={onCashReceivedChange}
-                      triggerClassName="h-14 w-14"
-                    />
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {tenderOptions.map((amount, index) => (
-                    <button
-                      key={amount}
-                      type="button"
-                      className={`cash-chip flex-1 sm:flex-none ${index === 0 ? "cash-chip-strong" : ""}`}
-                      onClick={() => onCashReceivedChange(amount)}
-                    >
-                      <span className="num">{index === 0 ? copy.exactAmount : money(amount)}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="rounded-lg bg-card border p-3 text-sm space-y-1.5">
-                  <div className="flex justify-between gap-3">
-                    <span className="text-muted-foreground">{hasSplit ? t("pos.split.remaining") : t("common.total")}</span>
-                    <span className="font-semibold num">{money(remainingDue)}</span>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <span className="text-muted-foreground">{copy.cashReceived}</span>
-                    <span className="font-semibold num">{money(cashReceived || 0)}</span>
-                  </div>
-                  <div className={`flex justify-between gap-3 pt-2 mt-1 border-t text-base font-bold ${remaining > 0 ? "text-destructive" : "text-success"}`}>
-                    <span>{remaining > 0 ? copy.remainingAmount : copy.changeDue}</span>
-                    <span className="num">{money(remaining > 0 ? remaining : changeDue)}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Add split payment button — visible when cart has lines */}
-            {cart.length > 0 && remainingDue > 0 && (
-              <div className="mt-2 flex flex-col gap-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="w-full gap-2"
-                  onClick={handleAddSplit}
-                  disabled={
-                    (paymentMethod === "cash" && (cashReceived <= 0)) ||
-                    (paymentMethod === "debt" && !customerId)
-                  }
-                >
-                  <Plus className="h-4 w-4" /> {t("pos.split.add")}
-                </Button>
-                <p className="text-[11px] text-muted-foreground text-center">{t("pos.split.help")}</p>
-              </div>
-            )}
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Pinned action bar — total summary + Complete button + Hold/Void.
-          Always visible regardless of viewport height or cart length. */}
-      <div className="shrink-0 border-t bg-card p-4 space-y-2.5">
-        <div className="pos-total-panel flex items-end justify-between">
-          <div>
-            <div className="text-[10px] uppercase tracking-[0.12em] text-white/60 font-semibold">{t("common.total")}</div>
-            <div className="text-[11px] text-white/50 mt-0.5">{cart.length} {t("pos.cart")}</div>
+      {/* === Pinned checkout dock — payment controls always visible === */}
+      <div className="shrink-0 border-t bg-card/60 p-3 space-y-3 max-h-[58%] overflow-y-auto scroll-soft">
+        {/* Segmented payment method — single tap to switch */}
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-muted/50">
+          <SegBtn active={paymentMethod === "cash"} onClick={() => onPaymentMethodChange("cash")} icon={<Coins className="h-4 w-4" />} label={t("pos.cash")} />
+          <SegBtn active={paymentMethod === "card"} onClick={() => onPaymentMethodChange("card")} icon={<CreditCard className="h-4 w-4" />} label={t("pos.card")} />
+          <SegBtn active={paymentMethod === "debt"} onClick={() => onPaymentMethodChange("debt")} icon={<UserCheck className="h-4 w-4" />} label={t("pos.debt")} />
+        </div>
+
+        {/* Method-specific UI — same vertical slot, swaps content */}
+        {paymentMethod === "cash" && remainingDue > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Input
+                id="cash-received"
+                type="text"
+                inputMode="decimal"
+                value={cashReceived || ""}
+                onChange={(event) => onCashReceivedChange(parseLocalizedNumber(event.target.value) || 0)}
+                placeholder={copy.cashReceived}
+                aria-label={copy.cashReceived}
+                className="h-12 text-end text-xl font-bold num flex-1 border-2 focus-visible:border-primary"
+              />
+              <NumericKeypad
+                value={cashReceived}
+                onChange={onCashReceivedChange}
+                triggerClassName="h-12 w-12"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {tenderOptions.map((amount, index) => (
+                <button
+                  key={amount}
+                  type="button"
+                  className={`cash-chip flex-1 ${index === 0 ? "cash-chip-strong" : ""}`}
+                  onClick={() => onCashReceivedChange(amount)}
+                >
+                  <span className="num">{index === 0 ? copy.exactAmount : money(amount)}</span>
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="text-3xl font-extrabold num text-white tracking-tight">{money(total)}</div>
+        )}
+
+        {paymentMethod === "card" && remainingDue > 0 && (
+          <div className="rounded-xl border bg-info/10 p-3 flex items-start gap-3">
+            <div className="h-9 w-9 rounded-lg bg-info/15 text-info flex items-center justify-center shrink-0">
+              <CreditCard className="h-4 w-4" />
+            </div>
+            <div className="text-sm flex-1 min-w-0">
+              <div className="font-semibold">{t("pos.card.terminalTitle")}</div>
+              <div className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{t("pos.card.terminal")}</div>
+            </div>
+          </div>
+        )}
+
+        {paymentMethod === "debt" && (
+          <div className="space-y-2">
+            <Select value={customerId} onValueChange={onCustomerChange}>
+              <SelectTrigger className="h-11"><SelectValue placeholder={t("pos.selectCustomer")} /></SelectTrigger>
+              <SelectContent>
+                {customers.length === 0 ? (
+                  <div className="px-2 py-3 text-sm text-muted-foreground text-center">{t("common.empty")}</div>
+                ) : (
+                  customers.map((customer) => (
+                    <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>
+                  ))
+                )}
+              </SelectContent>
+            </Select>
+            {debtMissingCustomer && cart.length > 0 && (
+              <div className="flex items-start gap-2 rounded-lg border border-accent/50 bg-accent-soft/50 p-2.5 text-xs text-accent-foreground">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-accent" />
+                <span>{t("pos.debt.warning")}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Splits list — only when present */}
+        {payments.length > 0 && (
+          <div className="rounded-xl border bg-muted/30 p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>{t("pos.split.payments")}</span>
+              <span>{t("pos.split.paid")}: <span className="num">{money(paidSoFar)}</span></span>
+            </div>
+            <ul className="space-y-1">
+              {payments.map((p, i) => (
+                <li key={i} className="flex items-center justify-between gap-2 text-sm bg-card border rounded-lg px-2.5 py-1.5">
+                  <div className="flex items-center gap-2">
+                    {methodIcon(p.method)}
+                    <span>{t(`pos.${p.method}` as "pos.cash")}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold num">{money(p.amount)}</span>
+                    <button onClick={() => onRemoveSplitPayment(i)} className="text-muted-foreground hover:text-destructive p-0.5" aria-label={t("pos.split.remove")}>
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+
+      {/* === Pinned action bar — single total + CTA + secondary row === */}
+      <div className="shrink-0 border-t bg-card p-3 space-y-2">
+        {/* One total line. Inline change/remaining when in cash mode. */}
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="flex flex-col">
+            <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground font-semibold">
+              {isPartial ? t("pos.split.remaining") : t("common.total")}
+            </span>
+            {paymentMethod === "cash" && cashReceived > 0 && remainingDue > 0 && (
+              <span className={`text-[11px] num ${remaining > 0 ? "text-destructive" : "text-success"}`}>
+                {remaining > 0
+                  ? `${copy.remainingAmount}: ${money(remaining)}`
+                  : `${copy.changeDue}: ${money(changeDue)}`}
+              </span>
+            )}
+          </div>
+          <div className="text-3xl font-extrabold num tracking-tight text-foreground">
+            {money(isPartial ? remainingDue : total)}
+          </div>
         </div>
 
         <button
@@ -385,13 +360,25 @@ export function CartPanel({
           onClick={onComplete}
         >
           <span>{t("pos.complete")}</span>
-          <span className="opacity-60">•</span>
-          <span className="num">{money(isPartial ? remainingDue : total)}</span>
         </button>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-1.5">
           <button type="button" onClick={onHold} disabled={cart.length === 0} className="pos-action-secondary disabled:opacity-50 disabled:cursor-not-allowed">
-            <Pause className="h-4 w-4" /> {t("pos.holdCart")}
+            <Pause className="h-4 w-4" /> <span className="hidden sm:inline">{t("pos.holdCart")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleAddSplit}
+            disabled={
+              cart.length === 0 ||
+              remainingDue <= 0 ||
+              (paymentMethod === "cash" && cashReceived <= 0) ||
+              (paymentMethod === "debt" && !customerId)
+            }
+            className="pos-action-secondary disabled:opacity-50 disabled:cursor-not-allowed"
+            title={t("pos.split.help")}
+          >
+            <Plus className="h-4 w-4" /> <span className="hidden sm:inline">{t("pos.split.add")}</span>
           </button>
           <button
             type="button"
@@ -399,7 +386,7 @@ export function CartPanel({
             disabled={cart.length === 0}
             className="pos-action-secondary text-destructive hover:bg-destructive/10 hover:border-destructive/40 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <XCircle className="h-4 w-4" /> {t("pos.voidCart")}
+            <XCircle className="h-4 w-4" /> <span className="hidden sm:inline">{t("pos.voidCart")}</span>
           </button>
         </div>
       </div>
@@ -428,17 +415,19 @@ export function CartPanel({
   );
 }
 
-function PayButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+function SegBtn({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`pay-tile text-xs font-semibold ${active ? "pay-tile-active" : ""}`}
+      className={`flex items-center justify-center gap-1.5 h-10 rounded-lg text-xs font-semibold transition-colors ${
+        active
+          ? "bg-card text-foreground shadow-sm border border-primary/30"
+          : "text-muted-foreground hover:text-foreground hover:bg-card/60"
+      }`}
     >
-      <span className={`h-7 w-7 rounded-lg flex items-center justify-center ${active ? "bg-primary/15" : "bg-muted text-muted-foreground"}`}>
-        {icon}
-      </span>
+      {icon}
       <span>{label}</span>
     </button>
   );

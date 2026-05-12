@@ -1,82 +1,98 @@
-
 ## Goal
 
-Take the 10 hover-animated buttons from the uploaded `index-4.html` / `style-4.css` and turn them into reusable, themed, RTL-safe button variants in our design system, then wire each variant into the actions in the app whose **nature matches its motion**.
+Refactor the right-hand `CartPanel` so the cashier never has to scroll to see payment method, cash received, total, change, or the Complete Sale button. Only the cart line items scroll.
 
-Nothing about business logic, data flow, or routing changes — only how certain buttons look and animate.
+## Current problem
 
-## Reasoning About Each Button
+The panel today has 3 zones:
 
-Looking at the source, the 10 buttons fall into clear behavioral families. Each animation "says" something different, so each should map to actions whose semantics match.
+```text
+┌─────────────────────────┐
+│ Header (cart + actions) │  fixed
+├─────────────────────────┤
+│ Cart items              │  scroll
+│ ───────────────────     │
+│ Discount                │  scroll  ← also moves
+│ Subtotal/Discount       │  scroll
+│ Split list              │  scroll
+│ Payment method tiles    │  scroll  ← cashier must scroll to switch
+│ Cash received + keypad  │  scroll  ← biggest pain
+│ Tender chips            │  scroll
+│ Total / received / change│ scroll
+│ + Add split             │  scroll
+├─────────────────────────┤
+│ TOTAL panel (purple)    │  fixed   ← duplicates total
+│ Complete Sale • amount  │  fixed   ← duplicates total again
+│ Hold | Void             │  fixed
+└─────────────────────────┘
+```
 
-| # | Style | What the motion communicates | Best fit in our app |
-|---|-------|------------------------------|---------------------|
-| 1 | **Gradient Sweep** | Bold, confident, primary | Main page CTAs: Login submit, Save Settings, Checkout/Charge total in POS, Create primary entity |
-| 2 | **Icon Swap (pill + tooltip + download icon)** | "Take this away with you" | Export / Download actions: Export CSV in Reports, Orders, Supplier Bills, Customer Debts |
-| 3 | **Spark (gradient ring draws in)** | Subtle, smart, secondary | Secondary actions on neutral surfaces: Apply filter, Refresh, Apply starter preset, "Reset to defaults" in Settings |
-| 4 | **Circle Expand (arrow circle grows)** | Forward motion / proceed | Navigation forward: "Continue" on Select Store, "Next" steps in dialogs, "Open Session" entry CTA on Cash Sessions empty state |
-| 5 | **Shine (gradient + light streak)** | Premium, marketed | Plan / billing / upgrade: Admin Plans page CTAs, "Upgrade plan", Subscription actions |
-| 6 | **Typewriter (Prompt → Sent)** | "I sent something" | Send actions with confirmation: Send receipt / email receipt in `ReceiptDialog`, Send invoice in admin invoices, Send test notification in Settings |
-| 7 | **Flip (Deploy → Launched)** | Commit / go-live | State-flip actions: Open Cash Session, Close Session, Publish (admin), Apply changes in users/roles |
-| 8 | **Expand (icon-only refresh)** | Repeat / reload | Icon-only refresh & sync buttons in tables: Reports refresh, Orders refetch, Audit refresh |
-| 9 | **Badge Arrow (NE arrow with copy trail)** | "Go somewhere / view more" | Inline "Explore / View / Details" links: open Order details, View Report, Read docs link, "View bill", "Open audit entry" |
-| 10 | **Warp (ring contracts + trail)** | High-stakes initiate | Heavy / destination-changing actions: Charge in POS checkout, Confirm refund in `RefundDialog`, Confirm close-session, Destructive confirms in `AlertDialog` |
+So the total appears 3 times (mini summary, purple panel, complete button), and the most-used controls (payment method, cash received) live inside the scroll zone.
 
-These are role-based, not page-based — the same variant can appear in multiple places where the action's nature matches.
+## New layout
 
-## Architecture
+Three zones, with payments/cash/total/CTA all pinned:
 
-1. **New file `src/components/ui/animated-button.tsx`**
-   - Re-exports our existing `Button` API (asChild, size, etc.) but adds a new `variant` set: `sweep | iconSwap | spark | circleExpand | shine | typewriter | flip | expand | badgeArrow | warp`.
-   - Built with `cva` like `button.tsx`, so `<AnimatedButton variant="sweep">Save</AnimatedButton>` works.
-   - Each variant renders the inner DOM the animation needs (e.g. flip needs front/back spans, icon-swap needs text + icon stacked, warp needs ring + trail spans). Consumers still just pass `children` for the label; secondary labels (`doneLabel`, `tooltip`, `icon`) are optional props with sensible defaults.
-   - Forwards `ref`, accepts `className`, supports `disabled`, `aria-label`, keyboard focus (`:focus-visible` triggers the same animation as `:hover`, matching the source CSS).
+```text
+┌─────────────────────────────────────┐
+│ Header: Cart · resume · clear       │  fixed
+├─────────────────────────────────────┤
+│                                     │
+│   Cart line items (only this)       │  scroll
+│   discount row at the bottom        │
+│                                     │
+├─────────────────────────────────────┤  ── pinned checkout dock ──
+│ [Cash] [Card] [Debt]   ← segmented  │  fixed
+│                                     │
+│ Cash mode:                          │
+│   Received [______]  [keypad]       │  fixed
+│   chips: exact · 50 · 100 · 200     │  fixed
+│                                     │
+│ Card mode: terminal hint (compact)  │
+│ Debt mode: customer select          │
+│                                     │
+│ Splits list (collapsible if any)    │
+├─────────────────────────────────────┤
+│ TOTAL  ………………………………  150.00         │  fixed
+│ Received 200 · Change 50            │  (or Remaining in red)
+│                                     │
+│ ▶  COMPLETE SALE                    │  fixed, single CTA
+│                                     │
+│ [Hold]   [+ Split]   [Void]         │  fixed secondary row
+└─────────────────────────────────────┘
+```
 
-2. **New file `src/components/ui/animated-button.css`** (imported once from `src/index.css`)
-   - Ports the 10 variant CSS blocks from `style-4.css`.
-   - All hardcoded hex colors are replaced with our semantic HSL tokens: `--grad-start` → `hsl(var(--primary))`, `--grad-end` → `hsl(var(--accent))`, `--surface` → `hsl(var(--card))`, `--text` → `hsl(var(--foreground))`, `--border` → `hsl(var(--border))`, etc. No new raw colors are introduced.
-   - Replaces physical `left/right` with logical `inset-inline-start/end`, and adds `[dir="rtl"]` overrides for the directional animations (Sweep direction, Shine streak, Badge Arrow trajectory, Warp trail) so motion still reads "forward" in Arabic.
-   - Keeps the `prefers-reduced-motion` block from the source.
+### Key changes
 
-3. **Token additions in `tailwind.config.ts` / `src/index.css`** (only if missing):
-   - Confirm `--accent` exists in both themes (it does).
-   - Add a `--gradient-cta: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)))` token for reuse by Sweep / Shine / Flip back / Icon Swap.
+1. **Scroll region shrinks to just cart items** (+ the small discount input, since it logically belongs to the ticket, not the payment). Everything from "Payment" onward moves into a new pinned "checkout dock".
 
-4. **Wire variants into the app** — surgical replacements only on the actions listed in the table above. For each call site, swap the existing `<Button>` for `<AnimatedButton variant="…">` and keep all handlers, disabled state, loading state, and labels identical.
+2. **Single total/CTA block** replaces today's two duplicate cards:
+   - One compact total line (Total + Change/Remaining inline) sits directly above the Complete Sale button.
+   - Remove the standalone purple `pos-total-panel`. Total amount is shown once on the line and echoed once inside the CTA (kept because it confirms the charge before tapping).
+   - The "Complete • amount" stays as the single primary CTA.
 
-   Concrete touch list (frontend only, no logic changes):
-   - `src/features/auth/LoginPage.tsx` — submit → `sweep`
-   - `src/features/auth/SelectStorePage.tsx` — continue → `circleExpand`
-   - `src/features/pos/components/CartPanel.tsx` — Charge total → `warp`
-   - `src/features/pos/components/RefundDialog.tsx` — confirm refund → `warp`
-   - `src/features/pos/components/ReceiptDialog.tsx` — Send / Email → `typewriter`
-   - `src/features/cash-sessions/CashSessionsPage.tsx` — Open Session / Close Session → `flip`; empty-state primary → `circleExpand`
-   - `src/features/settings/SettingsPage.tsx` — Save → `sweep`; Reset / Apply preset → `spark`
-   - `src/features/reports/ReportsPage.tsx` — Export → `iconSwap`; refresh icon → `expand`; "View report" links → `badgeArrow`
-   - `src/features/orders/OrdersPage.tsx` — Export → `iconSwap`; refresh → `expand`; row "View" → `badgeArrow`
-   - `src/features/supplier-bills/SupplierBillsPage.tsx` and `customer-debts/CustomerDebtsPage.tsx` — Export → `iconSwap`; row "View" → `badgeArrow`
-   - `src/features/admin/AdminPlansPage.tsx`, `AdminSubscriptionsPage.tsx`, `AdminInvoicesPage.tsx` — Upgrade/Plan CTAs → `shine`; Send invoice → `typewriter`; Refresh → `expand`
-   - `src/features/admin/AdminAuditPage.tsx` — refresh → `expand`; row open → `badgeArrow`
-   - Generic destructive confirms inside `AlertDialog` action button — opt-in `warp` only where the confirm is heavy (e.g. delete tenant, close session). Soft confirms keep the current style.
+3. **Payment method tiles become a compact segmented control** (icon + label, single row, ~40px tall) so switching cash/card/debt is one tap and always visible.
 
-5. **Out of scope** (unchanged): `Button` itself stays the canonical primitive for everything not in the table above. Toolbar icon buttons, table row buttons, dropdown items, sidebar nav, tabs, chip toggles, and pagination keep using the standard `Button` / `Toggle` to preserve density and avoid visual noise. Toasts, dialogs, and the recently-fixed scale popup are untouched.
+4. **Cash received area is always visible** when method = cash. Input + keypad button + tender chips render in the pinned dock. The detailed "remaining/received/change" breakdown collapses into a single inline line under Total to save vertical space; full breakdown shows only on overflow (e.g. when received < total, show Remaining in red; when > total, show Change in green).
 
-## Technical Notes
+5. **Add Split** moves into the secondary row next to Hold/Void so it's always reachable without scrolling, and stops competing with Complete Sale for attention.
 
-- Variants use `cva` so you can still combine with `size`, `disabled`, and `className`. `asChild` is supported only for variants whose root is a single element (sweep, shine, badgeArrow, expand, spark, warp); flip / icon-swap / circle-expand / typewriter need their internal DOM, so `asChild` is rejected at the type level for those.
-- All animations are CSS-only — no JS, no new dependencies, no runtime cost when idle.
-- Theme-awareness is automatic because every color resolves through tokens; light/dark just works.
-- RTL: Sweep direction, Shine streak X-axis, Badge Arrow vector, and Warp trail are mirrored via `[dir="rtl"]` rules so the motion always reads "forward" in the active reading direction. Vertical motions (Icon Swap, Typewriter cursor, Flip Y-axis, Spark draw) are direction-agnostic and need no override.
-- Accessibility preserved: `:focus-visible` triggers the same animation state as `:hover`; `aria-label` is forwarded; reduced-motion users get the static end-state.
+6. **Card / Debt modes** render their helper UI (terminal hint, customer select) inside the pinned dock in place of the cash input — same vertical footprint, so the layout doesn't jump when the cashier changes method.
 
-## Verification
+## Technical notes
 
-- `npm run build` after changes.
-- Manually exercise: POS Charge, RefundDialog confirm, Cash Sessions Open/Close, Settings Save, Reports Export + refresh, Admin Plans CTA, ReceiptDialog Send, Login submit, Select Store continue.
-- Toggle Arabic/English on Settings to confirm RTL motion direction.
-- Toggle dark/light to confirm gradient tokens render correctly in both themes.
-- Toggle "Reduce motion" in OS to confirm animations collapse to instant transitions.
+- File: `src/features/pos/components/CartPanel.tsx` only. No prop or business-logic changes; this is presentation restructuring.
+- Keep the existing `aside` flex column. Replace the single `flex-1 overflow-y-auto` block with:
+  - `flex-1 min-h-0 overflow-y-auto` containing only cart list + discount.
+  - A new `shrink-0 border-t` "checkout dock" containing payment segmented control + method-specific UI + splits list.
+  - The existing `shrink-0 border-t` action bar, simplified: one total line, one Complete button, one row of [Hold | + Split | Void].
+- Preserve all existing handlers (`onPaymentMethodChange`, `onCashReceivedChange`, `handleAddSplit`, etc.) — only their containers move.
+- Keep `pos-action-primary`, `cash-chip`, `pay-tile` classes; drop `pos-total-panel` usage (or restyle inline). No new CSS tokens needed; reuse existing semantic classes.
+- RTL: continue using logical utilities (`ms`/`me`, `text-start`/`text-end`). No physical directions.
+- Responsive: on `lg` the panel is `col-span-4`. The pinned dock must cap its own height so cart items always have room — use `max-h-[55%]` on the dock as a safety, with the cash chips wrapping.
 
-## Open Question
+## Out of scope
 
-The mapping above is my recommendation based on each animation's semantic. If you'd rather assign a specific button to a different action (e.g. use `flip` for POS Charge instead of `warp`, or use `shine` everywhere "premium" feels right), tell me which swaps you want before I implement.
+- No changes to `usePosCart`, `usePosCheckout`, types, or services.
+- No visual redesign of product grid, category rail, or top bar.
+- No new translations (reuse existing `t()` keys).
