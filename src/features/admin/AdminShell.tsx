@@ -71,16 +71,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <LangSwitch />
             <ThemeToggle variant="topbar" />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
-              className="gap-2 text-white hover:bg-white/10 hover:text-white ring-1 ring-white/10"
-            >
-              <Globe className="h-4 w-4" />
-              {locale === "ar" ? "EN" : "AR"}
-            </Button>
             <Button
               variant="ghost"
               size="sm"
