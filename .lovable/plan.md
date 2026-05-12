@@ -1,111 +1,81 @@
-## Goal
+# Plan: Global Toast Restyle (reference-matched)
 
-Make every popup in the app use the same opening/closing motion: a soft overlay fade plus a spring scale-in on the panel, matching the "scale" model from the reference (`opacity 0→1`, `scale(0.4)→1`, easing `cubic-bezier(0.34, 1.56, 0.64, 1)`). This becomes the project's standard popup motion.
+Adopt the visual + motion language from the attached reference and apply it across every toast in the app. Sonner stays the primary path; the legacy `@/hooks/use-toast` + `components/ui/toast.tsx` stack gets the same treatment so any remaining call sites match.
 
-## Scope
+## Visual spec (token-driven)
 
-In scope (true popups, animated to scale):
-- `Dialog` (`src/components/ui/dialog.tsx`)
-- `AlertDialog` (`src/components/ui/alert-dialog.tsx`)
-- `Popover` (`src/components/ui/popover.tsx`)
-- `HoverCard` (`src/components/ui/hover-card.tsx`)
-- `Tooltip` (`src/components/ui/tooltip.tsx`) — uses a slightly tighter scale (0.85→1) so it doesn't feel cartoonish at small sizes
-- `DropdownMenu` content + sub-content (`src/components/ui/dropdown-menu.tsx`)
-- `ContextMenu` content + sub-content (`src/components/ui/context-menu.tsx`)
-- `Menubar` content + sub-content (`src/components/ui/menubar.tsx`)
-- `Select` content (`src/components/ui/select.tsx`)
-- `Command` dialog inherits from `Dialog`, no extra change
+Card
+- bg `--surface`, 1px `--border`, radius `0.75rem`
+- shadow: `0 8px 32px hsl(var(--shadow)/.4), 0 2px 8px hsl(0 0% 0%/.2)`
+- backdrop-blur `12px`, padding `1rem 1.25rem`, gap `0.65rem`
+- min-width 320, max-width 420
 
-Out of scope (intentionally keep their existing motion because they are drawers/panels, not popups):
-- `Sheet` — keeps directional slide
-- `Drawer` (vaul) — keeps bottom slide
-- `Toast` / `Sonner` — keep their slide-and-fade
+Anatomy
+- Leading icon tile: 2rem square, radius 0.5rem, `background: hsl(var(--status)/0.12)`, `color: hsl(var(--status))`
+- Content: title 0.78rem/600 `--foreground`, message 0.68rem/400 `--muted-foreground`, line-height 1.3/1.4
+- Optional action button: gradient `linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)))`, white text, 0.4rem radius, 0.35rem×0.85rem, hover opacity 0.85, active scale 0.95
+- Close button: ghost icon, hover `--muted/.5`
+- Optional progress bar: 3px bottom strip, `scaleX 1→0` over duration, color = status
 
-If you'd like sheets/drawers/toasts to also adopt the spring scale, say so and I'll extend.
+Status accent (top border 2px)
+- success `--success` (#10B981 fallback), error `--destructive`, warning `--warning`, info `--primary`, default no border
+- Status color also drives the icon tile + progress bar
 
-## Motion spec (single source of truth)
+Icons
+- lucide: CheckCircle2, AlertTriangle, XCircle, Info, Loader2 (spin) for loading
 
-Defined once in `tailwind.config.ts` + `src/index.css`, then referenced from every primitive:
+Motion
+- Enter: `slide-in` from `inset-end` (RTL-safe via logical `translateX`), 450ms `cubic-bezier(0.22, 1, 0.36, 1)`, subtle scale 0.95→1
+- Exit: opacity + slight translate, 300ms `cubic-bezier(0.55, 0, 1, 0.45)`
+- All animations gated by `motion-reduce:animate-none`
 
-- Overlay: `opacity 0 → 1` over 200 ms ease-out (close: 150 ms ease-in)
-- Panel open:
-  - `opacity: 0 → 1` over 200 ms ease-out
-  - `transform: scale(0.4) → scale(1)` over 320 ms `cubic-bezier(0.34, 1.56, 0.64, 1)` (spring overshoot)
-- Panel close:
-  - `opacity: 1 → 0` over 150 ms ease-in
-  - `transform: scale(1) → scale(0.96)` over 150 ms ease-in (no overshoot on close, feels snappier)
-- Optional staggered inner content for `Dialog` / `AlertDialog` only: direct children fade + 6px translateY in, with 40 / 80 / 140 ms delays. Implemented in `index.css` via a `data-[state=open]` attribute selector on `DialogContent`, with `motion-reduce:` reset.
-- All motion gated by `motion-reduce:transition-none motion-reduce:animate-none` so users with reduced-motion get an instant open/close.
+Theming
+- All colors via existing semantic HSL tokens. Add `--success` and `--warning` tokens if missing in `src/index.css` (light + dark).
+- No hardcoded hex in components; reference hex only as fallback comment.
 
-## Tailwind / CSS additions
+RTL
+- Container positioned with logical insets (`inset-inline-end`); slide motion uses `translateX(100%)` in LTR and is mirrored automatically by Sonner's `dir` prop bound to current `<html dir>`. Pass `dir` through from `I18nProvider` if not already.
 
-In `tailwind.config.ts`:
-- Add keyframes `pop-in` and `pop-out` matching the spec above.
-- Add animations `pop-in` / `pop-out`.
-- Add custom timing function token `ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1)`.
+## Files to change
 
-In `src/index.css`:
-- Add a small layer with the staggered children rule scoped to `[data-popup-stagger][data-state="open"] > *`.
+1. `src/index.css`
+   - Add `--success`, `--warning` HSL tokens (light/dark) if missing
+   - Add `@keyframes toast-slide-in`, `toast-exit`, `toast-progress` and `.toast-card`/`.toast-icon`/`.toast-action` utility classes scoped to `[data-sonner-toast]` and `.app-toast`
 
-## Per-component changes (className-only edits to existing primitives)
+2. `src/components/ui/sonner.tsx`
+   - Pass `dir` from `useI18n()` (or `document.documentElement.dir`)
+   - `position="top-right"` (flips in RTL automatically), `expand`, `richColors={false}`, `closeButton`
+   - Map `classNames` to the new tokens: `toast`, `title`, `description`, `actionButton`, `cancelButton`, `closeButton`, `icon`, `success/error/warning/info/loading` variants applying the top-border + icon-tile color
+   - Provide custom `icons` prop using lucide icons inside a `.toast-icon` tile
 
-For each listed primitive, replace the current `data-[state=open]:animate-in ...` / `data-[state=closed]:animate-out ...` className strings on the *content* element with:
+3. `src/components/ui/toast.tsx` (legacy stack — keep API)
+   - Update `toastVariants` to match the same card spec, status borders, icon tile slot
+   - Update `ToastAction` to gradient style
+   - Update `ToastViewport` position to `top-right` with logical insets, max-width
+   - Update enter/exit animations to the new keyframes
 
-```
-data-[state=open]:animate-pop-in
-data-[state=closed]:animate-pop-out
-origin-center
-motion-reduce:animate-none motion-reduce:transition-none
-```
+4. `src/components/ui/toaster.tsx`
+   - Render an icon tile based on `variant` (default/success/error/warning/info) using lucide icons; preserve existing `title/description/action` slots
 
-For side-anchored primitives (`Popover`, `HoverCard`, `Tooltip`, `DropdownMenu*`, `ContextMenu*`, `Menubar*`, `Select`):
-- Drop the `slide-in-from-*` directional classes.
-- Use side-aware transform origin so the spring still feels anchored to the trigger:
-  - `data-[side=top]:origin-bottom`
-  - `data-[side=bottom]:origin-top`
-  - `data-[side=left]:origin-right rtl:data-[side=left]:origin-left`
-  - `data-[side=right]:origin-left rtl:data-[side=right]:origin-right`
-- Tooltip uses a softer keyframe variant (`animate-pop-in-sm`) with `scale(0.85) → 1`, no overshoot, 180 ms — added alongside `pop-in` in the Tailwind config.
+5. `tailwind.config.ts`
+   - Register `toast-slide-in`, `toast-exit`, `toast-progress` animations (so utility classes are available without arbitrary values)
+   - Register `success`, `warning` colors mapped to the new CSS vars
 
-For `Dialog` and `AlertDialog`:
-- Add `data-popup-stagger` attribute on `DialogContent` / `AlertDialogContent` so the index.css rule animates inner children with the staggered delay.
+6. `src/i18n/I18nProvider.tsx` (only if `dir` is not already exposed)
+   - Export `dir` so `<Toaster dir>` can consume it
 
-Overlays (`DialogOverlay`, `AlertDialogOverlay`) keep `data-[state=open]:animate-in fade-in-0` / `data-[state=closed]:animate-out fade-out-0` — already correct, just verified.
-
-## RTL/LTR correctness
-
-- Scale + center origin is direction-agnostic.
-- For side-anchored popups, `rtl:` variants flip horizontal origins so a popover that opens to the left in LTR (origin right) opens to the right in RTL (origin left), matching how Radix already flips placement.
-- No physical `left`/`right` margins are introduced. No `translate-x` directional motion is used, so there is nothing to mirror.
-
-## Accessibility
-
-- All animated elements get `motion-reduce:animate-none motion-reduce:transition-none` so `prefers-reduced-motion: reduce` users see instant open/close.
-- No focus, escape, or overlay-click behavior is changed. Radix primitives keep their accessibility contracts.
+No changes to call sites — all existing `toast.success(...)`, `toast.error(...)`, `toast(...)` calls just look better.
 
 ## Verification
 
-- `npm run build`, `npm run lint`, `npm test`.
-- Manual smoke in `/pos`:
-  - Open Held Carts dialog, Receipt dialog, Refund dialog, Modifier dialog, Open Session dialog → spring scale.
-  - Open the header branch switcher (Popover / DropdownMenu) → scale anchored to trigger.
-  - Hover a tooltip → softer scale.
-  - Select inputs (e.g., payment method) → scale.
-- Toggle Arabic locale and re-test dropdowns/popovers anchored to right-side triggers to confirm origin flip.
-- Toggle OS "Reduce motion" and confirm popups appear/disappear without animation.
+- `npm run build`, `npm run lint`, `npm test`
+- Manual smoke in `/pos`: trigger held-cart save (success), refund failure (error), session warnings (warning), info on idle
+- Toggle Arabic locale → confirm position flips to top-left and slide direction mirrors
+- Toggle dark/light → confirm contrast and shadow on both
+- OS reduced motion → confirm enter/exit animations are disabled but visibility still toggles
 
-## Files touched
+## Out of scope
 
-- `tailwind.config.ts` — keyframes, animations, ease token.
-- `src/index.css` — staggered-children rule (scoped, optional layer).
-- `src/components/ui/dialog.tsx`
-- `src/components/ui/alert-dialog.tsx`
-- `src/components/ui/popover.tsx`
-- `src/components/ui/hover-card.tsx`
-- `src/components/ui/tooltip.tsx`
-- `src/components/ui/dropdown-menu.tsx`
-- `src/components/ui/context-menu.tsx`
-- `src/components/ui/menubar.tsx`
-- `src/components/ui/select.tsx`
-
-No feature/business logic changes. Pure presentation.
+- No changes to non-toast popups (Dialog/Popover/etc. — those already use the scale model from the previous pass)
+- No new toast types or call-site refactors
+- No removal of the legacy `useToast` hook (kept for back-compat)
