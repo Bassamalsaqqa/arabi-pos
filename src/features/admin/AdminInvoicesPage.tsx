@@ -8,12 +8,13 @@ import { AdminShell } from "./AdminShell";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
 import { FilterBar } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "sonner";
-import { Plus, FileText, CheckCircle2, Ban } from "lucide-react";
+import { FileText, CheckCircle2, Ban } from "lucide-react";
 import { AdminPageHeader, MicroStat, TenantAvatar } from "./components/AdminBits";
 
 const STATUS_TONE: Record<PlatformInvoiceStatus, StatusPillTone> = {
@@ -58,9 +59,9 @@ export default function AdminInvoicesPage() {
         subtitle={t("admin.invoices.subtitle")}
         icon={<FileText className="h-6 w-6" />}
         actions={
-          <Button onClick={() => setCreateOpen(true)} className="gap-2">
-            <Plus className="h-4 w-4" /> {t("admin.invoices.create")}
-          </Button>
+          <AnimatedButton variant="shine" onClick={() => setCreateOpen(true)}>
+            {t("admin.invoices.create")}
+          </AnimatedButton>
         }
         stats={
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">

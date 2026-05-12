@@ -5,8 +5,9 @@ import { api } from "@/services/api";
 import { useI18n, formatDate } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
-import { Coins, CreditCard, UserCheck, Receipt, TrendingUp, ShoppingCart, FileDown, Printer, Ban, RotateCcw, Truck, AlertCircle, Users } from "lucide-react";
+import { Coins, CreditCard, UserCheck, Receipt, TrendingUp, ShoppingCart, FileDown, Printer, Ban, RotateCcw, Truck, AlertCircle, Users, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 
 export default function ReportsPage() {
@@ -38,9 +39,9 @@ export default function ReportsPage() {
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />
-            <Button variant="outline" size="sm" className="gap-1" onClick={mockExport}><FileDown className="h-4 w-4" />{t("reports.export.csv")}</Button>
-            <Button variant="outline" size="sm" className="gap-1" onClick={mockExport}><FileDown className="h-4 w-4" />{t("reports.export.pdf")}</Button>
-            <Button variant="outline" size="sm" className="gap-1" onClick={mockExport}><Printer className="h-4 w-4" />{t("reports.export.print")}</Button>
+            <AnimatedButton variant="iconSwap" size="sm" onClick={mockExport} icon={<FileDown className="h-4 w-4" />}>{t("reports.export.csv")}</AnimatedButton>
+            <AnimatedButton variant="iconSwap" size="sm" onClick={mockExport} icon={<FileText className="h-4 w-4" />}>{t("reports.export.pdf")}</AnimatedButton>
+            <AnimatedButton variant="iconSwap" size="sm" onClick={mockExport} icon={<Printer className="h-4 w-4" />}>{t("reports.export.print")}</AnimatedButton>
           </div>
         }
       />
