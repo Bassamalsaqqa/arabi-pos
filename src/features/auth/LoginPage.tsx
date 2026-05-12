@@ -7,8 +7,9 @@ import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Store as StoreIcon, Globe, Loader2 } from "lucide-react";
+import { Store as StoreIcon, Loader2 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { LangSwitch } from "@/components/LangSwitch";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 
