@@ -587,12 +587,11 @@
   background: transparent !important;
   border: none !important;
   color: hsl(var(--muted-foreground)) !important;
-  opacity: 0;
+  opacity: 0.7;
   transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
-[data-sonner-toast]:hover [data-close-button],
 [data-sonner-toast] [data-close-button]:focus-visible {
-  opacity: 0.85;
+  opacity: 1;
 }
 [data-sonner-toast] [data-close-button]:hover {
   opacity: 1;
