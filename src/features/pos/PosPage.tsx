@@ -107,7 +107,7 @@ export default function PosPage() {
         onToggleFullscreen={toggleFullscreen}
       />
 
-      <div className="flex-1 min-h-0 grid grid-cols-12 gap-3 p-3">
+      <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-12 gap-3 p-3">
         <CategoryRail
           categories={categories}
           products={products}
