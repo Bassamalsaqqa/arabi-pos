@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Plus, Pencil, Search, Archive, ArchiveRestore, Copy, Boxes, History } from "lucide-react";
+import { Pencil, Search, Archive, ArchiveRestore, Copy, Boxes, History } from "lucide-react";
 import type { Category, ModifierGroup, Product, ProductType, ProductUnit, StockMovementReason } from "@/types";
 import { toast } from "sonner";
 import { pickDefaultImage } from "@/assets/products";

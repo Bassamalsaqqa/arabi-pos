@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Users, Plus, Info, Check, Pencil } from "lucide-react";
+import { Users, Info, Check, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import type { User, UserRole } from "@/types";
 

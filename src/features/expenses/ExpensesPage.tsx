@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Plus, Archive, AlertCircle } from "lucide-react";
+import { Archive, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { ExpensePaymentMethod } from "@/types";
 import { parseLocalizedNumber } from "@/utils/numbers";
