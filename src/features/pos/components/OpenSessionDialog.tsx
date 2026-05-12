@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import {
   Dialog,
   DialogContent,
@@ -83,13 +84,14 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting, require
               {t("common.cancel")}
             </Button>
           )}
-          <Button
+          <AnimatedButton
+            variant="flip"
             onClick={() => onSubmit(v, note.trim() || undefined)}
             disabled={submitting}
-            
+            doneLabel={t("session.open")}
           >
             {t("session.open")}
-          </Button>
+          </AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
