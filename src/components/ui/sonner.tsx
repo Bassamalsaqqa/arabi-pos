@@ -16,10 +16,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
       closeButton
       richColors={false}
       className="toaster group"
+      duration={4000}
       toastOptions={{
-        // Keep classNames minimal — heavy lifting lives in src/index.css
-        // under [data-sonner-toast] selectors so styling stays consistent
-        // across success/error/warning/info/loading variants.
+        // Heavy lifting lives in src/index.css under [data-sonner-toast] selectors.
+        // We pass --toast-duration so the CSS progress bar matches the toast lifetime.
+        style: { ["--toast-duration" as string]: "4000ms" } as React.CSSProperties,
         classNames: {
           toast: "group toast",
           title: "toast-title",
