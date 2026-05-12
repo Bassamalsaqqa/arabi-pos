@@ -38,7 +38,7 @@ const DialogContent = React.forwardRef<
       data-popup-stagger=""
       className={cn(
         "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg origin-center sm:rounded-lg",
-        "data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out motion-reduce:animate-none",
+        "data-[state=open]:animate-dialog-pop-in data-[state=closed]:animate-dialog-pop-out motion-reduce:animate-none",
         className,
       )}
       {...props}
