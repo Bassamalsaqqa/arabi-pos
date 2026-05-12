@@ -1,89 +1,111 @@
-# One Global App Header (Theme-Aware, Page-Contextual)
+## Goal
 
-Replace the current dual chrome (mobile-only `MobileTopBar` + POS-only `PosStatusBar`) with **one** `AppTopBar` rendered by `AppShell` on every tenant route. Built from semantic tokens so it switches with light/dark, with a slot for per-page actions.
+Make every popup in the app use the same opening/closing motion: a soft overlay fade plus a spring scale-in on the panel, matching the "scale" model from the reference (`opacity 0→1`, `scale(0.4)→1`, easing `cubic-bezier(0.34, 1.56, 0.64, 1)`). This becomes the project's standard popup motion.
 
-## What ships
+## Scope
 
-### 1. New `AppTopBar` (`src/components/layout/AppTopBar.tsx`)
-Single header rendered once in `AppShell`, visible on `/`, `/pos`, `/orders`, `/products`, `/settings`, etc.
+In scope (true popups, animated to scale):
+- `Dialog` (`src/components/ui/dialog.tsx`)
+- `AlertDialog` (`src/components/ui/alert-dialog.tsx`)
+- `Popover` (`src/components/ui/popover.tsx`)
+- `HoverCard` (`src/components/ui/hover-card.tsx`)
+- `Tooltip` (`src/components/ui/tooltip.tsx`) — uses a slightly tighter scale (0.85→1) so it doesn't feel cartoonish at small sizes
+- `DropdownMenu` content + sub-content (`src/components/ui/dropdown-menu.tsx`)
+- `ContextMenu` content + sub-content (`src/components/ui/context-menu.tsx`)
+- `Menubar` content + sub-content (`src/components/ui/menubar.tsx`)
+- `Select` content (`src/components/ui/select.tsx`)
+- `Command` dialog inherits from `Dialog`, no extra change
 
-Layout (LTR/RTL aware, logical props):
+Out of scope (intentionally keep their existing motion because they are drawers/panels, not popups):
+- `Sheet` — keeps directional slide
+- `Drawer` (vaul) — keeps bottom slide
+- `Toast` / `Sonner` — keep their slide-and-fade
+
+If you'd like sheets/drawers/toasts to also adopt the spring scale, say so and I'll extend.
+
+## Motion spec (single source of truth)
+
+Defined once in `tailwind.config.ts` + `src/index.css`, then referenced from every primitive:
+
+- Overlay: `opacity 0 → 1` over 200 ms ease-out (close: 150 ms ease-in)
+- Panel open:
+  - `opacity: 0 → 1` over 200 ms ease-out
+  - `transform: scale(0.4) → scale(1)` over 320 ms `cubic-bezier(0.34, 1.56, 0.64, 1)` (spring overshoot)
+- Panel close:
+  - `opacity: 1 → 0` over 150 ms ease-in
+  - `transform: scale(1) → scale(0.96)` over 150 ms ease-in (no overshoot on close, feels snappier)
+- Optional staggered inner content for `Dialog` / `AlertDialog` only: direct children fade + 6px translateY in, with 40 / 80 / 140 ms delays. Implemented in `index.css` via a `data-[state=open]` attribute selector on `DialogContent`, with `motion-reduce:` reset.
+- All motion gated by `motion-reduce:transition-none motion-reduce:animate-none` so users with reduced-motion get an instant open/close.
+
+## Tailwind / CSS additions
+
+In `tailwind.config.ts`:
+- Add keyframes `pop-in` and `pop-out` matching the spec above.
+- Add animations `pop-in` / `pop-out`.
+- Add custom timing function token `ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1)`.
+
+In `src/index.css`:
+- Add a small layer with the staggered children rule scoped to `[data-popup-stagger][data-state="open"] > *`.
+
+## Per-component changes (className-only edits to existing primitives)
+
+For each listed primitive, replace the current `data-[state=open]:animate-in ...` / `data-[state=closed]:animate-out ...` className strings on the *content* element with:
+
 ```
-[ ☰ / sidebar toggle ]  [ Page title · branch ]      [ <PageActions slot> ]   [ 🌐 lang ]  [ 🌓 theme ]  [ 👤 user menu ]
+data-[state=open]:animate-pop-in
+data-[state=closed]:animate-pop-out
+origin-center
+motion-reduce:animate-none motion-reduce:transition-none
 ```
 
-Styling:
-- `bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/65`
-- `border-b border-border`, sticky top, ~56 px tall
-- All colors via tokens → light/dark works automatically
-- Mobile: hamburger opens sidebar drawer; desktop: collapse/expand sidebar button
+For side-anchored primitives (`Popover`, `HoverCard`, `Tooltip`, `DropdownMenu*`, `ContextMenu*`, `Menubar*`, `Select`):
+- Drop the `slide-in-from-*` directional classes.
+- Use side-aware transform origin so the spring still feels anchored to the trigger:
+  - `data-[side=top]:origin-bottom`
+  - `data-[side=bottom]:origin-top`
+  - `data-[side=left]:origin-right rtl:data-[side=left]:origin-left`
+  - `data-[side=right]:origin-left rtl:data-[side=right]:origin-right`
+- Tooltip uses a softer keyframe variant (`animate-pop-in-sm`) with `scale(0.85) → 1`, no overshoot, 180 ms — added alongside `pop-in` in the Tailwind config.
 
-### 2. `TopBarSlot` context (`src/app/TopBarSlot.tsx`)
-Tiny context any page uses to inject per-page actions without prop-drilling:
+For `Dialog` and `AlertDialog`:
+- Add `data-popup-stagger` attribute on `DialogContent` / `AlertDialogContent` so the index.css rule animates inner children with the staggered delay.
 
-```ts
-const { setActions } = useTopBarSlot();
-useEffect(() => {
-  setActions(<MyActions />);
-  return () => setActions(null);
-}, [...]);
-```
+Overlays (`DialogOverlay`, `AlertDialogOverlay`) keep `data-[state=open]:animate-in fade-in-0` / `data-[state=closed]:animate-out fade-out-0` — already correct, just verified.
 
-`AppTopBar` consumes `actions` and renders them in the right-hand region.
+## RTL/LTR correctness
 
-### 3. Wire into `AppShell`
-- Always render `<AppTopBar />` above `<main>`, on every route (no `lg:hidden`).
-- Wrap tree with `TopBarSlotProvider`.
-- Remove the existing `MobileTopBar` component.
+- Scale + center origin is direction-agnostic.
+- For side-anchored popups, `rtl:` variants flip horizontal origins so a popover that opens to the left in LTR (origin right) opens to the right in RTL (origin left), matching how Radix already flips placement.
+- No physical `left`/`right` margins are introduced. No `translate-x` directional motion is used, so there is nothing to mirror.
 
-### 4. POS becomes a normal page (no second header)
-- Delete `<PosStatusBar />` from `PosPage`.
-- Move its info into a `PosTopBarActions` mounted via `useTopBarSlot()`:
-  - Today sales chip, session sales chip, session-status pill, fullscreen toggle.
-- Drop the redundant "Back to dashboard" link (sidebar handles nav).
-- Page root stays `flex-1 min-h-0 overflow-hidden flex flex-col pos-canvas`.
-- Delete `src/features/pos/components/PosStatusBar.tsx` (no longer used).
+## Accessibility
 
-### 5. Page title (auto)
-`AppTopBar` derives the title from current route via a small map keyed by pathname → translation key (reuses existing `nav.*` keys). No per-page wiring required. Pages can override via the slot if needed.
-
-### 6. Tenant + branch chip
-Show "Tenant · Branch" indicator in the topbar's left region after the title, so it's always visible. Sidebar `BranchSwitcher` stays as the primary switching UI.
-
-## Files
-
-**Create**
-- `src/components/layout/AppTopBar.tsx`
-- `src/app/TopBarSlot.tsx`
-- `src/features/pos/components/PosTopBarActions.tsx`
-
-**Edit**
-- `src/app/AppShell.tsx` — render `AppTopBar`, wrap with `TopBarSlotProvider`, remove `MobileTopBar`.
-- `src/features/pos/PosPage.tsx` — remove `<PosStatusBar />`, mount `<PosTopBarActions />`.
-
-**Delete**
-- `src/features/pos/components/PosStatusBar.tsx`
-
-**No change**
-- Per-page inline `PageHeader` (the H1 inside the page body) stays — it's the page title block, distinct from the app chrome. Avoids touching 14+ pages.
-- Admin shell keeps its own dark header (control-plane brand chrome, decided last pass).
-
-## Theming
-
-Header uses only `bg-background`, `text-foreground`, `text-muted-foreground`, `border-border`, and `hover:bg-muted` — token-driven, switches instantly with the theme toggle. No hardcoded colors.
-
-## Behavior details
-
-- Sidebar toggle is always in the topbar (replaces the floating "show sidebar" tab on desktop and the hamburger on mobile — one control, two breakpoints).
-- The bottom-right "POS quick access" FAB stays hidden on `/pos` (already the case).
-- On `/pos` the page consumes the remaining viewport (`flex-1 min-h-0`) so the cart still fills the screen — no double scroll.
+- All animated elements get `motion-reduce:animate-none motion-reduce:transition-none` so `prefers-reduced-motion: reduce` users see instant open/close.
+- No focus, escape, or overlay-click behavior is changed. Radix primitives keep their accessibility contracts.
 
 ## Verification
 
-- `npm run lint`, `npm test`.
-- Manual: each route in light AND dark, EN AND AR. Confirm exactly one header bar visible everywhere, theme toggle flips it, POS chips appear only on `/pos`.
+- `npm run build`, `npm run lint`, `npm test`.
+- Manual smoke in `/pos`:
+  - Open Held Carts dialog, Receipt dialog, Refund dialog, Modifier dialog, Open Session dialog → spring scale.
+  - Open the header branch switcher (Popover / DropdownMenu) → scale anchored to trigger.
+  - Hover a tooltip → softer scale.
+  - Select inputs (e.g., payment method) → scale.
+- Toggle Arabic locale and re-test dropdowns/popovers anchored to right-side triggers to confirm origin flip.
+- Toggle OS "Reduce motion" and confirm popups appear/disappear without animation.
 
-## Risks
+## Files touched
 
-- Removing PosStatusBar drops the shortcut chips and back arrow. Sidebar covers nav; chips can be re-added to PosTopBarActions if requested later.
-- Fullscreen toggle becomes a topbar button on `/pos` only — fine.
+- `tailwind.config.ts` — keyframes, animations, ease token.
+- `src/index.css` — staggered-children rule (scoped, optional layer).
+- `src/components/ui/dialog.tsx`
+- `src/components/ui/alert-dialog.tsx`
+- `src/components/ui/popover.tsx`
+- `src/components/ui/hover-card.tsx`
+- `src/components/ui/tooltip.tsx`
+- `src/components/ui/dropdown-menu.tsx`
+- `src/components/ui/context-menu.tsx`
+- `src/components/ui/menubar.tsx`
+- `src/components/ui/select.tsx`
+
+No feature/business logic changes. Pure presentation.
