@@ -1196,8 +1196,8 @@ const en: Record<TranslationKey, string> = {
   "reports.voids": "Voids",
   "reports.suppliersPayable": "Supplier payables",
   "reports.lowStockCount": "Low-stock items",
-  "reports.export.csv": "Export CSV",
-  "reports.export.pdf": "Export PDF",
+  "reports.export.csv": "CSV",
+  "reports.export.pdf": "PDF",
   "reports.export.print": "Print",
   "reports.export.mock": "Mock export only",
 
