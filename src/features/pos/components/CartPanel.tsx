@@ -415,17 +415,19 @@ export function CartPanel({
   );
 }
 
-function PayButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+function SegBtn({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`pay-tile text-xs font-semibold ${active ? "pay-tile-active" : ""}`}
+      className={`flex items-center justify-center gap-1.5 h-10 rounded-lg text-xs font-semibold transition-colors ${
+        active
+          ? "bg-card text-foreground shadow-sm border border-primary/30"
+          : "text-muted-foreground hover:text-foreground hover:bg-card/60"
+      }`}
     >
-      <span className={`h-7 w-7 rounded-lg flex items-center justify-center ${active ? "bg-primary/15" : "bg-muted text-muted-foreground"}`}>
-        {icon}
-      </span>
+      {icon}
       <span>{label}</span>
     </button>
   );
