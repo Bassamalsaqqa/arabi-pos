@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, RotateCcw, CreditCard, Wallet } from "lucide-react";
+import { CreditCard, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
