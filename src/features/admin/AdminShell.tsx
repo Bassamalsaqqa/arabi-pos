@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Shield, LogOut, Globe, LayoutDashboard, Building2, Layers, RefreshCw, FileText, ScrollText, Sparkles } from "lucide-react";
+import { Shield, LogOut, LayoutDashboard, Building2, Layers, RefreshCw, FileText, ScrollText, Sparkles } from "lucide-react";
+import { LangSwitch } from "@/components/LangSwitch";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -71,16 +72,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <LangSwitch />
             <ThemeToggle variant="topbar" />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
-              className="gap-2 text-white hover:bg-white/10 hover:text-white ring-1 ring-white/10"
-            >
-              <Globe className="h-4 w-4" />
-              {locale === "ar" ? "EN" : "AR"}
-            </Button>
             <Button
               variant="ghost"
               size="sm"

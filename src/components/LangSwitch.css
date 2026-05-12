@@ -1,0 +1,160 @@
+/* ============================================================
+   LangSwitch — language toggle in the same visual language as
+   SunMoonSwitch. Checkbox-driven, sliding glossy circle that
+   carries the active locale code, two static side labels,
+   color-themed pill (blue = EN, green = AR).
+   RTL-aware (mirrors slide direction).
+   ============================================================ */
+.lang-switch {
+  --toggle-size: 9px;
+  --container-width: 5.625em;
+  --container-height: 2.5em;
+  --container-radius: 6.25em;
+  --container-en-bg: #2B5BA0;
+  --container-ar-bg: #0E7C66;
+  --circle-diameter: 3.375em;
+  --circle-offset: calc((var(--circle-diameter) - var(--container-height)) / 2 * -1);
+  --circle-en-bg: linear-gradient(160deg, #F5F8FF 0%, #C9D8F5 100%);
+  --circle-ar-bg: linear-gradient(160deg, #F2FFFA 0%, #B7E7D6 100%);
+  --label-color: rgba(255, 255, 255, 0.78);
+  --label-color-faded: rgba(255, 255, 255, 0.4);
+  --transition: .5s cubic-bezier(0, -0.02, 0.4, 1.25);
+  --circle-transition: .3s cubic-bezier(0, -0.02, 0.35, 1.17);
+  display: inline-block;
+}
+.lang-switch, .lang-switch *, .lang-switch *::before, .lang-switch *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-size: var(--toggle-size);
+}
+.lang-switch__container {
+  width: var(--container-width);
+  height: var(--container-height);
+  background-color: var(--container-en-bg);
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(255,255,255,0.18) 0%, transparent 35%),
+    radial-gradient(circle at 80% 80%, rgba(0,0,0,0.18) 0%, transparent 45%);
+  border-radius: var(--container-radius);
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow:
+    0em -0.062em 0.062em rgba(0, 0, 0, 0.25),
+    0em 0.062em 0.125em rgba(255, 255, 255, 0.94);
+  transition: background-color var(--transition);
+  position: relative;
+}
+
+/* Two static labels — one always visible on each side, the
+   non-active one fades. The slider sits on top of the active. */
+.lang-switch__label {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 1em;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--label-color);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity var(--transition), color var(--transition);
+}
+.lang-switch__label--en {
+  left: 0.85em;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+.lang-switch__label--ar {
+  right: 0.95em;
+  font-size: 1.35em;
+  font-family: "Tajawal", "Cairo", ui-sans-serif, sans-serif;
+  line-height: 1;
+}
+
+/* Sliding glossy circle that holds the active code + globe */
+.lang-switch__circle {
+  width: var(--circle-diameter);
+  height: var(--circle-diameter);
+  background: var(--circle-en-bg);
+  position: absolute;
+  left: var(--circle-offset);
+  top: var(--circle-offset);
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.05em;
+  box-shadow:
+    inset 0 -0.18em 0.25em rgba(0, 0, 0, 0.18),
+    inset 0 0.18em 0.25em rgba(255, 255, 255, 0.85),
+    0 0.25em 0.4em rgba(0, 0, 0, 0.28);
+  transition:
+    left var(--circle-transition),
+    background var(--transition),
+    transform 0.2s ease;
+  z-index: 2;
+  color: #1f2937;
+}
+.lang-switch__circle:active { transform: scale(0.96); }
+.lang-switch__globe {
+  width: 1.4em;
+  height: 1.4em;
+  opacity: 0.7;
+}
+.lang-switch__code {
+  font-size: 0.95em;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1;
+}
+.lang-switch__code--ar {
+  font-size: 1.35em;
+  font-family: "Tajawal", "Cairo", ui-sans-serif, sans-serif;
+}
+
+/* Hidden checkbox drives all state */
+.lang-switch__checkbox {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 3;
+}
+
+/* Default (unchecked) = EN active. Faded label = AR. */
+.lang-switch__container { }
+.lang-switch__checkbox:not(:checked) ~ .lang-switch__label--ar { opacity: 0.45; }
+
+/* Checked = AR active. Slide circle to the opposite end, swap bg + label fade */
+.lang-switch__checkbox:checked ~ .lang-switch__container {
+  background-color: var(--container-ar-bg);
+}
+.lang-switch__checkbox:checked ~ .lang-switch__container .lang-switch__circle {
+  left: calc(100% - var(--circle-diameter) + var(--circle-offset) * -1);
+  background: var(--circle-ar-bg);
+}
+.lang-switch__checkbox:checked ~ .lang-switch__container .lang-switch__label--en { opacity: 0.45; }
+
+/* Focus ring */
+.lang-switch__checkbox:focus-visible ~ .lang-switch__container {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+/* RTL: visually mirror so the slide direction matches reading order.
+   We mirror the container; the labels are mirror-corrected back so
+   "EN" and "ع" still render upright. */
+[dir="rtl"] .lang-switch__container { transform: scaleX(-1); }
+[dir="rtl"] .lang-switch__label,
+[dir="rtl"] .lang-switch__circle { transform: scaleX(-1); }
+[dir="rtl"] .lang-switch__label { transform: translateY(-50%) scaleX(-1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lang-switch__container,
+  .lang-switch__circle,
+  .lang-switch__label { transition-duration: 0.01ms !important; }
+}
