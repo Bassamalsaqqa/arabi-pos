@@ -439,7 +439,7 @@
   color: hsl(var(--ab-on-gradient));
 }
 .ab--badge:hover .ab-badge__icon, .ab--badge:focus-visible .ab-badge__icon {
-  background: hsl(var(--primary-foreground));
+  background: hsl(var(--ab-on-gradient));
   color: hsl(var(--primary));
 }
 .ab--badge:hover .ab-badge__icon svg:first-child, .ab--badge:focus-visible .ab-badge__icon svg:first-child {
