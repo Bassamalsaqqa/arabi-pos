@@ -127,6 +127,22 @@ export default {
         },
         "overlay-in": { from: { opacity: "0" }, to: { opacity: "1" } },
         "overlay-out": { from: { opacity: "1" }, to: { opacity: "0" } },
+        "toast-slide-in": {
+          "0%": { opacity: "0", transform: "translateX(110%) scale(0.96)" },
+          "100%": { opacity: "1", transform: "translateX(0) scale(1)" },
+        },
+        "toast-slide-in-rtl": {
+          "0%": { opacity: "0", transform: "translateX(-110%) scale(0.96)" },
+          "100%": { opacity: "1", transform: "translateX(0) scale(1)" },
+        },
+        "toast-exit": {
+          "0%": { opacity: "1", transform: "translateY(0) scale(1)" },
+          "100%": { opacity: "0", transform: "translateY(-8px) scale(0.96)" },
+        },
+        "toast-progress": {
+          from: { transform: "scaleX(1)" },
+          to: { transform: "scaleX(0)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -141,6 +157,9 @@ export default {
         "dialog-pop-out": "dialog-pop-out 150ms cubic-bezier(0.4, 0, 1, 1)",
         "overlay-in": "overlay-in 200ms ease-out",
         "overlay-out": "overlay-out 150ms ease-in",
+        "toast-slide-in": "toast-slide-in 450ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "toast-slide-in-rtl": "toast-slide-in-rtl 450ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "toast-exit": "toast-exit 300ms cubic-bezier(0.55, 0, 1, 0.45) forwards",
       },
     },
   },
