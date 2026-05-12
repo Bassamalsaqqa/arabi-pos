@@ -630,7 +630,9 @@
   z-index: 1;
   opacity: 0.9;
 }
-[dir="rtl"] [data-sonner-toast][data-styled="true"]::after {
+[dir="rtl"] [data-sonner-toast][data-styled="true"]::after,
+[data-sonner-toaster][dir="rtl"] [data-sonner-toast][data-styled="true"]::after,
+[data-sonner-toast][dir="rtl"]::after {
   transform-origin: right center;
 }
 [data-sonner-toast][data-type="success"]::after { background: hsl(var(--success)) !important; }
