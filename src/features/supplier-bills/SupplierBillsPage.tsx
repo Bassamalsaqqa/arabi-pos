@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Plus, Truck, AlertCircle, Pencil, Users } from "lucide-react";
+import { Truck, AlertCircle, Pencil, Users } from "lucide-react";
 import { toast } from "sonner";
 import type { Supplier, SupplierBill } from "@/types";
 import { parseLocalizedNumber } from "@/utils/numbers";

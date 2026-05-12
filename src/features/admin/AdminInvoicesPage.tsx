@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "sonner";
-import { Plus, FileText, CheckCircle2, Ban } from "lucide-react";
+import { FileText, CheckCircle2, Ban } from "lucide-react";
 import { AdminPageHeader, MicroStat, TenantAvatar } from "./components/AdminBits";
 
 const STATUS_TONE: Record<PlatformInvoiceStatus, StatusPillTone> = {
