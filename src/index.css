@@ -420,3 +420,25 @@
     padding: 0 !important;
   }
 }
+
+/* ============================
+   Popup motion — staggered children
+   Applied to Dialog/AlertDialog content via data-popup-stagger attribute.
+   ============================ */
+@keyframes popup-stagger-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+[data-popup-stagger][data-state="open"] > *:not([data-popup-close]) {
+  animation: popup-stagger-in 360ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+[data-popup-stagger][data-state="open"] > *:nth-child(1) { animation-delay: 80ms; }
+[data-popup-stagger][data-state="open"] > *:nth-child(2) { animation-delay: 140ms; }
+[data-popup-stagger][data-state="open"] > *:nth-child(3) { animation-delay: 200ms; }
+[data-popup-stagger][data-state="open"] > *:nth-child(4) { animation-delay: 260ms; }
+[data-popup-stagger][data-state="open"] > *:nth-child(n+5) { animation-delay: 320ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-popup-stagger] > * { animation: none !important; }
+}
