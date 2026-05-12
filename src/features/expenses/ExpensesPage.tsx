@@ -9,6 +9,7 @@ import { PageContainer, PageHeader, EmptyState } from "@/components/PageHeader";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
 import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -64,7 +65,7 @@ export default function ExpensesPage() {
         eyebrow={t("nav.group.operations")}
         title={t("expenses.title")}
         subtitle={`${t("common.total")}: ${money(total)}`}
-        actions={<Button onClick={() => setOpen(true)} className="gap-2"><Plus className="h-4 w-4" />{t("expenses.add")}</Button>}
+        actions={<AnimatedButton variant="sweep" onClick={() => setOpen(true)}>{t("expenses.add")}</AnimatedButton>}
       />
       {list.length === 0 ? <EmptyState title={t("common.empty")} icon={<Archive className="h-5 w-5" />} /> : (
         <div className="surface-panel overflow-hidden">
@@ -151,10 +152,10 @@ function ExpenseDialog({ open, onClose, sessionOpen, onSubmit }: { open: boolean
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!category.trim() || amount <= 0 || cashWithoutSession}
+          <AnimatedButton variant="sweep" disabled={!category.trim() || amount <= 0 || cashWithoutSession}
             onClick={() => onSubmit({ category: category.trim(), amount, note: note.trim() || undefined, paymentMethod })}>
             {t("common.save")}
-          </Button>
+          </AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

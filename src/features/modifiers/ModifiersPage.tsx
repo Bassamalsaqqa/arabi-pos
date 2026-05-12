@@ -5,6 +5,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { PageContainer, PageHeader, EmptyState } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -43,7 +44,7 @@ export default function ModifiersPage() {
     <PageContainer>
       <PageHeader
         title={t("modifiers.title")}
-        actions={<Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("modifiers.add")}</Button>}
+        actions={<AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("modifiers.add")}</AnimatedButton>}
       />
 
       {groups.length === 0 ? (
@@ -118,7 +119,7 @@ function GroupDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () =
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), selectionType, required, options: [] }); setName(""); }}>{t("common.save")}</Button>
+          <AnimatedButton variant="sweep" disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), selectionType, required, options: [] }); setName(""); }}>{t("common.save")}</AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -141,7 +142,7 @@ function OptionDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () 
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), priceDelta }); setName(""); setPriceDelta(0); }}>{t("common.save")}</Button>
+          <AnimatedButton variant="sweep" disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), priceDelta }); setName(""); setPriceDelta(0); }}>{t("common.save")}</AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

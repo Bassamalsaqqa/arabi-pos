@@ -5,6 +5,7 @@ import { useI18n, formatDate } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -50,7 +51,7 @@ export default function UsersPage() {
     <PageContainer>
       <PageHeader
         title={t("users.title")}
-        actions={<Button onClick={() => setEdit("new")} className="gap-2"><Plus className="h-4 w-4" />{t("users.add")}</Button>}
+        actions={<AnimatedButton variant="sweep" onClick={() => setEdit("new")}>{t("users.add")}</AnimatedButton>}
       />
 
       <div className="card-surface p-3 mb-4 flex items-start gap-2 text-sm border-info/30 bg-info/5">
@@ -172,10 +173,10 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim() || !username.trim()}
+          <AnimatedButton variant="sweep" disabled={!name.trim() || !username.trim()}
             onClick={() => onSubmit({ name: name.trim(), username: username.trim(), role, active })}>
             {t("common.save")}
-          </Button>
+          </AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
