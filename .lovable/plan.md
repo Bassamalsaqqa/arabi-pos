@@ -1,81 +1,82 @@
-# Plan: Global Toast Restyle (reference-matched)
 
-Adopt the visual + motion language from the attached reference and apply it across every toast in the app. Sonner stays the primary path; the legacy `@/hooks/use-toast` + `components/ui/toast.tsx` stack gets the same treatment so any remaining call sites match.
+## Goal
 
-## Visual spec (token-driven)
+Take the 10 hover-animated buttons from the uploaded `index-4.html` / `style-4.css` and turn them into reusable, themed, RTL-safe button variants in our design system, then wire each variant into the actions in the app whose **nature matches its motion**.
 
-Card
-- bg `--surface`, 1px `--border`, radius `0.75rem`
-- shadow: `0 8px 32px hsl(var(--shadow)/.4), 0 2px 8px hsl(0 0% 0%/.2)`
-- backdrop-blur `12px`, padding `1rem 1.25rem`, gap `0.65rem`
-- min-width 320, max-width 420
+Nothing about business logic, data flow, or routing changes — only how certain buttons look and animate.
 
-Anatomy
-- Leading icon tile: 2rem square, radius 0.5rem, `background: hsl(var(--status)/0.12)`, `color: hsl(var(--status))`
-- Content: title 0.78rem/600 `--foreground`, message 0.68rem/400 `--muted-foreground`, line-height 1.3/1.4
-- Optional action button: gradient `linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)))`, white text, 0.4rem radius, 0.35rem×0.85rem, hover opacity 0.85, active scale 0.95
-- Close button: ghost icon, hover `--muted/.5`
-- Optional progress bar: 3px bottom strip, `scaleX 1→0` over duration, color = status
+## Reasoning About Each Button
 
-Status accent (top border 2px)
-- success `--success` (#10B981 fallback), error `--destructive`, warning `--warning`, info `--primary`, default no border
-- Status color also drives the icon tile + progress bar
+Looking at the source, the 10 buttons fall into clear behavioral families. Each animation "says" something different, so each should map to actions whose semantics match.
 
-Icons
-- lucide: CheckCircle2, AlertTriangle, XCircle, Info, Loader2 (spin) for loading
+| # | Style | What the motion communicates | Best fit in our app |
+|---|-------|------------------------------|---------------------|
+| 1 | **Gradient Sweep** | Bold, confident, primary | Main page CTAs: Login submit, Save Settings, Checkout/Charge total in POS, Create primary entity |
+| 2 | **Icon Swap (pill + tooltip + download icon)** | "Take this away with you" | Export / Download actions: Export CSV in Reports, Orders, Supplier Bills, Customer Debts |
+| 3 | **Spark (gradient ring draws in)** | Subtle, smart, secondary | Secondary actions on neutral surfaces: Apply filter, Refresh, Apply starter preset, "Reset to defaults" in Settings |
+| 4 | **Circle Expand (arrow circle grows)** | Forward motion / proceed | Navigation forward: "Continue" on Select Store, "Next" steps in dialogs, "Open Session" entry CTA on Cash Sessions empty state |
+| 5 | **Shine (gradient + light streak)** | Premium, marketed | Plan / billing / upgrade: Admin Plans page CTAs, "Upgrade plan", Subscription actions |
+| 6 | **Typewriter (Prompt → Sent)** | "I sent something" | Send actions with confirmation: Send receipt / email receipt in `ReceiptDialog`, Send invoice in admin invoices, Send test notification in Settings |
+| 7 | **Flip (Deploy → Launched)** | Commit / go-live | State-flip actions: Open Cash Session, Close Session, Publish (admin), Apply changes in users/roles |
+| 8 | **Expand (icon-only refresh)** | Repeat / reload | Icon-only refresh & sync buttons in tables: Reports refresh, Orders refetch, Audit refresh |
+| 9 | **Badge Arrow (NE arrow with copy trail)** | "Go somewhere / view more" | Inline "Explore / View / Details" links: open Order details, View Report, Read docs link, "View bill", "Open audit entry" |
+| 10 | **Warp (ring contracts + trail)** | High-stakes initiate | Heavy / destination-changing actions: Charge in POS checkout, Confirm refund in `RefundDialog`, Confirm close-session, Destructive confirms in `AlertDialog` |
 
-Motion
-- Enter: `slide-in` from `inset-end` (RTL-safe via logical `translateX`), 450ms `cubic-bezier(0.22, 1, 0.36, 1)`, subtle scale 0.95→1
-- Exit: opacity + slight translate, 300ms `cubic-bezier(0.55, 0, 1, 0.45)`
-- All animations gated by `motion-reduce:animate-none`
+These are role-based, not page-based — the same variant can appear in multiple places where the action's nature matches.
 
-Theming
-- All colors via existing semantic HSL tokens. Add `--success` and `--warning` tokens if missing in `src/index.css` (light + dark).
-- No hardcoded hex in components; reference hex only as fallback comment.
+## Architecture
 
-RTL
-- Container positioned with logical insets (`inset-inline-end`); slide motion uses `translateX(100%)` in LTR and is mirrored automatically by Sonner's `dir` prop bound to current `<html dir>`. Pass `dir` through from `I18nProvider` if not already.
+1. **New file `src/components/ui/animated-button.tsx`**
+   - Re-exports our existing `Button` API (asChild, size, etc.) but adds a new `variant` set: `sweep | iconSwap | spark | circleExpand | shine | typewriter | flip | expand | badgeArrow | warp`.
+   - Built with `cva` like `button.tsx`, so `<AnimatedButton variant="sweep">Save</AnimatedButton>` works.
+   - Each variant renders the inner DOM the animation needs (e.g. flip needs front/back spans, icon-swap needs text + icon stacked, warp needs ring + trail spans). Consumers still just pass `children` for the label; secondary labels (`doneLabel`, `tooltip`, `icon`) are optional props with sensible defaults.
+   - Forwards `ref`, accepts `className`, supports `disabled`, `aria-label`, keyboard focus (`:focus-visible` triggers the same animation as `:hover`, matching the source CSS).
 
-## Files to change
+2. **New file `src/components/ui/animated-button.css`** (imported once from `src/index.css`)
+   - Ports the 10 variant CSS blocks from `style-4.css`.
+   - All hardcoded hex colors are replaced with our semantic HSL tokens: `--grad-start` → `hsl(var(--primary))`, `--grad-end` → `hsl(var(--accent))`, `--surface` → `hsl(var(--card))`, `--text` → `hsl(var(--foreground))`, `--border` → `hsl(var(--border))`, etc. No new raw colors are introduced.
+   - Replaces physical `left/right` with logical `inset-inline-start/end`, and adds `[dir="rtl"]` overrides for the directional animations (Sweep direction, Shine streak, Badge Arrow trajectory, Warp trail) so motion still reads "forward" in Arabic.
+   - Keeps the `prefers-reduced-motion` block from the source.
 
-1. `src/index.css`
-   - Add `--success`, `--warning` HSL tokens (light/dark) if missing
-   - Add `@keyframes toast-slide-in`, `toast-exit`, `toast-progress` and `.toast-card`/`.toast-icon`/`.toast-action` utility classes scoped to `[data-sonner-toast]` and `.app-toast`
+3. **Token additions in `tailwind.config.ts` / `src/index.css`** (only if missing):
+   - Confirm `--accent` exists in both themes (it does).
+   - Add a `--gradient-cta: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)))` token for reuse by Sweep / Shine / Flip back / Icon Swap.
 
-2. `src/components/ui/sonner.tsx`
-   - Pass `dir` from `useI18n()` (or `document.documentElement.dir`)
-   - `position="top-right"` (flips in RTL automatically), `expand`, `richColors={false}`, `closeButton`
-   - Map `classNames` to the new tokens: `toast`, `title`, `description`, `actionButton`, `cancelButton`, `closeButton`, `icon`, `success/error/warning/info/loading` variants applying the top-border + icon-tile color
-   - Provide custom `icons` prop using lucide icons inside a `.toast-icon` tile
+4. **Wire variants into the app** — surgical replacements only on the actions listed in the table above. For each call site, swap the existing `<Button>` for `<AnimatedButton variant="…">` and keep all handlers, disabled state, loading state, and labels identical.
 
-3. `src/components/ui/toast.tsx` (legacy stack — keep API)
-   - Update `toastVariants` to match the same card spec, status borders, icon tile slot
-   - Update `ToastAction` to gradient style
-   - Update `ToastViewport` position to `top-right` with logical insets, max-width
-   - Update enter/exit animations to the new keyframes
+   Concrete touch list (frontend only, no logic changes):
+   - `src/features/auth/LoginPage.tsx` — submit → `sweep`
+   - `src/features/auth/SelectStorePage.tsx` — continue → `circleExpand`
+   - `src/features/pos/components/CartPanel.tsx` — Charge total → `warp`
+   - `src/features/pos/components/RefundDialog.tsx` — confirm refund → `warp`
+   - `src/features/pos/components/ReceiptDialog.tsx` — Send / Email → `typewriter`
+   - `src/features/cash-sessions/CashSessionsPage.tsx` — Open Session / Close Session → `flip`; empty-state primary → `circleExpand`
+   - `src/features/settings/SettingsPage.tsx` — Save → `sweep`; Reset / Apply preset → `spark`
+   - `src/features/reports/ReportsPage.tsx` — Export → `iconSwap`; refresh icon → `expand`; "View report" links → `badgeArrow`
+   - `src/features/orders/OrdersPage.tsx` — Export → `iconSwap`; refresh → `expand`; row "View" → `badgeArrow`
+   - `src/features/supplier-bills/SupplierBillsPage.tsx` and `customer-debts/CustomerDebtsPage.tsx` — Export → `iconSwap`; row "View" → `badgeArrow`
+   - `src/features/admin/AdminPlansPage.tsx`, `AdminSubscriptionsPage.tsx`, `AdminInvoicesPage.tsx` — Upgrade/Plan CTAs → `shine`; Send invoice → `typewriter`; Refresh → `expand`
+   - `src/features/admin/AdminAuditPage.tsx` — refresh → `expand`; row open → `badgeArrow`
+   - Generic destructive confirms inside `AlertDialog` action button — opt-in `warp` only where the confirm is heavy (e.g. delete tenant, close session). Soft confirms keep the current style.
 
-4. `src/components/ui/toaster.tsx`
-   - Render an icon tile based on `variant` (default/success/error/warning/info) using lucide icons; preserve existing `title/description/action` slots
+5. **Out of scope** (unchanged): `Button` itself stays the canonical primitive for everything not in the table above. Toolbar icon buttons, table row buttons, dropdown items, sidebar nav, tabs, chip toggles, and pagination keep using the standard `Button` / `Toggle` to preserve density and avoid visual noise. Toasts, dialogs, and the recently-fixed scale popup are untouched.
 
-5. `tailwind.config.ts`
-   - Register `toast-slide-in`, `toast-exit`, `toast-progress` animations (so utility classes are available without arbitrary values)
-   - Register `success`, `warning` colors mapped to the new CSS vars
+## Technical Notes
 
-6. `src/i18n/I18nProvider.tsx` (only if `dir` is not already exposed)
-   - Export `dir` so `<Toaster dir>` can consume it
-
-No changes to call sites — all existing `toast.success(...)`, `toast.error(...)`, `toast(...)` calls just look better.
+- Variants use `cva` so you can still combine with `size`, `disabled`, and `className`. `asChild` is supported only for variants whose root is a single element (sweep, shine, badgeArrow, expand, spark, warp); flip / icon-swap / circle-expand / typewriter need their internal DOM, so `asChild` is rejected at the type level for those.
+- All animations are CSS-only — no JS, no new dependencies, no runtime cost when idle.
+- Theme-awareness is automatic because every color resolves through tokens; light/dark just works.
+- RTL: Sweep direction, Shine streak X-axis, Badge Arrow vector, and Warp trail are mirrored via `[dir="rtl"]` rules so the motion always reads "forward" in the active reading direction. Vertical motions (Icon Swap, Typewriter cursor, Flip Y-axis, Spark draw) are direction-agnostic and need no override.
+- Accessibility preserved: `:focus-visible` triggers the same animation state as `:hover`; `aria-label` is forwarded; reduced-motion users get the static end-state.
 
 ## Verification
 
-- `npm run build`, `npm run lint`, `npm test`
-- Manual smoke in `/pos`: trigger held-cart save (success), refund failure (error), session warnings (warning), info on idle
-- Toggle Arabic locale → confirm position flips to top-left and slide direction mirrors
-- Toggle dark/light → confirm contrast and shadow on both
-- OS reduced motion → confirm enter/exit animations are disabled but visibility still toggles
+- `npm run build` after changes.
+- Manually exercise: POS Charge, RefundDialog confirm, Cash Sessions Open/Close, Settings Save, Reports Export + refresh, Admin Plans CTA, ReceiptDialog Send, Login submit, Select Store continue.
+- Toggle Arabic/English on Settings to confirm RTL motion direction.
+- Toggle dark/light to confirm gradient tokens render correctly in both themes.
+- Toggle "Reduce motion" in OS to confirm animations collapse to instant transitions.
 
-## Out of scope
+## Open Question
 
-- No changes to non-toast popups (Dialog/Popover/etc. — those already use the scale model from the previous pass)
-- No new toast types or call-site refactors
-- No removal of the legacy `useToast` hook (kept for back-compat)
+The mapping above is my recommendation based on each animation's semantic. If you'd rather assign a specific button to a different action (e.g. use `flip` for POS Charge instead of `warp`, or use `shine` everywhere "premium" feels right), tell me which swaps you want before I implement.
