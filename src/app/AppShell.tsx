@@ -6,6 +6,7 @@ import { TopBarSlotProvider } from "@/app/TopBarSlot";
 import { AppTopBar } from "@/components/layout/AppTopBar";
 import { NavLink } from "@/components/NavLink";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -178,6 +179,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { t } = useI18n();
   const location = useLocation();
+  const navigate = useNavigate();
   const onPos = location.pathname.startsWith("/pos");
   return (
     <div className="min-h-screen flex w-full bg-background">
@@ -187,16 +189,16 @@ function AppShellInner({ children }: { children: ReactNode }) {
         <main className="flex-1 min-w-0 min-h-0 overflow-auto">{children}</main>
       </div>
       {!onPos && (
-        <Button
-          asChild
-          className="fixed bottom-6 end-6 z-40 h-14 ps-5 pe-6 rounded-full shadow-glow bg-gradient-primary gap-2 text-base font-bold"
+        <AnimatedButton
+          variant="shine"
+          size="lg"
+          onClick={() => navigate("/pos")}
           title={t("pos.quickAccess")}
+          className="fixed bottom-6 end-6 z-40 !rounded-full !px-6 shadow-glow gap-2"
         >
-          <Link to="/pos">
-            <ShoppingCart className="h-5 w-5" />
-            <span className="hidden sm:inline">{t("pos.quickAccess")}</span>
-          </Link>
-        </Button>
+          <ShoppingCart className="h-5 w-5 inline-block me-2 align-[-3px]" aria-hidden="true" />
+          <span className="hidden sm:inline">{t("pos.quickAccess")}</span>
+        </AnimatedButton>
       )}
     </div>
   );

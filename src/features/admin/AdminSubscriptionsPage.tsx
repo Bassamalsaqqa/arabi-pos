@@ -8,6 +8,7 @@ import { AdminShell } from "./AdminShell";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
 import { FilterBar } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
@@ -199,7 +200,7 @@ function ExtendSheet({ sub, onClose, onConfirm }: { sub: Subscription | null; on
           <Label className="text-xs">{t("admin.subscriptions.extendUntil")}</Label>
           <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           <div className="flex gap-2 pt-2">
-            <Button type="submit" className="flex-1">{t("admin.save")}</Button>
+            <AnimatedButton variant="sweep" type="submit" className="flex-1">{t("admin.save")}</AnimatedButton>
             <Button type="button" variant="outline" onClick={onClose}>{t("admin.cancel")}</Button>
           </div>
         </form>

@@ -5,6 +5,7 @@ import { api } from "@/services/api";
 import type { PlanDefinition, TenantPlan } from "@/types";
 import { AdminShell } from "./AdminShell";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -197,7 +198,7 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
               <Switch checked={form.active ?? false} onCheckedChange={(v) => setForm((f) => ({ ...f, active: v }))} />
             </div>
             <div className="flex gap-2 pt-2">
-              <Button type="submit" className="flex-1">{t("admin.save")}</Button>
+              <AnimatedButton variant="sweep" type="submit" className="flex-1">{t("admin.save")}</AnimatedButton>
               <Button type="button" variant="outline" onClick={() => { setForm({}); onClose(); }}>{t("admin.cancel")}</Button>
             </div>
           </form>

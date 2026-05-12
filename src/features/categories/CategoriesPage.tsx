@@ -4,10 +4,11 @@ import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
 import { PageContainer, PageHeader, EmptyState } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Trash2, Pencil } from "lucide-react";
+import { Trash2, Pencil } from "lucide-react";
 import type { Category } from "@/types";
 import { toast } from "sonner";
 
@@ -36,7 +37,7 @@ export default function CategoriesPage() {
     <PageContainer>
       <PageHeader
         title={t("categories.title")}
-        actions={<Button onClick={() => setOpenAdd(true)} className="gap-2"><Plus className="h-4 w-4" />{t("categories.add")}</Button>}
+        actions={<AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("categories.add")}</AnimatedButton>}
       />
 
       {categories.length === 0 ? (
@@ -109,7 +110,7 @@ function CategoryDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), color }); setName(""); }}>{t("common.save")}</Button>
+          <AnimatedButton variant="sweep" disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), color }); setName(""); }}>{t("common.save")}</AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Shield, Loader2, ArrowLeft, Globe } from "lucide-react";
@@ -95,9 +96,9 @@ export default function AdminLoginPage() {
               <Label htmlFor="password">{t("login.password")}</Label>
               <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" dir="ltr" />
             </div>
-            <Button type="submit" className="w-full h-12 text-base" disabled={loading}>
-              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("login.submit")}
-            </Button>
+            <AnimatedButton variant="sweep" type="submit" block className="w-full !py-3 text-base" disabled={loading}>
+              {loading ? <Loader2 className="h-4 w-4 animate-spin inline-block" /> : t("login.submit")}
+            </AnimatedButton>
             <p className="text-xs text-muted-foreground text-center">{t("login.demo")}</p>
           </form>
         </div>

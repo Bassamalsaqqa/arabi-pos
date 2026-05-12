@@ -4,6 +4,7 @@ import { api } from "@/services/api";
 import { useI18n, formatDate, formatDateTime, formatMoney } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -137,9 +138,9 @@ export default function AdminDashboardPage() {
         subtitle={t("admin.demoBanner")}
         icon={<StoreIcon className="h-6 w-6" />}
         actions={
-          <Button onClick={() => setCreateOpen(true)} className="gap-2">
-            <Plus className="h-4 w-4" /> {t("admin.createCompany")}
-          </Button>
+          <AnimatedButton variant="shine" onClick={() => setCreateOpen(true)}>
+            {t("admin.createCompany")}
+          </AnimatedButton>
         }
         stats={
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -175,10 +176,9 @@ export default function AdminDashboardPage() {
               <SelectItem value="suspended">{t("admin.tenants.suspended")}</SelectItem>
             </SelectContent>
           </Select>
-          <Button onClick={() => setCreateOpen(true)} className="gap-2">
-            <Plus className="h-4 w-4" />
+          <AnimatedButton variant="sweep" onClick={() => setCreateOpen(true)}>
             {t("admin.createCompany")}
-          </Button>
+          </AnimatedButton>
         </FilterBar>
 
         <div className="surface-panel overflow-hidden">
@@ -378,10 +378,10 @@ export default function AdminDashboardPage() {
                 <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
                 <span>{t("admin.demoOnly")}</span>
               </div>
-              <Button className="w-full gap-2" onClick={() => toast(t("admin.openImpersonate"), { description: t("admin.demoOnly") })}>
-                <ExternalLink className="h-4 w-4" />
+              <AnimatedButton variant="shine" block onClick={() => toast(t("admin.openImpersonate"), { description: t("admin.demoOnly") })}>
+                <ExternalLink className="h-4 w-4 inline-block me-2 align-[-3px]" />
                 {t("admin.openImpersonate")}
-              </Button>
+              </AnimatedButton>
             </div>
           )}
         </SheetContent>

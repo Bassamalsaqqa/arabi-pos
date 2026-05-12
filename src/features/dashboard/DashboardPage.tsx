@@ -6,7 +6,8 @@ import { useMoney } from "@/hooks/useMoney";
 import { PageContainer, PageHeader, StatTile, EmptyState } from "@/components/PageHeader";
 import { ShoppingCart, Receipt, Wallet, TrendingUp, Users, Truck, ArrowLeft, Package } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Link } from "react-router-dom";
+import { AnimatedButton } from "@/components/ui/animated-button";
+import { Link, useNavigate } from "react-router-dom";
 import { DemoLimitationsCard } from "@/components/DemoLimitationsCard";
 import { StatusPill } from "@/components/StatusPill";
 import { Money } from "@/components/Money";
@@ -14,6 +15,7 @@ import { Money } from "@/components/Money";
 export default function DashboardPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
+  const navigate = useNavigate();
 
   const { data: report } = useQuery({ queryKey: ["report", "today"], queryFn: () => api.reports.daily() });
   const { data: session } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
@@ -33,12 +35,10 @@ export default function DashboardPage() {
         title={t("dashboard.title")}
         subtitle={formatDateLong(new Date().toISOString(), locale)}
         actions={
-          <Button asChild size="lg" className="gap-2">
-            <Link to="/pos">
-              <ShoppingCart className="h-5 w-5" />
-              {t("nav.pos")}
-            </Link>
-          </Button>
+          <AnimatedButton variant="sweep" size="lg" onClick={() => navigate("/pos")}>
+            <ShoppingCart className="h-5 w-5 inline-block me-2 align-[-3px]" aria-hidden="true" />
+            {t("nav.pos")}
+          </AnimatedButton>
         }
       />
 
@@ -81,9 +81,9 @@ export default function DashboardPage() {
               <StatusPill tone="warning">{t("dashboard.noSession")}</StatusPill>
               <div className="text-sm font-medium">{t("dashboard.startSession")}</div>
             </div>
-            <Button asChild>
-              <Link to="/cash-sessions">{t("session.open")}</Link>
-            </Button>
+            <AnimatedButton variant="flip" onClick={() => navigate("/cash-sessions")} doneLabel={t("session.open")}>
+              {t("session.open")}
+            </AnimatedButton>
           </div>
         )}
       </section>

@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AnimatedButton } from "@/components/ui/animated-button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -112,12 +113,15 @@ export function AppTopBar({ onOpenMobileSidebar }: Props) {
           </Button>
           <SunMoonSwitch className="mx-1" />
           {location.pathname !== "/pos" && (
-            <Button asChild size="sm" className="hidden sm:inline-flex gap-1.5 h-9 ms-1">
-              <Link to="/pos">
-                <ShoppingCart className="h-4 w-4" />
-                <span className="text-xs font-semibold">{t("nav.pos")}</span>
-              </Link>
-            </Button>
+            <AnimatedButton
+              variant="sweep"
+              size="sm"
+              onClick={() => navigate("/pos")}
+              className="hidden sm:inline-flex ms-1"
+            >
+              <ShoppingCart className="h-4 w-4 inline-block me-1.5 align-[-3px]" aria-hidden="true" />
+              {t("nav.pos")}
+            </AnimatedButton>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
