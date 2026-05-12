@@ -555,8 +555,8 @@ const ar = {
   "reports.voids": "الإلغاءات",
   "reports.suppliersPayable": "مستحقات الموردين",
   "reports.lowStockCount": "منتجات منخفضة المخزون",
-  "reports.export.csv": "تصدير CSV",
-  "reports.export.pdf": "تصدير PDF",
+  "reports.export.csv": "CSV",
+  "reports.export.pdf": "PDF",
   "reports.export.print": "طباعة",
   "reports.export.mock": "تصدير تجريبي فقط",
 
