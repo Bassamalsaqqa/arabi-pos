@@ -315,7 +315,7 @@
   }
 
   .pos-total-panel {
-    background: linear-gradient(160deg, hsl(220 32% 13%), hsl(158 40% 18%));
+    background: linear-gradient(160deg, hsl(222 30% 14%), hsl(234 60% 30%));
     color: hsl(36 40% 98%);
     @apply rounded-2xl p-4 shadow-[var(--shadow-md)];
   }
