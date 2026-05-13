@@ -1,98 +1,95 @@
-## Goal
+# Day Mode Redesign — Cool Slate + Indigo
 
-Refactor the right-hand `CartPanel` so the cashier never has to scroll to see payment method, cash received, total, change, or the Complete Sale button. Only the cart line items scroll.
+Refresh the light theme into a modern, eye-pleasing palette inspired by Linear/Vercel: cool slate surfaces, deep indigo primary, refined neutral borders. Dark mode stays exactly as it is.
 
-## Current problem
+## Goals
 
-The panel today has 3 zones:
+- Replace the warm cream/green light theme with a calm slate base + indigo brand.
+- Keep all token names the same so every component picks up the change automatically — no per-component edits.
+- Preserve semantic colors (success/warning/destructive/info) but retune for the new base.
+- Update light-mode-only gradients/strips so the canvas, sidebar, and POS panels feel cohesive.
 
-```text
-┌─────────────────────────┐
-│ Header (cart + actions) │  fixed
-├─────────────────────────┤
-│ Cart items              │  scroll
-│ ───────────────────     │
-│ Discount                │  scroll  ← also moves
-│ Subtotal/Discount       │  scroll
-│ Split list              │  scroll
-│ Payment method tiles    │  scroll  ← cashier must scroll to switch
-│ Cash received + keypad  │  scroll  ← biggest pain
-│ Tender chips            │  scroll
-│ Total / received / change│ scroll
-│ + Add split             │  scroll
-├─────────────────────────┤
-│ TOTAL panel (purple)    │  fixed   ← duplicates total
-│ Complete Sale • amount  │  fixed   ← duplicates total again
-│ Hold | Void             │  fixed
-└─────────────────────────┘
-```
+## New light tokens (HSL)
 
-So the total appears 3 times (mini summary, purple panel, complete button), and the most-used controls (payment method, cash received) live inside the scroll zone.
+Surfaces (cool slate, near-white):
+- `--background: 220 25% 98%`
+- `--card / --popover: 0 0% 100%`
+- `--surface-soft: 220 24% 96%`
+- `--surface-raised: 0 0% 100%`
+- `--surface-sunken: 220 22% 94%`
 
-## New layout
+Brand (deep indigo with a softer glow):
+- `--primary: 234 70% 56%`            (indigo-500/600 zone)
+- `--primary-foreground: 220 25% 99%`
+- `--primary-soft: 234 90% 95%`
+- `--primary-glow: 234 80% 66%`
+- `--ring: 234 70% 56%`
 
-Three zones, with payments/cash/total/CTA all pinned:
+Neutrals & accents:
+- `--secondary: 220 22% 94%` / `--secondary-foreground: 222 30% 18%`
+- `--muted: 220 22% 95%` / `--muted-foreground: 220 12% 44%`
+- `--accent: 262 70% 60%`             (violet companion to indigo)
+- `--accent-foreground: 0 0% 100%`
+- `--accent-soft: 262 80% 96%`
+- `--foreground: 222 30% 14%`
 
-```text
-┌─────────────────────────────────────┐
-│ Header: Cart · resume · clear       │  fixed
-├─────────────────────────────────────┤
-│                                     │
-│   Cart line items (only this)       │  scroll
-│   discount row at the bottom        │
-│                                     │
-├─────────────────────────────────────┤  ── pinned checkout dock ──
-│ [Cash] [Card] [Debt]   ← segmented  │  fixed
-│                                     │
-│ Cash mode:                          │
-│   Received [______]  [keypad]       │  fixed
-│   chips: exact · 50 · 100 · 200     │  fixed
-│                                     │
-│ Card mode: terminal hint (compact)  │
-│ Debt mode: customer select          │
-│                                     │
-│ Splits list (collapsible if any)    │
-├─────────────────────────────────────┤
-│ TOTAL  ………………………………  150.00         │  fixed
-│ Received 200 · Change 50            │  (or Remaining in red)
-│                                     │
-│ ▶  COMPLETE SALE                    │  fixed, single CTA
-│                                     │
-│ [Hold]   [+ Split]   [Void]         │  fixed secondary row
-└─────────────────────────────────────┘
-```
+Semantic (slightly cooler tuning):
+- `--success: 160 60% 36%` / soft `160 50% 94%`
+- `--warning: 36 92% 50%` / soft `36 90% 94%`  (kept warm for contrast)
+- `--info: 212 80% 50%` / soft `212 80% 95%`
+- `--destructive: 358 72% 52%` / soft `358 80% 96%`
 
-### Key changes
+Borders/inputs:
+- `--border: 220 18% 90%`
+- `--border-strong: 220 16% 82%`
+- `--input: 220 18% 90%`
 
-1. **Scroll region shrinks to just cart items** (+ the small discount input, since it logically belongs to the ticket, not the payment). Everything from "Payment" onward moves into a new pinned "checkout dock".
+Sidebar (light):
+- `--sidebar-background: 0 0% 100%`
+- `--sidebar-foreground: 222 30% 18%`
+- `--sidebar-muted-foreground: 220 12% 48%`
+- `--sidebar-active-background: 234 80% 96%`
+- `--sidebar-active-foreground: 234 70% 40%`
+- `--sidebar-primary: 234 70% 56%`
+- `--sidebar-accent: 220 24% 96%`
+- `--sidebar-border: 220 18% 92%`
 
-2. **Single total/CTA block** replaces today's two duplicate cards:
-   - One compact total line (Total + Change/Remaining inline) sits directly above the Complete Sale button.
-   - Remove the standalone purple `pos-total-panel`. Total amount is shown once on the line and echoed once inside the CTA (kept because it confirms the charge before tapping).
-   - The "Complete • amount" stays as the single primary CTA.
+Gradients & shadows:
+- `--gradient-primary: linear-gradient(135deg, hsl(234 70% 52%), hsl(234 80% 64%))`
+- `--gradient-accent: linear-gradient(135deg, hsl(262 70% 60%), hsl(234 80% 64%))`
+- `--gradient-surface: linear-gradient(180deg, #fff, hsl(220 24% 97%))`
+- `--gradient-canvas`: two soft radial washes using indigo-soft and violet-soft over `--background`.
+- Shadows retuned with cool slate base: `hsl(222 30% 14% / …)` instead of warm 220/28.
+- `--shadow-glow` uses indigo: `0 16px 40px -16px hsl(234 70% 56% / 0.40)`.
 
-3. **Payment method tiles become a compact segmented control** (icon + label, single row, ~40px tall) so switching cash/card/debt is one tap and always visible.
+## Component-class touch-ups (light mode only)
 
-4. **Cash received area is always visible** when method = cash. Input + keypad button + tender chips render in the pinned dock. The detailed "remaining/received/change" breakdown collapses into a single inline line under Total to save vertical space; full breakdown shows only on overflow (e.g. when received < total, show Remaining in red; when > total, show Change in green).
+- `.pos-canvas` (light branch): swap warm green/amber radials for indigo/violet washes.
+- `.pos-status-strip`: stays dark — no change needed.
+- `.pos-total-panel`: change light gradient to `linear-gradient(160deg, hsl(222 30% 14%), hsl(234 60% 30%))` so it reads as an indigo-toned dark panel instead of green.
+- `.cash-chip-strong`, `.pos-action-primary`: already use `--gradient-primary`, so they auto-update.
+- `.pay-tile-active` (light): already uses `--primary-soft` / `--primary` — auto-updates.
 
-5. **Add Split** moves into the secondary row next to Hold/Void so it's always reachable without scrolling, and stops competing with Complete Sale for attention.
+## What does NOT change
 
-6. **Card / Debt modes** render their helper UI (terminal hint, customer select) inside the pinned dock in place of the cash input — same vertical footprint, so the layout doesn't jump when the cashier changes method.
+- Dark mode (`.dark { … }`) tokens, gradients, and shadow recipes — untouched.
+- Tailwind config (token names already abstract over color values).
+- Any component file. No `.tsx` edits required.
+- LangSwitch, SunMoon switch, and toast styling — all consume tokens.
 
-## Technical notes
+## Files to edit
 
-- File: `src/features/pos/components/CartPanel.tsx` only. No prop or business-logic changes; this is presentation restructuring.
-- Keep the existing `aside` flex column. Replace the single `flex-1 overflow-y-auto` block with:
-  - `flex-1 min-h-0 overflow-y-auto` containing only cart list + discount.
-  - A new `shrink-0 border-t` "checkout dock" containing payment segmented control + method-specific UI + splits list.
-  - The existing `shrink-0 border-t` action bar, simplified: one total line, one Complete button, one row of [Hold | + Split | Void].
-- Preserve all existing handlers (`onPaymentMethodChange`, `onCashReceivedChange`, `handleAddSplit`, etc.) — only their containers move.
-- Keep `pos-action-primary`, `cash-chip`, `pay-tile` classes; drop `pos-total-panel` usage (or restyle inline). No new CSS tokens needed; reuse existing semantic classes.
-- RTL: continue using logical utilities (`ms`/`me`, `text-start`/`text-end`). No physical directions.
-- Responsive: on `lg` the panel is `col-span-4`. The pinned dock must cap its own height so cart items always have room — use `max-h-[55%]` on the dock as a safety, with the cash chips wrapping.
+- `src/index.css` — `:root` block (lines ~9–93) and the light-mode branch of `.pos-canvas` (lines ~298–303). Single file change.
+
+## Verification
+
+1. Toggle light/dark via the global switch on `/pos`, `/login`, `/admin`, dashboard, products, settings, sidebar.
+2. Spot-check: cart "Complete Sale" button, payment tiles, status pills, sidebar active state, primary buttons, focus rings, charts, toast accents.
+3. Confirm Arabic (RTL) and English (LTR) both look correct.
+4. Run `npm run build`.
 
 ## Out of scope
 
-- No changes to `usePosCart`, `usePosCheckout`, types, or services.
-- No visual redesign of product grid, category rail, or top bar.
-- No new translations (reuse existing `t()` keys).
+- Dark mode tweaks.
+- Typography, spacing, or layout changes.
+- Per-feature visual redesigns (cards, dialogs, etc.) beyond what tokens flow into.
