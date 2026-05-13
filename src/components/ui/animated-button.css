@@ -5,18 +5,14 @@
    has a directional meaning.
    ============================================================ */
 
-/* Button-local accent — paired with --primary (green) for gradients.
-   Teal/cyan reads cleanly on green without the muddy yellow-on-green clash. */
+/* Button-local accent — paired with --primary (indigo) for gradients.
+   Violet pairs cleanly with indigo for a cool slate+indigo identity. */
 :root {
-  --ab-accent: 188 86% 38%;
-  /* Text on top of the primary→accent gradient. Light theme: white reads best
-     on the darker green/teal. */
+  --ab-accent: 262 70% 60%;
   --ab-on-gradient: 0 0% 100%;
 }
 .dark {
-  /* Pull the accent down a notch in dark mode so light text keeps strong
-     contrast across the whole gradient (avoids the "dark on dark" feel). */
-  --ab-accent: 188 70% 38%;
+  --ab-accent: 262 60% 58%;
   --ab-on-gradient: 0 0% 100%;
 }
 
