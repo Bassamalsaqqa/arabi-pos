@@ -36,8 +36,8 @@ export default function AdminPlansPage() {
         icon={<Layers className="h-6 w-6" />}
       />
 
-      <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10 p-3 text-sm">
-        <Info className="h-4 w-4 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
+      <div className="mb-4 flex items-start gap-2 rounded-xl border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-sm text-[hsl(var(--warning-foreground))]">
+        <Info className="h-4 w-4 mt-0.5 shrink-0 text-[hsl(var(--warning))]" />
         <span>{t("admin.plans.mockOnly")}</span>
       </div>
 

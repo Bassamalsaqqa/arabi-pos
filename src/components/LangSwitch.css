@@ -10,12 +10,12 @@
   --container-width: 5.625em;
   --container-height: 2.5em;
   --container-radius: 6.25em;
-  --container-en-bg: #2B5BA0;
-  --container-ar-bg: #0E7C66;
+  --container-en-bg: #4F5BD5;
+  --container-ar-bg: #7C5CD3;
   --circle-diameter: 3.375em;
   --circle-offset: calc((var(--circle-diameter) - var(--container-height)) / 2 * -1);
-  --circle-en-bg: linear-gradient(160deg, #F5F8FF 0%, #C9D8F5 100%);
-  --circle-ar-bg: linear-gradient(160deg, #F2FFFA 0%, #B7E7D6 100%);
+  --circle-en-bg: linear-gradient(160deg, #F4F5FF 0%, #D4D8FA 100%);
+  --circle-ar-bg: linear-gradient(160deg, #F8F4FF 0%, #DCD0FA 100%);
   --label-color: rgba(255, 255, 255, 0.78);
   --label-color-faded: rgba(255, 255, 255, 0.4);
   --transition: .5s cubic-bezier(0, -0.02, 0.4, 1.25);
