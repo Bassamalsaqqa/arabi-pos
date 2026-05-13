@@ -42,7 +42,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         className="text-white relative overflow-hidden border-b border-white/5"
         style={{
           background:
-            "linear-gradient(135deg, hsl(220 32% 11%) 0%, hsl(220 30% 14%) 45%, hsl(158 40% 16%) 100%)",
+            "linear-gradient(135deg, hsl(222 30% 10%) 0%, hsl(225 32% 14%) 45%, hsl(234 55% 22%) 100%)",
         }}
       >
         <div

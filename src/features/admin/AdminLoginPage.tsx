@@ -38,7 +38,7 @@ export default function AdminLoginPage() {
         className="hidden lg:flex relative text-white p-12 flex-col justify-between overflow-hidden"
         style={{
           background:
-            "linear-gradient(135deg, hsl(220 32% 11%) 0%, hsl(220 30% 14%) 45%, hsl(158 40% 16%) 100%)",
+            "linear-gradient(135deg, hsl(222 30% 10%) 0%, hsl(225 32% 14%) 45%, hsl(234 55% 22%) 100%)",
         }}
       >
         <div className="absolute inset-0 opacity-20" style={{
