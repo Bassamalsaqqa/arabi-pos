@@ -1,69 +1,81 @@
-# Day Mode Continuation — Sweep Remaining Surfaces
+# Why the New Day Mode Looked "Half-Done" — Theme Override Fix
 
-The new indigo/slate light palette is in place, but a few areas hardcode the old green/warm values instead of consuming tokens. They look out of place in light mode. This pass aligns them and double-checks token-driven surfaces.
+## Root cause
 
-## Targets
-
-### 1. Admin "control plane" header (light + dark)
-Files: `src/features/admin/AdminShell.tsx` (line 45), `src/features/admin/AdminLoginPage.tsx` (line 41).
-
-Both render a hardcoded gradient with a green tail: `linear-gradient(135deg, hsl(220 32% 11%), hsl(220 30% 14%), hsl(158 40% 16%))`. Replace the green stop with indigo so the bar harmonizes with the new brand:
+The new indigo tokens in `src/index.css` are correct, but the app has a `ThemeProvider` that re-applies the **store appearance** to the root element on every render:
 
 ```
-linear-gradient(135deg, hsl(222 30% 10%) 0%, hsl(225 32% 14%) 45%, hsl(234 55% 22%) 100%)
+:root style="--primary: 168 76% 36%; --primary-glow: 168 76% 46%; --primary-soft: 168 70% 94%;
+            --accent: 38 92% 50%; --gradient-primary: ...teal...; --shadow-glow: ...teal..."
 ```
 
-Same value in both files (single-line edit each).
+These inline styles win over my new `:root` CSS. So everything that consumes `--primary`, `--accent`, `--gradient-primary`, `--shadow-glow`, `--ring`, `--accent-soft` — i.e. **buttons, popups (Dialog, DropdownMenu, Popover, Tooltip), Sonner toasts/notifications, focus rings, primary cards** — still rendered teal.
 
-### 2. LangSwitch pill colors
-File: `src/components/LangSwitch.css` (lines 13–18).
+Three places hold the legacy teal defaults plus a localStorage cache:
 
-Currently EN = blue `#2B5BA0`, AR = green `#0E7C66`. Re-tone to the new palette while keeping the two sides visually distinct:
+1. `src/app/ThemeProvider.tsx` → `DEFAULT_THEME` and the `"teal"` preset
+2. `src/services/api/store.ts` → fallback theme used when adapting a Store
+3. `src/services/api/mockData.ts` → seeded store appearance
+4. `localStorage["pos.theme"]` → stale teal persisted on every browser
 
-- `--container-en-bg: #4F5BD5`     (indigo)
-- `--container-ar-bg: #7C5CD3`     (violet companion)
-- `--circle-en-bg: linear-gradient(160deg, #F4F5FF 0%, #D4D8FA 100%)`
-- `--circle-ar-bg: linear-gradient(160deg, #F8F4FF 0%, #DCD0FA 100%)`
+## Fix
 
-Keeps the same playful checkbox-driven slider, just rebranded. Sun/Moon switch stays as-is (it represents sun vs moon, not brand).
+Update the default appearance to indigo (matching `index.css`), keep all named presets (teal/rose/emerald/amber/slate stay as user-selectable), and bump the localStorage key so stale theme is dropped on next load.
 
-### 3. Admin amber callout boxes
-Files: `src/features/admin/AdminPlansPage.tsx` (line 39), `src/features/admin/AdminDashboardPage.tsx` (lines 288, 377).
+### New default appearance values
 
-They use raw Tailwind palette: `border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10` + `text-amber-700 dark:text-amber-400`. Replace with token-based equivalents:
-
+```ts
+{
+  primary:        "234 70% 56%",
+  primaryGlow:    "234 80% 66%",
+  primarySoft:    "234 90% 95%",
+  accent:         "262 70% 60%",
+  accentForeground: "0 0% 100%",
+  accentSoft:     "262 80% 96%",
+  sidebarBackground:        "222 30% 10%",
+  sidebarForeground:        "220 16% 90%",
+  sidebarMutedForeground:   "220 12% 68%",
+  sidebarActiveBackground:  "234 40% 22%",
+  sidebarActiveForeground:  "0 0% 100%",
+}
 ```
-className="... rounded-xl border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] text-[hsl(var(--warning-foreground))] ..."
-icon className: "text-[hsl(var(--warning))]"
-```
 
-Three small swaps. They will inherit the day/night palette.
+### Files edited
 
-### 4. Verify the rest is already token-driven (no edit needed)
-Confirmed during exploration that these consume design tokens and update automatically with the new light theme:
-- `Button` variants (`default`, `destructive`, `outline`, `secondary`, `ghost`, `link`)
-- All shadcn primitives: `Dialog`, `AlertDialog`, `DropdownMenu`, `Popover`, `Tooltip`, `Sheet`, `Sonner` toaster, `Toast`, `Table`
-- `AdminBits` status pills/dots (already use `hsl(var(--success))` etc.)
-- `pos-action-primary`, `cash-chip`, `pay-tile`, `card-surface`, sidebar — all picked up the new palette in the previous pass
+1. **`src/app/ThemeProvider.tsx`**
+   - Replace `DEFAULT_THEME` body with the indigo values above.
+   - Rename `LS_KEY` from `"pos.theme"` → `"pos.theme.v2"` so old teal cache is invalidated.
+   - Keep the existing `THEME_PRESETS` array intact (teal preset stays opt-in for users who want it). Add an explicit `"indigo-default"` preset entry that points at the new default? No — the existing `"indigo"` preset already exists and is close, just keep both. (Optional: rename label of teal to "Teal (legacy)" — skip unless requested.)
 
-So no changes there.
+2. **`src/services/api/store.ts`** (lines 47–57)
+   Update the six `||` fallback HSL strings to the indigo defaults so any store missing a theme (older mocks, new tenants) renders indigo.
 
-## Files edited (4)
+3. **`src/services/api/mockData.ts`** (lines 105–116)
+   Update the seeded `appearance` block on the demo store to indigo.
 
-- `src/features/admin/AdminShell.tsx` — recolor header gradient
-- `src/features/admin/AdminLoginPage.tsx` — recolor login gradient (same)
-- `src/components/LangSwitch.css` — repaint EN/AR pills
-- `src/features/admin/AdminPlansPage.tsx` + `src/features/admin/AdminDashboardPage.tsx` — token-ify the amber callouts
+### What this fixes (visible to user)
+
+- All shadcn buttons (`default`/`destructive`/`outline`/etc.) — primary now indigo.
+- All popups: `Dialog`, `AlertDialog`, `DropdownMenu`, `Popover`, `Tooltip`, `Sheet`, `Command` — focus rings, primary actions, accent highlights.
+- Sonner notifications: progress bar, action button, loading spinner color.
+- POS Complete Sale button gradient, cash-chip-strong, payment tile active, sidebar active item, charts.
+- All `text-primary`, `bg-primary`, `ring-primary`, `accent` classes everywhere.
+
+## What does NOT change
+
+- The named presets array (teal/indigo/rose/emerald/amber/slate) — users can still pick any of them in Settings.
+- Dark mode tokens.
+- Component code outside the three files above.
 
 ## Verification
 
-1. Visit `/admin`, `/admin/login`, `/pos`, `/login`, `/dashboard`, `/products` in both light and dark modes.
-2. Open a Dialog (e.g. Hold cart, refund), a DropdownMenu (header user menu), and trigger a toast — confirm they read with the new indigo accents.
-3. Toggle EN ⇄ AR via LangSwitch — pills should be indigo/violet, not blue/green.
-4. `npm run build`.
+1. Hard reload `/` so the bumped LS key takes effect.
+2. Open `/settings` → confirm the Appearance section shows the new indigo defaults.
+3. Open a Dialog (POS Hold cart, Refund), a DropdownMenu, fire a toast → indigo accents everywhere.
+4. Light + Dark + EN/AR sweep across `/pos`, `/admin`, `/dashboard`, `/products`.
+5. `npm run build`.
 
 ## Out of scope
 
-- Dark mode token tweaks (dark stays as before).
-- Sun/Moon switch color theming (intentionally iconic).
-- Any layout/spacing/typography changes.
+- Removing the legacy "teal" preset (kept so it remains opt-in).
+- Editing every component or shadcn primitive (none needed; tokens cascade).

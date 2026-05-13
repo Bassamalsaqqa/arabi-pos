@@ -14,16 +14,16 @@ import type { StoreAppearanceSettings } from "@/types";
 export type ThemeSettings = StoreAppearanceSettings;
 
 export const DEFAULT_THEME: ThemeSettings = {
-  primary: "168 76% 36%",
-  primaryGlow: "168 76% 46%",
-  primarySoft: "168 70% 94%",
-  accent: "38 92% 50%",
-  accentForeground: "30 50% 14%",
-  accentSoft: "38 95% 94%",
-  sidebarBackground: "222 36% 12%",
-  sidebarForeground: "220 16% 88%",
+  primary: "234 70% 56%",
+  primaryGlow: "234 80% 66%",
+  primarySoft: "234 90% 95%",
+  accent: "262 70% 60%",
+  accentForeground: "0 0% 100%",
+  accentSoft: "262 80% 96%",
+  sidebarBackground: "222 30% 10%",
+  sidebarForeground: "220 16% 90%",
   sidebarMutedForeground: "220 12% 68%",
-  sidebarActiveBackground: "222 30% 18%",
+  sidebarActiveBackground: "234 40% 22%",
   sidebarActiveForeground: "0 0% 100%",
 };
 
@@ -133,7 +133,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
 ];
 
-const LS_KEY = "pos.theme";
+const LS_KEY = "pos.theme.v2";
 
 function softFromHsl(hsl: string, darkLightness = 18): string {
   // Expects "H S% L%" — replace L with darkLightness.
