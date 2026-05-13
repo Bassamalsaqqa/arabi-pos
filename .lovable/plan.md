@@ -1,95 +1,69 @@
-# Day Mode Redesign — Cool Slate + Indigo
+# Day Mode Continuation — Sweep Remaining Surfaces
 
-Refresh the light theme into a modern, eye-pleasing palette inspired by Linear/Vercel: cool slate surfaces, deep indigo primary, refined neutral borders. Dark mode stays exactly as it is.
+The new indigo/slate light palette is in place, but a few areas hardcode the old green/warm values instead of consuming tokens. They look out of place in light mode. This pass aligns them and double-checks token-driven surfaces.
 
-## Goals
+## Targets
 
-- Replace the warm cream/green light theme with a calm slate base + indigo brand.
-- Keep all token names the same so every component picks up the change automatically — no per-component edits.
-- Preserve semantic colors (success/warning/destructive/info) but retune for the new base.
-- Update light-mode-only gradients/strips so the canvas, sidebar, and POS panels feel cohesive.
+### 1. Admin "control plane" header (light + dark)
+Files: `src/features/admin/AdminShell.tsx` (line 45), `src/features/admin/AdminLoginPage.tsx` (line 41).
 
-## New light tokens (HSL)
+Both render a hardcoded gradient with a green tail: `linear-gradient(135deg, hsl(220 32% 11%), hsl(220 30% 14%), hsl(158 40% 16%))`. Replace the green stop with indigo so the bar harmonizes with the new brand:
 
-Surfaces (cool slate, near-white):
-- `--background: 220 25% 98%`
-- `--card / --popover: 0 0% 100%`
-- `--surface-soft: 220 24% 96%`
-- `--surface-raised: 0 0% 100%`
-- `--surface-sunken: 220 22% 94%`
+```
+linear-gradient(135deg, hsl(222 30% 10%) 0%, hsl(225 32% 14%) 45%, hsl(234 55% 22%) 100%)
+```
 
-Brand (deep indigo with a softer glow):
-- `--primary: 234 70% 56%`            (indigo-500/600 zone)
-- `--primary-foreground: 220 25% 99%`
-- `--primary-soft: 234 90% 95%`
-- `--primary-glow: 234 80% 66%`
-- `--ring: 234 70% 56%`
+Same value in both files (single-line edit each).
 
-Neutrals & accents:
-- `--secondary: 220 22% 94%` / `--secondary-foreground: 222 30% 18%`
-- `--muted: 220 22% 95%` / `--muted-foreground: 220 12% 44%`
-- `--accent: 262 70% 60%`             (violet companion to indigo)
-- `--accent-foreground: 0 0% 100%`
-- `--accent-soft: 262 80% 96%`
-- `--foreground: 222 30% 14%`
+### 2. LangSwitch pill colors
+File: `src/components/LangSwitch.css` (lines 13–18).
 
-Semantic (slightly cooler tuning):
-- `--success: 160 60% 36%` / soft `160 50% 94%`
-- `--warning: 36 92% 50%` / soft `36 90% 94%`  (kept warm for contrast)
-- `--info: 212 80% 50%` / soft `212 80% 95%`
-- `--destructive: 358 72% 52%` / soft `358 80% 96%`
+Currently EN = blue `#2B5BA0`, AR = green `#0E7C66`. Re-tone to the new palette while keeping the two sides visually distinct:
 
-Borders/inputs:
-- `--border: 220 18% 90%`
-- `--border-strong: 220 16% 82%`
-- `--input: 220 18% 90%`
+- `--container-en-bg: #4F5BD5`     (indigo)
+- `--container-ar-bg: #7C5CD3`     (violet companion)
+- `--circle-en-bg: linear-gradient(160deg, #F4F5FF 0%, #D4D8FA 100%)`
+- `--circle-ar-bg: linear-gradient(160deg, #F8F4FF 0%, #DCD0FA 100%)`
 
-Sidebar (light):
-- `--sidebar-background: 0 0% 100%`
-- `--sidebar-foreground: 222 30% 18%`
-- `--sidebar-muted-foreground: 220 12% 48%`
-- `--sidebar-active-background: 234 80% 96%`
-- `--sidebar-active-foreground: 234 70% 40%`
-- `--sidebar-primary: 234 70% 56%`
-- `--sidebar-accent: 220 24% 96%`
-- `--sidebar-border: 220 18% 92%`
+Keeps the same playful checkbox-driven slider, just rebranded. Sun/Moon switch stays as-is (it represents sun vs moon, not brand).
 
-Gradients & shadows:
-- `--gradient-primary: linear-gradient(135deg, hsl(234 70% 52%), hsl(234 80% 64%))`
-- `--gradient-accent: linear-gradient(135deg, hsl(262 70% 60%), hsl(234 80% 64%))`
-- `--gradient-surface: linear-gradient(180deg, #fff, hsl(220 24% 97%))`
-- `--gradient-canvas`: two soft radial washes using indigo-soft and violet-soft over `--background`.
-- Shadows retuned with cool slate base: `hsl(222 30% 14% / …)` instead of warm 220/28.
-- `--shadow-glow` uses indigo: `0 16px 40px -16px hsl(234 70% 56% / 0.40)`.
+### 3. Admin amber callout boxes
+Files: `src/features/admin/AdminPlansPage.tsx` (line 39), `src/features/admin/AdminDashboardPage.tsx` (lines 288, 377).
 
-## Component-class touch-ups (light mode only)
+They use raw Tailwind palette: `border-amber-300/40 bg-amber-100/40 dark:bg-amber-500/10` + `text-amber-700 dark:text-amber-400`. Replace with token-based equivalents:
 
-- `.pos-canvas` (light branch): swap warm green/amber radials for indigo/violet washes.
-- `.pos-status-strip`: stays dark — no change needed.
-- `.pos-total-panel`: change light gradient to `linear-gradient(160deg, hsl(222 30% 14%), hsl(234 60% 30%))` so it reads as an indigo-toned dark panel instead of green.
-- `.cash-chip-strong`, `.pos-action-primary`: already use `--gradient-primary`, so they auto-update.
-- `.pay-tile-active` (light): already uses `--primary-soft` / `--primary` — auto-updates.
+```
+className="... rounded-xl border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] text-[hsl(var(--warning-foreground))] ..."
+icon className: "text-[hsl(var(--warning))]"
+```
 
-## What does NOT change
+Three small swaps. They will inherit the day/night palette.
 
-- Dark mode (`.dark { … }`) tokens, gradients, and shadow recipes — untouched.
-- Tailwind config (token names already abstract over color values).
-- Any component file. No `.tsx` edits required.
-- LangSwitch, SunMoon switch, and toast styling — all consume tokens.
+### 4. Verify the rest is already token-driven (no edit needed)
+Confirmed during exploration that these consume design tokens and update automatically with the new light theme:
+- `Button` variants (`default`, `destructive`, `outline`, `secondary`, `ghost`, `link`)
+- All shadcn primitives: `Dialog`, `AlertDialog`, `DropdownMenu`, `Popover`, `Tooltip`, `Sheet`, `Sonner` toaster, `Toast`, `Table`
+- `AdminBits` status pills/dots (already use `hsl(var(--success))` etc.)
+- `pos-action-primary`, `cash-chip`, `pay-tile`, `card-surface`, sidebar — all picked up the new palette in the previous pass
 
-## Files to edit
+So no changes there.
 
-- `src/index.css` — `:root` block (lines ~9–93) and the light-mode branch of `.pos-canvas` (lines ~298–303). Single file change.
+## Files edited (4)
+
+- `src/features/admin/AdminShell.tsx` — recolor header gradient
+- `src/features/admin/AdminLoginPage.tsx` — recolor login gradient (same)
+- `src/components/LangSwitch.css` — repaint EN/AR pills
+- `src/features/admin/AdminPlansPage.tsx` + `src/features/admin/AdminDashboardPage.tsx` — token-ify the amber callouts
 
 ## Verification
 
-1. Toggle light/dark via the global switch on `/pos`, `/login`, `/admin`, dashboard, products, settings, sidebar.
-2. Spot-check: cart "Complete Sale" button, payment tiles, status pills, sidebar active state, primary buttons, focus rings, charts, toast accents.
-3. Confirm Arabic (RTL) and English (LTR) both look correct.
-4. Run `npm run build`.
+1. Visit `/admin`, `/admin/login`, `/pos`, `/login`, `/dashboard`, `/products` in both light and dark modes.
+2. Open a Dialog (e.g. Hold cart, refund), a DropdownMenu (header user menu), and trigger a toast — confirm they read with the new indigo accents.
+3. Toggle EN ⇄ AR via LangSwitch — pills should be indigo/violet, not blue/green.
+4. `npm run build`.
 
 ## Out of scope
 
-- Dark mode tweaks.
-- Typography, spacing, or layout changes.
-- Per-feature visual redesigns (cards, dialogs, etc.) beyond what tokens flow into.
+- Dark mode token tweaks (dark stays as before).
+- Sun/Moon switch color theming (intentionally iconic).
+- Any layout/spacing/typography changes.
