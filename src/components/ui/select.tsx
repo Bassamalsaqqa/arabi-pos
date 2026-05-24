@@ -24,7 +24,7 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-10 w-full items-center justify-between gap-2 rounded-md border border-input bg-background ps-3 pe-3 py-2 text-start text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 [&>span]:flex-1 [&>span]:text-start",
+      "flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-input bg-background ps-3 pe-3 py-2 text-start text-sm ring-offset-background transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground hover:border-[hsl(var(--border-strong))] focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 focus:border-transparent disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 [&>span]:flex-1 [&>span]:text-start",
       className,
     )}
     {...props}
@@ -76,7 +76,7 @@ const SelectContent = React.forwardRef<
         ref={ref}
         dir={dir}
         className={cn(
-          "relative z-50 max-h-96 min-w-[8rem] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md",
+          "relative z-50 max-h-96 min-w-[8rem] overflow-hidden rounded-xl border border-border/70 bg-popover text-popover-foreground shadow-[var(--shadow-md)]",
           "origin-center data-[side=top]:origin-bottom data-[side=bottom]:origin-top data-[side=left]:origin-right data-[side=right]:origin-left rtl:data-[side=left]:origin-left rtl:data-[side=right]:origin-right",
           "data-[state=open]:animate-pop-in-sm data-[state=closed]:animate-pop-out-sm motion-reduce:animate-none",
           position === "popper" &&
