@@ -61,14 +61,14 @@ export function AppTopBar({ onOpenMobileSidebar }: Props) {
   };
 
   return (
-    <header className="sticky top-0 z-30 bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/65 border-b border-border">
+    <header className="sticky top-0 z-30 bg-background/80 backdrop-blur-md supports-[backdrop-filter]:bg-background/60 border-b border-border/70">
       <div className="px-3 sm:px-4 h-14 flex items-center gap-2">
         {/* Sidebar toggle: mobile opens drawer, desktop collapses sticky sidebar */}
         <Button
           variant="ghost"
           size="icon"
           onClick={onOpenMobileSidebar}
-          className="lg:hidden text-foreground"
+          className="lg:hidden h-9 w-9 rounded-lg text-foreground"
           aria-label={t("sidebar.show")}
         >
           <Menu className="h-5 w-5" />
@@ -77,7 +77,7 @@ export function AppTopBar({ onOpenMobileSidebar }: Props) {
           variant="ghost"
           size="icon"
           onClick={toggle}
-          className="hidden lg:inline-flex text-muted-foreground hover:text-foreground"
+          className="hidden lg:inline-flex h-9 w-9 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
           title={visible ? t("sidebar.hide") : t("sidebar.show")}
           aria-label={visible ? t("sidebar.hide") : t("sidebar.show")}
         >
@@ -118,8 +118,8 @@ export function AppTopBar({ onOpenMobileSidebar }: Props) {
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-9 gap-1.5 px-1.5 ms-1" aria-label={user?.name ?? "user"}>
-                <div className="h-7 w-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-semibold">
+              <Button variant="ghost" size="sm" className="h-9 gap-1.5 px-1.5 ms-1 rounded-lg" aria-label={user?.name ?? "user"}>
+                <div className="h-7 w-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-semibold ring-1 ring-primary/20 shadow-[var(--shadow-xs)]">
                   {user?.name?.[0]?.toUpperCase() ?? "?"}
                 </div>
                 <ChevronDown className="h-3.5 w-3.5 text-muted-foreground hidden sm:inline" />
