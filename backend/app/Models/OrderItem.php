@@ -11,11 +11,11 @@ class OrderItem extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['order_id', 'product_id', 'name', 'unit_price', 'unit_cost_snapshot', 'quantity', 'line_total', 'refund_of_order_item_id'];
+    protected $fillable = ['order_id', 'product_id', 'name', 'unit_price', 'unit_cost_snapshot', 'quantity', 'line_total', 'discount_share', 'refund_of_order_item_id'];
 
     protected function casts(): array
     {
-        return ['unit_price' => 'float', 'unit_cost_snapshot' => 'float', 'quantity' => 'float', 'line_total' => 'float'];
+        return ['unit_price' => 'float', 'unit_cost_snapshot' => 'float', 'quantity' => 'float', 'line_total' => 'float', 'discount_share' => 'float'];
     }
 
     public function order(): BelongsTo

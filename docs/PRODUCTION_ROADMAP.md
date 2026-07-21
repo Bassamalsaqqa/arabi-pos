@@ -86,10 +86,21 @@ Exit gate verified on 2026-07-21.
 
 ## Phase 4 - Post-Sale And Cash Control
 
+Status: in progress (2026-07-21). Refunds, completed-order voids, expenses,
+business audit events, and cash-session reconciliation are implemented. Supplier
+cash payments remain and will be completed with the supplier ledger schema.
+
 - Implement partial/full refunds by original order-item id.
 - Implement void policy, permission checks, reasons, and financial/stock reversal.
 - Implement expenses and supplier cash payments linked to sessions.
 - Implement session close and immutable reconciliation records.
+
+Implemented checkpoint: discounted partial/full refunds are calculated from
+sale-time snapshots, keyed by original item, idempotent, and restore stock.
+Completed-order voids restore stock and debt while the source session remains
+open. Cash expenses require that open session. Session close snapshots expected
+cash after sale/refund payments and cash expenses; closed-session expense and
+void mutations are rejected. Reversal, expense, and close actions are audited.
 
 Exit gate: known shift fixtures reconcile exactly and every destructive action is audited.
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashSessionController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\ModifierGroupController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
@@ -83,6 +84,10 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/cash-sessions/{sessionId}/stats', [CashSessionController::class, 'stats']);
             Route::post('/cash-sessions/{sessionId}/close', [CashSessionController::class, 'close']);
 
+            Route::get('/expenses', [ExpenseController::class, 'index']);
+            Route::post('/expenses', [ExpenseController::class, 'store']);
+            Route::delete('/expenses/{expenseId}', [ExpenseController::class, 'destroy']);
+
             Route::get('/customers/total-outstanding', [CustomerController::class, 'total']);
             Route::get('/customers', [CustomerController::class, 'index']);
             Route::post('/customers', [CustomerController::class, 'store']);
@@ -91,8 +96,10 @@ Route::prefix('v1')->group(function (): void {
 
             Route::get('/orders', [OrderController::class, 'index']);
             Route::post('/orders', [OrderController::class, 'store']);
+            Route::post('/orders/refunds', [OrderController::class, 'refund']);
             Route::get('/orders/{orderId}', [OrderController::class, 'show']);
             Route::get('/orders/{orderId}/refunded-by-item', [OrderController::class, 'refundedByItem']);
+            Route::post('/orders/{orderId}/void', [OrderController::class, 'void']);
         });
     });
 });

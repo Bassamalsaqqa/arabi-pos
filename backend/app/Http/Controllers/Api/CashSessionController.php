@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\BusinessAuditLog;
 use App\Models\CashSession;
 use App\Models\Store;
 use App\Support\PosPayload;
@@ -52,11 +53,13 @@ class CashSessionController extends Controller
         $payments = DB::table('payments')->whereIn('order_id', $orders->pluck('id'))->get();
         $sum = fn (string $method): float => round((float) $payments->where('method', $method)->sum('amount'), 2);
         $cash = $sum('cash');
+        $expenses = round((float) $store->expenses()->where('cash_session_id', $session->id)
+            ->where('payment_method', 'cash')->sum('amount'), 2);
 
         return response()->json(['data' => [
             'orders' => $orders->count(), 'totalSales' => round((float) $orders->sum('total'), 2),
             'cashSales' => $cash, 'cardSales' => $sum('card'), 'debtSales' => $sum('debt'),
-            'expenses' => 0, 'expectedCash' => round($session->opening_float + $cash, 2),
+            'expenses' => $expenses, 'expectedCash' => round($session->opening_float + $cash - $expenses, 2),
         ]]);
     }
 
@@ -70,8 +73,11 @@ class CashSessionController extends Controller
                 throw ValidationException::withMessages(['session' => ['Cash session is already closed.']]);
             }
             $cash = (float) DB::table('payments')->join('orders', 'orders.id', '=', 'payments.order_id')
-                ->where('orders.cash_session_id', $session->id)->where('payments.method', 'cash')->sum('payments.amount');
-            $expected = round($session->opening_float + $cash, 2);
+                ->where('orders.cash_session_id', $session->id)->whereIn('orders.status', ['completed', 'refunded', 'partially_refunded'])
+                ->where('payments.method', 'cash')->sum('payments.amount');
+            $expenses = (float) $store->expenses()->where('cash_session_id', $session->id)
+                ->where('payment_method', 'cash')->sum('amount');
+            $expected = round($session->opening_float + $cash - $expenses, 2);
             $notes = $data['notes'] ?? null;
             $session->update([
                 'closed_by_user_id' => $request->user()->id, 'closed_at' => now(),
@@ -79,6 +85,12 @@ class CashSessionController extends Controller
                 'difference' => round((float) $data['closingAmount'] - $expected, 2),
                 'status' => 'closed', 'open_key' => null,
                 'notes' => $notes ? trim(($session->notes ? $session->notes."\n" : '').$notes) : $session->notes,
+            ]);
+            BusinessAuditLog::create([
+                'store_id' => $store->id, 'user_id' => $request->user()->id,
+                'action' => 'cash_session.closed', 'target_type' => 'cash_session', 'target_id' => $session->id,
+                'metadata' => ['expectedCash' => $expected, 'closingAmount' => (float) $data['closingAmount'], 'difference' => round((float) $data['closingAmount'] - $expected, 2)],
+                'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
             ]);
 
             return $session->refresh();

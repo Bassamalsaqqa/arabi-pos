@@ -10,8 +10,15 @@ function queryString(params?: { today?: boolean; limit?: number; search?: string
   return query.size ? `?${query}` : "";
 }
 
-function phaseFourUnavailable(operation: string): Error {
-  return new Error(`${operation} requires the Phase 4 reversal API`);
+const refundKeys = new Map<string, string>();
+
+function refundKey(input: CreateRefundInput): string {
+  const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined });
+  const existing = refundKeys.get(fingerprint);
+  if (existing) return existing;
+  const key = input.idempotencyKey ?? crypto.randomUUID();
+  refundKeys.set(fingerprint, key);
+  return key;
 }
 
 export const remoteOrdersApi = {
@@ -26,6 +33,16 @@ export const remoteOrdersApi = {
       method: "POST", body, auth: "merchant", headers: { "Idempotency-Key": idempotencyKey },
     });
   },
-  refund: (_input: CreateRefundInput): Promise<Order> => Promise.reject(phaseFourUnavailable("Refund")),
-  voidCompleted: (_input: VoidOrderInput): Promise<Order> => Promise.reject(phaseFourUnavailable("Void")),
+  refund: async (input: CreateRefundInput): Promise<Order> => {
+    const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined });
+    const { idempotencyKey: _idempotencyKey, cashierId: _cashierId, ...body } = input;
+    const result = await apiRequest<Order>("orders/refunds", {
+      method: "POST", body, auth: "merchant", headers: { "Idempotency-Key": refundKey(input) },
+    });
+    refundKeys.delete(fingerprint);
+    return result;
+  },
+  voidCompleted: ({ orderId, reason }: VoidOrderInput): Promise<Order> => apiRequest<Order>(`orders/${orderId}/void`, {
+    method: "POST", body: { reason }, auth: "merchant",
+  }),
 };

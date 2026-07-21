@@ -21,6 +21,7 @@ export interface RefundLineInput {
 }
 
 export interface CreateRefundInput {
+  idempotencyKey?: string;
   originalOrderId: string;
   cashierId: string;
   cashSessionId: string;

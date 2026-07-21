@@ -152,6 +152,16 @@ Phase 4 - Post-Sale And Cash Control.
   race. Both workers returned the same order, and assertions confirmed exactly
   one order/payment/stock decrement/sale movement.
 
-Next exact step: implement Phase 4 refund/void reversal transactions, expenses,
-supplier cash payments, audit events, and immutable cash-session reconciliation.
-Do not expose refund/void remote methods before reversal tests pass.
+- Implemented the first Phase 4 checkpoint: transactional partial/full refunds,
+  completed-order voids, stock/debt reversal, open-session expenses, audit logs,
+  and session reconciliation. Refund retries require a stable idempotency key;
+  refund values are derived from discounted order-item snapshots.
+- Exposed remote refund, void, and expense adapters only after endpoint tests
+  passed. Closed sessions reject cash-expense removal and completed-order voids.
+- Verification: 36 backend tests / 294 assertions (one MySQL-only test skipped in
+  SQLite suite), 56 frontend tests, TypeScript, lint with 24 existing warnings,
+  remote production build, and clean MariaDB migrations all pass.
+
+Next exact step: finish Phase 4 by implementing suppliers, bills, transactional
+bill payments, cash-session linkage, and audit tests. Then close Phase 4 and
+continue Phase 5 debt/report aggregation.

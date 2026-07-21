@@ -36,7 +36,7 @@ Suggested JSON error shape:
 
 TypeScript source types: `User`, `UserRole`
 
-### POST `/api/auth/login`
+### POST `/api/v1/auth/login`
 
 Request:
 
@@ -73,7 +73,7 @@ Invariants:
 - Return JSON errors for invalid credentials.
 - Future backend should set an HTTP-only session cookie or return the chosen token contract.
 
-### POST `/api/auth/logout`
+### POST `/api/v1/auth/logout`
 
 Request: none.
 
@@ -83,7 +83,7 @@ Response:
 { ok: true }
 ```
 
-### GET `/api/auth/current`
+### GET `/api/v1/auth/me`
 
 Response:
 
@@ -394,11 +394,11 @@ Optional fields:
 
 Endpoints:
 
-- GET `/api/cash-sessions/current` -> `CashSession | null`
-- GET `/api/cash-sessions` -> `CashSession[]`
-- POST `/api/cash-sessions/open`
-- POST `/api/cash-sessions/{id}/close`
-- GET `/api/cash-sessions/{id}/stats`
+- GET `/api/v1/cash-sessions/current` -> `CashSession | null`
+- GET `/api/v1/cash-sessions` -> `CashSession[]`
+- POST `/api/v1/cash-sessions`
+- POST `/api/v1/cash-sessions/{id}/close`
+- GET `/api/v1/cash-sessions/{id}/stats`
 
 Open request:
 
@@ -486,8 +486,26 @@ Completed POS order creation request:
 
 Endpoints:
 
-- GET `/api/orders?today=true&limit=10` -> `Order[]`
-- POST `/api/orders` -> `Order`
+- GET `/api/v1/orders?today=true&limit=10` -> `Order[]`
+- POST `/api/v1/orders` -> `Order` (requires `Idempotency-Key` header)
+- GET `/api/v1/orders/{id}` -> `Order`
+- GET `/api/v1/orders/{id}/refunded-by-item` -> `Record<OrderItemId, number>`
+- POST `/api/v1/orders/refunds` -> refund `Order` (requires `Idempotency-Key` header)
+- POST `/api/v1/orders/{id}/void` -> voided `Order`
+
+Refund request:
+
+```ts
+{
+  originalOrderId: ID;
+  cashSessionId: ID;
+  lines: Array<{ orderItemId: ID; quantity: number }>;
+  refundMethod: "cash" | "card" | "debt";
+  customerId?: ID;
+  reason?: string;
+  note?: string;
+}
+```
 
 `OrderItem` snapshot required fields:
 
@@ -528,6 +546,11 @@ Invariants:
 - Never hard delete orders.
 - Use `voided`, not `void`.
 - Order item `name`, `unitPrice`, modifier `name`, modifier `priceDelta`, and `lineTotal` are sale-time snapshots.
+- Refund amount is calculated from the original line snapshot after its allocated
+  order discount. Clients cannot supply refund prices or totals.
+- A completed order can only be voided while its original cash session is open.
+  Otherwise use a refund. Void and refund operations restore tracked inventory
+  and reverse customer debt where applicable.
 
 ## Payments
 
@@ -677,9 +700,9 @@ Optional fields:
 
 Endpoints:
 
-- GET `/api/expenses?today=true` -> `Expense[]`
-- POST `/api/expenses` -> `Expense`
-- PATCH `/api/expenses/{id}/void` -> `{ ok: true }`
+- GET `/api/v1/expenses?today=true` -> `Expense[]`
+- POST `/api/v1/expenses` -> `Expense`
+- DELETE `/api/v1/expenses/{id}` -> `{ ok: true }` (audited soft removal)
 
 Create request:
 
@@ -694,7 +717,8 @@ Invariants:
 - Expenses are store-scoped.
 - If `paymentMethod = "cash"`, `cashSessionId` is required and must point to an open session in the current store.
 - If `paymentMethod` is `card`, `transfer`, or `other`, `cashSessionId` may be omitted.
-- Expenses should not be hard deleted after backend implementation; use void/audit semantics.
+- Expenses are soft removed and the action is audited. A cash expense cannot be
+  removed after its cash session is closed.
 
 ## Supplier Bills
 
@@ -846,6 +870,7 @@ Invariants:
 
 - `Order.cashSessionId` is optional in the general `Order` type to allow held/refunded historical shapes, but completed POS creation requires it.
 - Cash session stats in the mock include fallback date-based matching for old seed orders without `cashSessionId`. Backend should rely on explicit `cashSessionId` for completed orders.
-- Refund and void workflows are typed but not yet represented by dedicated frontend endpoints.
+- Supplier bills and supplier cash-session linkage are still mock-only pending
+  the supplier ledger implementation.
 - Card payment authorization details are not modeled yet.
 - Fiscal receipt compliance, receipt printing layout, and receipt settings remain placeholders.

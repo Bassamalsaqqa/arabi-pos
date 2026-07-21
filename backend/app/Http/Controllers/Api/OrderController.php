@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Support\CheckoutService;
+use App\Support\OrderReversalService;
 use App\Support\PosPayload;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -61,8 +63,56 @@ class OrderController extends Controller
 
     public function refundedByItem(Store $store, string $orderId): JsonResponse
     {
-        $store->orders()->whereKey($orderId)->firstOrFail();
+        $order = $store->orders()->whereKey($orderId)->firstOrFail();
+        $quantities = DB::table('order_items')->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->where('orders.store_id', $store->id)->where('orders.refund_of_order_id', $order->id)
+            ->whereNotNull('order_items.refund_of_order_item_id')
+            ->groupBy('order_items.refund_of_order_item_id')
+            ->selectRaw('order_items.refund_of_order_item_id, SUM(ABS(order_items.quantity)) as quantity')
+            ->pluck('quantity', 'refund_of_order_item_id')->map(fn ($value) => (float) $value);
 
-        return response()->json(['data' => []]);
+        return response()->json(['data' => $quantities]);
+    }
+
+    public function refund(Request $request, Store $store, OrderReversalService $reversal): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('pos.refund'), 403);
+        $key = $this->idempotencyKey($request);
+        $data = $request->validate([
+            'originalOrderId' => ['required', 'string'], 'cashSessionId' => ['required', 'string'],
+            'lines' => ['required', 'array', 'min:1', 'max:200'],
+            'lines.*.orderItemId' => ['required', 'string', 'distinct'],
+            'lines.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'refundMethod' => ['required', Rule::in(['cash', 'card', 'debt'])],
+            'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+        [$order, $created] = $reversal->refund($store, $request->user(), $data, $key, [
+            'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
+        ]);
+
+        return response()->json(['data' => PosPayload::order($order)], $created ? 201 : 200);
+    }
+
+    public function void(Request $request, Store $store, string $orderId, OrderReversalService $reversal): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('pos.void'), 403);
+        $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+        $order = $store->orders()->whereKey($orderId)->firstOrFail();
+        $order = $reversal->void($store, $request->user(), $order, $data['reason'], [
+            'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
+        ]);
+
+        return response()->json(['data' => PosPayload::order($order)]);
+    }
+
+    private function idempotencyKey(Request $request): string
+    {
+        $key = trim((string) $request->header('Idempotency-Key'));
+        if ($key === '' || strlen($key) > 100) {
+            throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
+        }
+
+        return $key;
     }
 }

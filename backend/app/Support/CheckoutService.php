@@ -48,6 +48,17 @@ class CheckoutService
             }
             $totalCents = $subtotalCents - $discountCents;
             $customer = $this->validatePayments($store, $input['payments'], $totalCents, $input['customerId'] ?? null);
+            $allocatedDiscount = 0;
+            $lastItem = count($itemSnapshots) - 1;
+            foreach ($itemSnapshots as $index => &$snapshot) {
+                $grossCents = Money::cents($snapshot['line_total']);
+                $share = $index === $lastItem
+                    ? $discountCents - $allocatedDiscount
+                    : (int) floor($discountCents * $grossCents / max(1, $subtotalCents));
+                $snapshot['discount_share'] = Money::decimal($share);
+                $allocatedDiscount += $share;
+            }
+            unset($snapshot);
 
             $sequence = StoreReceiptSequence::query()->firstOrCreate(['store_id' => $store->id], ['next_number' => 1]);
             $sequence = StoreReceiptSequence::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
