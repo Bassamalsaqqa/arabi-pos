@@ -1,0 +1,189 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\CashSession;
+use App\Models\Customer;
+use App\Models\CustomerDebtMovement;
+use App\Models\Product;
+use App\Models\Store;
+use App\Models\StoreReceiptSequence;
+use App\Models\User;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class CheckoutService
+{
+    public function __construct(private readonly StockService $stock) {}
+
+    public function complete(Store $store, User $user, array $input, string $idempotencyKey): array
+    {
+        $hash = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
+
+        return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $hash): array {
+            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $existing = $store->orders()->where('idempotency_key', $idempotencyKey)->first();
+            if ($existing) {
+                if (! hash_equals($existing->request_hash, $hash)) {
+                    throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different checkout.']]);
+                }
+
+                return [$existing->load(['items.modifiers', 'payments']), false];
+            }
+
+            $session = CashSession::query()->where('store_id', $store->id)->whereKey($input['cashSessionId'])
+                ->where('status', 'open')->lockForUpdate()->first();
+            if (! $session) {
+                throw ValidationException::withMessages(['cashSessionId' => ['An open cash session is required.']]);
+            }
+            if (($input['discount'] ?? 0) > 0 && ! $user->tokenCan('pos.discount')) {
+                abort(403);
+            }
+
+            [$itemSnapshots, $subtotalCents] = $this->buildItems($store, $input['items']);
+            $discountCents = Money::cents($input['discount'] ?? 0);
+            if ($discountCents < 0 || $discountCents > $subtotalCents) {
+                throw ValidationException::withMessages(['discount' => ['Discount must be between zero and the subtotal.']]);
+            }
+            $totalCents = $subtotalCents - $discountCents;
+            $customer = $this->validatePayments($store, $input['payments'], $totalCents, $input['customerId'] ?? null);
+
+            $sequence = StoreReceiptSequence::query()->firstOrCreate(['store_id' => $store->id], ['next_number' => 1]);
+            $sequence = StoreReceiptSequence::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $receipt = 'R-'.str_pad((string) $sequence->next_number, 6, '0', STR_PAD_LEFT);
+            $sequence->increment('next_number');
+
+            $order = $store->orders()->create([
+                'receipt_number' => $receipt, 'idempotency_key' => $idempotencyKey, 'request_hash' => $hash,
+                'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'customer_id' => $customer?->id,
+                'subtotal' => Money::decimal($subtotalCents), 'discount' => Money::decimal($discountCents),
+                'total' => Money::decimal($totalCents), 'status' => 'completed',
+                'note' => $input['note'] ?? null, 'refunded_amount' => 0,
+            ]);
+
+            foreach ($itemSnapshots as $snapshot) {
+                $product = $snapshot['product'];
+                $item = $order->items()->create(Arr::except($snapshot, ['product', 'modifiers']));
+                foreach ($snapshot['modifiers'] as $modifier) {
+                    $item->modifiers()->create($modifier);
+                }
+                if ($product->track_stock) {
+                    $this->stock->adjust($product, -$snapshot['quantity'], 'sale', 'Sale '.$receipt, $user, 'order', $order->id);
+                }
+            }
+
+            foreach ($input['payments'] as $payment) {
+                $method = $payment['method'];
+                $order->payments()->create([
+                    'method' => $method, 'amount' => Money::decimal(Money::cents($payment['amount'])),
+                    'tendered_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['tenderedAmount'])) : null,
+                    'change_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['changeAmount'])) : null,
+                    'customer_id' => $method === 'debt' ? $customer?->id : null,
+                ]);
+            }
+
+            $debtCents = collect($input['payments'])->where('method', 'debt')->sum(fn (array $payment) => Money::cents($payment['amount']));
+            if ($debtCents > 0 && $customer) {
+                $lockedCustomer = Customer::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
+                $balance = Money::decimal(Money::cents($lockedCustomer->total_debt) + $debtCents);
+                $lockedCustomer->update(['total_debt' => $balance]);
+                CustomerDebtMovement::create([
+                    'store_id' => $store->id, 'customer_id' => $lockedCustomer->id, 'order_id' => $order->id,
+                    'created_by_user_id' => $user->id, 'type' => 'charge',
+                    'amount' => Money::decimal($debtCents), 'balance_after' => $balance, 'note' => 'Sale '.$receipt,
+                ]);
+            }
+
+            return [$order->load(['items.modifiers', 'payments']), true];
+        }, 3);
+    }
+
+    private function buildItems(Store $store, array $items): array
+    {
+        $snapshots = [];
+        $subtotal = 0;
+        foreach ($items as $index => $inputItem) {
+            $product = Product::query()->where('store_id', $store->id)->whereKey($inputItem['productId'])
+                ->where('active', true)->with(['modifierGroups.options'])->lockForUpdate()->first();
+            if (! $product) {
+                throw ValidationException::withMessages(["items.$index.productId" => ['Product is unavailable.']]);
+            }
+
+            $quantity = round((float) $inputItem['quantity'], 3);
+            $selectedIds = collect($inputItem['modifiers'] ?? [])->pluck('optionId')->all();
+            $modifierSnapshots = [];
+            foreach ($product->modifierGroups as $group) {
+                $selected = $group->options->whereIn('id', $selectedIds);
+                $minimum = $group->required ? max(1, $group->min_select ?? 0) : ($group->min_select ?? 0);
+                $maximum = $group->selection_type === 'single' ? 1 : $group->max_select;
+                if ($selected->count() < $minimum || ($maximum !== null && $selected->count() > $maximum)) {
+                    throw ValidationException::withMessages(["items.$index.modifiers" => ['Modifier selections do not satisfy the product rules.']]);
+                }
+                foreach ($selected as $option) {
+                    $modifierSnapshots[] = [
+                        'group_id' => $group->id, 'option_id' => $option->id,
+                        'name' => $option->name, 'price_delta' => $option->price_delta,
+                    ];
+                }
+            }
+            $validIds = collect($modifierSnapshots)->pluck('option_id')->all();
+            if (count(array_unique($selectedIds)) !== count($validIds)) {
+                throw ValidationException::withMessages(["items.$index.modifiers" => ['A modifier is invalid for this product.']]);
+            }
+            $unitCents = Money::cents($product->price) + collect($modifierSnapshots)->sum(fn (array $modifier) => Money::cents($modifier['price_delta']));
+            $lineCents = (int) round($unitCents * $quantity, 0, PHP_ROUND_HALF_UP);
+            $subtotal += $lineCents;
+            $snapshots[] = [
+                'product' => $product, 'product_id' => $product->id, 'name' => $product->name,
+                'unit_price' => $product->price, 'unit_cost_snapshot' => $product->cost,
+                'quantity' => $quantity, 'line_total' => Money::decimal($lineCents), 'modifiers' => $modifierSnapshots,
+            ];
+        }
+
+        return [$snapshots, $subtotal];
+    }
+
+    private function validatePayments(Store $store, array $payments, int $totalCents, ?string $customerId): ?Customer
+    {
+        $enabled = $store->settings['payments'] ?? StoreDefaults::settings($store)['payments'];
+        $applied = 0;
+        $hasDebt = false;
+        foreach ($payments as $index => $payment) {
+            $method = $payment['method'];
+            if (! ($enabled[$method.'Enabled'] ?? false)) {
+                throw ValidationException::withMessages(["payments.$index.method" => ['Payment method is disabled.']]);
+            }
+            $amount = Money::cents($payment['amount']);
+            if ($amount <= 0) {
+                throw ValidationException::withMessages(["payments.$index.amount" => ['Payment amount must be positive.']]);
+            }
+            $applied += $amount;
+            if ($method === 'cash') {
+                $tendered = Money::cents($payment['tenderedAmount'] ?? 0);
+                $change = Money::cents($payment['changeAmount'] ?? 0);
+                if ($tendered < $amount || $change !== $tendered - $amount) {
+                    throw ValidationException::withMessages(["payments.$index.tenderedAmount" => ['Cash tender and change are invalid.']]);
+                }
+            } elseif (isset($payment['tenderedAmount']) || isset($payment['changeAmount'])) {
+                throw ValidationException::withMessages(["payments.$index" => ['Tender and change are cash-only.']]);
+            }
+            $hasDebt = $hasDebt || $method === 'debt';
+        }
+        if ($applied !== $totalCents) {
+            throw ValidationException::withMessages(['payments' => ['Applied payments must equal the server-calculated total.']]);
+        }
+        if (! $hasDebt) {
+            return null;
+        }
+        if (! $customerId) {
+            throw ValidationException::withMessages(['customerId' => ['Debt payment requires a customer.']]);
+        }
+        $customer = $store->customers()->whereKey($customerId)->first();
+        if (! $customer) {
+            throw ValidationException::withMessages(['customerId' => ['Customer is invalid for this store.']]);
+        }
+
+        return $customer;
+    }
+}

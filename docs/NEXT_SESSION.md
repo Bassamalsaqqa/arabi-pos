@@ -18,7 +18,7 @@ React + Laravel + MySQL product at `pos.palsync.net`.
 
 ## Current Phase
 
-Phase 3 - Transaction Kernel.
+Phase 3 - Transaction Kernel exit gate, then Phase 4.
 
 ## Rules
 
@@ -137,8 +137,19 @@ Phase 3 - Transaction Kernel.
   flow and clean XAMPP MariaDB migration. Full backend verification now passes
   27 tests with 194 assertions. Frontend typecheck, 55 tests, lint with 24
   warnings/no errors, and a fail-closed remote production build pass.
+- Implemented Phase 3 cash sessions, customers, orders, item/modifier/payment
+  snapshots, debt charges, receipt sequences, sale stock movements, and remote
+  frontend adapters. Refund and completed-order void remain fail-closed pending
+  their reversal logic in Phase 4.
+- Checkout requires an idempotency key, compares a request hash on replay,
+  recalculates all prices/totals server-side in cents, checks payment settings,
+  and commits order/payment/debt/stock writes atomically under row locks.
+- Added a MySQL 8.4 CI job. The Phase 3 tests pass against local MariaDB and the
+  persistent HTTP API returned the same `R-000001` order for a duplicate retry.
+  Full checks: 33 backend tests / 247 assertions, 56 frontend tests, TypeScript,
+  lint with 24 warnings/no errors, and remote production build.
 
-Next exact step: implement Phase 3 cash sessions, customers, orders, immutable
-item/modifier snapshots, payments, per-store receipt sequences, checkout
-idempotency, and atomic stock/debt writes. Replace only the POS/cash-session/
-order remote fail-closed adapters after duplicate and concurrency tests pass.
+Next exact step: add a true multi-worker MySQL duplicate/concurrent checkout
+test to close Phase 3. Then implement Phase 4 refund/void reversal transactions,
+expenses, supplier cash payments, audit events, and immutable cash-session
+reconciliation. Do not expose refund/void remote methods before reversal tests pass.

@@ -186,6 +186,10 @@ No soft delete. Indexes: `(store_id, product_id, created_at)`,
 
 ## `cash_sessions`
 
+Implemented with nullable unique `open_key`: an open row stores its `store_id`
+there and close clears it, providing a database-level one-open-session guard
+that works on both SQLite and MySQL without partial indexes.
+
 | Column          | Type          | Notes                                 |
 |-----------------|---------------|---------------------------------------|
 | id              | CHAR(26) PK   |                                       |
@@ -208,6 +212,11 @@ partial unique or app-level check; MySQL needs functional/generated column).
 ---
 
 ## `orders`
+
+Implemented with `idempotency_key` and `request_hash`, both scoped by store.
+`store_receipt_sequences` is row-locked to issue `R-000001` style numbers.
+Checkout snapshots and all financial/inventory/debt writes share one database
+transaction. Refund and void mutations remain Phase 4 work.
 
 | Column            | Type          | Notes                                  |
 |-------------------|---------------|----------------------------------------|

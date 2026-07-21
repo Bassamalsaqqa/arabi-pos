@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class OrderItem extends Model
+{
+    use HasUlids;
+
+    protected $fillable = ['order_id', 'product_id', 'name', 'unit_price', 'unit_cost_snapshot', 'quantity', 'line_total', 'refund_of_order_item_id'];
+
+    protected function casts(): array
+    {
+        return ['unit_price' => 'float', 'unit_cost_snapshot' => 'float', 'quantity' => 'float', 'line_total' => 'float'];
+    }
+
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class);
+    }
+
+    public function modifiers(): HasMany
+    {
+        return $this->hasMany(OrderItemModifier::class);
+    }
+}

@@ -1,0 +1,35 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Order extends Model
+{
+    use HasUlids;
+
+    protected $fillable = ['store_id', 'receipt_number', 'idempotency_key', 'request_hash', 'cash_session_id', 'cashier_id', 'customer_id', 'subtotal', 'discount', 'total', 'status', 'refund_of_order_id', 'refunded_amount', 'void_reason', 'voided_at', 'voided_by_user_id', 'refund_reason', 'note'];
+
+    protected function casts(): array
+    {
+        return ['subtotal' => 'float', 'discount' => 'float', 'total' => 'float', 'refunded_amount' => 'float', 'voided_at' => 'datetime'];
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(OrderItem::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
+    public function cashSession(): BelongsTo
+    {
+        return $this->belongsTo(CashSession::class);
+    }
+}

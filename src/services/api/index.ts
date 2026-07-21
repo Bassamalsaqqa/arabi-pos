@@ -13,10 +13,13 @@ import { remoteProductsApi } from "./products.remote";
 import { modifiersApi } from "./modifiers";
 import { remoteModifiersApi } from "./modifiers.remote";
 import { cashSessionsApi } from "./cashSessions";
+import { remoteCashSessionsApi } from "./cashSessions.remote";
 import { ordersApi } from "./orders";
+import { remoteOrdersApi } from "./orders.remote";
 import { expensesApi } from "./expenses";
 import { supplierBillsApi } from "./supplierBills";
 import { customerDebtsApi } from "./customerDebts";
+import { remoteCustomerDebtsApi } from "./customerDebts.remote";
 import { reportsApi } from "./reports";
 import { adminApi as mockAdminApi } from "./admin";
 import { remoteAdminApi } from "./admin.remote";
@@ -31,11 +34,11 @@ export const api = {
   categories: remote ? remoteCategoriesApi : categoriesApi,
   products: remote ? remoteProductsApi : productsApi,
   modifiers: remote ? remoteModifiersApi : modifiersApi,
-  cashSessions: remote ? unavailableRemoteService<typeof cashSessionsApi>("cashSessions") : cashSessionsApi,
-  orders: remote ? unavailableRemoteService<typeof ordersApi>("orders") : ordersApi,
+  cashSessions: remote ? remoteCashSessionsApi : cashSessionsApi,
+  orders: remote ? remoteOrdersApi : ordersApi,
   expenses: remote ? unavailableRemoteService<typeof expensesApi>("expenses") : expensesApi,
   supplierBills: remote ? unavailableRemoteService<typeof supplierBillsApi>("supplierBills") : supplierBillsApi,
-  customerDebts: remote ? unavailableRemoteService<typeof customerDebtsApi>("customerDebts") : customerDebtsApi,
+  customerDebts: remote ? remoteCustomerDebtsApi : customerDebtsApi,
   reports: remote ? unavailableRemoteService<typeof reportsApi>("reports") : reportsApi,
   admin: remote ? remoteAdminApi : mockAdminApi,
   platform: remote ? unavailableRemoteService<typeof platformBillingApi>("platform") : platformBillingApi,

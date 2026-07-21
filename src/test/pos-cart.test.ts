@@ -67,6 +67,12 @@ describe("POS cash tender helpers", () => {
 });
 
 describe("POS order contract", () => {
+  it("preserves a caller-owned checkout idempotency key", () => {
+    const input = buildPosOrderInput(snapshot({ cashReceived: 50 }), "u_cashier", "cs_open_1", "checkout-key-1");
+
+    expect(input.idempotencyKey).toBe("checkout-key-1");
+  });
+
   it("includes the active cash session id on completed order payloads", () => {
     const input = buildPosOrderInput(snapshot({ cashReceived: 50 }), "u_cashier", "cs_open_1");
 

@@ -47,6 +47,8 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product['id'], 'reason' => 'correction', 'balance_after' => 4]);
         $this->withToken($token)->getJson('/api/v1/products/find-by-code?code=sku-1')
             ->assertOk()->assertJsonPath('data.id', $product['id']);
+        $this->withToken($token)->getJson('/api/v1/products?active=active')
+            ->assertOk()->assertJsonPath('data.0.id', $product['id']);
         $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))
             ->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
         $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($otherCategory->id, 'SKU-2', '222'))

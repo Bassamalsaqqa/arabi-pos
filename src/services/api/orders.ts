@@ -3,6 +3,7 @@ import { orders, customers, customerDebts } from "./mockData";
 import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
 export interface CreateOrderInput {
+  idempotencyKey?: string;
   cashierId: string;
   cashSessionId: string;
   items: Array<Omit<OrderItem, "id" | "lineTotal"> & { lineTotal?: number }>;

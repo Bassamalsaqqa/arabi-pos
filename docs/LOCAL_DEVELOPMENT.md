@@ -54,6 +54,10 @@ tests against Hostinger's actual MySQL version. The `app:seed-dev` command now
 adds a small cafe catalog when the development store is empty. Apache remains
 unnecessary.
 
+An additional local MariaDB test database, `arabi_pos_test`, is used for
+MySQL-family transaction checks. CI also runs the Laravel suite against MySQL
+8.4 in addition to SQLite.
+
 Never deploy these development credentials or copy the local SQLite database to
 Hostinger. Production credentials are created interactively and require at
 least 12 characters.

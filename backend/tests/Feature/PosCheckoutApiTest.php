@@ -1,0 +1,147 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Category;
+use App\Models\Customer;
+use App\Models\Product;
+use App\Models\Store;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class PosCheckoutApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_cash_session_is_required_and_only_one_can_be_open(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $this->withToken($token)->withHeader('Idempotency-Key', 'missing-session')
+            ->postJson('/api/v1/orders', $this->orderPayload('missing', $product, 'cash'))->assertUnprocessable();
+
+        $session = $this->openSession($token);
+        $this->assertSame($store->id, $session['storeId']);
+        $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 10])->assertUnprocessable();
+    }
+
+    public function test_checkout_recalculates_snapshots_payments_stock_and_receipt_number(): void
+    {
+        [, $user, $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $payload = $this->orderPayload($session['id'], $product, 'cash');
+        $payload['cashierId'] = 'forged-user';
+        $payload['items'][0]['name'] = 'Forged name';
+        $payload['items'][0]['unitPrice'] = 1;
+        $payload['items'][0]['lineTotal'] = 1;
+
+        $order = $this->withToken($token)->withHeader('Idempotency-Key', 'sale-1')->postJson('/api/v1/orders', $payload)
+            ->assertCreated()->assertJsonPath('data.receiptNumber', 'R-000001')
+            ->assertJsonPath('data.cashierId', $user->id)->assertJsonPath('data.items.0.name', $product->name)
+            ->assertJsonPath('data.items.0.unitPrice', 10)->assertJsonPath('data.total', 20)
+            ->assertJsonPath('data.payments.0.tenderedAmount', 50)->assertJsonPath('data.payments.0.changeAmount', 30)
+            ->json('data');
+
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 8]);
+        $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id, 'reason' => 'sale', 'delta' => -2, 'reference_id' => $order['id']]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $order['id'], 'name' => $product->name, 'unit_price' => 10, 'unit_cost_snapshot' => 4, 'line_total' => 20]);
+    }
+
+    public function test_idempotent_retry_returns_same_order_and_rejects_key_reuse(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $payload = $this->orderPayload($session['id'], $product, 'card');
+
+        $first = $this->withToken($token)->withHeader('Idempotency-Key', 'retry-1')->postJson('/api/v1/orders', $payload)->assertCreated()->json('data');
+        $second = $this->withToken($token)->withHeader('Idempotency-Key', 'retry-1')->postJson('/api/v1/orders', $payload)->assertOk()->json('data');
+        $this->assertSame($first['id'], $second['id']);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+
+        $payload['items'][0]['quantity'] = 1;
+        $payload['payments'][0]['amount'] = 10;
+        $this->withToken($token)->withHeader('Idempotency-Key', 'retry-1')->postJson('/api/v1/orders', $payload)
+            ->assertUnprocessable()->assertJsonPath('error.fields.idempotencyKey.0', 'This idempotency key was already used for a different checkout.');
+    }
+
+    public function test_invalid_cash_and_server_total_roll_back_every_write(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $payload = $this->orderPayload($session['id'], $product, 'cash');
+        $payload['payments'][0]['changeAmount'] = 29;
+
+        $this->withToken($token)->withHeader('Idempotency-Key', 'bad-cash')->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+        $payload = $this->orderPayload($session['id'], $product, 'card');
+        $payload['payments'][0]['amount'] = 1;
+        $this->withToken($token)->withHeader('Idempotency-Key', 'bad-total')->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 10]);
+    }
+
+    public function test_debt_checkout_requires_store_customer_and_updates_ledger_atomically(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $payload = $this->orderPayload($session['id'], $product, 'debt');
+        $this->withToken($token)->withHeader('Idempotency-Key', 'debt-no-customer')->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+
+        $customer = Customer::create(['store_id' => $store->id, 'name' => 'Customer', 'total_debt' => 0]);
+        $payload['customerId'] = $customer->id;
+        $payload['payments'][0]['customerId'] = $customer->id;
+        $order = $this->withToken($token)->withHeader('Idempotency-Key', 'debt-1')->postJson('/api/v1/orders', $payload)
+            ->assertCreated()->assertJsonPath('data.customerId', $customer->id)->json('data');
+
+        $this->assertDatabaseHas('customers', ['id' => $customer->id, 'total_debt' => 20]);
+        $this->assertDatabaseHas('customer_debt_movements', ['customer_id' => $customer->id, 'order_id' => $order['id'], 'type' => 'charge', 'amount' => 20, 'balance_after' => 20]);
+    }
+
+    public function test_closed_session_cannot_accept_checkout_and_stats_reconcile(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'cash-stat')->postJson('/api/v1/orders', $this->orderPayload($session['id'], $product, 'cash'))->assertCreated();
+        $this->withToken($token)->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')
+            ->assertOk()->assertJsonPath('data.cashSales', 20)->assertJsonPath('data.expectedCash', 120);
+        $this->withToken($token)->postJson('/api/v1/cash-sessions/'.$session['id'].'/close', ['closingAmount' => 125])
+            ->assertOk()->assertJsonPath('data.expectedCash', 120)->assertJsonPath('data.difference', 5);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'after-close')->postJson('/api/v1/orders', $this->orderPayload($session['id'], $product, 'card'))->assertUnprocessable();
+    }
+
+    private function openSession(string $token): array
+    {
+        return $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');
+    }
+
+    private function orderPayload(string $sessionId, Product $product, string $method): array
+    {
+        $payment = ['method' => $method, 'amount' => 20];
+        if ($method === 'cash') {
+            $payment += ['tenderedAmount' => 50, 'changeAmount' => 30];
+        }
+
+        return [
+            'cashSessionId' => $sessionId, 'cashierId' => 'client-value-is-ignored',
+            'items' => [['productId' => $product->id, 'name' => 'Client snapshot', 'unitPrice' => 999, 'quantity' => 2, 'modifiers' => [], 'lineTotal' => 1998]],
+            'discount' => 0, 'payments' => [$payment],
+        ];
+    }
+
+    /** @return array{Store, User, string, Product} */
+    private function fixture(): array
+    {
+        $tenant = Tenant::create(['company_code' => 'pos-shop', 'name' => 'POS', 'owner_name' => 'Owner', 'owner_email' => 'owner@pos.test', 'plan' => 'trial', 'status' => 'active']);
+        $store = Store::create(['tenant_id' => $tenant->id, 'name' => 'Store', 'currency' => 'ILS']);
+        $user = User::create(['tenant_id' => $tenant->id, 'name' => 'Owner', 'username' => 'owner', 'password' => 'password123', 'active' => true]);
+        $user->stores()->attach($store->id, ['role' => 'owner']);
+        $category = Category::create(['store_id' => $store->id, 'name' => 'Products', 'sort_order' => 0, 'active' => true]);
+        $product = Product::create(['store_id' => $store->id, 'category_id' => $category->id, 'name' => 'Coffee', 'price' => 10, 'cost' => 4, 'active' => true, 'track_stock' => true, 'stock_qty' => 10, 'low_stock_threshold' => 2, 'unit' => 'piece', 'product_type' => 'retail_item']);
+        $token = $this->postJson('/api/v1/auth/login', ['companyCode' => 'pos-shop', 'username' => 'owner', 'password' => 'password123'])->assertOk()->json('data.token');
+
+        return [$store, $user, $token, $product];
+    }
+}

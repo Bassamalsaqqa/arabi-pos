@@ -201,7 +201,13 @@ semantics. A linked group cannot be deleted until it is unlinked from products.
 
 ---
 
-## POS orders
+## POS orders (create/list/show implemented; refund/void pending Phase 4)
+
+`POST /orders` requires an `Idempotency-Key` header. Reusing the key with the
+same body returns the original order; reusing it with a different body returns
+a validation error. The server ignores client cashier/name/price/line-total
+snapshots, reloads store-owned products and modifiers, recalculates totals in
+integer cents, validates payment settings, and writes the sale atomically.
 
 ### `GET /orders?status=&today=&limit=&customerId=&cashierId=`
 

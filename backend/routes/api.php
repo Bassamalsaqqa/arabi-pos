@@ -3,8 +3,11 @@
 use App\Http\Controllers\Api\Admin\AdminAuthController;
 use App\Http\Controllers\Api\Admin\TenantController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CashSessionController;
 use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\ModifierGroupController;
+use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\StoreController;
 use App\Http\Controllers\Api\UserController;
@@ -73,6 +76,23 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/modifier-groups/{groupId}', [ModifierGroupController::class, 'destroy']);
             Route::post('/modifier-groups/{groupId}/options', [ModifierGroupController::class, 'addOption']);
             Route::delete('/modifier-groups/{groupId}/options/{optionId}', [ModifierGroupController::class, 'removeOption']);
+
+            Route::get('/cash-sessions/current', [CashSessionController::class, 'current']);
+            Route::get('/cash-sessions', [CashSessionController::class, 'index']);
+            Route::post('/cash-sessions', [CashSessionController::class, 'store']);
+            Route::get('/cash-sessions/{sessionId}/stats', [CashSessionController::class, 'stats']);
+            Route::post('/cash-sessions/{sessionId}/close', [CashSessionController::class, 'close']);
+
+            Route::get('/customers/total-outstanding', [CustomerController::class, 'total']);
+            Route::get('/customers', [CustomerController::class, 'index']);
+            Route::post('/customers', [CustomerController::class, 'store']);
+            Route::get('/customers/{customerId}/debts', [CustomerController::class, 'history']);
+            Route::post('/customers/{customerId}/payments', [CustomerController::class, 'payment']);
+
+            Route::get('/orders', [OrderController::class, 'index']);
+            Route::post('/orders', [OrderController::class, 'store']);
+            Route::get('/orders/{orderId}', [OrderController::class, 'show']);
+            Route::get('/orders/{orderId}/refunded-by-item', [OrderController::class, 'refundedByItem']);
         });
     });
 });

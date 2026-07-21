@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Support\CatalogPayload;
 use App\Support\StockService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -198,7 +199,7 @@ class ProductController extends Controller
         return $attributes;
     }
 
-    private function applyFilters(Builder $query, Request $request): void
+    private function applyFilters(Builder|HasMany $query, Request $request): void
     {
         if ($categoryId = $request->query('categoryId')) {
             $query->where('category_id', $categoryId);

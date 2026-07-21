@@ -1,0 +1,72 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\CashSession;
+use App\Models\Customer;
+use App\Models\CustomerDebtMovement;
+use App\Models\Order;
+
+class PosPayload
+{
+    public static function cashSession(CashSession $session): array
+    {
+        return [
+            'id' => $session->id, 'storeId' => $session->store_id,
+            'openedByUserId' => $session->opened_by_user_id, 'openedAt' => $session->opened_at->toISOString(),
+            'closedAt' => $session->closed_at?->toISOString(), 'openingFloat' => $session->opening_float,
+            'closingAmount' => $session->closing_amount, 'expectedCash' => $session->expected_cash,
+            'difference' => $session->difference, 'status' => $session->status, 'notes' => $session->notes,
+        ];
+    }
+
+    public static function customer(Customer $customer): array
+    {
+        return [
+            'id' => $customer->id, 'storeId' => $customer->store_id, 'name' => $customer->name,
+            'phone' => $customer->phone, 'note' => $customer->note, 'totalDebt' => $customer->total_debt,
+        ];
+    }
+
+    public static function debt(CustomerDebtMovement $movement): array
+    {
+        $movement->loadMissing('customer:id,name');
+
+        return [
+            'id' => $movement->id, 'storeId' => $movement->store_id, 'customerId' => $movement->customer_id,
+            'customerName' => $movement->customer->name, 'type' => $movement->type,
+            'amount' => $movement->amount, 'orderId' => $movement->order_id,
+            'createdAt' => $movement->created_at->toISOString(), 'note' => $movement->note,
+        ];
+    }
+
+    public static function order(Order $order): array
+    {
+        $order->loadMissing(['items.modifiers', 'payments']);
+
+        return [
+            'id' => $order->id, 'storeId' => $order->store_id, 'receiptNumber' => $order->receipt_number,
+            'cashSessionId' => $order->cash_session_id, 'cashierId' => $order->cashier_id,
+            'items' => $order->items->map(fn ($item) => [
+                'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name,
+                'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
+                'lineTotal' => $item->line_total, 'refundOfOrderItemId' => $item->refund_of_order_item_id,
+                'modifiers' => $item->modifiers->map(fn ($modifier) => [
+                    'groupId' => $modifier->group_id, 'optionId' => $modifier->option_id,
+                    'name' => $modifier->name, 'priceDelta' => $modifier->price_delta,
+                ])->values()->all(),
+            ])->values()->all(),
+            'subtotal' => $order->subtotal, 'discount' => $order->discount, 'total' => $order->total,
+            'payments' => $order->payments->map(fn ($payment) => [
+                'id' => $payment->id, 'method' => $payment->method, 'amount' => $payment->amount,
+                'tenderedAmount' => $payment->tendered_amount, 'changeAmount' => $payment->change_amount,
+                'customerId' => $payment->customer_id,
+            ])->values()->all(),
+            'status' => $order->status, 'customerId' => $order->customer_id,
+            'createdAt' => $order->created_at->toISOString(), 'note' => $order->note,
+            'refundOfOrderId' => $order->refund_of_order_id, 'refundedAmount' => $order->refunded_amount,
+            'voidReason' => $order->void_reason, 'voidedAt' => $order->voided_at?->toISOString(),
+            'refundReason' => $order->refund_reason,
+        ];
+    }
+}

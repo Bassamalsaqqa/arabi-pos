@@ -5,8 +5,8 @@ mini-markets, cafés, sandwich shops, bakeries, restaurants, and hybrid stores.
 
 > **Status:** Production conversion in progress. Laravel identity, tenant/store
 > administration, settings, users, catalog, modifiers, and inventory are
-> implemented. POS and accounting remain mock-backed in demo mode and fail
-> closed in remote mode.
+> implemented. Remote POS checkout, cash sessions, orders, customers, and debt
+> charges are implemented; reversal and accounting workflows remain gated.
 > No Supabase is used. This is not ready for merchant production data yet.
 
 ## Target businesses
