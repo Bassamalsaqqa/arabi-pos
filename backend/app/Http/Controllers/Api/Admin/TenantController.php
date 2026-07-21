@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CatalogPresetService;
+use App\Support\PlatformBillingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -34,7 +35,7 @@ class TenantController extends Controller
         ]]);
     }
 
-    public function store(Request $request, CatalogPresetService $presets): JsonResponse
+    public function store(Request $request, CatalogPresetService $presets, PlatformBillingService $billing): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:160'],
@@ -55,7 +56,7 @@ class TenantController extends Controller
             'preset' => ['sometimes', Rule::in(['blank', 'cafe', 'market', 'bakery'])],
         ]);
 
-        [$tenant, $store, $owner] = DB::transaction(function () use ($request, $validated, $presets): array {
+        [$tenant, $store, $owner] = DB::transaction(function () use ($request, $validated, $presets, $billing): array {
             $tenant = Tenant::create([
                 'company_code' => mb_strtolower($validated['companyCode']),
                 'name' => $validated['name'], 'name_ar' => $validated['nameAr'] ?? null,
@@ -78,6 +79,7 @@ class TenantController extends Controller
             ]);
             $owner->stores()->attach($store->id, ['role' => 'owner']);
             $presets->seed($store, $validated['preset'] ?? 'blank');
+            $billing->initialSubscription($tenant);
             $this->audit($request, 'tenant.created', 'tenant', $tenant->id, null, $this->tenantData($tenant));
 
             return [$tenant, $store, $owner];
@@ -90,7 +92,7 @@ class TenantController extends Controller
         ]], 201);
     }
 
-    public function update(Request $request, string $tenantId): JsonResponse
+    public function update(Request $request, string $tenantId, PlatformBillingService $billing): JsonResponse
     {
         $tenant = Tenant::query()->withCount(['stores', 'users'])->findOrFail($tenantId);
         $validated = $request->validate([
@@ -106,6 +108,7 @@ class TenantController extends Controller
         $tenant->update(collect($validated)->mapWithKeys(fn ($value, string $key) => [match ($key) {
             'nameAr' => 'name_ar', 'ownerName' => 'owner_name', 'ownerEmail' => 'owner_email', default => $key,
         } => $value])->all());
+        $billing->syncTenant($tenant);
 
         if (($validated['status'] ?? null) === 'suspended') {
             $tenant->users()->each(fn (User $user) => $user->tokens()->delete());

@@ -129,6 +129,10 @@ guards spreadsheet formula injection.
 
 ## Phase 6 - Frontend Production UX
 
+Status: in progress (2026-07-21). Every frontend service domain now has a
+Laravel remote adapter, including platform plans, subscriptions, invoices, and
+audit. Offline state, scoped preferences, and browser E2E remain.
+
 - Replace mock service bodies one vertical slice at a time.
 - Namespace local preferences by tenant/store/user.
 - Add API reachability state and block financial writes while offline.

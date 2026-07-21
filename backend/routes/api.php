@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\AdminAuthController;
+use App\Http\Controllers\Api\Admin\PlatformBillingController;
 use App\Http\Controllers\Api\Admin\TenantController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashSessionController;
@@ -39,6 +40,22 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/tenants/{tenantId}', [TenantController::class, 'show']);
         Route::patch('/tenants/{tenantId}', [TenantController::class, 'update']);
         Route::post('/tenants/{tenantId}/stores', [TenantController::class, 'createStore']);
+        Route::get('/plans', [PlatformBillingController::class, 'plans']);
+        Route::get('/plans/{planId}', [PlatformBillingController::class, 'plan']);
+        Route::patch('/plans/{planId}', [PlatformBillingController::class, 'updatePlan']);
+        Route::get('/subscriptions', [PlatformBillingController::class, 'subscriptions']);
+        Route::get('/tenants/{tenantId}/subscription', [PlatformBillingController::class, 'tenantSubscription']);
+        Route::patch('/subscriptions/{subscriptionId}', [PlatformBillingController::class, 'updateSubscription']);
+        Route::post('/tenants/{tenantId}/change-plan', [PlatformBillingController::class, 'changePlan']);
+        Route::post('/subscriptions/{subscriptionId}/extend', [PlatformBillingController::class, 'extend']);
+        Route::post('/subscriptions/{subscriptionId}/pause', [PlatformBillingController::class, 'pause']);
+        Route::post('/subscriptions/{subscriptionId}/resume', [PlatformBillingController::class, 'resume']);
+        Route::post('/subscriptions/{subscriptionId}/cancel', [PlatformBillingController::class, 'cancel']);
+        Route::get('/invoices', [PlatformBillingController::class, 'invoices']);
+        Route::post('/invoices', [PlatformBillingController::class, 'createInvoice']);
+        Route::post('/invoices/{invoiceId}/pay', [PlatformBillingController::class, 'payInvoice']);
+        Route::post('/invoices/{invoiceId}/void', [PlatformBillingController::class, 'voidInvoice']);
+        Route::get('/audit-logs', [PlatformBillingController::class, 'audits']);
     });
 
     Route::middleware(['auth:sanctum', 'account.active'])->group(function (): void {

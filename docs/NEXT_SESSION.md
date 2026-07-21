@@ -172,7 +172,20 @@ Phase 4 - Post-Sale And Cash Control.
   in SQLite), 56 frontend tests, TypeScript, lint with 23 existing Fast Refresh
   warnings, and clean MariaDB migrations pass.
 
-Next exact step: Phase 6. Remove the final remote-mode unavailable service by
-implementing platform billing/admin endpoints and adapters, then add network
-reachability/write blocking, namespace local preferences, and run real-API
-Playwright critical paths before Hostinger staging preparation.
+- Persisted platform plans, one subscription per tenant, sequential manual
+  invoices, and platform billing audit events. Tenant provisioning now creates
+  its subscription in the same transaction, and plan changes synchronize the
+  tenant and subscription.
+- Added complete remote adapters for platform billing. No service in
+  `src/services/api/index.ts` now falls back to or fails closed because a remote
+  implementation is missing.
+- MariaDB exposed a multi-TIMESTAMP compatibility issue in the new billing
+  migration; business dates now use portable DATETIME columns. Clean migration
+  passes on local MariaDB 10.4.
+- Verification: 44 backend tests / 389 assertions (one MySQL-only test skipped
+  in SQLite), 56 frontend tests, TypeScript, lint with 23 Fast Refresh warnings,
+  and clean MariaDB migrations pass.
+
+Next exact step: continue Phase 6 with API reachability/offline write blocking,
+tenant/store/user-scoped browser preferences, then install/run Playwright
+critical paths against the local Laravel remote API.

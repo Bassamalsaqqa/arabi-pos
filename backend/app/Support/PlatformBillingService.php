@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\PlatformAdmin;
+use App\Models\PlatformAuditLog;
+use App\Models\PlatformPlan;
+use App\Models\PlatformSubscription;
+use App\Models\Tenant;
+use Illuminate\Http\Request;
+
+class PlatformBillingService
+{
+    public function ensurePlans(): void
+    {
+        foreach ($this->defaults() as $plan) {
+            PlatformPlan::query()->firstOrCreate(['id' => $plan['id']], $plan);
+        }
+    }
+
+    public function initialSubscription(Tenant $tenant): PlatformSubscription
+    {
+        $this->ensurePlans();
+        $now = now();
+
+        return PlatformSubscription::query()->firstOrCreate(['tenant_id' => $tenant->id], [
+            'plan_id' => 'plan_'.$tenant->plan,
+            'status' => $tenant->status === 'trial' ? 'trialing' : ($tenant->status === 'suspended' ? 'suspended' : 'active'),
+            'starts_at' => $now, 'trial_ends_at' => $tenant->status === 'trial' ? $now->copy()->addDays(14) : null,
+            'current_period_starts_at' => $now, 'current_period_ends_at' => $now->copy()->addDays(30),
+            'renews_at' => $now->copy()->addDays(30), 'billing_status' => $tenant->status === 'suspended' ? 'paused' : 'ok',
+        ]);
+    }
+
+    public function syncTenant(Tenant $tenant): PlatformSubscription
+    {
+        $subscription = $this->initialSubscription($tenant);
+        $status = match ($tenant->status) {
+            'trial' => 'trialing', 'suspended' => 'suspended', default => 'active',
+        };
+        $subscription->update([
+            'plan_id' => 'plan_'.$tenant->plan, 'status' => $status,
+            'billing_status' => $tenant->status === 'suspended' ? 'paused' : ($subscription->billing_status === 'paused' ? 'ok' : $subscription->billing_status),
+        ]);
+
+        return $subscription->refresh();
+    }
+
+    public function audit(Request $request, string $action, string $type, string $id, string $message, ?array $before = null, ?array $after = null): void
+    {
+        /** @var PlatformAdmin $admin */
+        $admin = $request->user();
+        PlatformAuditLog::create([
+            'platform_admin_id' => $admin->id, 'action' => $action, 'target_type' => $type, 'target_id' => $id,
+            'before_json' => $before, 'after_json' => [...($after ?? []), 'message' => $message],
+            'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
+        ]);
+    }
+
+    private function defaults(): array
+    {
+        return [
+            ['id' => 'plan_trial', 'code' => 'trial', 'name' => 'Trial', 'name_ar' => 'تجريبي', 'monthly_price' => 0, 'yearly_price' => 0, 'currency' => 'ILS', 'max_branches' => 1, 'max_users' => 3, 'max_products' => 50, 'features' => ['POS', 'Reports', 'Basic inventory'], 'active' => true, 'sort_order' => 1],
+            ['id' => 'plan_basic', 'code' => 'basic', 'name' => 'Basic', 'name_ar' => 'أساسية', 'monthly_price' => 49, 'yearly_price' => 490, 'currency' => 'ILS', 'max_branches' => 1, 'max_users' => 5, 'max_products' => 500, 'features' => ['POS', 'Reports', 'Inventory', 'Suppliers'], 'active' => true, 'sort_order' => 2],
+            ['id' => 'plan_pro', 'code' => 'pro', 'name' => 'Pro', 'name_ar' => 'احترافية', 'monthly_price' => 99, 'yearly_price' => 990, 'currency' => 'ILS', 'max_branches' => 3, 'max_users' => 20, 'max_products' => 5000, 'features' => ['Multi-branch POS', 'Advanced reports', 'Inventory', 'Suppliers', 'Customer debt'], 'active' => true, 'sort_order' => 3],
+        ];
+    }
+}

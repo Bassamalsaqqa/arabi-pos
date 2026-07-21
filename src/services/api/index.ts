@@ -27,7 +27,7 @@ import { remoteReportsApi } from "./reports.remote";
 import { adminApi as mockAdminApi } from "./admin";
 import { remoteAdminApi } from "./admin.remote";
 import { platformBillingApi } from "./platformBilling";
-import { unavailableRemoteService } from "./unavailable";
+import { remotePlatformBillingApi } from "./platformBilling.remote";
 
 const remote = runtimeConfig.apiMode === "remote";
 
@@ -44,7 +44,7 @@ export const api = {
   customerDebts: remote ? remoteCustomerDebtsApi : customerDebtsApi,
   reports: remote ? remoteReportsApi : reportsApi,
   admin: remote ? remoteAdminApi : mockAdminApi,
-  platform: remote ? unavailableRemoteService<typeof platformBillingApi>("platform") : platformBillingApi,
+  platform: remote ? remotePlatformBillingApi : platformBillingApi,
 };
 
 export type Api = typeof api;
