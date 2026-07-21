@@ -5,7 +5,8 @@ backend without disrupting the current demo. Each phase ends with a
 verifiable checkpoint. **No phase is started until the previous phase's
 acceptance criteria pass.**
 
-Frontend stays Vite/React/TypeScript. Backend is Laravel 11 + MySQL 8 (see
+Frontend stays Vite/React/TypeScript. Backend scaffold is Laravel 12 + MySQL 8,
+with Laravel 13 / PHP 8.3 required before broad production launch (see
 [`BACKEND_PLANNING.md`](./BACKEND_PLANNING.md)).
 
 ---
@@ -36,7 +37,7 @@ npm run build && npm run lint && npm run test
 
 ## Phase 1 — Backend skeleton
 
-**Scope.** New `backend/` directory (or sibling repo) with Laravel 11
+**Scope.** New `backend/` directory (or sibling repo) with Laravel 12
 installed, `php artisan` working, MySQL connection configured, base
 middleware stack, CORS for the SPA origin, Sanctum installed, health
 endpoint `GET /api/v1/health` returning `{ status: "ok" }`.

@@ -1,0 +1,29 @@
+<?php
+
+namespace Tests\Feature;
+
+use Tests\TestCase;
+
+class HealthEndpointTest extends TestCase
+{
+    public function test_health_endpoint_returns_versioned_json_contract(): void
+    {
+        $response = $this->getJson('/api/v1/health');
+
+        $response
+            ->assertOk()
+            ->assertHeader('content-type', 'application/json')
+            ->assertJsonPath('data.status', 'ok')
+            ->assertJsonPath('data.service', 'arabi-pos-api')
+            ->assertJsonPath('data.version', 1)
+            ->assertJsonStructure(['data' => ['status', 'service', 'version', 'timestamp']]);
+    }
+
+    public function test_unknown_api_route_returns_json_not_html(): void
+    {
+        $this->getJson('/api/v1/not-a-route')
+            ->assertNotFound()
+            ->assertHeader('content-type', 'application/json');
+    }
+}
+

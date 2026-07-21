@@ -1,0 +1,3 @@
+# Laravel scheduler. Install for the deployment user with `crontab -e`.
+* * * * * cd /var/www/arabi-pos/backend && /usr/bin/php artisan schedule:run >> /dev/null 2>&1
+

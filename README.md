@@ -88,6 +88,10 @@ See `AGENTS.md`. Short version:
 
 ## Documentation
 
+- [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) — production assessment, decisions, blockers, and release gates.
+- [`docs/PRODUCTION_ROADMAP.md`](docs/PRODUCTION_ROADMAP.md) — executable conversion plan from mock frontend to pilot.
+- [`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md) — same-origin Hostinger VPS deployment target.
+- [`docs/NEXT_SESSION.md`](docs/NEXT_SESSION.md) — durable handoff and exact resume point for future implementation passes.
 - [`docs/FRONTEND_DEMO_FREEZE.md`](docs/FRONTEND_DEMO_FREEZE.md) — current frontend snapshot, mock limits, manual QA checklist.
 - [`docs/BACKEND_PLANNING.md`](docs/BACKEND_PLANNING.md) — recommended stack, auth/RBAC, tenant/cash/inventory/order models.
 - [`docs/API_CONTRACT_BACKEND_DRAFT.md`](docs/API_CONTRACT_BACKEND_DRAFT.md) — draft REST contract for the future backend.

@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
@@ -12,34 +13,41 @@ import { StoreProvider } from "@/app/StoreProvider";
 import { ProtectedRoute } from "@/app/ProtectedRoute";
 import { AppShell } from "@/app/AppShell";
 
-import LoginPage from "@/features/auth/LoginPage";
-import SelectStorePage from "@/features/auth/SelectStorePage";
-import DashboardPage from "@/features/dashboard/DashboardPage";
-import PosPage from "@/features/pos/PosPage";
-import OrdersPage from "@/features/orders/OrdersPage";
-import CategoriesPage from "@/features/categories/CategoriesPage";
-import ProductsPage from "@/features/products/ProductsPage";
-import ModifiersPage from "@/features/modifiers/ModifiersPage";
-import CashSessionsPage from "@/features/cash-sessions/CashSessionsPage";
-import ReportsPage from "@/features/reports/ReportsPage";
-import ExpensesPage from "@/features/expenses/ExpensesPage";
-import SupplierBillsPage from "@/features/supplier-bills/SupplierBillsPage";
-import CustomerDebtsPage from "@/features/customer-debts/CustomerDebtsPage";
-import SettingsPage from "@/features/settings/SettingsPage";
-import UsersPage from "@/features/users/UsersPage";
-import AdminLoginPage from "@/features/admin/AdminLoginPage";
-import AdminDashboardPage from "@/features/admin/AdminDashboardPage";
-import AdminOverviewPage from "@/features/admin/AdminOverviewPage";
-import AdminPlansPage from "@/features/admin/AdminPlansPage";
-import AdminSubscriptionsPage from "@/features/admin/AdminSubscriptionsPage";
-import AdminInvoicesPage from "@/features/admin/AdminInvoicesPage";
-import AdminAuditPage from "@/features/admin/AdminAuditPage";
 import AdminProtectedRoute from "@/features/admin/AdminProtectedRoute";
+import NotFound from "./pages/NotFound";
+
+const LoginPage = lazy(() => import("@/features/auth/LoginPage"));
+const SelectStorePage = lazy(() => import("@/features/auth/SelectStorePage"));
+const DashboardPage = lazy(() => import("@/features/dashboard/DashboardPage"));
+const PosPage = lazy(() => import("@/features/pos/PosPage"));
+const OrdersPage = lazy(() => import("@/features/orders/OrdersPage"));
+const CategoriesPage = lazy(() => import("@/features/categories/CategoriesPage"));
+const ProductsPage = lazy(() => import("@/features/products/ProductsPage"));
+const ModifiersPage = lazy(() => import("@/features/modifiers/ModifiersPage"));
+const CashSessionsPage = lazy(() => import("@/features/cash-sessions/CashSessionsPage"));
+const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
+const ExpensesPage = lazy(() => import("@/features/expenses/ExpensesPage"));
+const SupplierBillsPage = lazy(() => import("@/features/supplier-bills/SupplierBillsPage"));
+const CustomerDebtsPage = lazy(() => import("@/features/customer-debts/CustomerDebtsPage"));
+const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
+const UsersPage = lazy(() => import("@/features/users/UsersPage"));
+const AdminLoginPage = lazy(() => import("@/features/admin/AdminLoginPage"));
+const AdminDashboardPage = lazy(() => import("@/features/admin/AdminDashboardPage"));
+const AdminOverviewPage = lazy(() => import("@/features/admin/AdminOverviewPage"));
+const AdminPlansPage = lazy(() => import("@/features/admin/AdminPlansPage"));
+const AdminSubscriptionsPage = lazy(() => import("@/features/admin/AdminSubscriptionsPage"));
+const AdminInvoicesPage = lazy(() => import("@/features/admin/AdminInvoicesPage"));
+const AdminAuditPage = lazy(() => import("@/features/admin/AdminAuditPage"));
 
 const Admin = ({ children }: { children: React.ReactNode }) => (
   <AdminProtectedRoute>{children}</AdminProtectedRoute>
 );
-import NotFound from "./pages/NotFound";
+
+const RouteFallback = () => (
+  <div className="flex min-h-screen items-center justify-center bg-background" role="status" aria-live="polite">
+    <div className="h-10 w-10 animate-spin rounded-full border-4 border-muted border-t-primary" />
+  </div>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false } },
@@ -62,6 +70,7 @@ const App = () => (
               <Toaster />
               <Sonner />
               <BrowserRouter>
+                <Suspense fallback={<RouteFallback />}>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/select-store" element={<ProtectedRoute><SelectStorePage /></ProtectedRoute>} />
@@ -87,6 +96,7 @@ const App = () => (
                   <Route path="/users" element={<Protected><UsersPage /></Protected>} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
+                </Suspense>
               </BrowserRouter>
             </TooltipProvider>
           </ThemeProvider>

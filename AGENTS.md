@@ -4,6 +4,11 @@
 
 This is a Vite React POS app using TypeScript, React Query, Tailwind, shadcn/ui primitives, and local mock API services. The app currently stays frontend-only: do not add Supabase and do not connect to a real backend until explicitly requested.
 
+Production backend work is now explicitly authorized. The target is documented
+in `docs/PRODUCTION_READINESS.md` and `docs/PRODUCTION_ROADMAP.md`: React at
+`https://pos.palsync.net/`, Laravel JSON API at `/api/v1`, and MySQL on a
+Hostinger VPS. Mock mode remains demo/test-only and must be explicitly selected.
+
 ## Architecture Rules
 
 - UI code must import business data through `src/services/api` only.
@@ -11,6 +16,22 @@ This is a Vite React POS app using TypeScript, React Query, Tailwind, shadcn/ui 
 - Shared domain contracts belong in `src/types`.
 - Feature pages should orchestrate state, queries, mutations, and routing. Large rendering sections should live in feature components under that feature folder.
 - Keep mock API method names close to eventual REST resources so replacing service bodies with `fetch` calls is straightforward.
+- Production mode must fail closed when configuration or API connectivity is
+  missing. Never silently fall back from remote API mode to mock data.
+- Every backend business query and mutation must be tenant/store scoped from
+  authenticated context. Never trust a client-supplied `storeId`.
+- Financial/inventory workflows must use database transactions and idempotency
+  where retries could duplicate a write.
+- Do not commit secrets, tokens, production `.env` files, or customer data.
+
+## Production Workflow
+
+- Read `docs/NEXT_SESSION.md` before continuing production conversion work.
+- Follow phases and exit gates in `docs/PRODUCTION_ROADMAP.md` in order.
+- Keep frontend mock mode operational until a domain has passed real-API E2E tests.
+- Update `docs/NEXT_SESSION.md` after every production implementation pass.
+- Hostinger deployment details belong in `docs/HOSTINGER_DEPLOYMENT.md` and
+  `deploy/hostinger/`; do not leave critical deployment steps only in chat.
 
 ## RTL/LTR Rules
 
@@ -28,4 +49,6 @@ This is a Vite React POS app using TypeScript, React Query, Tailwind, shadcn/ui 
 ## Verification
 
 - Run `npm run build` after architecture or TypeScript changes.
+- Run `npm run lint` and `npm test` before declaring a production phase green.
+- When `backend/` exists, run `php artisan test` for every backend change.
 - When changing RTL-sensitive layout, test Arabic and English locale toggles manually in the running app.

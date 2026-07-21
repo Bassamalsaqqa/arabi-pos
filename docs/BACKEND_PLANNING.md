@@ -1,13 +1,14 @@
 # Backend Planning
 
-Planning document. **No backend is implemented yet.** This file captures the
-recommended path from the current frontend/mock build to a production backend.
+Planning document. A minimal Laravel backend scaffold now exists under
+`backend/`; the domain API remains unimplemented. This file captures the path
+from the current frontend/mock build to a production backend.
 
 ## Stack options
 
 | Stack                              | Pros                                                                 | Cons                                                          | Verdict for this project |
 | ---------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------ |
-| **Laravel 11 + MySQL** (Hostinger) | Mature, batteries-included, Eloquent, migrations, queues, Sanctum, Arabic-friendly community, easy on Hostinger shared/VPS. | Heavier than raw PHP. Composer needed.                        | **Recommended MVP**      |
+| **Laravel 12 + MySQL** (Hostinger) | Mature, batteries-included, Eloquent, migrations, queues, Sanctum, Arabic-friendly community, easy on Hostinger VPS. | Heavier than raw PHP. Composer needed.                        | **Development scaffold** |
 | Raw PHP + MySQL (PDO)              | Cheapest hosting, no framework lock-in, runs anywhere.               | You re-implement auth/migrations/validation/RBAC by hand. Maintenance debt grows fast. | Acceptable only for tiny scope; not recommended here. |
 | CodeIgniter 4 + MySQL              | Lightweight, runs on cheap PHP hosts, simple MVC.                    | Smaller ecosystem than Laravel; less RBAC/queue tooling out of the box. | Acceptable fallback if Laravel feels heavy. Not preferred. |
 | Node (NestJS / Express) + MySQL    | Same language as frontend, strong typing.                            | Hostinger Node support is weaker than PHP; deployment friction. | Skip for this audience.  |
@@ -42,8 +43,9 @@ multi-tenant scoping more than in Laravel. Acceptable, not preferred.
 
 ## Recommended MVP choice
 
-**Laravel 11 + MySQL 8 + Sanctum + Spatie Permission, deployed to Hostinger
-VPS (PHP 8.2+).** Frontend stays as the current Vite/React SPA, served either
+**Laravel 12 + MySQL 8 + Sanctum, deployed to Hostinger VPS (PHP 8.2+).**
+Upgrade to Laravel 13 / PHP 8.3 before broad production launch. Frontend stays
+as the current Vite/React SPA, served either
 from the same Hostinger account (subdomain) or from a static host (Netlify /
 Cloudflare Pages).
 

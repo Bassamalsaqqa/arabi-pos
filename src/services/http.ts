@@ -1,0 +1,74 @@
+import { runtimeConfig } from "@/config/env";
+
+export interface ApiErrorBody {
+  error?: {
+    code?: string;
+    message?: string;
+    fields?: Record<string, string[]>;
+  };
+  message?: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+    public readonly fields?: Record<string, string[]>,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+interface RequestOptions extends Omit<RequestInit, "body"> {
+  body?: unknown;
+}
+
+function requestUrl(path: string) {
+  return `${runtimeConfig.apiBaseUrl}/${path.replace(/^\//, "")}`;
+}
+
+async function parseResponse(response: Response) {
+  if (response.status === 204) return undefined;
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    throw new ApiError(response.status, "NON_JSON_RESPONSE", "The API returned a non-JSON response");
+  }
+  return response.json() as Promise<unknown>;
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (runtimeConfig.apiMode !== "remote") {
+    throw new Error("apiRequest is only available when VITE_API_MODE=remote");
+  }
+
+  const headers = new Headers(options.headers);
+  headers.set("Accept", "application/json");
+  if (options.body !== undefined) headers.set("Content-Type", "application/json");
+
+  const response = await fetch(requestUrl(path), {
+    ...options,
+    headers,
+    credentials: "include",
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  const payload = await parseResponse(response);
+
+  if (!response.ok) {
+    const body = (payload || {}) as ApiErrorBody;
+    throw new ApiError(
+      response.status,
+      body.error?.code || "API_ERROR",
+      body.error?.message || body.message || `Request failed with status ${response.status}`,
+      body.error?.fields,
+    );
+  }
+
+  const envelope = payload as { data?: T } | T;
+  if (envelope && typeof envelope === "object" && "data" in envelope) {
+    return (envelope as { data: T }).data;
+  }
+  return envelope as T;
+}
+

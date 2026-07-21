@@ -1,0 +1,37 @@
+# Arabi POS API
+
+Laravel JSON API for the Arabi POS React application.
+
+## Status
+
+Phase 0 foundation only. The implemented contract is currently:
+
+- `GET /api/v1/health`
+- JSON responses for all `/api/*` errors
+
+No business endpoint is production-ready yet. Follow
+`../docs/PRODUCTION_ROADMAP.md` and `../docs/NEXT_SESSION.md`.
+
+## Local Setup
+
+Requirements: PHP 8.2+, Composer, and the PHP extensions required by Laravel.
+
+```bash
+composer install
+copy .env.example .env
+php artisan key:generate
+php artisan test
+php artisan serve
+```
+
+The development scaffold uses SQLite by default. Production uses MySQL and
+must supply environment values outside Git.
+
+## Production Rules
+
+- All endpoints are under `/api/v1` and return JSON.
+- All business data is tenant/store scoped from authenticated context.
+- Financial and inventory writes are transactional.
+- Production secrets and `.env` files are never committed.
+- Supabase is not used.
+

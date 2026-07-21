@@ -1,0 +1,107 @@
+# Production Roadmap
+
+This is the executable roadmap from the current mock frontend to the first
+real-client pilot. Each phase must leave the application runnable and must end
+with its acceptance checks passing.
+
+## Phase 0 - Foundation And Contracts
+
+Status: in progress.
+
+- Freeze MVP decisions in `PRODUCTION_READINESS.md`.
+- Add environment validation and explicit mock/API mode.
+- Add normalized HTTP/JSON error handling.
+- Add route-level code splitting and an application error boundary.
+- Add Hostinger deployment configuration and CI checks.
+- Scaffold Laravel and expose `/api/v1/health`.
+
+Exit gate: frontend checks pass; Laravel health test passes; demo mode still works.
+
+Current blocker (2026-07-20): frontend checks pass, but local Composer installs
+stall before creating `backend/vendor/autoload.php`; Laravel tests cannot run.
+
+## Phase 1 - Identity, Tenant Scope, And RBAC
+
+- Implement tenants, stores, users, store membership, and admin users.
+- Implement login/logout/current-session/store-selection endpoints.
+- Use password hashing and secure revocable sessions.
+- Apply a mandatory store scope and policies to every business endpoint.
+- Map frontend route/action visibility to backend abilities.
+- Remove default-store fallback in API mode.
+
+Exit gate: automated cross-tenant tests cover reads and writes for every role.
+
+## Phase 2 - Catalog And Inventory
+
+- Implement categories, products, modifier groups/options, and product links.
+- Add archive/restore semantics and unique store-scoped SKU/barcode indexes.
+- Implement append-only stock movements and atomic stock updates.
+- Snapshot product cost for profit reporting.
+
+Exit gate: catalog UI runs entirely against Laravel; stock cannot drift from its ledger.
+
+## Phase 3 - Transaction Kernel
+
+- Implement cash sessions, orders, item/modifier snapshots, and payments.
+- Recalculate all totals server-side.
+- Add checkout idempotency keys and per-store receipt sequences.
+- Atomically write order, payments, debt movements, stock movements, and audit logs.
+- Enforce cash tender/change, debt customer, open session, and payment-total rules.
+
+Exit gate: concurrent and duplicate checkout tests produce correct money and stock.
+
+## Phase 4 - Post-Sale And Cash Control
+
+- Implement partial/full refunds by original order-item id.
+- Implement void policy, permission checks, reasons, and financial/stock reversal.
+- Implement expenses and supplier cash payments linked to sessions.
+- Implement session close and immutable reconciliation records.
+
+Exit gate: known shift fixtures reconcile exactly and every destructive action is audited.
+
+## Phase 5 - Suppliers, Debts, And Reports
+
+- Implement suppliers, bills, bill payments, customers, and debt ledger.
+- Derive balances transactionally from append-only movements.
+- Implement daily/range reports using SQL aggregates and snapshots.
+- Implement real CSV export; defer PDF until receipt/report requirements are signed off.
+
+Exit gate: report fixtures match underlying transactions to the cent.
+
+## Phase 6 - Frontend Production UX
+
+- Replace mock service bodies one vertical slice at a time.
+- Namespace local preferences by tenant/store/user.
+- Add API reachability state and block financial writes while offline.
+- Add permission-aware navigation/actions and robust loading/error/empty states.
+- Verify keyboard-wedge scanners and supported 80mm receipt printers.
+- Complete accessibility and AR/EN tablet/mobile QA.
+
+Exit gate: Playwright critical-path suite passes against staging.
+
+## Phase 7 - Hostinger Staging And Operations
+
+- Provision Hostinger VPS, DNS, HTTPS, PHP, MySQL, queue worker, and scheduler.
+- Upgrade the backend to Laravel 13 on PHP 8.3 before broad production launch;
+  Laravel 12 is the PHP 8.2-compatible development scaffold.
+- Deploy same-origin React `/` and Laravel `/api/v1` routing.
+- Configure secrets, CORS/cookies, rate limits, security headers, logs, monitoring,
+  backups, restore procedure, and zero/low-downtime deployment.
+- Add CI deployment to staging and manual approval for production.
+
+Exit gate: staging smoke tests, backup restore, and rollback drill pass.
+
+## Phase 8 - Pilot And Launch
+
+- Pilot one store with one or two terminals.
+- Reconcile every cash shift and inspect audit/error logs daily.
+- Fix operational issues before onboarding another merchant.
+- Keep platform billing/manual tenant administration behind admin-only access.
+
+Exit gate: at least seven consecutive reconciled pilot days with no unresolved
+money, stock, tenant-isolation, or receipt-number defects.
+
+## Next Session
+
+Continue from `docs/NEXT_SESSION.md`. Do not skip a phase exit gate because a
+screen appears complete.
