@@ -1,6 +1,6 @@
 # Next Session Handoff
 
-Updated: 2026-07-20.
+Updated: 2026-07-21.
 
 ## Objective
 
@@ -18,8 +18,7 @@ React + Laravel + MySQL product at `pos.palsync.net`.
 
 ## Current Phase
 
-Phase 0 - Foundation And Contracts. Implementation is complete except for the
-Laravel dependency install and health test exit gate.
+Phase 1 - Identity, Tenant Scope, And RBAC.
 
 ## Rules
 
@@ -70,6 +69,15 @@ Laravel dependency install and health test exit gate.
   Two `composer install` attempts stalled, including one with unrestricted
   network access. No Composer/PHP process was intentionally left running.
 
-Next exact step: diagnose and complete `composer install` in `backend/`, run
-`php artisan test`, and close the Phase 0 exit gate. Only then start Phase 1
-with tenant/store/user migrations and authentication feature tests.
+### 2026-07-21
+
+- User completed `composer install` under XAMPP PHP and generated the local
+  application key.
+- Re-ran `php artisan test`: 2 tests passed with 14 assertions.
+- Verified `GET http://127.0.0.1:8000/api/v1/health` returns the expected
+  versioned JSON contract.
+- Closed the Phase 0 exit gate. There are no remaining foundation blockers.
+
+Next exact step: start Phase 1 with tenant, store, user, and store-membership
+migrations plus authentication and cross-tenant feature tests. Keep the React
+app in explicit mock mode until the identity API vertical slice passes E2E.

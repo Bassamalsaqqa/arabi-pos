@@ -6,7 +6,7 @@ with its acceptance checks passing.
 
 ## Phase 0 - Foundation And Contracts
 
-Status: in progress.
+Status: complete (2026-07-21).
 
 - Freeze MVP decisions in `PRODUCTION_READINESS.md`.
 - Add environment validation and explicit mock/API mode.
@@ -17,10 +17,13 @@ Status: in progress.
 
 Exit gate: frontend checks pass; Laravel health test passes; demo mode still works.
 
-Current blocker (2026-07-20): frontend checks pass, but local Composer installs
-stall before creating `backend/vendor/autoload.php`; Laravel tests cannot run.
+Exit gate verified on 2026-07-21: frontend checks pass, Composer dependencies
+are installed, both Laravel health tests pass, and `/api/v1/health` returns the
+versioned JSON contract from the local server.
 
 ## Phase 1 - Identity, Tenant Scope, And RBAC
+
+Status: next.
 
 - Implement tenants, stores, users, store membership, and admin users.
 - Implement login/logout/current-session/store-selection endpoints.
