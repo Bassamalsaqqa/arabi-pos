@@ -84,3 +84,21 @@ jobs:
           DB_DATABASE: arabi_pos_test
           DB_USERNAME: root
           DB_PASSWORD: root
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+      - run: npm ci
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: backend
+      - run: npm run test:e2e

@@ -7,11 +7,16 @@ User=www-data
 Group=www-data
 Restart=always
 RestartSec=5
-WorkingDirectory=/var/www/arabi-pos/backend
+WorkingDirectory=/var/www/arabi-pos/current/backend
 ExecStart=/usr/bin/php artisan queue:work --sleep=3 --tries=3 --max-time=3600
+ExecStop=/usr/bin/php artisan queue:restart
+TimeoutStopSec=3600
+KillSignal=SIGTERM
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/var/www/arabi-pos/shared/storage
 StandardOutput=append:/var/log/arabi-pos-worker.log
 StandardError=append:/var/log/arabi-pos-worker-error.log
 
 [Install]
 WantedBy=multi-user.target
-

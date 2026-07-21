@@ -12,7 +12,7 @@ server {
     ssl_certificate /etc/letsencrypt/live/pos.palsync.net/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/pos.palsync.net/privkey.pem;
 
-    root /var/www/arabi-pos/frontend/dist;
+    root /var/www/arabi-pos/current/dist;
     index index.html;
 
     add_header X-Content-Type-Options "nosniff" always;
@@ -20,18 +20,24 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(), geolocation=(), microphone=()" always;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;
+    client_max_body_size 5m;
 
     location ^~ /api/ {
-        alias /var/www/arabi-pos/backend/public/;
+        alias /var/www/arabi-pos/current/backend/public/;
         try_files $uri $uri/ @laravel;
+        limit_req zone=arabi_pos_api burst=60 nodelay;
     }
 
     location @laravel {
         include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME /var/www/arabi-pos/backend/public/index.php;
+        fastcgi_param SCRIPT_FILENAME /var/www/arabi-pos/current/backend/public/index.php;
         fastcgi_param SCRIPT_NAME /index.php;
         fastcgi_param REQUEST_URI $request_uri;
-        fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+        fastcgi_param HTTPS on;
+        fastcgi_param HTTP_X_FORWARDED_PROTO https;
+        fastcgi_read_timeout 60s;
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
     }
 
     location ~* \.(?:css|js|jpg|jpeg|gif|png|svg|webp|ico|woff2)$ {
@@ -48,5 +54,8 @@ server {
     location ~ /\. {
         deny all;
     }
-}
 
+    location ~ \.php$ {
+        return 404;
+    }
+}

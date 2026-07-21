@@ -14,9 +14,10 @@ class HealthEndpointTest extends TestCase
             ->assertOk()
             ->assertHeader('content-type', 'application/json')
             ->assertJsonPath('data.status', 'ok')
+            ->assertJsonPath('data.database', 'ok')
             ->assertJsonPath('data.service', 'arabi-pos-api')
             ->assertJsonPath('data.version', 1)
-            ->assertJsonStructure(['data' => ['status', 'service', 'version', 'timestamp']]);
+            ->assertJsonStructure(['data' => ['status', 'database', 'service', 'version', 'timestamp']]);
     }
 
     public function test_unknown_api_route_returns_json_not_html(): void

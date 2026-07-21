@@ -207,7 +207,30 @@ Phase 7 - Hostinger Staging And Operations.
 - Physical keyboard-wedge scanner, 80mm printer, and broad tablet/mobile
   accessibility checks remain staging/pilot acceptance work because they
   require the selected hardware and deployment environment.
+- Implemented the Phase 7 repository operations layer: immutable commit-based
+  release deployment, atomic symlink switches, pre-migration backups, guarded
+  rollback, release retention, shell preflight, database restore, and external
+  smoke checks. All shell files pass Git Bash syntax validation.
+- Added production backend/deploy/backup environment templates, Nginx
+  same-origin routing with CSP/security headers/rate limiting, systemd queue and
+  scheduler services, and a nightly backup service/timer.
+- Added a CI real-API E2E job plus opt-in protected staging and manual production
+  deployment jobs. Deployments are disabled until the relevant GitHub
+  environment sets `DEPLOY_ENABLED=true`; SSH host keys are pinned from a
+  protected secret.
+- Health now verifies the database and returns JSON `503` when unavailable.
+  Corrected mojibake HTML metadata and replaced the stale root README.
+- Added `docs/PRODUCTION_CHECKLIST.md` to separate local PASS evidence from
+  external Hostinger, hardware, restore, rollback, and pilot gates.
+- Final local verification for this pass: Pint passed; Laravel passed 44 tests
+  / 391 assertions with the MySQL-only test skipped in SQLite; TypeScript and
+  58 frontend tests passed; lint has 24 warnings/no errors; real-API Playwright
+  passed 3 tests; remote production build passed; npm and Composer audits both
+  report no known vulnerabilities; all deployment shell scripts parse under
+  Git for Windows Bash.
 
-Next exact step: implement Phase 7 Hostinger deployment and operations assets,
-then provision a staging VPS and run migrations, smoke tests, the browser suite,
-backup restore, and rollback drills against that environment.
+Next exact step: provision the Hostinger staging VPS using
+`docs/HOSTINGER_DEPLOYMENT.md`, configure DNS/TLS and protected GitHub staging
+secrets, deploy an immutable commit, then record same-origin E2E, backup restore,
+rollback, monitoring, tablet, scanner, and printer evidence in the production
+checklist. XAMPP and `htdocs` are not needed for that work.

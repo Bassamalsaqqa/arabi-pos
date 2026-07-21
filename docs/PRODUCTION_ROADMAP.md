@@ -155,6 +155,9 @@ the selected keyboard-wedge scanners and 80mm receipt printers physically.
 
 ## Phase 7 - Hostinger Staging And Operations
 
+Status: repository implementation complete; external staging gate blocked on
+Hostinger/DNS/GitHub-environment access (2026-07-21).
+
 - Provision Hostinger VPS, DNS, HTTPS, PHP, MySQL, queue worker, and scheduler.
 - Upgrade the backend to Laravel 13 on PHP 8.3 before broad production launch;
   Laravel 12 is the PHP 8.2-compatible development scaffold.
@@ -164,6 +167,18 @@ the selected keyboard-wedge scanners and 80mm receipt printers physically.
 - Add CI deployment to staging and manual approval for production.
 
 Exit gate: staging smoke tests, backup restore, and rollback drill pass.
+
+Implemented locally on 2026-07-21: immutable release deployment by commit SHA,
+atomic `current` symlink switching, pre-migration database backups, guarded
+code rollback, retained releases, production environment templates, Nginx
+same-origin routing/security/rate limits, PHP-FPM, worker/scheduler services,
+nightly backup timer, checksum-verified restore tooling, database-aware health,
+and external smoke checks. CI includes a real-API E2E job and opt-in protected
+staging/manual-production SSH deployments with pinned host keys.
+
+The phase exit gate cannot be closed locally. VPS provisioning, DNS/TLS,
+off-host backup storage, monitoring delivery, staging restore/rollback drills,
+and staging E2E require the user's Hostinger and GitHub environment access.
 
 ## Phase 8 - Pilot And Launch
 
@@ -177,5 +192,6 @@ money, stock, tenant-isolation, or receipt-number defects.
 
 ## Next Session
 
-Continue from `docs/NEXT_SESSION.md`. Do not skip a phase exit gate because a
-screen appears complete.
+Continue from `docs/NEXT_SESSION.md` and record staging evidence in
+`docs/PRODUCTION_CHECKLIST.md`. Do not skip a phase exit gate because a screen
+appears complete.

@@ -1,3 +1,2 @@
-# Laravel scheduler. Install for the deployment user with `crontab -e`.
-* * * * * cd /var/www/arabi-pos/backend && /usr/bin/php artisan schedule:run >> /dev/null 2>&1
-
+# Fallback only when the systemd scheduler service cannot be used.
+* * * * * cd /var/www/arabi-pos/current/backend && /usr/bin/php artisan schedule:run >> /var/log/arabi-pos-scheduler.log 2>&1

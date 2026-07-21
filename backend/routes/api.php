@@ -15,13 +15,26 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\StoreController;
 use App\Http\Controllers\Api\SupplierBillController;
 use App\Http\Controllers\Api\UserController;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
     Route::get('/health', function () {
+        try {
+            DB::select('select 1');
+        } catch (Throwable) {
+            return response()->json([
+                'error' => [
+                    'code' => 'service_unavailable',
+                    'message' => 'The service is temporarily unavailable.',
+                ],
+            ], 503);
+        }
+
         return response()->json([
             'data' => [
                 'status' => 'ok',
+                'database' => 'ok',
                 'service' => 'arabi-pos-api',
                 'version' => 1,
                 'timestamp' => now()->utc()->toIso8601String(),
