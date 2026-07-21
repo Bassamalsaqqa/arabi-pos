@@ -2,6 +2,16 @@ import type { DailySalesSummary } from "@/types";
 import { orders, expenses, products } from "./mockData";
 import { getCurrentStoreId, isSameDay, ok } from "./_utils";
 
+export interface ReportCsvExport {
+  filename: string;
+  content: string;
+}
+
+function csvEscape(value: string | number): string {
+  const safe = typeof value === "string" && /^[=+\-@]/.test(value.trimStart()) ? `'${value}` : String(value);
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export const reportsApi = {
   daily: (date: Date = new Date()) => {
     const sid = getCurrentStoreId();
@@ -46,5 +56,20 @@ export const reportsApi = {
       topProducts,
     };
     return ok(summary);
+  },
+  csv: async (date: Date = new Date()) => {
+    const summary = await reportsApi.daily(date);
+    const rows: Array<Array<string | number>> = [
+      ["metric", "value"],
+      ...(["totalSales", "totalOrders", "totalCash", "totalCard", "totalDebt", "totalDiscount", "totalExpenses", "estimatedProfit"] as const)
+        .map((metric) => [metric, summary[metric]]),
+      [],
+      ["productId", "name", "quantity", "total"],
+      ...summary.topProducts.map((product) => [product.productId, product.name, product.quantity, product.total]),
+    ];
+    return ok<ReportCsvExport>({
+      filename: `daily-report-${date.toISOString().slice(0, 10)}.csv`,
+      content: `\uFEFF${rows.map((row) => row.map(csvEscape).join(",")).join("\r\n")}`,
+    });
   },
 };

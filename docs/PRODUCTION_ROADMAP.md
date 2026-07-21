@@ -86,9 +86,7 @@ Exit gate verified on 2026-07-21.
 
 ## Phase 4 - Post-Sale And Cash Control
 
-Status: in progress (2026-07-21). Refunds, completed-order voids, expenses,
-business audit events, and cash-session reconciliation are implemented. Supplier
-cash payments remain and will be completed with the supplier ledger schema.
+Status: complete (2026-07-21).
 
 - Implement partial/full refunds by original order-item id.
 - Implement void policy, permission checks, reasons, and financial/stock reversal.
@@ -101,10 +99,20 @@ Completed-order voids restore stock and debt while the source session remains
 open. Cash expenses require that open session. Session close snapshots expected
 cash after sale/refund payments and cash expenses; closed-session expense and
 void mutations are rejected. Reversal, expense, and close actions are audited.
+Supplier bill payments are append-only, idempotent, and row locked. Cash bill
+payments require the current open session and reduce its expected drawer cash.
+
+Exit gate verified on 2026-07-21: known sale/refund/expense/supplier fixtures
+reconcile exactly, retry tests prevent duplicate writes, and all destructive or
+financial correction actions emit business audit events.
 
 Exit gate: known shift fixtures reconcile exactly and every destructive action is audited.
 
 ## Phase 5 - Suppliers, Debts, And Reports
+
+Status: complete for the current MVP frontend contract (2026-07-21). The UI
+currently requests a single business date; arbitrary range reporting remains a
+post-MVP extension and is not exposed by the frontend.
 
 - Implement suppliers, bills, bill payments, customers, and debt ledger.
 - Derive balances transactionally from append-only movements.
@@ -112,6 +120,12 @@ Exit gate: known shift fixtures reconcile exactly and every destructive action i
 - Implement real CSV export; defer PDF until receipt/report requirements are signed off.
 
 Exit gate: report fixtures match underlying transactions to the cent.
+
+Exit gate verified on 2026-07-21: suppliers and bills are store scoped, bill
+and debt payments are idempotent transactional ledger writes, and daily reports
+derive net sales/refunds, payments, expenses, discounts, top products, and
+snapshot-cost profit. CSV export is generated from the persisted report and
+guards spreadsheet formula injection.
 
 ## Phase 6 - Frontend Production UX
 

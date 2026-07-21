@@ -29,7 +29,21 @@ export default function ReportsPage() {
   const payable = bills.reduce((s, b) => s + b.remainingAmount, 0);
   const customerDebts = customers.reduce((s, c) => s + c.totalDebt, 0);
 
-  const mockExport = () => toast(t("reports.export.mock"));
+  const exportCsv = async () => {
+    try {
+      const exported = await api.reports.csv(new Date(date));
+      const url = URL.createObjectURL(new Blob([exported.content], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = exported.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("common.error"));
+    }
+  };
+
+  const placeholderExport = () => toast(t("reports.export.mock"));
 
   return (
     <PageContainer>
@@ -39,9 +53,9 @@ export default function ReportsPage() {
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />
-            <AnimatedButton variant="iconSwap" size="sm" onClick={mockExport} icon={<FileDown className="h-4 w-4" />}>{t("reports.export.csv")}</AnimatedButton>
-            <AnimatedButton variant="iconSwap" size="sm" onClick={mockExport} icon={<FileText className="h-4 w-4" />}>{t("reports.export.pdf")}</AnimatedButton>
-            <AnimatedButton variant="iconSwap" size="sm" onClick={mockExport} icon={<Printer className="h-4 w-4" />}>{t("reports.export.print")}</AnimatedButton>
+            <AnimatedButton variant="iconSwap" size="sm" onClick={exportCsv} icon={<FileDown className="h-4 w-4" />}>{t("reports.export.csv")}</AnimatedButton>
+            <AnimatedButton variant="iconSwap" size="sm" onClick={placeholderExport} icon={<FileText className="h-4 w-4" />}>{t("reports.export.pdf")}</AnimatedButton>
+            <AnimatedButton variant="iconSwap" size="sm" onClick={placeholderExport} icon={<Printer className="h-4 w-4" />}>{t("reports.export.print")}</AnimatedButton>
           </div>
         }
       />

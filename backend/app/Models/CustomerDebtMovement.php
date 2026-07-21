@@ -10,7 +10,7 @@ class CustomerDebtMovement extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['store_id', 'customer_id', 'order_id', 'created_by_user_id', 'type', 'amount', 'balance_after', 'note'];
+    protected $fillable = ['store_id', 'customer_id', 'order_id', 'created_by_user_id', 'idempotency_key', 'request_hash', 'type', 'amount', 'balance_after', 'note'];
 
     protected function casts(): array
     {

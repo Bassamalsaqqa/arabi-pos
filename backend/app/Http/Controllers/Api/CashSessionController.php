@@ -55,11 +55,14 @@ class CashSessionController extends Controller
         $cash = $sum('cash');
         $expenses = round((float) $store->expenses()->where('cash_session_id', $session->id)
             ->where('payment_method', 'cash')->sum('amount'), 2);
+        $supplierPayments = round((float) DB::table('supplier_bill_payments')
+            ->where('cash_session_id', $session->id)->where('method', 'cash')->sum('amount'), 2);
 
         return response()->json(['data' => [
             'orders' => $orders->count(), 'totalSales' => round((float) $orders->sum('total'), 2),
             'cashSales' => $cash, 'cardSales' => $sum('card'), 'debtSales' => $sum('debt'),
-            'expenses' => $expenses, 'expectedCash' => round($session->opening_float + $cash - $expenses, 2),
+            'expenses' => round($expenses + $supplierPayments, 2),
+            'expectedCash' => round($session->opening_float + $cash - $expenses - $supplierPayments, 2),
         ]]);
     }
 
@@ -77,7 +80,9 @@ class CashSessionController extends Controller
                 ->where('payments.method', 'cash')->sum('payments.amount');
             $expenses = (float) $store->expenses()->where('cash_session_id', $session->id)
                 ->where('payment_method', 'cash')->sum('amount');
-            $expected = round($session->opening_float + $cash - $expenses, 2);
+            $supplierPayments = (float) DB::table('supplier_bill_payments')
+                ->where('cash_session_id', $session->id)->where('method', 'cash')->sum('amount');
+            $expected = round($session->opening_float + $cash - $expenses - $supplierPayments, 2);
             $notes = $data['notes'] ?? null;
             $session->update([
                 'closed_by_user_id' => $request->user()->id, 'closed_at' => now(),

@@ -162,6 +162,17 @@ Phase 4 - Post-Sale And Cash Control.
   SQLite suite), 56 frontend tests, TypeScript, lint with 24 existing warnings,
   remote production build, and clean MariaDB migrations all pass.
 
-Next exact step: finish Phase 4 by implementing suppliers, bills, transactional
-bill payments, cash-session linkage, and audit tests. Then close Phase 4 and
-continue Phase 5 debt/report aggregation.
+- Completed Phase 4 supplier cash control and Phase 5 MVP accounting. Supplier
+  bills and debt payments are transactional, row locked, idempotent, audited,
+  and store scoped. Cash bill payments reconcile against their open session.
+- Daily reports use persisted order/payment/expense and item cost snapshots,
+  net refunds correctly, and export real UTF-8 CSV with formula-injection
+  protection. Catalog price/cost edits do not alter historical report fixtures.
+- Verification: 42 backend tests / 352 assertions (one MySQL-only test skipped
+  in SQLite), 56 frontend tests, TypeScript, lint with 23 existing Fast Refresh
+  warnings, and clean MariaDB migrations pass.
+
+Next exact step: Phase 6. Remove the final remote-mode unavailable service by
+implementing platform billing/admin endpoints and adapters, then add network
+reachability/write blocking, namespace local preferences, and run real-API
+Playwright critical paths before Hostinger staging preparation.

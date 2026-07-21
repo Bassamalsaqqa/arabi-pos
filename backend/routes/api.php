@@ -10,7 +10,9 @@ use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\ModifierGroupController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\StoreController;
+use App\Http\Controllers\Api\SupplierBillController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -87,6 +89,17 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/expenses', [ExpenseController::class, 'index']);
             Route::post('/expenses', [ExpenseController::class, 'store']);
             Route::delete('/expenses/{expenseId}', [ExpenseController::class, 'destroy']);
+
+            Route::get('/suppliers', [SupplierBillController::class, 'suppliers']);
+            Route::post('/suppliers', [SupplierBillController::class, 'createSupplier']);
+            Route::get('/suppliers/{supplierId}', [SupplierBillController::class, 'supplier']);
+            Route::patch('/suppliers/{supplierId}', [SupplierBillController::class, 'updateSupplier']);
+            Route::get('/supplier-bills', [SupplierBillController::class, 'bills']);
+            Route::post('/supplier-bills', [SupplierBillController::class, 'createBill']);
+            Route::post('/supplier-bills/{billId}/payments', [SupplierBillController::class, 'pay']);
+
+            Route::get('/reports/daily', [ReportController::class, 'daily']);
+            Route::get('/reports/daily.csv', [ReportController::class, 'dailyCsv']);
 
             Route::get('/customers/total-outstanding', [CustomerController::class, 'total']);
             Route::get('/customers', [CustomerController::class, 'index']);

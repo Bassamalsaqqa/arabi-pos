@@ -372,7 +372,7 @@ function PayDialog({ bill, sessionOpen, onClose, onSubmit }: { bill: SupplierBil
     if (!bill) return;
     setAmount(0);
     setMethod(sessionOpen ? "cash" : "transfer");
-  }, [bill?.id, sessionOpen]);
+  }, [bill, sessionOpen]);
 
   return (
     <Dialog open={!!bill} onOpenChange={(o) => !o && onClose()}>

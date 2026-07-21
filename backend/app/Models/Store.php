@@ -64,4 +64,14 @@ class Store extends Model
     {
         return $this->hasMany(Expense::class);
     }
+
+    public function suppliers(): HasMany
+    {
+        return $this->hasMany(Supplier::class);
+    }
+
+    public function supplierBills(): HasMany
+    {
+        return $this->hasMany(SupplierBill::class);
+    }
 }

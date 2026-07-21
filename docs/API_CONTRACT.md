@@ -641,7 +641,7 @@ Endpoints:
 - GET `/api/customers` -> `Customer[]`
 - POST `/api/customers` -> `Customer`
 - GET `/api/customers/{customerId}/debts` -> `CustomerDebt[]`
-- POST `/api/customers/{customerId}/payments` -> `CustomerDebt | null`
+- POST `/api/v1/customers/{customerId}/payments` -> `CustomerDebt` (requires `Idempotency-Key` header)
 - GET `/api/customer-debts/total-outstanding` -> `number`
 
 Create customer request:
@@ -664,6 +664,8 @@ Invariants:
 - Debt order creation should add a `CustomerDebt` charge and increase `Customer.totalDebt`.
 - Debt payment records reduce `Customer.totalDebt`, never below zero.
 - Backend should recalculate customer debt totals from ledger entries or maintain them transactionally.
+- Debt collection retries with the same idempotency key and payload return the
+  original movement without reducing the balance twice.
 
 ## Expenses
 
@@ -790,11 +792,13 @@ Optional payment fields:
 
 Endpoints:
 
-- GET `/api/suppliers` -> `Supplier[]`
-- POST `/api/suppliers` -> `Supplier`
-- GET `/api/supplier-bills` -> `SupplierBill[]`
-- POST `/api/supplier-bills` -> `SupplierBill`
-- POST `/api/supplier-bills/{billId}/payments` -> `SupplierBill | null`
+- GET `/api/v1/suppliers` -> `Supplier[]`
+- POST `/api/v1/suppliers` -> `Supplier`
+- GET `/api/v1/suppliers/{id}` -> `Supplier`
+- PATCH `/api/v1/suppliers/{id}` -> `Supplier`
+- GET `/api/v1/supplier-bills?supplierId={id}` -> `SupplierBill[]`
+- POST `/api/v1/supplier-bills` -> `SupplierBill`
+- POST `/api/v1/supplier-bills/{billId}/payments` -> `SupplierBill` (requires `Idempotency-Key` header)
 
 Create supplier request:
 
@@ -821,6 +825,7 @@ Pay bill request:
 {
   amount: number;
   method: "cash" | "card" | "transfer";
+  cashSessionId?: ID;
   note?: string;
 }
 ```
@@ -829,6 +834,10 @@ Invariants:
 
 - Backend must recalculate `paidAmount`, `remainingAmount`, and `status`.
 - Supplier bills are store-scoped.
+- Cash payments require `cashSessionId` for the current store's open session;
+  non-cash payments discard it.
+- Bill payments are append-only and idempotent. They cannot exceed the locked
+  remaining bill balance.
 
 ## Reports Daily
 
@@ -836,7 +845,8 @@ TypeScript source type: `DailySalesSummary`
 
 Endpoint:
 
-- GET `/api/reports/daily?date=YYYY-MM-DD` -> `DailySalesSummary`
+- GET `/api/v1/reports/daily?date=YYYY-MM-DD` -> `DailySalesSummary`
+- GET `/api/v1/reports/daily.csv?date=YYYY-MM-DD` -> `{ filename: string; content: string }`
 
 Response:
 
@@ -865,12 +875,14 @@ Invariants:
 - Reports are store-scoped.
 - Backend should derive report values from persisted orders, payments, expenses, and product cost snapshots or cost policy.
 - Current frontend expects a single-day summary.
+- Estimated profit uses sale-time item cost snapshots, allocated order
+  discounts, refunds, and expenses. Catalog edits cannot change old reports.
+- CSV output includes a UTF-8 BOM and neutralizes spreadsheet formula prefixes
+  in user-controlled product names.
 
 ## Remaining Backend Blockers
 
 - `Order.cashSessionId` is optional in the general `Order` type to allow held/refunded historical shapes, but completed POS creation requires it.
 - Cash session stats in the mock include fallback date-based matching for old seed orders without `cashSessionId`. Backend should rely on explicit `cashSessionId` for completed orders.
-- Supplier bills and supplier cash-session linkage are still mock-only pending
-  the supplier ledger implementation.
 - Card payment authorization details are not modeled yet.
 - Fiscal receipt compliance, receipt printing layout, and receipt settings remain placeholders.

@@ -19,9 +19,11 @@ import { remoteOrdersApi } from "./orders.remote";
 import { expensesApi } from "./expenses";
 import { remoteExpensesApi } from "./expenses.remote";
 import { supplierBillsApi } from "./supplierBills";
+import { remoteSupplierBillsApi } from "./supplierBills.remote";
 import { customerDebtsApi } from "./customerDebts";
 import { remoteCustomerDebtsApi } from "./customerDebts.remote";
 import { reportsApi } from "./reports";
+import { remoteReportsApi } from "./reports.remote";
 import { adminApi as mockAdminApi } from "./admin";
 import { remoteAdminApi } from "./admin.remote";
 import { platformBillingApi } from "./platformBilling";
@@ -38,9 +40,9 @@ export const api = {
   cashSessions: remote ? remoteCashSessionsApi : cashSessionsApi,
   orders: remote ? remoteOrdersApi : ordersApi,
   expenses: remote ? remoteExpensesApi : expensesApi,
-  supplierBills: remote ? unavailableRemoteService<typeof supplierBillsApi>("supplierBills") : supplierBillsApi,
+  supplierBills: remote ? remoteSupplierBillsApi : supplierBillsApi,
   customerDebts: remote ? remoteCustomerDebtsApi : customerDebtsApi,
-  reports: remote ? unavailableRemoteService<typeof reportsApi>("reports") : reportsApi,
+  reports: remote ? remoteReportsApi : reportsApi,
   admin: remote ? remoteAdminApi : mockAdminApi,
   platform: remote ? unavailableRemoteService<typeof platformBillingApi>("platform") : platformBillingApi,
 };
