@@ -26,4 +26,3 @@ class HealthEndpointTest extends TestCase
             ->assertHeader('content-type', 'application/json');
     }
 }
-

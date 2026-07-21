@@ -1,9 +1,10 @@
 import { Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useAuth } from "./AuthProvider";
+import { hasAbility, type AppAbility } from "./abilities";
 
-export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { user, selectedStore, stores, loading } = useAuth();
+export function ProtectedRoute({ children, ability }: { children: ReactNode; ability?: AppAbility }) {
+  const { user, selectedStore, stores, abilities, loading } = useAuth();
   const location = useLocation();
   if (loading) {
     return (
@@ -16,5 +17,6 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   if (!selectedStore && stores.length !== 1 && location.pathname !== "/select-store") {
     return <Navigate to="/select-store" replace />;
   }
+  if (!hasAbility(abilities, ability)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }

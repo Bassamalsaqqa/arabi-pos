@@ -13,6 +13,21 @@
 Use a Hostinger VPS for production. A static Hostinger deployment can host the
 demo, but not the production business system.
 
+For local development, the repository can stay anywhere on disk; it does not
+belong in XAMPP `htdocs`. Use Vite on port 8080 and `php artisan serve` on port
+8000. Vite proxies `/api` to Laravel. XAMPP Apache can remain stopped. Start
+XAMPP MySQL when validating migrations against MySQL.
+
+After migrations, create the first platform administrator interactively:
+
+```bash
+cd backend
+php artisan app:bootstrap-admin admin@example.com
+```
+
+The command prompts for a minimum 12-character password. Never place that
+password in source, shell history, CI logs, or deployment scripts.
+
 ## Server Responsibilities
 
 The web server must:

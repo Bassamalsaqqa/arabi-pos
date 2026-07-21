@@ -1,8 +1,11 @@
 // Single barrel re-export so callers do `import { api } from "@/services/api"`.
 // Swap implementations to fetch-based ones when the Laravel REST API is ready.
 
-import { authApi } from "./auth";
-import { storeApi } from "./store";
+import { runtimeConfig } from "@/config/env";
+import { authApi as mockAuthApi } from "./auth";
+import { remoteAuthApi } from "./auth.remote";
+import { storeApi as mockStoreApi } from "./store";
+import { remoteStoreApi } from "./store.remote";
 import { categoriesApi } from "./categories";
 import { productsApi } from "./products";
 import { modifiersApi } from "./modifiers";
@@ -12,23 +15,27 @@ import { expensesApi } from "./expenses";
 import { supplierBillsApi } from "./supplierBills";
 import { customerDebtsApi } from "./customerDebts";
 import { reportsApi } from "./reports";
-import { adminApi } from "./admin";
+import { adminApi as mockAdminApi } from "./admin";
+import { remoteAdminApi } from "./admin.remote";
 import { platformBillingApi } from "./platformBilling";
+import { unavailableRemoteService } from "./unavailable";
+
+const remote = runtimeConfig.apiMode === "remote";
 
 export const api = {
-  auth: authApi,
-  store: storeApi,
-  categories: categoriesApi,
-  products: productsApi,
-  modifiers: modifiersApi,
-  cashSessions: cashSessionsApi,
-  orders: ordersApi,
-  expenses: expensesApi,
-  supplierBills: supplierBillsApi,
-  customerDebts: customerDebtsApi,
-  reports: reportsApi,
-  admin: adminApi,
-  platform: platformBillingApi,
+  auth: remote ? remoteAuthApi : mockAuthApi,
+  store: remote ? remoteStoreApi : mockStoreApi,
+  categories: remote ? unavailableRemoteService<typeof categoriesApi>("categories") : categoriesApi,
+  products: remote ? unavailableRemoteService<typeof productsApi>("products") : productsApi,
+  modifiers: remote ? unavailableRemoteService<typeof modifiersApi>("modifiers") : modifiersApi,
+  cashSessions: remote ? unavailableRemoteService<typeof cashSessionsApi>("cashSessions") : cashSessionsApi,
+  orders: remote ? unavailableRemoteService<typeof ordersApi>("orders") : ordersApi,
+  expenses: remote ? unavailableRemoteService<typeof expensesApi>("expenses") : expensesApi,
+  supplierBills: remote ? unavailableRemoteService<typeof supplierBillsApi>("supplierBills") : supplierBillsApi,
+  customerDebts: remote ? unavailableRemoteService<typeof customerDebtsApi>("customerDebts") : customerDebtsApi,
+  reports: remote ? unavailableRemoteService<typeof reportsApi>("reports") : reportsApi,
+  admin: remote ? remoteAdminApi : mockAdminApi,
+  platform: remote ? unavailableRemoteService<typeof platformBillingApi>("platform") : platformBillingApi,
 };
 
 export type Api = typeof api;

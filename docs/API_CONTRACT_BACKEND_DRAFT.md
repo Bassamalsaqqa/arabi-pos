@@ -1,6 +1,7 @@
 # Backend API Contract — Draft
 
-Draft REST contract for the future Laravel backend. **Not implemented.**
+Draft REST contract for the Laravel backend. The identity/store-context slice
+is implemented; remaining domain sections are planned unless marked otherwise.
 All paths prefixed with `/api/v1`. JSON request/response. Bearer token auth
 via `Authorization: Bearer <token>` (Sanctum), except `/auth/login` and
 `/admin/auth/login`.
@@ -25,11 +26,11 @@ A `permissions` note on each endpoint references the abilities listed in
 
 ## Auth & session
 
-### `POST /auth/login`
+### `POST /auth/login` (implemented)
 
 Request:
 ```json
-{ "username": "owner", "password": "secret" }
+{ "companyCode": "cafe-x", "username": "owner", "password": "secret" }
 ```
 
 Response 200:
@@ -37,31 +38,47 @@ Response 200:
 {
   "data": {
     "token": "1|abc...",
-    "user": { "id": "u_01H...", "name": "Owner", "role": "owner", "active": true },
-    "store": { "id": "s_01H...", "name": "Cafe X", "currency": "ILS" }
+    "user": { "id": "01H...", "name": "Owner", "role": "owner", "active": true },
+    "tenant": { "id": "01H...", "companyCode": "cafe-x", "name": "Cafe X" },
+    "stores": [{ "id": "01H...", "name": "Cafe X - Main", "currency": "ILS" }],
+    "selectedStore": { "id": "01H...", "name": "Cafe X - Main", "currency": "ILS" },
+    "abilities": ["pos.sell", "settings.manage"]
   }
 }
 ```
 
-Validation: `username` required, `password` required min 4. Rate limit 5/min/IP.
+Validation: `companyCode` and `username` required, `password` required min 4.
+Rate limit 5/min/IP. A single accessible store is selected automatically;
+multi-store users receive `selectedStore: null` and must select one.
 Permissions: public.
 
-### `POST /auth/logout`
+### `POST /auth/logout` (implemented)
 Revokes current token. 204. Auth required.
 
-### `GET /auth/me`
-Returns `{ data: { user, store, abilities: ["pos.sell", ...] } }`. Auth required.
+### `GET /auth/me` (implemented)
+Returns `{ data: { user, tenant, stores, selectedStore, abilities } }`. Auth required.
+Authenticated requests also verify that both user and tenant remain active;
+suspension/deactivation revokes the current token immediately.
+
+### `GET /auth/stores` / `POST /auth/select-store` (implemented)
+
+Selection body: `{ "storeId": "01..." }`. The API verifies membership and
+stores the selected context in the current Sanctum token's abilities. Business
+endpoints never accept a caller-selected `storeId`; middleware resolves the
+store from the authenticated token. Selecting a different tenant's store is
+always `403`.
 
 ---
 
 ## Store / settings
 
-### `GET /store`
+### `GET /store` (implemented)
 Returns the authenticated user's store with embedded `settings`.
 Permissions: any authenticated user.
 
-### `PATCH /store`
-Body: partial `Store` (name, phone, address, taxNumber, businessType, logoUrl).
+### `PATCH /store` (implemented for profile fields)
+Body: partial `Store` (`name`, `nameAr`, `phone`, `address`, `taxNumber`,
+`businessType`, `logoUrl`).
 Permissions: `settings.manage`.
 
 ### `GET /store/settings` / `PATCH /store/settings`
@@ -73,6 +90,9 @@ Permissions: `settings.manage`.
 
 ## Users
 
+These endpoints are implemented for the selected store. Membership role is
+stored per store, allowing one tenant user to have different roles by branch.
+
 ### `GET /users?active=&role=`
 List of `User`. Store-scoped.
 
@@ -80,15 +100,16 @@ List of `User`. Store-scoped.
 ```json
 { "name": "Sara", "username": "sara", "role": "cashier", "password": "secret" }
 ```
-Validation: unique username per store, role enum, password ≥ 6.
+Validation: unique username per tenant, role enum, password >= 8.
 Permissions: `users.manage`.
 
 ### `PATCH /users/{id}`
 Partial body: `name`, `role`, `active`, optional `password`.
-Permissions: `users.manage`. Cannot demote the last `owner`.
+Permissions: `users.manage`. Cannot demote the last active `owner` or deactivate
+self. Role, active-status, and password changes revoke the target user's tokens.
 
-### `POST /users/{id}/activate` / `POST /users/{id}/deactivate`
-Permissions: `users.manage`. Cannot deactivate self.
+Activation/deactivation currently use `PATCH /users/{id}` with the `active`
+field; dedicated action routes may be added later without changing semantics.
 
 ---
 
@@ -346,18 +367,27 @@ Permissions: `reports.read`.
 
 ---
 
-## Admin (platform-level)
+## Admin (platform-level, identity and tenant lifecycle implemented)
 
-All under `/api/v1/admin/...`, separate Sanctum guard `super_admin`.
+All under `/api/v1/admin/...`. Platform administrators use a separate
+`PlatformAdmin` tokenable model and require the `admin.tenants.manage` ability;
+merchant tokens are rejected even though both use Sanctum.
 
 ### `POST /admin/auth/login` — separate admin credentials.
-### `GET /admin/tenants?plan=&status=&search=` — list of `Tenant`.
-### `GET /admin/tenants/{id}` — tenant with usage stats.
-### `PATCH /admin/tenants/{id}` — `{ status?, plan? }`.
+### `GET /admin/auth/me` / `POST /admin/auth/logout`.
+### `GET /admin/tenants` — list of `Tenant`.
+### `POST /admin/tenants` — atomically creates tenant, initial store, and owner.
+Requires `ownerPassword` with at least 12 characters.
+### `GET /admin/tenants/{id}` — tenant with stores and users.
+### `PATCH /admin/tenants/{id}` — profile, status, or plan. Suspension revokes merchant tokens.
+### `POST /admin/tenants/{id}/stores` — creates a branch and grants owner/manager membership.
 ### `POST /admin/tenants/{id}/impersonate` — issues a short-lived
 store-scoped token. Logged in `audit_logs` as `tenant.impersonate`.
 
 Permissions: `admin.tenants.manage`.
+
+The first administrator is created interactively with
+`php artisan app:bootstrap-admin <email>`; no default credential is seeded.
 
 ---
 

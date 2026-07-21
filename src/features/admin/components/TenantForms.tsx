@@ -29,7 +29,7 @@ interface CreateProps {
 
 const empty: CreateTenantPayload = {
   name: "", companyCode: "", ownerName: "", ownerUsername: "",
-  ownerEmail: "", plan: "trial", status: "trial", billingStatus: "ok",
+  ownerEmail: "", ownerPassword: "", plan: "trial", status: "trial", billingStatus: "ok",
   branchName: "", branchType: "main", businessType: "", city: "", address: "",
   preset: "blank",
 };
@@ -95,9 +95,14 @@ export function CreateTenantSheet({ open, onOpenChange }: CreateProps) {
                 <Input value={form.ownerUsername} onChange={(e) => set("ownerUsername", e.target.value)} dir="ltr" placeholder="owner" required />
               </Field>
             </FieldRow>
-            <Field label={t("admin.ownerEmail")}>
-              <Input type="email" value={form.ownerEmail ?? ""} onChange={(e) => set("ownerEmail", e.target.value)} dir="ltr" />
-            </Field>
+            <FieldRow>
+              <Field label={t("admin.ownerEmail")} required>
+                <Input type="email" value={form.ownerEmail ?? ""} onChange={(e) => set("ownerEmail", e.target.value)} dir="ltr" required />
+              </Field>
+              <Field label={t("login.password")} required>
+                <Input type="password" minLength={12} value={form.ownerPassword ?? ""} onChange={(e) => set("ownerPassword", e.target.value)} dir="ltr" required />
+              </Field>
+            </FieldRow>
           </Section>
 
           <Section title={`${t("admin.plan")} / ${t("common.status")}`}>

@@ -1,6 +1,7 @@
 # Database Model — Draft
 
-Draft MySQL 8 schema for the future backend. **Not implemented.** Aligns
+Draft MySQL 8 schema for the backend. Identity tables are implemented; the
+remaining domain tables are planned. Aligns
 with [`API_CONTRACT_BACKEND_DRAFT.md`](./API_CONTRACT_BACKEND_DRAFT.md) and
 the existing TypeScript contracts in `src/types/index.ts`.
 
@@ -61,18 +62,18 @@ Indexes: `(tenant_id)`, `(name)`.
 | Column        | Type        | Notes                                         |
 |---------------|-------------|-----------------------------------------------|
 | id            | CHAR(26) PK |                                               |
-| store_id      | CHAR(26) FK | NOT NULL                                      |
+| tenant_id     | CHAR(26) FK | NOT NULL                                      |
 | name          | VARCHAR(120)|                                               |
-| username      | VARCHAR(80) | UNIQUE per store                              |
+| username      | VARCHAR(80) | UNIQUE per tenant                             |
 | email         | VARCHAR(190)| nullable                                      |
-| password_hash | VARCHAR(255)|                                               |
-| role          | ENUM        | `owner`, `manager`, `cashier`                 |
+| password      | VARCHAR(255)| hashed by Laravel                             |
 | active        | TINYINT(1)  | default 1                                     |
-| manager_pin_hash | VARCHAR(255) | nullable; for `manager_pin_optional` mode |
 | created_at, updated_at, deleted_at |   |                                       |
 
-FK: `store_id → stores.id ON DELETE CASCADE`.
-Indexes: `UNIQUE (store_id, username)`, `(store_id, role)`.
+FK: `tenant_id → tenants.id ON DELETE CASCADE`.
+Indexes: `UNIQUE (tenant_id, username)`. Store access and role live in
+`store_user (store_id, user_id, role)` with a composite primary key. This
+matches the frontend's multi-branch user model and avoids duplicating users.
 
 ## `roles` & `permissions` (Spatie tables; optional in MVP)
 

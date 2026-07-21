@@ -23,7 +23,10 @@ versioned JSON contract from the local server.
 
 ## Phase 1 - Identity, Tenant Scope, And RBAC
 
-Status: next.
+Status: complete (2026-07-21). Merchant and platform-admin identity,
+selected-store context, role abilities, tenant provisioning, store
+settings/users, remote frontend adapters, permission-aware navigation/routes,
+and fail-closed unfinished domains are implemented.
 
 - Implement tenants, stores, users, store membership, and admin users.
 - Implement login/logout/current-session/store-selection endpoints.
@@ -34,7 +37,14 @@ Status: next.
 
 Exit gate: automated cross-tenant tests cover reads and writes for every role.
 
+Exit gate verified on 2026-07-21: persistent SQLite migrations and development
+seeding are idempotent, merchant/admin login and selected-store reads work over
+the real HTTP API, and 21 backend tests cover tenant boundaries, roles, token
+revocation, platform administration, settings, and user management.
+
 ## Phase 2 - Catalog And Inventory
+
+Status: next.
 
 - Implement categories, products, modifier groups/options, and product links.
 - Add archive/restore semantics and unique store-scoped SKU/barcode indexes.

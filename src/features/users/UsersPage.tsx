@@ -27,7 +27,7 @@ const PERMS: Array<{ key: TranslationKey; allow: Record<UserRole, boolean> }> = 
   { key: "users.perm.settings",     allow: { owner: true,  manager: false, cashier: false } },
 ];
 
-type UserFormData = { name: string; username: string; role: UserRole; active: boolean };
+type UserFormData = { name: string; username: string; role: UserRole; active: boolean; password?: string };
 
 export default function UsersPage() {
   const { t, locale } = useI18n();
@@ -39,7 +39,7 @@ export default function UsersPage() {
     mutationFn: (data: UserFormData & { id?: string }) =>
       data.id
         ? api.store.updateUser(data.id, { name: data.name, username: data.username, role: data.role, active: data.active })
-        : api.store.createUser({ name: data.name, username: data.username, role: data.role, active: data.active }),
+        : api.store.createUser({ name: data.name, username: data.username, role: data.role, active: data.active, password: data.password }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["users"] }); toast.success(t("common.save")); setEdit(null); },
   });
   const toggleMut = useMutation({
@@ -141,6 +141,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
   const [username, setUsername] = useState("");
   const [role, setRole] = useState<UserRole>("cashier");
   const [active, setActive] = useState(true);
+  const [password, setPassword] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -148,6 +149,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
     setUsername(editing?.username ?? "");
     setRole(editing?.role ?? "cashier");
     setActive(editing?.active ?? true);
+    setPassword("");
   }, [open, editing]);
 
   return (
@@ -157,6 +159,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
         <div className="space-y-4">
           <div><Label className="mb-1.5 block">{t("common.name")}</Label><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div><Label className="mb-1.5 block">{t("login.username")}</Label><Input value={username} onChange={(e) => setUsername(e.target.value)} dir="ltr" /></div>
+          {!editing && <div><Label className="mb-1.5 block">{t("login.password")}</Label><Input type="password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} dir="ltr" /></div>}
           <div>
             <Label className="mb-1.5 block">{t("users.role")}</Label>
             <Select value={role} onValueChange={(v) => setRole(v as UserRole)}>
@@ -173,8 +176,8 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton variant="sweep" disabled={!name.trim() || !username.trim()}
-            onClick={() => onSubmit({ name: name.trim(), username: username.trim(), role, active })}>
+          <AnimatedButton variant="sweep" disabled={!name.trim() || !username.trim() || (!editing && password.length < 8)}
+            onClick={() => onSubmit({ name: name.trim(), username: username.trim(), role, active, password: editing ? undefined : password })}>
             {t("common.save")}
           </AnimatedButton>
         </DialogFooter>

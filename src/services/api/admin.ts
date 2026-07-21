@@ -42,6 +42,7 @@ export interface CreateTenantPayload {
   ownerName: string;
   ownerUsername: string;
   ownerEmail?: string;
+  ownerPassword?: string;
   plan?: TenantPlan;
   status?: TenantStatus;
   billingStatus?: TenantBillingStatus;

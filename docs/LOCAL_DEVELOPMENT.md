@@ -1,0 +1,75 @@
+# Local Development
+
+The repository stays at `C:\Users\bassa\Documents\arabi-pos`. Do not move it
+to XAMPP `htdocs`. XAMPP Apache is not used. Laravel runs on port 8000 and Vite
+runs on port 8080 with `/api` proxied to Laravel.
+
+## Development Accounts
+
+These credentials are local development fixtures only. The seeding command
+refuses to run when `APP_ENV=production`.
+
+| Area | Login | Password |
+|---|---|---|
+| Platform admin | `admin@palsync.test` | `admin123` |
+| Merchant | company `demo-shop`, user `owner` | `owner123` |
+
+Recreate or reset them safely with:
+
+```cmd
+cd C:\Users\bassa\Documents\arabi-pos\backend
+php artisan migrate
+php artisan app:seed-dev
+```
+
+## Start Services
+
+Backend:
+
+```cmd
+cd C:\Users\bassa\Documents\arabi-pos\backend
+php artisan serve --host=127.0.0.1 --port=8000
+```
+
+Frontend in remote mode:
+
+```cmd
+cd C:\Users\bassa\Documents\arabi-pos
+set "VITE_APP_ENV=development"
+set "VITE_API_MODE=remote"
+set "VITE_API_BASE_URL=/api/v1"
+npm run dev
+```
+
+Open `http://localhost:8080/login` or `http://localhost:8080/admin/login`.
+
+## Database
+
+The default local identity integration uses ignored SQLite file
+`backend/database/database.sqlite`. The full identity migration and development
+seed have also been verified against the isolated XAMPP database
+`arabi_pos_dev`. This XAMPP installation reports MariaDB 10.4.32; it is useful
+for local compatibility checks, but staging must still run the migrations and
+tests against Hostinger's actual MySQL version. Apache remains unnecessary.
+
+Never deploy these development credentials or copy the local SQLite database to
+Hostinger. Production credentials are created interactively and require at
+least 12 characters.
+
+## Verification
+
+Run all current checks from Command Prompt:
+
+```cmd
+cd C:\Users\bassa\Documents\arabi-pos
+npm run typecheck
+npm run lint
+npm test
+npm run build
+cd backend
+vendor\bin\pint --test
+php artisan test
+```
+
+The development seed is idempotent and revokes existing tokens for its fixture
+accounts. Run it again whenever those local accounts need to be reset.

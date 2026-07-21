@@ -11,11 +11,13 @@ import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
+import { hasAbility, routeAbilities, type AppAbility } from "@/app/abilities";
 
 interface NavItem {
   to: string;
   labelKey: Parameters<ReturnType<typeof useI18n>["t"]>[0];
   icon: ComponentType<{ className?: string }>;
+  ability?: AppAbility;
 }
 
 interface NavGroup {
@@ -28,45 +30,45 @@ const groups: NavGroup[] = [
     labelKey: "nav.group.workspace",
     items: [
       { to: "/", labelKey: "nav.dashboard", icon: LayoutDashboard },
-      { to: "/pos", labelKey: "nav.pos", icon: ShoppingCart },
-      { to: "/orders", labelKey: "nav.orders", icon: ListOrdered },
+      { to: "/pos", labelKey: "nav.pos", icon: ShoppingCart, ability: routeAbilities["/pos"] },
+      { to: "/orders", labelKey: "nav.orders", icon: ListOrdered, ability: routeAbilities["/orders"] },
     ],
   },
   {
     labelKey: "nav.group.catalog",
     items: [
-      { to: "/categories", labelKey: "nav.categories", icon: Tag },
-      { to: "/products", labelKey: "nav.products", icon: Package },
-      { to: "/modifiers", labelKey: "nav.modifiers", icon: SlidersHorizontal },
+      { to: "/categories", labelKey: "nav.categories", icon: Tag, ability: routeAbilities["/categories"] },
+      { to: "/products", labelKey: "nav.products", icon: Package, ability: routeAbilities["/products"] },
+      { to: "/modifiers", labelKey: "nav.modifiers", icon: SlidersHorizontal, ability: routeAbilities["/modifiers"] },
     ],
   },
   {
     labelKey: "nav.group.operations",
     items: [
-      { to: "/cash-sessions", labelKey: "nav.cashSessions", icon: Wallet },
-      { to: "/expenses", labelKey: "nav.expenses", icon: Receipt },
-      { to: "/supplier-bills", labelKey: "nav.supplierBills", icon: Truck },
-      { to: "/customer-debts", labelKey: "nav.customerDebts", icon: Users },
+      { to: "/cash-sessions", labelKey: "nav.cashSessions", icon: Wallet, ability: routeAbilities["/cash-sessions"] },
+      { to: "/expenses", labelKey: "nav.expenses", icon: Receipt, ability: routeAbilities["/expenses"] },
+      { to: "/supplier-bills", labelKey: "nav.supplierBills", icon: Truck, ability: routeAbilities["/supplier-bills"] },
+      { to: "/customer-debts", labelKey: "nav.customerDebts", icon: Users, ability: routeAbilities["/customer-debts"] },
     ],
   },
   {
     labelKey: "nav.group.insights",
     items: [
-      { to: "/reports", labelKey: "nav.reports", icon: BarChart3 },
+      { to: "/reports", labelKey: "nav.reports", icon: BarChart3, ability: routeAbilities["/reports"] },
     ],
   },
   {
     labelKey: "nav.group.admin",
     items: [
-      { to: "/settings", labelKey: "nav.settings", icon: Settings },
-      { to: "/users", labelKey: "nav.users", icon: Users },
+      { to: "/settings", labelKey: "nav.settings", icon: Settings, ability: routeAbilities["/settings"] },
+      { to: "/users", labelKey: "nav.users", icon: Users, ability: routeAbilities["/users"] },
     ],
   },
 ];
 
 export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, dir } = useI18n();
-  const { logout, user } = useAuth();
+  const { logout, user, abilities } = useAuth();
   const { store } = useStore();
   const { visible: desktopVisible } = useSidebarVisibility();
   const navigate = useNavigate();
@@ -122,7 +124,9 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
         
 
         <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-5">
-          {groups.map((group) => (
+          {groups.map((group) => ({ ...group, items: group.items.filter((item) => hasAbility(abilities, item.ability)) }))
+            .filter((group) => group.items.length > 0)
+            .map((group) => (
             <div key={group.labelKey} className="space-y-1">
               <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-muted/80">
                 {t(group.labelKey)}
@@ -180,7 +184,9 @@ function AppShellInner({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
+  const { abilities } = useAuth();
   const onPos = location.pathname.startsWith("/pos");
+  const canSell = hasAbility(abilities, "pos.sell");
   return (
     <div className="min-h-screen flex w-full bg-background">
       <AppSidebar open={open} onClose={() => setOpen(false)} />
@@ -188,7 +194,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
         <AppTopBar onOpenMobileSidebar={() => setOpen(true)} />
         <main className="flex-1 min-w-0 min-h-0 overflow-auto">{children}</main>
       </div>
-      {!onPos && (
+      {!onPos && canSell && (
         <AnimatedButton
           variant="shine"
           size="lg"

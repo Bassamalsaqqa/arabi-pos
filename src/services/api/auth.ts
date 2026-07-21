@@ -22,9 +22,9 @@ function ls(): Storage | null {
 
 function abilitiesFor(role: User["role"]): string[] {
   switch (role) {
-    case "owner": return ["pos", "refund", "void", "discount", "session", "products", "reports", "settings", "users"];
-    case "manager": return ["pos", "refund", "void", "discount", "session", "products", "reports"];
-    default: return ["pos", "session"];
+    case "owner": return ["*"];
+    case "manager": return ["pos.sell", "pos.discount", "pos.refund", "pos.void", "inventory.read", "inventory.adjust", "catalog.write", "expenses.write", "bills.pay", "reports.read"];
+    default: return ["pos.sell", "inventory.read"];
   }
 }
 

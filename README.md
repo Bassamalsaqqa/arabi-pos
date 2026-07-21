@@ -1,12 +1,12 @@
 # Arabi-POS
 
-Frontend-only, Arabic-first Point-of-Sale for small Palestinian businesses —
+Arabic-first Point-of-Sale for small Palestinian businesses —
 mini-markets, cafés, sandwich shops, bakeries, restaurants, and hybrid stores.
 
-> **Status:** Demo / mock build. No backend, no Supabase, no database.
-> Every business-data call goes through `src/services/api/*` against
-> `src/services/api/mockData.ts`. State lives in memory + `localStorage`.
-> Receipts print, but money does not move.
+> **Status:** Production conversion in progress. Laravel identity, tenant/store
+> administration, settings, and users are implemented. Catalog, POS, and
+> accounting remain mock-backed in demo mode and fail closed in remote mode.
+> No Supabase is used. This is not ready for merchant production data yet.
 
 ## Target businesses
 
@@ -19,7 +19,7 @@ and **Inventory mode** (`simple_stock` / `recipe_ingredients` / `both`).
 
 ## Tech stack
 
-- React 18 + Vite 5 + TypeScript 5
+- React 18 + Vite 7 + TypeScript 5
 - Tailwind CSS 3 + shadcn/ui (Radix primitives)
 - TanStack Query for data caching
 - React Router v6
@@ -88,6 +88,7 @@ See `AGENTS.md`. Short version:
 
 ## Documentation
 
+- [`docs/LOCAL_DEVELOPMENT.md`](docs/LOCAL_DEVELOPMENT.md) — local services, development credentials, and reset procedure.
 - [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) — production assessment, decisions, blockers, and release gates.
 - [`docs/PRODUCTION_ROADMAP.md`](docs/PRODUCTION_ROADMAP.md) — executable conversion plan from mock frontend to pilot.
 - [`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md) — same-origin Hostinger VPS deployment target.

@@ -22,9 +22,9 @@ export default function LoginPage() {
   const from = state?.from?.pathname ?? "/pos";
 
   const remembered = api.auth.rememberedCompanyCode();
-  const [companyCode, setCompanyCode] = useState(remembered ?? "abu-khalaf");
+  const [companyCode, setCompanyCode] = useState(remembered ?? "demo-shop");
   const [username, setUsername] = useState("owner");
-  const [password, setPassword] = useState("password");
+  const [password, setPassword] = useState("owner123");
   const [rememberCompany, setRememberCompany] = useState(Boolean(remembered));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

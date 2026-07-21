@@ -1,0 +1,39 @@
+import type { PaymentMethod, Store, StoreLocale, StoreSettings, User } from "@/types";
+import { apiRequest } from "@/services/http";
+
+const currencies = ["ILS", "USD", "JOD"];
+const locales: StoreLocale[] = ["ar", "en"];
+const paymentMethods: PaymentMethod[] = ["cash", "card", "debt"];
+
+type CreateUserInput = Omit<User, "id" | "storeId" | "createdAt"> & {
+  password?: string;
+  storeId?: string;
+  storeIds?: string[];
+  tenantId?: string;
+};
+
+export const remoteStoreApi = {
+  getCurrentStore: () => apiRequest<Store>("store", { auth: "merchant" }),
+  getStoreSettings: () => apiRequest<StoreSettings>("store/settings", { auth: "merchant" }),
+  updateStore: (patch: Partial<Store>) => apiRequest<Store>("store", {
+    method: "PATCH", body: patch, auth: "merchant",
+  }),
+  updateStoreSettings: (settings: Partial<StoreSettings>) => apiRequest<StoreSettings>("store/settings", {
+    method: "PATCH", body: { settings }, auth: "merchant",
+  }),
+  listCurrencies: async () => [...currencies],
+  listLocales: async () => [...locales],
+  listPaymentMethods: async () => [...paymentMethods],
+  listBusinessTypePresets: async () => [],
+  listCategoryPresets: async () => [],
+  listUsers: () => apiRequest<User[]>("users", { auth: "merchant" }),
+  createUser: (data: CreateUserInput) => {
+    if (!data.password) throw new Error("A password is required for a new user");
+    return apiRequest<User>("users", { method: "POST", body: data, auth: "merchant" });
+  },
+  updateUser: (id: string, patch: Partial<Omit<User, "id" | "storeId" | "createdAt">>) =>
+    apiRequest<User>(`users/${id}`, { method: "PATCH", body: patch, auth: "merchant" }),
+  setUserActive: (id: string, active: boolean) => apiRequest<User>(`users/${id}`, {
+    method: "PATCH", body: { active }, auth: "merchant",
+  }),
+};

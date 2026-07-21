@@ -18,7 +18,7 @@ React + Laravel + MySQL product at `pos.palsync.net`.
 
 ## Current Phase
 
-Phase 1 - Identity, Tenant Scope, And RBAC.
+Phase 2 - Catalog And Inventory.
 
 ## Rules
 
@@ -77,7 +77,57 @@ Phase 1 - Identity, Tenant Scope, And RBAC.
 - Verified `GET http://127.0.0.1:8000/api/v1/health` returns the expected
   versioned JSON contract.
 - Closed the Phase 0 exit gate. There are no remaining foundation blockers.
+- Installed Laravel Sanctum 4.3 and added ULID identity migrations for tenants,
+  stores, tenant users, per-store memberships, and personal access tokens.
+- Implemented login, logout, current session, accessible stores, and selected
+  store endpoints. Multi-store context is bound to the current token.
+- Added centralized role abilities and mandatory selected-store middleware.
+- Implemented selected-store profile read/update and owner-only store user
+  list/create/update endpoints with last-owner and self-deactivation guards.
+- Added JSON validation/authorization/not-found error envelopes.
+- Backend verification currently passes 13 tests with 80 assertions, including
+  token revocation, suspended tenants, multi-store selection, role permissions,
+  and cross-tenant read/write rejection.
+- Added per-request account-state enforcement so an existing token stops working
+  immediately after tenant suspension or user deactivation. Sensitive user
+  changes revoke all target-user tokens.
+- Full verification passed: Pint, Composer security audit, backend tests,
+  TypeScript, frontend tests, lint with 24 warnings/no errors, and production
+  build. The existing approximately 501 kB main-chunk warning remains.
+- Added separate platform-administrator accounts, Sanctum sessions, and an
+  `app:bootstrap-admin` command with no committed default credentials.
+- Added transactional tenant/store/owner provisioning, branch creation,
+  platform audit logs, tenant suspension, and merchant-token revocation.
+- Added remote frontend adapters for merchant auth, platform admin, selected
+  store settings, and store-user administration. Tokens use `sessionStorage`;
+  remembered company code remains non-sensitive `localStorage` state.
+- Added explicit fail-closed proxies for catalog, inventory, POS, accounting,
+  and reporting domains that have not moved to Laravel. Remote mode can no
+  longer silently read or mutate mock business data.
+- Added Vite's local `/api` proxy to `http://127.0.0.1:8000`; the repository
+  does not need to move into XAMPP `htdocs` and XAMPP Apache is not required.
+- Added real password capture for tenant owners and store users.
+- Backend verification now passes 20 tests with 132 assertions. Frontend
+  typecheck, 52 tests, lint (24 warnings/no errors), and production build pass.
+- Created the ignored local `backend/database/database.sqlite` database and ran
+  all five migrations successfully.
+- Added `app:seed-dev`, which is idempotent and refuses production. Verified the
+  platform account `admin@palsync.test` / `admin123` and merchant account
+  `demo-shop` / `owner` / `owner123` through the real Laravel HTTP API.
+- Added frontend route guards and permission-filtered navigation using the same
+  ability names Laravel issues. Mock mode now follows that ability vocabulary.
+- Closed the Phase 1 exit gate. Final verification: Pint passed; 21 Laravel
+  tests passed with 141 assertions; TypeScript passed; 55 frontend tests passed;
+  lint passed with 24 existing warnings and no errors; production build passed.
+- Remaining known frontend warnings: one approximately 508 kB entry chunk,
+  stale Browserslist data, dependency `use client` notices from Vite, 23 Fast
+  Refresh warnings, and the supplier-bills missing-hook-dependency warning.
+- Started XAMPP MySQL directly and identified it as MariaDB 10.4.32. Created
+  local database `arabi_pos_dev`, ran all identity migrations from scratch, and
+  seeded both development accounts successfully. SQLite remains the default test
+  database; Hostinger MySQL still requires staging validation.
 
-Next exact step: start Phase 1 with tenant, store, user, and store-membership
-migrations plus authentication and cross-tenant feature tests. Keep the React
-app in explicit mock mode until the identity API vertical slice passes E2E.
+Next exact step: start Phase 2 with MySQL-compatible catalog and stock-ledger
+migrations, policies, controllers, and cross-store tests. Validate migrations
+and queries using XAMPP MySQL before replacing the categories/products/modifier
+remote fail-closed services. XAMPP Apache remains unnecessary.

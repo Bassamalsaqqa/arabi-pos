@@ -1,0 +1,152 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\PlatformAdmin;
+use App\Models\Store;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Tests\TestCase;
+
+class PlatformAdminApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_platform_admin_login_and_current_session(): void
+    {
+        $admin = $this->admin();
+        $response = $this->postJson('/api/v1/admin/auth/login', [
+            'email' => $admin->email, 'password' => 'admin-password',
+        ])->assertOk()->assertJsonPath('data.admin.id', $admin->id);
+
+        $this->withToken($response->json('data.token'))->getJson('/api/v1/admin/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.email', $admin->email);
+    }
+
+    public function test_merchant_token_cannot_access_platform_admin_routes(): void
+    {
+        [$tenant, $user] = $this->merchant();
+        $token = $this->postJson('/api/v1/auth/login', [
+            'companyCode' => $tenant->company_code, 'username' => $user->username, 'password' => 'password123',
+        ])->assertOk()->json('data.token');
+
+        $this->withToken($token)->getJson('/api/v1/admin/tenants')
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'admin_forbidden');
+    }
+
+    public function test_admin_provisions_tenant_store_owner_and_audit_atomically(): void
+    {
+        $token = $this->adminToken();
+        $response = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())
+            ->assertCreated()
+            ->assertJsonPath('data.tenant.companyCode', 'new-shop')
+            ->assertJsonPath('data.owner.role', 'owner');
+
+        $tenantId = $response->json('data.tenant.id');
+        $this->assertDatabaseHas('tenants', ['id' => $tenantId, 'company_code' => 'new-shop']);
+        $this->assertDatabaseCount('stores', 1);
+        $this->assertDatabaseCount('users', 1);
+        $this->assertDatabaseHas('platform_audit_logs', ['action' => 'tenant.created', 'target_id' => $tenantId]);
+
+        $this->postJson('/api/v1/auth/login', [
+            'companyCode' => 'new-shop', 'username' => 'owner', 'password' => 'owner-password',
+        ])->assertOk()->assertJsonPath('data.tenant.id', $tenantId);
+    }
+
+    public function test_duplicate_company_code_is_validation_error_without_partial_records(): void
+    {
+        $token = $this->adminToken();
+        $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated();
+
+        $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())
+            ->assertUnprocessable()
+            ->assertJsonPath('error.code', 'validation_failed');
+
+        $this->assertDatabaseCount('tenants', 1);
+        $this->assertDatabaseCount('stores', 1);
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_branch_creation_grants_owner_access_and_is_audited(): void
+    {
+        $token = $this->adminToken();
+        $created = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated();
+        $tenantId = $created->json('data.tenant.id');
+        $ownerId = $created->json('data.owner.id');
+
+        $branch = $this->withToken($token)->postJson('/api/v1/admin/tenants/'.$tenantId.'/stores', [
+            'name' => 'Second branch',
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('store_user', [
+            'store_id' => $branch->json('data.id'), 'user_id' => $ownerId, 'role' => 'owner',
+        ]);
+        $this->assertDatabaseHas('platform_audit_logs', ['action' => 'branch.created', 'target_id' => $branch->json('data.id')]);
+    }
+
+    public function test_suspending_tenant_revokes_all_merchant_tokens(): void
+    {
+        $adminToken = $this->adminToken();
+        $created = $this->withToken($adminToken)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated();
+        $tenantId = $created->json('data.tenant.id');
+        $merchantToken = $this->postJson('/api/v1/auth/login', [
+            'companyCode' => 'new-shop', 'username' => 'owner', 'password' => 'owner-password',
+        ])->assertOk()->json('data.token');
+
+        $this->withToken($adminToken)->patchJson('/api/v1/admin/tenants/'.$tenantId, ['status' => 'suspended'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'suspended');
+
+        Auth::forgetGuards();
+        $this->withToken($merchantToken)->getJson('/api/v1/auth/me')->assertUnauthorized();
+        $this->assertDatabaseCount('personal_access_tokens', 1);
+    }
+
+    private function admin(): PlatformAdmin
+    {
+        return PlatformAdmin::create([
+            'name' => 'Platform Admin', 'email' => 'admin@example.test',
+            'password' => 'admin-password', 'active' => true,
+        ]);
+    }
+
+    private function adminToken(): string
+    {
+        $admin = $this->admin();
+
+        return $this->postJson('/api/v1/admin/auth/login', [
+            'email' => $admin->email, 'password' => 'admin-password',
+        ])->assertOk()->json('data.token');
+    }
+
+    /** @return array{Tenant, User, Store} */
+    private function merchant(): array
+    {
+        $tenant = Tenant::create([
+            'company_code' => 'merchant', 'name' => 'Merchant', 'owner_name' => 'Owner',
+            'owner_email' => 'owner@merchant.test', 'plan' => 'trial', 'status' => 'active',
+        ]);
+        $store = Store::create(['tenant_id' => $tenant->id, 'name' => 'Main', 'currency' => 'ILS']);
+        $user = User::create([
+            'tenant_id' => $tenant->id, 'name' => 'Owner', 'username' => 'owner',
+            'password' => 'password123', 'active' => true,
+        ]);
+        $user->stores()->attach($store->id, ['role' => 'owner']);
+
+        return [$tenant, $user, $store];
+    }
+
+    private function tenantPayload(): array
+    {
+        return [
+            'name' => 'New Shop', 'companyCode' => 'new-shop', 'ownerName' => 'New Owner',
+            'ownerUsername' => 'owner', 'ownerEmail' => 'owner@new-shop.test',
+            'ownerPassword' => 'owner-password', 'branchName' => 'Main branch',
+            'plan' => 'trial', 'status' => 'active', 'city' => 'Ramallah',
+        ];
+    }
+}

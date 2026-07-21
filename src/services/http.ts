@@ -1,4 +1,5 @@
 import { runtimeConfig } from "@/config/env";
+import { authTokens, type AuthScope } from "@/services/authTokens";
 
 export interface ApiErrorBody {
   error?: {
@@ -23,6 +24,7 @@ export class ApiError extends Error {
 
 interface RequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
+  auth?: AuthScope | false;
 }
 
 function requestUrl(path: string) {
@@ -46,12 +48,19 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
   if (options.body !== undefined) headers.set("Content-Type", "application/json");
+  if (options.auth) {
+    const token = authTokens.get(options.auth);
+    if (!token) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required");
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const { auth: _auth, body, ...fetchOptions } = options;
 
   const response = await fetch(requestUrl(path), {
-    ...options,
+    ...fetchOptions,
     headers,
     credentials: "include",
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   const payload = await parseResponse(response);
 
@@ -71,4 +80,3 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
   return envelope as T;
 }
-

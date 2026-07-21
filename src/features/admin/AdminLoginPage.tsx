@@ -15,8 +15,8 @@ import { toast } from "sonner";
 export default function AdminLoginPage() {
   const { t, locale, setLocale } = useI18n();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("admin@cashier.app");
-  const [password, setPassword] = useState("password");
+  const [email, setEmail] = useState("admin@palsync.test");
+  const [password, setPassword] = useState("admin123");
   const [loading, setLoading] = useState(false);
 
   const onSubmit = async (e: React.FormEvent) => {

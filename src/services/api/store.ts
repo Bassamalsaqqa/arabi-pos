@@ -203,7 +203,7 @@ export const storeApi = {
   listCategoryPresets: () =>
     ok<string[]>(cloneStore(syncStoreShape(getActiveStore())).settings!.presets.categories),
   listUsers: () => ok<User[]>(visibleUsers()),
-  createUser: (data: Omit<User, "id" | "storeId" | "createdAt"> & { storeId?: string; storeIds?: string[]; tenantId?: string }) => {
+  createUser: (data: Omit<User, "id" | "storeId" | "createdAt"> & { storeId?: string; storeIds?: string[]; tenantId?: string; password?: string }) => {
     const activeStore = getActiveStore();
     const tenantId = data.tenantId ?? getCurrentTenantId() ?? activeStore.tenantId;
     const storeId = data.storeId ?? activeStore.id;

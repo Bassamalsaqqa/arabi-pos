@@ -12,6 +12,7 @@ import { AuthProvider } from "@/app/AuthProvider";
 import { StoreProvider } from "@/app/StoreProvider";
 import { ProtectedRoute } from "@/app/ProtectedRoute";
 import { AppShell } from "@/app/AppShell";
+import type { AppAbility } from "@/app/abilities";
 
 import AdminProtectedRoute from "@/features/admin/AdminProtectedRoute";
 import NotFound from "./pages/NotFound";
@@ -53,8 +54,8 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false } },
 });
 
-const Protected = ({ children }: { children: React.ReactNode }) => (
-  <ProtectedRoute>
+const Protected = ({ children, ability }: { children: React.ReactNode; ability?: AppAbility }) => (
+  <ProtectedRoute ability={ability}>
     <AppShell>{children}</AppShell>
   </ProtectedRoute>
 );
@@ -82,18 +83,18 @@ const App = () => (
                   <Route path="/admin/invoices" element={<Admin><AdminInvoicesPage /></Admin>} />
                   <Route path="/admin/audit" element={<Admin><AdminAuditPage /></Admin>} />
                   <Route path="/" element={<Protected><DashboardPage /></Protected>} />
-                  <Route path="/pos" element={<Protected><PosPage /></Protected>} />
-                  <Route path="/orders" element={<Protected><OrdersPage /></Protected>} />
-                  <Route path="/categories" element={<Protected><CategoriesPage /></Protected>} />
-                  <Route path="/products" element={<Protected><ProductsPage /></Protected>} />
-                  <Route path="/modifiers" element={<Protected><ModifiersPage /></Protected>} />
-                  <Route path="/cash-sessions" element={<Protected><CashSessionsPage /></Protected>} />
-                  <Route path="/reports" element={<Protected><ReportsPage /></Protected>} />
-                  <Route path="/expenses" element={<Protected><ExpensesPage /></Protected>} />
-                  <Route path="/supplier-bills" element={<Protected><SupplierBillsPage /></Protected>} />
-                  <Route path="/customer-debts" element={<Protected><CustomerDebtsPage /></Protected>} />
-                  <Route path="/settings" element={<Protected><SettingsPage /></Protected>} />
-                  <Route path="/users" element={<Protected><UsersPage /></Protected>} />
+                  <Route path="/pos" element={<Protected ability="pos.sell"><PosPage /></Protected>} />
+                  <Route path="/orders" element={<Protected ability="pos.sell"><OrdersPage /></Protected>} />
+                  <Route path="/categories" element={<Protected ability="catalog.write"><CategoriesPage /></Protected>} />
+                  <Route path="/products" element={<Protected ability="catalog.write"><ProductsPage /></Protected>} />
+                  <Route path="/modifiers" element={<Protected ability="catalog.write"><ModifiersPage /></Protected>} />
+                  <Route path="/cash-sessions" element={<Protected ability="pos.sell"><CashSessionsPage /></Protected>} />
+                  <Route path="/reports" element={<Protected ability="reports.read"><ReportsPage /></Protected>} />
+                  <Route path="/expenses" element={<Protected ability="expenses.write"><ExpensesPage /></Protected>} />
+                  <Route path="/supplier-bills" element={<Protected ability="bills.pay"><SupplierBillsPage /></Protected>} />
+                  <Route path="/customer-debts" element={<Protected ability="pos.sell"><CustomerDebtsPage /></Protected>} />
+                  <Route path="/settings" element={<Protected ability="settings.manage"><SettingsPage /></Protected>} />
+                  <Route path="/users" element={<Protected ability="users.manage"><UsersPage /></Protected>} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
                 </Suspense>

@@ -1,0 +1,237 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Store;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class IdentityApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_login_returns_token_and_requires_store_selection_for_multi_store_user(): void
+    {
+        [$tenant, $user, $first, $second] = $this->identity('owner');
+        $user->stores()->attach($second, ['role' => 'manager']);
+
+        $response = $this->postJson('/api/v1/auth/login', [
+            'companyCode' => $tenant->company_code,
+            'username' => $user->username,
+            'password' => 'password',
+        ])->assertOk();
+
+        $response
+            ->assertJsonPath('data.user.id', $user->id)
+            ->assertJsonPath('data.selectedStore', null)
+            ->assertJsonCount(2, 'data.stores')
+            ->assertJsonStructure(['data' => ['token', 'user', 'tenant', 'stores', 'selectedStore', 'abilities']]);
+
+        $this->withToken($response->json('data.token'))->getJson('/api/v1/store')
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'store_context_required');
+    }
+
+    public function test_single_store_login_selects_store_and_exposes_role_abilities(): void
+    {
+        [$tenant, $user, $store] = $this->identity('cashier');
+
+        $response = $this->postJson('/api/v1/auth/login', [
+            'companyCode' => $tenant->company_code,
+            'username' => $user->username,
+            'password' => 'password',
+        ])->assertOk();
+
+        $response
+            ->assertJsonPath('data.selectedStore.id', $store->id)
+            ->assertJsonPath('data.user.role', 'cashier')
+            ->assertJsonFragment(['pos.sell']);
+        $this->assertNotContains('settings.manage', $response->json('data.abilities'));
+    }
+
+    public function test_store_selection_rejects_cross_tenant_store(): void
+    {
+        [$tenant, $user] = $this->identity('owner');
+        [, , $foreignStore] = $this->identity('owner', 'other-company');
+        $token = $this->login($tenant, $user);
+
+        $this->withToken($token)->postJson('/api/v1/auth/select-store', ['storeId' => $foreignStore->id])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'store_not_allowed');
+    }
+
+    public function test_selected_store_context_scopes_reads_and_writes(): void
+    {
+        [$tenant, $user, $first, $second] = $this->identity('owner');
+        $user->stores()->attach($second, ['role' => 'owner']);
+        $token = $this->login($tenant, $user);
+
+        $this->withToken($token)->postJson('/api/v1/auth/select-store', ['storeId' => $second->id])
+            ->assertOk()
+            ->assertJsonPath('data.selectedStore.id', $second->id);
+
+        $this->withToken($token)->getJson('/api/v1/store')
+            ->assertOk()
+            ->assertJsonPath('data.id', $second->id);
+
+        $this->withToken($token)->patchJson('/api/v1/store', ['name' => 'Updated second'])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Updated second');
+
+        $this->assertDatabaseHas('stores', ['id' => $second->id, 'name' => 'Updated second']);
+        $this->assertDatabaseHas('stores', ['id' => $first->id, 'name' => 'Main store']);
+    }
+
+    public function test_cashier_cannot_update_store_settings(): void
+    {
+        [$tenant, $user] = $this->identity('cashier');
+
+        $this->withToken($this->login($tenant, $user))->patchJson('/api/v1/store', ['name' => 'Forbidden'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'forbidden');
+    }
+
+    public function test_owner_manages_only_users_in_selected_store(): void
+    {
+        [$tenant, $owner, $store] = $this->identity('owner');
+        [, $foreignUser] = $this->identity('owner', 'foreign-company');
+        $token = $this->login($tenant, $owner);
+
+        $created = $this->withToken($token)->postJson('/api/v1/users', [
+            'name' => 'New Cashier',
+            'username' => 'cashier1',
+            'password' => 'password123',
+            'role' => 'cashier',
+        ])->assertCreated()->assertJsonPath('data.storeId', $store->id);
+
+        $createdId = $created->json('data.id');
+        $this->withToken($token)->getJson('/api/v1/users')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonMissing(['id' => $foreignUser->id]);
+
+        $this->withToken($token)->patchJson('/api/v1/users/'.$foreignUser->id, ['name' => 'Intrusion'])
+            ->assertNotFound();
+        $this->assertDatabaseHas('users', ['id' => $foreignUser->id, 'name' => 'Test User']);
+
+        $this->withToken($token)->patchJson('/api/v1/users/'.$createdId, ['role' => 'manager'])
+            ->assertOk()
+            ->assertJsonPath('data.role', 'manager');
+    }
+
+    public function test_user_management_protects_self_and_last_owner(): void
+    {
+        [$tenant, $owner] = $this->identity('owner');
+        $token = $this->login($tenant, $owner);
+
+        $this->withToken($token)->patchJson('/api/v1/users/'.$owner->id, ['active' => false])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'cannot_deactivate_self');
+
+        $this->withToken($token)->patchJson('/api/v1/users/'.$owner->id, ['role' => 'manager'])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'last_owner_required');
+    }
+
+    public function test_manager_and_cashier_cannot_manage_users(): void
+    {
+        foreach (['manager', 'cashier'] as $role) {
+            [$tenant, $user] = $this->identity($role, $role.'-company');
+            $this->withToken($this->login($tenant, $user))->getJson('/api/v1/users')
+                ->assertForbidden()
+                ->assertJsonPath('error.code', 'forbidden');
+        }
+    }
+
+    public function test_suspended_tenant_and_invalid_credentials_are_rejected(): void
+    {
+        [$tenant, $user] = $this->identity('owner');
+        $tenant->update(['status' => 'suspended']);
+
+        $this->postJson('/api/v1/auth/login', [
+            'companyCode' => $tenant->company_code, 'username' => $user->username, 'password' => 'password',
+        ])->assertForbidden()->assertJsonPath('error.code', 'tenant_suspended');
+
+        $tenant->update(['status' => 'active']);
+        $this->postJson('/api/v1/auth/login', [
+            'companyCode' => $tenant->company_code, 'username' => $user->username, 'password' => 'wrong-password',
+        ])->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
+    }
+
+    public function test_logout_revokes_only_current_token(): void
+    {
+        [$tenant, $user] = $this->identity('owner');
+        $token = $this->login($tenant, $user);
+
+        $this->withToken($token)->postJson('/api/v1/auth/logout')->assertNoContent();
+        $this->withToken($token)->getJson('/api/v1/auth/me')->assertUnauthorized();
+    }
+
+    public function test_existing_token_is_rejected_after_tenant_suspension(): void
+    {
+        [$tenant, $user] = $this->identity('owner');
+        $token = $this->login($tenant, $user);
+        $tenant->update(['status' => 'suspended']);
+
+        $this->withToken($token)->getJson('/api/v1/auth/me')
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'tenant_suspended');
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_store_settings_have_complete_defaults_and_persist_updates(): void
+    {
+        [$tenant, $user, $store] = $this->identity('owner');
+        $token = $this->login($tenant, $user);
+        $defaults = $this->withToken($token)->getJson('/api/v1/store/settings')
+            ->assertOk()
+            ->assertJsonStructure(['data' => ['profile', 'appearance', 'sidebar', 'currency', 'localization', 'payments', 'receipt', 'roles', 'presets', 'operations']]);
+
+        $settings = $defaults->json('data');
+        $settings['profile']['storeName'] = 'Configured Store';
+        $settings['appearance']['primary'] = '10 70% 50%';
+
+        $this->withToken($token)->patchJson('/api/v1/store/settings', ['settings' => $settings])
+            ->assertOk()
+            ->assertJsonPath('data.profile.storeName', 'Configured Store');
+        $this->assertDatabaseHas('stores', ['id' => $store->id, 'name' => 'Configured Store']);
+    }
+
+    /** @return array{Tenant, User, Store, Store} */
+    private function identity(string $role, string $code = 'demo-company'): array
+    {
+        $tenant = Tenant::create([
+            'company_code' => $code,
+            'name' => ucfirst(str_replace('-', ' ', $code)),
+            'owner_name' => 'Owner',
+            'owner_email' => $code.'@example.test',
+            'city' => 'Ramallah',
+            'plan' => 'trial',
+            'status' => 'active',
+        ]);
+        $first = Store::create(['tenant_id' => $tenant->id, 'name' => 'Main store', 'currency' => 'ILS']);
+        $second = Store::create(['tenant_id' => $tenant->id, 'name' => 'Second store', 'currency' => 'ILS']);
+        $user = User::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Test User',
+            'username' => 'owner',
+            'password' => Hash::make('password'),
+            'active' => true,
+        ]);
+        $user->stores()->attach($first, ['role' => $role]);
+
+        return [$tenant, $user, $first, $second];
+    }
+
+    private function login(Tenant $tenant, User $user): string
+    {
+        return $this->postJson('/api/v1/auth/login', [
+            'companyCode' => $tenant->company_code,
+            'username' => $user->username,
+            'password' => 'password',
+        ])->assertOk()->json('data.token');
+    }
+}
