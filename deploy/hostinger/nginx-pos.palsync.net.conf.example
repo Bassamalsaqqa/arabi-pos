@@ -24,9 +24,8 @@ server {
     client_max_body_size 5m;
 
     location ^~ /api/ {
-        alias /var/www/arabi-pos/current/backend/public/;
-        try_files $uri $uri/ @laravel;
         limit_req zone=arabi_pos_api burst=60 nodelay;
+        try_files __arabi_pos_api_never_exists__ @laravel;
     }
 
     location @laravel {

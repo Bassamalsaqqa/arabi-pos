@@ -1,93 +1,106 @@
-# Production Readiness
+# Production Readiness Assessment
 
-Last reviewed: 2026-07-20.
+Last reviewed: 2026-07-21.
 
-## Decision
+## Decision And Topology
 
-Arabi POS will be delivered as one product at `https://pos.palsync.net`.
+Arabi POS is one same-origin product at `https://pos.palsync.net`:
 
-- `/` serves the Vite/React application.
-- `/api/v1/*` serves the Laravel JSON API.
+- React/Vite serves `/`.
+- Laravel serves JSON under `/api/v1`.
 - MySQL is the durable source of truth.
-- Mock mode remains available for local demos only.
-- Production must never use browser mock data as business persistence.
-- Supabase is not part of the architecture.
-- Backend scaffold: Laravel 12 on PHP 8.2 locally. Upgrade the Hostinger VPS
-  and application to PHP 8.3 + Laravel 13 before broad production launch.
+- Mock mode is explicit demo/test behavior only.
+- Production remote mode fails closed and never falls back to mock data.
+- Supabase is not used.
 
-The recommended Hostinger target is a VPS. Static hosting is sufficient for
-the demo frontend but is not sufficient for a multi-client POS because it
-cannot enforce identity, tenant isolation, authorization, receipt sequencing,
-or atomic financial transactions.
+Production requires a Hostinger VPS. Static/shared hosting is suitable only for
+the mock demo because it cannot enforce tenant isolation, authorization,
+receipt sequencing, transactional financial writes, or backups.
 
-## Current Readiness
+## Current Assessment
 
-| Area | Assessment |
-| --- | --- |
-| Product demo | Strong |
-| Frontend architecture | Good foundation |
-| RTL/LTR and Western digits | Implemented |
-| POS workflow surface | Broad mock coverage |
-| Durable persistence | Not implemented |
-| Authentication and authorization | Demo only |
-| Tenant isolation | Mock-level and incomplete for writes |
-| Transaction integrity | Not implemented |
-| Operations and observability | Not implemented |
-| Real-client production readiness | Not ready |
+| Area | Assessment | Evidence |
+|---|---|---|
+| Frontend architecture | Implemented | API boundary, feature modules, providers, strict TypeScript |
+| Arabic RTL / English LTR | Implemented | Provider-owned direction and browser direction test |
+| Western digits | Implemented | Shared formatters, normalized inputs, unit coverage |
+| Authentication / RBAC | Implemented | Sanctum tokens, revocation, roles, route guards |
+| Tenant/store isolation | Implemented | Auth-derived scope and cross-tenant feature tests |
+| Catalog / inventory | Implemented | Archive semantics and append-only stock ledger |
+| POS transaction integrity | Implemented | Server totals, snapshots, locks, idempotency, receipt sequence |
+| Cash / refunds / debts | Implemented | Transactional reversal and reconciliation tests |
+| Suppliers / reports | Implemented | Idempotent ledgers, snapshot reporting, CSV export |
+| Platform administration | Implemented | Persisted plans, subscriptions, invoices, audit |
+| Offline policy | Implemented | Visible status and financial writes blocked offline |
+| Local browser E2E | Implemented | Merchant sale, direction, platform admin against Laravel |
+| Deployment operations | Repository-ready | Atomic release, backup, restore, rollback, services, CI |
+| Hostinger staging evidence | Not yet available | Requires VPS, DNS, TLS, and GitHub environments |
+| Hardware acceptance | Not yet available | Requires selected scanner/printer/tablet models |
+| Real-client readiness | Not approved | Staging and pilot gates remain mandatory |
 
-## Release Blockers
+## Backend Guarantees
 
-1. Real password authentication and revocable sessions.
-2. Server-enforced tenant/store scope and RBAC on every endpoint.
-3. Transactional order, payment, stock, debt, refund, void, and cash-session writes.
-4. Durable MySQL persistence, migrations, backups, and restore drills.
-5. Per-store receipt sequencing and idempotent checkout requests.
-6. Production error handling, monitoring, audit logs, and deployment rollback.
-7. End-to-end tests against the real API in Arabic and English.
-8. A documented offline policy. MVP will block writes while offline rather
-   than silently queueing financial transactions.
+- Every business query and mutation is scoped from authenticated tenant/store
+  context; client-supplied store identity is not trusted.
+- Checkout recalculates prices and totals server-side using persisted catalog
+  values and commits order, payments, debt, stock, and receipt number together.
+- Financial retry points use idempotency keys and reject key reuse with a
+  different request body.
+- Completed order items retain product, name, unit price, modifier, cost, and
+  line-total snapshots.
+- Completed orders require an explicit open cash session. Cash tender/change
+  and debt-customer requirements are server enforced.
+- Refunds and voids are linked, audited reversal transactions; historical
+  catalog and order records are not hard deleted.
+- Login has a strict Laravel throttle and all API routes have a user/IP keyed
+  application throttle in addition to the planned Nginx edge limit.
+- The health endpoint checks database connectivity and returns JSON `503` when
+  persistence is unavailable.
 
-## MVP Decisions
+## MVP Product Decisions
 
-- Currency: ILS is the operational MVP currency. The frontend may retain
-  display configuration for other currencies, but the backend will not perform
-  conversion.
-- Tax: no tax calculation in MVP. Prices are tax-inclusive or tax-neutral.
-- Card: card is a bookkeeping payment method in MVP, not a payment gateway.
-- Cash sessions: one open session per cashier and store. Every completed POS
-  order requires an explicit open `cashSessionId`.
-- Receipt numbers: unique, sequential per store, allocated transactionally.
-- Orders: completed orders are immutable. Refunds are separate linked orders;
-  voiding requires permission, reason, actor, timestamp, and audit entry.
-- Catalog deletion: archive/soft-delete only when historical references exist.
-- Offline: product browsing may remain visible, but production writes are
-  disabled when the API is unreachable until an offline transaction design is
-  explicitly implemented.
-- Admin/SaaS billing: manual administration only for MVP. No payment gateway.
+- Currency: ILS operationally; no currency conversion.
+- Tax: no separate tax calculation. Prices are tax-inclusive/tax-neutral.
+- Card: bookkeeping payment method, not a payment gateway.
+- Receipt sequence: transactional and per store.
+- Offline: reads already in memory may remain visible; writes are blocked.
+- Platform billing: manual administration; no payment gateway.
+- PDF export and unattended/raw ESC/POS printing are deferred. Daily CSV and
+  browser receipt printing are the implemented MVP paths.
 
-## Quality Gates
+## Local Verification Evidence
 
-A production release cannot proceed until all gates pass:
+- Laravel SQLite: 46 tests, 404 assertions; MySQL-only race skipped.
+- XAMPP MariaDB 10.4: 47 tests, 409 assertions, including two-process checkout.
+- Frontend: strict TypeScript compile and 58 unit tests.
+- Browser: 3 Playwright real-API critical paths, including authenticated sidebar
+  geometry in Arabic RTL and English LTR.
+- Build: fail-closed remote production bundle passes.
+- Security advisories: npm and Composer report none.
+- Static quality: Pint passes; ESLint has no errors and 24 development-only
+  Fast Refresh structure warnings.
 
-- Frontend build, lint, unit tests, and E2E tests pass in CI.
-- Laravel unit/feature tests pass against an isolated MySQL test database.
-- Cross-store access tests return `403` or `404` for every resource family.
-- Duplicate checkout idempotency tests produce exactly one order.
-- Cash reconciliation and refund tests match known fixtures to the cent.
-- Database backup restoration is tested on staging.
-- HTTPS, secure cookies/tokens, rate limits, security headers, logs, and uptime
-  alerts are verified on staging.
-- A pilot store reconciles every shift successfully before wider onboarding.
+## Required External Gates
 
-## Known Frontend Risks To Remove During Wiring
+Repository readiness is not deployment approval. Before client data is accepted:
 
-- Mock passwords and localStorage admin sessions are not security controls.
-- Ability strings are informational and routes are not permission-gated.
-- Some mock mutations find records by id without store scope.
-- Held carts/favorites use global browser keys and must be namespaced by store/user.
-- Several mock APIs still hard-remove categories, modifiers, or expenses.
-- Cash-session seed fallbacks infer orders by time instead of explicit linkage.
-- Estimated profit uses current product cost instead of a sale-time cost snapshot.
-- TypeScript strict mode is disabled.
-- There is no application error boundary, production telemetry, PWA strategy,
-  or route-level bundle splitting in the current baseline.
+1. Provision Hostinger staging, DNS, HTTPS, PHP-FPM, and MySQL.
+2. Run migrations and the same-origin Playwright/smoke suite on staging.
+3. Verify security headers, rate limits, logs, monitoring, and alert delivery.
+4. Create an encrypted off-host backup and complete an isolated restore drill.
+5. Deploy two releases and complete an application rollback drill.
+6. Test Arabic and English on the supported tablet/mobile browser matrix.
+7. Test the selected keyboard-wedge scanners and 80mm printer/driver models.
+8. Pilot one store and reconcile every shift for seven consecutive days.
+
+Track evidence and status in `docs/PRODUCTION_CHECKLIST.md`. Operational commands
+and file placement are in `docs/HOSTINGER_DEPLOYMENT.md`.
+
+## Residual Engineering Risks
+
+- The shared frontend entry chunk remains about 518 kB minified.
+- Exact typography currently depends on Google Fonts, with system fallbacks.
+- Browser printing depends on OS/browser driver configuration.
+- There is intentionally no offline financial-write queue.
+- Laravel 13 validation remains planned before broad launch; the current Laravel
+  12 backend is verified locally on PHP 8.2 and production assets target PHP 8.3.

@@ -159,7 +159,7 @@ function PayDialog({ open, customer, onClose, onSubmit }: { open: boolean; custo
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={amt <= 0 || (customer && amt > customer.totalDebt)} onClick={() => { onSubmit(amt); setAmt(0); }}>{t("common.confirm")}</Button>
+          <Button disabled={amt <= 0 || Boolean(customer && amt > customer.totalDebt)} onClick={() => { onSubmit(amt); setAmt(0); }}>{t("common.confirm")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

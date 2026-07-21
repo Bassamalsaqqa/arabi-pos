@@ -2,7 +2,7 @@ import type { PlanDefinition, PlatformAuditLog, PlatformInvoice, Subscription } 
 import { apiRequest } from "@/services/http";
 import type { AuditFilters, CreateInvoicePayload, InvoiceFilters, SubscriptionFilters } from "./platformBilling";
 
-function query(params: Record<string, string | number | undefined>): string {
+function query<T extends object>(params: T): string {
   const search = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== "all") search.set(key, String(value));

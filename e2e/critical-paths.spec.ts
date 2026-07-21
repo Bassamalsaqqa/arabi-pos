@@ -38,13 +38,31 @@ test("merchant completes a cash sale against Laravel", async ({ page, request })
   await expect(page.getByText("Sale completed")).toBeVisible();
 });
 
-test("locale controls document direction", async ({ page }) => {
+test("locale controls document and authenticated sidebar direction", async ({ page }) => {
   await page.goto("/login");
   await page.evaluate(() => localStorage.setItem("pos.locale", "ar"));
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await page.locator("#companyCode").fill("demo-shop");
+  await page.locator("#username").fill("owner");
+  await page.locator("#password").fill("owner123");
+  await page.locator('button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/pos$/);
+
+  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  await expect(sidebar).toBeVisible();
+  await expect.poll(async () => {
+    const box = await sidebar.boundingBox();
+    const layoutWidth = await page.evaluate(() => document.documentElement.clientWidth);
+    return box ? Math.round(layoutWidth - box.x - box.width) : -1;
+  }).toBeGreaterThanOrEqual(0);
+  const rtlBox = await sidebar.boundingBox();
+  const layoutWidth = await page.evaluate(() => document.documentElement.clientWidth);
+  expect(rtlBox ? layoutWidth - rtlBox.x - rtlBox.width : Number.POSITIVE_INFINITY).toBeLessThanOrEqual(20);
+
   await page.locator('input[type="checkbox"][aria-label]').first().uncheck();
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await expect.poll(async () => Math.round((await sidebar.boundingBox())?.x ?? -1)).toBe(0);
 });
 
 test("platform admin reads persisted plans", async ({ page, request }) => {

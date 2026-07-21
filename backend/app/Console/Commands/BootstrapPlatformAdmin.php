@@ -13,8 +13,8 @@ class BootstrapPlatformAdmin extends Command
 
     public function handle(): int
     {
-        $password = $this->option('password') ?: $this->secret('Password (minimum 12 characters)');
-        $minimum = app()->isProduction() ? 12 : 8;
+        $minimum = config('app.env') === 'production' ? 12 : 8;
+        $password = $this->option('password') ?: $this->secret("Password (minimum {$minimum} characters)");
         if (! is_string($password) || strlen($password) < $minimum) {
             $this->error("Password must contain at least {$minimum} characters.");
 

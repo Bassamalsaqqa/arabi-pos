@@ -146,7 +146,7 @@ Local gate verified on 2026-07-21: remote mode reports API reachability in both
 merchant and platform shells, blocks writes while offline, and never falls back
 to mock data. Browser preferences are namespaced by tenant/store/user. The
 Playwright suite rebuilds an isolated SQLite database and passes merchant cash
-checkout, Arabic/English document direction, and persisted platform-plan flows
+checkout, authenticated Arabic/English sidebar direction, and persisted platform-plan flows
 against Laravel. Unit tests cover network write blocking and preference keys.
 
 Remaining exit-gate work is environmental: rerun the same suite against the

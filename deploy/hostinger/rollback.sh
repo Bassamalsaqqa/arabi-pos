@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+DEPLOY_ENV="${ARABI_POS_DEPLOY_ENV:-/etc/arabi-pos/deploy.env}"
+test -r "$DEPLOY_ENV" || { echo "Cannot read $DEPLOY_ENV" >&2; exit 1; }
+set -a
+# shellcheck disable=SC1090
+source "$DEPLOY_ENV"
+set +a
+
 ROOT="${ARABI_POS_ROOT:-/var/www/arabi-pos}"
 target="${1:-}"
 test -d "$ROOT/releases/$target" || { echo "Usage: $0 <release-directory-name>" >&2; exit 1; }

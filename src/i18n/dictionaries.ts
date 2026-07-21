@@ -55,6 +55,7 @@ const ar = {
   "common.empty": "لا توجد بيانات",
   "common.today": "اليوم",
   "common.yesterday": "أمس",
+  "common.error": "تعذر إكمال العملية",
   "common.all": "الكل",
   "common.active": "مفعل",
   "common.inactive": "موقوف",
@@ -561,7 +562,7 @@ const ar = {
   "reports.export.csv": "CSV",
   "reports.export.pdf": "PDF",
   "reports.export.print": "طباعة",
-  "reports.export.mock": "تصدير تجريبي فقط",
+  "reports.export.mock": "تصدير PDF والطباعة غير متاحين بعد",
 
   "admin.nav.overview": "نظرة عامة",
   "admin.nav.tenants": "الشركات",
@@ -710,6 +711,7 @@ const en: Record<TranslationKey, string> = {
   "common.empty": "No data",
   "common.today": "Today",
   "common.yesterday": "Yesterday",
+  "common.error": "The operation could not be completed",
   "common.all": "All",
   "common.active": "Active",
   "common.inactive": "Inactive",
@@ -1204,7 +1206,7 @@ const en: Record<TranslationKey, string> = {
   "reports.export.csv": "CSV",
   "reports.export.pdf": "PDF",
   "reports.export.print": "Print",
-  "reports.export.mock": "Mock export only",
+  "reports.export.mock": "PDF and print export are not available yet",
 
   "admin.nav.overview": "Overview",
   "admin.nav.tenants": "Tenants",

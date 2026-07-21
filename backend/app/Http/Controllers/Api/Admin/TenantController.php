@@ -44,7 +44,7 @@ class TenantController extends Controller
             'ownerName' => ['required', 'string', 'max:120'],
             'ownerUsername' => ['required', 'string', 'max:80'],
             'ownerEmail' => ['required', 'email', 'max:190', 'unique:tenants,owner_email'],
-            'ownerPassword' => ['required', 'string', 'min:'.(app()->isProduction() ? 12 : 8), 'max:255'],
+            'ownerPassword' => ['required', 'string', 'min:'.(config('app.env') === 'production' ? 12 : 8), 'max:255'],
             'plan' => ['sometimes', Rule::in(['trial', 'basic', 'pro'])],
             'status' => ['sometimes', Rule::in(['trial', 'active', 'suspended'])],
             'city' => ['nullable', 'string', 'max:80'],

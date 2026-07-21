@@ -228,6 +228,27 @@ Phase 7 - Hostinger Staging And Operations.
   passed 3 tests; remote production build passed; npm and Composer audits both
   report no known vulnerabilities; all deployment shell scripts parse under
   Git for Windows Bash.
+- Continued the completion audit with the entire Laravel suite on XAMPP
+  MariaDB 10.4: all 45 tests and 396 assertions passed, including the real
+  two-process duplicate-checkout test.
+- Added a user/IP-keyed Laravel throttle to all `/api/v1` routes; login retains
+  its stricter five-per-minute throttle and Nginx retains its edge limit.
+- Enabled strict TypeScript permanently after a strict compile passed without
+  errors. Removed the unused fail-closed adapter and hid the obsolete mock-plan
+  warning in remote mode.
+- Replaced the stale pre-backend production assessment with current guarantees,
+  verification evidence, MVP boundaries, and external release gates.
+- Disabled Laravel's unused local temporary storage routes by default. Hardened
+  Nginx API routing so `/api/*` can never resolve PHP as a static file, and made
+  the smoke test probe explicitly for PHP source exposure.
+- Converted remaining semantic spacing/alignment in shared menus, commands,
+  alerts, pagination, tables, sheets, and sidebar actions to logical RTL/LTR
+  utilities. The authenticated Playwright direction test now proves the sidebar
+  is on the right in Arabic and left in English.
+- Current verification after this audit: SQLite 46 tests / 404 assertions;
+  XAMPP MariaDB 47 tests / 409 assertions including process concurrency; strict
+  TypeScript and 58 frontend tests pass; Playwright 3/3 passes; lint has 24
+  warnings and no errors.
 
 Next exact step: provision the Hostinger staging VPS using
 `docs/HOSTINGER_DEPLOYMENT.md`, configure DNS/TLS and protected GitHub staging

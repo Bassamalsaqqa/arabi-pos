@@ -238,7 +238,7 @@ interface ProductCardProps {
   onClick: (product: Product) => void;
   money: (amount: number) => string;
   locale: string;
-  t: (key: string) => string;
+  t: ReturnType<typeof useI18n>["t"];
 }
 
 function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, locale, t }: ProductCardProps) {

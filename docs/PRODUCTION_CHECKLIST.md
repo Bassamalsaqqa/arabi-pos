@@ -8,11 +8,13 @@ physical hardware. Do not accept client data until every release gate is PASS.
 
 | Gate | Status | Evidence / next action |
 |---|---|---|
-| Frontend typecheck, unit tests, lint, remote build | PASS | Local checks; lint has warnings only |
-| Laravel SQLite suite | PASS | 44 tests, 389 assertions; MySQL-only case skipped |
-| Concurrent checkout on MariaDB | PASS | Two-process idempotency test recorded in handoff |
-| Real-API browser critical paths | PASS | 3 Playwright tests against isolated Laravel DB |
+| Frontend strict typecheck, unit tests, lint, remote build | PASS | Strict compile and 58 tests; lint has warnings only |
+| Laravel SQLite suite | PASS | 46 tests, 404 assertions; MySQL-only case skipped |
+| Complete Laravel suite on MariaDB 10.4 | PASS | 47 tests, 409 assertions, including process race |
+| Real-API browser critical paths | PASS | 3 tests, including authenticated RTL/LTR sidebar geometry |
 | Production npm dependency audit | PASS | 0 vulnerabilities after non-breaking repair |
+| Composer dependency audit | PASS | No known advisories |
+| Laravel and Nginx API throttles | READY | Verify effective limits on staging |
 | Hostinger release scripts and process configs | READY | Install using deployment runbook |
 | CI staging deployment | READY | Configure protected GitHub environment secrets |
 | Hostinger DNS, TLS, Nginx, PHP-FPM, MySQL | BLOCKED | Requires VPS and DNS access |

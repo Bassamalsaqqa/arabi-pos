@@ -13,6 +13,7 @@ class HealthEndpointTest extends TestCase
         $response
             ->assertOk()
             ->assertHeader('content-type', 'application/json')
+            ->assertHeader('x-ratelimit-limit', '180')
             ->assertJsonPath('data.status', 'ok')
             ->assertJsonPath('data.database', 'ok')
             ->assertJsonPath('data.service', 'arabi-pos-api')
@@ -25,5 +26,18 @@ class HealthEndpointTest extends TestCase
         $this->getJson('/api/v1/not-a-route')
             ->assertNotFound()
             ->assertHeader('content-type', 'application/json');
+    }
+
+    public function test_login_is_rate_limited_with_a_json_error(): void
+    {
+        $credentials = [];
+
+        foreach (range(1, 5) as $attempt) {
+            $this->postJson('/api/v1/auth/login', $credentials)->assertUnprocessable();
+        }
+
+        $this->postJson('/api/v1/auth/login', $credentials)
+            ->assertTooManyRequests()
+            ->assertJsonPath('error.code', 'rate_limited');
     }
 }

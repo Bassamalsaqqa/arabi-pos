@@ -33,7 +33,7 @@ class UserController extends Controller
                 Rule::unique('users')->where(fn ($query) => $query->where('tenant_id', $store->tenant_id)),
             ],
             'email' => ['nullable', 'email', 'max:190'],
-            'password' => ['required', 'string', 'min:8', 'max:255'],
+            'password' => ['required', 'string', 'min:'.(config('app.env') === 'production' ? 12 : 8), 'max:255'],
             'role' => ['required', Rule::in(['owner', 'manager', 'cashier'])],
         ]);
 
@@ -69,7 +69,7 @@ class UserController extends Controller
             ],
             'role' => ['sometimes', Rule::in(['owner', 'manager', 'cashier'])],
             'active' => ['sometimes', 'boolean'],
-            'password' => ['sometimes', 'required', 'string', 'min:8', 'max:255'],
+            'password' => ['sometimes', 'required', 'string', 'min:'.(config('app.env') === 'production' ? 12 : 8), 'max:255'],
         ]);
 
         if (($validated['active'] ?? true) === false && $user->is($request->user())) {

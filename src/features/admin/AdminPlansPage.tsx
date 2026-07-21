@@ -14,6 +14,7 @@ import { Info, Pencil, Check, Layers, Sparkles, Crown, Leaf } from "lucide-react
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { AdminPageHeader } from "./components/AdminBits";
+import { runtimeConfig } from "@/config/env";
 
 const PLAN_ICON: Record<TenantPlan, JSX.Element> = {
   trial: <Leaf className="h-5 w-5" />,
@@ -36,10 +37,12 @@ export default function AdminPlansPage() {
         icon={<Layers className="h-6 w-6" />}
       />
 
-      <div className="mb-4 flex items-start gap-2 rounded-xl border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-sm text-[hsl(var(--warning-foreground))]">
-        <Info className="h-4 w-4 mt-0.5 shrink-0 text-[hsl(var(--warning))]" />
-        <span>{t("admin.plans.mockOnly")}</span>
-      </div>
+      {runtimeConfig.isDemo && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-sm text-[hsl(var(--warning-foreground))]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--warning))]" />
+          <span>{t("admin.plans.mockOnly")}</span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {plans.map((p) => {
@@ -54,7 +57,7 @@ export default function AdminPlansPage() {
             >
               {featured && (
                 <div
-                  className="absolute top-0 end-0 px-3 py-1 text-[10px] uppercase tracking-wider font-bold text-primary-foreground rounded-bl-xl"
+                  className="absolute top-0 end-0 rounded-bs-xl px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-primary-foreground"
                   style={{ background: "var(--gradient-primary)" }}
                 >
                   ★ {t("admin.plan.pro")}

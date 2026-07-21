@@ -101,6 +101,10 @@ sudo systemctl status arabi-pos-worker arabi-pos-scheduler arabi-pos-backup.time
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
+The API location never serves files directly. Keep its forced front-controller
+routing intact; the smoke test probes `/api/index.php` and fails if PHP source
+could be exposed.
+
 The cron example is only a scheduler fallback when systemd is unavailable. Do
 not run cron and the scheduler service simultaneously.
 
