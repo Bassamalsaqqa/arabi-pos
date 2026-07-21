@@ -18,7 +18,7 @@ React + Laravel + MySQL product at `pos.palsync.net`.
 
 ## Current Phase
 
-Phase 3 - Transaction Kernel exit gate, then Phase 4.
+Phase 4 - Post-Sale And Cash Control.
 
 ## Rules
 
@@ -148,8 +148,10 @@ Phase 3 - Transaction Kernel exit gate, then Phase 4.
   persistent HTTP API returned the same `R-000001` order for a duplicate retry.
   Full checks: 33 backend tests / 247 assertions, 56 frontend tests, TypeScript,
   lint with 24 warnings/no errors, and remote production build.
+- Closed the Phase 3 concurrency gate with a real two-process MariaDB checkout
+  race. Both workers returned the same order, and assertions confirmed exactly
+  one order/payment/stock decrement/sale movement.
 
-Next exact step: add a true multi-worker MySQL duplicate/concurrent checkout
-test to close Phase 3. Then implement Phase 4 refund/void reversal transactions,
-expenses, supplier cash payments, audit events, and immutable cash-session
-reconciliation. Do not expose refund/void remote methods before reversal tests pass.
+Next exact step: implement Phase 4 refund/void reversal transactions, expenses,
+supplier cash payments, audit events, and immutable cash-session reconciliation.
+Do not expose refund/void remote methods before reversal tests pass.

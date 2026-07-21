@@ -63,7 +63,7 @@ the catalog/stock flow passed an HTTP smoke test.
 
 ## Phase 3 - Transaction Kernel
 
-Status: implemented; concurrency exit test pending.
+Status: complete (2026-07-21).
 
 - Implement cash sessions, orders, item/modifier snapshots, and payments.
 - Recalculate all totals server-side.
@@ -79,8 +79,10 @@ per-store receipt sequences, and checkout idempotency. Laravel recalculates
 money using integer cents and ignores client price/name/cashier snapshots. The
 full transaction locks store, session, receipt sequence, products, and debt
 customer as applicable. SQLite and MariaDB tests and a real HTTP duplicate
-retry pass. The gate remains open until the same checkout is submitted by truly
-concurrent MySQL workers; the Windows development server is single-worker.
+retry pass. A two-process MariaDB test submits the same checkout concurrently
+and verifies one order, one payment, one stock decrement, and one sale movement.
+
+Exit gate verified on 2026-07-21.
 
 ## Phase 4 - Post-Sale And Cash Control
 
