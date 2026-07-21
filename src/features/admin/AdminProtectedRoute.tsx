@@ -7,7 +7,7 @@ export default function AdminProtectedRoute({ children }: { children: ReactNode 
   const [admin, setAdmin] = useState<AdminUser | null | undefined>(undefined);
 
   useEffect(() => {
-    api.admin.current().then(setAdmin);
+    api.admin.current().then(setAdmin).catch(() => setAdmin(null));
   }, []);
 
   if (admin === undefined) {

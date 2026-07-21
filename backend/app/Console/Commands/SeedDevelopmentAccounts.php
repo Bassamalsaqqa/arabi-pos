@@ -7,6 +7,7 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CatalogPresetService;
+use App\Support\PlatformBillingService;
 use App\Support\StoreDefaults;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,7 @@ class SeedDevelopmentAccounts extends Command
 
     protected $description = 'Create documented local-only administrator and merchant accounts';
 
-    public function handle(CatalogPresetService $presets): int
+    public function handle(CatalogPresetService $presets, PlatformBillingService $billing): int
     {
         if (app()->isProduction()) {
             $this->error('Development accounts cannot be created in production.');
@@ -25,7 +26,7 @@ class SeedDevelopmentAccounts extends Command
             return self::FAILURE;
         }
 
-        DB::transaction(function () use ($presets): void {
+        DB::transaction(function () use ($presets, $billing): void {
             $admin = PlatformAdmin::updateOrCreate(
                 ['email' => 'admin@palsync.test'],
                 ['name' => 'Development Admin', 'password' => 'admin123', 'active' => true],
@@ -59,6 +60,7 @@ class SeedDevelopmentAccounts extends Command
             );
             $owner->stores()->syncWithoutDetaching([$store->id => ['role' => 'owner']]);
             $owner->tokens()->delete();
+            $billing->syncTenant($tenant);
         });
 
         $this->info('Development accounts are ready. See docs/LOCAL_DEVELOPMENT.md.');

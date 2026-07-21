@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.tsbuildinfo
 *.local
+playwright-report/
+test-results/
+backend/database/e2e.sqlite
 
 # Editor directories and files
 .vscode/*

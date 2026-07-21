@@ -9,6 +9,7 @@ import { I18nProvider } from "@/i18n/I18nProvider";
 import { ThemeProvider } from "@/app/ThemeProvider";
 import { ColorModeProvider } from "@/app/ColorModeProvider";
 import { AuthProvider } from "@/app/AuthProvider";
+import { NetworkStatusProvider } from "@/app/NetworkStatusProvider";
 import { StoreProvider } from "@/app/StoreProvider";
 import { ProtectedRoute } from "@/app/ProtectedRoute";
 import { AppShell } from "@/app/AppShell";
@@ -64,7 +65,8 @@ const App = () => (
   <QueryClientProvider client={queryClient}>
     <I18nProvider>
       <ColorModeProvider>
-      <AuthProvider>
+      <NetworkStatusProvider>
+       <AuthProvider>
         <StoreProvider>
           <ThemeProvider>
             <TooltipProvider delayDuration={150}>
@@ -102,7 +104,8 @@ const App = () => (
             </TooltipProvider>
           </ThemeProvider>
         </StoreProvider>
-      </AuthProvider>
+       </AuthProvider>
+      </NetworkStatusProvider>
       </ColorModeProvider>
     </I18nProvider>
   </QueryClientProvider>

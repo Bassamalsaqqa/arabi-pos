@@ -9,13 +9,14 @@ import {
   updateLineQuantity,
 } from "../utils/cart";
 import type { CartLine, HeldCart, PendingPayment, PosCartSnapshot } from "../types";
+import { scopedPreferenceKey } from "@/services/preferences";
 
 const HELD_CARTS_KEY = "pos.heldCarts";
 
 function readHeldCarts(): HeldCart[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem(HELD_CARTS_KEY);
+    const raw = localStorage.getItem(scopedPreferenceKey(HELD_CARTS_KEY));
     return raw ? (JSON.parse(raw) as HeldCart[]) : [];
   } catch {
     return [];
@@ -24,7 +25,7 @@ function readHeldCarts(): HeldCart[] {
 
 function writeHeldCarts(carts: HeldCart[]) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(HELD_CARTS_KEY, JSON.stringify(carts));
+  localStorage.setItem(scopedPreferenceKey(HELD_CARTS_KEY), JSON.stringify(carts));
 }
 
 export function usePosCart(hasOpenSession: boolean) {

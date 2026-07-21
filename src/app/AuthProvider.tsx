@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AuthSession, Store, Tenant, User } from "@/types";
 import { api } from "@/services/api";
+import { setPreferenceScope } from "@/services/preferences";
 
 interface AuthContextValue {
   user: User | null;
@@ -26,29 +27,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshSession = useCallback(async () => {
     const s = await api.auth.current();
+    setPreferenceScope(s);
     setSession(s);
   }, []);
 
   useEffect(() => {
-    api.auth.current().then((s) => {
-      setSession(s);
-      setLoading(false);
-    });
+    api.auth.current()
+      .then((s) => { setPreferenceScope(s); setSession(s); })
+      .catch(() => { setPreferenceScope(null); setSession(null); })
+      .finally(() => setLoading(false));
   }, []);
 
   const login = useCallback(async (companyCode: string, username: string, password: string, rememberCompany?: boolean) => {
     const s = await api.auth.login(companyCode, username, password, rememberCompany);
+    setPreferenceScope(s);
     setSession(s);
     return s;
   }, []);
 
   const logout = useCallback(async () => {
     await api.auth.logout();
+    setPreferenceScope(null);
     setSession(null);
   }, []);
 
   const selectStore = useCallback(async (storeId: string) => {
     const s = await api.auth.selectStore(storeId);
+    setPreferenceScope(s);
     setSession(s);
     if (onStoreChange) onStoreChange(storeId);
     return s;

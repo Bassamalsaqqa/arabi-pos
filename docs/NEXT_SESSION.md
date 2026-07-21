@@ -18,7 +18,7 @@ React + Laravel + MySQL product at `pos.palsync.net`.
 
 ## Current Phase
 
-Phase 4 - Post-Sale And Cash Control.
+Phase 7 - Hostinger Staging And Operations.
 
 ## Rules
 
@@ -186,6 +186,28 @@ Phase 4 - Post-Sale And Cash Control.
   in SQLite), 56 frontend tests, TypeScript, lint with 23 Fast Refresh warnings,
   and clean MariaDB migrations pass.
 
-Next exact step: continue Phase 6 with API reachability/offline write blocking,
-tenant/store/user-scoped browser preferences, then install/run Playwright
-critical paths against the local Laravel remote API.
+- Completed the local Phase 6 production UX implementation. Added centralized
+  API reachability state, visible offline/retry banners, fetch-failure mapping,
+  and a fail-closed remote write guard. Authentication bootstraps now release
+  loading state when the API is unavailable.
+- Namespaced persisted theme, sidebar, held-cart, POS layout, and favorite state
+  by tenant/store/user. Branch changes no longer erase unrelated stores' local
+  preferences.
+- Added a disposable real-API Playwright harness. It creates and migrates an
+  isolated SQLite database, seeds known development accounts, owns its Laravel
+  and Vite process trees, and tests merchant cash checkout, AR/EN document
+  direction, and persisted platform-plan access using installed Chrome.
+- Added the Playwright critical path to `npm run test:e2e`; the command passed
+  all 3 browser tests and exited cleanly in 31.5 seconds.
+- Phase 6 verification: Pint passed; Laravel passed 44 tests / 389 assertions
+  with the MySQL-only concurrency test skipped in SQLite; TypeScript passed; 58
+  frontend tests passed; lint has 24 Fast Refresh warnings and no errors; the
+  fail-closed remote production build passed. `npm audit fix` applied a
+  non-breaking transitive repair and the final audit reported 0 vulnerabilities.
+- Physical keyboard-wedge scanner, 80mm printer, and broad tablet/mobile
+  accessibility checks remain staging/pilot acceptance work because they
+  require the selected hardware and deployment environment.
+
+Next exact step: implement Phase 7 Hostinger deployment and operations assets,
+then provision a staging VPS and run migrations, smoke tests, the browser suite,
+backup restore, and rollback drills against that environment.

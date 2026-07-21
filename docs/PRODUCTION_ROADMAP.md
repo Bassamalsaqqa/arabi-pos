@@ -129,9 +129,9 @@ guards spreadsheet formula injection.
 
 ## Phase 6 - Frontend Production UX
 
-Status: in progress (2026-07-21). Every frontend service domain now has a
-Laravel remote adapter, including platform plans, subscriptions, invoices, and
-audit. Offline state, scoped preferences, and browser E2E remain.
+Status: implementation complete; staging and physical-device acceptance remain
+(2026-07-21). Every frontend service domain has a Laravel remote adapter,
+including platform plans, subscriptions, invoices, and audit.
 
 - Replace mock service bodies one vertical slice at a time.
 - Namespace local preferences by tenant/store/user.
@@ -141,6 +141,17 @@ audit. Offline state, scoped preferences, and browser E2E remain.
 - Complete accessibility and AR/EN tablet/mobile QA.
 
 Exit gate: Playwright critical-path suite passes against staging.
+
+Local gate verified on 2026-07-21: remote mode reports API reachability in both
+merchant and platform shells, blocks writes while offline, and never falls back
+to mock data. Browser preferences are namespaced by tenant/store/user. The
+Playwright suite rebuilds an isolated SQLite database and passes merchant cash
+checkout, Arabic/English document direction, and persisted platform-plan flows
+against Laravel. Unit tests cover network write blocking and preference keys.
+
+Remaining exit-gate work is environmental: rerun the same suite against the
+Hostinger staging URL, complete AR/EN tablet/mobile accessibility QA, and test
+the selected keyboard-wedge scanners and 80mm receipt printers physically.
 
 ## Phase 7 - Hostinger Staging And Operations
 

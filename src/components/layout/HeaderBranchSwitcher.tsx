@@ -42,16 +42,6 @@ export function HeaderBranchSwitcher() {
 
   const handlePick = async (id: string) => {
     if (id === selectedStore?.id) return;
-    try {
-      const ls = window.localStorage;
-      Object.keys(ls).forEach((k) => {
-        if (k.startsWith("pos.heldCarts") || k.startsWith("pos.cart") || k.startsWith("pos.favorites")) {
-          ls.removeItem(k);
-        }
-      });
-    } catch {
-      /* noop */
-    }
     await selectStore(id);
     await queryClient.invalidateQueries();
     navigate("/pos");

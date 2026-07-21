@@ -1,0 +1,68 @@
+import { expect, test, type APIRequestContext } from "@playwright/test";
+
+const apiBase = "http://127.0.0.1:8001/api/v1";
+
+async function merchantSetup(request: APIRequestContext) {
+  const login = await request.post(`${apiBase}/auth/login`, {
+    data: { companyCode: "demo-shop", username: "owner", password: "owner123" },
+  });
+  expect(login.ok()).toBeTruthy();
+  const token = (await login.json()).data.token as string;
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+  const current = await request.get(`${apiBase}/cash-sessions/current`, { headers });
+  if ((await current.json()).data === null) {
+    const opened = await request.post(`${apiBase}/cash-sessions`, { headers, data: { openingFloat: 100 } });
+    expect(opened.ok()).toBeTruthy();
+  }
+  const productsResponse = await request.get(`${apiBase}/products?active=active`, { headers });
+  const products = (await productsResponse.json()).data as Array<{ name: string; modifierGroupIds: string[] }>;
+  const product = products.find((item) => item.modifierGroupIds.length === 0);
+  expect(product).toBeTruthy();
+  return product!;
+}
+
+test("merchant completes a cash sale against Laravel", async ({ page, request }) => {
+  const product = await merchantSetup(request);
+  await page.goto("/login");
+  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
+  await page.reload();
+  await page.locator("#companyCode").fill("demo-shop");
+  await page.locator("#username").fill("owner");
+  await page.locator("#password").fill("owner123");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+  await page.getByRole("button", { name: new RegExp(product.name) }).click();
+  await page.getByRole("button", { name: "Exact amount" }).click();
+  await expect(page.getByRole("button", { name: "Complete sale" })).toBeEnabled();
+  await page.getByRole("button", { name: "Complete sale" }).click();
+  await expect(page.getByText("Sale completed")).toBeVisible();
+});
+
+test("locale controls document direction", async ({ page }) => {
+  await page.goto("/login");
+  await page.evaluate(() => localStorage.setItem("pos.locale", "ar"));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await page.locator('input[type="checkbox"][aria-label]').first().uncheck();
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+});
+
+test("platform admin reads persisted plans", async ({ page, request }) => {
+  const apiLogin = await request.post(`${apiBase}/admin/auth/login`, {
+    data: { email: "admin@palsync.test", password: "admin123" },
+  });
+  expect(apiLogin.ok()).toBeTruthy();
+  await page.goto("/admin/login");
+  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
+  await page.reload();
+  await page.locator("#email").fill("admin@palsync.test");
+  await page.locator("#password").fill("admin123");
+  const loginResponse = page.waitForResponse((response) => response.url().endsWith("/api/v1/admin/auth/login"));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  expect((await loginResponse).ok()).toBeTruthy();
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.goto("/admin/plans");
+  await expect(page.getByText("Trial", { exact: true })).toBeVisible();
+  await expect(page.getByText("Basic", { exact: true })).toBeVisible();
+  await expect(page.getByText("Pro", { exact: true })).toBeVisible();
+});

@@ -12,6 +12,7 @@ import { useStore } from "@/app/StoreProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { hasAbility, routeAbilities, type AppAbility } from "@/app/abilities";
+import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 
 interface NavItem {
   to: string;
@@ -191,6 +192,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
     <div className="min-h-screen flex w-full bg-background">
       <AppSidebar open={open} onClose={() => setOpen(false)} />
       <div className="flex-1 min-w-0 flex flex-col h-screen">
+        <NetworkStatusBanner />
         <AppTopBar onOpenMobileSidebar={() => setOpen(true)} />
         <main className="flex-1 min-w-0 min-h-0 overflow-auto">{children}</main>
       </div>

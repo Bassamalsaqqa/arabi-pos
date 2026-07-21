@@ -1,5 +1,6 @@
 import { runtimeConfig } from "@/config/env";
 import { authTokens, type AuthScope } from "@/services/authTokens";
+import { remoteWritesAllowed, reportApiReachability } from "@/services/networkStatus";
 
 export interface ApiErrorBody {
   error?: {
@@ -44,6 +45,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (runtimeConfig.apiMode !== "remote") {
     throw new Error("apiRequest is only available when VITE_API_MODE=remote");
   }
+  const method = (options.method ?? "GET").toUpperCase();
+  if (!["GET", "HEAD", "OPTIONS"].includes(method) && !remoteWritesAllowed()) {
+    throw new ApiError(0, "API_UNAVAILABLE", "The API is offline. Changes are blocked until connectivity returns.");
+  }
 
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
@@ -56,12 +61,19 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   const { auth: _auth, body, ...fetchOptions } = options;
 
-  const response = await fetch(requestUrl(path), {
-    ...fetchOptions,
-    headers,
-    credentials: "include",
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(requestUrl(path), {
+      ...fetchOptions,
+      headers,
+      credentials: "include",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    reportApiReachability("online");
+  } catch {
+    reportApiReachability("offline");
+    throw new ApiError(0, "API_UNAVAILABLE", "The API could not be reached. Changes remain blocked.");
+  }
   const payload = await parseResponse(response);
 
   if (!response.ok) {

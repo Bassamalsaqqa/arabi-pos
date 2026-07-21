@@ -71,6 +71,7 @@ cd C:\Users\bassa\Documents\arabi-pos
 npm run typecheck
 npm run lint
 npm test
+npm run test:e2e
 npm run build
 cd backend
 vendor\bin\pint --test
@@ -79,3 +80,10 @@ php artisan test
 
 The development seed is idempotent and revokes existing tokens for its fixture
 accounts. Run it again whenever those local accounts need to be reset.
+
+`npm run test:e2e` owns disposable services on ports `8001` and `4173`, rebuilds
+`backend/database/e2e.sqlite`, seeds development fixtures, runs the critical
+merchant/admin browser paths against Laravel, and then terminates both process
+trees. It uses the installed Google Chrome channel, so Chrome must be available
+on the development workstation. It does not use XAMPP Apache or the normal
+development database.

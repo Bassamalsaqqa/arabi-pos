@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { scopedPreferenceKey } from "@/services/preferences";
 
 const STORAGE_KEY = "sidebar-visible";
 
@@ -14,12 +15,12 @@ const Ctx = createContext<SidebarVisibilityValue | null>(null);
 export function SidebarVisibilityProvider({ children }: { children: ReactNode }) {
   const [visible, setVisible] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
-    return window.localStorage.getItem(STORAGE_KEY) !== "false";
+    return window.localStorage.getItem(scopedPreferenceKey(STORAGE_KEY)) !== "false";
   });
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, String(visible));
+      window.localStorage.setItem(scopedPreferenceKey(STORAGE_KEY), String(visible));
     } catch {
       /* ignore */
     }

@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types";
 import { BarcodeScanDialog } from "./BarcodeScanDialog";
+import { scopedPreferenceKey } from "@/services/preferences";
 
 interface ProductGridProps {
   products: Product[];
@@ -27,7 +28,7 @@ const LAYOUT_KEY = "pos.layout.v1";
 
 function loadFavorites(): Set<string> {
   try {
-    const raw = localStorage.getItem(FAV_KEY);
+    const raw = localStorage.getItem(scopedPreferenceKey(FAV_KEY));
     if (!raw) return new Set();
     const arr = JSON.parse(raw) as unknown;
     return new Set(Array.isArray(arr) ? (arr.filter((x) => typeof x === "string") as string[]) : []);
@@ -38,7 +39,7 @@ function loadFavorites(): Set<string> {
 
 function saveFavorites(favs: Set<string>) {
   try {
-    localStorage.setItem(FAV_KEY, JSON.stringify(Array.from(favs)));
+    localStorage.setItem(scopedPreferenceKey(FAV_KEY), JSON.stringify(Array.from(favs)));
   } catch {
     /* ignore */
   }
@@ -68,7 +69,7 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [layout, setLayout] = useState<LayoutMode>(() => {
     try {
-      const raw = localStorage.getItem(LAYOUT_KEY);
+      const raw = localStorage.getItem(scopedPreferenceKey(LAYOUT_KEY));
       return raw === "masonry" ? "masonry" : "grid";
     } catch {
       return "grid";
@@ -77,7 +78,7 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
 
   useEffect(() => {
     try {
-      localStorage.setItem(LAYOUT_KEY, layout);
+      localStorage.setItem(scopedPreferenceKey(LAYOUT_KEY), layout);
     } catch {
       /* ignore */
     }

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { StatusPill } from "@/components/StatusPill";
+import { runtimeConfig } from "@/config/env";
 
 const ITEMS: TranslationKey[] = [
   "demo.item.reset",
@@ -16,7 +17,7 @@ const ITEMS: TranslationKey[] = [
 export function DemoLimitationsCard() {
   const { t } = useI18n();
   const [dismissed, setDismissed] = useState(false);
-  if (dismissed) return null;
+  if (!runtimeConfig.isDemo || dismissed) return null;
   return (
     <div className="surface-soft p-4 mb-4 flex items-start gap-3">
       <div className="h-9 w-9 rounded-xl bg-[hsl(var(--info-soft))] text-[hsl(var(--info))] flex items-center justify-center shrink-0">

@@ -9,6 +9,8 @@ import { api } from "@/services/api";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { TranslationKey } from "@/i18n/dictionaries";
+import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
+import { runtimeConfig } from "@/config/env";
 
 interface NavEntry {
   to: string;
@@ -38,6 +40,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-background">
+      <NetworkStatusBanner />
       <header
         className="text-white relative overflow-hidden border-b border-white/5"
         style={{
@@ -63,10 +66,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-bold leading-tight tracking-tight">{t("admin.title")}</span>
-                <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/10 ring-1 ring-white/15 px-2 py-0.5 text-[10px] uppercase tracking-wider text-white/80">
+                {runtimeConfig.isDemo && <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/10 ring-1 ring-white/15 px-2 py-0.5 text-[10px] uppercase tracking-wider text-white/80">
                   <Sparkles className="h-3 w-3" />
                   Demo
-                </span>
+                </span>}
               </div>
               <div className="text-xs text-white/60 truncate">{t("admin.subtitle")}</div>
             </div>

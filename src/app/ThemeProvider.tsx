@@ -10,6 +10,7 @@ import {
 import { useStore } from "@/app/StoreProvider";
 import { useColorMode } from "@/app/ColorModeProvider";
 import type { StoreAppearanceSettings } from "@/types";
+import { scopedPreferenceKey } from "@/services/preferences";
 
 export type ThemeSettings = StoreAppearanceSettings;
 
@@ -218,7 +219,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeSettings>(() => {
     if (typeof window === "undefined") return DEFAULT_THEME;
     try {
-      const raw = localStorage.getItem(LS_KEY);
+      const raw = localStorage.getItem(scopedPreferenceKey(LS_KEY));
       if (raw) return { ...DEFAULT_THEME, ...JSON.parse(raw) };
     } catch {
       // ignore
@@ -234,7 +235,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     applyToRoot(theme);
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(theme));
+      localStorage.setItem(scopedPreferenceKey(LS_KEY), JSON.stringify(theme));
     } catch {
       // ignore
     }

@@ -27,6 +27,9 @@ const ar = {
  "nav.group.insights": "التحليلات",
  "nav.group.admin": "الإدارة",
 
+  "network.offline": "الاتصال بالخادم غير متاح. تم إيقاف جميع التغييرات مؤقتاً.",
+  "network.retry": "إعادة المحاولة",
+
   "common.search": "بحث",
   "common.add": "إضافة",
   "common.edit": "تعديل",
@@ -680,6 +683,8 @@ const en: Record<TranslationKey, string> = {
  "nav.group.operations": "Operations",
  "nav.group.insights": "Insights",
  "nav.group.admin": "Administration",
+  "network.offline": "The server is unavailable. All changes are temporarily blocked.",
+  "network.retry": "Retry",
   "common.search": "Search",
   "common.add": "Add",
   "common.edit": "Edit",
