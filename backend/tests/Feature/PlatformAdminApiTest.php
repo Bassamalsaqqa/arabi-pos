@@ -88,6 +88,20 @@ class PlatformAdminApiTest extends TestCase
         $this->assertDatabaseHas('platform_audit_logs', ['action' => 'branch.created', 'target_id' => $branch->json('data.id')]);
     }
 
+    public function test_tenant_starter_preset_is_store_scoped_and_ledger_backed(): void
+    {
+        $payload = $this->tenantPayload();
+        $payload['preset'] = 'market';
+        $created = $this->withToken($this->adminToken())->postJson('/api/v1/admin/tenants', $payload)->assertCreated();
+        $storeId = $created->json('data.store.id');
+
+        $this->assertDatabaseCount('categories', 3);
+        $this->assertDatabaseCount('products', 5);
+        $this->assertDatabaseCount('stock_movements', 5);
+        $this->assertDatabaseMissing('products', ['store_id' => $storeId, 'stock_qty' => 0]);
+        $this->assertDatabaseHas('stock_movements', ['store_id' => $storeId, 'reason' => 'correction']);
+    }
+
     public function test_suspending_tenant_revokes_all_merchant_tokens(): void
     {
         $adminToken = $this->adminToken();

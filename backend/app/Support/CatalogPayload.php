@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Category;
+use App\Models\ModifierGroup;
+use App\Models\ModifierOption;
+use App\Models\Product;
+use App\Models\StockMovement;
+
+class CatalogPayload
+{
+    public static function category(Category $category): array
+    {
+        return [
+            'id' => $category->id, 'storeId' => $category->store_id, 'name' => $category->name,
+            'color' => $category->color, 'sortOrder' => $category->sort_order, 'active' => $category->active,
+        ];
+    }
+
+    public static function product(Product $product): array
+    {
+        $product->loadMissing('modifierGroups:id');
+
+        return [
+            'id' => $product->id, 'storeId' => $product->store_id, 'categoryId' => $product->category_id,
+            'name' => $product->name, 'price' => $product->price, 'cost' => $product->cost,
+            'sku' => $product->sku, 'barcode' => $product->barcode, 'imageUrl' => $product->image_url,
+            'active' => $product->active, 'modifierGroupIds' => $product->modifierGroups->pluck('id')->values()->all(),
+            'trackStock' => $product->track_stock, 'stockQty' => $product->stock_qty,
+            'lowStockThreshold' => $product->low_stock_threshold, 'unit' => $product->unit,
+            'productType' => $product->product_type, 'recipe' => $product->recipe,
+        ];
+    }
+
+    public static function modifierGroup(ModifierGroup $group): array
+    {
+        $group->loadMissing('options');
+
+        return [
+            'id' => $group->id, 'storeId' => $group->store_id, 'name' => $group->name,
+            'selectionType' => $group->selection_type, 'required' => $group->required,
+            'minSelect' => $group->min_select, 'maxSelect' => $group->max_select,
+            'options' => $group->options->map(self::modifierOption(...))->values()->all(),
+        ];
+    }
+
+    public static function modifierOption(ModifierOption $option): array
+    {
+        return [
+            'id' => $option->id, 'groupId' => $option->modifier_group_id,
+            'name' => $option->name, 'priceDelta' => $option->price_delta,
+        ];
+    }
+
+    public static function stockMovement(StockMovement $movement): array
+    {
+        $movement->loadMissing('product:id,name');
+
+        return [
+            'id' => $movement->id, 'storeId' => $movement->store_id,
+            'productId' => $movement->product_id, 'productName' => $movement->product->name,
+            'delta' => $movement->delta, 'reason' => $movement->reason, 'note' => $movement->note,
+            'createdAt' => $movement->created_at->toISOString(),
+            'createdByUserId' => $movement->created_by_user_id,
+        ];
+    }
+}

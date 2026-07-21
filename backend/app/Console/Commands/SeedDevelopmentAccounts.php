@@ -6,6 +6,7 @@ use App\Models\PlatformAdmin;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\CatalogPresetService;
 use App\Support\StoreDefaults;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,7 @@ class SeedDevelopmentAccounts extends Command
 
     protected $description = 'Create documented local-only administrator and merchant accounts';
 
-    public function handle(): int
+    public function handle(CatalogPresetService $presets): int
     {
         if (app()->isProduction()) {
             $this->error('Development accounts cannot be created in production.');
@@ -24,7 +25,7 @@ class SeedDevelopmentAccounts extends Command
             return self::FAILURE;
         }
 
-        DB::transaction(function (): void {
+        DB::transaction(function () use ($presets): void {
             $admin = PlatformAdmin::updateOrCreate(
                 ['email' => 'admin@palsync.test'],
                 ['name' => 'Development Admin', 'password' => 'admin123', 'active' => true],
@@ -45,6 +46,9 @@ class SeedDevelopmentAccounts extends Command
             );
             if (! $store->settings) {
                 $store->update(['settings' => StoreDefaults::settings($store)]);
+            }
+            if (! $store->categories()->exists()) {
+                $presets->seed($store, 'cafe');
             }
             $owner = User::updateOrCreate(
                 ['tenant_id' => $tenant->id, 'username' => 'owner'],

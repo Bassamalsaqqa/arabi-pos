@@ -18,7 +18,7 @@ React + Laravel + MySQL product at `pos.palsync.net`.
 
 ## Current Phase
 
-Phase 2 - Catalog And Inventory.
+Phase 3 - Transaction Kernel.
 
 ## Rules
 
@@ -126,8 +126,19 @@ Phase 2 - Catalog And Inventory.
   local database `arabi_pos_dev`, ran all identity migrations from scratch, and
   seeded both development accounts successfully. SQLite remains the default test
   database; Hostinger MySQL still requires staging validation.
+- Completed Phase 2 catalog/inventory: migrations, models, category/product/
+  modifier endpoints, remote frontend adapters, archive semantics, scoped code
+  uniqueness, starter presets, and transactional stock movements with cost
+  snapshots.
+- Product create/edit and stock adjustment cannot change cached stock without
+  a matching movement. Product rows are locked during adjustments; invalid
+  cross-store relations and negative non-correction movements are rejected.
+- Verified Phase 2 with an actual Laravel HTTP login/category/product/restock
+  flow and clean XAMPP MariaDB migration. Full backend verification now passes
+  27 tests with 194 assertions. Frontend typecheck, 55 tests, lint with 24
+  warnings/no errors, and a fail-closed remote production build pass.
 
-Next exact step: start Phase 2 with MySQL-compatible catalog and stock-ledger
-migrations, policies, controllers, and cross-store tests. Validate migrations
-and queries using XAMPP MySQL before replacing the categories/products/modifier
-remote fail-closed services. XAMPP Apache remains unnecessary.
+Next exact step: implement Phase 3 cash sessions, customers, orders, immutable
+item/modifier snapshots, payments, per-store receipt sequences, checkout
+idempotency, and atomic stock/debt writes. Replace only the POS/cash-session/
+order remote fail-closed adapters after duplicate and concurrency tests pass.

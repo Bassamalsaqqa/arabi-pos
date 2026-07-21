@@ -113,17 +113,23 @@ field; dedicated action routes may be added later without changing semantics.
 
 ---
 
-## Categories
+## Categories (implemented)
+
+Category deletion deactivates and soft deletes the row. Existing products keep
+their historical category foreign key; catalog records are never hard deleted.
 
 ### `GET /categories?active=`
 ### `POST /categories` — `{ name, color?, sortOrder? }`
 ### `PATCH /categories/{id}` — partial
-### `DELETE /categories/{id}` — soft delete; blocked if products reference it (use `?force=true` to archive instead)
+### `DELETE /categories/{id}` - deactivates and soft deletes the category.
 Permissions: `catalog.write` for writes.
 
 ---
 
-## Products
+## Products (implemented)
+
+The implemented convenience paths are `GET /products/find-by-code?code=` and
+`GET /products/low-stock`.
 
 ### `GET /products?active=&categoryId=&lowStock=&search=&barcode=&sku=`
 
@@ -151,17 +157,21 @@ Validation: `name` required, `price ≥ 0`, `barcode` unique per store when set,
 `sku` unique per store when set.
 Permissions: `catalog.write`.
 
+`stockQty` on create creates an opening correction movement. Changing
+`stockQty` through product update requires `inventory.adjust` and creates a
+correction movement; the cached balance is never changed without a ledger row.
+
 ### `PATCH /products/{id}` — partial body. Permissions: `catalog.write`.
 
 ### `POST /products/{id}/duplicate` — returns the new `Product`. `catalog.write`.
 
 ### `POST /products/{id}/archive` / `POST /products/{id}/restore` — toggles `active`.
 
-### `GET /products/lowStock` — convenience endpoint.
+### `GET /products/low-stock` - convenience endpoint.
 
 ---
 
-## Stock movements
+## Stock movements (implemented)
 
 ### `GET /products/{id}/stock-movements?limit=`
 Returns `StockMovement[]` newest first.
@@ -177,13 +187,17 @@ Permissions: `inventory.adjust`. Server writes the movement and updates
 
 ---
 
-## Modifier groups
+## Modifier groups (implemented)
 
 ### `GET /modifier-groups`
 ### `POST /modifier-groups` — `{ name, selectionType, required, minSelect?, maxSelect?, options: [...] }`
 ### `PATCH /modifier-groups/{id}` — partial
 ### `DELETE /modifier-groups/{id}` — blocked if referenced by products
 Permissions: `catalog.write`.
+
+Options use `POST /modifier-groups/{id}/options` and
+`DELETE /modifier-groups/{id}/options/{optionId}`. Deletes use soft-delete
+semantics. A linked group cannot be deleted until it is unlinked from products.
 
 ---
 

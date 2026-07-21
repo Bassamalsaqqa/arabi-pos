@@ -7,8 +7,11 @@ import { remoteAuthApi } from "./auth.remote";
 import { storeApi as mockStoreApi } from "./store";
 import { remoteStoreApi } from "./store.remote";
 import { categoriesApi } from "./categories";
+import { remoteCategoriesApi } from "./categories.remote";
 import { productsApi } from "./products";
+import { remoteProductsApi } from "./products.remote";
 import { modifiersApi } from "./modifiers";
+import { remoteModifiersApi } from "./modifiers.remote";
 import { cashSessionsApi } from "./cashSessions";
 import { ordersApi } from "./orders";
 import { expensesApi } from "./expenses";
@@ -25,9 +28,9 @@ const remote = runtimeConfig.apiMode === "remote";
 export const api = {
   auth: remote ? remoteAuthApi : mockAuthApi,
   store: remote ? remoteStoreApi : mockStoreApi,
-  categories: remote ? unavailableRemoteService<typeof categoriesApi>("categories") : categoriesApi,
-  products: remote ? unavailableRemoteService<typeof productsApi>("products") : productsApi,
-  modifiers: remote ? unavailableRemoteService<typeof modifiersApi>("modifiers") : modifiersApi,
+  categories: remote ? remoteCategoriesApi : categoriesApi,
+  products: remote ? remoteProductsApi : productsApi,
+  modifiers: remote ? remoteModifiersApi : modifiersApi,
   cashSessions: remote ? unavailableRemoteService<typeof cashSessionsApi>("cashSessions") : cashSessionsApi,
   orders: remote ? unavailableRemoteService<typeof ordersApi>("orders") : ordersApi,
   expenses: remote ? unavailableRemoteService<typeof expensesApi>("expenses") : expensesApi,

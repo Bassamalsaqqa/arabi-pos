@@ -7,6 +7,7 @@ use App\Models\PlatformAuditLog;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\CatalogPresetService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -33,7 +34,7 @@ class TenantController extends Controller
         ]]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, CatalogPresetService $presets): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:160'],
@@ -51,9 +52,10 @@ class TenantController extends Controller
             'businessType' => ['nullable', 'string', 'max:80'],
             'address' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:40'],
+            'preset' => ['sometimes', Rule::in(['blank', 'cafe', 'market', 'bakery'])],
         ]);
 
-        [$tenant, $store, $owner] = DB::transaction(function () use ($request, $validated): array {
+        [$tenant, $store, $owner] = DB::transaction(function () use ($request, $validated, $presets): array {
             $tenant = Tenant::create([
                 'company_code' => mb_strtolower($validated['companyCode']),
                 'name' => $validated['name'], 'name_ar' => $validated['nameAr'] ?? null,
@@ -75,6 +77,7 @@ class TenantController extends Controller
                 'password' => $validated['ownerPassword'], 'active' => true,
             ]);
             $owner->stores()->attach($store->id, ['role' => 'owner']);
+            $presets->seed($store, $validated['preset'] ?? 'blank');
             $this->audit($request, 'tenant.created', 'tenant', $tenant->id, null, $this->tenantData($tenant));
 
             return [$tenant, $store, $owner];
@@ -113,16 +116,17 @@ class TenantController extends Controller
         return response()->json(['data' => $this->tenantData($tenant)]);
     }
 
-    public function createStore(Request $request, string $tenantId): JsonResponse
+    public function createStore(Request $request, string $tenantId, CatalogPresetService $presets): JsonResponse
     {
         $tenant = Tenant::query()->findOrFail($tenantId);
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:160'], 'nameAr' => ['nullable', 'string', 'max:160'],
             'businessType' => ['nullable', 'string', 'max:80'], 'address' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:40'],
+            'preset' => ['sometimes', Rule::in(['blank', 'cafe', 'market', 'bakery'])],
         ]);
 
-        $store = DB::transaction(function () use ($request, $tenant, $validated): Store {
+        $store = DB::transaction(function () use ($request, $tenant, $validated, $presets): Store {
             $store = Store::create([
                 'tenant_id' => $tenant->id, 'name' => $validated['name'], 'name_ar' => $validated['nameAr'] ?? null,
                 'currency' => 'ILS', 'business_type' => $validated['businessType'] ?? null,
@@ -133,6 +137,7 @@ class TenantController extends Controller
                     $role = $user->stores()->wherePivot('role', 'owner')->exists() ? 'owner' : 'manager';
                     $user->stores()->syncWithoutDetaching([$store->id => ['role' => $role]]);
                 });
+            $presets->seed($store, $validated['preset'] ?? 'blank');
             $this->audit($request, 'branch.created', 'store', $store->id, null, $this->storeData($store));
 
             return $store;

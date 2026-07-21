@@ -161,6 +161,11 @@ Index: `(group_id)`. FK `ON DELETE CASCADE`.
 
 ## `stock_movements` (append-only)
 
+Implemented in Phase 2. Every inventory mutation writes the movement and
+updates `products.stock_qty` under a row lock in one database transaction.
+`unit_cost_snapshot` preserves the product cost at movement time. Starter
+presets and initial product quantities also create opening correction rows.
+
 | Column            | Type           | Notes                                |
 |-------------------|----------------|--------------------------------------|
 | id                | CHAR(26) PK    |                                      |

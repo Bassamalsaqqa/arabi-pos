@@ -44,7 +44,7 @@ revocation, platform administration, settings, and user management.
 
 ## Phase 2 - Catalog And Inventory
 
-Status: next.
+Status: complete (2026-07-21).
 
 - Implement categories, products, modifier groups/options, and product links.
 - Add archive/restore semantics and unique store-scoped SKU/barcode indexes.
@@ -53,7 +53,17 @@ Status: next.
 
 Exit gate: catalog UI runs entirely against Laravel; stock cannot drift from its ledger.
 
+Exit gate verified on 2026-07-21: categories, products, modifier groups/options,
+product links, starter presets, and stock movements run through Laravel remote
+adapters. Stock changes lock the product row and append a cost-snapshot movement
+in the same transaction. Store isolation, permissions, archive behavior,
+uniqueness, relations, negative-stock rejection, and ledger corrections are
+covered by backend tests. Clean migrations and seeds pass on XAMPP MariaDB, and
+the catalog/stock flow passed an HTTP smoke test.
+
 ## Phase 3 - Transaction Kernel
+
+Status: next.
 
 - Implement cash sessions, orders, item/modifier snapshots, and payments.
 - Recalculate all totals server-side.

@@ -4,8 +4,9 @@ Arabic-first Point-of-Sale for small Palestinian businesses —
 mini-markets, cafés, sandwich shops, bakeries, restaurants, and hybrid stores.
 
 > **Status:** Production conversion in progress. Laravel identity, tenant/store
-> administration, settings, and users are implemented. Catalog, POS, and
-> accounting remain mock-backed in demo mode and fail closed in remote mode.
+> administration, settings, users, catalog, modifiers, and inventory are
+> implemented. POS and accounting remain mock-backed in demo mode and fail
+> closed in remote mode.
 > No Supabase is used. This is not ready for merchant production data yet.
 
 ## Target businesses

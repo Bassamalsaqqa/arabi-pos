@@ -19,6 +19,8 @@ class SeedDevelopmentAccountsTest extends TestCase
         $this->assertDatabaseCount('stores', 1);
         $this->assertDatabaseCount('users', 1);
         $this->assertDatabaseCount('store_user', 1);
+        $this->assertDatabaseCount('categories', 3);
+        $this->assertDatabaseCount('products', 4);
 
         $this->postJson('/api/v1/admin/auth/login', [
             'email' => 'admin@palsync.test',

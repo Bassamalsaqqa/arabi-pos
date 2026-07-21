@@ -45,12 +45,14 @@ Open `http://localhost:8080/login` or `http://localhost:8080/admin/login`.
 
 ## Database
 
-The default local identity integration uses ignored SQLite file
+The default local integration uses ignored SQLite file
 `backend/database/database.sqlite`. The full identity migration and development
 seed have also been verified against the isolated XAMPP database
 `arabi_pos_dev`. This XAMPP installation reports MariaDB 10.4.32; it is useful
 for local compatibility checks, but staging must still run the migrations and
-tests against Hostinger's actual MySQL version. Apache remains unnecessary.
+tests against Hostinger's actual MySQL version. The `app:seed-dev` command now
+adds a small cafe catalog when the development store is empty. Apache remains
+unnecessary.
 
 Never deploy these development credentials or copy the local SQLite database to
 Hostinger. Production credentials are created interactively and require at

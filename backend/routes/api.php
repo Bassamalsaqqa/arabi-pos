@@ -3,6 +3,9 @@
 use App\Http\Controllers\Api\Admin\AdminAuthController;
 use App\Http\Controllers\Api\Admin\TenantController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\ModifierGroupController;
+use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\StoreController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
@@ -46,6 +49,30 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/users', [UserController::class, 'index']);
             Route::post('/users', [UserController::class, 'store']);
             Route::patch('/users/{userId}', [UserController::class, 'update']);
+
+            Route::get('/categories/colors', [CategoryController::class, 'colors']);
+            Route::get('/categories', [CategoryController::class, 'index']);
+            Route::post('/categories', [CategoryController::class, 'store']);
+            Route::patch('/categories/{categoryId}', [CategoryController::class, 'update']);
+            Route::delete('/categories/{categoryId}', [CategoryController::class, 'destroy']);
+
+            Route::get('/products/low-stock', [ProductController::class, 'lowStock']);
+            Route::get('/products/find-by-code', [ProductController::class, 'findByCode']);
+            Route::get('/products', [ProductController::class, 'index']);
+            Route::post('/products', [ProductController::class, 'store']);
+            Route::patch('/products/{productId}', [ProductController::class, 'update']);
+            Route::post('/products/{productId}/duplicate', [ProductController::class, 'duplicate']);
+            Route::post('/products/{productId}/archive', [ProductController::class, 'archive']);
+            Route::post('/products/{productId}/restore', [ProductController::class, 'restore']);
+            Route::get('/products/{productId}/stock-movements', [ProductController::class, 'movements']);
+            Route::post('/products/{productId}/stock-movements', [ProductController::class, 'adjustStock']);
+
+            Route::get('/modifier-groups', [ModifierGroupController::class, 'index']);
+            Route::post('/modifier-groups', [ModifierGroupController::class, 'store']);
+            Route::patch('/modifier-groups/{groupId}', [ModifierGroupController::class, 'update']);
+            Route::delete('/modifier-groups/{groupId}', [ModifierGroupController::class, 'destroy']);
+            Route::post('/modifier-groups/{groupId}/options', [ModifierGroupController::class, 'addOption']);
+            Route::delete('/modifier-groups/{groupId}/options/{optionId}', [ModifierGroupController::class, 'removeOption']);
         });
     });
 });

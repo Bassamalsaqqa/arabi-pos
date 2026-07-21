@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Product extends Model
+{
+    use HasUlids, SoftDeletes;
+
+    protected $fillable = [
+        'store_id', 'category_id', 'name', 'price', 'cost', 'sku', 'barcode', 'image_url',
+        'active', 'track_stock', 'stock_qty', 'low_stock_threshold', 'unit', 'product_type', 'recipe',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'price' => 'float', 'cost' => 'float', 'active' => 'boolean', 'track_stock' => 'boolean',
+            'stock_qty' => 'float', 'low_stock_threshold' => 'float', 'recipe' => 'array',
+        ];
+    }
+
+    public function store(): BelongsTo
+    {
+        return $this->belongsTo(Store::class);
+    }
+
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    public function modifierGroups(): BelongsToMany
+    {
+        return $this->belongsToMany(ModifierGroup::class, 'product_modifier_group');
+    }
+
+    public function stockMovements(): HasMany
+    {
+        return $this->hasMany(StockMovement::class);
+    }
+}
