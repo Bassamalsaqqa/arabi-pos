@@ -1,0 +1,23 @@
+Options -Indexes
+
+RewriteEngine On
+
+# Never expose hidden files or deployment metadata.
+RewriteRule "(^|/)\." - [F,L]
+
+# Route the versioned JSON API through Laravel's shared-hosting front controller.
+RewriteRule ^api/index\.php$ - [L]
+RewriteRule ^api(?:/|$) api/index.php [L,QSA]
+
+# Serve Vite assets directly and return the SPA shell for client-side routes.
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+RewriteRule ^ index.html [L]
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+</IfModule>

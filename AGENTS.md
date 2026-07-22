@@ -7,7 +7,9 @@ This is a Vite React POS app using TypeScript, React Query, Tailwind, shadcn/ui 
 Production backend work is now explicitly authorized. The target is documented
 in `docs/PRODUCTION_READINESS.md` and `docs/PRODUCTION_ROADMAP.md`: React at
 `https://pos.palsync.net/`, Laravel JSON API at `/api/v1`, and MySQL on a
-Hostinger VPS. Mock mode remains demo/test-only and must be explicitly selected.
+Hostinger shared Web hosting, with static React assets in `public_html`, Laravel
+executed per request for `/api/v1`, and Hostinger MySQL. No persistent Node/PHP
+process is required. Mock mode remains demo/test-only and must be explicitly selected.
 
 ## Architecture Rules
 
@@ -31,7 +33,11 @@ Hostinger VPS. Mock mode remains demo/test-only and must be explicitly selected.
 - Keep frontend mock mode operational until a domain has passed real-API E2E tests.
 - Update `docs/NEXT_SESSION.md` after every production implementation pass.
 - Hostinger deployment details belong in `docs/HOSTINGER_DEPLOYMENT.md` and
-  `deploy/hostinger/`; do not leave critical deployment steps only in chat.
+  `deploy/hostinger-shared/`; do not leave critical deployment steps only in chat.
+- Keep Laravel outside `public_html`; only the reviewed API front controller and
+  built React files belong in the web root.
+- Shared hosting uses `QUEUE_CONNECTION=sync`. Do not introduce a workflow that
+  requires a persistent queue worker without changing the hosting architecture.
 
 ## RTL/LTR Rules
 

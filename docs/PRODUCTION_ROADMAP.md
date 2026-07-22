@@ -155,30 +155,29 @@ the selected keyboard-wedge scanners and 80mm receipt printers physically.
 
 ## Phase 7 - Hostinger Staging And Operations
 
-Status: repository implementation complete; external staging gate blocked on
-Hostinger/DNS/GitHub-environment access (2026-07-21).
+Status: shared-hosting repository implementation complete; external staging
+gate blocked on Hostinger hPanel/DNS access (2026-07-22).
 
-- Provision Hostinger VPS, DNS, HTTPS, PHP, MySQL, queue worker, and scheduler.
+- Provision Hostinger shared Web hosting, DNS, HTTPS, PHP 8.2+, and MySQL.
 - Upgrade the backend to Laravel 13 on PHP 8.3 before broad production launch;
   Laravel 12 is the PHP 8.2-compatible development scaffold.
 - Deploy same-origin React `/` and Laravel `/api/v1` routing.
-- Configure secrets, CORS/cookies, rate limits, security headers, logs, monitoring,
-  backups, restore procedure, and zero/low-downtime deployment.
-- Add CI deployment to staging and manual approval for production.
+- Configure secrets, same-origin cookies, Laravel rate limits, security headers,
+  logs, monitoring, backups, and a restore procedure.
+- Build commit-specific CI upload artifacts; deploy manually behind a
+  maintenance window so backups, migrations, and smoke tests are not bypassed.
 
 Exit gate: staging smoke tests, backup restore, and rollback drill pass.
 
-Implemented locally on 2026-07-21: immutable release deployment by commit SHA,
-atomic `current` symlink switching, pre-migration database backups, guarded
-code rollback, retained releases, production environment templates, Nginx
-same-origin routing/security/rate limits, PHP-FPM, worker/scheduler services,
-nightly backup timer, checksum-verified restore tooling, database-aware health,
-and external smoke checks. CI includes a real-API E2E job and opt-in protected
-staging/manual-production SSH deployments with pinned host keys.
+Implemented locally on 2026-07-22: a fail-closed production React build, verified
+shared-hosting upload package, Apache same-origin SPA/API routing, an API front
+controller that keeps Laravel outside `public_html`, a production environment
+template with synchronous queues, database-aware health, and a CI package
+artifact. Optional prior VPS tooling remains available for a later upgrade.
 
-The phase exit gate cannot be closed locally. VPS provisioning, DNS/TLS,
-off-host backup storage, monitoring delivery, staging restore/rollback drills,
-and staging E2E require the user's Hostinger and GitHub environment access.
+The phase exit gate cannot be closed locally. Shared-host provisioning, DNS/TLS,
+PHP/extension checks, Hostinger MySQL, off-account backups, monitoring delivery,
+staging restore/rollback drills, and staging E2E require hPanel access.
 
 ## Phase 8 - Pilot And Launch
 

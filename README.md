@@ -22,7 +22,7 @@ hardware, accessibility, and controlled-pilot gates in
 - Tailwind CSS 3 and shadcn/Radix primitives
 - TanStack Query, React Router, Vitest, Playwright
 - Laravel 12, Sanctum, MySQL-compatible persistence
-- Nginx, PHP-FPM, systemd worker/scheduler on a Hostinger VPS
+- Hostinger shared Web hosting: Apache/PHP per request and MySQL
 
 ## Local Development
 
@@ -62,6 +62,7 @@ Read `AGENTS.md` before changing architecture or production behavior.
 - [`docs/PRODUCTION_ROADMAP.md`](docs/PRODUCTION_ROADMAP.md)
 - [`docs/PRODUCTION_CHECKLIST.md`](docs/PRODUCTION_CHECKLIST.md)
 - [`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md)
+- [`docs/HOSTINGER_VPS_DEPLOYMENT.md`](docs/HOSTINGER_VPS_DEPLOYMENT.md)
 - [`docs/NEXT_SESSION.md`](docs/NEXT_SESSION.md)
 - [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md)
 - [`docs/API_CONTRACT_BACKEND_DRAFT.md`](docs/API_CONTRACT_BACKEND_DRAFT.md)

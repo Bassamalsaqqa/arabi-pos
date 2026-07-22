@@ -1,6 +1,6 @@
 # Next Session Handoff
 
-Updated: 2026-07-21.
+Updated: 2026-07-22.
 
 ## Objective
 
@@ -250,8 +250,31 @@ Phase 7 - Hostinger Staging And Operations.
   TypeScript and 58 frontend tests pass; Playwright 3/3 passes; lint has 24
   warnings and no errors.
 
-Next exact step: provision the Hostinger staging VPS using
-`docs/HOSTINGER_DEPLOYMENT.md`, configure DNS/TLS and protected GitHub staging
-secrets, deploy an immutable commit, then record same-origin E2E, backup restore,
-rollback, monitoring, tablet, scanner, and printer evidence in the production
-checklist. XAMPP and `htdocs` are not needed for that work.
+### 2026-07-22 - Shared-hosting deployment correction
+
+- Replaced the active VPS requirement with Hostinger shared Web hosting after
+  the owner clarified the intended operating model.
+- React is prebuilt into static `public_html` files. Laravel executes per
+  `/api/v1` request through Hostinger PHP and persists to Hostinger MySQL; no
+  Node server, Artisan server, systemd service, or queue daemon is required.
+- Added `npm run build:hostinger-shared`. It creates and verifies
+  `.build/hostinger-shared`, excludes secrets/local data/vendor, and supplies
+  Apache SPA/API routing plus a fail-closed Laravel front controller.
+- Laravel lives beside, not inside, `public_html`. Shared production uses
+  `QUEUE_CONNECTION=sync`; cron is optional until scheduled tasks exist.
+- Replaced the automatic VPS SSH workflow with a commit-specific upload
+  artifact. Shared-host deployment remains manual because backup, migrations,
+  cache rebuilds, and smoke tests must be coordinated.
+- Preserved `deploy/hostinger/` as an explicitly optional VPS upgrade path.
+- Verification passed: production shared-host package/build, strict TypeScript,
+  58 Vitest tests, ESLint with 24 existing Fast Refresh warnings and no errors,
+  46 Laravel tests with 404 assertions (the MySQL-only race test skipped under
+  SQLite), PHP syntax for the shared front controller, and `git diff --check`.
+
+Next exact step: select/create the Hostinger Web hosting plan and staging
+subdomain, confirm PHP 8.2+, required extensions, SSH/Composer, MySQL, rewrite,
+cron, and backup support, then follow `docs/HOSTINGER_DEPLOYMENT.md`. Upload the
+generated package, create the host-only `.env`, install Composer dependencies,
+migrate, and record health, same-origin E2E, backup/restore, rollback,
+monitoring, tablet, scanner, and printer evidence in the production checklist.
+The repository still does not belong in XAMPP `htdocs`.

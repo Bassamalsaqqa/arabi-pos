@@ -16,8 +16,10 @@ from the current frontend/mock build to a production backend.
 
 ### Why PHP/MySQL is acceptable for Hostinger-style deployment
 
-- Hostinger shared and VPS plans ship PHP-FPM + MySQL with one-click setup.
-- Composer + `php artisan migrate` work over SSH on every Hostinger tier above the cheapest shared plan.
+- Hostinger Web hosting provides PHP and MySQL; exact PHP extensions, SSH,
+  Composer, cron, and backup retention must be confirmed for the selected plan.
+- Laravel can execute per request on shared hosting without a persistent app
+  process. Vite builds locally or in CI because shared Web plans do not run Node.
 - MySQL is the default DB; no extra cost.
 - Arabic/UTF-8 (`utf8mb4`) is well-supported.
 - The merchant audience (small Palestinian shops) typically already has cPanel/Hostinger accounts.
@@ -43,7 +45,8 @@ multi-tenant scoping more than in Laravel. Acceptable, not preferred.
 
 ## Recommended MVP choice
 
-**Laravel 12 + MySQL 8 + Sanctum, deployed to Hostinger VPS (PHP 8.2+).**
+**Laravel 12 + MySQL-compatible persistence + Sanctum, deployed to Hostinger
+shared Web hosting (PHP 8.2+) for the controlled MVP.**
 Upgrade to Laravel 13 / PHP 8.3 before broad production launch. Frontend stays
 as the current Vite/React SPA, served either
 from the same Hostinger account (subdomain) or from a static host (Netlify /

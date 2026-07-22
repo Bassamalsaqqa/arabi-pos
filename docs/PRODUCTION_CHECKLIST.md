@@ -15,12 +15,12 @@ physical hardware. Do not accept client data until every release gate is PASS.
 | Production npm dependency audit | PASS | 0 vulnerabilities after non-breaking repair |
 | Composer dependency audit | PASS | No known advisories |
 | Laravel and Nginx API throttles | READY | Verify effective limits on staging |
-| Hostinger release scripts and process configs | READY | Install using deployment runbook |
-| CI staging deployment | READY | Configure protected GitHub environment secrets |
-| Hostinger DNS, TLS, Nginx, PHP-FPM, MySQL | BLOCKED | Requires VPS and DNS access |
+| Hostinger shared upload package | PASS | `npm run build:hostinger-shared` verifies package structure |
+| CI release artifact | READY | Workflow builds a commit-specific package; deployment stays guarded/manual |
+| Hostinger DNS, TLS, Apache/PHP, MySQL | BLOCKED | Requires hPanel hosting and DNS access |
 | Same-origin staging E2E | BLOCKED | Run after staging deployment |
 | Backup creation and isolated restore drill | BLOCKED | Requires staging MySQL and off-host storage |
-| Application rollback drill | BLOCKED | Requires at least two staging releases |
+| Application rollback drill | BLOCKED | Requires previous package plus staging database restore |
 | External monitoring and alert delivery | BLOCKED | Configure uptime/alert provider |
 | Arabic/English tablet and mobile accessibility QA | BLOCKED | Requires target devices/browsers |
 | Keyboard-wedge scanner validation | BLOCKED | Requires selected scanner models |
@@ -41,6 +41,9 @@ physical hardware. Do not accept client data until every release gate is PASS.
   unattended printing are not implemented.
 - Offline sales are intentionally blocked. There is no offline transaction
   queue because replaying financial writes would add reconciliation risk.
+- Shared hosting cannot provide atomic symlink deployments, persistent workers,
+  or Nginx controls. Use synchronous queues, a maintenance window, Laravel
+  throttles, and external monitoring for the MVP.
 - Laravel 13/PHP 8.3 framework validation is planned before broad launch. The
   current backend is Laravel 12 and is tested on PHP 8.2; production host assets
   require PHP 8.3 to prepare for that upgrade.

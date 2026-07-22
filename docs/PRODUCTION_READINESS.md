@@ -13,9 +13,10 @@ Arabi POS is one same-origin product at `https://pos.palsync.net`:
 - Production remote mode fails closed and never falls back to mock data.
 - Supabase is not used.
 
-Production requires a Hostinger VPS. Static/shared hosting is suitable only for
-the mock demo because it cannot enforce tenant isolation, authorization,
-receipt sequencing, transactional financial writes, or backups.
+Production targets Hostinger shared Web hosting. React is static, while Laravel
+runs per request under `/api/v1` and provides tenant isolation, authorization,
+receipt sequencing, and transactional financial writes against Hostinger
+MySQL. A frontend-only static deployment remains demo-only.
 
 ## Current Assessment
 
@@ -33,8 +34,8 @@ receipt sequencing, transactional financial writes, or backups.
 | Platform administration | Implemented | Persisted plans, subscriptions, invoices, audit |
 | Offline policy | Implemented | Visible status and financial writes blocked offline |
 | Local browser E2E | Implemented | Merchant sale, direction, platform admin against Laravel |
-| Deployment operations | Repository-ready | Atomic release, backup, restore, rollback, services, CI |
-| Hostinger staging evidence | Not yet available | Requires VPS, DNS, TLS, and GitHub environments |
+| Deployment operations | Repository-ready | Shared-host package, Apache routing, environment template, CI artifact |
+| Hostinger staging evidence | Not yet available | Requires Web hosting, DNS, TLS, PHP, and MySQL access |
 | Hardware acceptance | Not yet available | Requires selected scanner/printer/tablet models |
 | Real-client readiness | Not approved | Staging and pilot gates remain mandatory |
 
@@ -84,7 +85,7 @@ receipt sequencing, transactional financial writes, or backups.
 
 Repository readiness is not deployment approval. Before client data is accepted:
 
-1. Provision Hostinger staging, DNS, HTTPS, PHP-FPM, and MySQL.
+1. Provision a Hostinger shared-hosting staging subdomain, HTTPS, PHP, and MySQL.
 2. Run migrations and the same-origin Playwright/smoke suite on staging.
 3. Verify security headers, rate limits, logs, monitoring, and alert delivery.
 4. Create an encrypted off-host backup and complete an isolated restore drill.
@@ -102,5 +103,7 @@ and file placement are in `docs/HOSTINGER_DEPLOYMENT.md`.
 - Exact typography currently depends on Google Fonts, with system fallbacks.
 - Browser printing depends on OS/browser driver configuration.
 - There is intentionally no offline financial-write queue.
+- Shared hosting has no atomic releases or persistent queue worker; MVP queues
+  run synchronously and releases require a maintenance window.
 - Laravel 13 validation remains planned before broad launch; the current Laravel
   12 backend is verified locally on PHP 8.2 and production assets target PHP 8.3.

@@ -1,0 +1,93 @@
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+
+const root = resolve(import.meta.dirname, "..");
+const output = resolve(root, ".build", "hostinger-shared");
+const publicHtml = join(output, "public_html");
+const backendOutput = join(output, "arabi-pos", "backend");
+
+if (!relative(root, output).startsWith(".build")) {
+  throw new Error("Refusing to package outside the repository build directory.");
+}
+
+const vite = join(root, "node_modules", "vite", "bin", "vite.js");
+if (!existsSync(vite)) throw new Error("Dependencies are missing. Run npm ci first.");
+
+const build = spawnSync(process.execPath, [vite, "build"], {
+  cwd: root,
+  env: {
+    ...process.env,
+    VITE_APP_ENV: "production",
+    VITE_API_MODE: "remote",
+    VITE_API_BASE_URL: "/api/v1",
+  },
+  stdio: "inherit",
+});
+
+if (build.status !== 0) process.exit(build.status ?? 1);
+
+rmSync(output, { recursive: true, force: true });
+mkdirSync(publicHtml, { recursive: true });
+cpSync(join(root, "dist"), publicHtml, { recursive: true });
+
+const templateRoot = join(root, "deploy", "hostinger-shared");
+cpSync(join(templateRoot, "public_html.htaccess"), join(publicHtml, ".htaccess"));
+mkdirSync(join(publicHtml, "api"), { recursive: true });
+cpSync(join(templateRoot, "api-index.php"), join(publicHtml, "api", "index.php"));
+
+const excludedNames = new Set([
+  ".github",
+  ".phpunit.result.cache",
+  ".styleci.yml",
+  "CHANGELOG.md",
+  "README.md",
+  "node_modules",
+  "package.json",
+  "phpunit.xml",
+  "tests",
+  "vendor",
+  "vite.config.js",
+]);
+cpSync(join(root, "backend"), backendOutput, {
+  recursive: true,
+  filter(source) {
+    const name = source.split(/[\\/]/).at(-1);
+    if (excludedNames.has(name)) return false;
+    if (name?.startsWith(".env")) return false;
+    if (name?.endsWith(".sqlite") || name?.endsWith(".log")) return false;
+    return true;
+  },
+});
+
+cpSync(join(templateRoot, "backend.env.production.example"), join(output, "backend.env.production.example"));
+writeFileSync(
+  join(output, "UPLOAD_LAYOUT.txt"),
+  "Upload public_html/* to the subdomain public_html directory.\n" +
+    "Upload arabi-pos/backend beside public_html, not inside it.\n" +
+    "Do not upload a local .env. Follow docs/HOSTINGER_DEPLOYMENT.md.\n",
+);
+
+const required = [
+  join(publicHtml, "index.html"),
+  join(publicHtml, ".htaccess"),
+  join(publicHtml, "api", "index.php"),
+  join(backendOutput, "artisan"),
+  join(backendOutput, "composer.lock"),
+];
+for (const path of required) {
+  if (!existsSync(path)) throw new Error(`Missing package output: ${relative(output, path)}`);
+}
+
+const html = readFileSync(join(publicHtml, "index.html"), "utf8");
+if (!html.includes("/assets/")) throw new Error("Frontend package does not reference built assets.");
+if (
+  existsSync(join(backendOutput, ".env")) ||
+  existsSync(join(backendOutput, ".env.example")) ||
+  existsSync(join(backendOutput, "vendor")) ||
+  existsSync(join(backendOutput, "tests"))
+) {
+  throw new Error("Package contains forbidden local secrets or dependencies.");
+}
+
+console.log(`Hostinger shared-hosting package ready: ${output}`);

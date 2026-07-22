@@ -15,6 +15,7 @@ dist-ssr
 playwright-report/
 test-results/
 backend/database/e2e.sqlite
+.build/
 
 # Editor directories and files
 .vscode/*

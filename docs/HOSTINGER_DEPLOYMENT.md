@@ -1,77 +1,83 @@
-# Hostinger VPS Deployment Runbook
+# Hostinger Shared Hosting Deployment
 
-## Production Topology
+## Runtime Model
 
-- Public origin: `https://pos.palsync.net`
-- React SPA: `/`
-- Laravel JSON API: `/api/v1`
-- Database: private MySQL 8-compatible service
-- Release root: `/var/www/arabi-pos`
-- Active code symlink: `/var/www/arabi-pos/current`
-- Persistent data: `/var/www/arabi-pos/shared`
+The production target is a Hostinger Web/Cloud shared-hosting account, not a
+VPS:
 
-Production requires a Hostinger VPS. Static/shared hosting can serve only the
-explicit mock demo and must never hold client financial data. The local project
-does not need to move to XAMPP `htdocs`; XAMPP Apache is not used.
+- `https://pos.palsync.net/` serves the prebuilt React files from `public_html`.
+- Requests under `/api/v1` are rewritten to Laravel and executed by Hostinger's
+  PHP runtime per request.
+- Hostinger MySQL stores all durable application data.
+- No Node process, `php artisan serve`, Nginx, systemd, or persistent queue
+  worker runs in production.
+- Laravel queues use `sync` for the MVP. The scheduler, if needed, uses one
+  hPanel cron entry.
 
-## Account Prerequisites
+This is operationally static hosting plus PHP/MySQL, but it is not a
+frontend-only static application. Laravel remains necessary for authentication,
+tenant isolation, validation, transactional sales, receipt sequencing, and
+authorization.
 
-Before provisioning, create:
+The local repository does not need to move into XAMPP `htdocs`. XAMPP remains
+useful only for local MariaDB testing.
 
-1. A Hostinger VPS running a supported Ubuntu LTS release.
-2. DNS `A` record `pos.palsync.net` pointing to the VPS public IPv4 address.
-3. A non-root `deploy` user with SSH-key access and narrowly scoped sudo access
-   for Nginx/PHP validation and the Arabi POS systemd services.
-4. A private Git deploy key with read-only repository access.
-5. Separate staging and production GitHub environments. Production must require
-   a reviewer.
+## Required Hostinger Features
 
-Do not reuse the development accounts or seed data in either environment.
+Before deploying, confirm the selected plan provides:
 
-## Server Packages
+1. PHP 8.2 or newer and the `pdo_mysql`, `mbstring`, `openssl`, `tokenizer`,
+   `xml`, `ctype`, `json`, `curl`, `fileinfo`, and `bcmath` extensions.
+2. MySQL/MariaDB database access.
+3. SSH access and Composer 2. Installing dependencies on the target host is the
+   preferred deployment method.
+4. Apache `mod_rewrite` and `.htaccess` support.
+5. A cron-job facility if scheduled Laravel commands are introduced.
+6. HTTPS for `pos.palsync.net`.
 
-Install Nginx, Git, MySQL client/server as appropriate, Node.js 22, Composer,
-and PHP 8.3 with `cli`, `fpm`, `mysql`, `mbstring`, `xml`, `curl`, `zip`, and
-`bcmath`. Laravel 12 remains the current application framework; Laravel 13 is a
-tracked broad-launch upgrade, not a prerequisite for the first controlled pilot.
+Do not deploy client data if SSH/Composer, database backups, or restore access
+are absent. Hostinger does not run Node.js applications on shared Web hosting;
+that is acceptable because Vite runs locally or in CI and only `dist` is
+uploaded.
 
-Confirm versions and filesystem prerequisites with:
+## Filesystem Layout
 
-```bash
-sudo install -d -o deploy -g www-data /var/www/arabi-pos/{releases,shared,deploy-tools}
-sudo install -d -o www-data -g www-data /var/www/arabi-pos/shared/storage
-sudo install -d -m 700 /etc/arabi-pos /var/backups/arabi-pos
-sudo -u deploy ARABI_POS_ROOT=/var/www/arabi-pos /var/www/arabi-pos/deploy-tools/preflight.sh
+Create the subdomain in hPanel. Under its domain root, use sibling directories:
+
+```text
+domains/pos.palsync.net/
+|-- public_html/
+|   |-- .htaccess
+|   |-- index.html
+|   |-- assets/
+|   `-- api/index.php
+`-- arabi-pos/
+    `-- backend/
+        |-- app/
+        |-- bootstrap/
+        |-- config/
+        |-- database/
+        |-- routes/
+        |-- storage/
+        |-- vendor/
+        |-- artisan
+        `-- .env
 ```
 
-Copy `deploy/hostinger/*.sh` to `/var/www/arabi-pos/deploy-tools`, owned by
-`root:deploy` and mode `750`. Initialize Laravel's shared storage once:
+Only React assets and the reviewed API front controller are public. Laravel
+source, `.env`, logs, and Composer packages stay outside `public_html`.
+
+## Build The Upload Package
+
+Run from the repository root on the development machine:
 
 ```bash
-sudo -u www-data mkdir -p /var/www/arabi-pos/shared/storage/{app/public,framework/cache/data,framework/sessions,framework/views,logs}
+npm ci
+npm run build:hostinger-shared
 ```
 
-## Database And Secrets
-
-Create an application database/user with only application-schema privileges.
-Create a separate backup user with read/lock/view/trigger privileges. Do not
-allow remote MySQL access from the public internet.
-
-Copy `backend.env.production.example` to
-`/var/www/arabi-pos/shared/backend.env`, fill every blank secret, run
-`php artisan key:generate --show` in a temporary safe context, and install the
-file as mode `640`, owner `deploy`, group `www-data`.
-
-Copy `backup.env.example` to `/etc/arabi-pos/backup.env`, fill the backup-user
-credentials, and set owner `root:root`, mode `600`. Backups contain customer and
-financial data; store an encrypted off-host copy in addition to VPS retention.
-Values in both protected environment files use shell syntax, so quote values
-that contain whitespace or shell metacharacters.
-
-Copy `deploy.env.example` to `/etc/arabi-pos/deploy.env`, set the repository and
-public URL, and install it as owner `root`, group `deploy`, mode `640`.
-
-Frontend production values are fixed by `deploy.sh`:
+The command forces these frontend values and fails closed if the production
+bundle would use mock data:
 
 ```dotenv
 VITE_APP_ENV=production
@@ -79,156 +85,155 @@ VITE_API_MODE=remote
 VITE_API_BASE_URL=/api/v1
 ```
 
-Remote production mode fails closed and never falls back to mock data.
+Output is written to `.build/hostinger-shared/`. It contains:
 
-## Web And Process Services
+- `public_html/`: upload into the subdomain's `public_html`.
+- `arabi-pos/backend/`: upload beside `public_html`.
+- `backend.env.production.example`: reference only; never publish it.
 
-1. Install `nginx-http-rate-limits.conf.example` inside Nginx's `http` context.
-2. Install `nginx-pos.palsync.net.conf.example` as the enabled server block.
-3. Adjust the PHP-FPM socket if the installed package path differs.
-4. Issue a Let's Encrypt certificate, then run `nginx -t` and reload Nginx.
-5. Install worker and scheduler examples into `/etc/systemd/system` without the
-   `.example` suffix, then enable both services.
-6. Install the backup service/timer and enable the timer.
-7. Grant the deploy user passwordless sudo only for starting the backup unit,
-   restarting the two Arabi POS units, and reloading the selected PHP-FPM unit.
-   Do not grant unrestricted passwordless sudo.
+The package intentionally excludes `.env`, local databases/logs, tests,
+development dependencies, and `vendor`. Do not upload the repository root or
+`node_modules`.
+
+## Database And Environment
+
+In hPanel, create one production database and one application user. Grant that
+user privileges only on the application database. Copy
+`deploy/hostinger-shared/backend.env.production.example` to
+`arabi-pos/backend/.env` on the host and fill the real values.
+
+Generate `APP_KEY` on the host:
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now arabi-pos-worker arabi-pos-scheduler arabi-pos-backup.timer
-sudo systemctl status arabi-pos-worker arabi-pos-scheduler arabi-pos-backup.timer
-sudo nginx -t && sudo systemctl reload nginx
+cd ~/domains/pos.palsync.net/arabi-pos/backend
+php artisan key:generate
 ```
 
-The API location never serves files directly. Keep its forced front-controller
-routing intact; the smoke test probes `/api/index.php` and fails if PHP source
-could be exposed.
+Keep these production settings:
 
-The cron example is only a scheduler fallback when systemd is unavailable. Do
-not run cron and the scheduler service simultaneously.
+```dotenv
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://pos.palsync.net
+QUEUE_CONNECTION=sync
+SESSION_SECURE_COOKIE=true
+```
+
+Hostinger commonly uses a database host/user/name assigned by hPanel; use the
+exact values displayed there instead of assuming `127.0.0.1`.
 
 ## First Deployment
 
-The deployment script creates an immutable release, installs locked frontend
-and backend dependencies, builds in remote production mode, backs up the
-database, runs migrations, atomically switches `current`, restarts long-running
-processes, and executes smoke tests. It retains the latest five releases.
-
-The protected deployment environment contains:
+Upload both package directories, then connect with Hostinger SSH and run:
 
 ```bash
-ARABI_POS_REPOSITORY='git@github.com:OWNER/REPOSITORY.git'
-ARABI_POS_URL='https://pos.palsync.net'
+cd ~/domains/pos.palsync.net/arabi-pos/backend
+composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
+php artisan migrate --force
+php artisan optimize:clear
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+php artisan app:bootstrap-admin admin@palsync.net
 ```
 
-Run the first release by immutable commit SHA:
+Use the simple temporary development password requested during bootstrap and
+rotate it before onboarding a real client. Never run `app:seed-dev` in
+production.
+
+Ensure these directories are writable by the PHP account:
 
 ```bash
-/var/www/arabi-pos/deploy-tools/deploy.sh COMMIT_SHA
+chmod -R u+rwX storage bootstrap/cache
 ```
 
-Then create the first real platform administrator interactively:
+Do not use `chmod 777`.
+
+## Cron And Background Work
+
+No background process is required by the current MVP. `QUEUE_CONNECTION=sync`
+runs any future queued job in its originating request until the architecture is
+deliberately changed.
+
+If scheduled commands are added, configure one hPanel cron job every minute:
+
+```cron
+* * * * * /usr/bin/php /home/ACCOUNT/domains/pos.palsync.net/arabi-pos/backend/artisan schedule:run >> /dev/null 2>&1
+```
+
+Replace `ACCOUNT` and the PHP path with values shown by Hostinger. Do not add a
+cron entry before `php artisan schedule:list` shows an intentional task.
+
+## Verification
+
+Run these from a machine outside Hostinger after deployment:
 
 ```bash
-cd /var/www/arabi-pos/current/backend
-php artisan app:bootstrap-admin owner@example.com
+curl -i https://pos.palsync.net/api/v1/health
+curl -i https://pos.palsync.net/api/unknown
+curl -i https://pos.palsync.net/products
 ```
 
-Use a unique password manager-generated password. Never run `app:seed-dev` in
-production; the command refuses production as an additional guard.
+Expected results:
 
-## GitHub Deployment
+- Health returns `200`, JSON, and `database: ok`.
+- Unknown API routes return JSON `404`, never HTML or PHP source.
+- A client-side route returns the React shell.
+- `https://pos.palsync.net/arabi-pos/backend/.env` is inaccessible because the
+  backend is outside the document root.
 
-`.github/workflows/deploy.yml` deploys `main` to the protected `staging`
-environment and permits production only through a manual workflow dispatch to
-the protected `production` environment. Set environment variable
-`DEPLOY_ENABLED=true` only after provisioning that environment, then configure
-these environment secrets:
+Then run the same-origin merchant login, cash session, sale, refund, debt,
+expense, supplier payment, report, and platform-admin acceptance flows. Record
+evidence in `docs/PRODUCTION_CHECKLIST.md`.
 
-- `SSH_HOST`
-- `SSH_PORT`
-- `SSH_USER`
-- `SSH_PRIVATE_KEY`
-- `SSH_KNOWN_HOSTS` (the VPS host key captured through a trusted channel)
+## Updating A Release
 
-The VPS deploy key, repository URL, database credentials, application key, and
-backup credentials stay on the VPS, not in GitHub Actions.
+Shared hosting does not provide this repository's atomic VPS symlink strategy.
+For each update:
 
-## Backup And Restore Drill
+1. Create and download a database backup in hPanel.
+2. Build a fresh package locally from the exact Git commit being released.
+3. Upload backend files outside `public_html`; preserve host `.env` and
+   `storage` contents.
+4. Run `composer install --no-dev --prefer-dist --optimize-autoloader`.
+5. Run `php artisan migrate --force` and rebuild Laravel caches.
+6. Replace the static `public_html` assets, `.htaccess`, and API front
+   controller.
+7. Run health and critical-flow smoke tests immediately.
 
-Create and verify a backup:
+Use Hostinger maintenance mode or a maintenance window while backend files and
+database migrations are changing. Keep migrations backward-compatible with the
+previous frontend where practical.
 
-```bash
-sudo /var/www/arabi-pos/deploy-tools/backup-db.sh
-sudo systemctl start arabi-pos-backup.service
-sudo journalctl -u arabi-pos-backup.service --since today
-```
+## Backup, Restore, And Rollback
 
-At least monthly, copy a backup to an isolated staging database and restore it:
+Enable Hostinger's available automatic backup schedule and take an explicit
+backup before every release. Export a second encrypted copy off the hosting
+account. Plan availability and retention vary by Hostinger plan, so verify them
+in hPanel rather than assuming a schedule.
 
-```bash
-sudo ARABI_POS_BACKUP_ENV=/etc/arabi-pos/staging-restore.env \
-  /var/www/arabi-pos/deploy-tools/restore-db.sh /var/backups/arabi-pos/FILE.sql.gz RESTORE
-```
+Before client onboarding, restore a backup into a separate staging database,
+run migrations, and complete a smoke test. A download alone is not a verified
+backup.
 
-Record backup timestamp, checksum, restore duration, migration status, and a
-successful staging smoke test. A backup is not accepted until this drill passes.
+Code rollback means re-uploading the previous known-good package. It does not
+reverse migrations. For a schema incident, enable maintenance mode, restore the
+verified pre-release database, deploy matching code, run smoke tests, and only
+then reopen access.
 
-## Application Rollback
+## Shared Hosting Limits
 
-List releases and switch code back explicitly:
+- Resource and request-time limits are lower than a VPS. Monitor slow reports,
+  checkout latency, storage, and concurrent terminal use during the pilot.
+- There is no persistent queue worker or atomic release switch.
+- Edge rate limiting and server-wide Nginx controls are unavailable; Laravel's
+  API/login throttles remain active.
+- Host-level logs and monitoring are less flexible. Use external HTTPS health
+  monitoring and inspect Laravel logs regularly.
+- Shared hosting is acceptable for a controlled MVP only after the staging,
+  restore, hardware, and seven-day reconciliation gates pass. Move to a VPS or
+  managed platform when concurrency, background work, observability, or
+  deployment reliability exceeds these limits.
 
-```bash
-ls -1 /var/www/arabi-pos/releases
-ARABI_POS_URL=https://pos.palsync.net \
-  /var/www/arabi-pos/deploy-tools/rollback.sh RELEASE_DIRECTORY
-```
-
-Code rollback does not reverse database migrations. Migrations must remain
-backward compatible across one release. For a destructive schema emergency,
-enter maintenance mode, restore the verified pre-deploy backup, switch code,
-run smoke tests, and only then reopen traffic.
-
-## Monitoring And Incident Checks
-
-Monitor `GET /api/v1/health` from outside the VPS at least once per minute. It
-returns `503` if Laravel cannot reach the database. Alert on consecutive
-failures, TLS expiry, disk usage, failed systemd units, MySQL availability, and
-backup timer failures.
-
-Useful checks:
-
-```bash
-curl -fsS https://pos.palsync.net/api/v1/health
-sudo systemctl --failed
-sudo journalctl -u arabi-pos-worker -n 200 --no-pager
-sudo journalctl -u arabi-pos-scheduler -n 200 --no-pager
-sudo tail -n 200 /var/www/arabi-pos/shared/storage/logs/laravel.log
-```
-
-For an incident, stop financial writes by placing Laravel in maintenance mode,
-preserve logs and a database backup, identify the active release, and avoid
-manual database edits. Restore service only after smoke and reconciliation
-checks pass.
-
-## Release Gate
-
-Before onboarding a client, all of these must be recorded as passed:
-
-- CI frontend, SQLite backend, MySQL backend, and real-API E2E jobs.
-- Hostinger migration and same-origin smoke tests.
-- HTTPS, headers, rate limiting, and JSON-only API errors.
-- Platform admin and merchant authentication with production credentials.
-- Sale, cash change, receipt number, refund, debt, expense, supplier payment,
-  shift close, and daily report reconciliation.
-- Backup creation plus isolated restore drill.
-- Application rollback drill.
-- Arabic/English tablet QA and selected scanner/80mm printer tests.
-- Seven-day controlled pilot before broader onboarding.
-
-## Static Demo Only
-
-A static Hostinger plan may serve `dist` built with explicit demo/mock values.
-It cannot provide authentication, durable storage, tenant isolation, audit,
-transactional checkout, or backups and must not be sold as the production POS.
+The prior VPS tooling remains in `deploy/hostinger/` as an optional future
+migration path. It is not used by the shared-hosting release process.
