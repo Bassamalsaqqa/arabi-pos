@@ -5,8 +5,9 @@ use Illuminate\Http\Request;
 
 define('LARAVEL_START', microtime(true));
 
-// public_html and arabi-pos are siblings under the Hostinger domain root.
-$backend = dirname(__DIR__, 2).'/arabi-pos/backend';
+// For a subdomain rooted at domains/DOMAIN/public_html/SUBDOMAIN, keep Laravel
+// outside public_html at domains/DOMAIN/arabi-pos/backend.
+$backend = dirname(__DIR__, 3).'/arabi-pos/backend';
 
 if (! is_file($backend.'/vendor/autoload.php')) {
     http_response_code(503);

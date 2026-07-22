@@ -278,3 +278,16 @@ generated package, create the host-only `.env`, install Composer dependencies,
 migrate, and record health, same-origin E2E, backup/restore, rollback,
 monitoring, tablet, scanner, and printer evidence in the production checklist.
 The repository still does not belong in XAMPP `htdocs`.
+
+### 2026-07-22 - Actual Hostinger directory discovery
+
+- Hostinger maps `pos.palsync.net` to
+  `~/domains/palsync.net/public_html/pos`, not a separate
+  `~/domains/pos.palsync.net/public_html` domain directory.
+- The first upload placed the package wrappers inside that document root,
+  producing `pos/public_html/index.html` and an HTTP 403 at `/`. API and SPA
+  routes therefore never reached the package `.htaccess`.
+- Corrected the package front controller to load Laravel from
+  `~/domains/palsync.net/arabi-pos/backend`, outside all public web roots.
+- Upload the contents of the package's `public_html` folder directly into
+  `public_html/pos`; never upload that wrapper folder itself.

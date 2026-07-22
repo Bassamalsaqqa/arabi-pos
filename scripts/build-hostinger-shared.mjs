@@ -63,8 +63,9 @@ cpSync(join(root, "backend"), backendOutput, {
 cpSync(join(templateRoot, "backend.env.production.example"), join(output, "backend.env.production.example"));
 writeFileSync(
   join(output, "UPLOAD_LAYOUT.txt"),
-  "Upload public_html/* to the subdomain public_html directory.\n" +
-    "Upload arabi-pos/backend beside public_html, not inside it.\n" +
+  "Upload the CONTENTS of public_html/ directly to the subdomain document root.\n" +
+    "For pos.palsync.net this is domains/palsync.net/public_html/pos/.\n" +
+    "Upload arabi-pos/backend to domains/palsync.net/arabi-pos/backend, outside public_html.\n" +
     "Do not upload a local .env. Follow docs/HOSTINGER_DEPLOYMENT.md.\n",
 );
 

@@ -42,16 +42,17 @@ uploaded.
 
 ## Filesystem Layout
 
-Create the subdomain in hPanel. Under its domain root, use sibling directories:
+For a subdomain that hPanel maps to `public_html/pos`, use this layout:
 
 ```text
-domains/pos.palsync.net/
+domains/palsync.net/
 |-- public_html/
-|   |-- .htaccess
-|   |-- index.html
-|   |-- assets/
-|   `-- api/index.php
-`-- arabi-pos/
+|   `-- pos/                     # pos.palsync.net document root
+|       |-- .htaccess
+|       |-- index.html
+|       |-- assets/
+|       `-- api/index.php
+`-- arabi-pos/                   # outside every public document root
     `-- backend/
         |-- app/
         |-- bootstrap/
@@ -65,7 +66,9 @@ domains/pos.palsync.net/
 ```
 
 Only React assets and the reviewed API front controller are public. Laravel
-source, `.env`, logs, and Composer packages stay outside `public_html`.
+source, `.env`, logs, and Composer packages stay outside `public_html`. Confirm
+the actual subdomain document root in hPanel before uploading; do not create an
+additional `public_html` directory inside it.
 
 ## Build The Upload Package
 
@@ -87,8 +90,10 @@ VITE_API_BASE_URL=/api/v1
 
 Output is written to `.build/hostinger-shared/`. It contains:
 
-- `public_html/`: upload into the subdomain's `public_html`.
-- `arabi-pos/backend/`: upload beside `public_html`.
+- `public_html/`: upload its **contents** directly into the subdomain document
+  root (`domains/palsync.net/public_html/pos` for the current account).
+- `arabi-pos/backend/`: upload to `domains/palsync.net/arabi-pos/backend`,
+  outside the parent domain's `public_html`.
 - `backend.env.production.example`: reference only; never publish it.
 
 The package intentionally excludes `.env`, local databases/logs, tests,
@@ -105,7 +110,7 @@ user privileges only on the application database. Copy
 Generate `APP_KEY` on the host:
 
 ```bash
-cd ~/domains/pos.palsync.net/arabi-pos/backend
+cd ~/domains/palsync.net/arabi-pos/backend
 php artisan key:generate
 ```
 
@@ -127,7 +132,7 @@ exact values displayed there instead of assuming `127.0.0.1`.
 Upload both package directories, then connect with Hostinger SSH and run:
 
 ```bash
-cd ~/domains/pos.palsync.net/arabi-pos/backend
+cd ~/domains/palsync.net/arabi-pos/backend
 composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
 php artisan migrate --force
 php artisan optimize:clear
@@ -158,7 +163,7 @@ deliberately changed.
 If scheduled commands are added, configure one hPanel cron job every minute:
 
 ```cron
-* * * * * /usr/bin/php /home/ACCOUNT/domains/pos.palsync.net/arabi-pos/backend/artisan schedule:run >> /dev/null 2>&1
+* * * * * /usr/bin/php /home/ACCOUNT/domains/palsync.net/arabi-pos/backend/artisan schedule:run >> /dev/null 2>&1
 ```
 
 Replace `ACCOUNT` and the PHP path with values shown by Hostinger. Do not add a
