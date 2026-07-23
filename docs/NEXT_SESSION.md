@@ -302,3 +302,6 @@ The repository still does not belong in XAMPP `htdocs`.
 - Prevented `StoreProvider` from requesting the merchant store before a merchant
   store is selected. This removes the unauthenticated promise rejection from
   merchant and platform login pages.
+- Removed local demo credentials and demo-company controls from remote login
+  screens. Admin authentication failures now render an inline localized error
+  instead of escaping as an unhandled promise rejection.

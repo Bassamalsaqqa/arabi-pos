@@ -11,21 +11,26 @@ import { LangSwitch } from "@/components/LangSwitch";
 import { Link } from "react-router-dom";
 import { SunMoonSwitch } from "@/components/SunMoonSwitch";
 import { toast } from "sonner";
+import { runtimeConfig } from "@/config/env";
 
 export default function AdminLoginPage() {
   const { t, locale, setLocale } = useI18n();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("admin@palsync.test");
-  const [password, setPassword] = useState("admin123");
+  const [email, setEmail] = useState(runtimeConfig.apiMode === "mock" ? "admin@palsync.test" : "");
+  const [password, setPassword] = useState(runtimeConfig.apiMode === "mock" ? "admin123" : "");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     setLoading(true);
     try {
       await api.admin.login(email, password);
       toast.success(t("admin.login.title"));
       navigate("/admin", { replace: true });
+    } catch {
+      setError(t("admin.login.invalid"));
     } finally {
       setLoading(false);
     }
@@ -94,10 +99,11 @@ export default function AdminLoginPage() {
               <Label htmlFor="password">{t("login.password")}</Label>
               <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" dir="ltr" />
             </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
             <AnimatedButton variant="sweep" type="submit" block className="w-full !py-3 text-base" disabled={loading}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin inline-block" /> : t("login.submit")}
             </AnimatedButton>
-            <p className="text-xs text-muted-foreground text-center">{t("login.demo")}</p>
+            {runtimeConfig.apiMode === "mock" && <p className="text-xs text-muted-foreground text-center">{t("login.demo")}</p>}
           </form>
         </div>
       </div>

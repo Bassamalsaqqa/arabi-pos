@@ -12,6 +12,7 @@ import { SunMoonSwitch } from "@/components/SunMoonSwitch";
 import { LangSwitch } from "@/components/LangSwitch";
 import { toast } from "sonner";
 import { api } from "@/services/api";
+import { runtimeConfig } from "@/config/env";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -22,9 +23,9 @@ export default function LoginPage() {
   const from = state?.from?.pathname ?? "/pos";
 
   const remembered = api.auth.rememberedCompanyCode();
-  const [companyCode, setCompanyCode] = useState(remembered ?? "demo-shop");
-  const [username, setUsername] = useState("owner");
-  const [password, setPassword] = useState("owner123");
+  const [companyCode, setCompanyCode] = useState(remembered ?? (runtimeConfig.apiMode === "mock" ? "demo-shop" : ""));
+  const [username, setUsername] = useState(runtimeConfig.apiMode === "mock" ? "owner" : "");
+  const [password, setPassword] = useState(runtimeConfig.apiMode === "mock" ? "owner123" : "");
   const [rememberCompany, setRememberCompany] = useState(Boolean(remembered));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,12 +129,12 @@ export default function LoginPage() {
             <AnimatedButton variant="sweep" size="lg" block type="submit" disabled={loading} className="h-12">
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("login.submit")}
             </AnimatedButton>
-            <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
+            {runtimeConfig.apiMode === "mock" && <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
               <div className="font-semibold">{t("login.demoCompanies")}</div>
               <button type="button" className="block text-start hover:underline" onClick={() => fillDemo("abu-khalaf", "owner")}>{t("login.demo.akOwner")}</button>
               <button type="button" className="block text-start hover:underline" onClick={() => fillDemo("demo-cafe", "owner")}>{t("login.demo.dcOwner")}</button>
               <button type="button" className="block text-start hover:underline" onClick={() => fillDemo("suspended-shop", "owner")}>{t("login.demo.suspended")}</button>
-            </div>
+            </div>}
           </form>
 
           <div className="mt-8 pt-6 border-t text-center">
