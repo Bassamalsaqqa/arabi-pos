@@ -317,6 +317,22 @@ Phase 7 - Hostinger Staging And Operations.
   receiving, inventory counts, ingredient recipes/waste, variants, kitchen
   workflow, and period reports remain priority product gaps.
 
+### 2026-07-23 - Global POS and workflow benchmark
+
+- Benchmarked representative global and regional small-business systems:
+  Square, Shopify POS, Lightspeed, Toast, Foodics, Poster, SumUp, and Loyverse.
+- Added `docs/POS_GLOBAL_BENCHMARK_2026-07-23.md`, covering start-shift,
+  checkout, kitchen handoff, returns, receiving/counting, close-shift, and owner
+  review workflows rather than comparing feature names alone.
+- Chose progressive capability as the product model: a small universal core,
+  with retail and food profiles enabling only their relevant workflows.
+- Recommended the next universal slice as durable held orders, register/PIN
+  identity and approvals, controlled discounts, stronger drawer controls,
+  date-range exception reporting, stock counts, purchase-order receiving,
+  customer history, and dependable receipt/hardware behavior.
+- Deferred payroll, full accounting, marketing automation, full-service table
+  management, and AI recommendations from the default product experience.
+
 Next exact step: rotate all exposed production credentials, create a dedicated
 Hostinger test tenant, and execute the production financial acceptance matrix
 without using client data. Then complete backup restore, rollback, external

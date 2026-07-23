@@ -2,6 +2,9 @@
 
 Last reviewed: 2026-07-23.
 
+The workflow-first international benchmark and recommended product shape are in
+`docs/POS_GLOBAL_BENCHMARK_2026-07-23.md`.
+
 ## Target Businesses
 
 The MVP targets one- or few-terminal kiosks, sandwich shops, cafes, bakeries,
