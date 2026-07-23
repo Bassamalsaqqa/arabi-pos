@@ -1,6 +1,6 @@
 # Next Session Handoff
 
-Updated: 2026-07-22.
+Updated: 2026-07-23.
 
 ## Objective
 
@@ -271,14 +271,6 @@ Phase 7 - Hostinger Staging And Operations.
   46 Laravel tests with 404 assertions (the MySQL-only race test skipped under
   SQLite), PHP syntax for the shared front controller, and `git diff --check`.
 
-Next exact step: select/create the Hostinger Web hosting plan and staging
-subdomain, confirm PHP 8.2+, required extensions, SSH/Composer, MySQL, rewrite,
-cron, and backup support, then follow `docs/HOSTINGER_DEPLOYMENT.md`. Upload the
-generated package, create the host-only `.env`, install Composer dependencies,
-migrate, and record health, same-origin E2E, backup/restore, rollback,
-monitoring, tablet, scanner, and printer evidence in the production checklist.
-The repository still does not belong in XAMPP `htdocs`.
-
 ### 2026-07-22 - Actual Hostinger directory discovery
 
 - Hostinger maps `pos.palsync.net` to
@@ -305,3 +297,29 @@ The repository still does not belong in XAMPP `htdocs`.
 - Removed local demo credentials and demo-company controls from remote login
   screens. Admin authentication failures now render an inline localized error
   instead of escaping as an unhandled promise rejection.
+
+### 2026-07-23 - Production evidence and product-scope audit
+
+- Owner confirmed successful production platform-admin login after resetting
+  `admin@palsync.net`. The temporary password and previously exposed database
+  password/`APP_KEY` are not recorded in Git and must be rotated before client
+  onboarding.
+- Recorded live Hostinger evidence in
+  `docs/PRODUCTION_VALIDATION_2026-07-23.md`: React and SPA fallback return 200,
+  health returns JSON 200 with database `ok`, and unknown API paths return JSON
+  404. LiteSpeed runs PHP 8.3 and Laravel throttle/security headers are visible.
+- Expanded Playwright from 3 to 5 tests. Every merchant and platform-admin route
+  now renders against Laravel without page errors or API 5xx responses.
+- Re-ran strict TypeScript, ESLint, 58 Vitest tests, 46 Laravel tests / 404
+  assertions, Pint, npm audit, Composer audit, and the production package.
+- Added `docs/SMALL_BUSINESS_POS_GAP_ANALYSIS.md`. The existing app is a strong
+  transactional MVP, but held orders are browser-local; purchase-order
+  receiving, inventory counts, ingredient recipes/waste, variants, kitchen
+  workflow, and period reports remain priority product gaps.
+
+Next exact step: rotate all exposed production credentials, create a dedicated
+Hostinger test tenant, and execute the production financial acceptance matrix
+without using client data. Then complete backup restore, rollback, external
+monitoring, tablet, scanner, printer, and seven-day pilot gates before accepting
+real transactions. Product work should follow the P1 sequence in
+`docs/SMALL_BUSINESS_POS_GAP_ANALYSIS.md`.

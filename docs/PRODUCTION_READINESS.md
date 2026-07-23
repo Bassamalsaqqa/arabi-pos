@@ -1,6 +1,6 @@
 # Production Readiness Assessment
 
-Last reviewed: 2026-07-21.
+Last reviewed: 2026-07-23.
 
 ## Decision And Topology
 
@@ -33,9 +33,9 @@ MySQL. A frontend-only static deployment remains demo-only.
 | Suppliers / reports | Implemented | Idempotent ledgers, snapshot reporting, CSV export |
 | Platform administration | Implemented | Persisted plans, subscriptions, invoices, audit |
 | Offline policy | Implemented | Visible status and financial writes blocked offline |
-| Local browser E2E | Implemented | Merchant sale, direction, platform admin against Laravel |
+| Local browser E2E | Implemented | Merchant sale, direction, platform admin, and all-route smoke against Laravel |
 | Deployment operations | Repository-ready | Shared-host package, Apache routing, environment template, CI artifact |
-| Hostinger staging evidence | Not yet available | Requires Web hosting, DNS, TLS, PHP, and MySQL access |
+| Hostinger public evidence | Partially complete | Live routing, PHP 8.3, MySQL health, headers, and admin login verified |
 | Hardware acceptance | Not yet available | Requires selected scanner/printer/tablet models |
 | Real-client readiness | Not approved | Staging and pilot gates remain mandatory |
 
@@ -54,7 +54,8 @@ MySQL. A frontend-only static deployment remains demo-only.
 - Refunds and voids are linked, audited reversal transactions; historical
   catalog and order records are not hard deleted.
 - Login has a strict Laravel throttle and all API routes have a user/IP keyed
-  application throttle in addition to the planned Nginx edge limit.
+  application throttle. Hostinger LiteSpeed is the production web edge for the
+  shared-hosting deployment.
 - The health endpoint checks database connectivity and returns JSON `503` when
   persistence is unavailable.
 
@@ -74,8 +75,8 @@ MySQL. A frontend-only static deployment remains demo-only.
 - Laravel SQLite: 46 tests, 404 assertions; MySQL-only race skipped.
 - XAMPP MariaDB 10.4: 47 tests, 409 assertions, including two-process checkout.
 - Frontend: strict TypeScript compile and 58 unit tests.
-- Browser: 3 Playwright real-API critical paths, including authenticated sidebar
-  geometry in Arabic RTL and English LTR.
+- Browser: 5 Playwright real-API paths, including checkout, authenticated
+  Arabic/English geometry, platform admin, and every merchant/admin route.
 - Build: fail-closed remote production bundle passes.
 - Security advisories: npm and Composer report none.
 - Static quality: Pint passes; ESLint has no errors and 24 development-only
@@ -85,14 +86,17 @@ MySQL. A frontend-only static deployment remains demo-only.
 
 Repository readiness is not deployment approval. Before client data is accepted:
 
-1. Provision a Hostinger shared-hosting staging subdomain, HTTPS, PHP, and MySQL.
-2. Run migrations and the same-origin Playwright/smoke suite on staging.
-3. Verify security headers, rate limits, logs, monitoring, and alert delivery.
-4. Create an encrypted off-host backup and complete an isolated restore drill.
-5. Deploy two releases and complete an application rollback drill.
-6. Test Arabic and English on the supported tablet/mobile browser matrix.
-7. Test the selected keyboard-wedge scanners and 80mm printer/driver models.
-8. Pilot one store and reconcile every shift for seven consecutive days.
+1. Create a dedicated Hostinger test tenant and run authenticated financial
+   acceptance without using client data.
+2. Verify logs, external monitoring, and alert delivery.
+3. Create an encrypted off-host backup and complete an isolated restore drill.
+4. Deploy two releases and complete an application rollback drill.
+5. Test Arabic and English on the supported tablet/mobile browser matrix.
+6. Test the selected keyboard-wedge scanners and 80mm printer/driver models.
+7. Pilot one store and reconcile every shift for seven consecutive days.
+
+Product-scope gaps and their priority are tracked separately in
+`docs/SMALL_BUSINESS_POS_GAP_ANALYSIS.md`.
 
 Track evidence and status in `docs/PRODUCTION_CHECKLIST.md`. Operational commands
 and file placement are in `docs/HOSTINGER_DEPLOYMENT.md`.

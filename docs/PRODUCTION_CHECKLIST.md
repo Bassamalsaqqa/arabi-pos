@@ -1,6 +1,6 @@
 # Production Release Checklist
 
-Updated: 2026-07-21.
+Updated: 2026-07-23.
 
 Status meanings: `PASS` has reproducible evidence, `READY` is implemented but
 requires the target environment, and `BLOCKED` requires external access or
@@ -11,24 +11,28 @@ physical hardware. Do not accept client data until every release gate is PASS.
 | Frontend strict typecheck, unit tests, lint, remote build | PASS | Strict compile and 58 tests; lint has warnings only |
 | Laravel SQLite suite | PASS | 46 tests, 404 assertions; MySQL-only case skipped |
 | Complete Laravel suite on MariaDB 10.4 | PASS | 47 tests, 409 assertions, including process race |
-| Real-API browser critical paths | PASS | 3 tests, including authenticated RTL/LTR sidebar geometry |
+| Real-API browser critical paths | PASS | 5 tests: checkout, RTL/LTR, admin, and every merchant/admin route |
 | Production npm dependency audit | PASS | 0 vulnerabilities after non-breaking repair |
 | Composer dependency audit | PASS | No known advisories |
-| Laravel and Nginx API throttles | READY | Verify effective limits on staging |
+| Laravel API throttles | PASS | Live Hostinger health response exposes configured throttle headers |
 | Hostinger shared upload package | PASS | `npm run build:hostinger-shared` verifies package structure |
 | CI release artifact | READY | Workflow builds a commit-specific package; deployment stays guarded/manual |
-| Hostinger DNS, TLS, Apache/PHP, MySQL | BLOCKED | Requires hPanel hosting and DNS access |
-| Same-origin staging E2E | BLOCKED | Run after staging deployment |
+| Hostinger DNS, TLS, LiteSpeed/PHP, MySQL | PASS | Live PHP 8.3 health reports database `ok` |
+| Same-origin public routing | PASS | Live health JSON, API JSON 404, and SPA fallback verified |
+| Authenticated Hostinger merchant E2E | BLOCKED | Create dedicated test tenant; do not mutate first client data |
 | Backup creation and isolated restore drill | BLOCKED | Requires staging MySQL and off-host storage |
 | Application rollback drill | BLOCKED | Requires previous package plus staging database restore |
 | External monitoring and alert delivery | BLOCKED | Configure uptime/alert provider |
 | Arabic/English tablet and mobile accessibility QA | BLOCKED | Requires target devices/browsers |
 | Keyboard-wedge scanner validation | BLOCKED | Requires selected scanner models |
 | 80mm receipt printer validation | BLOCKED | Requires selected printers/drivers |
-| Controlled one-store pilot | BLOCKED | Starts only after all staging gates pass |
+| Controlled one-store pilot | BLOCKED | Starts only after all release gates pass |
 | Seven consecutive reconciled pilot days | BLOCKED | Required before broader onboarding |
 
 ## Known Residual Risks
+
+- Initial production secrets were exposed during setup and must be rotated
+  before client onboarding. Plaintext values are intentionally absent from Git.
 
 - The main frontend entry chunk is approximately 518 kB minified. Route chunks
   are split, but shared UI/vendor code still triggers Vite's 500 kB warning.
