@@ -38,6 +38,29 @@ test("merchant completes a cash sale against Laravel", async ({ page, request })
   await expect(page.getByText("Sale completed")).toBeVisible();
 });
 
+test("held ticket survives reload and resumes from Laravel", async ({ page, request }) => {
+  const product = await merchantSetup(request);
+  await page.goto("/login");
+  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
+  await page.reload();
+  await page.locator("#companyCode").fill("demo-shop");
+  await page.locator("#username").fill("owner");
+  await page.locator("#password").fill("owner123");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+
+  await page.getByRole("button", { name: new RegExp(product.name) }).click();
+  await page.getByRole("button", { name: "Hold", exact: true }).click();
+  await expect(page.getByText("Ticket held")).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("button", { name: /Resume/ }).first().click();
+  await expect(page.getByRole("dialog")).toContainText("Held ticket");
+  await page.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByText("Ticket resumed")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Complete sale" })).toBeDisabled();
+});
+
 test("locale controls document and authenticated sidebar direction", async ({ page }) => {
   await page.goto("/login");
   await page.evaluate(() => localStorage.setItem("pos.locale", "ar"));

@@ -1,0 +1,31 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class HeldOrder extends Model
+{
+    use HasUlids;
+
+    protected $fillable = [
+        'store_id', 'held_by_user_id', 'customer_id', 'consumed_by_user_id',
+        'ticket_label', 'payment_method', 'subtotal', 'discount', 'total',
+        'status', 'note', 'consumed_at', 'cancelled_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'subtotal' => 'float', 'discount' => 'float', 'total' => 'float',
+            'consumed_at' => 'datetime', 'cancelled_at' => 'datetime',
+        ];
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(HeldOrderItem::class);
+    }
+}

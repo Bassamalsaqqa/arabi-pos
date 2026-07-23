@@ -30,7 +30,7 @@ ledger.
 | Daily reporting | Implemented | Sales/payment/expense/refund/cost snapshots and UTF-8 CSV |
 | Store appearance/settings | Implemented | Identity, language, currency, payment methods, theme/sidebar |
 | Receipt settings | Partial | Browser receipt exists; settings surface remains partly placeholder and hardware is unverified |
-| Held carts | Partial | Hold/resume works only in browser-scoped storage; not shared or durable server state |
+| Held tickets | Implemented | Store-scoped Laravel records preserve item/modifier snapshots and support atomic resume or cancellation across terminals |
 | Roles | Partial | Secure fixed roles exist; custom role/permission editor is a placeholder |
 | Business presets | Partial | Starter seeding exists; ongoing menu templates/publishing are limited |
 | Card payments | Bookkeeping only | Records card as a method; no terminal/gateway authorization or settlement |
@@ -55,31 +55,29 @@ ledger.
 
 ### P1 - Core Small-Business Product
 
-1. **Server-persisted held orders.** A cashier must resume an order after a
-   browser/device restart and, when permitted, from another terminal.
-2. **Inventory counts.** Add count sessions, scanned/manual counted quantity,
+1. **Inventory counts.** Add count sessions, scanned/manual counted quantity,
    variance review, approval, and ledger-backed reconciliation.
-3. **Purchase orders and receiving.** Supplier bills do not model ordered,
+2. **Purchase orders and receiving.** Supplier bills do not model ordered,
    partially received, rejected/damaged, backordered, or incoming stock.
-4. **Ingredient recipes and waste.** Pizza/sandwich sales should consume dough,
+3. **Ingredient recipes and waste.** Pizza/sandwich sales should consume dough,
    cheese, meat, sauces, and packaging; record waste/spoilage and recipe cost.
-5. **Variants and sizes.** Product modifiers change price but do not provide
+4. **Variants and sizes.** Product modifiers change price but do not provide
    variant-specific SKU/barcode/cost/stock for small/large pizza or drink sizes.
-6. **Kitchen workflow.** Add order type, kitchen ticket/KDS queue, preparation
+5. **Kitchen workflow.** Add order type, kitchen ticket/KDS queue, preparation
    status, kitchen names, item notes, and modifier instructions such as no,
    extra, or on-side.
-7. **Reporting periods.** Add date-range sales, product/category mix, gross
+6. **Reporting periods.** Add date-range sales, product/category mix, gross
    margin, inventory valuation/movement, cashier/shift, payment, debt aging,
    expense, and supplier reports with export.
-8. **Cash controls.** Add explicit pay-in, pay-out, safe drop, and manager
+7. **Cash controls.** Add explicit pay-in, pay-out, safe drop, and manager
    approval/audit flows beyond expense-only cash movement.
-9. **Discount controls.** Add percentage and line-level discounts, reason codes,
+8. **Discount controls.** Add percentage and line-level discounts, reason codes,
    limits, manager authorization, and reporting.
-10. **Customer maintenance.** Add edit/archive, phone search, statements, aging,
+9. **Customer maintenance.** Add edit/archive, phone search, statements, aging,
     credit limits, and payment receipts.
-11. **Bulk catalog tools.** CSV import/export, barcode-label printing, bulk
+10. **Bulk catalog tools.** CSV import/export, barcode-label printing, bulk
     price/cost changes, and duplicate/conflict review.
-12. **Cross-store stock.** Add transfers with sent/received states if clients
+11. **Cross-store stock.** Add transfers with sent/received states if clients
     operate more than one stocked branch.
 
 ### P2 - Restaurant And Growth Options
@@ -98,8 +96,8 @@ ledger.
 ## Recommended Sequence
 
 1. Close P0 operational gates and pilot one store using existing capabilities.
-2. Build server-held orders, inventory counts, and date-range reports as the
-   universal retail/kiosk foundation.
+2. Build register/PIN approvals, inventory counts, and date-range reports as
+   the universal retail/kiosk foundation.
 3. Build purchase-order receiving and stock transfers for inventory-heavy shops.
 4. Build recipes/waste and kitchen tickets/status for pizza, sandwich, cafe,
    and bakery clients.

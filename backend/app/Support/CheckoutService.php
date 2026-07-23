@@ -41,7 +41,7 @@ class CheckoutService
                 abort(403);
             }
 
-            [$itemSnapshots, $subtotalCents] = $this->buildItems($store, $input['items']);
+            [$itemSnapshots, $subtotalCents] = $this->snapshotItems($store, $input['items']);
             $discountCents = Money::cents($input['discount'] ?? 0);
             if ($discountCents < 0 || $discountCents > $subtotalCents) {
                 throw ValidationException::withMessages(['discount' => ['Discount must be between zero and the subtotal.']]);
@@ -110,7 +110,7 @@ class CheckoutService
         }, 3);
     }
 
-    private function buildItems(Store $store, array $items): array
+    public function snapshotItems(Store $store, array $items): array
     {
         $snapshots = [];
         $subtotal = 0;

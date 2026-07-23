@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\CashSessionController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\HeldOrderController;
 use App\Http\Controllers\Api\ModifierGroupController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
@@ -143,6 +144,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/orders/{orderId}', [OrderController::class, 'show']);
             Route::get('/orders/{orderId}/refunded-by-item', [OrderController::class, 'refundedByItem']);
             Route::post('/orders/{orderId}/void', [OrderController::class, 'void']);
+
+            Route::get('/held-orders', [HeldOrderController::class, 'index']);
+            Route::post('/held-orders', [HeldOrderController::class, 'store']);
+            Route::post('/held-orders/{heldOrderId}/consume', [HeldOrderController::class, 'consume']);
+            Route::post('/held-orders/{heldOrderId}/cancel', [HeldOrderController::class, 'cancel']);
         });
     });
 });

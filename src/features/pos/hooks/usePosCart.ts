@@ -8,25 +8,7 @@ import {
   removeCartLine,
   updateLineQuantity,
 } from "../utils/cart";
-import type { CartLine, HeldCart, PendingPayment, PosCartSnapshot } from "../types";
-import { scopedPreferenceKey } from "@/services/preferences";
-
-const HELD_CARTS_KEY = "pos.heldCarts";
-
-function readHeldCarts(): HeldCart[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(scopedPreferenceKey(HELD_CARTS_KEY));
-    return raw ? (JSON.parse(raw) as HeldCart[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeHeldCarts(carts: HeldCart[]) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(scopedPreferenceKey(HELD_CARTS_KEY), JSON.stringify(carts));
-}
+import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
 
 export function usePosCart(hasOpenSession: boolean) {
   const [lines, setLines] = useState<CartLine[]>([]);
@@ -35,7 +17,6 @@ export function usePosCart(hasOpenSession: boolean) {
   const [cashReceived, setCashReceivedState] = useState(0);
   const [customerId, setCustomerId] = useState<string | undefined>();
   const [payments, setPayments] = useState<PendingPayment[]>([]);
-  const [heldCarts, setHeldCarts] = useState<HeldCart[]>(readHeldCarts);
 
   const subtotal = useMemo(() => cartSubtotal(lines), [lines]);
   const total = useMemo(() => cartTotal(lines, discount), [lines, discount]);
@@ -77,11 +58,6 @@ export function usePosCart(hasOpenSession: boolean) {
     return remainingDue === 0;
   })();
 
-  const persistHeldCarts = (next: HeldCart[]) => {
-    setHeldCarts(next);
-    writeHeldCarts(next);
-  };
-
   const resetCart = () => {
     setLines([]);
     setDiscountState(0);
@@ -110,34 +86,13 @@ export function usePosCart(hasOpenSession: boolean) {
   const clearCart = resetCart;
   const voidCart = resetCart;
 
-  const holdCart = () => {
-    if (lines.length === 0) return null;
-    const heldCart: HeldCart = {
-      ...snapshot,
-      id: `held_${Date.now()}`,
-      name: `#${heldCarts.length + 1}`,
-      heldAt: new Date().toISOString(),
-    };
-    persistHeldCarts([heldCart, ...heldCarts]);
-    resetCart();
-    return heldCart;
-  };
-
-  const resumeHeldCart = (id: string) => {
-    const heldCart = heldCarts.find((cart) => cart.id === id);
-    if (!heldCart) return null;
-    setLines(heldCart.lines);
-    setDiscountState(heldCart.discount);
-    setPaymentMethodState(heldCart.paymentMethod);
-    setCashReceivedState(heldCart.paymentMethod === "cash" ? heldCart.cashReceived || 0 : 0);
-    setCustomerId(heldCart.customerId);
-    setPayments(heldCart.payments || []);
-    persistHeldCarts(heldCarts.filter((cart) => cart.id !== id));
-    return heldCart;
-  };
-
-  const cancelHeldCart = (id: string) => {
-    persistHeldCarts(heldCarts.filter((cart) => cart.id !== id));
+  const restoreSnapshot = (next: PosCartSnapshot) => {
+    setLines(next.lines);
+    setDiscountState(next.discount);
+    setPaymentMethodState(next.paymentMethod);
+    setCashReceivedState(0);
+    setCustomerId(next.customerId);
+    setPayments([]);
   };
 
   const setPaymentMethod = (method: PaymentMethod) => {
@@ -162,7 +117,6 @@ export function usePosCart(hasOpenSession: boolean) {
     discount,
     paymentMethod,
     customerId,
-    heldCarts,
     payments,
     paidSoFar,
     remainingDue,
@@ -183,8 +137,6 @@ export function usePosCart(hasOpenSession: boolean) {
     setCustomerId,
     addSplitPayment,
     removeSplitPayment,
-    holdCart,
-    resumeHeldCart,
-    cancelHeldCart,
+    restoreSnapshot,
   };
 }

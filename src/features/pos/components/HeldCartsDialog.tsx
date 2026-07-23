@@ -21,12 +21,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useMoney } from "@/hooks/useMoney";
 import { formatNumber, useI18n } from "@/i18n/I18nProvider";
-import { cartTotal } from "../utils/cart";
-import type { HeldCart } from "../types";
+import type { HeldOrder } from "@/types";
 
 interface HeldCartsDialogProps {
   open: boolean;
-  heldCarts: HeldCart[];
+  heldCarts: HeldOrder[];
   onClose: () => void;
   onResume: (id: string) => void;
   onCancel?: (id: string) => void;
@@ -83,8 +82,7 @@ export function HeldCartsDialog({ open, heldCarts, onClose, onResume, onCancel }
             </div>
           ) : (
             heldCarts.map((cart) => {
-              const itemCount = cart.lines.reduce((sum, line) => sum + line.quantity, 0);
-              const total = cartTotal(cart.lines, cart.discount);
+              const itemCount = cart.items.reduce((sum, line) => sum + line.quantity, 0);
               const age = formatHeldAge(t as never, locale, cart.heldAt);
               return (
                 <div
@@ -94,7 +92,7 @@ export function HeldCartsDialog({ open, heldCarts, onClose, onResume, onCancel }
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-base">{t("pos.heldCart")} <span className="num">{cart.name}</span></span>
+                        <span className="font-bold text-base">{t("pos.heldCart")} <span className="num">{cart.ticketLabel}</span></span>
                         <span className="text-xs text-muted-foreground num">· {age}</span>
                       </div>
                       <div className="text-xs text-muted-foreground mt-1 flex items-center gap-3 flex-wrap">
@@ -110,7 +108,7 @@ export function HeldCartsDialog({ open, heldCarts, onClose, onResume, onCancel }
                       </div>
                     </div>
                     <div className="text-end shrink-0">
-                      <div className="font-bold text-primary num text-base">{money(total)}</div>
+                      <div className="font-bold text-primary num text-base">{money(cart.total)}</div>
                     </div>
                   </div>
                   <div className="mt-3 flex items-center gap-2">

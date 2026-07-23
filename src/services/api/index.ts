@@ -16,6 +16,8 @@ import { cashSessionsApi } from "./cashSessions";
 import { remoteCashSessionsApi } from "./cashSessions.remote";
 import { ordersApi } from "./orders";
 import { remoteOrdersApi } from "./orders.remote";
+import { heldOrdersApi } from "./heldOrders";
+import { remoteHeldOrdersApi } from "./heldOrders.remote";
 import { expensesApi } from "./expenses";
 import { remoteExpensesApi } from "./expenses.remote";
 import { supplierBillsApi } from "./supplierBills";
@@ -39,6 +41,7 @@ export const api = {
   modifiers: remote ? remoteModifiersApi : modifiersApi,
   cashSessions: remote ? remoteCashSessionsApi : cashSessionsApi,
   orders: remote ? remoteOrdersApi : ordersApi,
+  heldOrders: remote ? remoteHeldOrdersApi : heldOrdersApi,
   expenses: remote ? remoteExpensesApi : expensesApi,
   supplierBills: remote ? remoteSupplierBillsApi : supplierBillsApi,
   customerDebts: remote ? remoteCustomerDebtsApi : customerDebtsApi,

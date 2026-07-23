@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\CashSession;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
+use App\Models\HeldOrder;
 use App\Models\Order;
 
 class PosPayload
@@ -67,6 +68,31 @@ class PosPayload
             'refundOfOrderId' => $order->refund_of_order_id, 'refundedAmount' => $order->refunded_amount,
             'voidReason' => $order->void_reason, 'voidedAt' => $order->voided_at?->toISOString(),
             'refundReason' => $order->refund_reason,
+        ];
+    }
+
+    public static function heldOrder(HeldOrder $order): array
+    {
+        $order->loadMissing('items.modifiers');
+
+        return [
+            'id' => $order->id, 'storeId' => $order->store_id,
+            'ticketLabel' => $order->ticket_label, 'heldByUserId' => $order->held_by_user_id,
+            'customerId' => $order->customer_id, 'paymentMethod' => $order->payment_method,
+            'items' => $order->items->map(fn ($item) => [
+                'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name,
+                'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
+                'lineTotal' => $item->line_total,
+                'modifiers' => $item->modifiers->map(fn ($modifier) => [
+                    'groupId' => $modifier->group_id, 'optionId' => $modifier->option_id,
+                    'name' => $modifier->name, 'priceDelta' => $modifier->price_delta,
+                ])->values()->all(),
+            ])->values()->all(),
+            'subtotal' => $order->subtotal, 'discount' => $order->discount,
+            'total' => $order->total, 'status' => $order->status,
+            'note' => $order->note, 'heldAt' => $order->created_at->toISOString(),
+            'consumedAt' => $order->consumed_at?->toISOString(),
+            'cancelledAt' => $order->cancelled_at?->toISOString(),
         ];
     }
 }

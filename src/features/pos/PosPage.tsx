@@ -7,7 +7,7 @@ import { useFullscreen } from "@/hooks/useFullscreen";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import type { Order, Product } from "@/types";
+import type { HeldOrder, Order, Product } from "@/types";
 import { CartPanel } from "./components/CartPanel";
 import { CategoryRail } from "./components/CategoryRail";
 import { HeldCartsDialog } from "./components/HeldCartsDialog";
@@ -32,6 +32,7 @@ export default function PosPage() {
   const { data: modifierGroups = [] } = useQuery({ queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list() });
   const { data: session, isLoading: sessionLoading } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
   const { data: customers = [] } = useQuery({ queryKey: ["customers"], queryFn: () => api.customerDebts.listCustomers() });
+  const { data: heldOrders = [] } = useQuery({ queryKey: ["held-orders"], queryFn: () => api.heldOrders.list() });
   const { data: report } = useQuery({ queryKey: ["report", "today"], queryFn: () => api.reports.daily() });
   const { data: stats } = useQuery({
     queryKey: ["session", "stats", session?.id],
@@ -50,6 +51,68 @@ export default function PosPage() {
     toast.success(t("pos.saleCompleted"));
     setLastReceipt(order);
     cart.clearCart();
+  });
+
+  const holdMutation = useMutation({
+    mutationFn: () => api.heldOrders.create({
+      items: cart.lines.map((line) => ({
+        productId: line.product.id,
+        quantity: line.quantity,
+        modifiers: line.modifiers.map((modifier) => ({
+          groupId: modifier.groupId,
+          optionId: modifier.optionId,
+        })),
+      })),
+      discount: cart.discount,
+      paymentMethod: cart.paymentMethod,
+      customerId: cart.customerId,
+    }),
+    onSuccess: () => {
+      cart.clearCart();
+      qc.invalidateQueries({ queryKey: ["held-orders"] });
+      toast.success(t("pos.cartHeld"));
+    },
+    onError: (error: unknown) => toast.error(error instanceof Error ? error.message : String(error)),
+  });
+
+  const snapshotFromHeldOrder = (heldOrder: HeldOrder) => ({
+    lines: heldOrder.items.map((item) => {
+      const product = products.find((candidate) => candidate.id === item.productId);
+      if (!product) throw new Error(t("pos.held.unavailable"));
+      return {
+        key: `${item.productId}_${item.id}`,
+        product,
+        quantity: item.quantity,
+        modifiers: item.modifiers,
+      };
+    }),
+    discount: heldOrder.discount,
+    paymentMethod: heldOrder.paymentMethod,
+    cashReceived: 0,
+    changeDue: 0,
+    customerId: heldOrder.customerId,
+    payments: [],
+  });
+
+  const resumeHeldMutation = useMutation({
+    mutationFn: async (heldOrder: HeldOrder) => {
+      const snapshot = snapshotFromHeldOrder(heldOrder);
+      await api.heldOrders.consume(heldOrder.id);
+      return snapshot;
+    },
+    onSuccess: (snapshot) => {
+      cart.restoreSnapshot(snapshot);
+      qc.invalidateQueries({ queryKey: ["held-orders"] });
+      setHeldCartsOpen(false);
+      toast.success(t("pos.cartResumed"));
+    },
+    onError: (error: unknown) => toast.error(error instanceof Error ? error.message : String(error)),
+  });
+
+  const cancelHeldMutation = useMutation({
+    mutationFn: (id: string) => api.heldOrders.cancel(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["held-orders"] }),
+    onError: (error: unknown) => toast.error(error instanceof Error ? error.message : String(error)),
   });
 
   const openSessionMut = useMutation({
@@ -137,11 +200,11 @@ export default function PosPage() {
           remainingDue={cart.remainingDue}
           canComplete={cart.canComplete}
           isCompleting={completeMutation.isPending}
-          heldCount={cart.heldCarts.length}
+          heldCount={heldOrders.length}
           money={money}
           onClear={cart.clearCart}
           onHold={() => {
-            if (cart.holdCart()) toast.success(t("pos.cartHeld"));
+            if (cart.lines.length > 0 && !holdMutation.isPending) holdMutation.mutate();
           }}
           onOpenHeldCarts={() => setHeldCartsOpen(true)}
           onVoid={() => {
@@ -174,15 +237,15 @@ export default function PosPage() {
 
       <HeldCartsDialog
         open={heldCartsOpen}
-        heldCarts={cart.heldCarts}
+        heldCarts={heldOrders}
         onClose={() => setHeldCartsOpen(false)}
         onResume={(id) => {
-          if (cart.resumeHeldCart(id)) {
-            setHeldCartsOpen(false);
-            toast.success(t("pos.cartResumed"));
-          }
+          const order = heldOrders.find((candidate) => candidate.id === id);
+          if (order && !resumeHeldMutation.isPending) resumeHeldMutation.mutate(order);
         }}
-        onCancel={(id) => cart.cancelHeldCart(id)}
+        onCancel={(id) => {
+          if (!cancelHeldMutation.isPending) cancelHeldMutation.mutate(id);
+        }}
       />
 
       <OpenSessionDialog

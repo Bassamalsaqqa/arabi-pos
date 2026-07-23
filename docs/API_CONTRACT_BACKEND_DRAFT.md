@@ -241,16 +241,25 @@ Validation:
 - If any payment is `debt`, `customerId` required.
 - If any payment is `cash`, an open `cash_session` is required; server
   attaches `cashSessionId`.
-- `status ∈ {held, completed}` on create. Refund/void use dedicated endpoints.
+- Completed order creation always writes `status = completed`. Refund and void
+  use dedicated endpoints.
 
-Server computes `subtotal`, line `lineTotal`, `total`, `receiptNumber`.
-On `completed`: writes `sale` stock movements for tracked products; on `held`:
-no stock movement.
+Server computes `subtotal`, line `lineTotal`, `total`, and `receiptNumber`.
+Completed checkout writes `sale` stock movements for tracked products.
 
-Permissions: `pos.sell` for completed, `pos.sell` for held. `pos.discount` if
+Permissions: `pos.sell` for completed and held orders. `pos.discount` if
 `discount > 0`.
 
-### `POST /orders/{id}/complete` — promote `held → completed` with optional payments body. Same validation.
+### Held-order lifecycle
+
+- `GET /held-orders`
+- `POST /held-orders`
+- `POST /held-orders/{id}/consume`
+- `POST /held-orders/{id}/cancel`
+
+Held carts are a separate non-financial resource. Consumption is atomic and
+does not create a completed order. The client resumes the cart and submits
+normal checkout after collecting payment.
 
 ### `POST /orders/{id}/refund`
 ```json

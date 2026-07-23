@@ -333,9 +333,36 @@ Phase 7 - Hostinger Staging And Operations.
 - Deferred payroll, full accounting, marketing automation, full-service table
   management, and AI recommendations from the default product experience.
 
+### 2026-07-23 - Product roadmap and durable held tickets
+
+- Added `docs/PRODUCT_IMPLEMENTATION_ROADMAP.md`, which converts the global
+  workflow benchmark into universal, food-profile, retail-profile, and optional
+  phases with explicit engineering and exit gates.
+- Completed Phase A1 durable held tickets. Laravel now owns store-scoped held
+  order, item, and modifier snapshots with active/consumed/cancelled lifecycle,
+  audit events, and row-locked single-consume protection.
+- Added `/api/v1/held-orders` list/create/consume/cancel endpoints and matching
+  remote/mock services. Holding has no payment, debt, stock, receipt, or cash
+  session side effect.
+- Removed browser storage as held-ticket authority. POS hold, reload, resume,
+  and cancel use React Query mutations; resume restores product/modifier
+  selections but intentionally resets provisional payments and cash tender.
+- Reused the checkout catalog snapshot validator so held and completed orders
+  cannot drift on product availability, modifier validity, pricing, discounts,
+  or enabled payment methods.
+- Added API/database contract documentation and migration
+  `2026_07_23_100000_create_held_order_tables.php`. Deploying this milestone
+  requires `php artisan migrate --force` before the new frontend is exposed.
+- Resolved pre-existing committed merge markers in `index.html` and
+  `src/components/ui/table.tsx`; a repository-wide search now finds none.
+- Verification passed: strict TypeScript, production build, ESLint with 24
+  existing warnings/no errors, 60 Vitest tests, 49 Laravel tests / 440
+  assertions with one MySQL-only skip, Pint, and 6 Playwright real-API paths.
+
 Next exact step: rotate all exposed production credentials, create a dedicated
 Hostinger test tenant, and execute the production financial acceptance matrix
 without using client data. Then complete backup restore, rollback, external
 monitoring, tablet, scanner, printer, and seven-day pilot gates before accepting
-real transactions. Product work should follow the P1 sequence in
-`docs/SMALL_BUSINESS_POS_GAP_ANALYSIS.md`.
+real transactions. Product implementation should continue with Phase A2
+register/PIN identity and approval context in
+`docs/PRODUCT_IMPLEMENTATION_ROADMAP.md`.

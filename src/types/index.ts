@@ -305,6 +305,26 @@ export interface Order {
   refundReason?: string;
 }
 
+export type HeldOrderStatus = "active" | "consumed" | "cancelled";
+
+export interface HeldOrder {
+  id: ID;
+  storeId: ID;
+  ticketLabel: string;
+  heldByUserId: ID;
+  customerId?: ID;
+  paymentMethod: PaymentMethod;
+  items: OrderItem[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  status: HeldOrderStatus;
+  note?: string;
+  heldAt: ISODate;
+  consumedAt?: ISODate;
+  cancelledAt?: ISODate;
+}
+
 export type ExpensePaymentMethod = "cash" | "card" | "transfer" | "other";
 
 export interface Expense {

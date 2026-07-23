@@ -9,6 +9,7 @@ import type {
   Customer,
   CustomerDebt,
   Expense,
+  HeldOrder,
   ModifierGroup,
   Order,
   PlanDefinition,
@@ -430,6 +431,8 @@ export const orders: Order[] = [
   mkOrder("o_akm_2", "s_ak_market", "u_ak_mgr", 5, { method: "card", items: [{ pid: "p_akm_6", qty: 1 }] }),
   mkOrder("o_dc_1", "s_dc_cafe", "u_dc_csh", 6, { method: "cash", items: [{ pid: "p_dc_1", qty: 2 }] }),
 ];
+
+export const heldOrders: HeldOrder[] = [];
 
 // ============================================================================
 // Platform billing (mock): plans, subscriptions, invoices, audit log.

@@ -266,6 +266,29 @@ Indexes: `(order_id)`, `(refund_of_order_item_id)`.
 Snapshots, no live FK constraint required to modifier tables (use SET NULL).
 Index: `(order_item_id)`.
 
+## `held_orders`
+
+Store-scoped, non-financial cart state. Active tickets may transition to
+`consumed` or `cancelled` and are never hard deleted.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | CHAR(26) PK | ULID |
+| store_id | CHAR(26) FK | tenant boundary |
+| held_by_user_id | CHAR(26) FK | actor snapshot |
+| customer_id | CHAR(26) FK NULL | optional |
+| consumed_by_user_id | CHAR(26) FK NULL | resume actor |
+| ticket_label | VARCHAR(40) | unique per store |
+| payment_method | VARCHAR(20) | intent only |
+| subtotal, discount, total | DECIMAL(12,2) | hold-time snapshots |
+| status | VARCHAR(20) | `active`, `consumed`, `cancelled` |
+| note | TEXT NULL | |
+| consumed_at, cancelled_at | TIMESTAMP NULL | lifecycle |
+
+`held_order_items` and `held_order_item_modifiers` mirror the relevant order
+snapshot columns. They do not write payments, stock movements, debt movements,
+receipt sequences, or cash-session totals.
+
 ## `payments`
 
 | Column          | Type          | Notes                                |

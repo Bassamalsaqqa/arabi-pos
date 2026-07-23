@@ -438,6 +438,49 @@ Invariants:
 - Only one open cash session per store should be allowed.
 - Backend should calculate `expectedCash = openingFloat + cash payments - cash expenses`.
 
+## Held Orders
+
+TypeScript source types: `HeldOrder`, `HeldOrderStatus`,
+`CreateHeldOrderInput`
+
+Endpoints:
+
+- GET `/api/v1/held-orders` -> active `HeldOrder[]`
+- POST `/api/v1/held-orders` -> `HeldOrder`
+- POST `/api/v1/held-orders/{id}/consume` -> consumed `HeldOrder`
+- POST `/api/v1/held-orders/{id}/cancel` -> cancelled `HeldOrder`
+
+Creation request:
+
+```ts
+{
+  items: Array<{
+    productId: ID;
+    quantity: number;
+    modifiers: Array<{ groupId: ID; optionId: ID }>;
+  }>;
+  discount: number;
+  paymentMethod: "cash" | "card" | "debt";
+  customerId?: ID;
+  note?: string;
+}
+```
+
+Invariants:
+
+- Held orders are store-scoped structured cart snapshots, separate from
+  completed financial orders.
+- Holding does not allocate a receipt number, write payments, change stock,
+  affect debt, or require an open cash session.
+- The server validates current products/modifiers and recalculates snapshot
+  totals when the ticket is held.
+- Tendered cash and provisional split payments are never persisted. Payment is
+  collected and revalidated only during completed checkout.
+- Active tickets are consumed atomically and can be resumed only once.
+- Cancel and consume are lifecycle transitions; records are never hard deleted.
+- Final checkout still recalculates against the live catalog. Held prices are
+  operator-facing snapshots, not authority for a later sale.
+
 ## Orders
 
 TypeScript source types: `Order`, `OrderItem`, `OrderItemModifier`, `OrderStatus`, `CreateOrderInput`
@@ -882,7 +925,9 @@ Invariants:
 
 ## Remaining Backend Blockers
 
-- `Order.cashSessionId` is optional in the general `Order` type to allow held/refunded historical shapes, but completed POS creation requires it.
+- Held tickets are a separate `HeldOrder` resource. Completed `Order` creation
+  always requires `cashSessionId`; held-ticket creation has no payment or stock
+  effect and does not require a cash session.
 - Cash session stats in the mock include fallback date-based matching for old seed orders without `cashSessionId`. Backend should rely on explicit `cashSessionId` for completed orders.
 - Card payment authorization details are not modeled yet.
 - Fiscal receipt compliance, receipt printing layout, and receipt settings remain placeholders.

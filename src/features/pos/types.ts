@@ -26,9 +26,3 @@ export interface PosCartSnapshot {
   /** Partial payments already taken (split tender). Empty for single-tender sales. */
   payments: PendingPayment[];
 }
-
-export interface HeldCart extends PosCartSnapshot {
-  id: string;
-  name: string;
-  heldAt: string;
-}

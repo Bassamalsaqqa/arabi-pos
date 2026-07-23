@@ -8,10 +8,10 @@ physical hardware. Do not accept client data until every release gate is PASS.
 
 | Gate | Status | Evidence / next action |
 |---|---|---|
-| Frontend strict typecheck, unit tests, lint, remote build | PASS | Strict compile and 58 tests; lint has warnings only |
-| Laravel SQLite suite | PASS | 46 tests, 404 assertions; MySQL-only case skipped |
+| Frontend strict typecheck, unit tests, lint, remote build | PASS | Strict compile and 60 tests; lint has warnings only |
+| Laravel SQLite suite | PASS | 49 tests, 440 assertions; MySQL-only case skipped |
 | Complete Laravel suite on MariaDB 10.4 | PASS | 47 tests, 409 assertions, including process race |
-| Real-API browser critical paths | PASS | 5 tests: checkout, RTL/LTR, admin, and every merchant/admin route |
+| Real-API browser critical paths | PASS | 6 tests: checkout, held-ticket reload/resume, RTL/LTR, admin, and every merchant/admin route |
 | Production npm dependency audit | PASS | 0 vulnerabilities after non-breaking repair |
 | Composer dependency audit | PASS | No known advisories |
 | Laravel API throttles | PASS | Live Hostinger health response exposes configured throttle headers |
