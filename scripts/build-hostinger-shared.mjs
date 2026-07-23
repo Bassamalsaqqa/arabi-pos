@@ -33,8 +33,7 @@ cpSync(join(root, "dist"), publicHtml, { recursive: true });
 
 const templateRoot = join(root, "deploy", "hostinger-shared");
 cpSync(join(templateRoot, "public_html.htaccess"), join(publicHtml, ".htaccess"));
-mkdirSync(join(publicHtml, "api"), { recursive: true });
-cpSync(join(templateRoot, "api-index.php"), join(publicHtml, "api", "index.php"));
+cpSync(join(templateRoot, "api-index.php"), join(publicHtml, "api.php"));
 
 const excludedNames = new Set([
   ".github",
@@ -72,7 +71,7 @@ writeFileSync(
 const required = [
   join(publicHtml, "index.html"),
   join(publicHtml, ".htaccess"),
-  join(publicHtml, "api", "index.php"),
+  join(publicHtml, "api.php"),
   join(backendOutput, "artisan"),
   join(backendOutput, "composer.lock"),
 ];

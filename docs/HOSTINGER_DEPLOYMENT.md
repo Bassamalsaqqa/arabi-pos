@@ -51,7 +51,7 @@ domains/palsync.net/
 |       |-- .htaccess
 |       |-- index.html
 |       |-- assets/
-|       `-- api/index.php
+|       `-- api.php
 `-- arabi-pos/                   # outside every public document root
     `-- backend/
         |-- app/
@@ -65,7 +65,7 @@ domains/palsync.net/
         `-- .env
 ```
 
-Only React assets and the reviewed API front controller are public. Laravel
+Only React assets and the reviewed `api.php` front controller are public. Laravel
 source, `.env`, logs, and Composer packages stay outside `public_html`. Confirm
 the actual subdomain document root in hPanel before uploading; do not create an
 additional `public_html` directory inside it.
@@ -203,7 +203,9 @@ For each update:
 4. Run `composer install --no-dev --prefer-dist --optimize-autoloader`.
 5. Run `php artisan migrate --force` and rebuild Laravel caches.
 6. Replace the static `public_html` assets, `.htaccess`, and API front
-   controller.
+  controller. The controller stays at document-root `api.php`; placing it in an
+  `api/` directory makes LiteSpeed strip the route prefix before Laravel
+  matches `/api/v1`.
 7. Run health and critical-flow smoke tests immediately.
 
 Use Hostinger maintenance mode or a maintenance window while backend files and

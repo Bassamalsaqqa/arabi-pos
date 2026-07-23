@@ -291,3 +291,14 @@ The repository still does not belong in XAMPP `htdocs`.
   `~/domains/palsync.net/arabi-pos/backend`, outside all public web roots.
 - Upload the contents of the package's `public_html` folder directly into
   `public_html/pos`; never upload that wrapper folder itself.
+
+### 2026-07-23 - LiteSpeed API prefix correction
+
+- Live probing proved `api/index.php` executed Laravel, but LiteSpeed treated
+  `/api` as the front-controller base path and Laravel received `/v1/...`
+  instead of `/api/v1/...`, producing an HTML 404.
+- Moved the generated front controller to document-root `api.php`; `.htaccess`
+  now rewrites `/api/*` to that file while retaining the complete request path.
+- Prevented `StoreProvider` from requesting the merchant store before a merchant
+  store is selected. This removes the unauthenticated promise rejection from
+  merchant and platform login pages.
