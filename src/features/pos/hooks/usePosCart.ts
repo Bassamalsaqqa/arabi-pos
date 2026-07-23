@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { OrderItemModifier, PaymentMethod, Product } from "@/types";
+import type { DiscountInput, OrderItemModifier, PaymentMethod, Product } from "@/types";
 import {
   addProductLine,
   cashChangeDue,
@@ -12,14 +12,14 @@ import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
 
 export function usePosCart(hasOpenSession: boolean) {
   const [lines, setLines] = useState<CartLine[]>([]);
-  const [discount, setDiscountState] = useState(0);
+  const [orderDiscount, setOrderDiscount] = useState<DiscountInput | undefined>();
   const [paymentMethod, setPaymentMethodState] = useState<PaymentMethod>("cash");
   const [cashReceived, setCashReceivedState] = useState(0);
   const [customerId, setCustomerId] = useState<string | undefined>();
   const [payments, setPayments] = useState<PendingPayment[]>([]);
 
   const subtotal = useMemo(() => cartSubtotal(lines), [lines]);
-  const total = useMemo(() => cartTotal(lines, discount), [lines, discount]);
+  const total = useMemo(() => cartTotal(lines, orderDiscount), [lines, orderDiscount]);
   const paidSoFar = useMemo(() => payments.reduce((s, p) => s + p.amount, 0), [payments]);
   const remainingDue = Math.max(0, total - paidSoFar);
 
@@ -30,14 +30,14 @@ export function usePosCart(hasOpenSession: boolean) {
   const snapshot: PosCartSnapshot = useMemo(
     () => ({
       lines,
-      discount,
+      orderDiscount,
       paymentMethod,
       cashReceived: effectiveCashReceived,
       changeDue,
       customerId,
       payments,
     }),
-    [lines, discount, paymentMethod, effectiveCashReceived, changeDue, customerId, payments],
+    [lines, orderDiscount, paymentMethod, effectiveCashReceived, changeDue, customerId, payments],
   );
 
   // Can complete: have lines, open session, debt requires customer, fully paid.
@@ -60,16 +60,22 @@ export function usePosCart(hasOpenSession: boolean) {
 
   const resetCart = () => {
     setLines([]);
-    setDiscountState(0);
+    setOrderDiscount(undefined);
     setPaymentMethodState("cash");
     setCashReceivedState(0);
     setCustomerId(undefined);
     setPayments([]);
   };
 
-  const setDiscount = (value: number) => {
-    setDiscountState(Math.max(0, value || 0));
+  const applyOrderDiscount = (value?: DiscountInput) => {
+    setOrderDiscount(value);
     setPayments([]); // recalculate
+    setCashReceivedState(0);
+  };
+  const applyLineDiscount = (key: string, value?: DiscountInput) => {
+    setLines((previous) => previous.map((line) => line.key === key ? { ...line, discount: value } : line));
+    setPayments([]);
+    setCashReceivedState(0);
   };
   const addProduct = (product: Product, modifiers: OrderItemModifier[] = []) => {
     setLines((prev) => addProductLine(prev, product, modifiers));
@@ -88,7 +94,7 @@ export function usePosCart(hasOpenSession: boolean) {
 
   const restoreSnapshot = (next: PosCartSnapshot) => {
     setLines(next.lines);
-    setDiscountState(next.discount);
+    setOrderDiscount(next.orderDiscount);
     setPaymentMethodState(next.paymentMethod);
     setCashReceivedState(0);
     setCustomerId(next.customerId);
@@ -114,7 +120,7 @@ export function usePosCart(hasOpenSession: boolean) {
 
   return {
     lines,
-    discount,
+    orderDiscount,
     paymentMethod,
     customerId,
     payments,
@@ -131,7 +137,8 @@ export function usePosCart(hasOpenSession: boolean) {
     removeLine,
     clearCart,
     voidCart,
-    setDiscount,
+    applyOrderDiscount,
+    applyLineDiscount,
     setPaymentMethod,
     setCashReceived: (value: number) => setCashReceivedState(Math.max(0, value || 0)),
     setCustomerId,

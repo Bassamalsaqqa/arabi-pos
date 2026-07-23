@@ -52,12 +52,17 @@ class PosPayload
                 'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name,
                 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
                 'lineTotal' => $item->line_total, 'refundOfOrderItemId' => $item->refund_of_order_item_id,
+                'lineDiscount' => $item->line_discount,
+                'orderDiscountShare' => $item->order_discount_share,
+                'discount' => self::discount($item),
                 'modifiers' => $item->modifiers->map(fn ($modifier) => [
                     'groupId' => $modifier->group_id, 'optionId' => $modifier->option_id,
                     'name' => $modifier->name, 'priceDelta' => $modifier->price_delta,
                 ])->values()->all(),
             ])->values()->all(),
             'subtotal' => $order->subtotal, 'discount' => $order->discount, 'total' => $order->total,
+            'orderDiscount' => self::discount($order),
+            'discountApprovedByUserId' => $order->discount_approved_by_user_id,
             'payments' => $order->payments->map(fn ($payment) => [
                 'id' => $payment->id, 'method' => $payment->method, 'amount' => $payment->amount,
                 'tenderedAmount' => $payment->tendered_amount, 'changeAmount' => $payment->change_amount,
@@ -83,16 +88,35 @@ class PosPayload
                 'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name,
                 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
                 'lineTotal' => $item->line_total,
+                'lineDiscount' => $item->line_discount,
+                'orderDiscountShare' => $item->order_discount_share,
+                'discount' => self::discount($item),
                 'modifiers' => $item->modifiers->map(fn ($modifier) => [
                     'groupId' => $modifier->group_id, 'optionId' => $modifier->option_id,
                     'name' => $modifier->name, 'priceDelta' => $modifier->price_delta,
                 ])->values()->all(),
             ])->values()->all(),
             'subtotal' => $order->subtotal, 'discount' => $order->discount,
+            'orderDiscount' => self::discount($order),
+            'discountApprovedByUserId' => $order->discount_approved_by_user_id,
             'total' => $order->total, 'status' => $order->status,
             'note' => $order->note, 'heldAt' => $order->created_at->toISOString(),
             'consumedAt' => $order->consumed_at?->toISOString(),
             'cancelledAt' => $order->cancelled_at?->toISOString(),
+        ];
+    }
+
+    private static function discount(object $model): ?array
+    {
+        if (! $model->discount_type) {
+            return null;
+        }
+
+        return [
+            'type' => $model->discount_type,
+            'value' => $model->discount_value,
+            'reasonCode' => $model->discount_reason_code,
+            'reasonNote' => $model->discount_reason_note,
         ];
     }
 }

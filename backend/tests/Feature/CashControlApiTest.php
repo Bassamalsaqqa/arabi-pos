@@ -104,7 +104,8 @@ class CashControlApiTest extends TestCase
             'cashSessionId' => $sessionId, 'items' => [[
                 'productId' => $product->id, 'quantity' => $quantity, 'modifiers' => [],
             ]],
-            'discount' => 2, 'payments' => [$payment], 'customerId' => $customerId,
+            'orderDiscount' => ['type' => 'fixed', 'value' => 2, 'reasonCode' => 'promotion'],
+            'payments' => [$payment], 'customerId' => $customerId,
         ];
 
         return $this->withToken($token)->withHeader('Idempotency-Key', 'sale-'.$method)

@@ -46,6 +46,23 @@ export const reportsApi = {
       }
     }
     const topProducts = Object.values(counter).sort((a, b) => b.quantity - a.quantity).slice(0, 5);
+    const reasons = new Map<string, { reasonCode: NonNullable<DailySalesSummary["discountBreakdown"]>[number]["reasonCode"]; amount: number; count: number }>();
+    for (const order of dayOrders) {
+      if (order.orderDiscount) {
+        const row = reasons.get(order.orderDiscount.reasonCode) ?? { reasonCode: order.orderDiscount.reasonCode, amount: 0, count: 0 };
+        const lineDiscount = order.items.reduce((sum, item) => sum + (item.lineDiscount || 0), 0);
+        row.amount += Math.max(0, order.discount - lineDiscount);
+        row.count += 1;
+        reasons.set(row.reasonCode, row);
+      }
+      for (const item of order.items) {
+        if (!item.discount) continue;
+        const row = reasons.get(item.discount.reasonCode) ?? { reasonCode: item.discount.reasonCode, amount: 0, count: 0 };
+        row.amount += item.lineDiscount || 0;
+        row.count += 1;
+        reasons.set(row.reasonCode, row);
+      }
+    }
 
     const summary: DailySalesSummary = {
       date: date.toISOString(),
@@ -54,6 +71,7 @@ export const reportsApi = {
       totalCash, totalCard, totalDebt, totalDiscount, totalExpenses,
       estimatedProfit,
       topProducts,
+      discountBreakdown: [...reasons.values()],
     };
     return ok(summary);
   },
@@ -66,6 +84,9 @@ export const reportsApi = {
       [],
       ["productId", "name", "quantity", "total"],
       ...summary.topProducts.map((product) => [product.productId, product.name, product.quantity, product.total]),
+      [],
+      ["discountReasonCode", "count", "amount"],
+      ...summary.discountBreakdown.map((discount) => [discount.reasonCode, discount.count, discount.amount]),
     ];
     return ok<ReportCsvExport>({
       filename: `daily-report-${date.toISOString().slice(0, 10)}.csv`,

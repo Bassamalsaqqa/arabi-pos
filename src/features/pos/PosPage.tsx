@@ -20,12 +20,13 @@ import { ProductGrid } from "./components/ProductGrid";
 import { ReceiptDialog } from "./components/ReceiptDialog";
 import { usePosCart } from "./hooks/usePosCart";
 import { usePosCheckout } from "./hooks/usePosCheckout";
+import { cartDiscount } from "./utils/cart";
 
 export default function PosPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
   const navigate = useNavigate();
-  const { user, abilities } = useAuth();
+  const { user } = useAuth();
   const { store } = useStore();
   const qc = useQueryClient();
   const { isFullscreen, toggle: toggleFullscreen } = useFullscreen();
@@ -67,8 +68,9 @@ export default function PosPage() {
           groupId: modifier.groupId,
           optionId: modifier.optionId,
         })),
+        discount: line.discount,
       })),
-      discount: cart.discount,
+      orderDiscount: cart.orderDiscount,
       paymentMethod: cart.paymentMethod,
       customerId: cart.customerId,
     }),
@@ -89,9 +91,10 @@ export default function PosPage() {
         product,
         quantity: item.quantity,
         modifiers: item.modifiers,
+        discount: item.discount,
       };
     }),
-    discount: heldOrder.discount,
+    orderDiscount: heldOrder.orderDiscount,
     paymentMethod: heldOrder.paymentMethod,
     cashReceived: 0,
     changeDue: 0,
@@ -164,6 +167,12 @@ export default function PosPage() {
   };
 
   const noSession = !sessionLoading && !session;
+  const discountNeedsApproval = () => {
+    const amount = cartDiscount(cart.lines, cart.orderDiscount);
+    if (amount <= 0 || user?.role !== "cashier") return false;
+    const limit = store?.settings?.discounts?.cashierMaxPercent ?? 10;
+    return amount * 100 > cart.subtotal * limit;
+  };
 
   return (
     <div className="h-full min-h-0 overflow-hidden flex flex-col pos-canvas">
@@ -193,7 +202,7 @@ export default function PosPage() {
         <CartPanel
           cart={cart.lines}
           customers={customers}
-          discount={cart.discount}
+          orderDiscount={cart.orderDiscount}
           subtotal={cart.subtotal}
           total={cart.total}
           cashReceived={cart.cashReceived}
@@ -210,10 +219,7 @@ export default function PosPage() {
           onClear={cart.clearCart}
           onHold={() => {
             if (cart.lines.length === 0 || holdMutation.isPending) return;
-            const managerApproval = cart.discount > 0
-              && !abilities.includes("*")
-              && !abilities.includes("pos.discount")
-              && store?.settings?.operations.permissionMode === "manager_pin_optional";
+            const managerApproval = discountNeedsApproval();
             if (managerApproval) setApprovalPurpose("hold");
             else holdMutation.mutate(undefined);
           }}
@@ -224,17 +230,15 @@ export default function PosPage() {
           }}
           onUpdateQuantity={cart.updateQuantity}
           onRemoveLine={cart.removeLine}
-          onDiscountChange={cart.setDiscount}
+          onOrderDiscountChange={cart.applyOrderDiscount}
+          onLineDiscountChange={cart.applyLineDiscount}
           onCashReceivedChange={cart.setCashReceived}
           onPaymentMethodChange={cart.setPaymentMethod}
           onCustomerChange={cart.setCustomerId}
           onAddSplitPayment={cart.addSplitPayment}
           onRemoveSplitPayment={cart.removeSplitPayment}
           onComplete={() => {
-            const managerApproval = cart.discount > 0
-              && !abilities.includes("*")
-              && !abilities.includes("pos.discount")
-              && store?.settings?.operations.permissionMode === "manager_pin_optional";
+            const managerApproval = discountNeedsApproval();
             if (managerApproval) {
               setApprovalPurpose("checkout");
               return;

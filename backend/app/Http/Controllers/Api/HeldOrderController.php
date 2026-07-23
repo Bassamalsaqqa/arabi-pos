@@ -8,6 +8,7 @@ use App\Models\HeldOrder;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CheckoutService;
+use App\Support\ControlledDiscounts;
 use App\Support\Money;
 use App\Support\PosPayload;
 use App\Support\RegisterContext;
@@ -34,6 +35,7 @@ class HeldOrderController extends Controller
         Request $request,
         Store $store,
         CheckoutService $checkout,
+        ControlledDiscounts $discounts,
         ApprovalService $approvals,
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
@@ -45,20 +47,31 @@ class HeldOrderController extends Controller
             'items.*.modifiers' => ['sometimes', 'array'],
             'items.*.modifiers.*.groupId' => ['required', 'string'],
             'items.*.modifiers.*.optionId' => ['required', 'string'],
-            'discount' => ['sometimes', 'numeric', 'min:0'],
+            'items.*.discount' => ['nullable', 'array'],
+            'items.*.discount.type' => ['required_with:items.*.discount', Rule::in(['fixed', 'percentage'])],
+            'items.*.discount.value' => ['required_with:items.*.discount', 'numeric', 'gt:0'],
+            'items.*.discount.reasonCode' => ['required_with:items.*.discount', Rule::in(ControlledDiscounts::REASON_CODES)],
+            'items.*.discount.reasonNote' => ['nullable', 'string', 'max:500'],
+            'orderDiscount' => ['nullable', 'array'],
+            'orderDiscount.type' => ['required_with:orderDiscount', Rule::in(['fixed', 'percentage'])],
+            'orderDiscount.value' => ['required_with:orderDiscount', 'numeric', 'gt:0'],
+            'orderDiscount.reasonCode' => ['required_with:orderDiscount', Rule::in(ControlledDiscounts::REASON_CODES)],
+            'orderDiscount.reasonNote' => ['nullable', 'string', 'max:500'],
             'paymentMethod' => ['required', Rule::in(['cash', 'card', 'debt'])],
             'customerId' => ['nullable', 'string'],
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
-        $order = DB::transaction(function () use ($request, $store, $checkout, $approvals, $data): HeldOrder {
-            if (($data['discount'] ?? 0) > 0) {
-                $approvals->authorize($request, $store, 'pos.discount');
-            }
+        $order = DB::transaction(function () use ($request, $store, $checkout, $discounts, $approvals, $data): HeldOrder {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             [$snapshots, $subtotalCents] = $checkout->snapshotItems($store, $data['items']);
-            $discountCents = Money::cents($data['discount'] ?? 0);
-            if ($discountCents < 0 || $discountCents > $subtotalCents) {
-                throw ValidationException::withMessages(['discount' => ['Discount must be between zero and the subtotal.']]);
+            [$snapshots, $subtotalCents, $discountCents, $totalCents] = $discounts->calculate(
+                $snapshots,
+                $data['orderDiscount'] ?? null,
+            );
+            $discountApprovedByUserId = null;
+            if ($discounts->requiresApproval($store, $request->user(), $subtotalCents, $discountCents)) {
+                $grant = $approvals->authorize($request, $store, 'pos.discount', true);
+                $discountApprovedByUserId = $grant?->approved_by_user_id;
             }
             $payments = $store->settings['payments'] ?? StoreDefaults::settings($store)['payments'];
             if (! ($payments[$data['paymentMethod'].'Enabled'] ?? false)) {
@@ -82,7 +95,12 @@ class HeldOrderController extends Controller
                 'payment_method' => $data['paymentMethod'],
                 'subtotal' => Money::decimal($subtotalCents),
                 'discount' => Money::decimal($discountCents),
-                'total' => Money::decimal($subtotalCents - $discountCents),
+                'discount_type' => $data['orderDiscount']['type'] ?? null,
+                'discount_value' => $data['orderDiscount']['value'] ?? null,
+                'discount_reason_code' => $data['orderDiscount']['reasonCode'] ?? null,
+                'discount_reason_note' => $data['orderDiscount']['reasonNote'] ?? null,
+                'discount_approved_by_user_id' => $discountApprovedByUserId,
+                'total' => Money::decimal($totalCents),
                 'status' => 'active',
                 'note' => $data['note'] ?? null,
             ]);

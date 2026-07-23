@@ -23,7 +23,7 @@ class HeldOrderApiTest extends TestCase
 
         $held = $this->withToken($token)->postJson('/api/v1/held-orders', [
             'items' => [['productId' => $product->id, 'quantity' => 2, 'modifiers' => []]],
-            'discount' => 2,
+            'orderDiscount' => ['type' => 'fixed', 'value' => 2, 'reasonCode' => 'promotion'],
             'paymentMethod' => 'debt',
             'customerId' => $customer->id,
             'note' => 'Pickup at noon',
@@ -62,7 +62,6 @@ class HeldOrderApiTest extends TestCase
 
         $held = $this->withToken($token)->postJson('/api/v1/held-orders', [
             'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
-            'discount' => 0,
             'paymentMethod' => 'cash',
         ])->assertCreated()->json('data');
 
@@ -88,7 +87,6 @@ class HeldOrderApiTest extends TestCase
         [$store, , $token, $product] = $this->fixture('cancel-shop');
         $held = $this->withToken($token)->postJson('/api/v1/held-orders', [
             'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
-            'discount' => 0,
             'paymentMethod' => 'card',
         ])->assertCreated()->json('data');
 

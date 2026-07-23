@@ -496,8 +496,9 @@ Creation request:
     productId: ID;
     quantity: number;
     modifiers: Array<{ groupId: ID; optionId: ID }>;
+    discount?: DiscountInput;
   }>;
-  discount: number;
+  orderDiscount?: DiscountInput;
   paymentMethod: "cash" | "card" | "debt";
   customerId?: ID;
   note?: string;
@@ -533,7 +534,8 @@ TypeScript source types: `Order`, `OrderItem`, `OrderItemModifier`, `OrderStatus
   cashierId: ID;
   items: OrderItem[];
   subtotal: number;
-  discount: number;
+  discount: number; // server-calculated snapshot
+  orderDiscount?: DiscountInput;
   total: number;
   payments: Payment[];
   status: "held" | "completed" | "voided" | "refunded" | "partially_refunded";
@@ -547,6 +549,7 @@ TypeScript source types: `Order`, `OrderItem`, `OrderItemModifier`, `OrderStatus
 {
   cashSessionId?: ID;
   customerId?: ID;
+  discountApprovedByUserId?: ID;
   note?: string;
 }
 ```
@@ -558,7 +561,7 @@ Completed POS order creation request:
   cashierId: string;
   cashSessionId: string;
   items: Array<Omit<OrderItem, "id" | "lineTotal"> & { lineTotal?: number }>;
-  discount: number;
+  orderDiscount?: DiscountInput;
   payments: Array<Omit<Payment, "id">>;
   customerId?: string;
   note?: string;
@@ -599,6 +602,9 @@ Refund request:
   quantity: number;
   modifiers: OrderItemModifier[];
   lineTotal: number;
+  discount?: DiscountInput;
+  lineDiscount: number;
+  orderDiscountShare: number;
 }
 ```
 
@@ -621,7 +627,10 @@ Invariants:
 - Backend must recalculate:
   - each `lineTotal = (unitPrice + sum(modifier.priceDelta)) * quantity`
   - `subtotal = sum(lineTotal)`
-  - `total = max(0, subtotal - discount)`
+  - line discounts from each server-calculated gross line
+  - order discount from the subtotal remaining after line discounts
+  - exact proportional `orderDiscountShare` allocation to line snapshots
+  - `total = subtotal - sum(lineDiscount) - order discount`
   - payment applied amounts against `total`
 - MVP tax behavior is tax-inclusive/tax-neutral. Do not calculate or add tax fields to order totals yet.
 - Never hard delete orders.
@@ -629,6 +638,10 @@ Invariants:
 - Order item `name`, `unitPrice`, modifier `name`, modifier `priceDelta`, and `lineTotal` are sale-time snapshots.
 - Refund amount is calculated from the original line snapshot after its allocated
   order discount. Clients cannot supply refund prices or totals.
+- Discount reasons are mandatory. `other` requires a note. Valid reason codes
+  are `promotion`, `loyalty`, `complaint`, `damaged`, `staff`, and `other`.
+- Cashier discounts above `settings.discounts.cashierMaxPercent` require a
+  single-use manager approval. The approving user is snapshot on the order.
 - A completed order can only be voided while its original cash session is open.
   Otherwise use a refund. Void and refund operations restore tracked inventory
   and reverse customer debt where applicable.

@@ -1,4 +1,4 @@
-import type { OrderItemModifier, PaymentMethod, Product } from "@/types";
+import type { DiscountInput, OrderItemModifier, PaymentMethod, Product } from "@/types";
 import type { CartLine, PosCartSnapshot } from "../types";
 
 export function makeCartLineKey(productId: string, modifiers: OrderItemModifier[] = []) {
@@ -13,12 +13,31 @@ export function lineTotal(line: CartLine) {
   return lineUnitPrice(line) * line.quantity;
 }
 
+export function discountAmount(base: number, discount?: DiscountInput) {
+  if (!discount || discount.value <= 0) return 0;
+  const amount = discount.type === "percentage" ? base * discount.value / 100 : discount.value;
+  return Math.min(Math.max(0, amount), Math.max(0, base));
+}
+
+export function lineDiscountAmount(line: CartLine) {
+  return discountAmount(lineTotal(line), line.discount);
+}
+
+export function lineNetTotal(line: CartLine) {
+  return Math.max(0, lineTotal(line) - lineDiscountAmount(line));
+}
+
 export function cartSubtotal(lines: CartLine[]) {
   return lines.reduce((sum, line) => sum + lineTotal(line), 0);
 }
 
-export function cartTotal(lines: CartLine[], discount: number) {
-  return Math.max(0, cartSubtotal(lines) - Math.max(0, discount || 0));
+export function cartDiscount(lines: CartLine[], orderDiscount?: DiscountInput) {
+  const lineDiscounts = lines.reduce((sum, line) => sum + lineDiscountAmount(line), 0);
+  return lineDiscounts + discountAmount(cartSubtotal(lines) - lineDiscounts, orderDiscount);
+}
+
+export function cartTotal(lines: CartLine[], orderDiscount?: DiscountInput) {
+  return Math.max(0, cartSubtotal(lines) - cartDiscount(lines, orderDiscount));
 }
 
 export function cashChangeDue(total: number, received: number) {
@@ -72,7 +91,7 @@ export function hasDebtCustomerRequirement(paymentMethod: PaymentMethod, custome
 
 export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boolean) {
   if (snapshot.lines.length === 0 || !hasOpenSession) return false;
-  const total = cartTotal(snapshot.lines, snapshot.discount);
+  const total = cartTotal(snapshot.lines, snapshot.orderDiscount);
   const paidSoFar = (snapshot.payments || []).reduce((s, p) => s + p.amount, 0);
   const remainingDue = Math.max(0, total - paidSoFar);
 

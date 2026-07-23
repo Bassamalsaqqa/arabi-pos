@@ -1,4 +1,4 @@
-import type { HeldOrder, OrderItem, PaymentMethod } from "@/types";
+import type { DiscountInput, HeldOrder, OrderItem, PaymentMethod } from "@/types";
 import { heldOrders, modifierGroups, products } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
@@ -8,8 +8,9 @@ export interface CreateHeldOrderInput {
     productId: string;
     quantity: number;
     modifiers: Array<{ groupId: string; optionId: string }>;
+    discount?: DiscountInput;
   }>;
-  discount: number;
+  orderDiscount?: DiscountInput;
   paymentMethod: PaymentMethod;
   customerId?: string;
   note?: string;
@@ -52,6 +53,7 @@ export const heldOrdersApi = {
         };
       });
       const lineTotal = (product.price + modifiers.reduce((sum, modifier) => sum + modifier.priceDelta, 0)) * line.quantity;
+      const lineDiscount = discountAmount(lineTotal, line.discount);
       return {
         id: uid("hoi"),
         productId: product.id,
@@ -60,10 +62,13 @@ export const heldOrdersApi = {
         quantity: line.quantity,
         modifiers,
         lineTotal,
+        lineDiscount,
+        discount: line.discount,
       };
     });
     const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
-    const discount = Math.min(Math.max(0, input.discount || 0), subtotal);
+    const lineDiscounts = items.reduce((sum, item) => sum + (item.lineDiscount || 0), 0);
+    const discount = lineDiscounts + discountAmount(subtotal - lineDiscounts, input.orderDiscount);
     const order: HeldOrder = {
       id: uid("ho"),
       storeId: getCurrentStoreId(),
@@ -74,6 +79,7 @@ export const heldOrdersApi = {
       items,
       subtotal,
       discount,
+      orderDiscount: input.orderDiscount,
       total: subtotal - discount,
       status: "active",
       note: input.note,
@@ -103,3 +109,9 @@ export const heldOrdersApi = {
     return ok(clone(order));
   },
 };
+
+function discountAmount(base: number, discount?: DiscountInput) {
+  if (!discount) return 0;
+  const amount = discount.type === "percentage" ? base * discount.value / 100 : discount.value;
+  return Math.min(Math.max(0, amount), base);
+}

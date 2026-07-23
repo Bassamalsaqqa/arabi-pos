@@ -122,6 +122,10 @@ export interface StoreOperationsSettings {
   permissionMode: PermissionMode;
 }
 
+export interface StoreDiscountSettings {
+  cashierMaxPercent: number;
+}
+
 export interface StoreSettings {
   profile: StoreProfileSettings;
   appearance: StoreAppearanceSettings;
@@ -133,6 +137,7 @@ export interface StoreSettings {
   roles: StoreRoleSettings;
   presets: StorePresetSettings;
   operations: StoreOperationsSettings;
+  discounts: StoreDiscountSettings;
 }
 
 export type UserRole = "owner" | "manager" | "cashier";
@@ -280,6 +285,16 @@ export interface OrderItemModifier {
   priceDelta: number;
 }
 
+export type DiscountType = "fixed" | "percentage";
+export type DiscountReasonCode = "promotion" | "loyalty" | "complaint" | "damaged" | "staff" | "other";
+
+export interface DiscountInput {
+  type: DiscountType;
+  value: number;
+  reasonCode: DiscountReasonCode;
+  reasonNote?: string;
+}
+
 export interface OrderItem {
   id: ID;
   productId: ID;
@@ -289,6 +304,9 @@ export interface OrderItem {
   modifiers: OrderItemModifier[];
   /** unitPrice + sum(modifiers) ) * quantity */
   lineTotal: number;
+  lineDiscount?: number;
+  orderDiscountShare?: number;
+  discount?: DiscountInput;
   /** When this item is on a refund order, the original order item being refunded. */
   refundOfOrderItemId?: ID;
 }
@@ -317,6 +335,8 @@ export interface Order {
   items: OrderItem[];
   subtotal: number;
   discount: number;
+  orderDiscount?: DiscountInput;
+  discountApprovedByUserId?: ID;
   total: number;
   payments: Payment[];
   status: OrderStatus;
@@ -346,6 +366,8 @@ export interface HeldOrder {
   items: OrderItem[];
   subtotal: number;
   discount: number;
+  orderDiscount?: DiscountInput;
+  discountApprovedByUserId?: ID;
   total: number;
   status: HeldOrderStatus;
   note?: string;
@@ -437,6 +459,7 @@ export interface DailySalesSummary {
   totalExpenses: number;
   estimatedProfit: number;
   topProducts: Array<{ productId: ID; name: string; quantity: number; total: number }>;
+  discountBreakdown: Array<{ reasonCode: DiscountReasonCode; amount: number; count: number }>;
 }
 
 export type TenantPlan = "trial" | "basic" | "pro";

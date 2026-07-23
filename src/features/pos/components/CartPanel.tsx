@@ -6,6 +6,7 @@ import {
   Coins,
   Minus,
   Pause,
+  Percent,
   Plus,
   Receipt as ReceiptIcon,
   RotateCcw,
@@ -29,16 +30,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/i18n/I18nProvider";
-import type { Customer, PaymentMethod } from "@/types";
-import { cashRemaining, cashTenderOptions, lineTotal, lineUnitPrice } from "../utils/cart";
+import type { Customer, DiscountInput, PaymentMethod } from "@/types";
+import { cashRemaining, cashTenderOptions, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice } from "../utils/cart";
 import type { CartLine, PendingPayment } from "../types";
 import { parseLocalizedNumber } from "@/utils/numbers";
 import { NumericKeypad } from "./NumericKeypad";
+import { DiscountDialog } from "./DiscountDialog";
 
 interface CartPanelProps {
   cart: CartLine[];
   customers: Customer[];
-  discount: number;
+  orderDiscount?: DiscountInput;
   subtotal: number;
   total: number;
   cashReceived: number;
@@ -58,7 +60,8 @@ interface CartPanelProps {
   onVoid: () => void;
   onUpdateQuantity: (key: string, delta: number) => void;
   onRemoveLine: (key: string) => void;
-  onDiscountChange: (discount: number) => void;
+  onOrderDiscountChange: (discount?: DiscountInput) => void;
+  onLineDiscountChange: (key: string, discount?: DiscountInput) => void;
   onCashReceivedChange: (cashReceived: number) => void;
   onPaymentMethodChange: (method: PaymentMethod) => void;
   onCustomerChange: (customerId: string) => void;
@@ -70,7 +73,7 @@ interface CartPanelProps {
 export function CartPanel({
   cart,
   customers,
-  discount,
+  orderDiscount,
   subtotal,
   total,
   cashReceived,
@@ -90,7 +93,8 @@ export function CartPanel({
   onVoid,
   onUpdateQuantity,
   onRemoveLine,
-  onDiscountChange,
+  onOrderDiscountChange,
+  onLineDiscountChange,
   onCashReceivedChange,
   onPaymentMethodChange,
   onCustomerChange,
@@ -133,6 +137,8 @@ export function CartPanel({
   };
 
   const [voidConfirmOpen, setVoidConfirmOpen] = useState(false);
+  const [discountTarget, setDiscountTarget] = useState<"order" | string | null>(null);
+  const discountLine = cart.find((line) => line.key === discountTarget);
   const debtMissingCustomer = paymentMethod === "debt" && !customerId;
 
   return (
@@ -182,6 +188,11 @@ export function CartPanel({
                       <div className="text-xs text-muted-foreground mt-1 num">
                         {money(lineUnitPrice(line))} × {line.quantity}
                       </div>
+                      {line.discount && (
+                        <div className="text-xs text-success mt-1">
+                          -{money(lineDiscountAmount(line))} · {line.discount.type === "percentage" ? `${line.discount.value}%` : money(line.discount.value)}
+                        </div>
+                      )}
                     </div>
                     <button onClick={() => onRemoveLine(line.key)} aria-label={t("common.delete")} className="p-1.5 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"><X className="h-4 w-4" /></button>
                   </div>
@@ -191,7 +202,12 @@ export function CartPanel({
                       <div className="w-9 text-center font-semibold num">{line.quantity}</div>
                       <Button size="icon" variant="outline" className="h-9 w-9 rounded-lg" onClick={() => onUpdateQuantity(line.key, 1)}><Plus className="h-3.5 w-3.5" /></Button>
                     </div>
-                    <div className="money-pill">{money(lineTotal(line))}</div>
+                    <div className="flex items-center gap-1">
+                      <Button size="icon" variant="ghost" className="h-9 w-9" title={t("pos.discount")} onClick={() => setDiscountTarget(line.key)}>
+                        <Percent className="h-4 w-4" />
+                      </Button>
+                      <div className="money-pill">{money(lineNetTotal(line))}</div>
+                    </div>
                   </div>
                 </li>
               ))}
@@ -203,20 +219,13 @@ export function CartPanel({
         {cart.length > 0 && (
           <div className="border-t p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="discount" className="text-sm text-muted-foreground">{t("pos.discount")}</Label>
-              <div className="flex items-center gap-2 max-w-[60%]">
-                <Input
-                  id="discount"
-                  type="text"
-                  inputMode="decimal"
-                  min={0}
-                  value={discount || ""}
-                  onChange={(event) => onDiscountChange(parseLocalizedNumber(event.target.value) || 0)}
-                  placeholder="0"
-                  className="h-9 text-end num flex-1"
-                />
-                <NumericKeypad value={discount} onChange={onDiscountChange} />
-              </div>
+              <Label className="text-sm text-muted-foreground">{t("pos.discount")}</Label>
+              <Button type="button" variant="outline" size="sm" onClick={() => setDiscountTarget("order")}>
+                <Percent className="h-4 w-4" />
+                {orderDiscount
+                  ? (orderDiscount.type === "percentage" ? `${orderDiscount.value}%` : money(orderDiscount.value))
+                  : t("pos.discount")}
+              </Button>
             </div>
             <div className="flex justify-between text-xs text-muted-foreground">
               <span>{t("common.subtotal")}</span>
@@ -225,6 +234,21 @@ export function CartPanel({
           </div>
         )}
       </div>
+
+      <DiscountDialog
+        open={discountTarget !== null}
+        title={discountTarget === "order" ? t("pos.discount") : (cart.find((line) => line.key === discountTarget)?.product.name ?? t("pos.discount"))}
+        current={discountTarget === "order" ? orderDiscount : discountLine?.discount}
+        maximumFixed={discountTarget === "order"
+          ? cart.reduce((sum, line) => sum + lineNetTotal(line), 0)
+          : (discountLine ? lineTotal(discountLine) : 0)}
+        onClose={() => setDiscountTarget(null)}
+        onApply={(next) => {
+          if (discountTarget === "order") onOrderDiscountChange(next);
+          else if (discountTarget) onLineDiscountChange(discountTarget, next);
+          setDiscountTarget(null);
+        }}
+      />
 
       {/* === Pinned checkout dock — payment controls always visible === */}
       <div className="shrink-0 border-t bg-card/60 p-3 space-y-3 max-h-[58%] overflow-y-auto scroll-soft">

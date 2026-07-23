@@ -67,6 +67,20 @@ export default function ReportsPage() {
         <StatTile label={t("reports.profit")} value={money(report?.estimatedProfit ?? 0)} hint={t("reports.profitNote")} icon={<TrendingUp className="h-4 w-4" />} tone="info" />
       </div>
 
+      {(report?.discountBreakdown.length ?? 0) > 0 && (
+        <div className="surface-panel p-5 mt-4">
+          <div className="section-label mb-3">{locale === "ar" ? "الخصومات حسب السبب" : "Discounts by reason"}</div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {report!.discountBreakdown.map((row) => (
+              <div key={row.reasonCode} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+                <span>{t(`discount.reason.${row.reasonCode}` as "discount.reason.promotion")}</span>
+                <span className="font-semibold num">{money(row.amount)} · {row.count}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="surface-panel p-5">
           <div className="section-label mb-3">{t("reports.byPayment")}</div>

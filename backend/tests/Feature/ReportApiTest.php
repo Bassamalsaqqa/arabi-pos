@@ -21,7 +21,7 @@ class ReportApiTest extends TestCase
         $sale = $this->withToken($token)->withHeader('Idempotency-Key', 'report-sale')->postJson('/api/v1/orders', [
             'cashSessionId' => $session['id'],
             'items' => [['productId' => $product->id, 'quantity' => 2, 'modifiers' => []]],
-            'discount' => 2,
+            'orderDiscount' => ['type' => 'fixed', 'value' => 2, 'reasonCode' => 'promotion'],
             'payments' => [['method' => 'cash', 'amount' => 18, 'tenderedAmount' => 20, 'changeAmount' => 2]],
         ])->assertCreated()->json('data');
         $this->withToken($token)->withHeader('Idempotency-Key', 'report-refund')->postJson('/api/v1/orders/refunds', [

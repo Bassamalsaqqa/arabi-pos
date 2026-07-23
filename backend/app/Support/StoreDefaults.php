@@ -19,6 +19,7 @@ final class StoreDefaults
             'roles' => ['enabled' => false, 'placeholder' => ''],
             'presets' => ['enabled' => true, 'businessTypes' => [], 'categories' => []],
             'operations' => ['operatingMode' => 'hybrid', 'inventoryMode' => 'both', 'inputMode' => 'hybrid', 'permissionMode' => 'cashier_self_service'],
+            'discounts' => ['cashierMaxPercent' => 10],
         ];
     }
 }

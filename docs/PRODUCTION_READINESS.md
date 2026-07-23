@@ -74,10 +74,10 @@ MySQL. A frontend-only static deployment remains demo-only.
 
 ## Local Verification Evidence
 
-- Laravel SQLite: 53 tests, 480 assertions; MySQL-only race skipped.
+- Laravel SQLite: 56 tests, 513 assertions; MySQL-only race skipped.
 - XAMPP MariaDB 10.4: 47 tests, 409 assertions, including two-process checkout.
-- Frontend: strict TypeScript compile and 60 unit tests.
-- Browser: 7 Playwright real-API paths, including checkout, durable held-ticket
+- Frontend: strict TypeScript compile and 63 unit tests.
+- Browser: 8 Playwright real-API paths, including controlled-discount checkout, durable held-ticket
   reload/resume, register/PIN switching, authenticated Arabic/English geometry,
   platform admin, and every merchant/admin route.
 - Build: fail-closed remote production bundle passes.

@@ -168,6 +168,11 @@ After deploying the register/approval milestone, confirm migrations
 Creating an active register intentionally makes POS writes fail closed on
 unbound sessions. Complete register selection before resuming sales.
 
+The controlled-discount milestone additionally requires migration
+`2026_07_23_120000_add_controlled_discount_snapshots`. Run it before uploading
+the matching frontend. Review the cashier direct discount percentage in Store
+Settings after deployment; the default is 10 percent.
+
 ## Cron And Background Work
 
 No background process is required by the current MVP. `QUEUE_CONNECTION=sync`

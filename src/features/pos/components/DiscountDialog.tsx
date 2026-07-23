@@ -1,0 +1,132 @@
+import { useEffect, useState } from "react";
+import { Percent, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { DiscountInput, DiscountReasonCode, DiscountType } from "@/types";
+import { parseLocalizedNumber } from "@/utils/numbers";
+
+const reasons: DiscountReasonCode[] = ["promotion", "loyalty", "complaint", "damaged", "staff", "other"];
+
+interface DiscountDialogProps {
+  open: boolean;
+  title: string;
+  current?: DiscountInput;
+  maximumFixed: number;
+  onClose: () => void;
+  onApply: (discount?: DiscountInput) => void;
+}
+
+export function DiscountDialog({ open, title, current, maximumFixed, onClose, onApply }: DiscountDialogProps) {
+  const { locale } = useI18n();
+  const ar = locale === "ar";
+  const [type, setType] = useState<DiscountType>("fixed");
+  const [value, setValue] = useState("");
+  const [reasonCode, setReasonCode] = useState<DiscountReasonCode>("promotion");
+  const [reasonNote, setReasonNote] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setType(current?.type ?? "fixed");
+    setValue(current ? String(current.value) : "");
+    setReasonCode(current?.reasonCode ?? "promotion");
+    setReasonNote(current?.reasonNote ?? "");
+  }, [current, open]);
+
+  const amount = parseLocalizedNumber(value) || 0;
+  const invalid = amount <= 0
+    || (type === "percentage" ? amount > 100 : amount > maximumFixed)
+    || (reasonCode === "other" && !reasonNote.trim());
+
+  const labels = ar
+    ? {
+        type: "نوع الخصم", fixed: "مبلغ ثابت", percentage: "نسبة مئوية",
+        value: "القيمة", reason: "سبب الخصم", note: "توضيح السبب",
+        apply: "تطبيق الخصم", remove: "إزالة الخصم",
+        promotion: "عرض ترويجي", loyalty: "عميل دائم", complaint: "معالجة شكوى",
+        damaged: "منتج تالف", staff: "خصم موظف", other: "سبب آخر",
+      }
+    : {
+        type: "Discount type", fixed: "Fixed amount", percentage: "Percentage",
+        value: "Value", reason: "Discount reason", note: "Reason details",
+        apply: "Apply discount", remove: "Remove discount",
+        promotion: "Promotion", loyalty: "Loyal customer", complaint: "Complaint recovery",
+        damaged: "Damaged item", staff: "Staff discount", other: "Other reason",
+      };
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><Percent className="h-5 w-5" />{title}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label>{labels.type}</Label>
+            <Select value={type} onValueChange={(next) => setType(next as DiscountType)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="fixed">{labels.fixed}</SelectItem>
+                <SelectItem value="percentage">{labels.percentage}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="controlled-discount-value">{labels.value}</Label>
+            <Input
+              id="controlled-discount-value"
+              value={value}
+              inputMode="decimal"
+              className="h-12 text-lg text-end num"
+              placeholder="0"
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label>{labels.reason}</Label>
+            <Select value={reasonCode} onValueChange={(next) => setReasonCode(next as DiscountReasonCode)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {reasons.map((reason) => <SelectItem key={reason} value={reason}>{labels[reason]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          {reasonCode === "other" && (
+            <div className="space-y-2">
+              <Label htmlFor="controlled-discount-note">{labels.note}</Label>
+              <Input
+                id="controlled-discount-note"
+                value={reasonNote}
+                maxLength={500}
+                onChange={(event) => setReasonNote(event.target.value)}
+              />
+            </div>
+          )}
+        </div>
+        <DialogFooter className="gap-2">
+          {current && (
+            <Button type="button" variant="outline" className="text-destructive" onClick={() => onApply(undefined)}>
+              <Trash2 className="h-4 w-4" />{labels.remove}
+            </Button>
+          )}
+          <Button
+            type="button"
+            disabled={invalid}
+            onClick={() => onApply({ type, value: amount, reasonCode, reasonNote: reasonNote.trim() || undefined })}
+          >
+            {labels.apply}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

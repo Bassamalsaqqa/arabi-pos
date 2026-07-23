@@ -19,17 +19,13 @@ class ApprovalService
         'cash.adjust' => 'expenses.write',
     ];
 
-    public function authorize(Request $request, Store $store, string $action): ?ApprovalGrant
+    public function authorize(Request $request, Store $store, string $action, bool $force = false): ?ApprovalGrant
     {
         $ability = self::ACTION_ABILITIES[$action] ?? null;
         abort_unless($ability, 500);
-        if ($request->user()->tokenCan($ability)) {
+        if (! $force && $request->user()->tokenCan($ability)) {
             return null;
         }
-
-        $mode = ($store->settings ?? StoreDefaults::settings($store))['operations']['permissionMode']
-            ?? 'cashier_self_service';
-        abort_unless($mode === 'manager_pin_optional', 403);
 
         $plainToken = trim((string) $request->header('X-Approval-Token'));
         if ($plainToken === '') {

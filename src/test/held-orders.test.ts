@@ -17,7 +17,7 @@ describe("held orders mock contract", () => {
 
     const created = await heldOrdersApi.create({
       items: [{ productId: product!.id, quantity: 2, modifiers: [] }],
-      discount: 1,
+      orderDiscount: { type: "fixed", value: 1, reasonCode: "promotion" },
       paymentMethod: "cash",
     });
 
@@ -45,7 +45,6 @@ describe("held orders mock contract", () => {
     )!;
     const created = await heldOrdersApi.create({
       items: [{ productId: product.id, quantity: 1, modifiers: [] }],
-      discount: 0,
       paymentMethod: "card",
     });
 

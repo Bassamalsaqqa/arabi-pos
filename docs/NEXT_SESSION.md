@@ -385,10 +385,31 @@ Phase 7 - Hostinger Staging And Operations.
   existing warnings/no errors, 60 Vitest tests, 53 Laravel tests / 480
   assertions with one MySQL-only skip, Pint, and 7 Playwright real-API paths.
 
+### 2026-07-23 - Controlled discounts
+
+- Completed roadmap Phase A3 locally. Replaced the trusted numeric discount
+  input with fixed/percentage snapshots at line and order scope.
+- Added mandatory reason codes and an `other` reason note. The POS uses a
+  tablet-friendly dialog, restores discounts from held tickets, and continues
+  to normalize pasted Arabic/Persian numerals.
+- Laravel calculates in cents. Line discounts apply first; the order discount
+  applies to the remainder and is proportionally allocated with deterministic
+  rounding.
+- Added `discounts.cashierMaxPercent`, default 10. Over-limit cashier discounts
+  require a single-use approval and snapshot the approving manager.
+- Daily JSON and CSV reports group discount amount and count by reason. Refunds
+  continue deriving value from immutable per-line allocations.
+- Added `docs/CONTROLLED_DISCOUNTS.md` and migration
+  `2026_07_23_120000_add_controlled_discount_snapshots.php`.
+- Automatic promotions, coupons, schedules, customer groups, and BOGO remain
+  deferred and must later emit the same snapshot contract.
+- Verification passed: strict TypeScript, production build, ESLint with 24
+  existing warnings/no errors, 63 Vitest tests, 56 Laravel tests / 513
+  assertions with one MySQL-only skip, Pint, and 8 Playwright real-API paths.
+
 Next exact step: rotate all exposed production credentials, create a dedicated
 Hostinger test tenant, and execute the production financial acceptance matrix
 without using client data. Then complete backup restore, rollback, external
 monitoring, tablet, scanner, printer, and seven-day pilot gates before accepting
-real transactions. Product implementation should continue with Phase A3
-controlled discounts in
-`docs/PRODUCT_IMPLEMENTATION_ROADMAP.md`.
+real transactions. Product implementation should continue with Phase A4 drawer
+operations and close controls in `docs/PRODUCT_IMPLEMENTATION_ROADMAP.md`.

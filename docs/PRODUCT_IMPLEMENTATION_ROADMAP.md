@@ -129,6 +129,8 @@ Evidence:
 
 ### A3. Controlled Discounts
 
+Status: complete locally on 2026-07-23.
+
 Deliver:
 
 - Fixed and percentage discounts at order and line level.
@@ -138,6 +140,17 @@ Deliver:
 Exit gate:
 
 - Server recalculation and allocated discount snapshots reconcile exactly.
+
+Evidence:
+
+- Fixed and percentage discounts work at line and order scope with mandatory
+  reason codes.
+- Laravel calculates in cents, applies line discounts first, and allocates the
+  order discount with deterministic remainder handling.
+- Cashier direct limits are configurable; over-limit discounts consume a
+  one-use manager grant and snapshot the approver.
+- Held tickets preserve discount inputs and daily JSON/CSV reporting groups
+  discounts by reason. Automatic promotions remain deferred.
 
 ### A4. Drawer Operations And Close
 

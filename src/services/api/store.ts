@@ -98,6 +98,7 @@ function createDefaultSettings(source: Partial<Store>): StoreSettings {
       inputMode: "hybrid",
       permissionMode: "cashier_self_service",
     },
+    discounts: { cashierMaxPercent: 10 },
   };
 }
 
@@ -127,6 +128,7 @@ function mergeSettings(base: StoreSettings, patch?: Partial<StoreSettings>): Sto
       categories: patch.presets?.categories ?? base.presets.categories,
     },
     operations: { ...base.operations, ...patch.operations },
+    discounts: { ...base.discounts, ...patch.discounts },
   };
 }
 

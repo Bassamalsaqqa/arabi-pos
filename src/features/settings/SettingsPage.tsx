@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { SettingsSection } from "./components/SettingsSection";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 function cloneSettings(settings: StoreSettings): StoreSettings {
   return JSON.parse(JSON.stringify(settings)) as StoreSettings;
@@ -649,6 +650,18 @@ export default function SettingsPage() {
                   <SelectItem value="manager_pin_optional">{t("ops.permissionMode.manager_pin_optional")}</SelectItem>
                 </SelectContent>
               </Select>
+            </Field>
+            <Field label={locale === "ar" ? "الحد المباشر لخصم الكاشير (%)" : "Cashier direct discount limit (%)"}>
+              <Input
+                type="text"
+                inputMode="decimal"
+                className="num text-end"
+                value={settings.discounts.cashierMaxPercent}
+                onChange={(event) => {
+                  const value = Math.min(100, Math.max(0, parseLocalizedNumber(event.target.value) || 0));
+                  setDraft((current) => current ? { ...current, discounts: { cashierMaxPercent: value } } : current);
+                }}
+              />
             </Field>
             <div className="sm:col-span-2 rounded-xl border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
               {t("ops.permissionNote")}

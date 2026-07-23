@@ -45,13 +45,19 @@ class StoreController extends Controller
     {
         $store = $request->attributes->get('store');
 
-        return response()->json(['data' => $store->settings ?? StoreDefaults::settings($store)]);
+        return response()->json(['data' => array_replace_recursive(
+            StoreDefaults::settings($store),
+            $store->settings ?? [],
+        )]);
     }
 
     public function updateSettings(Request $request): JsonResponse
     {
         abort_unless($request->user()->tokenCan('settings.manage'), 403);
         $validated = $request->validate(['settings' => ['required', 'array']]);
+        $request->validate([
+            'settings.discounts.cashierMaxPercent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+        ]);
         $store = $request->attributes->get('store');
         $settings = array_replace_recursive(StoreDefaults::settings($store), $validated['settings']);
         unset($settings['operations']['managerPin']);
@@ -73,7 +79,8 @@ class StoreController extends Controller
             'nameAr' => $store->name_ar, 'currency' => $store->currency,
             'phone' => $store->phone, 'address' => $store->address,
             'taxNumber' => $store->tax_number, 'businessType' => $store->business_type,
-            'logoUrl' => $store->logo_url, 'settings' => $store->settings,
+            'logoUrl' => $store->logo_url,
+            'settings' => array_replace_recursive(StoreDefaults::settings($store), $store->settings ?? []),
         ];
     }
 }

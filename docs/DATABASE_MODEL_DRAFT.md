@@ -228,6 +228,9 @@ transaction. Refund and void mutations remain Phase 4 work.
 | customer_id       | CHAR(26) FK   | nullable                               |
 | subtotal          | DECIMAL(12,2) |                                        |
 | discount          | DECIMAL(12,2) | default 0                              |
+| discount_type/value | VARCHAR / DECIMAL | nullable entered order discount |
+| discount_reason_code/note | VARCHAR | nullable immutable reason snapshot |
+| discount_approved_by_user_id | CHAR(26) FK | nullable approving manager |
 | total             | DECIMAL(12,2) |                                        |
 | status            | ENUM          | `held`, `completed`, `voided`, `refunded`, `partially_refunded` |
 | refund_of_order_id| CHAR(26) FK   | nullable; self-FK                      |
@@ -255,6 +258,10 @@ above. Indexes: `(store_id, created_at)`, `(store_id, status)`,
 | unit_price              | DECIMAL(12,2) | snapshot                           |
 | quantity                | DECIMAL(12,3) |                                    |
 | line_total              | DECIMAL(12,2) | computed at write                  |
+| line_discount           | DECIMAL(12,2) | calculated line-level discount     |
+| order_discount_share    | DECIMAL(12,2) | allocated order-level discount     |
+| discount_share          | DECIMAL(12,2) | total of both discount components  |
+| discount type/value/reason | mixed     | immutable entered line discount    |
 | refund_of_order_item_id | CHAR(26) FK   | nullable; self/cross order         |
 
 Indexes: `(order_id)`, `(refund_of_order_item_id)`.

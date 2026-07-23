@@ -12,14 +12,16 @@ class HeldOrder extends Model
 
     protected $fillable = [
         'store_id', 'held_by_user_id', 'customer_id', 'consumed_by_user_id',
-        'ticket_label', 'payment_method', 'subtotal', 'discount', 'total',
+        'ticket_label', 'payment_method', 'subtotal', 'discount', 'discount_type',
+        'discount_value', 'discount_reason_code', 'discount_reason_note', 'total',
+        'discount_approved_by_user_id',
         'status', 'note', 'consumed_at', 'cancelled_at',
     ];
 
     protected function casts(): array
     {
         return [
-            'subtotal' => 'float', 'discount' => 'float', 'total' => 'float',
+            'subtotal' => 'float', 'discount' => 'float', 'discount_value' => 'float', 'total' => 'float',
             'consumed_at' => 'datetime', 'cancelled_at' => 'datetime',
         ];
     }

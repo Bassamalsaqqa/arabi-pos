@@ -1,4 +1,4 @@
-import type { OrderItemModifier, Product } from "@/types";
+import type { DiscountInput, OrderItemModifier, Product } from "@/types";
 import type { PaymentMethod } from "@/types";
 
 export interface CartLine {
@@ -6,6 +6,7 @@ export interface CartLine {
   product: Product;
   quantity: number;
   modifiers: OrderItemModifier[];
+  discount?: DiscountInput;
 }
 
 export interface PendingPayment {
@@ -18,7 +19,7 @@ export interface PendingPayment {
 
 export interface PosCartSnapshot {
   lines: CartLine[];
-  discount: number;
+  orderDiscount?: DiscountInput;
   paymentMethod: PaymentMethod;
   cashReceived: number;
   changeDue: number;

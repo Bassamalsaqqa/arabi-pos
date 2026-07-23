@@ -1,0 +1,143 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\Store;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class ControlledDiscountApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_line_and_order_discounts_are_recalculated_allocated_and_reported(): void
+    {
+        [$store, , $token, $product] = $this->fixture('owner');
+        $session = $this->openSession($token);
+        $payload = $this->payload($session, $product);
+        $payload['items'][0]['discount'] = [
+            'type' => 'percentage', 'value' => 10, 'reasonCode' => 'damaged',
+        ];
+        $payload['orderDiscount'] = [
+            'type' => 'percentage', 'value' => 25, 'reasonCode' => 'promotion',
+        ];
+        $payload['payments'][0]['amount'] = 13.50;
+
+        $order = $this->withToken($token)->withHeader('Idempotency-Key', 'controlled-1')
+            ->postJson('/api/v1/orders', $payload)->assertCreated()
+            ->assertJsonPath('data.subtotal', 20)
+            ->assertJsonPath('data.discount', 6.5)
+            ->assertJsonPath('data.total', 13.5)
+            ->assertJsonPath('data.items.0.lineDiscount', 2)
+            ->assertJsonPath('data.items.0.orderDiscountShare', 4.5)
+            ->assertJsonPath('data.items.0.discount.reasonCode', 'damaged')
+            ->assertJsonPath('data.orderDiscount.reasonCode', 'promotion')
+            ->json('data');
+
+        $this->assertDatabaseHas('order_items', [
+            'order_id' => $order['id'], 'line_discount' => 2,
+            'order_discount_share' => 4.5, 'discount_share' => 6.5,
+            'discount_reason_code' => 'damaged',
+        ]);
+        $this->withToken($token)->getJson('/api/v1/reports/daily?date='.now()->format('Y-m-d'))
+            ->assertOk()->assertJsonFragment(['reasonCode' => 'damaged', 'amount' => 2, 'count' => 1])
+            ->assertJsonFragment(['reasonCode' => 'promotion', 'amount' => 4.5, 'count' => 1]);
+    }
+
+    public function test_discount_reason_and_percentage_are_server_validated(): void
+    {
+        [, , $token, $product] = $this->fixture('owner');
+        $session = $this->openSession($token);
+        $payload = $this->payload($session, $product);
+        $payload['orderDiscount'] = ['type' => 'percentage', 'value' => 101, 'reasonCode' => 'promotion'];
+
+        $this->withToken($token)->withHeader('Idempotency-Key', 'bad-percent')
+            ->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+
+        $payload['orderDiscount'] = ['type' => 'fixed', 'value' => 1, 'reasonCode' => 'other'];
+        $payload['payments'][0]['amount'] = 19;
+        $this->withToken($token)->withHeader('Idempotency-Key', 'missing-note')
+            ->postJson('/api/v1/orders', $payload)->assertUnprocessable()
+            ->assertJsonFragment(['A note is required for the other reason.']);
+        $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_cashier_limit_requires_single_use_manager_approval(): void
+    {
+        [$store, $cashier, $token, $product] = $this->fixture('cashier');
+        $manager = User::create([
+            'tenant_id' => $store->tenant_id, 'name' => 'Manager', 'username' => 'manager',
+            'password' => 'password123', 'active' => true,
+        ]);
+        $manager->stores()->attach($store->id, ['role' => 'manager', 'pin' => Hash::make('1234')]);
+        $session = $this->openSession($token);
+        $payload = $this->payload($session, $product);
+        $payload['orderDiscount'] = ['type' => 'percentage', 'value' => 20, 'reasonCode' => 'complaint'];
+        $payload['payments'][0]['amount'] = 16;
+
+        $this->withToken($token)->withHeader('Idempotency-Key', 'approval-1')
+            ->postJson('/api/v1/orders', $payload)->assertUnprocessable()
+            ->assertJsonPath('error.fields.approval.0', 'Manager approval is required for this action.');
+
+        $grant = $this->withToken($token)->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1234', 'action' => 'pos.discount',
+        ])->assertCreated()->json('data.token');
+
+        $this->withToken($token)->withHeaders([
+            'Idempotency-Key' => 'approval-1', 'X-Approval-Token' => $grant,
+        ])->postJson('/api/v1/orders', $payload)->assertCreated()->assertJsonPath('data.total', 16);
+        $this->assertDatabaseHas('orders', [
+            'cashier_id' => $cashier->id, 'discount' => 4,
+            'discount_approved_by_user_id' => $manager->id,
+        ]);
+
+        $this->withToken($token)->withHeaders([
+            'Idempotency-Key' => 'approval-2', 'X-Approval-Token' => $grant,
+        ])->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+    }
+
+    private function payload(string $sessionId, Product $product): array
+    {
+        return [
+            'cashSessionId' => $sessionId,
+            'items' => [['productId' => $product->id, 'quantity' => 2, 'modifiers' => []]],
+            'payments' => [['method' => 'card', 'amount' => 20]],
+        ];
+    }
+
+    private function openSession(string $token): string
+    {
+        return $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 20])
+            ->assertCreated()->json('data.id');
+    }
+
+    private function fixture(string $role): array
+    {
+        $tenant = Tenant::create([
+            'company_code' => 'discount-shop', 'name' => 'Discount', 'owner_name' => 'Owner',
+            'owner_email' => 'owner@discount.test', 'plan' => 'trial', 'status' => 'active',
+        ]);
+        $store = Store::create(['tenant_id' => $tenant->id, 'name' => 'Store', 'currency' => 'ILS']);
+        $user = User::create([
+            'tenant_id' => $tenant->id, 'name' => ucfirst($role), 'username' => $role,
+            'password' => 'password123', 'active' => true,
+        ]);
+        $user->stores()->attach($store->id, ['role' => $role]);
+        $category = Category::create(['store_id' => $store->id, 'name' => 'Products', 'sort_order' => 0, 'active' => true]);
+        $product = Product::create([
+            'store_id' => $store->id, 'category_id' => $category->id, 'name' => 'Coffee',
+            'price' => 10, 'cost' => 4, 'active' => true, 'track_stock' => false,
+            'stock_qty' => 0, 'low_stock_threshold' => 0, 'unit' => 'piece', 'product_type' => 'retail_item',
+        ]);
+        $token = $this->postJson('/api/v1/auth/login', [
+            'companyCode' => 'discount-shop', 'username' => $role, 'password' => 'password123',
+        ])->assertOk()->json('data.token');
+
+        return [$store, $user, $token, $product];
+    }
+}

@@ -38,6 +38,29 @@ test("merchant completes a cash sale against Laravel", async ({ page, request })
   await expect(page.getByText("Sale completed")).toBeVisible();
 });
 
+test("owner completes a sale with a controlled percentage discount", async ({ page, request }) => {
+  const product = await merchantSetup(request);
+  await page.goto("/login");
+  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
+  await page.reload();
+  await page.locator("#companyCode").fill("demo-shop");
+  await page.locator("#username").fill("owner");
+  await page.locator("#password").fill("owner123");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+
+  await page.getByRole("button", { name: new RegExp(product.name) }).click();
+  await page.getByRole("button", { name: "Discount", exact: true }).last().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").nth(0).click();
+  await page.getByRole("option", { name: "Percentage" }).click();
+  await dialog.locator("#controlled-discount-value").fill("10");
+  await dialog.getByRole("button", { name: "Apply discount" }).click();
+  await page.getByRole("button", { name: "Exact amount" }).click();
+  await page.getByRole("button", { name: "Complete sale" }).click();
+  await expect(page.getByText("Sale completed")).toBeVisible();
+});
+
 test("held ticket survives reload and resumes from Laravel", async ({ page, request }) => {
   const product = await merchantSetup(request);
   await page.goto("/login");

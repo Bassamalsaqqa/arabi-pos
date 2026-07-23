@@ -12,14 +12,17 @@ class HeldOrderItem extends Model
 
     protected $fillable = [
         'held_order_id', 'product_id', 'name', 'unit_price',
-        'unit_cost_snapshot', 'quantity', 'line_total',
+        'unit_cost_snapshot', 'quantity', 'line_total', 'line_discount',
+        'order_discount_share', 'discount_type', 'discount_value',
+        'discount_reason_code', 'discount_reason_note',
     ];
 
     protected function casts(): array
     {
         return [
             'unit_price' => 'float', 'unit_cost_snapshot' => 'float',
-            'quantity' => 'float', 'line_total' => 'float',
+            'quantity' => 'float', 'line_total' => 'float', 'line_discount' => 'float',
+            'order_discount_share' => 'float', 'discount_value' => 'float',
         ];
     }
 

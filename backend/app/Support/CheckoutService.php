@@ -15,7 +15,10 @@ use Illuminate\Validation\ValidationException;
 
 class CheckoutService
 {
-    public function __construct(private readonly StockService $stock) {}
+    public function __construct(
+        private readonly StockService $stock,
+        private readonly ControlledDiscounts $discounts,
+    ) {}
 
     public function complete(
         Store $store,
@@ -23,10 +26,11 @@ class CheckoutService
         array $input,
         string $idempotencyKey,
         bool $discountApproved = false,
+        ?string $discountApprovedByUserId = null,
     ): array {
         $hash = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $hash, $discountApproved): array {
+        return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $hash, $discountApproved, $discountApprovedByUserId): array {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             $existing = $store->orders()->where('idempotency_key', $idempotencyKey)->first();
             if ($existing) {
@@ -42,28 +46,15 @@ class CheckoutService
             if (! $session) {
                 throw ValidationException::withMessages(['cashSessionId' => ['An open cash session is required.']]);
             }
-            if (($input['discount'] ?? 0) > 0 && ! $user->tokenCan('pos.discount') && ! $discountApproved) {
+            [$itemSnapshots, $subtotalCents] = $this->snapshotItems($store, $input['items']);
+            [$itemSnapshots, $subtotalCents, $discountCents, $totalCents] = $this->discounts->calculate(
+                $itemSnapshots,
+                $input['orderDiscount'] ?? null,
+            );
+            if ($this->discounts->requiresApproval($store, $user, $subtotalCents, $discountCents) && ! $discountApproved) {
                 abort(403);
             }
-
-            [$itemSnapshots, $subtotalCents] = $this->snapshotItems($store, $input['items']);
-            $discountCents = Money::cents($input['discount'] ?? 0);
-            if ($discountCents < 0 || $discountCents > $subtotalCents) {
-                throw ValidationException::withMessages(['discount' => ['Discount must be between zero and the subtotal.']]);
-            }
-            $totalCents = $subtotalCents - $discountCents;
             $customer = $this->validatePayments($store, $input['payments'], $totalCents, $input['customerId'] ?? null);
-            $allocatedDiscount = 0;
-            $lastItem = count($itemSnapshots) - 1;
-            foreach ($itemSnapshots as $index => &$snapshot) {
-                $grossCents = Money::cents($snapshot['line_total']);
-                $share = $index === $lastItem
-                    ? $discountCents - $allocatedDiscount
-                    : (int) floor($discountCents * $grossCents / max(1, $subtotalCents));
-                $snapshot['discount_share'] = Money::decimal($share);
-                $allocatedDiscount += $share;
-            }
-            unset($snapshot);
 
             $sequence = StoreReceiptSequence::query()->firstOrCreate(['store_id' => $store->id], ['next_number' => 1]);
             $sequence = StoreReceiptSequence::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
@@ -74,6 +65,11 @@ class CheckoutService
                 'receipt_number' => $receipt, 'idempotency_key' => $idempotencyKey, 'request_hash' => $hash,
                 'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'customer_id' => $customer?->id,
                 'subtotal' => Money::decimal($subtotalCents), 'discount' => Money::decimal($discountCents),
+                'discount_type' => $input['orderDiscount']['type'] ?? null,
+                'discount_value' => $input['orderDiscount']['value'] ?? null,
+                'discount_reason_code' => $input['orderDiscount']['reasonCode'] ?? null,
+                'discount_reason_note' => $input['orderDiscount']['reasonNote'] ?? null,
+                'discount_approved_by_user_id' => $discountApprovedByUserId,
                 'total' => Money::decimal($totalCents), 'status' => 'completed',
                 'note' => $input['note'] ?? null, 'refunded_amount' => 0,
             ]);
@@ -153,7 +149,8 @@ class CheckoutService
             $snapshots[] = [
                 'product' => $product, 'product_id' => $product->id, 'name' => $product->name,
                 'unit_price' => $product->price, 'unit_cost_snapshot' => $product->cost,
-                'quantity' => $quantity, 'line_total' => Money::decimal($lineCents), 'modifiers' => $modifierSnapshots,
+                'quantity' => $quantity, 'line_total' => Money::decimal($lineCents),
+                'discount_input' => $inputItem['discount'] ?? null, 'modifiers' => $modifierSnapshots,
             ];
         }
 

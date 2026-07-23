@@ -145,6 +145,7 @@ export function makeSettings(name: string, businessType: string, locale: "ar" | 
       inputMode: "hybrid",
       permissionMode: "cashier_self_service",
     },
+    discounts: { cashierMaxPercent: 10 },
   };
 }
 

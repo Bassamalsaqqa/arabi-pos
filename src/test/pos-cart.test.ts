@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ORDER_STATUSES, type OrderStatus, type Product } from "@/types";
 import type { CartLine, PosCartSnapshot } from "@/features/pos/types";
-import { canCompleteCart, cashChangeDue, cashRemaining, cashTenderOptions } from "@/features/pos/utils/cart";
+import { canCompleteCart, cartDiscount, cartTotal, cashChangeDue, cashRemaining, cashTenderOptions, lineDiscountAmount } from "@/features/pos/utils/cart";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { ordersApi, type CreateOrderInput } from "@/services/api/orders";
 import { expenses, orders } from "@/services/api/mockData";
@@ -27,7 +27,7 @@ const line: CartLine = {
 function snapshot(patch: Partial<PosCartSnapshot>): PosCartSnapshot {
   return {
     lines: [line],
-    discount: 0,
+    orderDiscount: undefined,
     paymentMethod: "cash",
     cashReceived: 0,
     changeDue: 0,
@@ -63,6 +63,24 @@ describe("POS cash tender helpers", () => {
 
   it("returns no quick tender options for an empty total", () => {
     expect(cashTenderOptions(0)).toEqual([]);
+  });
+});
+
+describe("controlled discount helpers", () => {
+  it("applies a line percentage before an order fixed discount", () => {
+    const discountedLine: CartLine = {
+      ...line,
+      discount: { type: "percentage", value: 10, reasonCode: "damaged" },
+    };
+    const orderDiscount = { type: "fixed", value: 5, reasonCode: "promotion" } as const;
+
+    expect(lineDiscountAmount(discountedLine)).toBe(5);
+    expect(cartDiscount([discountedLine], orderDiscount)).toBe(10);
+    expect(cartTotal([discountedLine], orderDiscount)).toBe(40);
+  });
+
+  it("caps fixed discounts at their eligible amount", () => {
+    expect(cartTotal([line], { type: "fixed", value: 999, reasonCode: "complaint" })).toBe(0);
   });
 });
 
@@ -139,6 +157,19 @@ describe("POS order contract", () => {
       modifiers: [{ name: "Large", priceDelta: 5 }],
       lineTotal: 60,
     });
+  });
+
+  it("preserves controlled line and order discount inputs", () => {
+    const orderDiscount = { type: "percentage", value: 5, reasonCode: "loyalty" } as const;
+    const input = buildPosOrderInput(snapshot({
+      orderDiscount,
+      lines: [{ ...line, discount: { type: "fixed", value: 2, reasonCode: "damaged" } }],
+      paymentMethod: "card",
+    }), "u_cashier", "cs_open_1");
+
+    expect(input.orderDiscount).toEqual(orderDiscount);
+    expect(input.items[0].discount).toEqual({ type: "fixed", value: 2, reasonCode: "damaged" });
+    expect(input.payments[0].amount).toBe(45.6);
   });
 
   it("accepts the hardened order statuses", () => {

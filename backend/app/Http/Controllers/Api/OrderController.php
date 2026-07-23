@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CheckoutService;
+use App\Support\ControlledDiscounts;
 use App\Support\OrderReversalService;
 use App\Support\PosPayload;
 use App\Support\RegisterContext;
@@ -44,6 +45,7 @@ class OrderController extends Controller
         Request $request,
         Store $store,
         CheckoutService $checkout,
+        ControlledDiscounts $discounts,
         ApprovalService $approvals,
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
@@ -57,7 +59,17 @@ class OrderController extends Controller
             'items.*.productId' => ['required', 'string'], 'items.*.quantity' => ['required', 'numeric', 'gt:0'],
             'items.*.modifiers' => ['sometimes', 'array'], 'items.*.modifiers.*.groupId' => ['required', 'string'],
             'items.*.modifiers.*.optionId' => ['required', 'string'],
-            'discount' => ['sometimes', 'numeric', 'min:0'], 'payments' => ['required', 'array', 'min:1', 'max:10'],
+            'items.*.discount' => ['nullable', 'array'],
+            'items.*.discount.type' => ['required_with:items.*.discount', Rule::in(['fixed', 'percentage'])],
+            'items.*.discount.value' => ['required_with:items.*.discount', 'numeric', 'gt:0'],
+            'items.*.discount.reasonCode' => ['required_with:items.*.discount', Rule::in(ControlledDiscounts::REASON_CODES)],
+            'items.*.discount.reasonNote' => ['nullable', 'string', 'max:500'],
+            'orderDiscount' => ['nullable', 'array'],
+            'orderDiscount.type' => ['required_with:orderDiscount', Rule::in(['fixed', 'percentage'])],
+            'orderDiscount.value' => ['required_with:orderDiscount', 'numeric', 'gt:0'],
+            'orderDiscount.reasonCode' => ['required_with:orderDiscount', Rule::in(ControlledDiscounts::REASON_CODES)],
+            'orderDiscount.reasonNote' => ['nullable', 'string', 'max:500'],
+            'payments' => ['required', 'array', 'min:1', 'max:10'],
             'payments.*.method' => ['required', Rule::in(['cash', 'card', 'debt'])],
             'payments.*.amount' => ['required', 'numeric', 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', 'min:0'],
             'payments.*.changeAmount' => ['sometimes', 'numeric', 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
@@ -67,21 +79,26 @@ class OrderController extends Controller
             $request,
             $store,
             $checkout,
+            $discounts,
             $approvals,
             $data,
             $idempotencyKey,
         ): array {
-            $discountApproved = false;
-            if (($data['discount'] ?? 0) > 0 && ! $request->user()->tokenCan('pos.discount')) {
-                $discountApproved = $store->orders()->where('idempotency_key', $idempotencyKey)->exists();
-                if (! $discountApproved) {
-                    $approvals->authorize($request, $store, 'pos.discount');
+            $discountApproved = $store->orders()->where('idempotency_key', $idempotencyKey)->exists();
+            $discountApprovedByUserId = null;
+            if (! $discountApproved) {
+                [$snapshots, $subtotal] = $checkout->snapshotItems($store, $data['items']);
+                [, , $discountAmount] = $discounts->calculate($snapshots, $data['orderDiscount'] ?? null);
+                if ($discounts->requiresApproval($store, $request->user(), $subtotal, $discountAmount)) {
+                    $grant = $approvals->authorize($request, $store, 'pos.discount', true);
+                    $discountApprovedByUserId = $grant?->approved_by_user_id;
                     $discountApproved = true;
                 }
             }
 
             return $checkout->complete(
                 $store, $request->user(), $data, $idempotencyKey, $discountApproved,
+                $discountApprovedByUserId,
             );
         }, 3);
 

@@ -4,7 +4,7 @@ import type { PosCartSnapshot } from "../types";
 import { cartTotal, lineTotal } from "./cart";
 
 export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cashSessionId: string, idempotencyKey?: string): CreateOrderInput {
-  const total = cartTotal(cart.lines, cart.discount);
+  const total = cartTotal(cart.lines, cart.orderDiscount);
   const paidSoFar = cart.payments.reduce((s, p) => s + p.amount, 0);
   const remaining = Math.max(0, total - paidSoFar);
 
@@ -33,9 +33,10 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
       unitPrice: line.product.price,
       quantity: line.quantity,
       modifiers: line.modifiers.map((modifier) => ({ ...modifier })),
+      discount: line.discount,
       lineTotal: lineTotal(line),
     })),
-    discount: cart.discount || 0,
+    orderDiscount: cart.orderDiscount,
     payments,
     customerId:
       payments.find((p) => p.method === "debt")?.customerId ??

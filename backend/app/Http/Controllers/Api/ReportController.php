@@ -34,6 +34,11 @@ class ReportController extends Controller
         foreach ($summary['topProducts'] as $product) {
             fputcsv($stream, [$product['productId'], $this->spreadsheetSafe($product['name']), $product['quantity'], $product['total']]);
         }
+        fputcsv($stream, []);
+        fputcsv($stream, ['discountReasonCode', 'count', 'amount']);
+        foreach ($summary['discountBreakdown'] as $discount) {
+            fputcsv($stream, [$discount['reasonCode'], $discount['count'], $discount['amount']]);
+        }
         rewind($stream);
         $content = stream_get_contents($stream);
         fclose($stream);
@@ -63,6 +68,29 @@ class ReportController extends Controller
             ])->filter(fn (array $item) => $item['quantity'] > 0)
             ->sortByDesc('quantity')->take(5)->values();
         $sumPayments = fn (string $method): float => round((float) $payments->where('method', $method)->sum('amount'), 2);
+        $discountBreakdown = collect();
+        foreach ($saleOrders as $order) {
+            $lineDiscount = $order->items->sum('line_discount');
+            if ($order->discount_reason_code && (float) $order->discount > (float) $lineDiscount) {
+                $discountBreakdown->push([
+                    'reasonCode' => $order->discount_reason_code,
+                    'amount' => round((float) $order->discount - (float) $lineDiscount, 2),
+                    'count' => 1,
+                ]);
+            }
+            foreach ($order->items->whereNotNull('discount_reason_code') as $item) {
+                $discountBreakdown->push([
+                    'reasonCode' => $item->discount_reason_code,
+                    'amount' => round((float) $item->line_discount, 2),
+                    'count' => 1,
+                ]);
+            }
+        }
+        $discountBreakdown = $discountBreakdown->groupBy('reasonCode')->map(fn ($rows, $reason) => [
+            'reasonCode' => $reason,
+            'amount' => round((float) $rows->sum('amount'), 2),
+            'count' => $rows->sum('count'),
+        ])->values();
 
         return [
             'date' => $date->startOfDay()->toISOString(),
@@ -73,6 +101,7 @@ class ReportController extends Controller
             'totalExpenses' => round((float) $expenses, 2),
             'estimatedProfit' => round($margin - (float) $expenses, 2),
             'topProducts' => $topProducts,
+            'discountBreakdown' => $discountBreakdown,
         ];
     }
 

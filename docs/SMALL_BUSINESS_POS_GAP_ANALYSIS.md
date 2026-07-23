@@ -96,7 +96,7 @@ ledger.
 ## Recommended Sequence
 
 1. Close P0 operational gates and pilot one store using existing capabilities.
-2. Build controlled discounts, inventory counts, and date-range reports as the
+2. Build inventory counts and date-range reports as the
    universal retail/kiosk foundation.
 3. Build purchase-order receiving and stock transfers for inventory-heavy shops.
 4. Build recipes/waste and kitchen tickets/status for pizza, sandwich, cafe,

@@ -1,4 +1,4 @@
-import type { Order, OrderItem, Payment } from "@/types";
+import type { DiscountInput, Order, OrderItem, Payment } from "@/types";
 import { orders, customers, customerDebts } from "./mockData";
 import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
@@ -8,7 +8,7 @@ export interface CreateOrderInput {
   cashierId: string;
   cashSessionId: string;
   items: Array<Omit<OrderItem, "id" | "lineTotal"> & { lineTotal?: number }>;
-  discount: number;
+  orderDiscount?: DiscountInput;
   payments: Array<Omit<Payment, "id">>;
   customerId?: string;
   note?: string;
@@ -49,6 +49,12 @@ function nextReceiptNumber(prefix = "R") {
     return Math.max(max, numericPart);
   }, 0);
   return `${prefix}-${String(maxReceipt + 1).padStart(6, "0")}`;
+}
+
+function discountAmount(base: number, discount?: DiscountInput) {
+  if (!discount) return 0;
+  const amount = discount.type === "percentage" ? base * discount.value / 100 : discount.value;
+  return Math.min(Math.max(0, amount), base);
 }
 
 export const ordersApi = {
@@ -93,6 +99,7 @@ export const ordersApi = {
     const items: OrderItem[] = input.items.map((it) => {
       const modSum = it.modifiers.reduce((s, m) => s + m.priceDelta, 0);
       const lineTotal = (it.unitPrice + modSum) * it.quantity;
+      const lineDiscount = discountAmount(lineTotal, it.discount);
       return {
         id: uid("oi"),
         productId: it.productId,
@@ -101,10 +108,15 @@ export const ordersApi = {
         quantity: it.quantity,
         modifiers: it.modifiers.map((modifier) => ({ ...modifier })),
         lineTotal,
+        lineDiscount,
+        discount: it.discount,
       };
     });
     const subtotal = items.reduce((s, x) => s + x.lineTotal, 0);
-    const total = Math.max(0, subtotal - input.discount);
+    const lineDiscounts = items.reduce((sum, item) => sum + (item.lineDiscount || 0), 0);
+    const orderDiscountAmount = discountAmount(subtotal - lineDiscounts, input.orderDiscount);
+    const discount = lineDiscounts + orderDiscountAmount;
+    const total = Math.max(0, subtotal - discount);
     const payments: Payment[] = input.payments.map((p) => ({ ...p, id: uid("pay") }));
     const order: Order = {
       id: uid("o"),
@@ -112,7 +124,7 @@ export const ordersApi = {
       receiptNumber: nextReceiptNumber(),
       cashSessionId: input.cashSessionId,
       cashierId: input.cashierId,
-      items, subtotal, discount: input.discount, total, payments,
+      items, subtotal, discount, orderDiscount: input.orderDiscount, total, payments,
       status: "completed",
       customerId: input.customerId,
       createdAt: new Date().toISOString(),

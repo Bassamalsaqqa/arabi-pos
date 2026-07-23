@@ -62,10 +62,10 @@ Local checks against the same committed application code:
 
 - Strict TypeScript: pass.
 - ESLint: zero errors; 24 Fast Refresh development warnings.
-- Vitest: 60 tests pass.
-- Laravel SQLite: 53 tests / 480 assertions pass; MySQL-only race skipped.
+- Vitest: 63 tests pass.
+- Laravel SQLite: 56 tests / 513 assertions pass; MySQL-only race skipped.
 - Laravel Pint: pass.
-- Playwright real-API: 7 tests pass.
+- Playwright real-API: 8 tests pass.
 - Production npm dependency audit: zero vulnerabilities.
 - Production Composer audit: no known advisories.
 

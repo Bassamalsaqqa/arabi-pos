@@ -105,11 +105,12 @@ class RegisterStaffAccessApiTest extends TestCase
 
         $payload = [
             'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
-            'discount' => 1, 'paymentMethod' => 'cash',
+            'orderDiscount' => ['type' => 'fixed', 'value' => 2, 'reasonCode' => 'promotion'],
+            'paymentMethod' => 'cash',
         ];
         $this->withToken($cashierToken)->withHeader('X-Approval-Token', $grant['token'])
             ->postJson('/api/v1/held-orders', $payload)
-            ->assertCreated()->assertJsonPath('data.discount', 1);
+            ->assertCreated()->assertJsonPath('data.discount', 2);
         Auth::forgetGuards();
         $this->flushHeaders();
         $this->withToken($cashierToken)->withHeader('X-Approval-Token', $grant['token'])
