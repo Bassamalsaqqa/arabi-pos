@@ -1,6 +1,8 @@
 # Frontend API Contract
 
-This document describes the current frontend-facing API and data contracts used by `src/services/api/*` and `src/types/index.ts`. The current implementation is a mock API; Laravel controllers should preserve these shapes unless a frontend migration is planned.
+This document describes the frontend-facing contracts used by
+`src/services/api/*`, `src/types/index.ts`, and the Laravel `/api/v1`
+implementation. Mock mode mirrors these contracts for demos and unit tests.
 
 ## Global Rules
 
@@ -34,7 +36,7 @@ Suggested JSON error shape:
 
 ## Auth
 
-TypeScript source types: `User`, `UserRole`
+TypeScript source types: `AuthSession`, `User`, `UserRole`, `Register`
 
 ### POST `/api/v1/auth/login`
 
@@ -42,6 +44,7 @@ Request:
 
 ```ts
 {
+  companyCode: string;
   username: string;
   password: string;
 }
@@ -50,7 +53,7 @@ Request:
 Response:
 
 ```ts
-User
+AuthSession & { token: string }
 ```
 
 `User` required fields:
@@ -71,7 +74,8 @@ Invariants:
 
 - Reject inactive users.
 - Return JSON errors for invalid credentials.
-- Future backend should set an HTTP-only session cookie or return the chosen token contract.
+- Laravel returns a Sanctum bearer token. The frontend stores it in
+  `sessionStorage`; successful PIN switching rotates it.
 
 ### POST `/api/v1/auth/logout`
 
@@ -88,8 +92,42 @@ Response:
 Response:
 
 ```ts
-User | null
+AuthSession
 ```
+
+`AuthSession.register` is the active token-bound register or `null`.
+
+## Registers, Staff PINs, And Approvals
+
+TypeScript source types: `Register`, `PinUser`, `ApprovalAction`,
+`ApprovalGrant`.
+
+Endpoints:
+
+- `GET /api/v1/registers` -> `Register[]`
+- `POST /api/v1/registers` with `{ name, code }` -> `Register`
+- `PATCH /api/v1/registers/{id}` with `{ name?, code?, active? }` -> `Register`
+- `POST /api/v1/registers/select` with `{ registerId }` -> `Register`
+- `GET /api/v1/staff/pin-users` -> `PinUser[]`
+- `POST /api/v1/staff/switch` with `{ userId, pin }` ->
+  `AuthSession & { token }`
+- `POST /api/v1/staff/approvals` with
+  `{ approverUserId, pin, action }` -> `ApprovalGrant`
+
+Protected mutations submit an approval token through `X-Approval-Token`.
+
+Invariants:
+
+- Registers and staff memberships are store-scoped.
+- PINs are 4-6 Western digits, stored only as hashes, and never returned.
+- A switch rotates the access token and preserves the selected register.
+- Selecting another store clears register binding.
+- Configured stores reject POS writes without an active selected register.
+- Approval grants are bound to requesting user, store, register, and action;
+  expire after two minutes; and can be consumed only once.
+- Approval consumption and the protected write share one database transaction.
+- Full threat model and rollout rules are in
+  `docs/REGISTER_AND_APPROVAL_CONTRACT.md`.
 
 ## Store Current And Settings
 

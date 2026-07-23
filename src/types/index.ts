@@ -120,8 +120,6 @@ export interface StoreOperationsSettings {
   inventoryMode: InventoryMode;
   inputMode: InputMode;
   permissionMode: PermissionMode;
-  /** Optional 4-6 digit PIN surface; only enforced when permissionMode requires it. */
-  managerPin?: string;
 }
 
 export interface StoreSettings {
@@ -151,7 +149,38 @@ export interface User {
   username: string;
   role: UserRole;
   active: boolean;
+  pinConfigured?: boolean;
   createdAt: ISODate;
+}
+
+export interface Register {
+  id: ID;
+  storeId: ID;
+  name: string;
+  code: string;
+  active: boolean;
+  lastSeenAt?: ISODate;
+}
+
+export interface PinUser {
+  id: ID;
+  name: string;
+  username: string;
+  role: UserRole;
+}
+
+export type ApprovalAction =
+  | "pos.discount"
+  | "pos.refund"
+  | "pos.void"
+  | "inventory.adjust"
+  | "cash.adjust";
+
+export interface ApprovalGrant {
+  token: string;
+  action: ApprovalAction;
+  approvedByUserId: ID;
+  expiresAt: ISODate;
 }
 
 export interface Category {
@@ -540,5 +569,6 @@ export interface AuthSession {
   selectedStore: Store | null;
   /** Role-derived ability strings (mock — informational only). */
   abilities: string[];
+  register: Register | null;
 }
 

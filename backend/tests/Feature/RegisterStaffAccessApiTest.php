@@ -1,0 +1,186 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\Store;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Support\StoreDefaults;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class RegisterStaffAccessApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_staff_pin_is_hashed_and_never_returned(): void
+    {
+        [$store, , $ownerToken] = $this->fixture();
+        $created = $this->withToken($ownerToken)->postJson('/api/v1/users', [
+            'name' => 'Second Cashier', 'username' => 'cashier-two',
+            'password' => 'password123', 'role' => 'cashier', 'pin' => '9876',
+        ])->assertCreated()
+            ->assertJsonPath('data.pinConfigured', true)
+            ->assertJsonMissing(['pin'])
+            ->json('data');
+
+        $member = $store->users()->whereKey($created['id'])->firstOrFail();
+        $this->assertNotSame('9876', $member->pivot->pin);
+        $this->assertTrue(Hash::check('9876', $member->pivot->pin));
+    }
+
+    public function test_owner_manages_registers_and_pos_requires_selection_once_configured(): void
+    {
+        [$store, $owner, $ownerToken, , , $product] = $this->fixture();
+
+        $register = $this->withToken($ownerToken)->postJson('/api/v1/registers', [
+            'name' => 'Front counter', 'code' => 'pos-1',
+        ])->assertCreated()
+            ->assertJsonPath('data.code', 'POS-1')
+            ->json('data');
+
+        $this->withToken($ownerToken)->postJson('/api/v1/held-orders', [
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'discount' => 0, 'paymentMethod' => 'cash',
+        ])->assertUnprocessable()
+            ->assertJsonPath('error.fields.register.0', 'An active register must be selected before using POS operations.');
+
+        $this->withToken($ownerToken)->postJson('/api/v1/registers/select', [
+            'registerId' => $register['id'],
+        ])->assertOk()->assertJsonPath('data.name', 'Front counter');
+
+        $this->withToken($ownerToken)->getJson('/api/v1/auth/me')
+            ->assertOk()->assertJsonPath('data.register.id', $register['id']);
+        $this->assertDatabaseHas('business_audit_logs', [
+            'store_id' => $store->id, 'user_id' => $owner->id,
+            'action' => 'register.selected', 'target_id' => $register['id'],
+        ]);
+    }
+
+    public function test_pin_switch_rotates_token_and_rebinds_register_and_role(): void
+    {
+        [$store, , $ownerToken, , $cashier] = $this->fixture();
+        $registerId = $this->registerAndSelect($ownerToken);
+
+        $switched = $this->withToken($ownerToken)->postJson('/api/v1/staff/switch', [
+            'userId' => $cashier->id, 'pin' => '2468',
+        ])->assertOk()
+            ->assertJsonPath('data.user.id', $cashier->id)
+            ->assertJsonPath('data.user.role', 'cashier')
+            ->assertJsonPath('data.register.id', $registerId)
+            ->assertJsonMissing(['pos.discount'])
+            ->json('data');
+
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $this->withToken($ownerToken)->getJson('/api/v1/auth/me')->assertUnauthorized();
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $this->withToken($switched['token'])->getJson('/api/v1/auth/me')
+            ->assertOk()->assertJsonPath('data.user.id', $cashier->id);
+        $this->assertDatabaseHas('business_audit_logs', [
+            'store_id' => $store->id, 'user_id' => $cashier->id,
+            'action' => 'staff.switched',
+        ]);
+    }
+
+    public function test_manager_approval_is_bound_single_use_and_audited(): void
+    {
+        [$store, , $ownerToken, $manager, $cashier, $product] = $this->fixture();
+        $registerId = $this->registerAndSelect($ownerToken);
+        $cashierSession = $this->withToken($ownerToken)->postJson('/api/v1/staff/switch', [
+            'userId' => $cashier->id, 'pin' => '2468',
+        ])->assertOk()->json('data');
+        $cashierToken = $cashierSession['token'];
+
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $grant = $this->withToken($cashierToken)->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'pos.discount',
+        ])->assertCreated()->json('data');
+
+        $payload = [
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'discount' => 1, 'paymentMethod' => 'cash',
+        ];
+        $this->withToken($cashierToken)->withHeader('X-Approval-Token', $grant['token'])
+            ->postJson('/api/v1/held-orders', $payload)
+            ->assertCreated()->assertJsonPath('data.discount', 1);
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $this->withToken($cashierToken)->withHeader('X-Approval-Token', $grant['token'])
+            ->postJson('/api/v1/held-orders', $payload)
+            ->assertUnprocessable()
+            ->assertJsonPath('error.fields.approval.0', 'Manager approval is invalid, expired, or already used.');
+
+        $this->assertDatabaseHas('approval_grants', [
+            'store_id' => $store->id, 'register_id' => $registerId,
+            'requested_by_user_id' => $cashier->id, 'approved_by_user_id' => $manager->id,
+            'action' => 'pos.discount',
+        ]);
+        $this->assertDatabaseHas('business_audit_logs', [
+            'store_id' => $store->id, 'action' => 'approval.granted', 'user_id' => $manager->id,
+        ]);
+        $this->assertDatabaseHas('business_audit_logs', [
+            'store_id' => $store->id, 'action' => 'approval.used', 'user_id' => $cashier->id,
+        ]);
+    }
+
+    private function registerAndSelect(string $token): string
+    {
+        $id = $this->withToken($token)->postJson('/api/v1/registers', [
+            'name' => 'Front counter', 'code' => 'POS-1',
+        ])->assertCreated()->json('data.id');
+        $this->withToken($token)->postJson('/api/v1/registers/select', ['registerId' => $id])->assertOk();
+
+        return $id;
+    }
+
+    /** @return array{Store, User, string, User, User, Product} */
+    private function fixture(): array
+    {
+        $tenant = Tenant::create([
+            'company_code' => 'register-shop', 'name' => 'Register Shop',
+            'owner_name' => 'Owner', 'owner_email' => 'register@test.local',
+            'plan' => 'trial', 'status' => 'active',
+        ]);
+        $store = Store::create(['tenant_id' => $tenant->id, 'name' => 'Store', 'currency' => 'ILS']);
+        $settings = StoreDefaults::settings($store);
+        $settings['operations']['permissionMode'] = 'manager_pin_optional';
+        $store->update(['settings' => $settings]);
+
+        $owner = $this->user($tenant, 'owner', 'Owner');
+        $manager = $this->user($tenant, 'manager', 'Manager');
+        $cashier = $this->user($tenant, 'cashier', 'Cashier');
+        $store->users()->attach($owner->id, ['role' => 'owner', 'pin' => Hash::make('1111')]);
+        $store->users()->attach($manager->id, ['role' => 'manager', 'pin' => Hash::make('1357')]);
+        $store->users()->attach($cashier->id, ['role' => 'cashier', 'pin' => Hash::make('2468')]);
+
+        $category = Category::create([
+            'store_id' => $store->id, 'name' => 'Products', 'sort_order' => 0, 'active' => true,
+        ]);
+        $product = Product::create([
+            'store_id' => $store->id, 'category_id' => $category->id,
+            'name' => 'Coffee', 'price' => 10, 'cost' => 4, 'active' => true,
+            'track_stock' => false, 'stock_qty' => 0, 'low_stock_threshold' => 0,
+            'unit' => 'piece', 'product_type' => 'retail_item',
+        ]);
+        $token = $this->postJson('/api/v1/auth/login', [
+            'companyCode' => 'register-shop', 'username' => 'owner', 'password' => 'password123',
+        ])->assertOk()->json('data.token');
+
+        return [$store, $owner, $token, $manager, $cashier, $product];
+    }
+
+    private function user(Tenant $tenant, string $username, string $name): User
+    {
+        return User::create([
+            'tenant_id' => $tenant->id, 'name' => $name,
+            'username' => $username, 'password' => 'password123', 'active' => true,
+        ]);
+    }
+}

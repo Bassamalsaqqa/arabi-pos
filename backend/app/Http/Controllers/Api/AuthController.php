@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Register;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
@@ -75,7 +76,10 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $user->currentAccessToken()->forceFill(['abilities' => $this->tokenAbilities($store)])->save();
+        $user->currentAccessToken()->forceFill([
+            'abilities' => $this->tokenAbilities($store),
+            'register_id' => null,
+        ])->save();
 
         return $this->me($request);
     }
@@ -89,7 +93,7 @@ class AuthController extends Controller
     }
 
     /** @return list<string> */
-    private function tokenAbilities(Store $store): array
+    public function tokenAbilities(Store $store): array
     {
         return [...RoleAbilities::for($store->pivot->role), 'store:'.$store->id];
     }
@@ -103,8 +107,14 @@ class AuthController extends Controller
         return $storeAbility ? $user->stores->firstWhere('id', substr($storeAbility, 6)) : null;
     }
 
-    private function session(User $user, Tenant $tenant, $stores, ?Store $selected, ?string $token = null): array
-    {
+    public function session(
+        User $user,
+        Tenant $tenant,
+        $stores,
+        ?Store $selected,
+        ?string $token = null,
+        ?Register $register = null,
+    ): array {
         $data = [
             'user' => [
                 'id' => $user->id, 'tenantId' => $user->tenant_id, 'name' => $user->name,
@@ -124,6 +134,7 @@ class AuthController extends Controller
             'stores' => $stores->map(fn (Store $store) => $this->storeData($store))->values(),
             'selectedStore' => $selected ? $this->storeData($selected) : null,
             'abilities' => $selected ? RoleAbilities::for($selected->pivot->role) : [],
+            'register' => $this->registerData($user, $selected, $register),
         ];
 
         if ($token !== null) {
@@ -131,6 +142,24 @@ class AuthController extends Controller
         }
 
         return $data;
+    }
+
+    private function registerData(User $user, ?Store $selected, ?Register $register = null): ?array
+    {
+        $registerId = $register?->id ?? $user->currentAccessToken()?->register_id;
+        if (! $registerId && ! $register) {
+            return null;
+        }
+        $register ??= Register::query()->whereKey($registerId)->where('active', true)->first();
+        if (! $register || $register->store_id !== $selected?->id) {
+            return null;
+        }
+
+        return [
+            'id' => $register->id, 'storeId' => $register->store_id,
+            'name' => $register->name, 'code' => $register->code,
+            'active' => $register->active, 'lastSeenAt' => $register->last_seen_at?->toISOString(),
+        ];
     }
 
     private function storeData(Store $store): array

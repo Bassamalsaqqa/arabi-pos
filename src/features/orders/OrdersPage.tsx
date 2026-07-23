@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Printer, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
+import { useStore } from "@/app/StoreProvider";
+import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -17,6 +19,8 @@ import { api } from "@/services/api";
 import type { Order, OrderStatus } from "@/types";
 import { ReceiptDialog } from "@/features/pos/components/ReceiptDialog";
 import { RefundDialog } from "@/features/pos/components/RefundDialog";
+import type { CreateRefundInput } from "@/services/api/orders";
+import type { ApprovalAction } from "@/types";
 
 const statusTone: Record<OrderStatus, StatusPillTone> = {
   completed: "success",
@@ -29,7 +33,8 @@ const statusTone: Record<OrderStatus, StatusPillTone> = {
 export default function OrdersPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const { user } = useAuth();
+  const { user, abilities } = useAuth();
+  const { store } = useStore();
   const qc = useQueryClient();
 
   const [filter, setFilter] = useState<"today" | "all">("today");
@@ -38,6 +43,9 @@ export default function OrdersPage() {
   const [refundOrder, setRefundOrder] = useState<Order | null>(null);
   const [voidOrder, setVoidOrder] = useState<Order | null>(null);
   const [voidReason, setVoidReason] = useState("");
+  const [approvalAction, setApprovalAction] = useState<ApprovalAction | null>(null);
+  const [pendingRefund, setPendingRefund] = useState<CreateRefundInput | null>(null);
+  const [pendingVoid, setPendingVoid] = useState<{ orderId: string; reason: string } | null>(null);
 
   const { data: orders = [] } = useQuery({
     queryKey: ["orders", filter, search],
@@ -59,8 +67,8 @@ export default function OrdersPage() {
   });
 
   const voidMut = useMutation({
-    mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) =>
-      api.orders.voidCompleted({ orderId, reason, userId: user?.id }),
+    mutationFn: ({ orderId, reason, approvalToken }: { orderId: string; reason: string; approvalToken?: string }) =>
+      api.orders.voidCompleted({ orderId, reason, userId: user?.id, approvalToken }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["orders"] });
       toast.success(t("orders.void.success"));
@@ -69,6 +77,31 @@ export default function OrdersPage() {
     },
     onError: (e: unknown) => toast.error(String(e instanceof Error ? e.message : e)),
   });
+
+  const requiresApproval = (ability: "pos.refund" | "pos.void") =>
+    !abilities.includes("*")
+    && !abilities.includes(ability)
+    && store?.settings?.operations.permissionMode === "manager_pin_optional";
+
+  const requestRefund = (input: CreateRefundInput) => {
+    if (requiresApproval("pos.refund")) {
+      setPendingRefund(input);
+      setRefundOrder(null);
+      setApprovalAction("pos.refund");
+    } else {
+      refundMut.mutate(input);
+    }
+  };
+
+  const requestVoid = (input: { orderId: string; reason: string }) => {
+    if (requiresApproval("pos.void")) {
+      setPendingVoid(input);
+      setVoidOrder(null);
+      setApprovalAction("pos.void");
+    } else {
+      voidMut.mutate(input);
+    }
+  };
 
   return (
     <PageContainer>
@@ -173,7 +206,7 @@ export default function OrdersPage() {
         onClose={() => setRefundOrder(null)}
         sessionId={session?.id}
         cashierId={user?.id ?? "u_2"}
-        onSubmit={(input) => refundMut.mutate(input)}
+        onSubmit={requestRefund}
         submitting={refundMut.isPending}
       />
 
@@ -194,7 +227,7 @@ export default function OrdersPage() {
               onClick={(e) => {
                 e.preventDefault();
                 if (!voidReason.trim()) { toast.error(t("orders.void.reasonRequired")); return; }
-                if (voidOrder) voidMut.mutate({ orderId: voidOrder.id, reason: voidReason.trim() });
+                if (voidOrder) requestVoid({ orderId: voidOrder.id, reason: voidReason.trim() });
               }}
             >
               {t("orders.void.confirm")}
@@ -202,6 +235,27 @@ export default function OrdersPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ManagerApprovalDialog
+        action={approvalAction ?? "pos.refund"}
+        open={approvalAction !== null}
+        onClose={() => {
+          setApprovalAction(null);
+          setPendingRefund(null);
+          setPendingVoid(null);
+        }}
+        onApproved={(grant) => {
+          if (grant.action === "pos.refund" && pendingRefund) {
+            refundMut.mutate({ ...pendingRefund, approvalToken: grant.token });
+          }
+          if (grant.action === "pos.void" && pendingVoid) {
+            voidMut.mutate({ ...pendingVoid, approvalToken: grant.token });
+          }
+          setApprovalAction(null);
+          setPendingRefund(null);
+          setPendingVoid(null);
+        }}
+      />
     </PageContainer>
   );
 }

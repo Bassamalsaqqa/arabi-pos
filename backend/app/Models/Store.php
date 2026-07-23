@@ -27,7 +27,7 @@ class Store extends Model
 
     public function users(): BelongsToMany
     {
-        return $this->belongsToMany(User::class)->withPivot('role')->withTimestamps();
+        return $this->belongsToMany(User::class)->withPivot('role', 'pin')->withTimestamps();
     }
 
     public function categories(): HasMany
@@ -63,6 +63,11 @@ class Store extends Model
     public function heldOrders(): HasMany
     {
         return $this->hasMany(HeldOrder::class);
+    }
+
+    public function registers(): HasMany
+    {
+        return $this->hasMany(Register::class);
     }
 
     public function expenses(): HasMany

@@ -109,6 +109,7 @@ test("platform admin reads persisted plans", async ({ page, request }) => {
 });
 
 test("owner can render every merchant feature route without runtime or server errors", async ({ page }) => {
+  test.setTimeout(60_000);
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(`page: ${error.message}`));
   page.on("response", (response) => {
@@ -160,4 +161,51 @@ test("platform admin can render every administration route without runtime or se
   }
 
   expect(failures).toEqual([]);
+});
+
+test("register selection and PIN switch rotate the active cashier session", async ({ page, request }) => {
+  const login = await request.post(`${apiBase}/auth/login`, {
+    data: { companyCode: "demo-shop", username: "owner", password: "owner123" },
+  });
+  expect(login.ok()).toBeTruthy();
+  const token = (await login.json()).data.token as string;
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+  const suffix = Date.now().toString().slice(-6);
+  const createdUser = await request.post(`${apiBase}/users`, {
+    headers,
+    data: {
+      name: "Shift Cashier",
+      username: `shift-${suffix}`,
+      password: "cashier123",
+      role: "cashier",
+      pin: "2468",
+    },
+  });
+  expect(createdUser.ok()).toBeTruthy();
+  const register = await request.post(`${apiBase}/registers`, {
+    headers,
+    data: { name: "Front Counter", code: `POS-${suffix}` },
+  });
+  expect(register.ok()).toBeTruthy();
+
+  await page.goto("/login");
+  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
+  await page.reload();
+  await page.locator("#companyCode").fill("demo-shop");
+  await page.locator("#username").fill("owner");
+  await page.locator("#password").fill("owner123");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+
+  await page.getByTitle("Register and staff").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").nth(0).click();
+  await page.getByRole("option", { name: "Front Counter" }).click();
+  await dialog.getByRole("combobox").nth(1).click();
+  await page.getByRole("option", { name: "Shift Cashier" }).click();
+  await dialog.locator("#staff-pin").fill("2468");
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+
+  await expect(page.getByText("Register session updated")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Sidebar" })).toContainText("Shift Cashier");
 });

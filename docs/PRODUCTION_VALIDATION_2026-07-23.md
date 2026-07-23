@@ -63,9 +63,9 @@ Local checks against the same committed application code:
 - Strict TypeScript: pass.
 - ESLint: zero errors; 24 Fast Refresh development warnings.
 - Vitest: 60 tests pass.
-- Laravel SQLite: 49 tests / 440 assertions pass; MySQL-only race skipped.
+- Laravel SQLite: 53 tests / 480 assertions pass; MySQL-only race skipped.
 - Laravel Pint: pass.
-- Playwright real-API: 6 tests pass.
+- Playwright real-API: 7 tests pass.
 - Production npm dependency audit: zero vulnerabilities.
 - Production Composer audit: no known advisories.
 
@@ -78,6 +78,8 @@ The Playwright suite proves:
 5. Every platform-admin route renders without uncaught page errors or API `5xx`.
 6. A held POS ticket persists in Laravel across a browser reload and resumes
    once with cash tender reset.
+7. Register selection and PIN switching rotate the active merchant token and
+   update the cashier identity in the authenticated shell.
 
 ## What This Does Not Prove
 

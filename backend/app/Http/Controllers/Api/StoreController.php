@@ -54,6 +54,7 @@ class StoreController extends Controller
         $validated = $request->validate(['settings' => ['required', 'array']]);
         $store = $request->attributes->get('store');
         $settings = array_replace_recursive(StoreDefaults::settings($store), $validated['settings']);
+        unset($settings['operations']['managerPin']);
         $profile = $settings['profile'];
         $store->update([
             'settings' => $settings,

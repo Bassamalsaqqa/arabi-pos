@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { AuthSession, Store, Tenant, User } from "@/types";
+import type { AuthSession, Register, Store, Tenant, User } from "@/types";
 import { api } from "@/services/api";
 import { setPreferenceScope } from "@/services/preferences";
 
@@ -9,11 +9,14 @@ interface AuthContextValue {
   selectedStore: Store | null;
   stores: Store[];
   abilities: string[];
+  register: Register | null;
   loading: boolean;
   login: (companyCode: string, username: string, password: string, rememberCompany?: boolean) => Promise<AuthSession>;
   logout: () => Promise<void>;
   selectStore: (storeId: string) => Promise<AuthSession>;
   refreshSession: () => Promise<void>;
+  selectRegister: (registerId: string) => Promise<void>;
+  switchStaff: (userId: string, pin: string) => Promise<void>;
   /** Hook AppShell uses to clear React Query / held carts when branch changes. */
   setOnStoreChange: (cb: ((storeId: string) => void) | null) => void;
 }
@@ -59,19 +62,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return s;
   }, [onStoreChange]);
 
+  const selectRegister = useCallback(async (registerId: string) => {
+    await api.staffAccess.selectRegister(registerId);
+    await refreshSession();
+  }, [refreshSession]);
+
+  const switchStaff = useCallback(async (userId: string, pin: string) => {
+    const next = await api.staffAccess.switchUser(userId, pin);
+    setPreferenceScope(next);
+    setSession(next);
+  }, []);
+
   const value = useMemo<AuthContextValue>(() => ({
     user: session?.user ?? null,
     tenant: session?.tenant ?? null,
     selectedStore: session?.selectedStore ?? null,
     stores: session?.stores ?? [],
     abilities: session?.abilities ?? [],
+    register: session?.register ?? null,
     loading,
     login,
     logout,
     selectStore,
     refreshSession,
+    selectRegister,
+    switchStaff,
     setOnStoreChange: (cb) => setOnStoreChange(() => cb),
-  }), [session, loading, login, logout, selectStore, refreshSession]);
+  }), [session, loading, login, logout, selectStore, refreshSession, selectRegister, switchStaff]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

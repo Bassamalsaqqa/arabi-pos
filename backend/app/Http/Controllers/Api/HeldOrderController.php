@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
 use App\Models\HeldOrder;
 use App\Models\Store;
+use App\Support\ApprovalService;
 use App\Support\CheckoutService;
 use App\Support\Money;
 use App\Support\PosPayload;
+use App\Support\RegisterContext;
 use App\Support\StoreDefaults;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,9 +30,14 @@ class HeldOrderController extends Controller
         return response()->json(['data' => $orders->map(PosPayload::heldOrder(...))->values()]);
     }
 
-    public function store(Request $request, Store $store, CheckoutService $checkout): JsonResponse
-    {
+    public function store(
+        Request $request,
+        Store $store,
+        CheckoutService $checkout,
+        ApprovalService $approvals,
+    ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        RegisterContext::requireIfConfigured($request, $store);
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.productId' => ['required', 'string'],
@@ -43,16 +50,15 @@ class HeldOrderController extends Controller
             'customerId' => ['nullable', 'string'],
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
-
-        $order = DB::transaction(function () use ($request, $store, $checkout, $data): HeldOrder {
+        $order = DB::transaction(function () use ($request, $store, $checkout, $approvals, $data): HeldOrder {
+            if (($data['discount'] ?? 0) > 0) {
+                $approvals->authorize($request, $store, 'pos.discount');
+            }
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             [$snapshots, $subtotalCents] = $checkout->snapshotItems($store, $data['items']);
             $discountCents = Money::cents($data['discount'] ?? 0);
             if ($discountCents < 0 || $discountCents > $subtotalCents) {
                 throw ValidationException::withMessages(['discount' => ['Discount must be between zero and the subtotal.']]);
-            }
-            if ($discountCents > 0 && ! $request->user()->tokenCan('pos.discount')) {
-                abort(403);
             }
             $payments = $store->settings['payments'] ?? StoreDefaults::settings($store)['payments'];
             if (! ($payments[$data['paymentMethod'].'Enabled'] ?? false)) {
@@ -99,6 +105,7 @@ class HeldOrderController extends Controller
     public function consume(Request $request, Store $store, string $heldOrderId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        RegisterContext::requireIfConfigured($request, $store);
         $order = DB::transaction(function () use ($request, $store, $heldOrderId): HeldOrder {
             $order = $store->heldOrders()->whereKey($heldOrderId)->lockForUpdate()->firstOrFail();
             if ($order->status !== 'active') {
@@ -120,6 +127,7 @@ class HeldOrderController extends Controller
     public function cancel(Request $request, Store $store, string $heldOrderId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        RegisterContext::requireIfConfigured($request, $store);
         $order = DB::transaction(function () use ($request, $store, $heldOrderId): HeldOrder {
             $order = $store->heldOrders()->whereKey($heldOrderId)->lockForUpdate()->firstOrFail();
             if ($order->status !== 'active') {

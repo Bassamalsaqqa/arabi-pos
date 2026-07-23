@@ -14,7 +14,7 @@ export function usePosCheckout(
   const pending = useRef<{ fingerprint: string; key: string } | null>(null);
 
   return useMutation({
-    mutationFn: async (cart: PosCartSnapshot) => {
+    mutationFn: async ({ cart, approvalToken }: { cart: PosCartSnapshot; approvalToken?: string }) => {
       if (!user) throw new Error("no user");
       if (!cashSessionId) throw new Error("cashSessionId is required to complete a POS sale");
       const fingerprint = JSON.stringify(cart);
@@ -24,7 +24,10 @@ export function usePosCheckout(
           key: globalThis.crypto?.randomUUID?.() ?? `checkout-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         };
       }
-      return api.orders.create(buildPosOrderInput(cart, user.id, cashSessionId, pending.current.key));
+      return api.orders.create({
+        ...buildPosOrderInput(cart, user.id, cashSessionId, pending.current.key),
+        approvalToken,
+      });
     },
     onSuccess: (order) => {
       pending.current = null;

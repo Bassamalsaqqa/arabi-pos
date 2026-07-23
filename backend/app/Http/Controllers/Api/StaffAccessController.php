@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\ApprovalGrant;
+use App\Models\BusinessAuditLog;
+use App\Models\Store;
+use App\Models\User;
+use App\Support\ApprovalService;
+use App\Support\RoleAbilities;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class StaffAccessController extends Controller
+{
+    public function users(Store $store): JsonResponse
+    {
+        return response()->json(['data' => $store->users()
+            ->where('users.active', true)->whereNotNull('store_user.pin')
+            ->orderBy('users.name')->get()->map(fn (User $user) => [
+                'id' => $user->id, 'name' => $user->name,
+                'username' => $user->username, 'role' => $user->pivot->role,
+            ])->values()]);
+    }
+
+    public function switchUser(Request $request, Store $store, AuthController $auth): JsonResponse
+    {
+        $data = $request->validate([
+            'userId' => ['required', 'string', 'ulid'],
+            'pin' => ['required', 'string', 'regex:/^[0-9]{4,6}$/'],
+        ]);
+        $target = $store->users()->whereKey($data['userId'])->where('users.active', true)->first();
+        if (! $target || ! $target->pivot->pin || ! Hash::check($data['pin'], $target->pivot->pin)) {
+            throw ValidationException::withMessages(['pin' => ['The staff PIN is invalid.']]);
+        }
+
+        $oldUser = $request->user();
+        $oldToken = $oldUser->currentAccessToken();
+        $registerId = $oldToken->register_id;
+        $newToken = $target->createToken(
+            'pos-register',
+            $auth->tokenAbilities($target->stores->firstWhere('id', $store->id)),
+        );
+        $newToken->accessToken->forceFill(['register_id' => $registerId])->save();
+        $token = $newToken->plainTextToken;
+        $oldToken->delete();
+
+        BusinessAuditLog::create([
+            'store_id' => $store->id, 'user_id' => $target->id,
+            'action' => 'staff.switched', 'target_type' => 'user', 'target_id' => $target->id,
+            'metadata' => ['previousUserId' => $oldUser->id, 'registerId' => $registerId],
+            'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
+        ]);
+
+        $stores = $target->stores()->where('stores.tenant_id', $target->tenant_id)->get();
+        $selected = $stores->firstWhere('id', $store->id);
+        $register = $registerId ? $store->registers()->whereKey($registerId)->where('active', true)->first() : null;
+
+        return response()->json(['data' => $auth->session(
+            $target, $target->tenant, $stores, $selected, $token, $register,
+        )]);
+    }
+
+    public function approve(Request $request, Store $store): JsonResponse
+    {
+        $data = $request->validate([
+            'approverUserId' => ['required', 'string', 'ulid'],
+            'pin' => ['required', 'string', 'regex:/^[0-9]{4,6}$/'],
+            'action' => ['required', Rule::in(array_keys(ApprovalService::ACTION_ABILITIES))],
+        ]);
+        $approver = $store->users()->whereKey($data['approverUserId'])->where('users.active', true)->first();
+        $requiredAbility = ApprovalService::ACTION_ABILITIES[$data['action']];
+        if (! $approver || ! in_array($requiredAbility, RoleAbilities::for($approver->pivot->role), true)
+            || ! $approver->pivot->pin || ! Hash::check($data['pin'], $approver->pivot->pin)) {
+            throw ValidationException::withMessages(['pin' => ['Manager approval credentials are invalid.']]);
+        }
+
+        $plainToken = Str::random(64);
+        $grant = ApprovalGrant::create([
+            'store_id' => $store->id,
+            'register_id' => $request->user()->currentAccessToken()?->register_id,
+            'requested_by_user_id' => $request->user()->id,
+            'approved_by_user_id' => $approver->id,
+            'action' => $data['action'],
+            'token_hash' => hash('sha256', $plainToken),
+            'expires_at' => now()->addMinutes(2),
+        ]);
+        BusinessAuditLog::create([
+            'store_id' => $store->id, 'user_id' => $approver->id,
+            'action' => 'approval.granted', 'target_type' => 'approval_grant', 'target_id' => $grant->id,
+            'metadata' => [
+                'requestedByUserId' => $request->user()->id,
+                'approvedAction' => $grant->action, 'registerId' => $grant->register_id,
+            ],
+            'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
+        ]);
+
+        return response()->json(['data' => [
+            'token' => $plainToken, 'action' => $grant->action,
+            'approvedByUserId' => $approver->id, 'expiresAt' => $grant->expires_at->toISOString(),
+        ]], 201);
+    }
+}

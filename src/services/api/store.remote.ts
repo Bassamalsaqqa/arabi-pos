@@ -7,6 +7,7 @@ const paymentMethods: PaymentMethod[] = ["cash", "card", "debt"];
 
 type CreateUserInput = Omit<User, "id" | "storeId" | "createdAt"> & {
   password?: string;
+  pin?: string;
   storeId?: string;
   storeIds?: string[];
   tenantId?: string;
@@ -31,7 +32,7 @@ export const remoteStoreApi = {
     if (!data.password) throw new Error("A password is required for a new user");
     return apiRequest<User>("users", { method: "POST", body: data, auth: "merchant" });
   },
-  updateUser: (id: string, patch: Partial<Omit<User, "id" | "storeId" | "createdAt">>) =>
+  updateUser: (id: string, patch: Partial<Omit<User, "id" | "storeId" | "createdAt">> & { pin?: string }) =>
     apiRequest<User>(`users/${id}`, { method: "PATCH", body: patch, auth: "merchant" }),
   setUserActive: (id: string, active: boolean) => apiRequest<User>(`users/${id}`, {
     method: "PATCH", body: { active }, auth: "merchant",

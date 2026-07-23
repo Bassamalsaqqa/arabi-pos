@@ -35,12 +35,21 @@ function buildSession(user: User): AuthSession {
   const accessible = stores.filter((s) => s.tenantId === tenant.id && accessibleIds.includes(s.id));
   const selectedId = ls()?.getItem(SESSION_KEYS.store) ?? null;
   const selected = selectedId ? accessible.find((s) => s.id === selectedId) ?? null : null;
+  let register: AuthSession["register"] = null;
+  try {
+    const raw = typeof window !== "undefined" ? window.sessionStorage.getItem("pos.mock.register") : null;
+    register = raw ? JSON.parse(raw) as AuthSession["register"] : null;
+    if (register?.storeId !== selected?.id) register = null;
+  } catch {
+    register = null;
+  }
   return {
     user: { ...user },
     tenant: { ...tenant },
     stores: accessible.map((s) => ({ ...s })),
     selectedStore: selected ? { ...selected } : null,
     abilities: abilitiesFor(user.role),
+    register,
   };
 }
 
@@ -118,6 +127,7 @@ export const authApi = {
     const accessibleIds = user.storeIds && user.storeIds.length > 0 ? user.storeIds : [user.storeId];
     if (!accessibleIds.includes(storeId)) throw new Error("auth/store-not-allowed");
     ls()?.setItem(SESSION_KEYS.store, storeId);
+    if (typeof window !== "undefined") window.sessionStorage.removeItem("pos.mock.register");
     return ok<AuthSession>(buildSession(user));
   },
 

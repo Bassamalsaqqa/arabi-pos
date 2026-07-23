@@ -3,6 +3,7 @@ import { heldOrders, modifierGroups, products } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
 export interface CreateHeldOrderInput {
+  approvalToken?: string;
   items: Array<{
     productId: string;
     quantity: number;

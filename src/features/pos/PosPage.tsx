@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
+import { useStore } from "@/app/StoreProvider";
+import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
@@ -23,7 +25,8 @@ export default function PosPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, abilities } = useAuth();
+  const { store } = useStore();
   const qc = useQueryClient();
   const { isFullscreen, toggle: toggleFullscreen } = useFullscreen();
 
@@ -45,6 +48,7 @@ export default function PosPage() {
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
   const [heldCartsOpen, setHeldCartsOpen] = useState(false);
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
+  const [approvalPurpose, setApprovalPurpose] = useState<"checkout" | "hold" | null>(null);
   const cart = usePosCart(!!session);
 
   const completeMutation = usePosCheckout(user, session?.id, (order) => {
@@ -54,7 +58,8 @@ export default function PosPage() {
   });
 
   const holdMutation = useMutation({
-    mutationFn: () => api.heldOrders.create({
+    mutationFn: (approvalToken?: string) => api.heldOrders.create({
+      approvalToken,
       items: cart.lines.map((line) => ({
         productId: line.product.id,
         quantity: line.quantity,
@@ -204,7 +209,13 @@ export default function PosPage() {
           money={money}
           onClear={cart.clearCart}
           onHold={() => {
-            if (cart.lines.length > 0 && !holdMutation.isPending) holdMutation.mutate();
+            if (cart.lines.length === 0 || holdMutation.isPending) return;
+            const managerApproval = cart.discount > 0
+              && !abilities.includes("*")
+              && !abilities.includes("pos.discount")
+              && store?.settings?.operations.permissionMode === "manager_pin_optional";
+            if (managerApproval) setApprovalPurpose("hold");
+            else holdMutation.mutate(undefined);
           }}
           onOpenHeldCarts={() => setHeldCartsOpen(true)}
           onVoid={() => {
@@ -219,9 +230,19 @@ export default function PosPage() {
           onCustomerChange={cart.setCustomerId}
           onAddSplitPayment={cart.addSplitPayment}
           onRemoveSplitPayment={cart.removeSplitPayment}
-          onComplete={() => completeMutation.mutate(cart.snapshot, {
-            onError: (error: unknown) => toast.error(String(error instanceof Error ? error.message : error)),
-          })}
+          onComplete={() => {
+            const managerApproval = cart.discount > 0
+              && !abilities.includes("*")
+              && !abilities.includes("pos.discount")
+              && store?.settings?.operations.permissionMode === "manager_pin_optional";
+            if (managerApproval) {
+              setApprovalPurpose("checkout");
+              return;
+            }
+            completeMutation.mutate({ cart: cart.snapshot }, {
+              onError: (error: unknown) => toast.error(String(error instanceof Error ? error.message : error)),
+            });
+          }}
         />
       </div>
 
@@ -245,6 +266,23 @@ export default function PosPage() {
         }}
         onCancel={(id) => {
           if (!cancelHeldMutation.isPending) cancelHeldMutation.mutate(id);
+        }}
+      />
+
+      <ManagerApprovalDialog
+        action="pos.discount"
+        open={approvalPurpose !== null}
+        onClose={() => setApprovalPurpose(null)}
+        onApproved={(grant) => {
+          const purpose = approvalPurpose;
+          setApprovalPurpose(null);
+          if (purpose === "hold") {
+            holdMutation.mutate(grant.token);
+          } else {
+            completeMutation.mutate({ cart: cart.snapshot, approvalToken: grant.token }, {
+              onError: (error: unknown) => toast.error(String(error instanceof Error ? error.message : error)),
+            });
+          }
         }}
       />
 

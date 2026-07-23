@@ -31,7 +31,7 @@ ledger.
 | Store appearance/settings | Implemented | Identity, language, currency, payment methods, theme/sidebar |
 | Receipt settings | Partial | Browser receipt exists; settings surface remains partly placeholder and hardware is unverified |
 | Held tickets | Implemented | Store-scoped Laravel records preserve item/modifier snapshots and support atomic resume or cancellation across terminals |
-| Roles | Partial | Secure fixed roles exist; custom role/permission editor is a placeholder |
+| Staff controls | Implemented | Fixed roles, token-bound registers, per-store hashed PIN switching, and one-action manager approvals |
 | Business presets | Partial | Starter seeding exists; ongoing menu templates/publishing are limited |
 | Card payments | Bookkeeping only | Records card as a method; no terminal/gateway authorization or settlement |
 | Offline | Deliberately absent | Cached reads can remain visible; financial writes are blocked |
@@ -96,8 +96,8 @@ ledger.
 ## Recommended Sequence
 
 1. Close P0 operational gates and pilot one store using existing capabilities.
-2. Build register/PIN approvals, inventory counts, and date-range reports as
-   the universal retail/kiosk foundation.
+2. Build controlled discounts, inventory counts, and date-range reports as the
+   universal retail/kiosk foundation.
 3. Build purchase-order receiving and stock transfers for inventory-heavy shops.
 4. Build recipes/waste and kitchen tickets/status for pizza, sandwich, cafe,
    and bakery clients.

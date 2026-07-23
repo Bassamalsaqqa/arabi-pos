@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Store;
+use App\Support\ApprovalService;
 use App\Support\CatalogPayload;
 use App\Support\StockService;
 use Illuminate\Database\Eloquent\Builder;
@@ -127,16 +128,30 @@ class ProductController extends Controller
             ->get()->map(CatalogPayload::stockMovement(...))->values()]);
     }
 
-    public function adjustStock(Request $request, Store $store, string $productId, StockService $stock): JsonResponse
-    {
-        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
-        $product = $store->products()->whereKey($productId)->firstOrFail();
+    public function adjustStock(
+        Request $request,
+        Store $store,
+        string $productId,
+        StockService $stock,
+        ApprovalService $approvals,
+    ): JsonResponse {
         $data = $request->validate([
             'delta' => ['required', 'numeric', 'not_in:0'],
             'reason' => ['required', Rule::in(['restock', 'correction', 'damage', 'waste', 'return', 'sale'])],
             'note' => ['nullable', 'string', 'max:500'],
         ]);
-        $movement = $stock->adjust($product, (float) $data['delta'], $data['reason'], $data['note'] ?? null, $request->user());
+        $movement = DB::transaction(function () use ($request, $store, $productId, $stock, $approvals, $data) {
+            $approvals->authorize($request, $store, 'inventory.adjust');
+            $product = $store->products()->whereKey($productId)->firstOrFail();
+
+            return $stock->adjust(
+                $product,
+                (float) $data['delta'],
+                $data['reason'],
+                $data['note'] ?? null,
+                $request->user(),
+            );
+        }, 3);
 
         return response()->json(['data' => CatalogPayload::stockMovement($movement)], 201);
     }

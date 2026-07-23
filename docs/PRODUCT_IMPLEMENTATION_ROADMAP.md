@@ -98,6 +98,9 @@ Evidence:
 
 ### A2. Register And Approval Context
 
+Status: complete locally; production migration, register enrollment, and staff
+PIN setup remain deployment work.
+
 Deliver:
 
 - Store registers/devices with stable identity and active status.
@@ -111,6 +114,18 @@ Exit gate:
 
 - Cashier switching does not leak permissions.
 - Approval grants one action, expires quickly, and is fully audited.
+
+Evidence:
+
+- Sanctum tokens carry the selected register and clear it on branch changes.
+- PIN switching rotates the token and rebinds role abilities without exposing
+  passwords or PIN hashes.
+- Approval grants are user/store/register/action-bound, expire after two
+  minutes, and are consumed once under a row lock.
+- Protected checkout discounts, refunds, voids, held-ticket discounts, and
+  inventory adjustments accept approvals without bypassing domain validation.
+- Verification baseline: 53 Laravel tests / 480 assertions, 60 Vitest tests,
+  and 7 Playwright real-API paths.
 
 ### A3. Controlled Discounts
 

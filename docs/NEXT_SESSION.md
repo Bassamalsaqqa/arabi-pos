@@ -359,10 +359,36 @@ Phase 7 - Hostinger Staging And Operations.
   existing warnings/no errors, 60 Vitest tests, 49 Laravel tests / 440
   assertions with one MySQL-only skip, Pint, and 6 Playwright real-API paths.
 
+### 2026-07-23 - Register identity, staff PIN, and approvals
+
+- Completed roadmap Phase A2 locally. Added store-scoped registers and bound
+  the selected register to the current Sanctum token; branch changes clear the
+  binding and configured stores fail closed on POS writes until a register is
+  selected.
+- Added 4-6 digit per-user/store PINs. Only hashes are stored on `store_user`;
+  API payloads expose `pinConfigured` only. Removed the unused plaintext
+  `managerPin` frontend type and explicitly strip it from settings updates.
+- PIN switching rotates the merchant token, preserves the register, applies the
+  target employee's role abilities, deletes the previous token, clears frontend
+  query caches, and writes a staff-switch audit event.
+- Added two-minute, single-use approval grants bound to requesting user, store,
+  register, and action. Tokens are stored only as SHA-256 hashes and consumed
+  under a row lock in the same transaction as the protected operation.
+- Wired approvals for checkout and held-ticket discounts, refunds, completed
+  order voids, and inventory adjustments. Frontend approval prompts cover POS
+  discount checkout plus order refund/void workflows.
+- Added owner register management and PIN configuration to the Users screen,
+  plus a compact sidebar register/staff switch dialog in Arabic and English.
+- Added `docs/REGISTER_AND_APPROVAL_CONTRACT.md` and migration
+  `2026_07_23_110000_create_register_and_approval_tables.php`.
+- Verification passed: strict TypeScript, production build, ESLint with 24
+  existing warnings/no errors, 60 Vitest tests, 53 Laravel tests / 480
+  assertions with one MySQL-only skip, Pint, and 7 Playwright real-API paths.
+
 Next exact step: rotate all exposed production credentials, create a dedicated
 Hostinger test tenant, and execute the production financial acceptance matrix
 without using client data. Then complete backup restore, rollback, external
 monitoring, tablet, scanner, printer, and seven-day pilot gates before accepting
-real transactions. Product implementation should continue with Phase A2
-register/PIN identity and approval context in
+real transactions. Product implementation should continue with Phase A3
+controlled discounts in
 `docs/PRODUCT_IMPLEMENTATION_ROADMAP.md`.

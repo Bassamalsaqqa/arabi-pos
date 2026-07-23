@@ -266,6 +266,39 @@ Indexes: `(order_id)`, `(refund_of_order_item_id)`.
 Snapshots, no live FK constraint required to modifier tables (use SET NULL).
 Index: `(order_item_id)`.
 
+## `registers`
+
+- `id` ULID PK
+- `store_id` FK
+- `name`
+- `code`
+- `active`
+- `last_seen_at` nullable
+- timestamps
+- unique `(store_id, code)`
+
+`personal_access_tokens.register_id` stores the selected register. It is
+cleared when the user selects another store.
+
+`store_user.pin` stores the hashed per-store staff PIN. It is nullable and is
+never serialized.
+
+## `approval_grants`
+
+- `id` ULID PK
+- `store_id` FK
+- `register_id` nullable FK
+- `requested_by_user_id` FK
+- `approved_by_user_id` FK
+- `action`
+- `token_hash` unique SHA-256 hash
+- `expires_at`
+- `used_at` nullable
+- timestamps
+
+Approval grants are append-only audit support records. Consumption is
+single-use, row-locked, and transactionally coupled to the protected mutation.
+
 ## `held_orders`
 
 Store-scoped, non-financial cart state. Active tickets may transition to

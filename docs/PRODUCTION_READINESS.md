@@ -26,6 +26,7 @@ MySQL. A frontend-only static deployment remains demo-only.
 | Arabic RTL / English LTR | Implemented | Provider-owned direction and browser direction test |
 | Western digits | Implemented | Shared formatters, normalized inputs, unit coverage |
 | Authentication / RBAC | Implemented | Sanctum tokens, revocation, roles, route guards |
+| Register / staff control | Implemented | Token-bound registers, hashed PIN switch, single-use approvals |
 | Tenant/store isolation | Implemented | Auth-derived scope and cross-tenant feature tests |
 | Catalog / inventory | Implemented | Archive semantics and append-only stock ledger |
 | POS transaction integrity | Implemented | Server totals, snapshots, locks, idempotency, receipt sequence |
@@ -73,12 +74,12 @@ MySQL. A frontend-only static deployment remains demo-only.
 
 ## Local Verification Evidence
 
-- Laravel SQLite: 49 tests, 440 assertions; MySQL-only race skipped.
+- Laravel SQLite: 53 tests, 480 assertions; MySQL-only race skipped.
 - XAMPP MariaDB 10.4: 47 tests, 409 assertions, including two-process checkout.
 - Frontend: strict TypeScript compile and 60 unit tests.
-- Browser: 6 Playwright real-API paths, including checkout, durable held-ticket
-  reload/resume, authenticated Arabic/English geometry, platform admin, and
-  every merchant/admin route.
+- Browser: 7 Playwright real-API paths, including checkout, durable held-ticket
+  reload/resume, register/PIN switching, authenticated Arabic/English geometry,
+  platform admin, and every merchant/admin route.
 - Build: fail-closed remote production bundle passes.
 - Security advisories: npm and Composer report none.
 - Static quality: Pint passes; ESLint has no errors and 24 development-only
@@ -113,5 +114,7 @@ and file placement are in `docs/HOSTINGER_DEPLOYMENT.md`.
   run synchronously and releases require a maintenance window.
 - The held-ticket migration and endpoint code are locally verified but are not
   live until the next Hostinger release runs `php artisan migrate --force`.
+- Register/PIN/approval tables are also pending that migration. Existing stores
+  remain compatible until an active register is configured.
 - Laravel 13 validation remains planned before broad launch; the current Laravel
   12 backend is verified locally on PHP 8.2 and production assets target PHP 8.3.

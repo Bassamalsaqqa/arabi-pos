@@ -13,7 +13,7 @@ function queryString(params?: { today?: boolean; limit?: number; search?: string
 const refundKeys = new Map<string, string>();
 
 function refundKey(input: CreateRefundInput): string {
-  const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined });
+  const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined, approvalToken: undefined });
   const existing = refundKeys.get(fingerprint);
   if (existing) return existing;
   const key = input.idempotencyKey ?? crypto.randomUUID();
@@ -28,21 +28,24 @@ export const remoteOrdersApi = {
   refundedByItem: (id: string) => apiRequest<Record<string, number>>(`orders/${id}/refunded-by-item`, { auth: "merchant" }),
   create: (input: CreateOrderInput) => {
     if (!input.idempotencyKey) throw new Error("Checkout idempotency key is required");
-    const { idempotencyKey, ...body } = input;
+    const { idempotencyKey, approvalToken, ...body } = input;
     return apiRequest<Order>("orders", {
-      method: "POST", body, auth: "merchant", headers: { "Idempotency-Key": idempotencyKey },
+      method: "POST", body, auth: "merchant",
+      headers: { "Idempotency-Key": idempotencyKey, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
     });
   },
   refund: async (input: CreateRefundInput): Promise<Order> => {
-    const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined });
-    const { idempotencyKey: _idempotencyKey, cashierId: _cashierId, ...body } = input;
+    const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined, approvalToken: undefined });
+    const { idempotencyKey: _idempotencyKey, approvalToken, cashierId: _cashierId, ...body } = input;
     const result = await apiRequest<Order>("orders/refunds", {
-      method: "POST", body, auth: "merchant", headers: { "Idempotency-Key": refundKey(input) },
+      method: "POST", body, auth: "merchant",
+      headers: { "Idempotency-Key": refundKey(input), ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
     });
     refundKeys.delete(fingerprint);
     return result;
   },
-  voidCompleted: ({ orderId, reason }: VoidOrderInput): Promise<Order> => apiRequest<Order>(`orders/${orderId}/void`, {
+  voidCompleted: ({ orderId, reason, approvalToken }: VoidOrderInput): Promise<Order> => apiRequest<Order>(`orders/${orderId}/void`, {
     method: "POST", body: { reason }, auth: "merchant",
+    headers: approvalToken ? { "X-Approval-Token": approvalToken } : undefined,
   }),
 };

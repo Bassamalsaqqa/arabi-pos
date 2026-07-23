@@ -4,6 +4,7 @@ import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
 export interface CreateOrderInput {
   idempotencyKey?: string;
+  approvalToken?: string;
   cashierId: string;
   cashSessionId: string;
   items: Array<Omit<OrderItem, "id" | "lineTotal"> & { lineTotal?: number }>;
@@ -22,6 +23,7 @@ export interface RefundLineInput {
 
 export interface CreateRefundInput {
   idempotencyKey?: string;
+  approvalToken?: string;
   originalOrderId: string;
   cashierId: string;
   cashSessionId: string;
@@ -38,6 +40,7 @@ export interface VoidOrderInput {
   orderId: string;
   reason: string;
   userId?: string;
+  approvalToken?: string;
 }
 
 function nextReceiptNumber(prefix = "R") {

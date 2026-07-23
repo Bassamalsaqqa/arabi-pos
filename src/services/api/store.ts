@@ -203,26 +203,32 @@ export const storeApi = {
   listCategoryPresets: () =>
     ok<string[]>(cloneStore(syncStoreShape(getActiveStore())).settings!.presets.categories),
   listUsers: () => ok<User[]>(visibleUsers()),
-  createUser: (data: Omit<User, "id" | "storeId" | "createdAt"> & { storeId?: string; storeIds?: string[]; tenantId?: string; password?: string }) => {
+  createUser: (data: Omit<User, "id" | "storeId" | "createdAt"> & { storeId?: string; storeIds?: string[]; tenantId?: string; password?: string; pin?: string }) => {
     const activeStore = getActiveStore();
     const tenantId = data.tenantId ?? getCurrentTenantId() ?? activeStore.tenantId;
     const storeId = data.storeId ?? activeStore.id;
     const storeIds = data.storeIds ?? [storeId];
+    const { password: _password, pin, ...userData } = data;
     const u: User = {
-      ...data,
+      ...userData,
       id: `u_${Date.now().toString(36)}`,
       storeId,
       storeIds,
       tenantId,
       createdAt: new Date().toISOString(),
+      pinConfigured: Boolean(pin),
     };
     users.push(u);
     return ok({ ...u });
   },
-  updateUser: (id: string, patch: Partial<Omit<User, "id" | "storeId" | "createdAt">>) => {
+  updateUser: (id: string, patch: Partial<Omit<User, "id" | "storeId" | "createdAt">> & { pin?: string }) => {
     const tenantId = getCurrentTenantId();
     const u = users.find((x) => x.id === id && (!tenantId || x.tenantId === tenantId));
-    if (u) Object.assign(u, patch);
+    if (u) {
+      const { pin, ...userPatch } = patch;
+      Object.assign(u, userPatch);
+      if (pin) u.pinConfigured = true;
+    }
     return ok(u ? { ...u } : null);
   },
   setUserActive: (id: string, active: boolean) => {

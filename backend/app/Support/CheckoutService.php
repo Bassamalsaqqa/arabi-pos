@@ -17,11 +17,16 @@ class CheckoutService
 {
     public function __construct(private readonly StockService $stock) {}
 
-    public function complete(Store $store, User $user, array $input, string $idempotencyKey): array
-    {
+    public function complete(
+        Store $store,
+        User $user,
+        array $input,
+        string $idempotencyKey,
+        bool $discountApproved = false,
+    ): array {
         $hash = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $hash): array {
+        return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $hash, $discountApproved): array {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             $existing = $store->orders()->where('idempotency_key', $idempotencyKey)->first();
             if ($existing) {
@@ -37,7 +42,7 @@ class CheckoutService
             if (! $session) {
                 throw ValidationException::withMessages(['cashSessionId' => ['An open cash session is required.']]);
             }
-            if (($input['discount'] ?? 0) > 0 && ! $user->tokenCan('pos.discount')) {
+            if (($input['discount'] ?? 0) > 0 && ! $user->tokenCan('pos.discount') && ! $discountApproved) {
                 abort(403);
             }
 

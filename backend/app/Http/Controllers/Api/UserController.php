@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
 class UserController extends Controller
@@ -35,6 +36,7 @@ class UserController extends Controller
             'email' => ['nullable', 'email', 'max:190'],
             'password' => ['required', 'string', 'min:'.(config('app.env') === 'production' ? 12 : 8), 'max:255'],
             'role' => ['required', Rule::in(['owner', 'manager', 'cashier'])],
+            'pin' => ['nullable', 'string', 'regex:/^[0-9]{4,6}$/'],
         ]);
 
         $user = DB::transaction(function () use ($validated, $store): User {
@@ -47,6 +49,9 @@ class UserController extends Controller
                 'active' => true,
             ]);
             $user->stores()->attach($store->id, ['role' => $validated['role']]);
+            if (! empty($validated['pin'])) {
+                $store->users()->updateExistingPivot($user->id, ['pin' => Hash::make($validated['pin'])]);
+            }
 
             return $user;
         });
@@ -70,6 +75,7 @@ class UserController extends Controller
             'role' => ['sometimes', Rule::in(['owner', 'manager', 'cashier'])],
             'active' => ['sometimes', 'boolean'],
             'password' => ['sometimes', 'required', 'string', 'min:'.(config('app.env') === 'production' ? 12 : 8), 'max:255'],
+            'pin' => ['sometimes', 'nullable', 'string', 'regex:/^[0-9]{4,6}$/'],
         ]);
 
         if (($validated['active'] ?? true) === false && $user->is($request->user())) {
@@ -91,6 +97,11 @@ class UserController extends Controller
             $user->update(collect($validated)->only(['name', 'username', 'active', 'password'])->all());
             if (isset($validated['role'])) {
                 $store->users()->updateExistingPivot($user->id, ['role' => $validated['role']]);
+            }
+            if (array_key_exists('pin', $validated)) {
+                $store->users()->updateExistingPivot($user->id, [
+                    'pin' => $validated['pin'] ? Hash::make($validated['pin']) : null,
+                ]);
             }
             if (array_intersect(['role', 'active', 'password'], array_keys($validated))) {
                 $user->tokens()->delete();
@@ -130,6 +141,7 @@ class UserController extends Controller
             'email' => $user->email,
             'role' => $user->pivot->role,
             'active' => $user->active,
+            'pinConfigured' => (bool) $user->pivot->pin,
             'createdAt' => $user->created_at?->toIso8601String(),
         ];
     }

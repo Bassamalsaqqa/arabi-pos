@@ -12,7 +12,9 @@ use App\Http\Controllers\Api\HeldOrderController;
 use App\Http\Controllers\Api\ModifierGroupController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\RegisterController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\StaffAccessController;
 use App\Http\Controllers\Api\StoreController;
 use App\Http\Controllers\Api\SupplierBillController;
 use App\Http\Controllers\Api\UserController;
@@ -86,6 +88,13 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/users', [UserController::class, 'index']);
             Route::post('/users', [UserController::class, 'store']);
             Route::patch('/users/{userId}', [UserController::class, 'update']);
+            Route::get('/registers', [RegisterController::class, 'index']);
+            Route::post('/registers', [RegisterController::class, 'store']);
+            Route::patch('/registers/{registerId}', [RegisterController::class, 'update']);
+            Route::post('/registers/select', [RegisterController::class, 'select']);
+            Route::get('/staff/pin-users', [StaffAccessController::class, 'users']);
+            Route::post('/staff/switch', [StaffAccessController::class, 'switchUser'])->middleware('throttle:5,1');
+            Route::post('/staff/approvals', [StaffAccessController::class, 'approve'])->middleware('throttle:5,1');
 
             Route::get('/categories/colors', [CategoryController::class, 'colors']);
             Route::get('/categories', [CategoryController::class, 'index']);

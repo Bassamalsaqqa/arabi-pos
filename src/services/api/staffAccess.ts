@@ -1,0 +1,49 @@
+import type { ApprovalAction, ApprovalGrant, AuthSession, PinUser, Register } from "@/types";
+import { users } from "./mockData";
+import { getCurrentStoreId, ok, SESSION_KEYS, uid } from "./_utils";
+import { authApi } from "./auth";
+
+const registers: Register[] = [{
+  id: "register_mock_1", storeId: "store_1", name: "Main register",
+  code: "POS-1", active: true,
+}];
+
+export const staffAccessApi = {
+  listRegisters: () => ok(registers.filter((item) => item.storeId === getCurrentStoreId()).map((item) => ({ ...item }))),
+  createRegister: (input: { name: string; code: string }) => {
+    const register: Register = {
+      id: uid("register"), storeId: getCurrentStoreId(),
+      name: input.name, code: input.code.toUpperCase(), active: true,
+    };
+    registers.push(register);
+    return ok({ ...register });
+  },
+  updateRegister: (id: string, patch: Partial<Pick<Register, "name" | "code" | "active">>) => {
+    const register = registers.find((item) => item.id === id && item.storeId === getCurrentStoreId());
+    if (!register) throw new Error("Register not found");
+    Object.assign(register, patch);
+    return ok({ ...register });
+  },
+  selectRegister: (registerId: string) => {
+    const register = registers.find((item) => item.id === registerId && item.storeId === getCurrentStoreId() && item.active);
+    if (!register) throw new Error("Register not found");
+    sessionStorage.setItem("pos.mock.register", JSON.stringify(register));
+    return ok({ ...register });
+  },
+  listPinUsers: () => ok<PinUser[]>(users.filter((user) =>
+    user.active && (user.storeIds ?? [user.storeId]).includes(getCurrentStoreId()),
+  ).map(({ id, name, username, role }) => ({ id, name, username, role }))),
+  switchUser: async (userId: string, pin: string) => {
+    if (!/^[0-9]{4,6}$/.test(pin)) throw new Error("The staff PIN is invalid");
+    localStorage.setItem(SESSION_KEYS.user, userId);
+    return authApi.current() as Promise<AuthSession>;
+  },
+  approve: async (approverUserId: string, pin: string, action: ApprovalAction) => {
+    const approver = users.find((user) => user.id === approverUserId && ["owner", "manager"].includes(user.role));
+    if (!approver || !/^[0-9]{4,6}$/.test(pin)) throw new Error("Manager approval credentials are invalid");
+    return ok<ApprovalGrant>({
+      token: uid("approval"), action, approvedByUserId: approver.id,
+      expiresAt: new Date(Date.now() + 120_000).toISOString(),
+    });
+  },
+};

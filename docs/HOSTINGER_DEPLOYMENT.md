@@ -154,6 +154,20 @@ chmod -R u+rwX storage bootstrap/cache
 
 Do not use `chmod 777`.
 
+After deploying the register/approval milestone, confirm migrations
+`2026_07_23_100000_create_held_order_tables` and
+`2026_07_23_110000_create_register_and_approval_tables` are present in
+`php artisan migrate:status`. Then, as the store owner:
+
+1. Create each physical register from Users.
+2. Assign a unique PIN to each employee.
+3. Select the register from the sidebar switch control.
+4. Enable `manager_pin_optional` only after at least one owner/manager PIN is
+   configured.
+
+Creating an active register intentionally makes POS writes fail closed on
+unbound sessions. Complete register selection before resuming sales.
+
 ## Cron And Background Work
 
 No background process is required by the current MVP. `QUEUE_CONNECTION=sync`

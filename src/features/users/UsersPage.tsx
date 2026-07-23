@@ -11,9 +11,10 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Users, Info, Check, Pencil } from "lucide-react";
+import { Users, Info, Check, Pencil, Monitor, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { User, UserRole } from "@/types";
+import { normalizeNumericInput } from "@/utils/numbers";
 
 const ROLES: UserRole[] = ["owner", "manager", "cashier"];
 
@@ -27,20 +28,32 @@ const PERMS: Array<{ key: TranslationKey; allow: Record<UserRole, boolean> }> = 
   { key: "users.perm.settings",     allow: { owner: true,  manager: false, cashier: false } },
 ];
 
-type UserFormData = { name: string; username: string; role: UserRole; active: boolean; password?: string };
+type UserFormData = { name: string; username: string; role: UserRole; active: boolean; password?: string; pin?: string };
 
 export default function UsersPage() {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
   const { data: users = [] } = useQuery({ queryKey: ["users"], queryFn: () => api.store.listUsers() });
+  const { data: registers = [] } = useQuery({ queryKey: ["registers"], queryFn: () => api.staffAccess.listRegisters() });
   const [edit, setEdit] = useState<User | "new" | null>(null);
+  const [registerName, setRegisterName] = useState("");
+  const [registerCode, setRegisterCode] = useState("");
 
   const saveMut = useMutation({
     mutationFn: (data: UserFormData & { id?: string }) =>
       data.id
-        ? api.store.updateUser(data.id, { name: data.name, username: data.username, role: data.role, active: data.active })
-        : api.store.createUser({ name: data.name, username: data.username, role: data.role, active: data.active, password: data.password }),
+        ? api.store.updateUser(data.id, { name: data.name, username: data.username, role: data.role, active: data.active, ...(data.pin ? { pin: data.pin } : {}) })
+        : api.store.createUser({ name: data.name, username: data.username, role: data.role, active: data.active, password: data.password, pin: data.pin }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["users"] }); toast.success(t("common.save")); setEdit(null); },
+  });
+  const registerMut = useMutation({
+    mutationFn: () => api.staffAccess.createRegister({ name: registerName.trim(), code: registerCode.trim() }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["registers"] });
+      setRegisterName("");
+      setRegisterCode("");
+      toast.success(t("common.save"));
+    },
   });
   const toggleMut = useMutation({
     mutationFn: ({ id, active }: { id: string; active: boolean }) => api.store.setUserActive(id, active),
@@ -57,6 +70,27 @@ export default function UsersPage() {
       <div className="card-surface p-3 mb-4 flex items-start gap-2 text-sm border-info/30 bg-info/5">
         <Info className="h-4 w-4 text-info mt-0.5 shrink-0" />
         <span>{t("users.permissionNote")}</span>
+      </div>
+
+      <div className="card-surface p-4 mb-6">
+        <div className="flex items-center gap-2 mb-3 font-semibold">
+          <Monitor className="h-4 w-4" />{t("staff.registers")}
+        </div>
+        <div className="flex flex-wrap gap-2 mb-3">
+          {registers.map((item) => (
+            <span key={item.id} className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+              <span className={`h-2 w-2 rounded-full ${item.active ? "bg-success" : "bg-muted-foreground"}`} />
+              {item.name}<span className="text-muted-foreground num" dir="ltr">{item.code}</span>
+            </span>
+          ))}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-[1fr_160px_auto]">
+          <Input value={registerName} onChange={(event) => setRegisterName(event.target.value)} placeholder={t("staff.registerName")} />
+          <Input value={registerCode} onChange={(event) => setRegisterCode(event.target.value)} placeholder={t("staff.registerCode")} dir="ltr" />
+          <Button disabled={!registerName.trim() || !registerCode.trim() || registerMut.isPending} onClick={() => registerMut.mutate()}>
+            <Plus className="h-4 w-4 me-2" />{t("staff.addRegister")}
+          </Button>
+        </div>
       </div>
 
       <div className="card-surface overflow-hidden mb-6">
@@ -142,6 +176,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
   const [role, setRole] = useState<UserRole>("cashier");
   const [active, setActive] = useState(true);
   const [password, setPassword] = useState("");
+  const [pin, setPin] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -150,6 +185,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
     setRole(editing?.role ?? "cashier");
     setActive(editing?.active ?? true);
     setPassword("");
+    setPin("");
   }, [open, editing]);
 
   return (
@@ -160,6 +196,18 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
           <div><Label className="mb-1.5 block">{t("common.name")}</Label><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div><Label className="mb-1.5 block">{t("login.username")}</Label><Input value={username} onChange={(e) => setUsername(e.target.value)} dir="ltr" /></div>
           {!editing && <div><Label className="mb-1.5 block">{t("login.password")}</Label><Input type="password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} dir="ltr" /></div>}
+          <div>
+            <Label className="mb-1.5 block">{t("staff.pin")} {editing?.pinConfigured ? `(${t("staff.pinConfigured")})` : ""}</Label>
+            <Input
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              value={pin}
+              onChange={(event) => setPin(normalizeNumericInput(event.target.value).replace(/\D/g, "").slice(0, 6))}
+              placeholder={editing?.pinConfigured ? t("staff.pinKeep") : "0000"}
+              dir="ltr"
+            />
+          </div>
           <div>
             <Label className="mb-1.5 block">{t("users.role")}</Label>
             <Select value={role} onValueChange={(v) => setRole(v as UserRole)}>
@@ -177,7 +225,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           <AnimatedButton variant="sweep" disabled={!name.trim() || !username.trim() || (!editing && password.length < 8)}
-            onClick={() => onSubmit({ name: name.trim(), username: username.trim(), role, active, password: editing ? undefined : password })}>
+            onClick={() => onSubmit({ name: name.trim(), username: username.trim(), role, active, password: editing ? undefined : password, pin: pin || undefined })}>
             {t("common.save")}
           </AnimatedButton>
         </DialogFooter>

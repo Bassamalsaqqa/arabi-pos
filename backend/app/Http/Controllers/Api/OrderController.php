@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Support\ApprovalService;
 use App\Support\CheckoutService;
 use App\Support\OrderReversalService;
 use App\Support\PosPayload;
+use App\Support\RegisterContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,9 +40,14 @@ class OrderController extends Controller
         return response()->json(['data' => PosPayload::order($order)]);
     }
 
-    public function store(Request $request, Store $store, CheckoutService $checkout): JsonResponse
-    {
+    public function store(
+        Request $request,
+        Store $store,
+        CheckoutService $checkout,
+        ApprovalService $approvals,
+    ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        RegisterContext::requireIfConfigured($request, $store);
         $idempotencyKey = trim((string) $request->header('Idempotency-Key'));
         if ($idempotencyKey === '' || strlen($idempotencyKey) > 100) {
             throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
@@ -56,7 +63,27 @@ class OrderController extends Controller
             'payments.*.changeAmount' => ['sometimes', 'numeric', 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
             'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
         ]);
-        [$order, $created] = $checkout->complete($store, $request->user(), $data, $idempotencyKey);
+        [$order, $created] = DB::transaction(function () use (
+            $request,
+            $store,
+            $checkout,
+            $approvals,
+            $data,
+            $idempotencyKey,
+        ): array {
+            $discountApproved = false;
+            if (($data['discount'] ?? 0) > 0 && ! $request->user()->tokenCan('pos.discount')) {
+                $discountApproved = $store->orders()->where('idempotency_key', $idempotencyKey)->exists();
+                if (! $discountApproved) {
+                    $approvals->authorize($request, $store, 'pos.discount');
+                    $discountApproved = true;
+                }
+            }
+
+            return $checkout->complete(
+                $store, $request->user(), $data, $idempotencyKey, $discountApproved,
+            );
+        }, 3);
 
         return response()->json(['data' => PosPayload::order($order)], $created ? 201 : 200);
     }
@@ -74,9 +101,13 @@ class OrderController extends Controller
         return response()->json(['data' => $quantities]);
     }
 
-    public function refund(Request $request, Store $store, OrderReversalService $reversal): JsonResponse
-    {
-        abort_unless($request->user()->tokenCan('pos.refund'), 403);
+    public function refund(
+        Request $request,
+        Store $store,
+        OrderReversalService $reversal,
+        ApprovalService $approvals,
+    ): JsonResponse {
+        RegisterContext::requireIfConfigured($request, $store);
         $key = $this->idempotencyKey($request);
         $data = $request->validate([
             'originalOrderId' => ['required', 'string'], 'cashSessionId' => ['required', 'string'],
@@ -87,21 +118,51 @@ class OrderController extends Controller
             'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
             'reason' => ['nullable', 'string', 'max:500'],
         ]);
-        [$order, $created] = $reversal->refund($store, $request->user(), $data, $key, [
-            'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
-        ]);
+        [$order, $created] = DB::transaction(function () use (
+            $request,
+            $store,
+            $reversal,
+            $approvals,
+            $data,
+            $key,
+        ): array {
+            if (! $request->user()->tokenCan('pos.refund')
+                && ! $store->orders()->where('idempotency_key', $key)->exists()) {
+                $approvals->authorize($request, $store, 'pos.refund');
+            }
+
+            return $reversal->refund($store, $request->user(), $data, $key, [
+                'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
+            ]);
+        }, 3);
 
         return response()->json(['data' => PosPayload::order($order)], $created ? 201 : 200);
     }
 
-    public function void(Request $request, Store $store, string $orderId, OrderReversalService $reversal): JsonResponse
-    {
-        abort_unless($request->user()->tokenCan('pos.void'), 403);
+    public function void(
+        Request $request,
+        Store $store,
+        string $orderId,
+        OrderReversalService $reversal,
+        ApprovalService $approvals,
+    ): JsonResponse {
+        RegisterContext::requireIfConfigured($request, $store);
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
-        $order = $store->orders()->whereKey($orderId)->firstOrFail();
-        $order = $reversal->void($store, $request->user(), $order, $data['reason'], [
-            'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
-        ]);
+        $order = DB::transaction(function () use (
+            $request,
+            $store,
+            $orderId,
+            $reversal,
+            $approvals,
+            $data,
+        ) {
+            $approvals->authorize($request, $store, 'pos.void');
+            $order = $store->orders()->whereKey($orderId)->firstOrFail();
+
+            return $reversal->void($store, $request->user(), $order, $data['reason'], [
+                'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
+            ]);
+        }, 3);
 
         return response()->json(['data' => PosPayload::order($order)]);
     }

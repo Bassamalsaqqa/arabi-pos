@@ -1,6 +1,6 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, ListOrdered, LogOut, Package, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3 } from "lucide-react";
+import { LayoutDashboard, ListOrdered, LogOut, Package, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3, Repeat2 } from "lucide-react";
 import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
 import { TopBarSlotProvider } from "@/app/TopBarSlot";
 import { AppTopBar } from "@/components/layout/AppTopBar";
@@ -13,6 +13,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { hasAbility, routeAbilities, type AppAbility } from "@/app/abilities";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
+import { StaffSwitchDialog } from "@/features/auth/StaffSwitchDialog";
 
 interface NavItem {
   to: string;
@@ -73,6 +74,7 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
   const { store } = useStore();
   const { visible: desktopVisible } = useSidebarVisibility();
   const navigate = useNavigate();
+  const [staffOpen, setStaffOpen] = useState(false);
   const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
   const sidebarName = sidebarSettings?.displayName || store?.name || t("app.name");
   const sidebarTagline = sidebarSettings?.tagline || store?.businessType || t("app.tagline");
@@ -163,9 +165,13 @@ export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => vo
             <Button size="icon" variant="ghost" onClick={handleLogout} title={t("nav.logout")} className="text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent">
               <LogOut className="h-4 w-4" />
             </Button>
+            <Button size="icon" variant="ghost" onClick={() => setStaffOpen(true)} title={t("staff.title")} className="text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent">
+              <Repeat2 className="h-4 w-4" />
+            </Button>
           </div>
         </div>
       </aside>
+      <StaffSwitchDialog open={staffOpen} onClose={() => setStaffOpen(false)} />
     </>
   );
 }
