@@ -7,6 +7,7 @@ use App\Models\BusinessAuditLog;
 use App\Models\CashSession;
 use App\Models\Expense;
 use App\Models\Store;
+use App\Support\CashDrawerLedger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -55,6 +56,14 @@ class ExpenseController extends Controller
                 'payment_method' => $data['paymentMethod'],
                 'note' => $data['note'] ?? null,
             ]);
+            if ($sessionId) {
+                app(CashDrawerLedger::class)->record(
+                    $session, 'expense', -(float) $expense->amount,
+                    'expense', $expense->id, $request->user(),
+                    reasonCode: 'business_expense', reasonNote: $expense->category,
+                    registerId: $request->user()->currentAccessToken()?->register_id,
+                );
+            }
             $this->audit($request, $store, 'expense.created', $expense, ['amount' => $expense->amount]);
 
             return $expense;
@@ -73,6 +82,13 @@ class ExpenseController extends Controller
                 if (! $session || $session->status !== 'open') {
                     throw ValidationException::withMessages(['expenseId' => ['Cash expenses cannot be removed after the cash session closes.']]);
                 }
+                app(CashDrawerLedger::class)->synchronize($session);
+                app(CashDrawerLedger::class)->record(
+                    $session, 'correction', (float) $expense->amount,
+                    'expense_reversal', $expense->id, $request->user(),
+                    reasonCode: 'expense_removed', reasonNote: $expense->category,
+                    registerId: $request->user()->currentAccessToken()?->register_id,
+                );
             }
             $expense->delete();
             $this->audit($request, $store, 'expense.removed', $expense, ['amount' => $expense->amount]);

@@ -668,6 +668,45 @@ export default function SettingsPage() {
             </div>
           </div>
         </SettingsSection>
+
+        <SettingsSection
+          title={locale === "ar" ? "ضبط الصندوق" : "Cash control"}
+          description={locale === "ar" ? "قواعد العد والإغلاق والرقابة على فرق الصندوق." : "Counting, closing, and cash variance controls."}
+          icon={<Wallet className="h-5 w-5" />}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SettingToggle
+              label={locale === "ar" ? "إغلاق أعمى" : "Blind close"}
+              description={locale === "ar" ? "إخفاء النقد المتوقع عن الكاشير حتى إغلاق الوردية." : "Hide expected cash until the shift is closed."}
+              checked={settings.cashControl.blindClose}
+              onCheckedChange={(checked) => setDraft((current) => current ? { ...current, cashControl: { ...current.cashControl, blindClose: checked } } : current)}
+            />
+            <SettingToggle
+              label={locale === "ar" ? "عد الفئات النقدية" : "Denomination counting"}
+              description={locale === "ar" ? "السماح بإغلاق الصندوق عبر عدد الأوراق والعملات." : "Allow closing by banknote and coin counts."}
+              checked={settings.cashControl.denominationCountEnabled}
+              onCheckedChange={(checked) => setDraft((current) => current ? { ...current, cashControl: { ...current.cashControl, denominationCountEnabled: checked } } : current)}
+            />
+            <SettingToggle
+              label={locale === "ar" ? "منع الإغلاق مع طلبات معلقة" : "Block close with held tickets"}
+              description={locale === "ar" ? "يجب استئناف أو إلغاء الطلبات المعلقة قبل الإغلاق." : "Held tickets must be resumed or cancelled before close."}
+              checked={settings.cashControl.blockCloseWithHeldOrders}
+              onCheckedChange={(checked) => setDraft((current) => current ? { ...current, cashControl: { ...current.cashControl, blockCloseWithHeldOrders: checked } } : current)}
+            />
+            <Field label={locale === "ar" ? "حد فرق الصندوق الذي يتطلب مديراً" : "Manager approval variance threshold"}>
+              <Input
+                type="text"
+                inputMode="decimal"
+                className="num text-end"
+                value={settings.cashControl.varianceApprovalThreshold}
+                onChange={(event) => {
+                  const value = Math.max(0, parseLocalizedNumber(event.target.value) || 0);
+                  setDraft((current) => current ? { ...current, cashControl: { ...current.cashControl, varianceApprovalThreshold: value } } : current);
+                }}
+              />
+            </Field>
+          </div>
+        </SettingsSection>
       </div>
     </PageContainer>
   );
@@ -686,6 +725,28 @@ function Field({
     <div className={`space-y-1.5 ${className ?? ""}`}>
       <Label>{label}</Label>
       {children}
+    </div>
+  );
+}
+
+function SettingToggle({
+  label,
+  description,
+  checked,
+  onCheckedChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
+      <div>
+        <div className="text-sm font-semibold">{label}</div>
+        <div className="mt-1 text-xs text-muted-foreground">{description}</div>
+      </div>
+      <Switch checked={checked} onCheckedChange={onCheckedChange} aria-label={label} />
     </div>
   );
 }

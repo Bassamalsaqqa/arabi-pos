@@ -18,6 +18,7 @@ class CheckoutService
     public function __construct(
         private readonly StockService $stock,
         private readonly ControlledDiscounts $discounts,
+        private readonly CashDrawerLedger $cashLedger,
     ) {}
 
     public function complete(
@@ -87,12 +88,19 @@ class CheckoutService
 
             foreach ($input['payments'] as $payment) {
                 $method = $payment['method'];
-                $order->payments()->create([
+                $createdPayment = $order->payments()->create([
                     'method' => $method, 'amount' => Money::decimal(Money::cents($payment['amount'])),
                     'tendered_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['tenderedAmount'])) : null,
                     'change_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['changeAmount'])) : null,
                     'customer_id' => $method === 'debt' ? $customer?->id : null,
                 ]);
+                if ($method === 'cash') {
+                    $this->cashLedger->record(
+                        $session, 'sale', (float) $createdPayment->amount,
+                        'payment', $createdPayment->id, $user,
+                        registerId: $user->currentAccessToken()?->register_id,
+                    );
+                }
             }
 
             $debtCents = collect($input['payments'])->where('method', 'debt')->sum(fn (array $payment) => Money::cents($payment['amount']));

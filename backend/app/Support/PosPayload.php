@@ -18,6 +18,10 @@ class PosPayload
             'closedAt' => $session->closed_at?->toISOString(), 'openingFloat' => $session->opening_float,
             'closingAmount' => $session->closing_amount, 'expectedCash' => $session->expected_cash,
             'difference' => $session->difference, 'status' => $session->status, 'notes' => $session->notes,
+            'denominationCounts' => $session->denomination_counts,
+            'closingMethod' => $session->closing_method,
+            'varianceReason' => $session->variance_reason,
+            'closeApprovedByUserId' => $session->close_approved_by_user_id,
         ];
     }
 

@@ -90,6 +90,44 @@ class CashControlApiTest extends TestCase
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'cash_session.closed', 'target_id' => $session['id']]);
     }
 
+    public function test_drawer_events_are_idempotent_and_drive_expected_cash(): void
+    {
+        [, , $token] = $this->fixture();
+        $session = $this->openSession($token);
+        $payload = ['type' => 'pay_in', 'amount' => 20, 'reasonCode' => 'change_fund'];
+
+        $first = $this->withToken($token)->withHeader('Idempotency-Key', 'drawer-in-1')
+            ->postJson('/api/v1/cash-sessions/'.$session['id'].'/events', $payload)
+            ->assertCreated()->assertJsonPath('data.amount', 20)->json('data');
+        $retry = $this->withToken($token)->withHeader('Idempotency-Key', 'drawer-in-1')
+            ->postJson('/api/v1/cash-sessions/'.$session['id'].'/events', $payload)
+            ->assertOk()->json('data');
+
+        $this->assertSame($first['id'], $retry['id']);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'drawer-in-1')
+            ->postJson('/api/v1/cash-sessions/'.$session['id'].'/events', [
+                ...$payload, 'amount' => 21,
+            ])->assertUnprocessable();
+        $this->withToken($token)->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')
+            ->assertOk()->assertJsonPath('data.expectedCash', 120)->assertJsonPath('data.movementCount', 2);
+    }
+
+    public function test_denomination_close_snapshots_count_and_shift_report(): void
+    {
+        [, , $token] = $this->fixture();
+        $session = $this->openSession($token);
+        $closed = $this->withToken($token)->postJson('/api/v1/cash-sessions/'.$session['id'].'/close', [
+            'denominations' => [['value' => 50, 'count' => 2]],
+        ])->assertOk()->assertJsonPath('data.closingAmount', 100)
+            ->assertJsonPath('data.closingMethod', 'denominations')->json('data');
+
+        $this->assertSame(2, $closed['denominationCounts'][0]['count']);
+        $this->withToken($token)->getJson('/api/v1/cash-sessions/'.$session['id'].'/report')
+            ->assertOk()->assertJsonPath('data.stats.expectedCash', 100)
+            ->assertJsonPath('data.events.0.type', 'opening_float');
+    }
+
     private function sale(string $token, string $sessionId, Product $product, string $method, int $quantity, ?string $customerId = null): array
     {
         $total = $quantity * 10 - 2;

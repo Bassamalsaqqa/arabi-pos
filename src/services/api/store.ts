@@ -99,6 +99,12 @@ function createDefaultSettings(source: Partial<Store>): StoreSettings {
       permissionMode: "cashier_self_service",
     },
     discounts: { cashierMaxPercent: 10 },
+    cashControl: {
+      blindClose: false,
+      denominationCountEnabled: true,
+      varianceApprovalThreshold: 5,
+      blockCloseWithHeldOrders: true,
+    },
   };
 }
 
@@ -129,6 +135,7 @@ function mergeSettings(base: StoreSettings, patch?: Partial<StoreSettings>): Sto
     },
     operations: { ...base.operations, ...patch.operations },
     discounts: { ...base.discounts, ...patch.discounts },
+    cashControl: { ...base.cashControl, ...patch.cashControl },
   };
 }
 

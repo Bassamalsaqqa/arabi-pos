@@ -126,6 +126,13 @@ export interface StoreDiscountSettings {
   cashierMaxPercent: number;
 }
 
+export interface StoreCashControlSettings {
+  blindClose: boolean;
+  denominationCountEnabled: boolean;
+  varianceApprovalThreshold: number;
+  blockCloseWithHeldOrders: boolean;
+}
+
 export interface StoreSettings {
   profile: StoreProfileSettings;
   appearance: StoreAppearanceSettings;
@@ -138,6 +145,7 @@ export interface StoreSettings {
   presets: StorePresetSettings;
   operations: StoreOperationsSettings;
   discounts: StoreDiscountSettings;
+  cashControl: StoreCashControlSettings;
 }
 
 export type UserRole = "owner" | "manager" | "cashier";
@@ -276,6 +284,55 @@ export interface CashSession {
   difference?: number;
   status: "open" | "closed";
   notes?: string;
+  denominationCounts?: Array<{ value: number; count: number }>;
+  closingMethod?: "amount" | "denominations";
+  varianceReason?: string;
+  closeApprovedByUserId?: ID;
+}
+
+export type CashDrawerEventType =
+  | "opening_float"
+  | "sale"
+  | "refund"
+  | "void"
+  | "expense"
+  | "supplier_payment"
+  | "pay_in"
+  | "pay_out"
+  | "safe_drop"
+  | "correction";
+
+export interface CashDrawerEvent {
+  id: ID;
+  cashSessionId: ID;
+  registerId?: ID;
+  createdByUserId?: ID;
+  approvedByUserId?: ID;
+  type: CashDrawerEventType;
+  amount: number;
+  reasonCode?: string;
+  reasonNote?: string;
+  sourceType: string;
+  sourceId: ID;
+  createdAt: ISODate;
+}
+
+export interface CashSessionStats {
+  orders: number;
+  totalSales: number;
+  cashSales: number;
+  cardSales: number;
+  debtSales: number;
+  expenses: number;
+  expectedCash: number | null;
+  movementCount: number;
+  blindClose: boolean;
+}
+
+export interface CashSessionReport {
+  session: CashSession;
+  stats: CashSessionStats;
+  events: CashDrawerEvent[];
 }
 
 export interface OrderItemModifier {

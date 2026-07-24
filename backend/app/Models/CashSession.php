@@ -11,11 +11,11 @@ class CashSession extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['store_id', 'opened_by_user_id', 'closed_by_user_id', 'opened_at', 'closed_at', 'opening_float', 'closing_amount', 'expected_cash', 'difference', 'status', 'open_key', 'notes'];
+    protected $fillable = ['store_id', 'opened_by_user_id', 'closed_by_user_id', 'opened_at', 'closed_at', 'opening_float', 'closing_amount', 'expected_cash', 'difference', 'status', 'open_key', 'notes', 'denomination_counts', 'closing_method', 'variance_reason', 'close_approved_by_user_id'];
 
     protected function casts(): array
     {
-        return ['opened_at' => 'datetime', 'closed_at' => 'datetime', 'opening_float' => 'float', 'closing_amount' => 'float', 'expected_cash' => 'float', 'difference' => 'float'];
+        return ['opened_at' => 'datetime', 'closed_at' => 'datetime', 'opening_float' => 'float', 'closing_amount' => 'float', 'expected_cash' => 'float', 'difference' => 'float', 'denomination_counts' => 'array'];
     }
 
     public function store(): BelongsTo
@@ -26,5 +26,10 @@ class CashSession extends Model
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class);
+    }
+
+    public function drawerEvents(): HasMany
+    {
+        return $this->hasMany(CashDrawerEvent::class);
     }
 }

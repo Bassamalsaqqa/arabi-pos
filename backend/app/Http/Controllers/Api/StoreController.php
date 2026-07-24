@@ -57,6 +57,10 @@ class StoreController extends Controller
         $validated = $request->validate(['settings' => ['required', 'array']]);
         $request->validate([
             'settings.discounts.cashierMaxPercent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'settings.cashControl.blindClose' => ['sometimes', 'boolean'],
+            'settings.cashControl.denominationCountEnabled' => ['sometimes', 'boolean'],
+            'settings.cashControl.varianceApprovalThreshold' => ['sometimes', 'numeric', 'min:0'],
+            'settings.cashControl.blockCloseWithHeldOrders' => ['sometimes', 'boolean'],
         ]);
         $store = $request->attributes->get('store');
         $settings = array_replace_recursive(StoreDefaults::settings($store), $validated['settings']);

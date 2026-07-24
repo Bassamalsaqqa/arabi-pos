@@ -16,7 +16,10 @@ use Illuminate\Validation\ValidationException;
 
 class OrderReversalService
 {
-    public function __construct(private readonly StockService $stock) {}
+    public function __construct(
+        private readonly StockService $stock,
+        private readonly CashDrawerLedger $cashLedger,
+    ) {}
 
     public function refund(Store $store, User $user, array $input, string $key, array $requestMeta): array
     {
@@ -89,10 +92,17 @@ class OrderReversalService
                     $this->stock->adjust($product, $quantity, 'return', 'Refund '.$receipt, $user, 'order', $refund->id);
                 }
             }
-            $refund->payments()->create([
+            $refundPayment = $refund->payments()->create([
                 'method' => $input['refundMethod'], 'amount' => Money::decimal(-$refundCents),
                 'customer_id' => $input['refundMethod'] === 'debt' ? $customer?->id : null,
             ]);
+            if ($input['refundMethod'] === 'cash') {
+                $this->cashLedger->record(
+                    $session, 'refund', (float) $refundPayment->amount,
+                    'payment', $refundPayment->id, $user,
+                    registerId: $user->currentAccessToken()?->register_id,
+                );
+            }
             if ($input['refundMethod'] === 'debt' && $customer) {
                 $this->reduceDebt($store, $customer, $refund, $user, $refundCents, 'Refund '.$receipt);
             }
@@ -124,6 +134,7 @@ class OrderReversalService
             if (! $session || $session->status !== 'open') {
                 throw ValidationException::withMessages(['orderId' => ['Orders from a closed cash session cannot be voided. Use a refund.']]);
             }
+            $this->cashLedger->synchronize($session);
 
             foreach ($order->items as $item) {
                 $product = $item->product_id ? Product::query()->where('store_id', $store->id)->whereKey($item->product_id)->first() : null;
@@ -137,6 +148,13 @@ class OrderReversalService
                 $this->reduceDebt($store, $customer, $order, $user, $debtCents, 'Void '.$order->receipt_number);
             }
             $order->update(['status' => 'voided', 'void_reason' => $reason, 'voided_at' => now(), 'voided_by_user_id' => $user->id]);
+            foreach ($order->payments->where('method', 'cash') as $payment) {
+                $this->cashLedger->record(
+                    $session, 'void', -(float) $payment->amount,
+                    'payment_void', $payment->id, $user, reasonCode: 'order_void',
+                    reasonNote: $reason, registerId: $user->currentAccessToken()?->register_id,
+                );
+            }
             $this->audit($store, $user, 'order.voided', $order->id, ['reason' => $reason], $requestMeta);
 
             return $order->refresh()->load(['items.modifiers', 'payments']);

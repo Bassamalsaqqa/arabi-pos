@@ -9,6 +9,7 @@ use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\SupplierBill;
 use App\Models\SupplierBillPayment;
+use App\Support\CashDrawerLedger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -117,12 +118,20 @@ class SupplierBillController extends Controller
                 }
                 $sessionId = $session->id;
             }
-            SupplierBillPayment::create([
+            $payment = SupplierBillPayment::create([
                 'supplier_bill_id' => $bill->id, 'cash_session_id' => $sessionId,
                 'created_by_user_id' => $request->user()->id, 'idempotency_key' => $key,
                 'request_hash' => $hash, 'amount' => $amount, 'method' => $data['method'],
                 'note' => $data['note'] ?? null, 'paid_at' => now(),
             ]);
+            if ($sessionId) {
+                app(CashDrawerLedger::class)->record(
+                    $session, 'supplier_payment', -$amount,
+                    'supplier_bill_payment', $payment->id, $request->user(),
+                    reasonCode: 'supplier_bill', reasonNote: $bill->bill_number,
+                    registerId: $request->user()->currentAccessToken()?->register_id,
+                );
+            }
             $paid = round((float) $bill->paid_amount + $amount, 2);
             $remaining = round((float) $bill->total_amount - $paid, 2);
             $bill->update(['paid_amount' => $paid, 'remaining_amount' => $remaining, 'status' => $remaining === 0.0 ? 'paid' : 'partial']);

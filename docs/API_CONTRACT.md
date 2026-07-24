@@ -427,6 +427,10 @@ Optional fields:
   expectedCash?: number;
   difference?: number;
   notes?: string;
+  denominationCounts?: Array<{ value: number; count: number }>;
+  closingMethod?: "amount" | "denominations";
+  varianceReason?: string;
+  closeApprovedByUserId?: ID;
 }
 ```
 
@@ -437,6 +441,9 @@ Endpoints:
 - POST `/api/v1/cash-sessions`
 - POST `/api/v1/cash-sessions/{id}/close`
 - GET `/api/v1/cash-sessions/{id}/stats`
+- GET `/api/v1/cash-sessions/{id}/events`
+- POST `/api/v1/cash-sessions/{id}/events`
+- GET `/api/v1/cash-sessions/{id}/report`
 
 Open request:
 
@@ -452,7 +459,10 @@ Close request:
 
 ```ts
 {
-  closingAmount: number;
+  closingAmount?: number;
+  denominations?: Array<{ value: number; count: number }>;
+  varianceReason?: string;
+  notes?: string;
 }
 ```
 
@@ -466,9 +476,16 @@ Stats response:
   cardSales: number;
   debtSales: number;
   expenses: number;
-  expectedCash: number;
+  expectedCash: number | null;
+  movementCount: number;
+  blindClose: boolean;
 } | null
 ```
+
+`expectedCash` is the signed sum of append-only drawer events. It is `null`
+while an open session uses blind close. Manual `pay_in`, `pay_out`,
+`safe_drop`, and `correction` events require a reason and
+`Idempotency-Key`. See `docs/CASH_DRAWER_CONTROL.md`.
 
 Invariants:
 

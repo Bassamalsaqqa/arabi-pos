@@ -201,6 +201,10 @@ that works on both SQLite and MySQL without partial indexes.
 | closing_amount  | DECIMAL(12,2) | nullable                              |
 | expected_cash   | DECIMAL(12,2) | nullable                              |
 | difference      | DECIMAL(12,2) | nullable                              |
+| denomination_counts | JSON NULL | immutable close count snapshot         |
+| closing_method  | VARCHAR(20)   | `amount` or `denominations`             |
+| variance_reason | VARCHAR(500) NULL | required above configured threshold |
+| close_approved_by_user_id | CHAR(26) FK NULL | approving manager       |
 | status          | ENUM          | `open`, `closed`                      |
 | notes           | VARCHAR(255)  | nullable                              |
 | created_at, updated_at |        |                                       |
@@ -208,6 +212,31 @@ that works on both SQLite and MySQL without partial indexes.
 No soft delete. Indexes: `(store_id, status)`,
 `UNIQUE (store_id, opened_by_user_id) WHERE status='open'` (enforced via
 partial unique or app-level check; MySQL needs functional/generated column).
+
+---
+
+## `cash_drawer_events` (append-only)
+
+The authoritative expected-cash journal. Amount is signed: cash entering the
+drawer is positive and cash leaving it is negative.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | CHAR(26) PK | |
+| store_id | CHAR(26) FK | authenticated store |
+| cash_session_id | CHAR(26) FK | |
+| register_id | CHAR(26) FK NULL | |
+| created_by_user_id | CHAR(26) FK NULL | system backfill may be null |
+| approved_by_user_id | CHAR(26) FK NULL | |
+| type | VARCHAR(32) | movement kind |
+| amount | DECIMAL(14,2) | signed |
+| reason_code, reason_note | VARCHAR NULL | |
+| source_type, source_id | VARCHAR, CHAR(26) | immutable source identity |
+| idempotency_key | VARCHAR(100) NULL | required for manual events |
+| created_at | TIMESTAMP | no updated timestamp |
+
+Unique constraints: `(cash_session_id, source_type, source_id)` and
+`(store_id, idempotency_key)`. No update, delete, or soft delete API.
 
 ---
 

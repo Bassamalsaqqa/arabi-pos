@@ -20,6 +20,12 @@ final class StoreDefaults
             'presets' => ['enabled' => true, 'businessTypes' => [], 'categories' => []],
             'operations' => ['operatingMode' => 'hybrid', 'inventoryMode' => 'both', 'inputMode' => 'hybrid', 'permissionMode' => 'cashier_self_service'],
             'discounts' => ['cashierMaxPercent' => 10],
+            'cashControl' => [
+                'blindClose' => false,
+                'denominationCountEnabled' => true,
+                'varianceApprovalThreshold' => 5,
+                'blockCloseWithHeldOrders' => true,
+            ],
         ];
     }
 }

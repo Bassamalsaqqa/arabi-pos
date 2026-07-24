@@ -124,6 +124,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/cash-sessions', [CashSessionController::class, 'index']);
             Route::post('/cash-sessions', [CashSessionController::class, 'store']);
             Route::get('/cash-sessions/{sessionId}/stats', [CashSessionController::class, 'stats']);
+            Route::get('/cash-sessions/{sessionId}/events', [CashSessionController::class, 'events']);
+            Route::post('/cash-sessions/{sessionId}/events', [CashSessionController::class, 'addEvent']);
+            Route::get('/cash-sessions/{sessionId}/report', [CashSessionController::class, 'report']);
             Route::post('/cash-sessions/{sessionId}/close', [CashSessionController::class, 'close']);
 
             Route::get('/expenses', [ExpenseController::class, 'index']);

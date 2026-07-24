@@ -413,3 +413,27 @@ without using client data. Then complete backup restore, rollback, external
 monitoring, tablet, scanner, printer, and seven-day pilot gates before accepting
 real transactions. Product implementation should continue with Phase A4 drawer
 operations and close controls in `docs/PRODUCT_IMPLEMENTATION_ROADMAP.md`.
+
+### 2026-07-24 - Drawer operations and controlled close
+
+- Completed product roadmap Phase A4 locally.
+- Added append-only `cash_drawer_events` as the expected-cash authority.
+  Opening float, cash sales/refunds/voids, cash expenses, and cash supplier
+  payments journal in their existing transactions.
+- Added idempotent pay-in, pay-out, safe-drop, and correction endpoints with
+  reasons, register identity, audit records, and cashier manager approval.
+- Added direct or denomination close, blind close, configurable variance
+  threshold, held-ticket close blocking, and complete shift reports.
+- Added owner settings controls and focused tablet-friendly movement/counting
+  UI while preserving Western-digit parsing and RTL/LTR behavior.
+- Added `docs/CASH_DRAWER_CONTROL.md` and migration
+  `2026_07_24_090000_create_cash_drawer_ledger.php`.
+- Final verification: strict TypeScript and production build passed; 63 Vitest
+  tests passed; ESLint passed with 24 existing Fast Refresh warnings and no
+  errors; Pint passed; Laravel passed 59 tests / 533 assertions with one
+  MySQL-only skip; the Hostinger shared-hosting package built successfully; all
+  8 real-API Playwright paths passed.
+
+Next product phase after Phase A4 verification is A5 reporting and exception
+inbox. Production deployment must run `php artisan migrate --force` before
+uploading the matching frontend.

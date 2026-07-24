@@ -154,6 +154,8 @@ Evidence:
 
 ### A4. Drawer Operations And Close
 
+Status: complete locally on 2026-07-24.
+
 Deliver:
 
 - Pay-in, pay-out, safe-drop, and correction events with reasons.
@@ -164,6 +166,15 @@ Deliver:
 Exit gate:
 
 - Expected cash equals the immutable drawer ledger for all tested workflows.
+
+Evidence:
+
+- All cash sources append signed, source-unique events in their business
+  transaction; manual movements also require an idempotency key.
+- Close supports direct totals or denomination counts, blind close, held-ticket
+  blockers, variance reasons, and manager approval thresholds.
+- The shift report returns the close snapshot, reconciled totals, and ordered
+  movement journal. See `docs/CASH_DRAWER_CONTROL.md`.
 
 ### A5. Reporting And Exception Inbox
 
