@@ -147,6 +147,7 @@ Returns `Product[]`. `barcode` and `sku` parameters return at most one row.
   "unit": "piece",
   "productType": "prepared_item",
   "trackStock": false,
+  "soldOut": false,
   "stockQty": 0,
   "lowStockThreshold": 5,
   "modifierGroupIds": ["mg_01H..."],
@@ -168,6 +169,29 @@ correction movement; the cached balance is never changed without a ledger row.
 ### `POST /products/{id}/archive` / `POST /products/{id}/restore` — toggles `active`.
 
 ### `GET /products/low-stock` - convenience endpoint.
+
+### `POST /products/import/preview`
+
+Accepts `{ "rows": CatalogImportRow[] }` with at most 1,000 rows. Returns each
+row's `create`, `update`, or `invalid` action plus a summary. Categories resolve
+by active category name. Stock quantities and modifier links are excluded.
+
+### `POST /products/import/apply`
+
+Requires an `Idempotency-Key` header. Accepts the same payload, repeats
+validation against current data, and applies the whole clean batch
+transactionally. Any invalid row rejects the batch. Same-key/same-body replay
+returns the original result; same-key/different-body reuse is rejected.
+
+### `PATCH /products/bulk`
+
+Accepts up to 500 distinct store-scoped `productIds`, one of `set_price`,
+`set_cost`, `adjust_price_percent`, `adjust_cost_percent`, or `set_sold_out`,
+and the corresponding numeric/boolean `value`. The operation is atomic and
+audited.
+
+`soldOut` is a temporary availability override. It does not alter stock and is
+enforced again during checkout.
 
 ---
 

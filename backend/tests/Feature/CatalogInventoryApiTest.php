@@ -108,6 +108,67 @@ class CatalogInventoryApiTest extends TestCase
         $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))->assertForbidden();
     }
 
+    public function test_catalog_import_previews_conflicts_and_applies_clean_rows_without_stock_mutation(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $category = Category::create(['store_id' => $store->id, 'name' => 'Food', 'sort_order' => 0, 'active' => true]);
+        $existing = $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))->json('data');
+        $rows = [
+            ['name' => 'Updated', 'category' => 'Food', 'price' => '12.50', 'cost' => '5', 'sku' => 'SKU-1', 'barcode' => '111'],
+            ['name' => 'New item', 'category' => 'Food', 'price' => '7', 'sku' => 'SKU-NEW', 'barcode' => '222', 'soldOut' => 'true'],
+        ];
+
+        $this->withToken($token)->postJson('/api/v1/products/import/preview', ['rows' => $rows])
+            ->assertOk()
+            ->assertJsonPath('data.summary.update', 1)
+            ->assertJsonPath('data.summary.create', 1)
+            ->assertJsonPath('data.summary.invalid', 0);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'catalog-import-1')
+            ->postJson('/api/v1/products/import/apply', ['rows' => $rows])
+            ->assertOk()->assertJsonCount(2, 'data.products');
+        $this->withToken($token)->withHeader('Idempotency-Key', 'catalog-import-1')
+            ->postJson('/api/v1/products/import/apply', ['rows' => $rows])
+            ->assertOk()->assertJsonCount(2, 'data.products');
+
+        $this->assertDatabaseHas('products', ['id' => $existing['id'], 'name' => 'Updated', 'price' => 12.5, 'stock_qty' => 4]);
+        $this->assertDatabaseHas('products', ['store_id' => $store->id, 'sku' => 'SKU-NEW', 'sold_out' => true, 'stock_qty' => 0]);
+
+        $duplicateRows = [$rows[1], [...$rows[1], 'name' => 'Duplicate']];
+        $this->withToken($token)->postJson('/api/v1/products/import/preview', ['rows' => $duplicateRows])
+            ->assertOk()->assertJsonPath('data.summary.invalid', 1);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'catalog-import-2')
+            ->postJson('/api/v1/products/import/apply', ['rows' => $duplicateRows])->assertUnprocessable();
+        $this->assertDatabaseCount('catalog_import_batches', 1);
+    }
+
+    public function test_bulk_catalog_updates_are_atomic_store_scoped_and_audited(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        [$otherStore] = $this->merchant('owner', 'other');
+        $category = Category::create(['store_id' => $store->id, 'name' => 'Food', 'sort_order' => 0, 'active' => true]);
+        $otherCategory = Category::create(['store_id' => $otherStore->id, 'name' => 'Other', 'sort_order' => 0, 'active' => true]);
+        $first = $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))->json('data');
+        $secondPayload = $this->productPayload($category->id, 'SKU-2', '222');
+        $second = $this->withToken($token)->postJson('/api/v1/products', $secondPayload)->json('data');
+        $foreign = $otherStore->products()->create([
+            'category_id' => $otherCategory->id, 'name' => 'Foreign', 'price' => 9, 'active' => true,
+        ]);
+
+        $this->withToken($token)->patchJson('/api/v1/products/bulk', [
+            'productIds' => [$first['id'], $second['id']], 'operation' => 'adjust_price_percent', 'value' => 10,
+        ])->assertOk()->assertJsonPath('data.0.price', 11);
+        $this->withToken($token)->patchJson('/api/v1/products/bulk', [
+            'productIds' => [$first['id'], $second['id']], 'operation' => 'set_sold_out', 'value' => true,
+        ])->assertOk()->assertJsonPath('data.0.soldOut', true);
+        $this->withToken($token)->patchJson('/api/v1/products/bulk', [
+            'productIds' => [$first['id'], $foreign->id], 'operation' => 'set_price', 'value' => 1,
+        ])->assertUnprocessable();
+
+        $this->assertDatabaseHas('products', ['id' => $first['id'], 'price' => 11, 'sold_out' => true]);
+        $this->assertDatabaseHas('products', ['id' => $foreign->id, 'price' => 9]);
+        $this->assertDatabaseHas('business_audit_logs', ['store_id' => $store->id, 'action' => 'catalog.products_bulk_updated']);
+    }
+
     private function productPayload(string $categoryId, string $sku = 'SKU-1', string $barcode = '111'): array
     {
         return [

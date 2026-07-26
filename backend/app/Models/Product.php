@@ -15,13 +15,13 @@ class Product extends Model
 
     protected $fillable = [
         'store_id', 'category_id', 'name', 'price', 'cost', 'sku', 'barcode', 'image_url',
-        'active', 'track_stock', 'stock_qty', 'low_stock_threshold', 'unit', 'product_type', 'recipe',
+        'active', 'sold_out', 'track_stock', 'stock_qty', 'low_stock_threshold', 'unit', 'product_type', 'recipe',
     ];
 
     protected function casts(): array
     {
         return [
-            'price' => 'float', 'cost' => 'float', 'active' => 'boolean', 'track_stock' => 'boolean',
+            'price' => 'float', 'cost' => 'float', 'active' => 'boolean', 'sold_out' => 'boolean', 'track_stock' => 'boolean',
             'stock_qty' => 'float', 'low_stock_threshold' => 'float', 'recipe' => 'array',
         ];
     }

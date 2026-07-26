@@ -21,6 +21,7 @@ import type { Category, ModifierGroup, Product, ProductType, ProductUnit, StockM
 import { toast } from "sonner";
 import { pickDefaultImage } from "@/assets/products";
 import { parseLocalizedNumber } from "@/utils/numbers";
+import { CatalogTools } from "./components/CatalogTools";
 
 const UNIT_KEYS: Record<ProductUnit, TranslationKey> = {
   piece: "products.unit.piece",
@@ -40,6 +41,8 @@ const REASON_KEYS: Record<StockMovementReason, TranslationKey> = {
   waste: "products.adjust.reason.waste",
   return: "products.adjust.reason.return",
   sale: "products.adjust.reason.sale",
+  purchase_receipt: "products.adjust.reason.restock",
+  supplier_return: "products.adjust.reason.return",
 };
 
 function StockBadge({ p, t }: { p: Product; t: (k: TranslationKey) => string }) {
@@ -70,6 +73,7 @@ export default function ProductsPage() {
   const [openAdd, setOpenAdd] = useState(false);
   const [adjustFor, setAdjustFor] = useState<Product | null>(null);
   const [historyFor, setHistoryFor] = useState<Product | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const { data: products = [] } = useQuery({
     queryKey: ["products", { activeFilter, categoryId, lowStockOnly, search }],
@@ -85,6 +89,7 @@ export default function ProductsPage() {
     qc.invalidateQueries({ queryKey: ["products"] });
     qc.invalidateQueries({ queryKey: ["stockMovements"] });
   };
+  const selected = products.filter((product) => selectedIds.has(product.id));
 
   const createMut = useMutation({
     mutationFn: (d: Omit<Product, "id" | "storeId">) => api.products.create(d),
@@ -145,6 +150,10 @@ export default function ProductsPage() {
           {t("products.lowStockOnly")}
         </label>
       </FilterBar>
+      <CatalogTools products={products} categories={categories} selected={selected} onChanged={() => {
+        setSelectedIds(new Set());
+        invalidate();
+      }} />
 
       {products.length === 0 ? (
         <EmptyState
@@ -159,6 +168,7 @@ export default function ProductsPage() {
             <table className="data-table">
               <thead>
                 <tr>
+                  <th className="w-10"><Checkbox checked={products.length > 0 && selected.length === products.length} onCheckedChange={(checked) => setSelectedIds(checked ? new Set(products.map((product) => product.id)) : new Set())} aria-label={t("products.selectAll")} /></th>
                   <th>{t("common.name")}</th>
                   <th className="hidden md:table-cell">{t("common.category")}</th>
                   <th className="hidden lg:table-cell">{t("products.sku")}</th>
@@ -175,6 +185,11 @@ export default function ProductsPage() {
                   const cat = categories.find((c) => c.id === p.categoryId);
                   return (
                     <tr key={p.id}>
+                      <td><Checkbox checked={selectedIds.has(p.id)} onCheckedChange={(checked) => setSelectedIds((current) => {
+                        const next = new Set(current);
+                        if (checked) next.add(p.id); else next.delete(p.id);
+                        return next;
+                      })} aria-label={p.name} /></td>
                       <td className="max-w-[16rem]">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="h-10 w-10 rounded-lg surface-soft overflow-hidden shrink-0">
@@ -192,8 +207,8 @@ export default function ProductsPage() {
                       <td className="text-end"><Money value={p.price} className="font-semibold" /></td>
                       <td className="text-end text-muted-foreground hidden xl:table-cell">{p.cost ? <Money value={p.cost} /> : "—"}</td>
                       <td className="text-center">
-                        <StatusPill tone={p.active ? "success" : "neutral"}>
-                          {p.active ? t("common.active") : t("common.inactive")}
+                        <StatusPill tone={!p.active ? "neutral" : p.soldOut ? "danger" : "success"}>
+                          {!p.active ? t("common.inactive") : p.soldOut ? t("products.soldOut") : t("common.active")}
                         </StatusPill>
                       </td>
                       <td className="text-center"><StockBadge p={p} t={t} /></td>
@@ -260,6 +275,7 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
   const [stockQty, setStockQty] = useState<number>(0);
   const [lowStockThreshold, setLowStockThreshold] = useState<number>(5);
   const [active, setActive] = useState<boolean>(true);
+  const [soldOut, setSoldOut] = useState<boolean>(false);
 
   // Sync local state whenever the dialog opens or the edited product changes.
   useEffect(() => {
@@ -278,6 +294,7 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
     setStockQty(initial?.stockQty ?? 0);
     setLowStockThreshold(initial?.lowStockThreshold ?? 5);
     setActive(initial?.active ?? true);
+    setSoldOut(initial?.soldOut ?? false);
   }, [open, initial, categories]);
 
   const previewSrc = imageUrl || pickDefaultImage(initial?.id ?? name ?? "x");
@@ -364,6 +381,10 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
           </div>
           <div className="rounded-lg border p-3 space-y-3">
             <label className="flex items-center gap-3 cursor-pointer">
+              <Switch checked={soldOut} onCheckedChange={setSoldOut} />
+              <span className="text-sm font-medium">{soldOut ? t("products.soldOut") : t("products.available")}</span>
+            </label>
+            <label className="flex items-center gap-3 cursor-pointer">
               <Switch checked={trackStock} onCheckedChange={setTrackStock} />
               <span className="text-sm font-medium">{t("products.trackStock")}</span>
             </label>
@@ -412,7 +433,7 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
               productType, unit,
               trackStock, stockQty: trackStock ? stockQty : undefined,
               lowStockThreshold: trackStock ? lowStockThreshold : undefined,
-              active,
+              active, soldOut,
             })}>
             {t("common.save")}
           </AnimatedButton>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type RefObject } from "react";
-import { Camera, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
+import { Camera, Clock3, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ interface ProductGridProps {
 type LayoutMode = "grid" | "masonry";
 
 const FAV_KEY = "pos.favorites.v1";
+const RECENT_KEY = "pos.recent-products.v1";
 const LAYOUT_KEY = "pos.layout.v1";
 
 function loadFavorites(): Set<string> {
@@ -45,6 +46,15 @@ function saveFavorites(favs: Set<string>) {
   }
 }
 
+function loadRecent(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(scopedPreferenceKey(RECENT_KEY)) ?? "[]") as unknown;
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string").slice(0, 24) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Stock info is read defensively from optional fields. The Product data shape
  * is unchanged; if a backend later adds `stockQty` / `inStock` / `lowStockThreshold`,
@@ -52,6 +62,7 @@ function saveFavorites(favs: Set<string>) {
  */
 type StockState = "out" | "low" | "in" | "unknown";
 function getStockState(product: Product): { state: StockState; qty?: number } {
+  if (product.soldOut) return { state: "out", qty: product.stockQty };
   // Only products that explicitly opt into trackStock have stock state.
   // Prepared/service items typically have trackStock=false and must NOT be
   // shown as out-of-stock.
@@ -66,7 +77,8 @@ function getStockState(product: Product): { state: StockState; qty?: number } {
 export function ProductGrid({ products, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [view, setView] = useState<"all" | "favorites" | "recent">("all");
+  const [recent, setRecent] = useState<string[]>(() => loadRecent());
   const [layout, setLayout] = useState<LayoutMode>(() => {
     try {
       const raw = localStorage.getItem(scopedPreferenceKey(LAYOUT_KEY));
@@ -95,14 +107,27 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
   };
 
   const orderedProducts = useMemo(() => {
-    const filtered = favoritesOnly ? products.filter((p) => favorites.has(p.id)) : products;
+    const filtered = view === "favorites" ? products.filter((p) => favorites.has(p.id))
+      : view === "recent" ? products.filter((p) => recent.includes(p.id)) : products;
+    if (view === "recent") return [...filtered].sort((a, b) => recent.indexOf(a.id) - recent.indexOf(b.id));
     // Pinned (favorites) first, preserving relative order otherwise.
     return [...filtered].sort((a, b) => {
       const af = favorites.has(a.id) ? 0 : 1;
       const bf = favorites.has(b.id) ? 0 : 1;
       return af - bf;
     });
-  }, [products, favorites, favoritesOnly]);
+  }, [products, favorites, recent, view]);
+
+  const chooseProduct = (product: Product) => {
+    const next = [product.id, ...recent.filter((id) => id !== product.id)].slice(0, 24);
+    setRecent(next);
+    try {
+      localStorage.setItem(scopedPreferenceKey(RECENT_KEY), JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+    onProductClick(product);
+  };
 
   const isMasonry = layout === "masonry";
   const [scanOpen, setScanOpen] = useState(false);
@@ -140,14 +165,18 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
         <div className="flex items-center gap-2">
           <Button
             type="button"
-            variant={favoritesOnly ? "default" : "outline"}
-            onClick={() => setFavoritesOnly((v) => !v)}
-            aria-pressed={favoritesOnly}
+            variant={view === "favorites" ? "default" : "outline"}
+            onClick={() => setView((current) => current === "favorites" ? "all" : "favorites")}
+            aria-pressed={view === "favorites"}
             aria-label={t("pos.favoritesOnly")}
             className="h-14 gap-2"
           >
-            <Star className={cn("h-5 w-5", favoritesOnly && "fill-current")} />
+            <Star className={cn("h-5 w-5", view === "favorites" && "fill-current")} />
             <span className="hidden md:inline">{t("pos.favorites")}</span>
+          </Button>
+          <Button type="button" variant={view === "recent" ? "default" : "outline"} onClick={() => setView((current) => current === "recent" ? "all" : "recent")} aria-pressed={view === "recent"} aria-label={t("pos.recent")} className="h-14 gap-2">
+            <Clock3 className="h-5 w-5" />
+            <span className="hidden md:inline">{t("pos.recent")}</span>
           </Button>
           <div className="inline-flex h-14 rounded-md border bg-card overflow-hidden" role="group" aria-label="layout">
             <button
@@ -193,7 +222,7 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
                 product={product}
                 pinned={favorites.has(product.id)}
                 onPinToggle={togglePin}
-                onClick={onProductClick}
+                onClick={chooseProduct}
                 money={money}
                 locale={locale}
                 t={t}
@@ -209,7 +238,7 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
                 product={product}
                 pinned={favorites.has(product.id)}
                 onPinToggle={togglePin}
-                onClick={onProductClick}
+                onClick={chooseProduct}
                 money={money}
                 locale={locale}
                 t={t}
@@ -257,6 +286,10 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
       <button
         type="button"
         onClick={() => {
+          if (product.soldOut) {
+            toast(t("products.soldOut"));
+            return;
+          }
           if (isOut) {
             toast(t("pos.stock.overrideTitle"), {
               description: t("pos.stock.overrideHint"),
@@ -267,7 +300,7 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
           onClick(product);
         }}
         aria-label={`${product.name} — ${money(product.price)}`}
-        aria-disabled={isOut}
+        aria-disabled={isOut || product.soldOut}
         className="block w-full text-start p-3 active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-2xl"
       >
         <div

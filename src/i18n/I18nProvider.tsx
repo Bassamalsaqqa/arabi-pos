@@ -84,8 +84,8 @@ export function formatMoney(amount: number, currency = "ILS", locale: Locale = "
   }
 }
 
-export function formatNumber(n: number, locale: Locale = "ar") {
-  return formatWesternNumber(n, intlLocale(locale));
+export function formatNumber(n: number, locale: Locale = "ar", options?: Intl.NumberFormatOptions) {
+  return formatWesternNumber(n, intlLocale(locale), options);
 }
 
 export function formatDateTime(iso: string, locale: Locale = "ar") {

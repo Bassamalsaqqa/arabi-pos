@@ -526,3 +526,29 @@ the matching frontend and run `php artisan migrate --force` first.
 Next product phase is B3 catalog productivity. Deploy migration
 `2026_07_26_130000_create_purchase_order_tables.php` with the matching
 frontend before pilot use.
+
+### 2026-07-26 - Catalog productivity
+
+- Completed product roadmap B3 locally.
+- Added atomic server-revalidated CSV import preview/apply and UTF-8 CSV export.
+- Import updates preserve stock balances and modifier links; stock, recipes,
+  images, and modifier relationships remain in their controlled workflows.
+- Added store-scoped atomic bulk price/cost/percentage/sold-out operations with
+  audit events and cross-store rejection.
+- Added explicit manual sold-out state enforced by POS and Laravel checkout.
+- Added printable Code 128 labels, preserving Western-digit normalization.
+- Preserved scoped favorites and added scoped 24-item POS recent history.
+- Added `docs/CATALOG_PRODUCTIVITY.md` and migration
+  `2026_07_26_140000_add_catalog_productivity_fields.php`.
+- Final verification passed: strict TypeScript; production build; 65 Vitest
+  tests; ESLint with 24 existing Fast Refresh warnings and no errors; Pint; 66
+  Laravel tests / 644 assertions with one MySQL-only concurrency skip; and the
+  Hostinger shared-hosting package.
+- `npm audit fix` updated non-breaking dependencies. The remaining npm audit
+  findings require breaking React Router 7 / ESLint 10 upgrades; no
+  user-controlled navigation target is used, but those upgrades remain tracked.
+
+Next product phase is B4 inter-store transfers. Do not start it until catalog
+B3 full verification and physical label/scanner acceptance are recorded.
+Production must deploy the B2 and B3 migrations before uploading the matching
+frontend.

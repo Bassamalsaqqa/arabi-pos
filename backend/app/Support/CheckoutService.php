@@ -125,7 +125,8 @@ class CheckoutService
         $subtotal = 0;
         foreach ($items as $index => $inputItem) {
             $product = Product::query()->where('store_id', $store->id)->whereKey($inputItem['productId'])
-                ->where('active', true)->with(['category', 'modifierGroups.options'])->lockForUpdate()->first();
+                ->where('active', true)->where('sold_out', false)
+                ->with(['category', 'modifierGroups.options'])->lockForUpdate()->first();
             if (! $product) {
                 throw ValidationException::withMessages(["items.$index.productId" => ['Product is unavailable.']]);
             }

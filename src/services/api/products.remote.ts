@@ -1,6 +1,6 @@
 import type { Product, StockMovement, StockMovementReason } from "@/types";
 import { apiRequest } from "@/services/http";
-import type { ProductListParams } from "./products";
+import type { CatalogImportPreview, CatalogImportRow, ProductBulkUpdate, ProductListParams } from "./products";
 
 function queryString(params?: ProductListParams): string {
   const query = new URLSearchParams();
@@ -37,4 +37,13 @@ export const remoteProductsApi = {
     ? apiRequest<StockMovement[]>(`products/${productId}/stock-movements`, { auth: "merchant" })
     : Promise.resolve([]),
   lowStock: () => apiRequest<Product[]>("products/low-stock", { auth: "merchant" }),
+  previewImport: (rows: CatalogImportRow[]) => apiRequest<CatalogImportPreview>("products/import/preview", {
+    method: "POST", body: { rows }, auth: "merchant",
+  }),
+  applyImport: (rows: CatalogImportRow[], idempotencyKey: string = crypto.randomUUID()) => apiRequest<{ products: Product[]; summary: CatalogImportPreview["summary"] }>("products/import/apply", {
+    method: "POST", body: { rows }, auth: "merchant", headers: { "Idempotency-Key": idempotencyKey },
+  }),
+  bulkUpdate: (input: ProductBulkUpdate) => apiRequest<Product[]>("products/bulk", {
+    method: "PATCH", body: input, auth: "merchant",
+  }),
 };

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime, formatNumber, useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import type { ReportException } from "@/types";
+import type { Locale } from "@/i18n/dictionaries";
 
 export function ExceptionInbox({
   items = [],
@@ -80,7 +81,7 @@ function exceptionTarget(type: ReportException["type"]) {
   return null;
 }
 
-function exceptionValue(item: ReportException, money: (value: number) => string, locale: string) {
+function exceptionValue(item: ReportException, money: (value: number) => string, locale: Locale) {
   if (item.type === "negative_stock") return formatNumber(item.value, locale);
   if (item.type === "high_discount") return `${formatNumber(item.value, locale, { maximumFractionDigits: 2 })}%`;
   return money(item.value);

@@ -294,6 +294,7 @@ Required fields:
   name: string;
   price: number;
   active: boolean;
+  soldOut?: boolean;
   modifierGroupIds: ID[];
 }
 ```
@@ -310,10 +311,14 @@ Optional fields:
 
 Endpoints:
 
-- GET `/api/products?categoryId={id}&search={query}` -> `Product[]`
-- POST `/api/products`
-- PATCH `/api/products/{id}`
-- PATCH `/api/products/{id}/deactivate`
+- GET `/api/v1/products?categoryId={id}&search={query}` -> `Product[]`
+- POST `/api/v1/products`
+- PATCH `/api/v1/products/{id}`
+- POST `/api/v1/products/{id}/archive`
+- POST `/api/v1/products/{id}/restore`
+- POST `/api/v1/products/import/preview`
+- POST `/api/v1/products/import/apply`
+- PATCH `/api/v1/products/bulk`
 
 Create request:
 
@@ -332,6 +337,10 @@ Invariants:
 - Product prices are mutable catalog prices.
 - Completed order items must snapshot `name`, `unitPrice`, and modifier prices at sale time.
 - Products must not be hard deleted after orders may reference them. Deactivation sets `active = false`.
+- `soldOut` is a temporary availability override and never changes inventory.
+- Checkout rejects inactive and sold-out products even if the client sends them.
+- Catalog import never changes stock balances, recipes, or modifier links.
+- Import apply revalidates all rows and commits the batch atomically.
 
 ## Modifier Groups And Options
 

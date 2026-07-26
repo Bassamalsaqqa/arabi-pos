@@ -2,6 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #catalog-label-sheet,
+  #catalog-label-sheet * {
+    visibility: visible;
+  }
+  #catalog-label-sheet {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4mm;
+    max-height: none;
+    overflow: visible;
+    padding: 5mm;
+  }
+}
+
 /* Arabi-POS Design System — Arabic-first, RTL, tablet-friendly.
    Warm modern commerce palette. All colors MUST be HSL. */
 

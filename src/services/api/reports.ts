@@ -137,13 +137,13 @@ function buildRangeReport(from: string, to: string): SalesRangeReport {
   for (const session of cashSessions.filter((row) => row.storeId === sid && row.status === "closed" && Math.abs(row.difference ?? 0) >= 0.01)) {
     exceptionItems.push({ id: `cash_variance-${session.id}`, type: "cash_variance", severity: Math.abs(session.difference ?? 0) >= 5 ? "high" : "medium", entityId: session.id, value: session.difference ?? 0, occurredAt: session.closedAt });
   }
-  for (const product of products.filter((row) => row.storeId === sid && row.trackStock && row.stockQty < 0)) {
-    exceptionItems.push({ id: `negative_stock-${product.id}`, type: "negative_stock", severity: "high", entityId: product.id, value: product.stockQty });
+  for (const product of products.filter((row) => row.storeId === sid && row.trackStock && (row.stockQty ?? 0) < 0)) {
+    exceptionItems.push({ id: `negative_stock-${product.id}`, type: "negative_stock", severity: "high", entityId: product.id, value: product.stockQty ?? 0 });
   }
   for (const order of current.rangeOrders.filter((row) => row.refundOfOrderId)) {
     exceptionItems.push({ id: `refund-${order.id}`, type: "refund", severity: "medium", entityId: order.id, value: Math.abs(order.total), occurredAt: order.createdAt });
   }
-  const cashierMaxPercent = stores.find((row) => row.id === sid)?.settings.discounts.cashierMaxPercent ?? 10;
+  const cashierMaxPercent = stores.find((row) => row.id === sid)?.settings?.discounts.cashierMaxPercent ?? 10;
   for (const order of current.rangeOrders.filter((row) => !row.refundOfOrderId && row.subtotal > 0 && (row.discount / row.subtotal) * 100 > cashierMaxPercent)) {
     exceptionItems.push({
       id: `high_discount-${order.id}`,

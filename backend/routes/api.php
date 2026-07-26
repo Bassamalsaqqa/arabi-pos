@@ -109,6 +109,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
             Route::get('/products/low-stock', [ProductController::class, 'lowStock']);
             Route::get('/products/find-by-code', [ProductController::class, 'findByCode']);
+            Route::post('/products/import/preview', [ProductController::class, 'previewImport']);
+            Route::post('/products/import/apply', [ProductController::class, 'applyImport']);
+            Route::patch('/products/bulk', [ProductController::class, 'bulkUpdate']);
             Route::get('/products', [ProductController::class, 'index']);
             Route::post('/products', [ProductController::class, 'store']);
             Route::patch('/products/{productId}', [ProductController::class, 'update']);

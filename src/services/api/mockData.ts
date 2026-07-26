@@ -146,6 +146,12 @@ export function makeSettings(name: string, businessType: string, locale: "ar" | 
       permissionMode: "cashier_self_service",
     },
     discounts: { cashierMaxPercent: 10 },
+    cashControl: {
+      blindClose: true,
+      denominationCountEnabled: true,
+      varianceApprovalThreshold: 5,
+      blockCloseWithHeldOrders: true,
+    },
   };
 }
 

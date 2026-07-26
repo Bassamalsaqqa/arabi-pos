@@ -672,7 +672,6 @@ export default function SettingsPage() {
         <SettingsSection
           title={locale === "ar" ? "ضبط الصندوق" : "Cash control"}
           description={locale === "ar" ? "قواعد العد والإغلاق والرقابة على فرق الصندوق." : "Counting, closing, and cash variance controls."}
-          icon={<Wallet className="h-5 w-5" />}
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <SettingToggle

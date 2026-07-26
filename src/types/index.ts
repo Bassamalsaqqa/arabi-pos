@@ -227,6 +227,8 @@ export interface Product {
   barcode?: string;
   imageUrl?: string;
   active: boolean;
+  /** Manual availability override; independent from tracked stock quantity. */
+  soldOut?: boolean;
   modifierGroupIds: ID[];
   /** Inventory tracking flag — when false, stock fields are ignored. */
   trackStock?: boolean;
