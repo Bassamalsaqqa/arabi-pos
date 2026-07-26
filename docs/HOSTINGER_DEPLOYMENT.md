@@ -212,6 +212,10 @@ evidence in `docs/PRODUCTION_CHECKLIST.md`.
 
 ## Updating A Release
 
+For the current account's concise copy/paste procedure, use
+`docs/HOSTINGER_QUICK_UPDATE.md`. The detailed rules and recovery guidance in
+this document remain authoritative.
+
 Shared hosting does not provide this repository's atomic VPS symlink strategy.
 For each update:
 

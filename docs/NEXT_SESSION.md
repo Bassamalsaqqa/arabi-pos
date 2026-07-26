@@ -466,3 +466,18 @@ frozen expected-quantity snapshots, scanned/manual entries, review/approval,
 and one transactional inventory-ledger posting per approved count. Production
 deployment must run `php artisan migrate --force` before uploading this
 phase's matching frontend.
+
+### 2026-07-26 - Hostinger live-layout audit
+
+- Confirmed `~/domains/palsync.net/arabi-pos/backend` is the active and
+  intentional private Laravel location used by public `pos/api.php`.
+- Confirmed the live API health/database checks, SPA fallback, and JSON API
+  404 behavior are healthy.
+- The live release is behind local code: its frontend is dated 2026-07-23 and
+  production migration status ends at
+  `2026_07_21_180000_create_platform_billing_tables`.
+- Added `docs/HOSTINGER_QUICK_UPDATE.md` with the exact build, backend upload,
+  migration/cache, frontend upload, verification, and optional stale-folder
+  archival commands for the current Hostinger paths.
+- The public `api/` and `old/` directories are leftovers, not active release
+  inputs. Archive them only after the updated release passes smoke tests.
