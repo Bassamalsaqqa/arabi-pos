@@ -950,14 +950,18 @@ Invariants:
 - Bill payments are append-only and idempotent. They cannot exceed the locked
   remaining bill balance.
 
-## Reports Daily
+## Reports
 
-TypeScript source type: `DailySalesSummary`
+TypeScript source types: `DailySalesSummary`, `SalesRangeReport`,
+`ReportSummary`, and `ReportException`
 
 Endpoint:
 
 - GET `/api/v1/reports/daily?date=YYYY-MM-DD` -> `DailySalesSummary`
 - GET `/api/v1/reports/daily.csv?date=YYYY-MM-DD` -> `{ filename: string; content: string }`
+- GET `/api/v1/reports/range?from=YYYY-MM-DD&to=YYYY-MM-DD` -> `SalesRangeReport`
+- GET `/api/v1/reports/range.csv?from=YYYY-MM-DD&to=YYYY-MM-DD` ->
+  `{ filename: string; content: string }`
 
 Response:
 
@@ -984,12 +988,27 @@ Response:
 Invariants:
 
 - Reports are store-scoped.
-- Backend should derive report values from persisted orders, payments, expenses, and product cost snapshots or cost policy.
-- Current frontend expects a single-day summary.
+- Backend derives report values from persisted orders, payments, expenses, and
+  immutable sale-time snapshots. It never accepts client-computed report totals.
+- Range requests are inclusive, require `from <= to`, and are limited to 366
+  calendar days.
+- Range comparison uses the immediately preceding period with the same number
+  of calendar days. A percentage change is `null` when the previous value is
+  zero and the current value is non-zero.
+- `netSales` and payment/product/category breakdowns include completed sales
+  and negative refund orders. Voided orders are excluded from financial totals
+  and reported separately.
 - Estimated profit uses sale-time item cost snapshots, allocated order
   discounts, refunds, and expenses. Catalog edits cannot change old reports.
+- Product names, category names, and cashier names are report snapshots.
+  Historical nullable category/cashier snapshots use stable fallback labels.
+- The exception inbox contains current negative stock and outstanding customer
+  debt, period cash variances/high discounts/refunds, overdue supplier bills,
+  and unresolved integration incidents.
+- Customer debt is deliberately called `customer_debt`, not overdue debt:
+  the MVP customer ledger has no due-date contract.
 - CSV output includes a UTF-8 BOM and neutralizes spreadsheet formula prefixes
-  in user-controlled product names.
+  in all user-controlled cells.
 
 ## Remaining Backend Blockers
 

@@ -65,6 +65,11 @@ class Store extends Model
         return $this->hasMany(HeldOrder::class);
     }
 
+    public function integrationIncidents(): HasMany
+    {
+        return $this->hasMany(IntegrationIncident::class);
+    }
+
     public function registers(): HasMany
     {
         return $this->hasMany(Register::class);

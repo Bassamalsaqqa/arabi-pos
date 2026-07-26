@@ -437,3 +437,32 @@ operations and close controls in `docs/PRODUCT_IMPLEMENTATION_ROADMAP.md`.
 Next product phase after Phase A4 verification is A5 reporting and exception
 inbox. Production deployment must run `php artisan migrate --force` before
 uploading the matching frontend.
+
+### 2026-07-26 - Reporting and exception inbox
+
+- Completed product roadmap Phase A5 locally.
+- Added inclusive range reports up to 366 days with the immediately preceding
+  equal-period comparison.
+- Added server-derived sales, payment, product, category, hour, cashier,
+  discount, refund, void, expense, gross-margin, and estimated-profit metrics.
+- Added immutable cashier and category snapshots at checkout and refund time,
+  preserving historical report attribution after catalog/user changes.
+- Added the store-scoped exception inbox for cash variance, negative stock,
+  high discounts, refunds, outstanding customer debt, overdue supplier bills,
+  and unresolved integration incidents.
+- Added durable `integration_incidents`; future adapters must record an
+  incident only after retry exhaustion and resolve it after recovery.
+- Kept daily report endpoints compatible and added protected range CSV export.
+- Added `docs/REPORTING_AND_EXCEPTIONS.md` and migrations
+  `2026_07_26_090000_add_reporting_snapshots.php` and
+  `2026_07_26_100000_create_integration_incidents.php`.
+- Verification passed: strict TypeScript and production build; 63 Vitest
+  tests; ESLint with 24 existing warnings/no errors; Pint; 59 Laravel tests /
+  569 assertions with one MySQL-only skip; Hostinger shared package; all 8
+  real-API Playwright paths.
+
+Next product phase is B1 stock counts. Implement full/cycle count documents,
+frozen expected-quantity snapshots, scanned/manual entries, review/approval,
+and one transactional inventory-ledger posting per approved count. Production
+deployment must run `php artisan migrate --force` before uploading this
+phase's matching frontend.

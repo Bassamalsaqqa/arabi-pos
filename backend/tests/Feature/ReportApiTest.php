@@ -3,8 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Customer;
+use App\Models\IntegrationIncident;
 use App\Models\Product;
 use App\Models\Store;
+use App\Models\Supplier;
+use App\Models\SupplierBill;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -39,6 +43,32 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('data.totalDiscount', 2)->assertJsonPath('data.totalExpenses', 3)
             ->assertJsonPath('data.estimatedProfit', 2)->assertJsonPath('data.topProducts.0.quantity', 1)
             ->assertJsonPath('data.topProducts.0.total', 9);
+        $range = $this->withToken($token)->getJson('/api/v1/reports/range?from='.$date.'&to='.$date)
+            ->assertOk()
+            ->assertJsonPath('data.summary.netSales', 9)
+            ->assertJsonPath('data.summary.grossSales', 18)
+            ->assertJsonPath('data.summary.refundAmount', 9)
+            ->assertJsonPath('data.summary.grossMargin', 5)
+            ->assertJsonPath('data.summary.estimatedProfit', 2)
+            ->assertJsonPath('data.payments.0.method', 'cash')
+            ->assertJsonPath('data.payments.0.amount', 9)
+            ->assertJsonPath('data.products.0.quantity', 1)
+            ->assertJsonPath('data.products.0.sales', 9)
+            ->assertJsonPath('data.categories.0.name', 'Products')
+            ->assertJsonPath('data.categories.0.sales', 9)
+            ->assertJsonPath('data.cashiers.0.name', 'Owner')
+            ->assertJsonPath('data.cashiers.0.sales', 9)
+            ->assertJsonPath('data.exceptions.counts.total', 1)
+            ->assertJsonPath('data.exceptions.items.0.type', 'refund')
+            ->json('data');
+        $this->assertSame(
+            $range['summary']['netSales'],
+            array_sum(array_column($range['payments'], 'amount')),
+        );
+        $this->assertSame(
+            $range['summary']['netSales'],
+            array_sum(array_column($range['products'], 'sales')),
+        );
 
         $product->update(['price' => 100, 'cost' => 90]);
         $this->withToken($token)->getJson('/api/v1/reports/daily?date='.$date)
@@ -46,12 +76,57 @@ class ReportApiTest extends TestCase
         $csv = $this->withToken($token)->getJson('/api/v1/reports/daily.csv?date='.$date)->assertOk()->json('data');
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csv['content']);
         $this->assertStringContainsString("'=SUM(1,1)", $csv['content']);
+        $rangeCsv = $this->withToken($token)->getJson('/api/v1/reports/range.csv?from='.$date.'&to='.$date)->assertOk()->json('data');
+        $this->assertStringContainsString('categories', $rangeCsv['content']);
+        $this->assertStringContainsString('exceptions', $rangeCsv['content']);
     }
 
     public function test_daily_report_rejects_invalid_date(): void
     {
         [$token] = $this->fixture();
         $this->withToken($token)->getJson('/api/v1/reports/daily?date=21-07-2026')->assertUnprocessable();
+        $this->withToken($token)->getJson('/api/v1/reports/range?from=2026-07-22&to=2026-07-21')->assertUnprocessable();
+        $this->withToken($token)->getJson('/api/v1/reports/range?from=2025-01-01&to=2026-07-21')->assertUnprocessable();
+    }
+
+    public function test_exception_inbox_is_store_scoped_and_uses_persisted_sources(): void
+    {
+        [$token, $product] = $this->fixture();
+        $store = $product->store;
+        $product->update(['stock_qty' => -2]);
+        $customer = Customer::create(['store_id' => $store->id, 'name' => 'Debt customer', 'total_debt' => 15]);
+        $supplier = Supplier::create(['store_id' => $store->id, 'name' => 'Supplier']);
+        $bill = SupplierBill::create([
+            'store_id' => $store->id, 'supplier_id' => $supplier->id, 'supplier_name' => $supplier->name,
+            'total_amount' => 30, 'paid_amount' => 0, 'remaining_amount' => 30,
+            'due_date' => now()->subDay(), 'status' => 'unpaid',
+        ]);
+        $incident = IntegrationIncident::create([
+            'store_id' => $store->id, 'integration' => 'receipt-printer',
+            'operation' => 'print', 'message' => 'Printer unavailable', 'occurred_at' => now(),
+        ]);
+        $order = $store->orders()->create([
+            'receipt_number' => 'R-EXCEPTION', 'idempotency_key' => 'exception-order',
+            'request_hash' => hash('sha256', 'exception'), 'cashier_id' => User::where('tenant_id', $store->tenant_id)->firstOrFail()->id,
+            'cashier_name' => 'Owner', 'subtotal' => 100, 'discount' => 20,
+            'total' => 80, 'status' => 'completed', 'refunded_amount' => 0,
+        ]);
+
+        $date = now()->toDateString();
+        $items = $this->withToken($token)->getJson('/api/v1/reports/range?from='.$date.'&to='.$date)
+            ->assertOk()->assertJsonPath('data.exceptions.counts.high', 3)
+            ->assertJsonPath('data.exceptions.counts.medium', 2)
+            ->json('data.exceptions.items');
+        $types = collect($items)->pluck('type');
+        $this->assertContains('negative_stock', $types);
+        $this->assertContains('high_discount', $types);
+        $this->assertContains('customer_debt', $types);
+        $this->assertContains('overdue_bill', $types);
+        $this->assertContains('integration_failure', $types);
+        $this->assertDatabaseHas('integration_incidents', ['id' => $incident->id, 'resolved_at' => null]);
+        $this->assertSame($customer->id, collect($items)->firstWhere('type', 'customer_debt')['entityId']);
+        $this->assertSame($bill->id, collect($items)->firstWhere('type', 'overdue_bill')['entityId']);
+        $this->assertSame($order->id, collect($items)->firstWhere('type', 'high_discount')['entityId']);
     }
 
     /** @return array{string, Product} */

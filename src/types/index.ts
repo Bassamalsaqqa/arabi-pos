@@ -652,3 +652,58 @@ export interface AuthSession {
   register: Register | null;
 }
 
+export interface ReportRange {
+  from: string;
+  to: string;
+  days: number;
+}
+
+export interface ReportSummary {
+  netSales: number;
+  grossSales: number;
+  orderCount: number;
+  averageOrderValue: number;
+  discountAmount: number;
+  refundAmount: number;
+  refundCount: number;
+  voidAmount: number;
+  voidCount: number;
+  expenseAmount: number;
+  grossMargin: number;
+  estimatedProfit: number;
+}
+
+export type ReportSummaryMetric = keyof ReportSummary;
+
+export interface ReportException {
+  id: string;
+  type: "cash_variance" | "negative_stock" | "high_discount" | "refund" | "customer_debt" | "overdue_bill" | "integration_failure";
+  severity: "high" | "medium";
+  entityId: ID;
+  value: number;
+  occurredAt?: ISODate;
+  integration?: string;
+  operation?: string;
+  message?: string;
+}
+
+export interface SalesRangeReport {
+  range: ReportRange;
+  summary: ReportSummary;
+  comparison: {
+    range: ReportRange;
+    summary: ReportSummary;
+    changes: Record<ReportSummaryMetric, number | null>;
+  };
+  payments: Array<{ method: PaymentMethod; amount: number }>;
+  products: Array<{ id?: ID; name: string; quantity: number; sales: number; margin: number }>;
+  categories: Array<{ id?: ID; name: string; quantity: number; sales: number; margin: number }>;
+  hours: Array<{ hour: string; sales: number; orders: number }>;
+  cashiers: Array<{ cashierId: ID; name: string; sales: number; orders: number; refunds: number; discountAmount: number }>;
+  discounts: Array<{ reasonCode: DiscountReasonCode; amount: number; count: number }>;
+  exceptions: {
+    items: ReportException[];
+    counts: { high: number; medium: number; total: number };
+  };
+}
+

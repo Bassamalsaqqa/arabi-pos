@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Support\ReportingService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,32 +12,68 @@ use Illuminate\Validation\ValidationException;
 
 class ReportController extends Controller
 {
+    public function __construct(private readonly ReportingService $reports) {}
+
     public function daily(Request $request, Store $store): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('reports.read') || $request->user()->tokenCan('pos.sell'), 403);
-        $date = $this->date($request);
+        $this->authorizeRead($request);
+        $date = $this->date((string) $request->query('date', now()->toDateString()), 'date');
+        $report = $this->reports->report($store, $date, $date);
+        $summary = $report['summary'];
 
-        return response()->json(['data' => $this->summary($store, $date)]);
+        return response()->json(['data' => [
+            'date' => $date->startOfDay()->toISOString(),
+            'totalSales' => $summary['netSales'], 'totalOrders' => $summary['orderCount'],
+            'totalCash' => $report['payments']->firstWhere('method', 'cash')['amount'],
+            'totalCard' => $report['payments']->firstWhere('method', 'card')['amount'],
+            'totalDebt' => $report['payments']->firstWhere('method', 'debt')['amount'],
+            'totalDiscount' => $summary['discountAmount'], 'totalExpenses' => $summary['expenseAmount'],
+            'estimatedProfit' => $summary['estimatedProfit'],
+            'topProducts' => $report['products']->take(5)->map(fn (array $row) => [
+                'productId' => $row['id'], 'name' => $row['name'],
+                'quantity' => $row['quantity'], 'total' => $row['sales'],
+            ])->values(),
+            'discountBreakdown' => $report['discounts'],
+        ]]);
+    }
+
+    public function range(Request $request, Store $store): JsonResponse
+    {
+        $this->authorizeRead($request);
+        [$from, $to] = $this->rangeDates($request);
+
+        return response()->json(['data' => $this->reports->report($store, $from, $to)]);
     }
 
     public function dailyCsv(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('reports.read'), 403);
-        $date = $this->date($request);
-        $summary = $this->summary($store, $date);
+        $date = $this->date((string) $request->query('date', now()->toDateString()), 'date');
+        $report = $this->reports->report($store, $date, $date);
+        $summary = $report['summary'];
+        $payments = $report['payments']->keyBy('method');
         $stream = fopen('php://temp', 'r+');
         fputcsv($stream, ['metric', 'value']);
-        foreach (['totalSales', 'totalOrders', 'totalCash', 'totalCard', 'totalDebt', 'totalDiscount', 'totalExpenses', 'estimatedProfit'] as $metric) {
-            fputcsv($stream, [$metric, $summary[$metric]]);
+        foreach ([
+            'totalSales' => $summary['netSales'],
+            'totalOrders' => $summary['orderCount'],
+            'totalCash' => $payments->get('cash')['amount'],
+            'totalCard' => $payments->get('card')['amount'],
+            'totalDebt' => $payments->get('debt')['amount'],
+            'totalDiscount' => $summary['discountAmount'],
+            'totalExpenses' => $summary['expenseAmount'],
+            'estimatedProfit' => $summary['estimatedProfit'],
+        ] as $metric => $value) {
+            fputcsv($stream, [$metric, $value]);
         }
         fputcsv($stream, []);
         fputcsv($stream, ['productId', 'name', 'quantity', 'total']);
-        foreach ($summary['topProducts'] as $product) {
-            fputcsv($stream, [$product['productId'], $this->spreadsheetSafe($product['name']), $product['quantity'], $product['total']]);
+        foreach ($report['products']->take(5) as $product) {
+            fputcsv($stream, [$product['id'], $this->spreadsheetSafe($product['name']), $product['quantity'], $product['sales']]);
         }
         fputcsv($stream, []);
         fputcsv($stream, ['discountReasonCode', 'count', 'amount']);
-        foreach ($summary['discountBreakdown'] as $discount) {
+        foreach ($report['discounts'] as $discount) {
             fputcsv($stream, [$discount['reasonCode'], $discount['count'], $discount['amount']]);
         }
         rewind($stream);
@@ -49,75 +86,83 @@ class ReportController extends Controller
         ]]);
     }
 
-    private function summary(Store $store, CarbonImmutable $date): array
+    public function rangeCsv(Request $request, Store $store): JsonResponse
     {
-        $orders = $store->orders()->with(['items', 'payments'])
-            ->whereDate('created_at', $date->toDateString())->where('status', '!=', 'voided')->get();
-        $financialOrders = $orders->whereIn('status', ['completed', 'refunded', 'partially_refunded']);
-        $saleOrders = $financialOrders->whereNull('refund_of_order_id');
-        $payments = $financialOrders->flatMap(fn ($order) => $order->payments);
-        $expenses = $store->expenses()->whereDate('created_at', $date->toDateString())->sum('amount');
-        $items = $financialOrders->flatMap(fn ($order) => $order->items);
-        $margin = $items->sum(fn ($item) => (float) $item->line_total - (float) $item->discount_share - ((float) $item->unit_cost_snapshot * (float) $item->quantity)
-        );
-        $topProducts = $items->whereNotNull('product_id')->groupBy('product_id')
-            ->map(fn ($items, $productId) => [
-                'productId' => $productId, 'name' => $items->first()->name,
-                'quantity' => round((float) $items->sum('quantity'), 3),
-                'total' => round((float) $items->sum(fn ($item) => (float) $item->line_total - (float) $item->discount_share), 2),
-            ])->filter(fn (array $item) => $item['quantity'] > 0)
-            ->sortByDesc('quantity')->take(5)->values();
-        $sumPayments = fn (string $method): float => round((float) $payments->where('method', $method)->sum('amount'), 2);
-        $discountBreakdown = collect();
-        foreach ($saleOrders as $order) {
-            $lineDiscount = $order->items->sum('line_discount');
-            if ($order->discount_reason_code && (float) $order->discount > (float) $lineDiscount) {
-                $discountBreakdown->push([
-                    'reasonCode' => $order->discount_reason_code,
-                    'amount' => round((float) $order->discount - (float) $lineDiscount, 2),
-                    'count' => 1,
-                ]);
-            }
-            foreach ($order->items->whereNotNull('discount_reason_code') as $item) {
-                $discountBreakdown->push([
-                    'reasonCode' => $item->discount_reason_code,
-                    'amount' => round((float) $item->line_discount, 2),
-                    'count' => 1,
-                ]);
-            }
-        }
-        $discountBreakdown = $discountBreakdown->groupBy('reasonCode')->map(fn ($rows, $reason) => [
-            'reasonCode' => $reason,
-            'amount' => round((float) $rows->sum('amount'), 2),
-            'count' => $rows->sum('count'),
-        ])->values();
+        abort_unless($request->user()->tokenCan('reports.read'), 403);
+        [$from, $to] = $this->rangeDates($request);
 
-        return [
-            'date' => $date->startOfDay()->toISOString(),
-            'totalSales' => round((float) $financialOrders->sum('total'), 2),
-            'totalOrders' => $saleOrders->count(),
-            'totalCash' => $sumPayments('cash'), 'totalCard' => $sumPayments('card'),
-            'totalDebt' => $sumPayments('debt'), 'totalDiscount' => round((float) $saleOrders->sum('discount'), 2),
-            'totalExpenses' => round((float) $expenses, 2),
-            'estimatedProfit' => round($margin - (float) $expenses, 2),
-            'topProducts' => $topProducts,
-            'discountBreakdown' => $discountBreakdown,
-        ];
+        return $this->csvResponse($this->reports->report($store, $from, $to), 'sales-report-'.$from->format('Y-m-d').'-'.$to->format('Y-m-d').'.csv');
     }
 
-    private function date(Request $request): CarbonImmutable
+    private function csvResponse(array $report, string $filename): JsonResponse
     {
-        $value = (string) $request->query('date', now()->toDateString());
+        $stream = fopen('php://temp', 'r+');
+        fputcsv($stream, ['from', $report['range']['from'], 'to', $report['range']['to']]);
+        fputcsv($stream, []);
+        fputcsv($stream, ['metric', 'value', 'previous', 'changePercent']);
+        foreach ($report['summary'] as $metric => $value) {
+            fputcsv($stream, [$metric, $value, $report['comparison']['summary'][$metric], $report['comparison']['changes'][$metric]]);
+        }
+        foreach ([
+            'payments' => ['method', 'amount'],
+            'products' => ['id', 'name', 'quantity', 'sales', 'margin'],
+            'categories' => ['id', 'name', 'quantity', 'sales', 'margin'],
+            'hours' => ['hour', 'sales', 'orders'],
+            'cashiers' => ['cashierId', 'name', 'sales', 'orders', 'refunds', 'discountAmount'],
+            'discounts' => ['reasonCode', 'count', 'amount'],
+        ] as $section => $columns) {
+            fputcsv($stream, []);
+            fputcsv($stream, [$section]);
+            fputcsv($stream, $columns);
+            foreach ($report[$section] as $row) {
+                fputcsv($stream, array_map(fn (string $column) => is_string($row[$column] ?? null)
+                    ? $this->spreadsheetSafe($row[$column]) : ($row[$column] ?? null), $columns));
+            }
+        }
+        fputcsv($stream, []);
+        fputcsv($stream, ['exceptions']);
+        fputcsv($stream, ['type', 'severity', 'entityId', 'value', 'occurredAt']);
+        foreach ($report['exceptions']['items'] as $row) {
+            fputcsv($stream, [$row['type'], $row['severity'], $row['entityId'], $row['value'], $row['occurredAt']]);
+        }
+        rewind($stream);
+        $content = stream_get_contents($stream);
+        fclose($stream);
+
+        return response()->json(['data' => ['filename' => $filename, 'content' => "\xEF\xBB\xBF".$content]]);
+    }
+
+    private function rangeDates(Request $request): array
+    {
+        $from = $this->date((string) $request->query('from', now()->startOfMonth()->toDateString()), 'from');
+        $to = $this->date((string) $request->query('to', now()->toDateString()), 'to');
+        if ($from->greaterThan($to)) {
+            throw ValidationException::withMessages(['from' => ['From date must be on or before to date.']]);
+        }
+        if ($from->diffInDays($to) > 365) {
+            throw ValidationException::withMessages(['to' => ['Report range cannot exceed 366 days.']]);
+        }
+
+        return [$from, $to];
+    }
+
+    private function date(string $value, string $field): CarbonImmutable
+    {
         try {
             $date = CarbonImmutable::createFromFormat('!Y-m-d', $value, config('app.timezone'));
         } catch (\Throwable) {
             $date = null;
         }
         if (! $date || $date->format('Y-m-d') !== $value) {
-            throw ValidationException::withMessages(['date' => ['Date must use YYYY-MM-DD format.']]);
+            throw ValidationException::withMessages([$field => ['Date must use YYYY-MM-DD format.']]);
         }
 
         return $date;
+    }
+
+    private function authorizeRead(Request $request): void
+    {
+        abort_unless($request->user()->tokenCan('reports.read') || $request->user()->tokenCan('pos.sell'), 403);
     }
 
     private function spreadsheetSafe(string $value): string

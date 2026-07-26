@@ -69,14 +69,17 @@ class OrderReversalService
             $receipt = $this->nextReceipt($store, 'RF');
             $refund = $store->orders()->create([
                 'receipt_number' => $receipt, 'idempotency_key' => $key, 'request_hash' => $hash,
-                'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'customer_id' => $customer?->id,
+                'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'cashier_name' => $user->name, 'customer_id' => $customer?->id,
                 'subtotal' => Money::decimal(-$refundCents), 'discount' => 0, 'total' => Money::decimal(-$refundCents),
                 'status' => 'completed', 'refund_of_order_id' => $original->id,
                 'refund_reason' => $input['reason'] ?? null, 'note' => $input['note'] ?? null,
             ]);
             foreach ($refundLines as [$source, $quantity, $lineCents]) {
                 $item = $refund->items()->create([
-                    'product_id' => $source->product_id, 'name' => $source->name, 'unit_price' => $source->unit_price,
+                    'product_id' => $source->product_id,
+                    'category_id_snapshot' => $source->category_id_snapshot,
+                    'category_name_snapshot' => $source->category_name_snapshot,
+                    'name' => $source->name, 'unit_price' => $source->unit_price,
                     'unit_cost_snapshot' => $source->unit_cost_snapshot, 'quantity' => -$quantity,
                     'line_total' => Money::decimal(-$lineCents), 'discount_share' => 0,
                     'refund_of_order_item_id' => $source->id,

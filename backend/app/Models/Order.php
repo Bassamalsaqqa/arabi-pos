@@ -11,7 +11,7 @@ class Order extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['store_id', 'receipt_number', 'idempotency_key', 'request_hash', 'cash_session_id', 'cashier_id', 'customer_id', 'subtotal', 'discount', 'discount_type', 'discount_value', 'discount_reason_code', 'discount_reason_note', 'discount_approved_by_user_id', 'total', 'status', 'refund_of_order_id', 'refunded_amount', 'void_reason', 'voided_at', 'voided_by_user_id', 'refund_reason', 'note'];
+    protected $fillable = ['store_id', 'receipt_number', 'idempotency_key', 'request_hash', 'cash_session_id', 'cashier_id', 'cashier_name', 'customer_id', 'subtotal', 'discount', 'discount_type', 'discount_value', 'discount_reason_code', 'discount_reason_note', 'discount_approved_by_user_id', 'total', 'status', 'refund_of_order_id', 'refunded_amount', 'void_reason', 'voided_at', 'voided_by_user_id', 'refund_reason', 'note'];
 
     protected function casts(): array
     {

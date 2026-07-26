@@ -1,37 +1,55 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Coins, CreditCard, FileDown, UserCheck } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/services/api";
-import { useI18n, formatDate } from "@/i18n/I18nProvider";
-import { useMoney } from "@/hooks/useMoney";
-import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
-import { Coins, CreditCard, UserCheck, Receipt, TrendingUp, ShoppingCart, FileDown, Printer, Ban, RotateCcw, Truck, AlertCircle, Users, FileText } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { AnimatedButton } from "@/components/ui/animated-button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatDate, useI18n } from "@/i18n/I18nProvider";
+import { useMoney } from "@/hooks/useMoney";
+import { api } from "@/services/api";
+import { ReportSummaryGrid } from "./components/ReportSummaryGrid";
+import { ReportBreakdowns } from "./components/ReportBreakdowns";
+import { ExceptionInbox } from "./components/ExceptionInbox";
+
+function localDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function defaultRange() {
+  const today = new Date();
+  return { from: localDate(new Date(today.getFullYear(), today.getMonth(), 1)), to: localDate(today) };
+}
 
 export default function ReportsPage() {
-  const { t, locale } = useI18n();
+  const { locale } = useI18n();
   const money = useMoney();
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const { data: report } = useQuery({
-    queryKey: ["report", date],
-    queryFn: () => api.reports.daily(new Date(date)),
+  const arabic = locale === "ar";
+  const initial = defaultRange();
+  const [from, setFrom] = useState(initial.from);
+  const [to, setTo] = useState(initial.to);
+  const validRange = from !== "" && to !== "" && from <= to;
+  const { data: report, isFetching } = useQuery({
+    queryKey: ["reports", "range", from, to],
+    queryFn: () => api.reports.range(from, to),
+    enabled: validRange,
   });
-  const { data: orders = [] } = useQuery({ queryKey: ["orders", "all"], queryFn: () => api.orders.list() });
-  const { data: bills = [] } = useQuery({ queryKey: ["bills"], queryFn: () => api.supplierBills.list() });
-  const { data: customers = [] } = useQuery({ queryKey: ["customers"], queryFn: () => api.customerDebts.listCustomers() });
-  const { data: lowStock = [] } = useQuery({ queryKey: ["products", "lowStock"], queryFn: () => api.products.lowStock() });
 
-  const refundsCount = orders.filter((o) => o.refundOfOrderId).length;
-  const refundsTotal = orders.filter((o) => o.refundOfOrderId).reduce((s, o) => s + Math.abs(o.total), 0);
-  const voidsCount = orders.filter((o) => o.status === "voided").length;
-  const payable = bills.reduce((s, b) => s + b.remainingAmount, 0);
-  const customerDebts = customers.reduce((s, c) => s + c.totalDebt, 0);
+  const setPreset = (days: number | "month") => {
+    const today = new Date();
+    setTo(localDate(today));
+    setFrom(days === "month"
+      ? localDate(new Date(today.getFullYear(), today.getMonth(), 1))
+      : localDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1)));
+  };
 
   const exportCsv = async () => {
     try {
-      const exported = await api.reports.csv(new Date(date));
+      const exported = await api.reports.rangeCsv(from, to);
       const url = URL.createObjectURL(new Blob([exported.content], { type: "text/csv;charset=utf-8" }));
       const link = document.createElement("a");
       link.href = url;
@@ -39,105 +57,73 @@ export default function ReportsPage() {
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t("common.error"));
+      toast.error(error instanceof Error ? error.message : String(error));
     }
   };
 
-  const placeholderExport = () => toast(t("reports.export.mock"));
+  const subtitle = validRange
+    ? `${formatDate(`${from}T00:00:00`, locale)} - ${formatDate(`${to}T00:00:00`, locale)}`
+    : arabic ? "اختر فترة صحيحة" : "Select a valid range";
 
   return (
     <PageContainer>
       <PageHeader
-        title={t("reports.title")}
-        subtitle={formatDate(new Date(date).toISOString(), locale)}
+        title={arabic ? "التقارير والاستثناءات" : "Reports and exceptions"}
+        subtitle={subtitle}
         actions={
-          <div className="flex items-center gap-2 flex-wrap">
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />
-            <AnimatedButton variant="iconSwap" size="sm" onClick={exportCsv} icon={<FileDown className="h-4 w-4" />}>{t("reports.export.csv")}</AnimatedButton>
-            <AnimatedButton variant="iconSwap" size="sm" onClick={placeholderExport} icon={<FileText className="h-4 w-4" />}>{t("reports.export.pdf")}</AnimatedButton>
-            <AnimatedButton variant="iconSwap" size="sm" onClick={placeholderExport} icon={<Printer className="h-4 w-4" />}>{t("reports.export.print")}</AnimatedButton>
-          </div>
+          <AnimatedButton
+            variant="iconSwap"
+            size="sm"
+            onClick={exportCsv}
+            disabled={!validRange || isFetching}
+            icon={<FileDown className="h-4 w-4" />}
+          >
+            {arabic ? "تصدير CSV" : "Export CSV"}
+          </AnimatedButton>
         }
       />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-        <StatTile label={t("dashboard.todaySales")} value={money(report?.totalSales ?? 0)} icon={<TrendingUp className="h-4 w-4" />} tone="success" />
-        <StatTile label={t("dashboard.todayOrders")} value={String(report?.totalOrders ?? 0)} icon={<ShoppingCart className="h-4 w-4" />} />
-        <StatTile label={t("dashboard.todayExpenses")} value={money(report?.totalExpenses ?? 0)} icon={<Receipt className="h-4 w-4" />} tone="warning" />
-        <StatTile label={t("reports.profit")} value={money(report?.estimatedProfit ?? 0)} hint={t("reports.profitNote")} icon={<TrendingUp className="h-4 w-4" />} tone="info" />
-      </div>
-
-      {(report?.discountBreakdown.length ?? 0) > 0 && (
-        <div className="surface-panel p-5 mt-4">
-          <div className="section-label mb-3">{locale === "ar" ? "الخصومات حسب السبب" : "Discounts by reason"}</div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {report!.discountBreakdown.map((row) => (
-              <div key={row.reasonCode} className="flex items-center justify-between rounded-lg border p-3 text-sm">
-                <span>{t(`discount.reason.${row.reasonCode}` as "discount.reason.promotion")}</span>
-                <span className="font-semibold num">{money(row.amount)} · {row.count}</span>
-              </div>
-            ))}
-          </div>
+      <div className="mb-5 flex flex-col gap-3 border-y bg-muted/20 px-3 py-3 sm:flex-row sm:items-end">
+        <div className="grid flex-1 grid-cols-2 gap-2">
+          <label className="space-y-1 text-xs font-medium">
+            <span>{arabic ? "من" : "From"}</span>
+            <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+          </label>
+          <label className="space-y-1 text-xs font-medium">
+            <span>{arabic ? "إلى" : "To"}</span>
+            <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+          </label>
         </div>
-      )}
-
-      <div className="grid lg:grid-cols-2 gap-4">
-        <div className="surface-panel p-5">
-          <div className="section-label mb-3">{t("reports.byPayment")}</div>
-          <div className="space-y-2">
-            <PayRow icon={<Coins className="h-4 w-4" />} label={t("pos.cash")} value={money(report?.totalCash ?? 0)} tone="success" />
-            <PayRow icon={<CreditCard className="h-4 w-4" />} label={t("pos.card")} value={money(report?.totalCard ?? 0)} tone="info" />
-            <PayRow icon={<UserCheck className="h-4 w-4" />} label={t("pos.debt")} value={money(report?.totalDebt ?? 0)} tone="warning" />
-          </div>
-          <div className="mt-4 pt-4 border-t flex items-center justify-between text-sm">
-            <span className="text-muted-foreground">{t("common.discount")}</span>
-            <span className="font-semibold num money">{money(report?.totalDiscount ?? 0)}</span>
-          </div>
-        </div>
-
-        <div className="surface-panel p-5">
-          <div className="section-label mb-3">{t("dashboard.topProducts")}</div>
-          {(report?.topProducts.length ?? 0) === 0 ? (
-            <div className="text-sm text-muted-foreground text-center py-8">{t("common.empty")}</div>
-          ) : (
-            <div className="space-y-2">
-              {report!.topProducts.map((p, i) => (
-                <div key={p.productId} className="flex items-center gap-3 p-2 rounded-lg hover:bg-muted/40">
-                  <div className="h-8 w-8 rounded-lg bg-primary-soft text-primary flex items-center justify-center text-sm font-bold">{i + 1}</div>
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium text-sm truncate">{p.name}</div>
-                    <div className="text-xs text-muted-foreground">×<span className="num">{p.quantity}</span></div>
-                  </div>
-                  <div className="font-semibold num money">{money(p.total)}</div>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => setPreset(1)}>{arabic ? "اليوم" : "Today"}</Button>
+          <Button variant="outline" size="sm" onClick={() => setPreset(7)}>{arabic ? "7 أيام" : "7 days"}</Button>
+          <Button variant="outline" size="sm" onClick={() => setPreset(30)}>{arabic ? "30 يوماً" : "30 days"}</Button>
+          <Button variant="outline" size="sm" onClick={() => setPreset("month")}>{arabic ? "هذا الشهر" : "This month"}</Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-6">
-        <StatTile label={t("reports.refunds")} value={`${refundsCount} · ${money(refundsTotal)}`} icon={<RotateCcw className="h-4 w-4" />} tone="destructive" />
-        <StatTile label={t("reports.voids")} value={String(voidsCount)} icon={<Ban className="h-4 w-4" />} tone="warning" />
-        <StatTile label={t("reports.suppliersPayable")} value={money(payable)} icon={<Truck className="h-4 w-4" />} tone="warning" />
-        <StatTile label={t("dashboard.totalDebt")} value={money(customerDebts)} icon={<Users className="h-4 w-4" />} tone="destructive" />
-        <StatTile label={t("reports.lowStockCount")} value={String(lowStock.length)} icon={<AlertCircle className="h-4 w-4" />} tone="warning" />
+      <ReportSummaryGrid summary={report?.summary} changes={report?.comparison.changes} />
+
+      <div className="my-5 grid gap-3 sm:grid-cols-3">
+        <PaymentTile icon={<Coins className="h-4 w-4" />} label={arabic ? "نقدي" : "Cash"} value={money(report?.payments.find((row) => row.method === "cash")?.amount ?? 0)} />
+        <PaymentTile icon={<CreditCard className="h-4 w-4" />} label={arabic ? "بطاقة" : "Card"} value={money(report?.payments.find((row) => row.method === "card")?.amount ?? 0)} />
+        <PaymentTile icon={<UserCheck className="h-4 w-4" />} label={arabic ? "دين" : "Debt"} value={money(report?.payments.find((row) => row.method === "debt")?.amount ?? 0)} />
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
+        <ReportBreakdowns report={report} />
+        <ExceptionInbox items={report?.exceptions.items} counts={report?.exceptions.counts} />
       </div>
     </PageContainer>
   );
 }
 
-function PayRow({ icon, label, value, tone }: { icon: React.ReactNode; label: string; value: string; tone: "success" | "info" | "warning" }) {
-  const cls: Record<string, string> = {
-    success: "bg-success/15 text-success",
-    info: "bg-info/15 text-info",
-    warning: "bg-accent-soft text-accent",
-  };
+function PaymentTile({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
-    <div className="flex items-center gap-3 p-3 rounded-xl bg-muted/40">
-      <div className={`h-9 w-9 rounded-lg flex items-center justify-center ${cls[tone]}`}>{icon}</div>
+    <div className="flex items-center gap-3 border-s-4 border-s-primary bg-card p-4 shadow-sm">
+      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-soft text-primary">{icon}</div>
       <div className="flex-1 text-sm font-medium">{label}</div>
-      <div className="font-semibold num">{value}</div>
+      <div className="num font-bold">{value}</div>
     </div>
   );
 }

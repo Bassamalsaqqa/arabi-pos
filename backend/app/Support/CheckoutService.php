@@ -64,7 +64,7 @@ class CheckoutService
 
             $order = $store->orders()->create([
                 'receipt_number' => $receipt, 'idempotency_key' => $idempotencyKey, 'request_hash' => $hash,
-                'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'customer_id' => $customer?->id,
+                'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'cashier_name' => $user->name, 'customer_id' => $customer?->id,
                 'subtotal' => Money::decimal($subtotalCents), 'discount' => Money::decimal($discountCents),
                 'discount_type' => $input['orderDiscount']['type'] ?? null,
                 'discount_value' => $input['orderDiscount']['value'] ?? null,
@@ -125,7 +125,7 @@ class CheckoutService
         $subtotal = 0;
         foreach ($items as $index => $inputItem) {
             $product = Product::query()->where('store_id', $store->id)->whereKey($inputItem['productId'])
-                ->where('active', true)->with(['modifierGroups.options'])->lockForUpdate()->first();
+                ->where('active', true)->with(['category', 'modifierGroups.options'])->lockForUpdate()->first();
             if (! $product) {
                 throw ValidationException::withMessages(["items.$index.productId" => ['Product is unavailable.']]);
             }
@@ -155,7 +155,10 @@ class CheckoutService
             $lineCents = (int) round($unitCents * $quantity, 0, PHP_ROUND_HALF_UP);
             $subtotal += $lineCents;
             $snapshots[] = [
-                'product' => $product, 'product_id' => $product->id, 'name' => $product->name,
+                'product' => $product, 'product_id' => $product->id,
+                'category_id_snapshot' => $product->category_id,
+                'category_name_snapshot' => $product->category?->name,
+                'name' => $product->name,
                 'unit_price' => $product->price, 'unit_cost_snapshot' => $product->cost,
                 'quantity' => $quantity, 'line_total' => Money::decimal($lineCents),
                 'discount_input' => $inputItem['discount'] ?? null, 'modifiers' => $modifierSnapshots,

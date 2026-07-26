@@ -178,6 +178,8 @@ Evidence:
 
 ### A5. Reporting And Exception Inbox
 
+Status: complete locally on 2026-07-26.
+
 Deliver:
 
 - Date ranges and previous-period comparison.
@@ -189,6 +191,14 @@ Deliver:
 Exit gate:
 
 - Every report fixture reconciles to source transactions to the cent.
+
+Evidence:
+
+- Inclusive ranges up to 366 days compare with the preceding equal period.
+- All breakdowns and exceptions are server-derived and store scoped.
+- Product, category, cashier, and margin reports use transaction snapshots.
+- CSV export retains spreadsheet-injection protection.
+- See `docs/REPORTING_AND_EXCEPTIONS.md`.
 
 ## Phase B - Inventory Operations
 

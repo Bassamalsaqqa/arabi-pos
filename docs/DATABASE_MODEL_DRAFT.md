@@ -254,6 +254,7 @@ transaction. Refund and void mutations remain Phase 4 work.
 | receipt_number    | VARCHAR(40)   | UNIQUE per store                       |
 | cash_session_id   | CHAR(26) FK   | nullable                               |
 | cashier_id        | CHAR(26) FK   |                                        |
+| cashier_name      | VARCHAR(160)  | immutable display-name snapshot        |
 | customer_id       | CHAR(26) FK   | nullable                               |
 | subtotal          | DECIMAL(12,2) |                                        |
 | discount          | DECIMAL(12,2) | default 0                              |
@@ -284,6 +285,8 @@ above. Indexes: `(store_id, created_at)`, `(store_id, status)`,
 | order_id                | CHAR(26) FK   | ON DELETE CASCADE                  |
 | product_id              | CHAR(26) FK   | nullable on delete SET NULL        |
 | name                    | VARCHAR(160)  | snapshot                           |
+| category_id_snapshot    | CHAR(26)      | nullable reporting snapshot        |
+| category_name_snapshot  | VARCHAR(160)  | nullable reporting snapshot        |
 | unit_price              | DECIMAL(12,2) | snapshot                           |
 | quantity                | DECIMAL(12,3) |                                    |
 | line_total              | DECIMAL(12,2) | computed at write                  |
@@ -487,6 +490,29 @@ Indexes: `(store_id, created_at)`, `(entity_type, entity_id)`,
 
 ---
 
+## `integration_incidents`
+
+Durable external-service failures requiring operational review. This is not an
+application-log replacement; it is the exception-inbox source for integrations.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | CHAR(26) PK | ULID |
+| store_id | CHAR(26) FK | tenant scope |
+| integration | VARCHAR(80) | provider or subsystem |
+| operation | VARCHAR(120) | attempted operation |
+| error_code | VARCHAR(120) | nullable machine code |
+| message | VARCHAR(500) | operator-safe summary |
+| context | JSON | nullable; must not contain secrets |
+| occurred_at | TIMESTAMP | incident time |
+| resolved_at | TIMESTAMP | nullable; unresolved while null |
+| created_at, updated_at | TIMESTAMP | |
+
+Index: `(store_id, resolved_at, occurred_at)`. Incidents are not hard deleted.
+Future integrations must create and resolve them from store-scoped services.
+
+---
+
 ## SaaS / billing tables (Phase 8+)
 
 Add only if SaaS demo becomes real:
@@ -503,6 +529,9 @@ Out of scope until billing is committed.
 
 - `order_items.name` / `unit_price` are snapshots. Renaming a product or
   changing its price never alters historical orders.
+- `orders.cashier_name` and
+  `order_items.category_id_snapshot/category_name_snapshot` preserve reporting
+  attribution after users or categories are renamed or deactivated.
 - `payments.amount` is final. Refunds are separate (negative) orders.
 - `supplier_bills.supplier_name` is a snapshot but the read API prefers the
   live `suppliers.name` for display, falling back to the snapshot. This
