@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\HeldOrderController;
 use App\Http\Controllers\Api\ModifierGroupController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\RegisterController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\StaffAccessController;
@@ -122,6 +123,13 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/stock-counts/{countId}/submit', [StockCountController::class, 'submit']);
             Route::post('/stock-counts/{countId}/approve', [StockCountController::class, 'approve']);
             Route::post('/stock-counts/{countId}/cancel', [StockCountController::class, 'cancel']);
+            Route::get('/purchase-orders', [PurchaseOrderController::class, 'index']);
+            Route::post('/purchase-orders', [PurchaseOrderController::class, 'store']);
+            Route::patch('/purchase-orders/{orderId}', [PurchaseOrderController::class, 'update']);
+            Route::post('/purchase-orders/{orderId}/send', [PurchaseOrderController::class, 'send']);
+            Route::post('/purchase-orders/{orderId}/cancel', [PurchaseOrderController::class, 'cancel']);
+            Route::post('/purchase-orders/{orderId}/receipts', [PurchaseOrderController::class, 'receive']);
+            Route::post('/purchase-orders/{orderId}/returns', [PurchaseOrderController::class, 'createReturn']);
 
             Route::get('/modifier-groups', [ModifierGroupController::class, 'index']);
             Route::post('/modifier-groups', [ModifierGroupController::class, 'store']);

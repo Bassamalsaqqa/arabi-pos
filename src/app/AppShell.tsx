@@ -1,6 +1,6 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, ListOrdered, LogOut, Package, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3, Repeat2, ClipboardList } from "lucide-react";
+import { LayoutDashboard, ListOrdered, LogOut, Package, PackageCheck, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3, Repeat2, ClipboardList } from "lucide-react";
 import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
 import { TopBarSlotProvider } from "@/app/TopBarSlot";
 import { AppTopBar } from "@/components/layout/AppTopBar";
@@ -50,6 +50,7 @@ const groups: NavGroup[] = [
       { to: "/cash-sessions", labelKey: "nav.cashSessions", icon: Wallet, ability: routeAbilities["/cash-sessions"] },
       { to: "/expenses", labelKey: "nav.expenses", icon: Receipt, ability: routeAbilities["/expenses"] },
       { to: "/supplier-bills", labelKey: "nav.supplierBills", icon: Truck, ability: routeAbilities["/supplier-bills"] },
+      { to: "/purchase-orders", labelKey: "nav.purchaseOrders", icon: PackageCheck, ability: routeAbilities["/purchase-orders"] },
       { to: "/customer-debts", labelKey: "nav.customerDebts", icon: Users, ability: routeAbilities["/customer-debts"] },
     ],
   },

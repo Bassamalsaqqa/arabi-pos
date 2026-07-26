@@ -223,6 +223,19 @@ quantity, and variance. Unique `(stock_count_id, product_id)`.
 Approved count lines are immutable. Non-zero variances post append-only stock
 movements with `reference_type = stock_count` and `reference_id = count id`.
 
+## Purchase Orders And Receiving
+
+- `purchase_orders`: store/supplier scope, sequential number, lifecycle,
+  expected date, supplier snapshot, estimated total, user/timestamps
+- `purchase_order_items`: product/SKU/unit snapshots, ordered and disposition
+  quantities, estimated cost, cumulative supplier returns
+- `purchase_receipts` and `purchase_receipt_items`: append-only idempotent
+  delivery headers and accepted/damaged/rejected/backordered cost snapshots
+- `supplier_returns` and `supplier_return_items`: append-only idempotent
+  physical returns bounded by net accepted stock
+- optional `supplier_bills.purchase_order_id` and `purchase_receipt_id` link
+  financial liability without changing receiving truth
+
 ---
 
 ## `cash_drawer_events` (append-only)

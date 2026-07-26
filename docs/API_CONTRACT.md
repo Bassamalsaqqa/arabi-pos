@@ -1020,6 +1020,29 @@ is frozen at creation, all lines require a non-negative physical count, and
 approval transactionally posts each non-zero variance exactly once to
 `stock_movements`. The backend rejects foreign-store product or line IDs.
 
+## Purchase Orders And Receiving
+
+TypeScript source types: `PurchaseOrder`, `PurchaseOrderItem`,
+`PurchaseReceipt`, `PurchaseReceiptItem`, `SupplierReturn`,
+`SupplierReturnItem`.
+
+Endpoints:
+
+- `GET /api/v1/purchase-orders`
+- `POST /api/v1/purchase-orders`
+- `PATCH /api/v1/purchase-orders/{id}` for drafts only
+- `POST /api/v1/purchase-orders/{id}/send`
+- `POST /api/v1/purchase-orders/{id}/cancel`
+- `POST /api/v1/purchase-orders/{id}/receipts`
+- `POST /api/v1/purchase-orders/{id}/returns`
+
+Receipt and return writes require `Idempotency-Key`. Receipt items contain
+accepted, damaged, rejected, backordered, and actual unit-cost values. Only
+accepted quantity increases stock. Optional supplier bills link to a specific
+order and receipt; ordered, received, and billed quantities remain separate
+facts. Supplier returns cannot exceed net accepted quantity and post immutable
+negative stock movements.
+
 ## Remaining Backend Blockers
 
 - Held tickets are a separate `HeldOrder` resource. Completed `Order` creation

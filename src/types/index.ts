@@ -238,7 +238,7 @@ export interface Product {
   recipe?: RecipeIngredient[];
 }
 
-export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale";
+export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return";
 
 export interface StockMovement {
   id: ID;
@@ -491,6 +491,32 @@ export interface SupplierBill {
   status: "unpaid" | "partial" | "paid";
   payments: SupplierBillPayment[];
   note?: string;
+  purchaseOrderId?: ID;
+  purchaseReceiptId?: ID;
+}
+
+export type PurchaseOrderStatus = "draft" | "sent" | "partial" | "received" | "cancelled";
+export interface PurchaseOrderItem {
+  id: ID; productId: ID; productName: string; sku?: string; unit: ProductUnit;
+  orderedQuantity: number; acceptedQuantity: number; damagedQuantity: number;
+  rejectedQuantity: number; returnedQuantity: number; estimatedUnitCost: number;
+}
+export interface PurchaseReceiptItem {
+  itemId: ID; acceptedQuantity: number; damagedQuantity: number; rejectedQuantity: number;
+  backorderedQuantity: number; unitCost: number;
+}
+export interface PurchaseReceipt {
+  id: ID; receivedAt: ISODate; supplierInvoiceNumber?: string; note?: string; items: PurchaseReceiptItem[];
+}
+export interface SupplierReturnItem { itemId: ID; quantity: number; unitCost: number }
+export interface SupplierReturn {
+  id: ID; status: "completed"; reason: string; returnedAt: ISODate; items: SupplierReturnItem[];
+}
+export interface PurchaseOrder {
+  id: ID; storeId: ID; orderNumber: string; supplierId: ID; supplierName: string;
+  status: PurchaseOrderStatus; expectedDate?: ISODate; estimatedTotal: number; note?: string;
+  createdAt: ISODate; sentAt?: ISODate; receivedAt?: ISODate; items: PurchaseOrderItem[];
+  receipts: PurchaseReceipt[]; returns: SupplierReturn[];
 }
 
 export interface Customer {

@@ -154,6 +154,7 @@ class SupplierBillController extends Controller
 
         return [
             'id' => $bill->id, 'storeId' => $bill->store_id, 'supplierId' => $bill->supplier_id,
+            'purchaseOrderId' => $bill->purchase_order_id, 'purchaseReceiptId' => $bill->purchase_receipt_id,
             'supplierName' => $bill->supplier_name, 'invoiceNumber' => $bill->invoice_number,
             'totalAmount' => $bill->total_amount, 'paidAmount' => $bill->paid_amount,
             'remainingAmount' => $bill->remaining_amount, 'dueDate' => $bill->due_date?->format('Y-m-d'),

@@ -506,3 +506,23 @@ phase's matching frontend.
 
 Next product phase is B2 purchase orders and receiving. Production must deploy
 the matching frontend and run `php artisan migrate --force` first.
+
+### 2026-07-26 - Purchase orders and receiving
+
+- Completed product roadmap B2 locally.
+- Added frozen draft/order snapshots and sent/partial/received/cancelled
+  lifecycle controls.
+- Added idempotent partial receipts with accepted, damaged, rejected,
+  backordered, and reviewed-cost values. Accepted stock posts transactionally.
+- Added optional receipt-to-supplier-bill linkage without conflating
+  procurement, receiving, and accounts payable.
+- Added bounded idempotent supplier returns and inventory reversals.
+- Added `/purchase-orders` and `docs/PURCHASE_ORDERS.md`.
+- Verification passed: strict TypeScript; production build; 63 Vitest tests;
+  ESLint with 24 existing warnings and no errors; Pint; 64 Laravel tests / 619
+  assertions with one MySQL-only concurrency test skipped by SQLite; and all 8
+  real-API Playwright tests.
+
+Next product phase is B3 catalog productivity. Deploy migration
+`2026_07_26_130000_create_purchase_order_tables.php` with the matching
+frontend before pilot use.

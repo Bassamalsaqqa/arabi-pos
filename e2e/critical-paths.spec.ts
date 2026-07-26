@@ -151,7 +151,7 @@ test("owner can render every merchant feature route without runtime or server er
   const routes = [
     "/", "/pos", "/orders", "/categories", "/products", "/modifiers",
     "/cash-sessions", "/reports", "/expenses", "/supplier-bills",
-    "/customer-debts", "/stock-counts", "/settings", "/users",
+    "/customer-debts", "/stock-counts", "/purchase-orders", "/settings", "/users",
   ];
   for (const route of routes) {
     await page.goto(route);

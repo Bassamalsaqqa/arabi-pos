@@ -94,4 +94,9 @@ class Store extends Model
     {
         return $this->hasMany(SupplierBill::class);
     }
+
+    public function purchaseOrders(): HasMany
+    {
+        return $this->hasMany(PurchaseOrder::class);
+    }
 }

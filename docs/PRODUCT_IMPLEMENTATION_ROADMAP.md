@@ -220,10 +220,22 @@ Evidence:
 
 ### B2. Purchase Orders And Receiving
 
+Status: complete locally on 2026-07-26.
+
 - Draft/sent/partial/received/cancelled purchase orders.
 - Partial receiving, damaged/rejected/backordered quantities, cost review, and
   supplier returns.
 - Supplier invoice linkage without conflating ordered and billed quantities.
+
+Evidence:
+
+- Sent lines freeze product, unit, ordered quantity, and estimated cost.
+- Idempotent receipts record accepted, damaged, rejected, backordered, and
+  reviewed-cost values; only accepted quantity increases stock.
+- Optional supplier bills link to the exact order and receipt while remaining
+  independent accounts-payable records.
+- Supplier returns are bounded, idempotent, audited inventory reversals.
+- See `docs/PURCHASE_ORDERS.md`.
 
 ### B3. Catalog Productivity
 

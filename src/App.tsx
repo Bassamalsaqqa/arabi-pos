@@ -34,6 +34,7 @@ const CustomerDebtsPage = lazy(() => import("@/features/customer-debts/CustomerD
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
 const UsersPage = lazy(() => import("@/features/users/UsersPage"));
 const StockCountsPage = lazy(() => import("@/features/stock-counts/StockCountsPage"));
+const PurchaseOrdersPage = lazy(() => import("@/features/purchase-orders/PurchaseOrdersPage"));
 const AdminLoginPage = lazy(() => import("@/features/admin/AdminLoginPage"));
 const AdminDashboardPage = lazy(() => import("@/features/admin/AdminDashboardPage"));
 const AdminOverviewPage = lazy(() => import("@/features/admin/AdminOverviewPage"));
@@ -101,6 +102,7 @@ const App = () => (
                   <Route path="/settings" element={<Protected ability="settings.manage"><SettingsPage /></Protected>} />
                   <Route path="/users" element={<Protected ability="users.manage"><UsersPage /></Protected>} />
                   <Route path="/stock-counts" element={<Protected ability="inventory.read"><StockCountsPage /></Protected>} />
+                  <Route path="/purchase-orders" element={<Protected ability="inventory.read"><PurchaseOrdersPage /></Protected>} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
                 </Suspense>
