@@ -26,6 +26,23 @@ class PlatformAdminApiTest extends TestCase
             ->assertJsonPath('data.email', $admin->email);
     }
 
+    public function test_admin_controls_audited_minimum_password_length(): void
+    {
+        $token = $this->adminToken();
+        $this->withToken($token)->getJson('/api/v1/admin/settings/security')
+            ->assertOk()->assertJsonPath('data.minimumPasswordLength', 6);
+        $this->withToken($token)->patchJson('/api/v1/admin/settings/security', ['minimumPasswordLength' => 8])
+            ->assertOk()->assertJsonPath('data.minimumPasswordLength', 8);
+        $this->assertDatabaseHas('platform_settings', ['key' => 'security.password']);
+        $this->assertDatabaseHas('platform_audit_logs', ['action' => 'platform.security.updated']);
+
+        $payload = $this->tenantPayload();
+        $payload['ownerPassword'] = '1234567';
+        $this->withToken($token)->postJson('/api/v1/admin/tenants', $payload)->assertUnprocessable();
+        $payload['ownerPassword'] = '12345678';
+        $this->withToken($token)->postJson('/api/v1/admin/tenants', $payload)->assertCreated();
+    }
+
     public function test_merchant_token_cannot_access_platform_admin_routes(): void
     {
         [$tenant, $user] = $this->merchant();

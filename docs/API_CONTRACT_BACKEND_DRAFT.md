@@ -406,7 +406,8 @@ merchant tokens are rejected even though both use Sanctum.
 ### `GET /admin/auth/me` / `POST /admin/auth/logout`.
 ### `GET /admin/tenants` — list of `Tenant`.
 ### `POST /admin/tenants` — atomically creates tenant, initial store, and owner.
-Requires `ownerPassword` with at least 12 characters.
+Requires `ownerPassword` meeting the platform password policy (6 characters
+by default; configurable from 6 through 64 by a platform administrator).
 ### `GET /admin/tenants/{id}` — tenant with stores and users.
 ### `PATCH /admin/tenants/{id}` — profile, status, or plan. Suspension revokes merchant tokens.
 ### `POST /admin/tenants/{id}/stores` — creates a branch and grants owner/manager membership.

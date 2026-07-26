@@ -10,6 +10,7 @@ export const routeAbilities = {
   "/customer-debts": "pos.sell",
   "/reports": "reports.read",
   "/settings": "settings.manage",
+  "/stock-counts": "inventory.read",
   "/users": "users.manage",
 } as const;
 

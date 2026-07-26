@@ -18,6 +18,7 @@ export interface AdminUser {
 }
 
 const ADMIN_LS_KEY = "pos.admin";
+let mockMinimumPasswordLength = 6;
 
 export class DuplicateCompanyCodeError extends Error {
   constructor() { super("admin/duplicate-company-code"); this.name = "DuplicateCompanyCodeError"; }
@@ -42,7 +43,7 @@ export interface CreateTenantPayload {
   ownerName: string;
   ownerUsername: string;
   ownerEmail?: string;
-  ownerPassword?: string;
+  ownerPassword: string;
   plan?: TenantPlan;
   status?: TenantStatus;
   billingStatus?: TenantBillingStatus;
@@ -91,6 +92,11 @@ function recountTenant(tenantId: string) {
 }
 
 export const adminApi = {
+  getSecuritySettings: () => ok({ minimumPasswordLength: mockMinimumPasswordLength }),
+  updateSecuritySettings: (settings: { minimumPasswordLength: number }) => {
+    mockMinimumPasswordLength = Math.min(64, Math.max(6, Math.trunc(settings.minimumPasswordLength)));
+    return ok({ minimumPasswordLength: mockMinimumPasswordLength });
+  },
   login: async (_email: string, _password: string) => {
     const u: AdminUser = { id: "admin_1", name: "Platform Admin", email: "admin@cashier.app" };
     localStorage.setItem(ADMIN_LS_KEY, JSON.stringify(u));
@@ -131,7 +137,11 @@ export const adminApi = {
     const companyCode = requireField(payload.companyCode, "companyCode").toLowerCase();
     const ownerName = requireField(payload.ownerName, "ownerName");
     const ownerUsername = requireField(payload.ownerUsername, "ownerUsername").toLowerCase();
+    const ownerPassword = requireField(payload.ownerPassword, "ownerPassword");
     const branchName = requireField(payload.branchName, "branchName");
+    if (ownerPassword.length < mockMinimumPasswordLength) {
+      throw new ValidationError("ownerPassword");
+    }
 
     if (tenants.some((t) => (t.companyCode ?? "").toLowerCase() === companyCode)) {
       throw new DuplicateCompanyCodeError();

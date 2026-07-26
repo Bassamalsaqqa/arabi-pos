@@ -204,8 +204,19 @@ Evidence:
 
 ### B1. Stock Counts
 
+Status: complete locally on 2026-07-26.
+
 - Full and cycle counts, count snapshots, scanned/manual entries, variance
   review, approval, and ledger posting.
+
+Evidence:
+
+- Full counts snapshot all active tracked products; cycle counts require an
+  explicit store-scoped selection.
+- Barcode/SKU scanning and manual decimal entry share the same count-line API.
+- Approval is transactional, row-locked, idempotent, and posts one immutable
+  correction movement per non-zero variance.
+- See `docs/STOCK_COUNTS.md`.
 
 ### B2. Purchase Orders And Receiving
 

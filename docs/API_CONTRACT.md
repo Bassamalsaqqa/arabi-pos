@@ -1010,6 +1010,16 @@ Invariants:
 - CSV output includes a UTF-8 BOM and neutralizes spreadsheet formula prefixes
   in all user-controlled cells.
 
+## Stock Counts
+
+TypeScript source types: `StockCount`, `StockCountItem`, `StockCountStatus`.
+
+Endpoints and lifecycle are defined in `docs/STOCK_COUNTS.md`. Count documents
+and line snapshots are store scoped and never hard deleted. Expected quantity
+is frozen at creation, all lines require a non-negative physical count, and
+approval transactionally posts each non-zero variance exactly once to
+`stock_movements`. The backend rejects foreign-store product or line IDs.
+
 ## Remaining Backend Blockers
 
 - Held tickets are a separate `HeldOrder` resource. Completed `Order` creation

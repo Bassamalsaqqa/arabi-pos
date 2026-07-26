@@ -151,7 +151,7 @@ test("owner can render every merchant feature route without runtime or server er
   const routes = [
     "/", "/pos", "/orders", "/categories", "/products", "/modifiers",
     "/cash-sessions", "/reports", "/expenses", "/supplier-bills",
-    "/customer-debts", "/settings", "/users",
+    "/customer-debts", "/stock-counts", "/settings", "/users",
   ];
   for (const route of routes) {
     await page.goto(route);
@@ -177,7 +177,7 @@ test("platform admin can render every administration route without runtime or se
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/admin$/);
 
-  for (const route of ["/admin", "/admin/tenants", "/admin/plans", "/admin/subscriptions", "/admin/invoices", "/admin/audit"]) {
+  for (const route of ["/admin", "/admin/tenants", "/admin/plans", "/admin/subscriptions", "/admin/invoices", "/admin/audit", "/admin/settings"]) {
     await page.goto(route);
     await expect(page.locator("#root")).not.toBeEmpty();
     await expect(page.getByText("Something went wrong")).toHaveCount(0);

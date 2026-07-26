@@ -100,7 +100,7 @@ export function CreateTenantSheet({ open, onOpenChange }: CreateProps) {
                 <Input type="email" value={form.ownerEmail ?? ""} onChange={(e) => set("ownerEmail", e.target.value)} dir="ltr" required />
               </Field>
               <Field label={t("login.password")} required>
-                <Input type="password" minLength={12} value={form.ownerPassword ?? ""} onChange={(e) => set("ownerPassword", e.target.value)} dir="ltr" required />
+                <Input type="password" minLength={6} value={form.ownerPassword ?? ""} onChange={(e) => set("ownerPassword", e.target.value)} dir="ltr" required />
               </Field>
             </FieldRow>
           </Section>

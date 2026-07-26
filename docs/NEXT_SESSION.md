@@ -481,3 +481,28 @@ phase's matching frontend.
   archival commands for the current Hostinger paths.
 - The public `api/` and `old/` directories are leftovers, not active release
   inputs. Archive them only after the updated release passes smoke tests.
+
+### 2026-07-26 - Password policy and stock counts
+
+- Replaced the fixed production 12-character merchant password rule with an
+  audited platform setting, default/minimum 6 and maximum 64.
+- Added the platform-admin Security menu. Policy changes affect future user
+  creation/password changes and never rewrite existing hashes.
+- Completed product roadmap B1 with full/cycle counts, frozen product and
+  expected-quantity snapshots, scanner/manual entry, completeness checks,
+  variance review, cancellation, and idempotent transactional approval.
+- Count variances post one append-only correction movement per changed product
+  and preserve legitimate ledger activity after the count snapshot.
+- Added `docs/PASSWORD_POLICY.md`, `docs/STOCK_COUNTS.md`, platform settings and
+  stock count migrations.
+- Corrected Hostinger quick-update ordering: Composer must run before the first
+  Artisan command after new source is uploaded, avoiding stale dev-provider
+  discovery such as the harmless Pail error observed during the July 26 update.
+- Final verification passed: strict TypeScript; production build; 63 Vitest
+  tests; ESLint with 24 existing Fast Refresh warnings and no errors; Pint; 62
+  Laravel tests / 593 assertions with one MySQL-only concurrency test skipped
+  by SQLite; all 8 real-API Playwright tests, including the stock-count and
+  platform-security route sweeps.
+
+Next product phase is B2 purchase orders and receiving. Production must deploy
+the matching frontend and run `php artisan migrate --force` first.

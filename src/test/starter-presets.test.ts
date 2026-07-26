@@ -8,7 +8,7 @@ describe("starter presets", () => {
     const code = `mkt-${Date.now()}`;
     const res = await api.admin.createTenant({
       name: "Mkt", companyCode: code, ownerName: "O", ownerUsername: "owner",
-      branchName: "Main", status: "active", preset: "market",
+      ownerPassword: "owner1", branchName: "Main", status: "active", preset: "market",
     });
     await api.auth.login(code, "owner", "x");
     await api.auth.selectStore(res.store.id);
@@ -24,7 +24,7 @@ describe("starter presets", () => {
     const code = `bk-${Date.now()}`;
     const res = await api.admin.createTenant({
       name: "BK", companyCode: code, ownerName: "O", ownerUsername: "owner",
-      branchName: "Main", status: "active", preset: "blank",
+      ownerPassword: "owner1", branchName: "Main", status: "active", preset: "blank",
     });
     await api.auth.login(code, "owner", "x");
     await api.auth.selectStore(res.store.id);
@@ -37,7 +37,7 @@ describe("starter presets", () => {
   it("created branch with preset is store-scoped", async () => {
     const a = await api.admin.createTenant({
       name: "A", companyCode: `a-${Date.now()}`, ownerName: "O", ownerUsername: "owner",
-      branchName: "Main", status: "active", preset: "cafe",
+      ownerPassword: "owner1", branchName: "Main", status: "active", preset: "cafe",
     });
     const b = await api.admin.createTenantStore(a.tenant.id, { name: "Second", preset: "bakery" });
     await api.auth.login(a.tenant.companyCode!, "owner", "x");

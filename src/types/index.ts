@@ -290,6 +290,17 @@ export interface CashSession {
   closeApprovedByUserId?: ID;
 }
 
+export type StockCountStatus = "counting" | "review" | "approved" | "cancelled";
+export interface StockCountItem {
+  id: ID; productId: ID; productName: string; sku?: string; barcode?: string; unit: ProductUnit;
+  expectedQuantity: number; countedQuantity?: number; variance?: number;
+}
+export interface StockCount {
+  id: ID; storeId: ID; name: string; type: "full" | "cycle"; status: StockCountStatus;
+  notes?: string; createdAt: ISODate; startedAt?: ISODate; submittedAt?: ISODate; approvedAt?: ISODate;
+  items: StockCountItem[];
+}
+
 export type CashDrawerEventType =
   | "opening_float"
   | "sale"

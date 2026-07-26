@@ -122,7 +122,7 @@ class IdentityApiTest extends TestCase
             ->assertJsonPath('data.role', 'manager');
     }
 
-    public function test_production_user_creation_requires_twelve_character_password(): void
+    public function test_user_creation_requires_configured_minimum_password_length(): void
     {
         [$tenant, $owner] = $this->identity('owner');
         $token = $this->login($tenant, $owner);
@@ -132,7 +132,7 @@ class IdentityApiTest extends TestCase
         $response = $this->withToken($token)->postJson('/api/v1/users', [
             'name' => 'Production Cashier',
             'username' => 'production-cashier',
-            'password' => 'password1',
+            'password' => '12345',
             'role' => 'cashier',
         ]);
         config(['app.env' => $environment]);
@@ -140,7 +140,7 @@ class IdentityApiTest extends TestCase
         $response
             ->assertUnprocessable()
             ->assertJsonPath('error.code', 'validation_failed')
-            ->assertJsonPath('error.fields.password.0', 'The password field must be at least 12 characters.');
+            ->assertJsonPath('error.fields.password.0', 'The password field must be at least 6 characters.');
     }
 
     public function test_user_management_protects_self_and_last_owner(): void

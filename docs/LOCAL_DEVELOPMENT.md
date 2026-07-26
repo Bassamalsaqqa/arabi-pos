@@ -60,7 +60,8 @@ MySQL-family transaction checks. CI also runs the Laravel suite against MySQL
 
 Never deploy these development credentials or copy the local SQLite database to
 Hostinger. Production credentials are created interactively and require at
-least 12 characters.
+least 6 characters by default. The platform administrator can change this
+policy under Admin Security settings.
 
 ## Verification
 

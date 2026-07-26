@@ -18,6 +18,7 @@ const ar = {
   "nav.supplierBills": "فواتير الموردين",
   "nav.customerDebts": "ديون العملاء",
   "nav.settings": "إعدادات المتجر",
+  "nav.stockCounts": "جرد المخزون",
   "nav.users": "المستخدمون والصلاحيات",
   "nav.orders": "الطلبات",
  "nav.logout": "تسجيل الخروج",
@@ -595,6 +596,7 @@ const ar = {
   "admin.nav.subscriptions": "الاشتراكات",
   "admin.nav.invoices": "الفواتير",
   "admin.nav.audit": "سجل النشاط",
+  "admin.nav.settings": "إعدادات الأمان",
 
   "admin.overview.title": "نظرة عامة على المنصة",
   "admin.overview.subtitle": "ملخص الشركات والاشتراكات والفوترة",
@@ -701,6 +703,7 @@ const en: Record<TranslationKey, string> = {
   "nav.supplierBills": "Supplier Bills",
   "nav.customerDebts": "Customer Debts",
   "nav.settings": "Store Settings",
+  "nav.stockCounts": "Stock Counts",
   "nav.users": "Users & Roles",
   "nav.orders": "Orders",
  "nav.logout": "Logout",
@@ -1264,6 +1267,7 @@ const en: Record<TranslationKey, string> = {
   "admin.nav.subscriptions": "Subscriptions",
   "admin.nav.invoices": "Invoices",
   "admin.nav.audit": "Audit log",
+  "admin.nav.settings": "Security",
 
   "admin.overview.title": "Platform overview",
   "admin.overview.subtitle": "Tenants, subscriptions and billing summary",

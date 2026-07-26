@@ -33,6 +33,7 @@ const SupplierBillsPage = lazy(() => import("@/features/supplier-bills/SupplierB
 const CustomerDebtsPage = lazy(() => import("@/features/customer-debts/CustomerDebtsPage"));
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
 const UsersPage = lazy(() => import("@/features/users/UsersPage"));
+const StockCountsPage = lazy(() => import("@/features/stock-counts/StockCountsPage"));
 const AdminLoginPage = lazy(() => import("@/features/admin/AdminLoginPage"));
 const AdminDashboardPage = lazy(() => import("@/features/admin/AdminDashboardPage"));
 const AdminOverviewPage = lazy(() => import("@/features/admin/AdminOverviewPage"));
@@ -40,6 +41,7 @@ const AdminPlansPage = lazy(() => import("@/features/admin/AdminPlansPage"));
 const AdminSubscriptionsPage = lazy(() => import("@/features/admin/AdminSubscriptionsPage"));
 const AdminInvoicesPage = lazy(() => import("@/features/admin/AdminInvoicesPage"));
 const AdminAuditPage = lazy(() => import("@/features/admin/AdminAuditPage"));
+const AdminSettingsPage = lazy(() => import("@/features/admin/AdminSettingsPage"));
 
 const Admin = ({ children }: { children: React.ReactNode }) => (
   <AdminProtectedRoute>{children}</AdminProtectedRoute>
@@ -84,6 +86,7 @@ const App = () => (
                   <Route path="/admin/subscriptions" element={<Admin><AdminSubscriptionsPage /></Admin>} />
                   <Route path="/admin/invoices" element={<Admin><AdminInvoicesPage /></Admin>} />
                   <Route path="/admin/audit" element={<Admin><AdminAuditPage /></Admin>} />
+                  <Route path="/admin/settings" element={<Admin><AdminSettingsPage /></Admin>} />
                   <Route path="/" element={<Protected><DashboardPage /></Protected>} />
                   <Route path="/pos" element={<Protected ability="pos.sell"><PosPage /></Protected>} />
                   <Route path="/orders" element={<Protected ability="pos.sell"><OrdersPage /></Protected>} />
@@ -97,6 +100,7 @@ const App = () => (
                   <Route path="/customer-debts" element={<Protected ability="pos.sell"><CustomerDebtsPage /></Protected>} />
                   <Route path="/settings" element={<Protected ability="settings.manage"><SettingsPage /></Protected>} />
                   <Route path="/users" element={<Protected ability="users.manage"><UsersPage /></Protected>} />
+                  <Route path="/stock-counts" element={<Protected ability="inventory.read"><StockCountsPage /></Protected>} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
                 </Suspense>

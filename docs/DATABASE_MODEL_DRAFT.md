@@ -213,6 +213,16 @@ No soft delete. Indexes: `(store_id, status)`,
 `UNIQUE (store_id, opened_by_user_id) WHERE status='open'` (enforced via
 partial unique or app-level check; MySQL needs functional/generated column).
 
+## `stock_counts` and `stock_count_items`
+
+`stock_counts` stores the store, full/cycle type, name, status, creator,
+submitter, approver, notes, and lifecycle timestamps. `stock_count_items`
+snapshots product id/name/SKU/barcode/unit, expected quantity, counted
+quantity, and variance. Unique `(stock_count_id, product_id)`.
+
+Approved count lines are immutable. Non-zero variances post append-only stock
+movements with `reference_type = stock_count` and `reference_id = count id`.
+
 ---
 
 ## `cash_drawer_events` (append-only)

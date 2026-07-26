@@ -15,6 +15,7 @@ describe("admin tenant lifecycle", () => {
       companyCode: code,
       ownerName: "Owner One",
       ownerUsername: "owner1",
+      ownerPassword: "owner1",
       branchName: "Main",
     });
     expect(res.tenant.companyCode).toBe(code);
@@ -27,9 +28,9 @@ describe("admin tenant lifecycle", () => {
 
   it("rejects duplicate company codes", async () => {
     const code = `dup-${Date.now()}`;
-    await api.admin.createTenant({ name: "X", companyCode: code, ownerName: "O", ownerUsername: "owner", branchName: "Main" });
+    await api.admin.createTenant({ name: "X", companyCode: code, ownerName: "O", ownerUsername: "owner", ownerPassword: "owner1", branchName: "Main" });
     await expect(
-      api.admin.createTenant({ name: "Y", companyCode: code, ownerName: "O", ownerUsername: "owner", branchName: "Main" }),
+      api.admin.createTenant({ name: "Y", companyCode: code, ownerName: "O", ownerUsername: "owner", ownerPassword: "owner1", branchName: "Main" }),
     ).rejects.toBeInstanceOf(DuplicateCompanyCodeError);
   });
 
@@ -37,7 +38,7 @@ describe("admin tenant lifecycle", () => {
     const code = `lognow-${Date.now()}`;
     await api.admin.createTenant({
       name: "Login Now", companyCode: code, ownerName: "O", ownerUsername: "ownerx",
-      branchName: "Main", status: "active",
+      ownerPassword: "owner1", branchName: "Main", status: "active",
     });
     const session = await api.auth.login(code, "ownerx", "anything");
     expect(session.tenant.companyCode).toBe(code);
@@ -48,7 +49,7 @@ describe("admin tenant lifecycle", () => {
     const code = `sus-${Date.now()}`;
     await api.admin.createTenant({
       name: "Sus", companyCode: code, ownerName: "O", ownerUsername: "owner",
-      branchName: "Main", status: "suspended",
+      ownerPassword: "owner1", branchName: "Main", status: "suspended",
     });
     await expect(api.auth.login(code, "owner", "x")).rejects.toBeInstanceOf(TenantSuspendedError);
   });
@@ -57,7 +58,7 @@ describe("admin tenant lifecycle", () => {
     const code = `mb-${Date.now()}`;
     const created = await api.admin.createTenant({
       name: "Multi", companyCode: code, ownerName: "O", ownerUsername: "owner",
-      branchName: "Main",
+      ownerPassword: "owner1", branchName: "Main",
     });
     const branch = await api.admin.createTenantStore(created.tenant.id, { name: "Second" });
     expect(branch.tenantId).toBe(created.tenant.id);
@@ -69,8 +70,8 @@ describe("admin tenant lifecycle", () => {
   });
 
   it("listTenantStores returns only that tenant's stores", async () => {
-    const a = await api.admin.createTenant({ name: "A", companyCode: `a-${Date.now()}`, ownerName: "O", ownerUsername: "owner", branchName: "M" });
-    const b = await api.admin.createTenant({ name: "B", companyCode: `b-${Date.now()}`, ownerName: "O", ownerUsername: "owner", branchName: "M" });
+    const a = await api.admin.createTenant({ name: "A", companyCode: `a-${Date.now()}`, ownerName: "O", ownerUsername: "owner", ownerPassword: "owner1", branchName: "M" });
+    const b = await api.admin.createTenant({ name: "B", companyCode: `b-${Date.now()}`, ownerName: "O", ownerUsername: "owner", ownerPassword: "owner1", branchName: "M" });
     const aStores = await api.admin.listTenantStores(a.tenant.id);
     expect(aStores.every((s) => s.tenantId === a.tenant.id)).toBe(true);
     expect(aStores.find((s) => s.tenantId === b.tenant.id)).toBeUndefined();

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\Admin\AdminAuthController;
 use App\Http\Controllers\Api\Admin\PlatformBillingController;
+use App\Http\Controllers\Api\Admin\PlatformSettingsController;
 use App\Http\Controllers\Api\Admin\TenantController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashSessionController;
@@ -15,6 +16,7 @@ use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\RegisterController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\StaffAccessController;
+use App\Http\Controllers\Api\StockCountController;
 use App\Http\Controllers\Api\StoreController;
 use App\Http\Controllers\Api\SupplierBillController;
 use App\Http\Controllers\Api\UserController;
@@ -72,6 +74,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/invoices/{invoiceId}/pay', [PlatformBillingController::class, 'payInvoice']);
         Route::post('/invoices/{invoiceId}/void', [PlatformBillingController::class, 'voidInvoice']);
         Route::get('/audit-logs', [PlatformBillingController::class, 'audits']);
+        Route::get('/settings/security', [PlatformSettingsController::class, 'show']);
+        Route::patch('/settings/security', [PlatformSettingsController::class, 'update']);
     });
 
     Route::middleware(['auth:sanctum', 'account.active'])->group(function (): void {
@@ -112,6 +116,12 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/products/{productId}/restore', [ProductController::class, 'restore']);
             Route::get('/products/{productId}/stock-movements', [ProductController::class, 'movements']);
             Route::post('/products/{productId}/stock-movements', [ProductController::class, 'adjustStock']);
+            Route::get('/stock-counts', [StockCountController::class, 'index']);
+            Route::post('/stock-counts', [StockCountController::class, 'store']);
+            Route::patch('/stock-counts/{countId}/items/{itemId}', [StockCountController::class, 'updateItem']);
+            Route::post('/stock-counts/{countId}/submit', [StockCountController::class, 'submit']);
+            Route::post('/stock-counts/{countId}/approve', [StockCountController::class, 'approve']);
+            Route::post('/stock-counts/{countId}/cancel', [StockCountController::class, 'cancel']);
 
             Route::get('/modifier-groups', [ModifierGroupController::class, 'index']);
             Route::post('/modifier-groups', [ModifierGroupController::class, 'store']);

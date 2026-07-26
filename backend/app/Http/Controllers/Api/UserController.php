@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Models\User;
+use App\Support\PasswordPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,7 @@ class UserController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, PasswordPolicy $passwords): JsonResponse
     {
         $this->authorizeManagement($request);
         $store = $this->currentStore($request);
@@ -34,7 +35,7 @@ class UserController extends Controller
                 Rule::unique('users')->where(fn ($query) => $query->where('tenant_id', $store->tenant_id)),
             ],
             'email' => ['nullable', 'email', 'max:190'],
-            'password' => ['required', 'string', 'min:'.(config('app.env') === 'production' ? 12 : 8), 'max:255'],
+            'password' => ['required', 'string', $passwords->rule(), 'max:255'],
             'role' => ['required', Rule::in(['owner', 'manager', 'cashier'])],
             'pin' => ['nullable', 'string', 'regex:/^[0-9]{4,6}$/'],
         ]);
@@ -61,7 +62,7 @@ class UserController extends Controller
         return response()->json(['data' => $this->data($member)], 201);
     }
 
-    public function update(Request $request, string $userId): JsonResponse
+    public function update(Request $request, string $userId, PasswordPolicy $passwords): JsonResponse
     {
         $this->authorizeManagement($request);
         $store = $this->currentStore($request);
@@ -74,7 +75,7 @@ class UserController extends Controller
             ],
             'role' => ['sometimes', Rule::in(['owner', 'manager', 'cashier'])],
             'active' => ['sometimes', 'boolean'],
-            'password' => ['sometimes', 'required', 'string', 'min:'.(config('app.env') === 'production' ? 12 : 8), 'max:255'],
+            'password' => ['sometimes', 'required', 'string', $passwords->rule(), 'max:255'],
             'pin' => ['sometimes', 'nullable', 'string', 'regex:/^[0-9]{4,6}$/'],
         ]);
 

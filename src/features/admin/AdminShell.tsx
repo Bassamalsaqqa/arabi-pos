@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Shield, LogOut, LayoutDashboard, Building2, Layers, RefreshCw, FileText, ScrollText, Sparkles } from "lucide-react";
+import { Shield, LogOut, LayoutDashboard, Building2, Layers, RefreshCw, FileText, ScrollText, Sparkles, Settings } from "lucide-react";
 import { LangSwitch } from "@/components/LangSwitch";
 import { Button } from "@/components/ui/button";
 import { SunMoonSwitch } from "@/components/SunMoonSwitch";
@@ -26,6 +26,7 @@ const NAV: NavEntry[] = [
   { to: "/admin/subscriptions", label: "admin.nav.subscriptions", icon: <RefreshCw className="h-4 w-4" /> },
   { to: "/admin/invoices", label: "admin.nav.invoices", icon: <FileText className="h-4 w-4" /> },
   { to: "/admin/audit", label: "admin.nav.audit", icon: <ScrollText className="h-4 w-4" /> },
+  { to: "/admin/settings", label: "admin.nav.settings", icon: <Settings className="h-4 w-4" /> },
 ];
 
 export function AdminShell({ children }: { children: ReactNode }) {

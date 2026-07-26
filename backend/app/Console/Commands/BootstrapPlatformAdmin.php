@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\PlatformAdmin;
+use App\Support\PasswordPolicy;
 use Illuminate\Console\Command;
 
 class BootstrapPlatformAdmin extends Command
@@ -11,9 +12,9 @@ class BootstrapPlatformAdmin extends Command
 
     protected $description = 'Create or update the initial platform administrator';
 
-    public function handle(): int
+    public function handle(PasswordPolicy $policy): int
     {
-        $minimum = config('app.env') === 'production' ? 12 : 8;
+        $minimum = $policy->minimum();
         $password = $this->option('password') ?: $this->secret("Password (minimum {$minimum} characters)");
         if (! is_string($password) || strlen($password) < $minimum) {
             $this->error("Password must contain at least {$minimum} characters.");

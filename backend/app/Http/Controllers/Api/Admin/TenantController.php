@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CatalogPresetService;
+use App\Support\PasswordPolicy;
 use App\Support\PlatformBillingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,7 +36,7 @@ class TenantController extends Controller
         ]]);
     }
 
-    public function store(Request $request, CatalogPresetService $presets, PlatformBillingService $billing): JsonResponse
+    public function store(Request $request, CatalogPresetService $presets, PlatformBillingService $billing, PasswordPolicy $passwords): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:160'],
@@ -44,7 +45,7 @@ class TenantController extends Controller
             'ownerName' => ['required', 'string', 'max:120'],
             'ownerUsername' => ['required', 'string', 'max:80'],
             'ownerEmail' => ['required', 'email', 'max:190', 'unique:tenants,owner_email'],
-            'ownerPassword' => ['required', 'string', 'min:'.(config('app.env') === 'production' ? 12 : 8), 'max:255'],
+            'ownerPassword' => ['required', 'string', $passwords->rule(), 'max:255'],
             'plan' => ['sometimes', Rule::in(['trial', 'basic', 'pro'])],
             'status' => ['sometimes', Rule::in(['trial', 'active', 'suspended'])],
             'city' => ['nullable', 'string', 'max:80'],

@@ -336,6 +336,7 @@ export const products: Product[] = [
 ];
 
 export const stockMovements: import("@/types").StockMovement[] = [];
+export const stockCounts: import("@/types").StockCount[] = [];
 
 // ============================================================================
 // Customers / debts / suppliers / bills / cash sessions / expenses / orders

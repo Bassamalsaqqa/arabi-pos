@@ -40,6 +40,11 @@ class Store extends Model
         return $this->hasMany(Product::class);
     }
 
+    public function stockCounts(): HasMany
+    {
+        return $this->hasMany(StockCount::class);
+    }
+
     public function modifierGroups(): HasMany
     {
         return $this->hasMany(ModifierGroup::class);

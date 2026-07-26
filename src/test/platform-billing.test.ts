@@ -7,6 +7,7 @@ async function makeTenant(suffix: string) {
     companyCode: `co-${suffix}`,
     ownerName: "Owner",
     ownerUsername: `owner-${suffix}`,
+    ownerPassword: "owner1",
     branchName: "Main",
     plan: "basic",
     status: "active",

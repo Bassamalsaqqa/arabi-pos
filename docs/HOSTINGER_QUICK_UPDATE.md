@@ -50,8 +50,8 @@ Then run each command and stop if any command reports an error:
 
 ```bash
 cd ~/domains/palsync.net/arabi-pos/backend
-php artisan down --retry=60
 composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
+php artisan down --retry=60
 php artisan migrate --force
 php artisan optimize:clear
 php artisan config:cache
@@ -108,4 +108,3 @@ mv ~/domains/palsync.net/public_html/pos/old ~/backups/pos-public-stale-2026-07-
 ```
 
 This cleanup is optional and should be performed only once.
-
