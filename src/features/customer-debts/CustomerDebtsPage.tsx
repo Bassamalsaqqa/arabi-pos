@@ -1,167 +1,152 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/services/api";
-import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
-import { useMoney } from "@/hooks/useMoney";
-import { PageContainer, PageHeader, StatTile, EmptyState } from "@/components/PageHeader";
-import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Users, ArrowDownLeft, ArrowUpRight, X } from "lucide-react";
+import { Archive, Plus, RotateCcw, Search, Users } from "lucide-react";
 import { toast } from "sonner";
-import type { Customer } from "@/types";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { useI18n } from "@/i18n/I18nProvider";
+import { useMoney } from "@/hooks/useMoney";
+import { api } from "@/services/api";
+import type { Customer, CustomerDebt, CustomerInput } from "@/types";
+import { CustomerAccountPanel } from "./components/CustomerAccountPanel";
+import { CustomerFormDialog } from "./components/CustomerFormDialog";
+import { CustomerPaymentDialog } from "./components/CustomerPaymentDialog";
+import { CustomerPaymentReceiptDialog } from "./components/CustomerPaymentReceiptDialog";
 
 export default function CustomerDebtsPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const money = useMoney();
-  const qc = useQueryClient();
-  const { data: customers = [] } = useQuery({ queryKey: ["customers"], queryFn: () => api.customerDebts.listCustomers() });
-  const { data: total = 0 } = useQuery({ queryKey: ["debts", "outstanding"], queryFn: () => api.customerDebts.totalOutstanding() });
-  const [openAdd, setOpenAdd] = useState(false);
-  const [selected, setSelected] = useState<Customer | null>(null);
-  const [openPay, setOpenPay] = useState(false);
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [editing, setEditing] = useState<Customer | null | undefined>();
+  const [paying, setPaying] = useState<Customer | null>(null);
+  const [paymentReceipt, setPaymentReceipt] = useState<{ customer: Customer; movement: CustomerDebt } | null>(null);
 
-  const { data: history = [] } = useQuery({
-    queryKey: ["debts", "history", selected?.id],
-    queryFn: () => selected ? api.customerDebts.history(selected.id) : Promise.resolve([]),
-    enabled: !!selected,
+  const customersQuery = useQuery({
+    queryKey: ["customers", search, includeArchived],
+    queryFn: () => api.customerDebts.listCustomers({ search, includeArchived }),
   });
+  const customers = useMemo(() => customersQuery.data ?? [], [customersQuery.data]);
+  const accountQuery = useQuery({
+    queryKey: ["customer-account", selectedId],
+    queryFn: () => api.customerDebts.account(selectedId!),
+    enabled: Boolean(selectedId),
+  });
+  const total = useMemo(() => customers.reduce((sum, row) => sum + row.totalDebt, 0), [customers]);
+  const overdue = useMemo(() => customers.reduce((sum, row) => sum + (row.aging?.overdue ?? 0), 0), [customers]);
 
-  const createMut = useMutation({
-    mutationFn: (d: { name: string; phone?: string }) => api.customerDebts.createCustomer(d),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["customers"] }); toast.success(t("common.save")); setOpenAdd(false); },
+  useEffect(() => {
+    if (selectedId && !customers.some((row) => row.id === selectedId)) setSelectedId(undefined);
+  }, [customers, selectedId]);
+
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["customers"] });
+    await queryClient.invalidateQueries({ queryKey: ["customer-account"] });
+    await queryClient.invalidateQueries({ queryKey: ["debts"] });
+  };
+  const save = useMutation({
+    mutationFn: ({ id, data }: { id?: string; data: CustomerInput }) =>
+      id ? api.customerDebts.updateCustomer(id, data) : api.customerDebts.createCustomer(data),
+    onSuccess: async (customer) => {
+      await refresh();
+      setSelectedId(customer.id);
+      setEditing(undefined);
+      toast.success(t("common.save"));
+    },
   });
-  const payMut = useMutation({
-    mutationFn: ({ id, amount }: { id: string; amount: number }) => api.customerDebts.recordPayment(id, amount),
-    onSuccess: () => { qc.invalidateQueries(); toast.success(t("debts.recordPayment")); setOpenPay(false); },
+  const lifecycle = useMutation({
+    mutationFn: (customer: Customer) => customer.active
+      ? api.customerDebts.archiveCustomer(customer.id)
+      : api.customerDebts.restoreCustomer(customer.id),
+    onSuccess: async () => {
+      await refresh();
+      toast.success(t("common.save"));
+    },
+  });
+  const payment = useMutation({
+    mutationFn: ({ customerId, amount, note }: { customerId: string; amount: number; note?: string }) =>
+      api.customerDebts.recordPayment(customerId, amount, note),
+    onSuccess: async (movement) => {
+      if (paying) setPaymentReceipt({ customer: { ...paying, totalDebt: movement.balanceAfter ?? paying.totalDebt }, movement });
+      await refresh();
+      setPaying(null);
+      toast.success(`${t("debts.paymentReceipt")}: ${movement.referenceNumber ?? ""}`);
+    },
   });
 
   return (
     <PageContainer>
-      <PageHeader title={t("debts.title")}
-        actions={<AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("debts.addCustomer")}</AnimatedButton>} />
-
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
+      <PageHeader
+        title={t("debts.accounts")}
+        subtitle={t("debts.accountsSubtitle")}
+        actions={<Button onClick={() => setEditing(null)}><Plus className="h-4 w-4" />{t("debts.addCustomer")}</Button>}
+      />
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
         <StatTile label={t("debts.totalDebt")} value={money(total)} icon={<Users className="h-4 w-4" />} tone="destructive" />
-        <StatTile label={t("nav.customerDebts")} value={String(customers.length)} icon={<Users className="h-4 w-4" />} />
+        <StatTile label={t("debts.overdue")} value={money(overdue)} icon={<Archive className="h-4 w-4" />} tone={overdue > 0 ? "destructive" : "default"} />
+        <StatTile label={t("debts.customers")} value={String(customers.length)} icon={<Users className="h-4 w-4" />} />
       </div>
-
-      <div className="grid lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-1 card-surface overflow-hidden">
-          <div className="p-3 border-b font-semibold text-sm">{t("nav.customerDebts")}</div>
-          {customers.length === 0 ? <div className="p-6 text-sm text-muted-foreground text-center">{t("common.empty")}</div> :
-            <ul className="divide-y max-h-[60vh] overflow-y-auto scroll-soft">
-              {customers.map((c) => (
-                <li key={c.id}>
-                  <button onClick={() => setSelected(c)}
-                    className={`w-full text-start p-3 hover:bg-muted/40 transition-colors ${selected?.id === c.id ? "bg-primary-soft" : ""}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-medium truncate">{c.name}</div>
-                        <div className="text-xs text-muted-foreground num">{c.phone ?? ""}</div>
-                      </div>
-                      <div className={`text-sm font-bold num ${c.totalDebt > 0 ? "text-destructive" : "text-success"}`}>{money(c.totalDebt)}</div>
-                    </div>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          }
-        </div>
-
-        <div className="lg:col-span-2 card-surface p-5">
-          {selected ? (
-            <>
-              <div className="flex items-start justify-between mb-4">
-                <div>
-                  <div className="text-xl font-bold">{selected.name}</div>
-                  <div className="text-sm text-muted-foreground num">{selected.phone}</div>
-                  <div className="mt-2 text-sm">{t("debts.totalDebt")}: <span className="font-bold num text-destructive">{money(selected.totalDebt)}</span></div>
-                </div>
-                <AnimatedButton variant="flip" doneLabel={t("debts.recordPayment")} onClick={() => setOpenPay(true)} disabled={selected.totalDebt <= 0}>{t("debts.recordPayment")}</AnimatedButton>
-              </div>
-              <div>
-                <div className="font-semibold text-sm mb-2">{t("debts.history")}</div>
-                {history.length === 0 ? <EmptyState title={t("common.empty")} /> : (
-                  <ul className="divide-y">
-                    {history.map((h) => (
-                      <li key={h.id} className="py-3 flex items-center gap-3">
-                        <div className={`h-9 w-9 rounded-lg flex items-center justify-center ${h.type === "charge" ? "bg-destructive/15 text-destructive" : "bg-success/15 text-success"}`}>
-                          {h.type === "charge" ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownLeft className="h-4 w-4" />}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm font-medium">{h.type === "charge" ? t("debts.charge") : t("debts.payment")}</div>
-                          <div className="text-xs text-muted-foreground num">{formatDateTime(h.createdAt, locale)}</div>
-                        </div>
-                        <div className={`font-semibold num ${h.type === "charge" ? "text-destructive" : "text-success"}`}>
-                          {h.type === "charge" ? "+" : "−"} {money(h.amount)}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="h-full flex items-center justify-center text-sm text-muted-foreground p-12 text-center">
-              {t("debts.selectHint")}
+      <div className="grid gap-4 lg:grid-cols-[minmax(260px,0.8fr)_minmax(0,2.2fr)]">
+        <aside className="card-surface overflow-hidden">
+          <div className="space-y-3 border-b p-3">
+            <div className="relative">
+              <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("debts.search")} className="ps-9" />
             </div>
-          )}
-        </div>
-      </div>
-
-      <AddCustomerDialog open={openAdd} onClose={() => setOpenAdd(false)} onSubmit={(d) => createMut.mutate(d)} />
-      <PayDialog open={openPay} customer={selected} onClose={() => setOpenPay(false)} onSubmit={(amt) => selected && payMut.mutate({ id: selected.id, amount: amt })} />
-    </PageContainer>
-  );
-}
-
-function AddCustomerDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (d: { name: string; phone?: string }) => void }) {
-  const { t } = useI18n();
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>{t("debts.addCustomer")}</DialogTitle></DialogHeader>
-        <div className="space-y-4">
-          <div><Label className="mb-1.5 block">{t("common.name")}</Label><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></div>
-          <div><Label className="mb-1.5 block">{t("common.phone")}</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} className="num" /></div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), phone: phone.trim() || undefined }); setName(""); setPhone(""); }}>{t("common.save")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function PayDialog({ open, customer, onClose, onSubmit }: { open: boolean; customer: Customer | null; onClose: () => void; onSubmit: (amt: number) => void }) {
-  const { t } = useI18n();
-  const money = useMoney();
-  const [amt, setAmt] = useState(0);
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>{t("debts.recordPayment")}</DialogTitle></DialogHeader>
-        {customer && (
-          <div className="space-y-4">
-            <div className="card-surface p-3 text-sm flex items-center justify-between">
-              <span className="text-muted-foreground">{t("debts.totalDebt")}</span>
-              <span className="font-semibold num text-destructive">{money(customer.totalDebt)}</span>
-            </div>
-            <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="text" inputMode="decimal" autoFocus value={amt || ""} onChange={(e) => setAmt(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
+            <label className="flex items-center justify-between gap-3 text-sm">
+              <span>{t("debts.showArchived")}</span>
+              <Switch checked={includeArchived} onCheckedChange={setIncludeArchived} />
+            </label>
           </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={amt <= 0 || Boolean(customer && amt > customer.totalDebt)} onClick={() => { onSubmit(amt); setAmt(0); }}>{t("common.confirm")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <div className="max-h-[65vh] overflow-y-auto">
+            {customers.map((customer) => (
+              <button
+                key={customer.id}
+                onClick={() => setSelectedId(customer.id)}
+                className={`w-full border-b p-3 text-start transition-colors hover:bg-muted/40 ${selectedId === customer.id ? "bg-primary-soft" : ""}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{customer.name}</div>
+                    <div className="truncate text-xs text-muted-foreground">{customer.phone || customer.email || t("common.empty")}</div>
+                  </div>
+                  <div className="text-end">
+                    <div className={customer.totalDebt > 0 ? "font-bold text-destructive" : "font-bold text-success"}>{money(customer.totalDebt)}</div>
+                    {!customer.active && <span className="text-xs text-muted-foreground">{t("debts.archived")}</span>}
+                  </div>
+                </div>
+              </button>
+            ))}
+            {!customersQuery.isLoading && customers.length === 0 && <div className="p-8 text-center text-sm text-muted-foreground">{t("common.empty")}</div>}
+          </div>
+        </aside>
+        <CustomerAccountPanel
+          account={accountQuery.data}
+          loading={accountQuery.isLoading}
+          onEdit={(customer) => setEditing(customer)}
+          onPayment={(customer) => setPaying(customer)}
+          onLifecycle={(customer) => lifecycle.mutate(customer)}
+          lifecyclePending={lifecycle.isPending}
+        />
+      </div>
+      <CustomerFormDialog
+        open={editing !== undefined}
+        customer={editing ?? null}
+        pending={save.isPending}
+        onClose={() => setEditing(undefined)}
+        onSubmit={(data) => save.mutate({ id: editing?.id, data })}
+      />
+      <CustomerPaymentDialog
+        customer={paying}
+        pending={payment.isPending}
+        onClose={() => setPaying(null)}
+        onSubmit={(amount, note) => paying && payment.mutate({ customerId: paying.id, amount, note })}
+      />
+      <CustomerPaymentReceiptDialog receipt={paymentReceipt} onClose={() => setPaymentReceipt(null)} />
+    </PageContainer>
   );
 }

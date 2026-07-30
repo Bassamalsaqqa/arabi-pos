@@ -177,6 +177,10 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/customers/total-outstanding', [CustomerController::class, 'total']);
             Route::get('/customers', [CustomerController::class, 'index']);
             Route::post('/customers', [CustomerController::class, 'store']);
+            Route::get('/customers/{customerId}', [CustomerController::class, 'show']);
+            Route::patch('/customers/{customerId}', [CustomerController::class, 'update']);
+            Route::post('/customers/{customerId}/archive', [CustomerController::class, 'archive']);
+            Route::post('/customers/{customerId}/restore', [CustomerController::class, 'restore']);
             Route::get('/customers/{customerId}/debts', [CustomerController::class, 'history']);
             Route::post('/customers/{customerId}/payments', [CustomerController::class, 'payment']);
 

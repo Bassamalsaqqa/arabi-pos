@@ -1,5 +1,31 @@
 # Production Validation Record - 2026-07-23
 
+## 2026-07-30 - C1 Customer Accounts
+
+- Took timestamped private-code, public-root, and transactional MySQL backups.
+- Deployed additive migration
+  `2026_07_30_100000_expand_customer_accounts.php` in batch 5.
+- Published frontend asset `assets/index-BryjE9fk.js`.
+- Health returned `200` with `"database":"ok"`; SPA fallback returned `200`;
+  protected customer API returned JSON `401`.
+- Authenticated against the dedicated `test` tenant and main branch.
+- Created `C1 Acceptance Customer`, using Persian/Arabic digits in phone,
+  credit-limit, and terms fields. The UI normalized and persisted Western digits.
+- Verified search, account details, credit/terms display, archive, archived
+  filtering, restore, Arabic RTL, and desktop/mobile overflow.
+- Browser acceptance finished with zero console errors and zero warnings after
+  adding explicit accessible dialog descriptions.
+- Full local gate: Pint; strict TypeScript; production and Hostinger builds; 66
+  Vitest tests; ESLint with 24 existing warnings and no errors; and 74 Laravel
+  tests / 742 assertions with one SQLite-inapplicable MySQL concurrency skip;
+  all eight real-API Playwright workflows passed.
+- Payment numbering, idempotency, aging, tenant isolation, archive protection,
+  due-date snapshots, and credit-limit rollback are covered by backend tests.
+  A live debt payment was not created because the acceptance customer has no
+  opening debt; physical 80 mm output remains a hardware gate.
+- Mock checkout now prevalidates aggregate customer credit before writing any
+  order or ledger state; a focused regression test protects this parity.
+
 ## Scope And Credential Handling
 
 Production origin: `https://pos.palsync.net`.

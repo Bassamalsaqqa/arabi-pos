@@ -1,6 +1,6 @@
 # Hostinger Shared-Hosting Quick Update
 
-Updated: 2026-07-26.
+Updated: 2026-07-30.
 
 This is the short release procedure for the current production layout:
 
@@ -93,6 +93,14 @@ Open the site in a private browser window and verify:
 3. Open cash session, add a product, hold/resume, and complete a cash sale.
 4. Receipt/order appears and reports reconcile.
 5. Platform administrator login still works.
+
+For customer-account releases, also verify:
+
+1. Create and search a customer.
+2. Edit credit limit and payment terms.
+3. Archive and restore a zero-balance customer.
+4. Confirm an archived customer is absent from POS debt selection.
+5. Record a payment on a test debt account and print the `CP-000001` receipt.
 
 ## One-Time Stale Folder Cleanup
 

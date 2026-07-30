@@ -721,6 +721,8 @@ TypeScript source types: `Customer`, `CustomerDebt`, `CustomerDebtType`
   storeId: ID;
   name: string;
   totalDebt: number;
+  paymentTermsDays: number;
+  active: boolean;
 }
 ```
 
@@ -729,7 +731,18 @@ TypeScript source types: `Customer`, `CustomerDebt`, `CustomerDebtType`
 ```ts
 {
   phone?: string;
+  email?: string;
+  address?: string;
   note?: string;
+  creditLimit?: number;
+  aging?: {
+    current: number;
+    days1To30: number;
+    days31To60: number;
+    days61Plus: number;
+    overdue: number;
+  };
+  createdAt?: ISODate;
 }
 ```
 
@@ -752,22 +765,37 @@ TypeScript source types: `Customer`, `CustomerDebt`, `CustomerDebtType`
 ```ts
 {
   orderId?: ID;
+  balanceAfter?: number;
+  referenceNumber?: string;
+  dueAt?: ISODate;
   note?: string;
 }
 ```
 
 Endpoints:
 
-- GET `/api/customers` -> `Customer[]`
-- POST `/api/customers` -> `Customer`
-- GET `/api/customers/{customerId}/debts` -> `CustomerDebt[]`
+- GET `/api/v1/customers?search=&includeArchived=1` -> `Customer[]`
+- POST `/api/v1/customers` -> `Customer`
+- GET `/api/v1/customers/{customerId}` -> `{ customer, movements, orders }`
+- PATCH `/api/v1/customers/{customerId}` -> `Customer`
+- POST `/api/v1/customers/{customerId}/archive` -> `Customer`
+- POST `/api/v1/customers/{customerId}/restore` -> `Customer`
+- GET `/api/v1/customers/{customerId}/debts` -> `CustomerDebt[]`
 - POST `/api/v1/customers/{customerId}/payments` -> `CustomerDebt` (requires `Idempotency-Key` header)
-- GET `/api/customer-debts/total-outstanding` -> `number`
+- GET `/api/v1/customers/total-outstanding` -> `number`
 
 Create customer request:
 
 ```ts
-Omit<Customer, "id" | "storeId" | "totalDebt">
+{
+  name: string;
+  paymentTermsDays: number;
+  phone?: string;
+  email?: string;
+  address?: string;
+  note?: string;
+  creditLimit?: number; // omitted/null means unlimited
+}
 ```
 
 Record payment request:
@@ -786,6 +814,14 @@ Invariants:
 - Backend should recalculate customer debt totals from ledger entries or maintain them transactionally.
 - Debt collection retries with the same idempotency key and payload return the
   original movement without reducing the balance twice.
+- Debt checkout requires an active selected-store customer and rejects a
+  resulting balance above a configured credit limit.
+- A debt charge snapshots its due date from payment terms at sale time.
+- Aging allocates collections to oldest charges first. Missing historical due
+  dates are current, not overdue.
+- Customer collections receive a sequential per-store `CP-000001` reference.
+- Customers with outstanding debt cannot be archived. Archive is reversible
+  and never deletes account history.
 
 ## Expenses
 

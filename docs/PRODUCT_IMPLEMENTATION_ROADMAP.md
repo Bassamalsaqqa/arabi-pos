@@ -269,6 +269,10 @@ Evidence:
 
 - Edit/archive/search, order history, statements, debt aging, credit limits,
   payment receipts, and overdue status.
+- Status: implemented locally on 2026-07-30. Customer lifecycle, active-only POS
+  selection, server-enforced credit limits, due-date snapshots, FIFO aging,
+  linked orders, and numbered printable payment receipts are covered in
+  `docs/CUSTOMER_ACCOUNTS.md`.
 
 ### C2. Return And Exchange Workflow
 

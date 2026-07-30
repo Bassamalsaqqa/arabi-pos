@@ -4,7 +4,7 @@ import type { CartLine, PosCartSnapshot } from "@/features/pos/types";
 import { canCompleteCart, cartDiscount, cartTotal, cashChangeDue, cashRemaining, cashTenderOptions, lineDiscountAmount } from "@/features/pos/utils/cart";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { ordersApi, type CreateOrderInput } from "@/services/api/orders";
-import { expenses, orders } from "@/services/api/mockData";
+import { customerDebts, customers, expenses, orders } from "@/services/api/mockData";
 import { expensesApi } from "@/services/api/expenses";
 
 const product: Product = {
@@ -184,6 +184,34 @@ describe("POS order contract", () => {
     expect(() => ordersApi.create({ ...input, cashSessionId: undefined } as unknown as CreateOrderInput)).toThrow(
       "cashSessionId is required to create a completed POS order",
     );
+  });
+
+  it("mock API rejects credit limit overages before writing order or debt state", () => {
+    const customer = {
+      id: "cu_credit_contract",
+      storeId: "store_1",
+      name: "Credit contract",
+      totalDebt: 0,
+      creditLimit: 10,
+      paymentTermsDays: 7,
+      active: true,
+    };
+    customers.push(customer);
+    const orderCount = orders.length;
+    const movementCount = customerDebts.length;
+    const input = buildPosOrderInput(snapshot({
+      paymentMethod: "debt",
+      customerId: customer.id,
+    }), "u_cashier", "cs_open_1");
+
+    try {
+      expect(() => ordersApi.create(input)).toThrow("This sale exceeds the customer credit limit.");
+      expect(orders).toHaveLength(orderCount);
+      expect(customerDebts).toHaveLength(movementCount);
+      expect(customer.totalDebt).toBe(0);
+    } finally {
+      customers.splice(customers.findIndex((row) => row.id === customer.id), 1);
+    }
   });
 });
 

@@ -623,3 +623,35 @@ Next product phase is roadmap C1 customer accounts: edit/archive/search, order
 history, statements, debt aging, credit limits, payment receipts, and overdue
 status. Physical label/scanner/printer/cash-drawer acceptance remains a
 hardware release gate.
+
+### 2026-07-30 - C1 customer accounts
+
+- Completed and deployed roadmap C1.
+- Added profile editing, search, reversible archive/restore, optional credit
+  limits, payment terms, active-only POS selection, order history, and account
+  statements.
+- Debt checkout rejects inactive customers and atomically rolls back sales
+  above a server-enforced credit limit.
+- Charge movements snapshot due dates. Statements derive FIFO current, 1-30,
+  31-60, and 61+ aging without mutating the append-only ledger.
+- Debt collections remain transactional/idempotent and now receive per-store
+  sequential `CP-000001` numbers with an 80 mm printable receipt.
+- Added migration `2026_07_30_100000_expand_customer_accounts.php`,
+  `docs/CUSTOMER_ACCOUNTS.md`, contract updates, and focused lifecycle,
+  isolation, aging, receipt, and checkout tests.
+- Local verification passed: Pint, strict TypeScript, production and Hostinger
+  builds, 66 Vitest tests, ESLint with 24 existing warnings/no errors, and 74
+  Laravel tests / 742 assertions with one MySQL-only skip; all eight real-API
+  Playwright workflows passed.
+- Production deployment used timestamped private/public/MySQL backups. Migration
+  batch 5 and frontend `assets/index-BryjE9fk.js` are live.
+- Live acceptance passed health/database, SPA/API boundaries, create/search,
+  policy display, archive/filter/restore, Persian/Arabic input normalization,
+  Arabic RTL, mobile/desktop overflow, and zero console issues.
+  `C1 Acceptance Customer` remains as a labeled zero-balance test record.
+- Mock checkout prevalidates aggregate credit before inserting an order so
+  rejected demo/test sales cannot leave partial state.
+
+Next product phase is C2 return and exchange workflow. Before pilot release,
+physically test receipt/payment printing, barcode labels/scanning, and the cash
+drawer on intended hardware.

@@ -12,11 +12,19 @@ class Customer extends Model
 {
     use HasUlids, SoftDeletes;
 
-    protected $fillable = ['store_id', 'name', 'phone', 'note', 'total_debt'];
+    protected $fillable = [
+        'store_id', 'name', 'phone', 'email', 'address', 'note', 'total_debt',
+        'credit_limit', 'payment_terms_days', 'active',
+    ];
 
     protected function casts(): array
     {
-        return ['total_debt' => 'float'];
+        return [
+            'total_debt' => 'float',
+            'credit_limit' => 'float',
+            'payment_terms_days' => 'integer',
+            'active' => 'boolean',
+        ];
     }
 
     public function store(): BelongsTo
@@ -27,5 +35,10 @@ class Customer extends Model
     public function debtMovements(): HasMany
     {
         return $this->hasMany(CustomerDebtMovement::class);
+    }
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
     }
 }

@@ -100,6 +100,32 @@ class PosCheckoutApiTest extends TestCase
         $this->assertDatabaseHas('customer_debt_movements', ['customer_id' => $customer->id, 'order_id' => $order['id'], 'type' => 'charge', 'amount' => 20, 'balance_after' => 20]);
     }
 
+    public function test_debt_checkout_enforces_active_customer_credit_limit_and_due_date(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $customer = Customer::create([
+            'store_id' => $store->id, 'name' => 'Limited', 'total_debt' => 5,
+            'credit_limit' => 20, 'payment_terms_days' => 10, 'active' => true,
+        ]);
+        $payload = $this->orderPayload($session['id'], $product, 'debt');
+        $payload['customerId'] = $customer->id;
+        $payload['payments'][0]['customerId'] = $customer->id;
+        $this->withToken($token)->withHeader('Idempotency-Key', 'over-limit')
+            ->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 0);
+
+        $customer->update(['credit_limit' => 30]);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'within-limit')
+            ->postJson('/api/v1/orders', $payload)->assertCreated();
+        $movement = $customer->debtMovements()->where('type', 'charge')->firstOrFail();
+        $this->assertTrue($movement->due_at->isSameDay(now()->addDays(10)));
+
+        $customer->update(['active' => false]);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'inactive-customer')
+            ->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+    }
+
     public function test_closed_session_cannot_accept_checkout_and_stats_reconcile(): void
     {
         [, , $token, $product] = $this->fixture();

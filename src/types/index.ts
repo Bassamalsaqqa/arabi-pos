@@ -565,11 +565,26 @@ export interface Customer {
   storeId: ID;
   name: string;
   phone?: string;
+  email?: string;
+  address?: string;
   note?: string;
   totalDebt: number;
+  creditLimit?: number;
+  paymentTermsDays: number;
+  active: boolean;
+  aging?: CustomerDebtAging;
+  createdAt?: ISODate;
 }
 
 export type CustomerDebtType = "charge" | "payment";
+
+export interface CustomerDebtAging {
+  current: number;
+  days1To30: number;
+  days31To60: number;
+  days61Plus: number;
+  overdue: number;
+}
 
 export interface CustomerDebt {
   id: ID;
@@ -578,9 +593,21 @@ export interface CustomerDebt {
   customerName: string;
   type: CustomerDebtType;
   amount: number;
+  balanceAfter?: number;
+  referenceNumber?: string;
   orderId?: ID;
+  dueAt?: ISODate;
   createdAt: ISODate;
   note?: string;
+}
+
+export type CustomerInput = Pick<Customer, "name" | "paymentTermsDays"> &
+  Partial<Pick<Customer, "phone" | "email" | "address" | "note" | "creditLimit">>;
+
+export interface CustomerAccount {
+  customer: Customer;
+  movements: CustomerDebt[];
+  orders: Order[];
 }
 
 export interface DailySalesSummary {

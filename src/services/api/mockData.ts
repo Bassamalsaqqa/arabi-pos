@@ -351,10 +351,10 @@ export const purchaseOrders: import("@/types").PurchaseOrder[] = [];
 // ============================================================================
 
 export const customers: Customer[] = [
-  { id: "cu_ak_1", storeId: "store_1", name: "أحمد سعيد", phone: "0599111222", totalDebt: 120 },
-  { id: "cu_ak_2", storeId: "store_1", name: "ليلى عبد", phone: "0598222333", totalDebt: 0 },
-  { id: "cu_akm_1", storeId: "s_ak_market", name: "زبون السوق", phone: "0598000111", totalDebt: 60 },
-  { id: "cu_dc_1", storeId: "s_dc_cafe", name: "Cafe regular", phone: "0599888777", totalDebt: 30 },
+  { id: "cu_ak_1", storeId: "store_1", name: "أحمد سعيد", phone: "0599111222", totalDebt: 120, paymentTermsDays: 14, creditLimit: 500, active: true },
+  { id: "cu_ak_2", storeId: "store_1", name: "ليلى عبد", phone: "0598222333", totalDebt: 0, paymentTermsDays: 0, active: true },
+  { id: "cu_akm_1", storeId: "s_ak_market", name: "زبون السوق", phone: "0598000111", totalDebt: 60, paymentTermsDays: 7, active: true },
+  { id: "cu_dc_1", storeId: "s_dc_cafe", name: "Cafe regular", phone: "0599888777", totalDebt: 30, paymentTermsDays: 7, active: true },
 ];
 
 export const customerDebts: CustomerDebt[] = [

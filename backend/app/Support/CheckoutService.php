@@ -106,12 +106,18 @@ class CheckoutService
             $debtCents = collect($input['payments'])->where('method', 'debt')->sum(fn (array $payment) => Money::cents($payment['amount']));
             if ($debtCents > 0 && $customer) {
                 $lockedCustomer = Customer::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
-                $balance = Money::decimal(Money::cents($lockedCustomer->total_debt) + $debtCents);
+                $balanceCents = Money::cents($lockedCustomer->total_debt) + $debtCents;
+                if ($lockedCustomer->credit_limit !== null && $balanceCents > Money::cents($lockedCustomer->credit_limit)) {
+                    throw ValidationException::withMessages(['customerId' => ['This sale exceeds the customer credit limit.']]);
+                }
+                $balance = Money::decimal($balanceCents);
                 $lockedCustomer->update(['total_debt' => $balance]);
                 CustomerDebtMovement::create([
                     'store_id' => $store->id, 'customer_id' => $lockedCustomer->id, 'order_id' => $order->id,
                     'created_by_user_id' => $user->id, 'type' => 'charge',
-                    'amount' => Money::decimal($debtCents), 'balance_after' => $balance, 'note' => 'Sale '.$receipt,
+                    'amount' => Money::decimal($debtCents), 'balance_after' => $balance,
+                    'due_at' => now()->addDays($lockedCustomer->payment_terms_days),
+                    'note' => 'Sale '.$receipt,
                 ]);
             }
 
@@ -204,9 +210,9 @@ class CheckoutService
         if (! $customerId) {
             throw ValidationException::withMessages(['customerId' => ['Debt payment requires a customer.']]);
         }
-        $customer = $store->customers()->whereKey($customerId)->first();
+        $customer = $store->customers()->whereKey($customerId)->where('active', true)->first();
         if (! $customer) {
-            throw ValidationException::withMessages(['customerId' => ['Customer is invalid for this store.']]);
+            throw ValidationException::withMessages(['customerId' => ['Customer is inactive or invalid for this store.']]);
         }
 
         return $customer;

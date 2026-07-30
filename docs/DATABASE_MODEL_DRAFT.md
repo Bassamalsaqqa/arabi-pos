@@ -486,11 +486,19 @@ Indexes: `(bill_id, paid_at)`, `(cash_session_id)`.
 
 ## `customers`
 
+C1 adds optional email/address, nullable `credit_limit`,
+`payment_terms_days`, and reversible `active` status.
+
 | id | store_id FK | name | phone | note | total_debt DECIMAL(12,2) cache | timestamps + deleted_at |
 
 Index: `(store_id, name)`.
 
 ## `customer_debt_movements` (append-only ledger)
+
+C1 snapshots `due_at`, `balance_after`, and an optional per-store payment
+`reference_number`. `customer_payment_sequences` allocates payment receipt
+numbers transactionally. Payments are FIFO-allocated for aging reports; source
+ledger rows remain immutable.
 
 | Column      | Type          | Notes                                |
 |-------------|---------------|--------------------------------------|

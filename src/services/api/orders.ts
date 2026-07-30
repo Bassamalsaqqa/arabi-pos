@@ -118,6 +118,19 @@ export const ordersApi = {
     const discount = lineDiscounts + orderDiscountAmount;
     const total = Math.max(0, subtotal - discount);
     const payments: Payment[] = input.payments.map((p) => ({ ...p, id: uid("pay") }));
+    const debtByCustomer = new Map<string, number>();
+    for (const payment of payments.filter((row) => row.method === "debt")) {
+      const customerId = payment.customerId ?? input.customerId;
+      if (!customerId) throw new Error("Debt payment requires a customer.");
+      debtByCustomer.set(customerId, (debtByCustomer.get(customerId) ?? 0) + payment.amount);
+    }
+    for (const [customerId, amount] of debtByCustomer) {
+      const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
+      if (!customer?.active) throw new Error("Customer is inactive or invalid for this store.");
+      if (customer.creditLimit !== undefined && customer.totalDebt + amount > customer.creditLimit) {
+        throw new Error("This sale exceeds the customer credit limit.");
+      }
+    }
     const order: Order = {
       id: uid("o"),
       storeId: getCurrentStoreId(),
@@ -139,11 +152,14 @@ export const ordersApi = {
       const cid = dp.customerId ?? input.customerId;
       if (!cid) continue;
       const cust = customers.find((c) => c.id === cid);
-      if (cust) cust.totalDebt += dp.amount;
+      if (!cust) continue;
+      cust.totalDebt += dp.amount;
       customerDebts.unshift({
         id: uid("d"), storeId: getCurrentStoreId(), customerId: cid,
         customerName: cust?.name ?? "—", type: "charge", amount: dp.amount,
-        orderId: order.id, createdAt: order.createdAt, note: "طلب آجل",
+        balanceAfter: cust.totalDebt,
+        dueAt: new Date(Date.now() + cust.paymentTermsDays * 86400000).toISOString(),
+        orderId: order.id, createdAt: order.createdAt, note: `Sale ${order.receiptNumber}`,
       });
     }
 

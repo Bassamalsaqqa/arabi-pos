@@ -1,13 +1,24 @@
-import type { Customer, CustomerDebt } from "@/types";
+import type { Customer, CustomerAccount, CustomerDebt, CustomerInput } from "@/types";
 import { apiRequest } from "@/services/http";
 
 const paymentKeys = new Map<string, string>();
 
 export const remoteCustomerDebtsApi = {
-  listCustomers: () => apiRequest<Customer[]>("customers", { auth: "merchant" }),
-  createCustomer: (data: Omit<Customer, "id" | "storeId" | "totalDebt">) => apiRequest<Customer>("customers", {
+  listCustomers: (options?: { search?: string; includeArchived?: boolean }) => {
+    const query = new URLSearchParams();
+    if (options?.search) query.set("search", options.search);
+    if (options?.includeArchived) query.set("includeArchived", "1");
+    return apiRequest<Customer[]>(`customers${query.size ? `?${query}` : ""}`, { auth: "merchant" });
+  },
+  createCustomer: (data: CustomerInput) => apiRequest<Customer>("customers", {
     method: "POST", body: data, auth: "merchant",
   }),
+  account: (customerId: string) => apiRequest<CustomerAccount>(`customers/${customerId}`, { auth: "merchant" }),
+  updateCustomer: (customerId: string, data: CustomerInput) => apiRequest<Customer>(`customers/${customerId}`, {
+    method: "PATCH", body: data, auth: "merchant",
+  }),
+  archiveCustomer: (customerId: string) => apiRequest<Customer>(`customers/${customerId}/archive`, { method: "POST", auth: "merchant" }),
+  restoreCustomer: (customerId: string) => apiRequest<Customer>(`customers/${customerId}/restore`, { method: "POST", auth: "merchant" }),
   history: (customerId: string) => apiRequest<CustomerDebt[]>(`customers/${customerId}/debts`, { auth: "merchant" }),
   recordPayment: async (customerId: string, amount: number, note?: string) => {
     const fingerprint = JSON.stringify({ customerId, amount, note });

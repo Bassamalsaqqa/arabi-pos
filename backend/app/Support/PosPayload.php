@@ -27,9 +27,15 @@ class PosPayload
 
     public static function customer(Customer $customer): array
     {
+        $aging = $customer->getAttribute('aging');
+
         return [
             'id' => $customer->id, 'storeId' => $customer->store_id, 'name' => $customer->name,
-            'phone' => $customer->phone, 'note' => $customer->note, 'totalDebt' => $customer->total_debt,
+            'phone' => $customer->phone, 'email' => $customer->email, 'address' => $customer->address,
+            'note' => $customer->note, 'totalDebt' => $customer->total_debt,
+            'creditLimit' => $customer->credit_limit, 'paymentTermsDays' => $customer->payment_terms_days,
+            'active' => $customer->active, 'aging' => $aging,
+            'createdAt' => $customer->created_at?->toISOString(),
         ];
     }
 
@@ -41,6 +47,9 @@ class PosPayload
             'id' => $movement->id, 'storeId' => $movement->store_id, 'customerId' => $movement->customer_id,
             'customerName' => $movement->customer->name, 'type' => $movement->type,
             'amount' => $movement->amount, 'orderId' => $movement->order_id,
+            'balanceAfter' => $movement->balance_after,
+            'referenceNumber' => $movement->reference_number,
+            'dueAt' => $movement->due_at?->toISOString(),
             'createdAt' => $movement->created_at->toISOString(), 'note' => $movement->note,
         ];
     }

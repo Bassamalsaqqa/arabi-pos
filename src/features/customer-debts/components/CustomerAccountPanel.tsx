@@ -1,0 +1,121 @@
+import { Archive, ArrowDownLeft, ArrowUpRight, Pencil, ReceiptText, RotateCcw } from "lucide-react";
+import { EmptyState } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useMoney } from "@/hooks/useMoney";
+import { formatDate, formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import type { Customer, CustomerAccount } from "@/types";
+
+interface Props {
+  account?: CustomerAccount | null;
+  loading: boolean;
+  lifecyclePending: boolean;
+  onEdit: (customer: Customer) => void;
+  onPayment: (customer: Customer) => void;
+  onLifecycle: (customer: Customer) => void;
+}
+
+export function CustomerAccountPanel({ account, loading, lifecyclePending, onEdit, onPayment, onLifecycle }: Props) {
+  const { t, locale } = useI18n();
+  const money = useMoney();
+  if (loading) return <div className="card-surface min-h-[420px] animate-pulse bg-muted/30" />;
+  if (!account) return <div className="card-surface flex min-h-[420px] items-center justify-center p-8 text-center text-sm text-muted-foreground">{t("debts.selectHint")}</div>;
+  const { customer, movements, orders } = account;
+  const aging = customer.aging ?? { current: customer.totalDebt, days1To30: 0, days31To60: 0, days61Plus: 0, overdue: 0 };
+  const availableCredit = customer.creditLimit === undefined ? undefined : Math.max(0, customer.creditLimit - customer.totalDebt);
+
+  return (
+    <section className="card-surface min-w-0 p-4 sm:p-5">
+      <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-bold">{customer.name}</h2>
+            {!customer.active && <span className="rounded bg-muted px-2 py-0.5 text-xs">{t("debts.archived")}</span>}
+            {aging.overdue > 0 && <span className="rounded bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">{t("debts.overdue")}</span>}
+          </div>
+          <div className="mt-1 text-sm text-muted-foreground">{[customer.phone, customer.email, customer.address].filter(Boolean).join(" · ")}</div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => onEdit(customer)}><Pencil className="h-4 w-4" />{t("common.edit")}</Button>
+          <Button size="sm" variant="outline" disabled={lifecyclePending || (customer.active && customer.totalDebt > 0)} onClick={() => onLifecycle(customer)}>
+            {customer.active ? <Archive className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />}
+            {customer.active ? t("debts.archive") : t("debts.restore")}
+          </Button>
+          <Button size="sm" disabled={!customer.active || customer.totalDebt <= 0} onClick={() => onPayment(customer)}>{t("debts.recordPayment")}</Button>
+        </div>
+      </header>
+      <div className="mb-5 grid grid-cols-2 gap-2 xl:grid-cols-5">
+        <Metric label={t("debts.balance")} value={money(customer.totalDebt)} alert={customer.totalDebt > 0} />
+        <Metric label={t("debts.current")} value={money(aging.current)} />
+        <Metric label={t("debts.days1To30")} value={money(aging.days1To30)} alert={aging.days1To30 > 0} />
+        <Metric label={t("debts.days31To60")} value={money(aging.days31To60)} alert={aging.days31To60 > 0} />
+        <Metric label={t("debts.days61Plus")} value={money(aging.days61Plus)} alert={aging.days61Plus > 0} />
+      </div>
+      <div className="mb-5 grid gap-2 border-y py-3 text-sm sm:grid-cols-3">
+        <div><span className="text-muted-foreground">{t("debts.creditLimit")}: </span><strong>{customer.creditLimit === undefined ? t("debts.unlimited") : money(customer.creditLimit)}</strong></div>
+        <div><span className="text-muted-foreground">{t("debts.availableCredit")}: </span><strong>{availableCredit === undefined ? t("debts.unlimited") : money(availableCredit)}</strong></div>
+        <div><span className="text-muted-foreground">{t("debts.paymentTerms")}: </span><strong>{customer.paymentTermsDays} {t("debts.days")}</strong></div>
+      </div>
+      <Tabs defaultValue="statement">
+        <TabsList>
+          <TabsTrigger value="statement">{t("debts.statement")}</TabsTrigger>
+          <TabsTrigger value="orders">{t("debts.orderHistory")}</TabsTrigger>
+          <TabsTrigger value="profile">{t("debts.profile")}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="statement">
+          {movements.length === 0 ? <EmptyState title={t("common.empty")} /> : (
+            <div className="divide-y">
+              {movements.map((movement) => (
+                <div key={movement.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3">
+                  <div className={`flex h-9 w-9 items-center justify-center rounded ${movement.type === "charge" ? "bg-destructive/10 text-destructive" : "bg-success/10 text-success"}`}>
+                    {movement.type === "charge" ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownLeft className="h-4 w-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{movement.referenceNumber || movement.note || (movement.type === "charge" ? t("debts.charge") : t("debts.payment"))}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {formatDateTime(movement.createdAt, locale)}
+                      {movement.dueAt && ` · ${t("debts.due")} ${formatDate(movement.dueAt, locale)}`}
+                    </div>
+                  </div>
+                  <div className="text-end">
+                    <div className={`font-semibold ${movement.type === "charge" ? "text-destructive" : "text-success"}`}>{movement.type === "charge" ? "+" : "-"} {money(movement.amount)}</div>
+                    {movement.balanceAfter !== undefined && <div className="text-xs text-muted-foreground">{money(movement.balanceAfter)}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+        <TabsContent value="orders">
+          {orders.length === 0 ? <EmptyState title={t("common.empty")} /> : (
+            <div className="divide-y">
+              {orders.map((order) => (
+                <div key={order.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="flex min-w-0 items-center gap-3"><ReceiptText className="h-4 w-4 text-muted-foreground" /><div><div className="font-medium">{order.receiptNumber}</div><div className="text-xs text-muted-foreground">{formatDateTime(order.createdAt, locale)}</div></div></div>
+                  <div className="font-semibold">{money(order.total)}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+        <TabsContent value="profile">
+          <dl className="grid gap-4 py-3 text-sm sm:grid-cols-2">
+            <Profile label={t("common.phone")} value={customer.phone} />
+            <Profile label={t("debts.email")} value={customer.email} />
+            <Profile label={t("debts.address")} value={customer.address} />
+            <Profile label={t("common.note")} value={customer.note} />
+          </dl>
+        </TabsContent>
+      </Tabs>
+    </section>
+  );
+}
+
+function Metric({ label, value, alert = false }: { label: string; value: string; alert?: boolean }) {
+  return <div className="border p-3"><div className="text-xs text-muted-foreground">{label}</div><div className={`mt-1 font-bold ${alert ? "text-destructive" : ""}`}>{value}</div></div>;
+}
+
+function Profile({ label, value }: { label: string; value?: string }) {
+  const { t } = useI18n();
+  return <div><dt className="text-muted-foreground">{label}</dt><dd className="mt-1 whitespace-pre-wrap font-medium">{value || t("common.empty")}</dd></div>;
+}
