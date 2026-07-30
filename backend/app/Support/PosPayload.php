@@ -65,6 +65,7 @@ class PosPayload
                 'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name,
                 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
                 'lineTotal' => $item->line_total, 'refundOfOrderItemId' => $item->refund_of_order_item_id,
+                'returnDisposition' => $item->return_disposition,
                 'lineDiscount' => $item->line_discount,
                 'orderDiscountShare' => $item->order_discount_share,
                 'discount' => self::discount($item),
@@ -86,6 +87,9 @@ class PosPayload
             'refundOfOrderId' => $order->refund_of_order_id, 'refundedAmount' => $order->refunded_amount,
             'voidReason' => $order->void_reason, 'voidedAt' => $order->voided_at?->toISOString(),
             'refundReason' => $order->refund_reason,
+            'returnReasonCode' => $order->return_reason_code,
+            'returnMode' => $order->return_mode,
+            'exchangeOrderId' => $order->exchange_order_id,
         ];
     }
 

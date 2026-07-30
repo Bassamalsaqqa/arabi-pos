@@ -38,6 +38,17 @@ class OrderReversalService
             if ($original->refund_of_order_id || ! in_array($original->status, ['completed', 'partially_refunded'], true)) {
                 throw ValidationException::withMessages(['originalOrderId' => ['This order cannot be refunded.']]);
             }
+            $exchangeOrder = null;
+            if ($input['mode'] === 'exchange') {
+                $exchangeOrder = $store->orders()->whereKey($input['exchangeOrderId'])->lockForUpdate()->first();
+                if (! $exchangeOrder || $exchangeOrder->id === $original->id || $exchangeOrder->refund_of_order_id
+                    || $exchangeOrder->status !== 'completed') {
+                    throw ValidationException::withMessages(['exchangeOrderId' => ['A completed replacement sale from this store is required.']]);
+                }
+                if ($store->orders()->where('exchange_order_id', $exchangeOrder->id)->exists()) {
+                    throw ValidationException::withMessages(['exchangeOrderId' => ['This replacement sale is already linked to an exchange.']]);
+                }
+            }
             $session = CashSession::query()->where('store_id', $store->id)->whereKey($input['cashSessionId'])->where('status', 'open')->lockForUpdate()->first();
             if (! $session) {
                 throw ValidationException::withMessages(['cashSessionId' => ['An open cash session is required.']]);
@@ -60,7 +71,7 @@ class OrderReversalService
                 $netLineCents = Money::cents($item->line_total) - Money::cents($item->discount_share);
                 $lineCents = (int) round($netLineCents * $quantity / $item->quantity, 0, PHP_ROUND_HALF_UP);
                 $refundCents += $lineCents;
-                $refundLines[] = [$item, $quantity, $lineCents];
+                $refundLines[] = [$item, $quantity, $lineCents, $line['disposition']];
             }
             if ($refundCents <= 0) {
                 throw ValidationException::withMessages(['lines' => ['Refund amount must be positive.']]);
@@ -73,8 +84,10 @@ class OrderReversalService
                 'subtotal' => Money::decimal(-$refundCents), 'discount' => 0, 'total' => Money::decimal(-$refundCents),
                 'status' => 'completed', 'refund_of_order_id' => $original->id,
                 'refund_reason' => $input['reason'] ?? null, 'note' => $input['note'] ?? null,
+                'return_reason_code' => $input['reasonCode'], 'return_mode' => $input['mode'],
+                'exchange_order_id' => $exchangeOrder?->id,
             ]);
-            foreach ($refundLines as [$source, $quantity, $lineCents]) {
+            foreach ($refundLines as [$source, $quantity, $lineCents, $disposition]) {
                 $item = $refund->items()->create([
                     'product_id' => $source->product_id,
                     'category_id_snapshot' => $source->category_id_snapshot,
@@ -83,6 +96,7 @@ class OrderReversalService
                     'unit_cost_snapshot' => $source->unit_cost_snapshot, 'quantity' => -$quantity,
                     'line_total' => Money::decimal(-$lineCents), 'discount_share' => 0,
                     'refund_of_order_item_id' => $source->id,
+                    'return_disposition' => $disposition,
                 ]);
                 foreach ($source->modifiers as $modifier) {
                     $item->modifiers()->create([
@@ -91,7 +105,7 @@ class OrderReversalService
                     ]);
                 }
                 $product = $source->product_id ? Product::query()->where('store_id', $store->id)->whereKey($source->product_id)->first() : null;
-                if ($product?->track_stock) {
+                if ($product?->track_stock && $disposition === 'restock') {
                     $this->stock->adjust($product, $quantity, 'return', 'Refund '.$receipt, $user, 'order', $refund->id);
                 }
             }
@@ -117,7 +131,12 @@ class OrderReversalService
                 'status' => $fullyRefunded ? 'refunded' : 'partially_refunded',
                 'refunded_amount' => Money::decimal(Money::cents($original->refunded_amount) + $refundCents),
             ]);
-            $this->audit($store, $user, 'order.refunded', $refund->id, ['originalOrderId' => $original->id, 'amount' => Money::decimal($refundCents)], $requestMeta);
+            $this->audit($store, $user, $input['mode'] === 'exchange' ? 'order.exchanged' : 'order.refunded', $refund->id, [
+                'originalOrderId' => $original->id,
+                'exchangeOrderId' => $exchangeOrder?->id,
+                'amount' => Money::decimal($refundCents),
+                'reasonCode' => $input['reasonCode'],
+            ], $requestMeta);
 
             return [$refund->load(['items.modifiers', 'payments']), true];
         }, 3);

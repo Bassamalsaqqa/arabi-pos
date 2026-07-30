@@ -278,6 +278,14 @@ Evidence:
 
 - Receipt search, reason codes, restock condition, exchange, and store credit.
 - Clear void-before-settlement versus refund-after-completion behavior.
+- Status: first production checkpoint implemented locally on 2026-07-30.
+  Returns now require structured reasons and per-line disposition, only
+  explicitly restocked lines increase sellable inventory, and exchanges link
+  one completed replacement sale to the refund receipt. See
+  `docs/RETURN_EXCHANGE_WORKFLOW.md`.
+- Remaining C2 gate: implement store credit as an immutable customer liability
+  ledger with atomic issue/redemption and reversal support. It is intentionally
+  absent from the UI until that financial contract is complete.
 
 ### C3. Receipt And Hardware Reliability
 

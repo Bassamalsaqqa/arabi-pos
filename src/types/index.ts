@@ -6,6 +6,11 @@ export type ISODate = string;
 
 export type Currency = string; // e.g. "EGP", "SAR", "AED"
 export type PaymentMethod = "cash" | "card" | "debt";
+export const RETURN_REASON_CODES = ["changed_mind", "wrong_item", "damaged", "defective", "quality", "other"] as const;
+export type ReturnReasonCode = (typeof RETURN_REASON_CODES)[number];
+export const RETURN_DISPOSITIONS = ["restock", "damaged", "waste", "no_restock"] as const;
+export type ReturnDisposition = (typeof RETURN_DISPOSITIONS)[number];
+export type ReturnMode = "refund" | "exchange";
 export type StoreLocale = "ar" | "en";
 
 export interface StoreAppearanceSettings {
@@ -379,6 +384,8 @@ export interface OrderItem {
   discount?: DiscountInput;
   /** When this item is on a refund order, the original order item being refunded. */
   refundOfOrderItemId?: ID;
+  /** Inventory decision captured at return time. Only restock increases sellable stock. */
+  returnDisposition?: ReturnDisposition;
 }
 
 export const ORDER_STATUSES = ["held", "completed", "voided", "refunded", "partially_refunded"] as const;
@@ -422,6 +429,10 @@ export interface Order {
   voidedAt?: ISODate;
   /** Free-text reason captured when a refund is recorded. */
   refundReason?: string;
+  returnReasonCode?: ReturnReasonCode;
+  returnMode?: ReturnMode;
+  /** Completed replacement sale linked to an exchange return. */
+  exchangeOrderId?: ID;
 }
 
 export type HeldOrderStatus = "active" | "consumed" | "cancelled";

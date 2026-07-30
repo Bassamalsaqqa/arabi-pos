@@ -30,7 +30,8 @@ class ReportApiTest extends TestCase
         ])->assertCreated()->json('data');
         $this->withToken($token)->withHeader('Idempotency-Key', 'report-refund')->postJson('/api/v1/orders/refunds', [
             'originalOrderId' => $sale['id'], 'cashSessionId' => $session['id'],
-            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1]], 'refundMethod' => 'cash',
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']], 'refundMethod' => 'cash',
+            'reasonCode' => 'changed_mind', 'mode' => 'refund',
         ])->assertCreated();
         $this->withToken($token)->postJson('/api/v1/expenses', [
             'category' => 'Internet', 'amount' => 3, 'paymentMethod' => 'card',

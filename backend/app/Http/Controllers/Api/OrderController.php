@@ -131,9 +131,13 @@ class OrderController extends Controller
             'lines' => ['required', 'array', 'min:1', 'max:200'],
             'lines.*.orderItemId' => ['required', 'string', 'distinct'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'lines.*.disposition' => ['required', Rule::in(['restock', 'damaged', 'waste', 'no_restock'])],
             'refundMethod' => ['required', Rule::in(['cash', 'card', 'debt'])],
             'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
             'reason' => ['nullable', 'string', 'max:500'],
+            'reasonCode' => ['required', Rule::in(['changed_mind', 'wrong_item', 'damaged', 'defective', 'quality', 'other'])],
+            'mode' => ['required', Rule::in(['refund', 'exchange'])],
+            'exchangeOrderId' => ['required_if:mode,exchange', 'nullable', 'string'],
         ]);
         [$order, $created] = DB::transaction(function () use (
             $request,

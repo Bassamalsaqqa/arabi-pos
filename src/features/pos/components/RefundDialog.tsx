@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Coins, CreditCard, UserCheck } from "lucide-react";
+import { ArrowLeftRight, Coins, CreditCard, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnimatedButton } from "@/components/ui/animated-button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
-import type { Order, PaymentMethod } from "@/types";
+import type { Order, PaymentMethod, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
+import { normalizeNumericInput } from "@/utils/numbers";
 import type { CreateRefundInput } from "@/services/api/orders";
 import { toast } from "sonner";
 
@@ -30,17 +32,36 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [reason, setReason] = useState("");
+  const [reasonCode, setReasonCode] = useState<ReturnReasonCode>("changed_mind");
+  const [mode, setMode] = useState<ReturnMode>("refund");
+  const [exchangeOrderId, setExchangeOrderId] = useState("");
+  const [dispositions, setDispositions] = useState<Record<string, ReturnDisposition>>({});
 
   const { data: alreadyMap = {} } = useQuery({
     queryKey: ["orders", "refundedByItem", order?.id],
     queryFn: () => (order ? api.orders.refundedByItem(order.id) : Promise.resolve({} as Record<string, number>)),
     enabled: !!order && open,
   });
+  const { data: exchangeCandidates = [] } = useQuery({
+    queryKey: ["orders", "exchange-candidates"],
+    queryFn: () => api.orders.list({ today: false }),
+    enabled: !!order && open && mode === "exchange",
+    select: (orders) => orders.filter((candidate) =>
+      candidate.id !== order?.id
+      && candidate.status === "completed"
+      && !candidate.refundOfOrderId
+      && !candidate.exchangeOrderId
+    ),
+  });
 
   useEffect(() => {
     if (open && order) {
       setQuantities(Object.fromEntries(order.items.map((it) => [it.id, 0])));
       setReason("");
+      setReasonCode("changed_mind");
+      setMode("refund");
+      setExchangeOrderId("");
+      setDispositions(Object.fromEntries(order.items.map((it) => [it.id, "restock"])));
       const dominant = order.payments[0]?.method ?? "cash";
       setMethod(dominant);
     }
@@ -67,9 +88,17 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
       toast.error(t("orders.refundDialog.requireSession"));
       return;
     }
+    if (mode === "exchange" && !exchangeOrderId) {
+      toast.error(t("orders.refundDialog.exchangeRequired"));
+      return;
+    }
     const lines = Object.entries(quantities)
       .filter(([, qty]) => qty > 0)
-      .map(([orderItemId, quantity]) => ({ orderItemId, quantity }));
+      .map(([orderItemId, quantity]) => ({
+        orderItemId,
+        quantity,
+        disposition: dispositions[orderItemId] ?? "restock",
+      }));
 
     onSubmit({
       originalOrderId: order.id,
@@ -78,6 +107,9 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
       lines,
       refundMethod: method as "cash" | "card" | "debt",
       customerId: order.customerId,
+      reasonCode,
+      mode,
+      exchangeOrderId: mode === "exchange" ? exchangeOrderId : undefined,
       reason: reason.trim() || undefined,
     });
   };
@@ -101,7 +133,7 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
               const qty = quantities[it.id] ?? 0;
               const modSummary = it.modifiers.map((m) => m.name).join(", ");
               return (
-                <div key={it.id} className="p-3 flex items-center justify-between gap-3">
+                <div key={it.id} className="p-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="font-medium truncate">{it.name}</div>
                     <div className="text-xs text-muted-foreground num">
@@ -125,7 +157,7 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
                       className="h-9 w-14 text-center num"
                       value={qty}
                       onChange={(e) => {
-                        const v = Math.max(0, Math.min(remaining, Number(e.target.value) || 0));
+                        const v = Math.max(0, Math.min(remaining, Number(normalizeNumericInput(e.target.value)) || 0));
                         setQuantities((p) => ({ ...p, [it.id]: v }));
                       }}
                       disabled={remaining === 0}
@@ -139,10 +171,60 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
                     >+</Button>
                     <span className="text-xs text-muted-foreground num w-10 text-end">/ {remaining}</span>
                   </div>
+                  <Select
+                    value={dispositions[it.id] ?? "restock"}
+                    onValueChange={(value) => setDispositions((current) => ({ ...current, [it.id]: value as ReturnDisposition }))}
+                    disabled={qty <= 0}
+                  >
+                    <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(["restock", "damaged", "waste", "no_restock"] as const).map((value) => (
+                        <SelectItem key={value} value={value}>{t(`orders.return.disposition.${value}`)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               );
             })}
           </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label className="text-sm font-semibold mb-2 block">{t("orders.return.reasonCode")}</Label>
+              <Select value={reasonCode} onValueChange={(value) => setReasonCode(value as ReturnReasonCode)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {(["changed_mind", "wrong_item", "damaged", "defective", "quality", "other"] as const).map((value) => (
+                    <SelectItem key={value} value={value}>{t(`orders.return.reason.${value}`)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-sm font-semibold mb-2 block">{t("orders.return.mode")}</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <MethodTile active={mode === "refund"} onClick={() => { setMode("refund"); setExchangeOrderId(""); }} icon={<Coins className="h-4 w-4" />} label={t("orders.return.mode.refund")} />
+                <MethodTile active={mode === "exchange"} onClick={() => setMode("exchange")} icon={<ArrowLeftRight className="h-4 w-4" />} label={t("orders.return.mode.exchange")} />
+              </div>
+            </div>
+          </div>
+
+          {mode === "exchange" && (
+            <div>
+              <Label className="text-sm font-semibold mb-2 block">{t("orders.return.replacementReceipt")}</Label>
+              <Select value={exchangeOrderId} onValueChange={setExchangeOrderId}>
+                <SelectTrigger><SelectValue placeholder={t("orders.return.replacementPlaceholder")} /></SelectTrigger>
+                <SelectContent>
+                  {exchangeCandidates.map((candidate) => (
+                    <SelectItem key={candidate.id} value={candidate.id}>
+                      <span className="num">{candidate.receiptNumber}</span> · {money(candidate.total)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="mt-1.5 text-xs text-muted-foreground">{t("orders.return.exchangeHint")}</p>
+            </div>
+          )}
 
           <div>
             <Label className="text-sm font-semibold mb-2 block">{t("orders.refundDialog.refundMethod")}</Label>

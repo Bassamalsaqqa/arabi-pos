@@ -609,9 +609,16 @@ Refund request:
 {
   originalOrderId: ID;
   cashSessionId: ID;
-  lines: Array<{ orderItemId: ID; quantity: number }>;
+  lines: Array<{
+    orderItemId: ID;
+    quantity: number;
+    disposition: "restock" | "damaged" | "waste" | "no_restock";
+  }>;
   refundMethod: "cash" | "card" | "debt";
   customerId?: ID;
+  reasonCode: "changed_mind" | "wrong_item" | "damaged" | "defective" | "quality" | "other";
+  mode: "refund" | "exchange";
+  exchangeOrderId?: ID; // required for exchange
   reason?: string;
   note?: string;
 }
@@ -664,6 +671,18 @@ Invariants:
 - Order item `name`, `unitPrice`, modifier `name`, modifier `priceDelta`, and `lineTotal` are sale-time snapshots.
 - Refund amount is calculated from the original line snapshot after its allocated
   order discount. Clients cannot supply refund prices or totals.
+- Every return records a structured reason code and each returned line records
+  its inventory disposition. Only `restock` increases sellable stock;
+  `damaged`, `waste`, and `no_restock` preserve the return snapshot without
+  increasing available quantity.
+- An exchange is represented by a refund order with `returnMode = "exchange"`
+  linked through `exchangeOrderId` to a distinct completed replacement sale in
+  the same store. A replacement sale can be linked once. The replacement sale
+  is rung up first so both financial legs retain independent receipts,
+  payments, stock movements, and totals.
+- Store credit is not part of this contract checkpoint. It must not be emulated
+  as debt or a discount. Before enabling it, add an idempotent per-customer
+  credit ledger and atomic issue/redemption support in checkout.
 - Discount reasons are mandatory. `other` requires a note. Valid reason codes
   are `promotion`, `loyalty`, `complaint`, `damaged`, `staff`, and `other`.
 - Cashier discounts above `settings.discounts.cashierMaxPercent` require a

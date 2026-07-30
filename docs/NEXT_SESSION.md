@@ -655,3 +655,46 @@ hardware release gate.
 Next product phase is C2 return and exchange workflow. Before pilot release,
 physically test receipt/payment printing, barcode labels/scanning, and the cash
 drawer on intended hardware.
+
+### 2026-07-30 - C2 return and exchange checkpoint
+
+- Added structured return reason codes and per-line inventory disposition:
+  `restock`, `damaged`, `waste`, and `no_restock`.
+- Only `restock` posts a positive sellable-stock movement. Other dispositions
+  remain immutable order-item snapshots and do not inflate available stock.
+- Added explicit `refund` versus `exchange` mode. An exchange links the refund
+  receipt to one distinct completed replacement sale in the same store; the
+  backend rejects invalid, refund, voided, self-linked, cross-store, and reused
+  replacement orders.
+- The cashier workflow rings the replacement as an ordinary sale first, then
+  links that receipt while returning the original. This preserves independent
+  payment, total, stock, and receipt records instead of disguising the
+  difference as a discount.
+- Added migration
+  `2026_07_30_090000_add_return_workflow_snapshots.php`, API/type/mock parity,
+  bilingual tablet-friendly controls, Western-digit input normalization,
+  `docs/RETURN_EXCHANGE_WORKFLOW.md`, and focused backend coverage.
+- Local verification at this checkpoint: 75 Laravel tests / 754 assertions
+  passed with one MySQL-only concurrency skip; strict TypeScript passed; 66
+  Vitest tests passed; ESLint reported the existing 24 Fast Refresh warnings
+  and no errors; production and Hostinger package builds passed; all eight
+  real-API Playwright workflows passed.
+- Deployed the checkpoint to Hostinger shared hosting after creating validated
+  timestamped backups:
+  `arabi-pos-backend-20260730T100329Z.tar.gz`,
+  `arabi-pos-public-20260730T100329Z.tar.gz`, and
+  `arabi-pos-db-20260730T100329Z.sql.gz`.
+- Production migration batch 6 contains
+  `2026_07_30_090000_add_return_workflow_snapshots`; batch 7 contains the
+  follow-up database uniqueness guard
+  `2026_07_30_110000_enforce_unique_exchange_links`.
+  Frontend asset `assets/index-CRp85WY9.js` is live.
+- Live checks passed: health/database JSON 200, Orders SPA fallback 200,
+  unknown API JSON 404, merchant authentication, store selection, and
+  store-scoped order reads. The authenticated read used `Acceptance Branch`
+  and made no business-data writes.
+
+The next C2 checkpoint is store credit. Do not expose it as a payment option
+until an immutable per-customer ledger, idempotent issuance/redemption,
+checkout balance enforcement, reversal behavior, and liability reporting are
+implemented together. After C2, proceed to C3 receipt/hardware reliability.

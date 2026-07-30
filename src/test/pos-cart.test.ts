@@ -279,7 +279,8 @@ describe("Refund tracks per original order item id", () => {
       // Refund all of A, none of B.
       await ordersApi.refund({
         originalOrderId: orderId, cashierId: "u_2", cashSessionId: "cs_open_1",
-        lines: [{ orderItemId: "oi_A", quantity: 2 }], refundMethod: "cash",
+        lines: [{ orderItemId: "oi_A", quantity: 2, disposition: "restock" }], refundMethod: "cash",
+        reasonCode: "changed_mind", mode: "refund",
       });
       const map1 = await ordersApi.refundedByItem(orderId);
       expect(map1.oi_A).toBe(2);
@@ -290,7 +291,8 @@ describe("Refund tracks per original order item id", () => {
       // Now refund all of B.
       await ordersApi.refund({
         originalOrderId: orderId, cashierId: "u_2", cashSessionId: "cs_open_1",
-        lines: [{ orderItemId: "oi_B", quantity: 3 }], refundMethod: "cash",
+        lines: [{ orderItemId: "oi_B", quantity: 3, disposition: "restock" }], refundMethod: "cash",
+        reasonCode: "changed_mind", mode: "refund",
       });
       const map2 = await ordersApi.refundedByItem(orderId);
       expect(map2.oi_A).toBe(2);
@@ -301,7 +303,8 @@ describe("Refund tracks per original order item id", () => {
       // Cannot over-refund a line.
       expect(() => ordersApi.refund({
         originalOrderId: orderId, cashierId: "u_2", cashSessionId: "cs_open_1",
-        lines: [{ orderItemId: "oi_A", quantity: 1 }], refundMethod: "cash",
+        lines: [{ orderItemId: "oi_A", quantity: 1, disposition: "restock" }], refundMethod: "cash",
+        reasonCode: "changed_mind", mode: "refund",
       })).toThrow("nothing to refund");
     } finally {
       // Cleanup: remove test order and any refunds of it.

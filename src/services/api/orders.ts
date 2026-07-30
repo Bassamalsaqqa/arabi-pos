@@ -1,4 +1,4 @@
-import type { DiscountInput, Order, OrderItem, Payment } from "@/types";
+import type { DiscountInput, Order, OrderItem, Payment, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { orders, customers, customerDebts } from "./mockData";
 import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
@@ -19,6 +19,7 @@ export interface RefundLineInput {
   orderItemId: string;
   /** Quantity being refunded (must be <= original quantity not yet refunded). */
   quantity: number;
+  disposition: ReturnDisposition;
 }
 
 export interface CreateRefundInput {
@@ -32,7 +33,11 @@ export interface CreateRefundInput {
   refundMethod: "cash" | "card" | "debt";
   customerId?: string;
   note?: string;
-  /** Optional reason captured by the cashier. */
+  reasonCode: ReturnReasonCode;
+  mode: ReturnMode;
+  /** Required when mode is exchange; identifies the completed replacement sale. */
+  exchangeOrderId?: string;
+  /** Optional detail supplementing the structured reason. */
   reason?: string;
 }
 
@@ -170,6 +175,19 @@ export const ordersApi = {
     if (!original) throw new Error("original order not found");
     if (original.refundOfOrderId) throw new Error("cannot refund a refund");
     if (original.status === "voided") throw new Error("cannot refund a voided order");
+    if (input.mode === "exchange") {
+      const replacement = orders.find((o) =>
+        o.id === input.exchangeOrderId
+        && o.storeId === getCurrentStoreId()
+        && o.status === "completed"
+        && !o.refundOfOrderId
+        && o.id !== original.id
+      );
+      if (!replacement) throw new Error("a completed replacement sale is required");
+      if (orders.some((o) => o.exchangeOrderId === replacement.id)) {
+        throw new Error("replacement sale is already linked to an exchange");
+      }
+    }
 
     // Already refunded quantities keyed by ORIGINAL ORDER ITEM ID.
     const alreadyRefunded: Record<string, number> = {};
@@ -198,6 +216,7 @@ export const ordersApi = {
         modifiers: orig.modifiers.map((m) => ({ ...m })),
         lineTotal: -((orig.unitPrice + orig.modifiers.reduce((s, m) => s + m.priceDelta, 0)) * qty),
         refundOfOrderItemId: orig.id,
+        returnDisposition: line.disposition,
       });
     }
 
@@ -230,6 +249,9 @@ export const ordersApi = {
       note: input.note,
       refundOfOrderId: original.id,
       refundReason: input.reason,
+      returnReasonCode: input.reasonCode,
+      returnMode: input.mode,
+      exchangeOrderId: input.exchangeOrderId,
     };
     orders.unshift(refund);
 

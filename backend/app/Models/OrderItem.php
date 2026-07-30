@@ -11,7 +11,7 @@ class OrderItem extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['order_id', 'product_id', 'category_id_snapshot', 'category_name_snapshot', 'name', 'unit_price', 'unit_cost_snapshot', 'quantity', 'line_total', 'line_discount', 'order_discount_share', 'discount_share', 'discount_type', 'discount_value', 'discount_reason_code', 'discount_reason_note', 'refund_of_order_item_id'];
+    protected $fillable = ['order_id', 'product_id', 'category_id_snapshot', 'category_name_snapshot', 'name', 'unit_price', 'unit_cost_snapshot', 'quantity', 'line_total', 'line_discount', 'order_discount_share', 'discount_share', 'discount_type', 'discount_value', 'discount_reason_code', 'discount_reason_note', 'refund_of_order_item_id', 'return_disposition'];
 
     protected function casts(): array
     {

@@ -23,8 +23,9 @@ class CashControlApiTest extends TestCase
 
         $payload = [
             'originalOrderId' => $sale['id'], 'cashSessionId' => $session['id'],
-            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1]],
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
             'refundMethod' => 'cash', 'reason' => 'Customer return',
+            'reasonCode' => 'changed_mind', 'mode' => 'refund',
         ];
         $refund = $this->withToken($token)->withHeader('Idempotency-Key', 'refund-one')
             ->postJson('/api/v1/orders/refunds', $payload)->assertCreated()
@@ -48,6 +49,52 @@ class CashControlApiTest extends TestCase
             ->postJson('/api/v1/orders/refunds', $payload)->assertCreated()->assertJsonPath('data.total', -9);
         $this->assertDatabaseHas('orders', ['id' => $sale['id'], 'status' => 'refunded', 'refunded_amount' => 18]);
         $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 10]);
+    }
+
+    public function test_exchange_links_replacement_receipt_and_only_restock_disposition_increases_sellable_stock(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $original = $this->sale($token, $session['id'], $product, 'cash', 1);
+        $replacement = $this->sale($token, $session['id'], $product, 'card', 1);
+
+        $refund = $this->withToken($token)->withHeader('Idempotency-Key', 'exchange-damaged-one')
+            ->postJson('/api/v1/orders/refunds', [
+                'originalOrderId' => $original['id'],
+                'cashSessionId' => $session['id'],
+                'lines' => [[
+                    'orderItemId' => $original['items'][0]['id'],
+                    'quantity' => 1,
+                    'disposition' => 'damaged',
+                ]],
+                'refundMethod' => 'cash',
+                'reasonCode' => 'defective',
+                'mode' => 'exchange',
+                'exchangeOrderId' => $replacement['id'],
+            ])->assertCreated()
+            ->assertJsonPath('data.returnReasonCode', 'defective')
+            ->assertJsonPath('data.returnMode', 'exchange')
+            ->assertJsonPath('data.exchangeOrderId', $replacement['id'])
+            ->assertJsonPath('data.items.0.returnDisposition', 'damaged')
+            ->json('data');
+
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 8]);
+        $this->assertDatabaseHas('business_audit_logs', ['action' => 'order.exchanged', 'target_id' => $refund['id']]);
+
+        $this->withToken($token)->withHeader('Idempotency-Key', 'exchange-reuse')
+            ->postJson('/api/v1/orders/refunds', [
+                'originalOrderId' => $replacement['id'],
+                'cashSessionId' => $session['id'],
+                'lines' => [[
+                    'orderItemId' => $replacement['items'][0]['id'],
+                    'quantity' => 1,
+                    'disposition' => 'restock',
+                ]],
+                'refundMethod' => 'card',
+                'reasonCode' => 'wrong_item',
+                'mode' => 'exchange',
+                'exchangeOrderId' => $replacement['id'],
+            ])->assertUnprocessable();
     }
 
     public function test_void_reverses_stock_and_customer_debt_and_is_audited(): void
