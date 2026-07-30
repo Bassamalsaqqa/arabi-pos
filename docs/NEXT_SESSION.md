@@ -552,3 +552,24 @@ Next product phase is B4 inter-store transfers. Do not start it until catalog
 B3 full verification and physical label/scanner acceptance are recorded.
 Production must deploy the B2 and B3 migrations before uploading the matching
 frontend.
+
+### 2026-07-30 - Hostinger B1-B3 production deployment
+
+- Deployed commit `87c456e` package to the established Hostinger shared-hosting
+  layout.
+- Created timestamped private code, public web-root, and transactional MySQL
+  backups under `~/backups` before publishing.
+- Ran Composer before Artisan, then applied platform settings, stock counts,
+  purchase orders, and catalog productivity migrations through
+  `2026_07_26_140000_add_catalog_productivity_fields.php`.
+- Rebuilt Laravel config, route, and view caches and confirmed maintenance mode
+  was disabled.
+- Published the matching frontend asset
+  `assets/index-CkRAMUUu.js`.
+- Live verification passed: `/api/v1/health` returned `200` with
+  `"database":"ok"`, `/products` returned the SPA with `200`, and
+  `/api/unknown` returned a JSON `404`.
+- Remaining manual acceptance: merchant/admin login, stock count, purchase
+  receipt, catalog import/bulk edit, physical barcode print/scan, and a complete
+  cash sale/report reconciliation.
+- Rotate the temporary SSH and application credentials disclosed during setup.
