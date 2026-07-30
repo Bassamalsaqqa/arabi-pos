@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\HeldOrderController;
+use App\Http\Controllers\Api\InventoryTransferController;
 use App\Http\Controllers\Api\ModifierGroupController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
@@ -133,6 +134,12 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/purchase-orders/{orderId}/cancel', [PurchaseOrderController::class, 'cancel']);
             Route::post('/purchase-orders/{orderId}/receipts', [PurchaseOrderController::class, 'receive']);
             Route::post('/purchase-orders/{orderId}/returns', [PurchaseOrderController::class, 'createReturn']);
+            Route::get('/inventory-transfers', [InventoryTransferController::class, 'index']);
+            Route::post('/inventory-transfers', [InventoryTransferController::class, 'store']);
+            Route::patch('/inventory-transfers/{transferId}', [InventoryTransferController::class, 'update']);
+            Route::post('/inventory-transfers/{transferId}/send', [InventoryTransferController::class, 'send']);
+            Route::post('/inventory-transfers/{transferId}/receipts', [InventoryTransferController::class, 'receive']);
+            Route::post('/inventory-transfers/{transferId}/cancel', [InventoryTransferController::class, 'cancel']);
 
             Route::get('/modifier-groups', [ModifierGroupController::class, 'index']);
             Route::post('/modifier-groups', [ModifierGroupController::class, 'store']);

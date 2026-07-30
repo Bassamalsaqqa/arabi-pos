@@ -240,7 +240,7 @@ export interface Product {
   recipe?: RecipeIngredient[];
 }
 
-export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return";
+export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return" | "transfer_out" | "transfer_in";
 
 export interface StockMovement {
   id: ID;
@@ -519,6 +519,45 @@ export interface PurchaseOrder {
   status: PurchaseOrderStatus; expectedDate?: ISODate; estimatedTotal: number; note?: string;
   createdAt: ISODate; sentAt?: ISODate; receivedAt?: ISODate; items: PurchaseOrderItem[];
   receipts: PurchaseReceipt[]; returns: SupplierReturn[];
+}
+
+export type InventoryTransferStatus = "draft" | "sent" | "partially_received" | "received" | "cancelled";
+export interface InventoryTransferItem {
+  id: ID;
+  sourceProductId: ID;
+  destinationProductId?: ID;
+  productName: string;
+  sku?: string;
+  barcode?: string;
+  unit: ProductUnit;
+  unitCostSnapshot: number;
+  requestedQuantity: number;
+  sentQuantity: number;
+  receivedQuantity: number;
+  destinationMatched: boolean;
+}
+export interface InventoryTransferReceipt {
+  id: ID;
+  receivedAt: ISODate;
+  note?: string;
+  items: Array<{ itemId: ID; destinationProductId: ID; quantity: number }>;
+}
+export interface InventoryTransfer {
+  id: ID;
+  transferNumber: string;
+  sourceStoreId: ID;
+  sourceStoreName: string;
+  destinationStoreId: ID;
+  destinationStoreName: string;
+  direction: "outbound" | "inbound";
+  status: InventoryTransferStatus;
+  note?: string;
+  createdAt: ISODate;
+  sentAt?: ISODate;
+  receivedAt?: ISODate;
+  cancelledAt?: ISODate;
+  items: InventoryTransferItem[];
+  receipts: InventoryTransferReceipt[];
 }
 
 export interface Customer {

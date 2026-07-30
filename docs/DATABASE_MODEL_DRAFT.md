@@ -236,6 +236,22 @@ movements with `reference_type = stock_count` and `reference_id = count id`.
 - optional `supplier_bills.purchase_order_id` and `purchase_receipt_id` link
   financial liability without changing receiving truth
 
+## Inventory Transfers
+
+- `inventory_transfers`: tenant, source/destination stores, per-source
+  `TR-000001` number, lifecycle, creator, note, and timestamps
+- `inventory_transfer_items`: source/destination product IDs and immutable
+  product/SKU/barcode/unit/cost snapshots with requested, sent, and received
+  quantities
+- `inventory_transfer_receipts`: append-only idempotent destination receipt
+  headers with request hashes
+- `inventory_transfer_receipt_items`: immutable destination product and
+  received-quantity facts
+
+Unique constraints prevent duplicate source products per transfer and duplicate
+item lines per receipt. Transfer status is
+`draft|sent|partially_received|received|cancelled`.
+
 ---
 
 ## `cash_drawer_events` (append-only)

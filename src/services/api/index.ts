@@ -36,6 +36,8 @@ import { stockCountsApi } from "./stockCounts";
 import { remoteStockCountsApi } from "./stockCounts.remote";
 import { purchaseOrdersApi } from "./purchaseOrders";
 import { remotePurchaseOrdersApi } from "./purchaseOrders.remote";
+import { inventoryTransfersApi } from "./inventoryTransfers";
+import { remoteInventoryTransfersApi } from "./inventoryTransfers.remote";
 
 const remote = runtimeConfig.apiMode === "remote";
 
@@ -57,6 +59,7 @@ export const api = {
   platform: remote ? remotePlatformBillingApi : platformBillingApi,
   stockCounts: remote ? remoteStockCountsApi : stockCountsApi,
   purchaseOrders: remote ? remotePurchaseOrdersApi : purchaseOrdersApi,
+  inventoryTransfers: remote ? remoteInventoryTransfersApi : inventoryTransfersApi,
 };
 
 export type Api = typeof api;

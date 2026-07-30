@@ -28,6 +28,13 @@ class HealthEndpointTest extends TestCase
             ->assertHeader('content-type', 'application/json');
     }
 
+    public function test_protected_api_route_returns_json_unauthenticated_error(): void
+    {
+        $this->getJson('/api/v1/inventory-transfers')
+            ->assertUnauthorized()
+            ->assertJsonPath('message', 'Unauthenticated.');
+    }
+
     public function test_login_is_rate_limited_with_a_json_error(): void
     {
         $credentials = [];

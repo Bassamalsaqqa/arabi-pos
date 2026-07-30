@@ -12,6 +12,7 @@ export const routeAbilities = {
   "/settings": "settings.manage",
   "/stock-counts": "inventory.read",
   "/purchase-orders": "inventory.read",
+  "/inventory-transfers": "inventory.read",
   "/users": "users.manage",
 } as const;
 

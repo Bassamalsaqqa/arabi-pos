@@ -1052,6 +1052,56 @@ order and receipt; ordered, received, and billed quantities remain separate
 facts. Supplier returns cannot exceed net accepted quantity and post immutable
 negative stock movements.
 
+## Inventory Transfers
+
+TypeScript source types: `InventoryTransfer`, `InventoryTransferItem`,
+`InventoryTransferReceipt`, `InventoryTransferStatus`.
+
+Endpoints:
+
+- `GET /api/v1/inventory-transfers`
+- `POST /api/v1/inventory-transfers`
+- `PATCH /api/v1/inventory-transfers/{id}` for source-store drafts only
+- `POST /api/v1/inventory-transfers/{id}/send` from the source store
+- `POST /api/v1/inventory-transfers/{id}/receipts` from the destination store
+- `POST /api/v1/inventory-transfers/{id}/cancel` for source-store drafts only
+
+Draft request:
+
+```ts
+{
+  destinationStoreId: string;
+  note?: string;
+  items: Array<{ productId: string; quantity: number }>;
+}
+```
+
+Receipt request:
+
+```ts
+{
+  note?: string;
+  items: Array<{ itemId: string; quantity: number }>;
+}
+```
+
+Receipt requests require `Idempotency-Key`. Responses return source and
+destination store identities, direction relative to the selected store,
+lifecycle timestamps, line snapshots, destination match state, sent/received
+quantities, and receipt history.
+
+Important invariants:
+
+- source and destination are different accessible stores in the authenticated
+  tenant;
+- only active stock-tracked source products can be transferred;
+- every line must have an active stock-tracked destination SKU/barcode match
+  before dispatch;
+- dispatch posts source `transfer_out`; receipts post destination `transfer_in`;
+- receipt quantity cannot exceed sent quantity still in transit;
+- sent transfers cannot be cancelled or edited;
+- transfer/receipt history is append-only and never hard deleted.
+
 ## Remaining Backend Blockers
 
 - Held tickets are a separate `HeldOrder` resource. Completed `Order` creation

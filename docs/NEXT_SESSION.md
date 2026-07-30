@@ -573,3 +573,53 @@ frontend.
   receipt, catalog import/bulk edit, physical barcode print/scan, and a complete
   cash sale/report reconciliation.
 - Rotate the temporary SSH and application credentials disclosed during setup.
+
+### 2026-07-30 - Live acceptance and B4 inventory transfers
+
+- Completed a production acceptance sweep using the dedicated non-client test
+  tenant. All seven admin routes and fifteen deployed merchant routes rendered
+  without an error boundary.
+- Created identifiable acceptance catalog data, completed cash receipt
+  `R-000001`, and reconciled the daily report to the persisted order/payment,
+  cash session, and cost snapshot.
+- Verified B3 sold-out POS blocking, bulk mutation, and invalid CSV conflict
+  preview against the live API. Physical label/scanner testing remains a
+  hardware gate.
+- Implemented B4 inventory transfers locally with draft/edit/send/partial
+  receipt/received/cancelled states and an Arabic/English operational screen.
+- Dispatch removes source stock and creates in-transit quantity. Destination
+  receipts are idempotent, bounded, transactional, and post destination stock.
+- Destination matching uses active SKU then barcode matches and is revalidated
+  at dispatch. Unmatched lines remain visible in draft but block sending.
+- Added tenant/store scope enforcement, movement references, immutable line and
+  cost snapshots, business audits, and 50 focused backend assertions.
+- Added `docs/INVENTORY_TRANSFERS.md`, API contract details, and database model
+  details.
+- Local full verification passed: strict TypeScript, production and Hostinger
+  builds, 65 Vitest tests, ESLint with 24 existing warnings/no errors, Pint,
+  70 Laravel tests / 700 assertions with one MySQL-only skip, and all eight
+  real-API Playwright tests.
+- Deployed B4 to Hostinger after taking private code, public root, and
+  transactional MySQL backups. The first migration attempt exposed MySQL's
+  64-character identifier limit; the new empty partial tables were removed,
+  constraint names were shortened, and the migration then completed in batch
+  4 without changing existing business data.
+- Fixed API guest handling discovered by external smoke testing. Protected API
+  routes now return JSON `401` instead of trying to resolve a nonexistent web
+  login route and returning `500`.
+- Hardened the shared-hosting packager to exclude local Laravel
+  `bootstrap/cache` and `storage/framework` runtime files. Composer must still
+  run before the first Artisan command after every backend upload.
+- Final live checks passed: database health `200`, transfer SPA fallback `200`,
+  protected transfer endpoint JSON `401`, authenticated Arabic transfer page,
+  transfer/products/store APIs `200`, and zero browser console errors.
+- Closed B4 production acceptance by provisioning clearly labeled
+  `Acceptance Branch` and matching `TRANSFER-ACCEPT-001` test products.
+  `TR-000001` dispatched 4 units, accepted an idempotent 1-unit partial receipt,
+  completed with 3 units, and reconciled source/destination stock to 6/4 with
+  exactly two receipts.
+
+Next product phase is roadmap C1 customer accounts: edit/archive/search, order
+history, statements, debt aging, credit limits, payment receipts, and overdue
+status. Physical label/scanner/printer/cash-drawer acceptance remains a
+hardware release gate.

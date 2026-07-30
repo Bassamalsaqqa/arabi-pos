@@ -56,6 +56,52 @@ Live checks above were read-only except for the explicitly confirmed admin
 login. No production merchant tenant was created and no production financial
 write was made during this validation pass.
 
+## Follow-up Live Acceptance - 2026-07-30
+
+The dedicated non-client `test` tenant was used for controlled production
+acceptance. Temporary passwords remain intentionally excluded from Git.
+
+- Platform-admin login and all seven admin routes rendered without an
+  application error boundary.
+- Merchant login and all fifteen then-deployed merchant routes rendered without
+  an application error boundary.
+- Real read APIs for identity, store settings, users, registers, catalog,
+  modifiers, cash sessions, orders, held orders, customers, expenses,
+  suppliers, stock counts, purchase orders, and reports returned successfully.
+- Created category `Acceptance Test` and product `Acceptance Item`
+  (`ACCEPT-001`) so production test data remains visibly identifiable.
+- Completed cash receipt `R-000001` for `1.00 ILS`; the order preserved its cash
+  session and the daily report reconciled gross/net sales `1.00`, order count
+  `1`, and snapshot gross margin `0.75`.
+- Verified sold-out enforcement in POS, a store-scoped bulk update, and an
+  invalid CSV conflict preview, then restored the product's sold-out state.
+- Health, SPA fallback, JSON API errors, MySQL connectivity, and same-origin
+  routing remained green.
+
+This acceptance does not cover physical barcode labels/scanners, receipt
+printers, cash drawers, or the B4 transfer release added after the sweep.
+
+## B4 Deployment Evidence - 2026-07-30
+
+- Hostinger code, public-root, and transactional MySQL backups were created
+  before migration.
+- Migration `2026_07_30_090000_create_inventory_transfer_tables.php` ran in
+  batch 4 after shortening indexes for MySQL's identifier limit.
+- Health returned JSON `200` with database `ok`.
+- `/inventory-transfers` returned the matching deployed SPA asset with `200`.
+- Unauthenticated `/api/v1/inventory-transfers` returned JSON `401`; this check
+  also found and fixed the API-only guest redirect defect.
+- Authenticated transfer page requests for transfers, products, and accessible
+  stores returned `200`, with no browser console errors.
+- Provisioned clearly labeled `Acceptance Branch` and matching
+  `TRANSFER-ACCEPT-001` products in the dedicated test tenant.
+- Completed transfer `TR-000001`: source dispatched `4`, destination received
+  `1` then `3`, and replaying the first receipt kept receipt history at one.
+  Final status was `received`, source stock reconciled to `6`, destination stock
+  reconciled to `4`, and two receipt records remained.
+- Local transactional and tenant-scope behavior is additionally covered by 50
+  focused assertions.
+
 ## Automated Evidence
 
 Local checks against the same committed application code:

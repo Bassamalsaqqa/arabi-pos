@@ -36,7 +36,9 @@ tar -C .build\hostinger-shared\arabi-pos -cf - backend | ssh -p 65002 u556956644
 ```
 
 The package does not contain `.env`, `vendor`, runtime logs, or customer data.
-Extracting it updates application code without replacing those host files.
+It also excludes generated Laravel package, configuration, route, view,
+session, and application cache files. Extracting it updates application code
+without replacing host runtime state.
 
 ## 3. Migrate And Optimize Laravel
 

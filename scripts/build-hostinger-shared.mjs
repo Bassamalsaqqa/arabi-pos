@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -52,6 +52,14 @@ cpSync(join(root, "backend"), backendOutput, {
   recursive: true,
   filter(source) {
     const name = source.split(/[\\/]/).at(-1);
+    const backendRelative = relative(join(root, "backend"), source).replaceAll("\\", "/");
+    if (
+      statSync(source).isFile() &&
+      (backendRelative.startsWith("bootstrap/cache/") || backendRelative.startsWith("storage/framework/")) &&
+      name !== ".gitignore"
+    ) {
+      return false;
+    }
     if (excludedNames.has(name)) return false;
     if (name?.startsWith(".env")) return false;
     if (name?.endsWith(".sqlite") || name?.endsWith(".log")) return false;

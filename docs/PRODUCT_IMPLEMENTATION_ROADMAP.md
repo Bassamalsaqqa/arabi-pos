@@ -239,13 +239,29 @@ Evidence:
 
 ### B3. Catalog Productivity
 
+Status: complete locally and live software acceptance passed on 2026-07-30.
+
 - CSV import/export, conflict preview, barcode labels, bulk price/cost changes,
   favorites, recently used items, and sold-out controls.
 
 ### B4. Transfers
 
+Status: complete locally and in production acceptance on 2026-07-30.
+
 - Draft/sent/partially received/received/cancelled inter-store transfers with
   in-transit stock and audit.
+
+Evidence:
+
+- Source dispatch and destination receipt are separate store-authorized,
+  transactional actions.
+- Dispatch freezes cost and removes source stock; partial idempotent receipts
+  add destination stock without exceeding the in-transit balance.
+- Active stock-tracked SKU/barcode matching is revalidated at dispatch.
+- Cross-tenant reads and writes are rejected.
+- Live `TR-000001` passed dispatch, idempotent partial receipt, final receipt,
+  status, receipt-count, and source/destination balance reconciliation.
+- See `docs/INVENTORY_TRANSFERS.md`.
 
 ## Phase C - Customer And Receipt Operations
 

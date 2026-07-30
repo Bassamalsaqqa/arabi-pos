@@ -10,6 +10,7 @@ import type {
   CustomerDebt,
   Expense,
   HeldOrder,
+  InventoryTransfer,
   ModifierGroup,
   Order,
   PlanDefinition,
@@ -595,3 +596,5 @@ export const auditLogs: PlatformAuditLog[] = [
     createdAt: iso(-days(18)),
   },
 ];
+
+export const inventoryTransfers: InventoryTransfer[] = [];

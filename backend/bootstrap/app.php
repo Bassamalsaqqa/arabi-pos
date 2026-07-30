@@ -18,6 +18,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        // This is a JSON API. Unauthenticated requests must never redirect to a
+        // web login route that does not exist.
+        $middleware->redirectGuestsTo(fn (): ?string => null);
         $middleware->alias([
             'account.active' => EnsureAccountActive::class,
             'platform.admin' => EnsurePlatformAdmin::class,

@@ -99,4 +99,14 @@ class Store extends Model
     {
         return $this->hasMany(PurchaseOrder::class);
     }
+
+    public function outboundInventoryTransfers(): HasMany
+    {
+        return $this->hasMany(InventoryTransfer::class, 'source_store_id');
+    }
+
+    public function inboundInventoryTransfers(): HasMany
+    {
+        return $this->hasMany(InventoryTransfer::class, 'destination_store_id');
+    }
 }
