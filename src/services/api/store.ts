@@ -79,8 +79,13 @@ function createDefaultSettings(source: Partial<Store>): StoreSettings {
     },
     receipt: {
       enabled: true,
+      autoPrint: false,
+      paperWidth: "80mm",
       includeLogo: true,
       includeTaxNumber: true,
+      includeAddress: true,
+      includePhone: true,
+      includeCashier: true,
       footerNote: "شكرا لزيارتكم",
       placeholder: "خانة إعداد المستندات المطبوعة ستستكمل قريبا.",
     },

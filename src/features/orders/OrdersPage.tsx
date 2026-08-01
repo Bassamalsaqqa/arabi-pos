@@ -196,6 +196,17 @@ export default function OrdersPage() {
       <ReceiptDialog
         order={receiptOrder}
         open={!!receiptOrder}
+        isReprint
+        onRecordReprint={async (input) => {
+          if (!receiptOrder) return;
+          try {
+            await api.orders.recordReprint(receiptOrder.id, input);
+            toast.success(t("receipt.reprintRecorded"));
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : String(error));
+            throw error;
+          }
+        }}
         onClose={() => setReceiptOrder(null)}
         originalReceiptNumber={receiptOrder?.refundOfOrderId ? orderMap.get(receiptOrder.refundOfOrderId)?.receiptNumber : undefined}
       />

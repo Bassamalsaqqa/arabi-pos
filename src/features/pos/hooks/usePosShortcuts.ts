@@ -1,0 +1,39 @@
+import { useEffect } from "react";
+
+interface PosShortcutActions {
+  focusSearch: () => void;
+  openHeldOrders: () => void;
+  completeSale: () => void;
+  clearSearch: () => void;
+}
+
+export function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (
+    target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
+  );
+}
+
+export function usePosShortcuts(actions: PosShortcutActions): void {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key === "F2") {
+        event.preventDefault();
+        actions.focusSearch();
+        return;
+      }
+      if (isEditableShortcutTarget(event.target)) return;
+      if (event.key === "F4") {
+        event.preventDefault();
+        actions.openHeldOrders();
+      } else if (event.key === "F8") {
+        event.preventDefault();
+        actions.completeSale();
+      } else if (event.key === "Escape") {
+        actions.clearSearch();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [actions]);
+}

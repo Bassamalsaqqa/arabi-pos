@@ -130,8 +130,13 @@ export function makeSettings(name: string, businessType: string, locale: "ar" | 
     payments: { cashEnabled: true, cardEnabled: true, debtEnabled: true, storeCreditEnabled: true },
     receipt: {
       enabled: true,
+      autoPrint: false,
+      paperWidth: "80mm",
       includeLogo: true,
       includeTaxNumber: true,
+      includeAddress: true,
+      includePhone: true,
+      includeCashier: true,
       footerNote: "شكراً لزيارتكم",
       placeholder: "إعدادات المستندات المطبوعة قريباً.",
     },

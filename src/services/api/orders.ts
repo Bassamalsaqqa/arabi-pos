@@ -1,4 +1,4 @@
-import type { DiscountInput, Order, OrderItem, Payment, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
+import type { DiscountInput, Order, OrderItem, Payment, RecordReceiptReprintInput, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { orders, customers, customerDebts, customerStoreCreditMovements } from "./mockData";
 import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
@@ -344,5 +344,12 @@ export const ordersApi = {
       }
     }
     return ok({ ...o });
+  },
+  recordReprint: (orderId: string, input: RecordReceiptReprintInput) => {
+    const order = orders.find((row) => row.id === orderId && row.storeId === getCurrentStoreId());
+    if (!order) throw new Error("order not found");
+    if (input.reasonCode === "other" && !input.reasonNote?.trim()) throw new Error("A reprint note is required.");
+    if (!Number.isInteger(input.copies) || input.copies < 1 || input.copies > 3) throw new Error("Copies must be between 1 and 3.");
+    return ok({ recorded: true as const });
   },
 };

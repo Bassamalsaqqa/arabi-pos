@@ -727,3 +727,35 @@ Deployed to Hostinger after validated backups
 The next product phase is C3 receipt and hardware reliability. Keep arbitrary
 store-credit adjustments, imports, cross-store balances, gift cards, and expiry
 outside C3; each needs a separate accounting and authorization contract.
+
+### 2026-08-01 - C3 receipt and hardware reliability software checkpoint
+
+- Replaced the receipt placeholder with persisted controls for enablement,
+  browser auto-print, 58/80 mm width, logo, address, phone, tax number, cashier,
+  and footer content.
+- Historical printing now requires a structured reason. The backend writes a
+  store-scoped `receipt.reprinted` business audit entry before the browser print
+  dialog opens; `other` requires a note.
+- Added F2 search, F4 held tickets, F8 guarded checkout, and Escape search reset.
+  Global shortcuts do not hijack editable controls.
+- Replaced the faux camera screen with an honest keyboard-wedge scanner
+  diagnostic that normalizes Arabic/Persian digits and identifies rapid input.
+- Documented browser limitations, supported device classes, configuration, and
+  physical sign-off in `docs/RECEIPT_HARDWARE_RELIABILITY.md`.
+- Verification passed: strict TypeScript; 70 Vitest tests; ESLint with zero
+  errors and the existing 24 Fast Refresh warnings; production and Hostinger
+  builds; 78 Laravel tests / 787 assertions with one MySQL-only concurrency
+  skip; Pint; and all eight real-API Playwright workflows.
+- Deployed with validated backups
+  `arabi-pos-backend-20260801T083631Z.tar.gz`,
+  `arabi-pos-public-20260801T083631Z.tar.gz`, and
+  `arabi-pos-db-20260801T083631Z.sql.gz`. No migration was required. Frontend
+  asset `assets/index-COXJxfzF.js` is live.
+- Live health/database, JSON 404, Orders SPA, authentication, receipt settings,
+  and reprint API checks passed. One non-financial `accounting_copy` acceptance
+  audit was recorded for existing receipt `R-000001`; no print dialog, sale,
+  stock, cash, debt, or store-credit write was performed.
+
+C3 software is complete. Physical printer, scanner, tablet, label, print-margin,
+and cash-drawer certification remains blocked until the intended models are
+available. Do not mark hardware acceptance green from browser tests alone.

@@ -1,4 +1,4 @@
-import type { Order } from "@/types";
+import type { Order, RecordReceiptReprintInput } from "@/types";
 import { apiRequest } from "@/services/http";
 import type { CreateOrderInput, CreateRefundInput, VoidOrderInput } from "./orders";
 
@@ -47,5 +47,8 @@ export const remoteOrdersApi = {
   voidCompleted: ({ orderId, reason, approvalToken }: VoidOrderInput): Promise<Order> => apiRequest<Order>(`orders/${orderId}/void`, {
     method: "POST", body: { reason }, auth: "merchant",
     headers: approvalToken ? { "X-Approval-Token": approvalToken } : undefined,
+  }),
+  recordReprint: (orderId: string, input: RecordReceiptReprintInput) => apiRequest<{ recorded: true }>(`orders/${orderId}/reprints`, {
+    method: "POST", body: input, auth: "merchant",
   }),
 };

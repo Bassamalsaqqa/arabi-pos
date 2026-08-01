@@ -602,6 +602,7 @@ Endpoints:
 - GET `/api/v1/orders/{id}/refunded-by-item` -> `Record<OrderItemId, number>`
 - POST `/api/v1/orders/refunds` -> refund `Order` (requires `Idempotency-Key` header)
 - POST `/api/v1/orders/{id}/void` -> voided `Order`
+- POST `/api/v1/orders/{id}/reprints` -> `{ recorded: true }`
 
 Refund request:
 
@@ -730,6 +731,9 @@ Invariants:
 - Store-credit payment requires `customerId`, cannot exceed the locked customer
   balance, and creates one aggregated immutable redemption movement per order.
 - Voiding a sale restores redeemed store credit through an immutable movement.
+- Historical receipt printing must first record a store-scoped
+  `receipt.reprinted` audit event with a structured reason, operator, receipt,
+  copy count, IP address, and user agent. `other` requires a note.
 
 ## Customers And Customer Debts
 

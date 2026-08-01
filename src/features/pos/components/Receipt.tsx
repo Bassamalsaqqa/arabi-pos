@@ -20,6 +20,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
   const { t, locale } = useI18n();
   const { store } = useStore();
   const money = useMoney();
+  const receiptSettings = store?.settings?.receipt;
 
   const isRefund = !!order.refundOfOrderId;
   const totalAbs = Math.abs(order.total);
@@ -32,13 +33,16 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
       ref={ref}
       data-receipt
       dir={locale === "ar" ? "rtl" : "ltr"}
-      className="receipt mx-auto bg-white text-black w-[320px] p-4 text-[13px] leading-snug font-mono"
+      className={`receipt mx-auto bg-white text-black p-4 text-[13px] leading-snug font-mono ${receiptSettings?.paperWidth === "58mm" ? "w-[232px]" : "w-[320px]"}`}
     >
       <div className="text-center space-y-0.5">
+        {receiptSettings?.includeLogo && store?.logoUrl && (
+          <img src={store.logoUrl} alt="" className="mx-auto mb-1 h-12 max-w-32 object-contain" />
+        )}
         <div className="font-bold text-base">{store?.name ?? t("app.name")}</div>
-        {store?.address && <div className="text-[11px]">{store.address}</div>}
-        {store?.phone && <div className="text-[11px] num">{store.phone}</div>}
-        {store?.taxNumber && <div className="text-[11px] num">{store.taxNumber}</div>}
+        {receiptSettings?.includeAddress && store?.address && <div className="text-[11px]">{store.address}</div>}
+        {receiptSettings?.includePhone && store?.phone && <div className="text-[11px] num">{store.phone}</div>}
+        {receiptSettings?.includeTaxNumber && store?.taxNumber && <div className="text-[11px] num">{store.taxNumber}</div>}
       </div>
 
       <div className="border-t border-dashed border-black my-2" />
@@ -52,6 +56,12 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
         <div className="text-end num">{order.receiptNumber}</div>
         <div className="text-start">{t("receipt.date")}</div>
         <div className="text-end num">{formatDateTime(order.createdAt, locale)}</div>
+        {receiptSettings?.includeCashier && order.cashierName && (
+          <>
+            <div className="text-start">{t("receipt.cashier")}</div>
+            <div className="text-end">{order.cashierName}</div>
+          </>
+        )}
         {originalReceiptNumber && (
           <>
             <div className="text-start">{t("receipt.refundReference")}</div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, ScanLine } from "lucide-react";
+import { CheckCircle2, Keyboard, ScanLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useI18n } from "@/i18n/I18nProvider";
+import { toWesternDigits } from "@/utils/numbers";
 
 interface BarcodeScanDialogProps {
   open: boolean;
@@ -28,11 +29,15 @@ interface BarcodeScanDialogProps {
 export function BarcodeScanDialog({ open, onClose, onSubmit }: BarcodeScanDialogProps) {
   const { t } = useI18n();
   const [value, setValue] = useState("");
+  const [diagnostic, setDiagnostic] = useState<"idle" | "manual" | "scanner">("idle");
   const inputRef = useRef<HTMLInputElement>(null);
+  const startedAtRef = useRef(0);
 
   useEffect(() => {
     if (open) {
       setValue("");
+      setDiagnostic("idle");
+      startedAtRef.current = 0;
       // Focus manual entry after open.
       const id = window.setTimeout(() => inputRef.current?.focus(), 50);
       return () => window.clearTimeout(id);
@@ -57,11 +62,12 @@ export function BarcodeScanDialog({ open, onClose, onSubmit }: BarcodeScanDialog
           <DialogDescription>{t("pos.scan.hint")}</DialogDescription>
         </DialogHeader>
 
-        <div className="rounded-xl border-2 border-dashed border-primary/40 bg-muted/40 aspect-[4/3] flex flex-col items-center justify-center gap-2 text-muted-foreground relative overflow-hidden">
-          <Camera className="h-10 w-10 opacity-60" />
-          <span className="text-xs font-medium px-3 text-center">{t("pos.scan.cameraOff")}</span>
-          {/* Decorative scan line */}
-          <div className="absolute inset-x-6 top-1/2 h-0.5 bg-primary/60 animate-pulse" aria-hidden />
+        <div className="rounded-md border bg-muted/30 p-4 flex items-center gap-3">
+          {diagnostic === "scanner" ? <CheckCircle2 className="h-8 w-8 text-success" /> : <Keyboard className="h-8 w-8 text-primary" />}
+          <div>
+            <div className="text-sm font-medium">{t(diagnostic === "scanner" ? "pos.scan.scannerDetected" : "pos.scan.keyboardReady")}</div>
+            <div className="text-xs text-muted-foreground">{t("pos.scan.keyboardHint")}</div>
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -71,7 +77,14 @@ export function BarcodeScanDialog({ open, onClose, onSubmit }: BarcodeScanDialog
             ref={inputRef}
             inputMode="numeric"
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(event) => {
+              const next = toWesternDigits(event.target.value);
+              const now = performance.now();
+              if (!value) startedAtRef.current = now;
+              setValue(next);
+              const averageDelay = next.length > 1 ? (now - startedAtRef.current) / (next.length - 1) : Number.POSITIVE_INFINITY;
+              setDiagnostic(next.length >= 4 && averageDelay < 80 ? "scanner" : next ? "manual" : "idle");
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();

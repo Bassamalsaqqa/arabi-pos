@@ -190,6 +190,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/orders/{orderId}', [OrderController::class, 'show']);
             Route::get('/orders/{orderId}/refunded-by-item', [OrderController::class, 'refundedByItem']);
             Route::post('/orders/{orderId}/void', [OrderController::class, 'void']);
+            Route::post('/orders/{orderId}/reprints', [OrderController::class, 'recordReprint']);
 
             Route::get('/held-orders', [HeldOrderController::class, 'index']);
             Route::post('/held-orders', [HeldOrderController::class, 'store']);

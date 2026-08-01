@@ -15,6 +15,29 @@ class CashControlApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_receipt_reprint_requires_a_reason_and_creates_a_store_scoped_audit_record(): void
+    {
+        [$store, $user, $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $sale = $this->sale($token, $session['id'], $product, 'cash', 1);
+
+        $this->withToken($token)->postJson('/api/v1/orders/'.$sale['id'].'/reprints', [
+            'reasonCode' => 'other', 'copies' => 1,
+        ])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reasonNote']]]);
+
+        $this->withToken($token)->postJson('/api/v1/orders/'.$sale['id'].'/reprints', [
+            'reasonCode' => 'printer_failure', 'copies' => 1,
+        ])->assertOk()->assertJsonPath('data.recorded', true);
+
+        $this->assertDatabaseHas('business_audit_logs', [
+            'store_id' => $store->id, 'user_id' => $user->id,
+            'action' => 'receipt.reprinted', 'target_type' => 'order', 'target_id' => $sale['id'],
+        ]);
+        $this->withToken($token)->postJson('/api/v1/orders/not-in-store/reprints', [
+            'reasonCode' => 'duplicate', 'copies' => 1,
+        ])->assertNotFound();
+    }
+
     public function test_discounted_partial_refund_is_idempotent_and_cannot_over_refund(): void
     {
         [, , $token, $product] = $this->fixture();

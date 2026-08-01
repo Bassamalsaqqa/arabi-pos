@@ -15,7 +15,7 @@ final class StoreDefaults
             'currency' => ['code' => $store->currency, 'available' => ['ILS', 'USD', 'JOD']],
             'localization' => ['defaultLocale' => 'ar', 'availableLocales' => ['ar', 'en']],
             'payments' => ['cashEnabled' => true, 'cardEnabled' => true, 'debtEnabled' => true, 'storeCreditEnabled' => true],
-            'receipt' => ['enabled' => true, 'includeLogo' => true, 'includeTaxNumber' => true, 'footerNote' => '', 'placeholder' => ''],
+            'receipt' => ['enabled' => true, 'autoPrint' => false, 'paperWidth' => '80mm', 'includeLogo' => true, 'includeTaxNumber' => true, 'includeAddress' => true, 'includePhone' => true, 'includeCashier' => true, 'footerNote' => '', 'placeholder' => ''],
             'roles' => ['enabled' => false, 'placeholder' => ''],
             'presets' => ['enabled' => true, 'businessTypes' => [], 'categories' => []],
             'operations' => ['operatingMode' => 'hybrid', 'inventoryMode' => 'both', 'inputMode' => 'hybrid', 'permissionMode' => 'cashier_self_service'],

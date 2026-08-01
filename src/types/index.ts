@@ -99,10 +99,23 @@ export interface StorePaymentSettings {
 
 export interface StoreReceiptSettings {
   enabled: boolean;
+  autoPrint: boolean;
+  paperWidth: "58mm" | "80mm";
   includeLogo: boolean;
   includeTaxNumber: boolean;
+  includeAddress: boolean;
+  includePhone: boolean;
+  includeCashier: boolean;
   footerNote: string;
   placeholder: string;
+}
+
+export type ReceiptReprintReason = "customer_request" | "printer_failure" | "accounting_copy" | "duplicate" | "other";
+
+export interface RecordReceiptReprintInput {
+  reasonCode: ReceiptReprintReason;
+  reasonNote?: string;
+  copies: number;
 }
 
 export interface StoreRoleSettings {

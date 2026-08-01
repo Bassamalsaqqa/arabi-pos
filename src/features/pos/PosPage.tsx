@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { ProductGrid } from "./components/ProductGrid";
 import { ReceiptDialog } from "./components/ReceiptDialog";
 import { usePosCart } from "./hooks/usePosCart";
 import { usePosCheckout } from "./hooks/usePosCheckout";
+import { usePosShortcuts } from "./hooks/usePosShortcuts";
 import { cartDiscount } from "./utils/cart";
 
 export default function PosPage() {
@@ -50,11 +51,12 @@ export default function PosPage() {
   const [heldCartsOpen, setHeldCartsOpen] = useState(false);
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const [approvalPurpose, setApprovalPurpose] = useState<"checkout" | "hold" | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const cart = usePosCart(!!session);
 
   const completeMutation = usePosCheckout(user, session?.id, (order) => {
     toast.success(t("pos.saleCompleted"));
-    setLastReceipt(order);
+    setLastReceipt(store?.settings.receipt.enabled ? order : null);
     cart.clearCart();
   });
 
@@ -173,6 +175,22 @@ export default function PosPage() {
     const limit = store?.settings?.discounts?.cashierMaxPercent ?? 10;
     return amount * 100 > cart.subtotal * limit;
   };
+  const requestComplete = () => {
+    if (!cart.canComplete || completeMutation.isPending) return;
+    if (discountNeedsApproval()) {
+      setApprovalPurpose("checkout");
+      return;
+    }
+    completeMutation.mutate({ cart: cart.snapshot }, {
+      onError: (error: unknown) => toast.error(String(error instanceof Error ? error.message : error)),
+    });
+  };
+  usePosShortcuts({
+    focusSearch: () => searchInputRef.current?.focus(),
+    openHeldOrders: () => setHeldCartsOpen(true),
+    completeSale: requestComplete,
+    clearSearch: () => setSearch(""),
+  });
 
   return (
     <div className="h-full min-h-0 overflow-hidden flex flex-col pos-canvas">
@@ -197,6 +215,7 @@ export default function PosPage() {
           onSearchChange={setSearch}
           onProductClick={onProductClick}
           onScanCode={handleScanCode}
+          searchInputRef={searchInputRef}
           money={money}
         />
         <CartPanel
@@ -237,16 +256,7 @@ export default function PosPage() {
           onCustomerChange={cart.setCustomerId}
           onAddSplitPayment={cart.addSplitPayment}
           onRemoveSplitPayment={cart.removeSplitPayment}
-          onComplete={() => {
-            const managerApproval = discountNeedsApproval();
-            if (managerApproval) {
-              setApprovalPurpose("checkout");
-              return;
-            }
-            completeMutation.mutate({ cart: cart.snapshot }, {
-              onError: (error: unknown) => toast.error(String(error instanceof Error ? error.message : error)),
-            });
-          }}
+          onComplete={requestComplete}
         />
       </div>
 
@@ -300,7 +310,7 @@ export default function PosPage() {
       <ReceiptDialog
         order={lastReceipt}
         open={!!lastReceipt}
-        autoPrint={false}
+        autoPrint={store?.settings.receipt.autoPrint ?? false}
         onClose={() => setLastReceipt(null)}
       />
     </div>

@@ -294,6 +294,12 @@ Evidence:
 - Reprint reason/audit, printer status, keyboard shortcuts, scanner diagnostics,
   and supported-hardware matrix.
 
+Status: software checkpoint implemented locally on 2026-08-01. Receipt content,
+58/80 mm width, auto-print policy, server-audited reprints, guarded cashier
+shortcuts, keyboard-wedge diagnostics, and the acceptance matrix are covered in
+`docs/RECEIPT_HARDWARE_RELIABILITY.md`. Physical device combinations remain a
+release gate until tested and signed off on the intended hardware.
+
 ## Phase D - Food Profile
 
 ### D1. Food Order Contract

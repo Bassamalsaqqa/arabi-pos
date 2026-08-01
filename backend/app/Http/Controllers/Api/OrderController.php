@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\BusinessAuditLog;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CheckoutService;
@@ -186,6 +187,34 @@ class OrderController extends Controller
         }, 3);
 
         return response()->json(['data' => PosPayload::order($order)]);
+    }
+
+    public function recordReprint(Request $request, Store $store, string $orderId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        $data = $request->validate([
+            'reasonCode' => ['required', Rule::in(['customer_request', 'printer_failure', 'accounting_copy', 'duplicate', 'other'])],
+            'reasonNote' => ['required_if:reasonCode,other', 'string', 'max:500'],
+            'copies' => ['required', 'integer', 'min:1', 'max:3'],
+        ]);
+        $order = $store->orders()->whereKey($orderId)->firstOrFail();
+        BusinessAuditLog::create([
+            'store_id' => $store->id,
+            'user_id' => $request->user()->id,
+            'action' => 'receipt.reprinted',
+            'target_type' => 'order',
+            'target_id' => $order->id,
+            'metadata' => [
+                'receiptNumber' => $order->receipt_number,
+                'reasonCode' => $data['reasonCode'],
+                'reasonNote' => $data['reasonNote'] ?? null,
+                'copies' => $data['copies'],
+            ],
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
+        return response()->json(['data' => ['recorded' => true]]);
     }
 
     private function idempotencyKey(Request $request): string

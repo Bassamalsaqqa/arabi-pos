@@ -6,6 +6,7 @@ import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { ordersApi, type CreateOrderInput } from "@/services/api/orders";
 import { customerDebts, customers, customerStoreCreditMovements, expenses, orders } from "@/services/api/mockData";
 import { expensesApi } from "@/services/api/expenses";
+import { isEditableShortcutTarget } from "@/features/pos/hooks/usePosShortcuts";
 
 const product: Product = {
   id: "p_test",
@@ -63,6 +64,22 @@ describe("POS cash tender helpers", () => {
 
   it("returns no quick tender options for an empty total", () => {
     expect(cashTenderOptions(0)).toEqual([]);
+  });
+});
+
+describe("Receipt reliability contracts", () => {
+  it("records only valid mock reprint requests", async () => {
+    const order = (await ordersApi.list({ limit: 1 }))[0];
+    await expect(ordersApi.recordReprint(order.id, { reasonCode: "customer_request", copies: 1 }))
+      .resolves.toEqual({ recorded: true });
+    expect(() => ordersApi.recordReprint(order.id, { reasonCode: "other", copies: 1 })).toThrow(/note/i);
+    expect(() => ordersApi.recordReprint(order.id, { reasonCode: "duplicate", copies: 4 })).toThrow(/copies/i);
+  });
+
+  it("does not let global POS shortcuts hijack editable controls", () => {
+    expect(isEditableShortcutTarget(document.createElement("input"))).toBe(true);
+    expect(isEditableShortcutTarget(document.createElement("textarea"))).toBe(true);
+    expect(isEditableShortcutTarget(document.createElement("button"))).toBe(false);
   });
 });
 

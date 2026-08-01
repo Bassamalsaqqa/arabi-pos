@@ -61,6 +61,15 @@ class StoreController extends Controller
             'settings.cashControl.denominationCountEnabled' => ['sometimes', 'boolean'],
             'settings.cashControl.varianceApprovalThreshold' => ['sometimes', 'numeric', 'min:0'],
             'settings.cashControl.blockCloseWithHeldOrders' => ['sometimes', 'boolean'],
+            'settings.receipt.enabled' => ['sometimes', 'boolean'],
+            'settings.receipt.autoPrint' => ['sometimes', 'boolean'],
+            'settings.receipt.paperWidth' => ['sometimes', 'in:58mm,80mm'],
+            'settings.receipt.includeLogo' => ['sometimes', 'boolean'],
+            'settings.receipt.includeTaxNumber' => ['sometimes', 'boolean'],
+            'settings.receipt.includeAddress' => ['sometimes', 'boolean'],
+            'settings.receipt.includePhone' => ['sometimes', 'boolean'],
+            'settings.receipt.includeCashier' => ['sometimes', 'boolean'],
+            'settings.receipt.footerNote' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
         $store = $request->attributes->get('store');
         $settings = array_replace_recursive(StoreDefaults::settings($store), $validated['settings']);

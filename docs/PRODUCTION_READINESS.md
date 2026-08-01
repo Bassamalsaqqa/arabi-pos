@@ -38,7 +38,7 @@ MySQL. A frontend-only static deployment remains demo-only.
 | Local browser E2E | Implemented | Merchant sale, direction, platform admin, and all-route smoke against Laravel |
 | Deployment operations | Repository-ready | Shared-host package, Apache routing, environment template, CI artifact |
 | Hostinger public evidence | Partially complete | Live routing, PHP 8.3, MySQL health, headers, and admin login verified |
-| Hardware acceptance | Not yet available | Requires selected scanner/printer/tablet models |
+| Hardware acceptance | Software ready; physical gate blocked | Receipt settings, audited reprints, shortcuts, and wedge diagnostics are live; selected scanner/printer/tablet models still require sign-off |
 | Real-client readiness | Not approved | Staging and pilot gates remain mandatory |
 
 ## Backend Guarantees

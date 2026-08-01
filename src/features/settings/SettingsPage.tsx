@@ -103,8 +103,13 @@ export default function SettingsPage() {
           receiptSettingsHint: "التحكم الأولي بمركبات المطبوعات في المستقبل.",
           receiptEnabled: "تمكين الفاتورة",
           receiptEnabledHint: "تمكين إصدار مخرجات البيع.",
+          receiptAutoPrint: "الطباعة تلقائياً بعد البيع",
+          receiptPaperWidth: "عرض الورق",
           receiptIncludeLogo: "إظهار الشعار",
           receiptIncludeTaxNumber: "إظهار الرقم الضريبي",
+          receiptIncludeAddress: "إظهار العنوان",
+          receiptIncludePhone: "إظهار الهاتف",
+          receiptIncludeCashier: "إظهار اسم الكاشير",
           receiptFooterNote: "ملاحظة التذييل",
           receiptPlaceholderTitle: "قالب الفاتورة",
           rolesSettings: "إعدادات الصلاحيات",
@@ -154,8 +159,13 @@ export default function SettingsPage() {
           receiptSettingsHint: "Placeholder control surface for printed receipts.",
           receiptEnabled: "Enable receipts",
           receiptEnabledHint: "Allow printed sale output.",
+          receiptAutoPrint: "Print automatically after sale",
+          receiptPaperWidth: "Paper width",
           receiptIncludeLogo: "Show logo",
           receiptIncludeTaxNumber: "Show tax number",
+          receiptIncludeAddress: "Show address",
+          receiptIncludePhone: "Show phone",
+          receiptIncludeCashier: "Show cashier name",
           receiptFooterNote: "Footer note",
           receiptPlaceholderTitle: "Receipt template",
           rolesSettings: "Roles settings",
@@ -521,6 +531,10 @@ export default function SettingsPage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="flex items-center gap-3 rounded-xl border px-4 py-3">
+                <Checkbox checked={settings.receipt.autoPrint} onCheckedChange={(next) => updateReceipt({ autoPrint: Boolean(next) })} />
+                <span>{copy.receiptAutoPrint}</span>
+              </label>
+              <label className="flex items-center gap-3 rounded-xl border px-4 py-3">
                 <Checkbox checked={settings.receipt.includeLogo} onCheckedChange={(next) => updateReceipt({ includeLogo: Boolean(next) })} />
                 <span>{copy.receiptIncludeLogo}</span>
               </label>
@@ -528,14 +542,28 @@ export default function SettingsPage() {
                 <Checkbox checked={settings.receipt.includeTaxNumber} onCheckedChange={(next) => updateReceipt({ includeTaxNumber: Boolean(next) })} />
                 <span>{copy.receiptIncludeTaxNumber}</span>
               </label>
+              <label className="flex items-center gap-3 rounded-xl border px-4 py-3">
+                <Checkbox checked={settings.receipt.includeAddress} onCheckedChange={(next) => updateReceipt({ includeAddress: Boolean(next) })} />
+                <span>{copy.receiptIncludeAddress}</span>
+              </label>
+              <label className="flex items-center gap-3 rounded-xl border px-4 py-3">
+                <Checkbox checked={settings.receipt.includePhone} onCheckedChange={(next) => updateReceipt({ includePhone: Boolean(next) })} />
+                <span>{copy.receiptIncludePhone}</span>
+              </label>
+              <label className="flex items-center gap-3 rounded-xl border px-4 py-3">
+                <Checkbox checked={settings.receipt.includeCashier} onCheckedChange={(next) => updateReceipt({ includeCashier: Boolean(next) })} />
+                <span>{copy.receiptIncludeCashier}</span>
+              </label>
             </div>
+            <Field label={copy.receiptPaperWidth}>
+              <Select value={settings.receipt.paperWidth} onValueChange={(value) => updateReceipt({ paperWidth: value as "58mm" | "80mm" })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="80mm">80 mm</SelectItem><SelectItem value="58mm">58 mm</SelectItem></SelectContent>
+              </Select>
+            </Field>
             <Field label={copy.receiptFooterNote}>
               <Textarea value={settings.receipt.footerNote} onChange={(e) => updateReceipt({ footerNote: e.target.value })} rows={3} />
             </Field>
-            <div className="rounded-xl border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
-              <div className="font-medium text-foreground">{copy.receiptPlaceholderTitle}</div>
-              <p className="mt-1">{settings.receipt.placeholder}</p>
-            </div>
           </div>
         </SettingsSection>
 
