@@ -38,6 +38,13 @@ process is required. Mock mode remains demo/test-only and must be explicitly sel
   built React files belong in the web root.
 - Shared hosting uses `QUEUE_CONNECTION=sync`. Do not introduce a workflow that
   requires a persistent queue worker without changing the hosting architecture.
+- Unless the user explicitly says not to deploy, finish verified implementation
+  passes by committing the scoped changes, building the Hostinger package,
+  deploying the relevant frontend/backend portion, running live health/routing
+  checks, documenting the release evidence, and committing that evidence.
+- Do not deploy a failing build or test suite. Use maintenance mode only when a
+  backend or migration release requires it; static-only frontend releases do not
+  require unnecessary Laravel downtime.
 
 ## RTL/LTR Rules
 
