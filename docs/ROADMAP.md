@@ -30,3 +30,9 @@ Build only from observed pilot demand:
 Do not expand scope ahead of pilot evidence. New financial or inventory features require API contracts, transactional/idempotent backend behavior, tests, documentation, and deployment evidence.
 
 Online Menu with WhatsApp Handoff is implemented as an optional plan capability. Future commercial extensions may add custom domains, analytics, or confirmed online ordering only as separate capabilities; do not blur WhatsApp requests into confirmed POS orders.
+## Admin Readiness (Completed 2026-08-01)
+
+- Plan commercial content is editable in Arabic and English, including descriptions and feature bullets.
+- Tenant operations table exposes identity, owner contact, usage, plan, status, ILS recurring revenue, creation date, and account action.
+- Platform overview prioritizes subscriptions, overdue invoice value, and trials requiring attention.
+- Platform settings control minimum password length and default trial duration for future subscriptions.

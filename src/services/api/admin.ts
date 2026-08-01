@@ -19,6 +19,7 @@ export interface AdminUser {
 
 const ADMIN_LS_KEY = "pos.admin";
 let mockMinimumPasswordLength = 6;
+let mockTrialDurationDays = 14;
 
 export class DuplicateCompanyCodeError extends Error {
   constructor() { super("admin/duplicate-company-code"); this.name = "DuplicateCompanyCodeError"; }
@@ -92,10 +93,11 @@ function recountTenant(tenantId: string) {
 }
 
 export const adminApi = {
-  getSecuritySettings: () => ok({ minimumPasswordLength: mockMinimumPasswordLength }),
-  updateSecuritySettings: (settings: { minimumPasswordLength: number }) => {
+  getSecuritySettings: () => ok({ minimumPasswordLength: mockMinimumPasswordLength, trialDurationDays: mockTrialDurationDays }),
+  updateSecuritySettings: (settings: { minimumPasswordLength: number; trialDurationDays: number }) => {
     mockMinimumPasswordLength = Math.min(64, Math.max(6, Math.trunc(settings.minimumPasswordLength)));
-    return ok({ minimumPasswordLength: mockMinimumPasswordLength });
+    mockTrialDurationDays = Math.min(90, Math.max(1, Math.trunc(settings.trialDurationDays)));
+    return ok({ minimumPasswordLength: mockMinimumPasswordLength, trialDurationDays: mockTrialDurationDays });
   },
   login: async (_email: string, _password: string) => {
     const u: AdminUser = { id: "admin_1", name: "Platform Admin", email: "admin@cashier.app" };

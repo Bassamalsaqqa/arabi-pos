@@ -89,6 +89,7 @@ export default function AdminPlansPage() {
                     <div className="text-lg font-bold leading-tight">{locale === "ar" ? p.nameAr : p.name}</div>
                   </div>
                 </div>
+                <p className="mb-3 min-h-10 text-xs leading-5 text-muted-foreground">{locale === "ar" ? p.descriptionAr : p.description}</p>
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-3xl font-bold num">{formatMoney(p.monthlyPrice, p.currency, locale)}</span>
                   <span className="text-xs text-muted-foreground">/ {t("admin.plans.monthly")}</span>
@@ -109,7 +110,7 @@ export default function AdminPlansPage() {
                     {t("admin.plans.features")}
                   </div>
                   <ul className="space-y-1.5">
-                    {p.features.map((f) => (
+                    {(locale === "ar" ? p.featuresAr : p.features).map((f) => (
                       <li key={f} className="flex items-start gap-2 text-sm">
                         <span className="h-4 w-4 rounded-full bg-primary-soft text-primary flex items-center justify-center mt-0.5 shrink-0">
                           <Check className="h-2.5 w-2.5" strokeWidth={3} />
@@ -121,7 +122,7 @@ export default function AdminPlansPage() {
                 </div>
                 <div className={cn("flex items-center gap-2 rounded-md border px-3 py-2 text-sm", p.capabilities.onlineMenu ? "border-primary/30 bg-primary-soft text-primary" : "text-muted-foreground")}>
                   <QrCode className="h-4 w-4" />
-                  <span>{locale === "ar" ? "القائمة الإلكترونية وQR" : "Online menu and QR"}</span>
+                  <span>{t("admin.plans.onlineMenu")}</span>
                   <span className="ms-auto text-xs font-semibold">{p.capabilities.onlineMenu ? t("common.active") : t("common.inactive")}</span>
                 </div>
               </div>
@@ -176,6 +177,12 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
   useEffect(() => {
     if (plan) {
       setForm({
+        name: plan.name,
+        nameAr: plan.nameAr,
+        description: plan.description,
+        descriptionAr: plan.descriptionAr,
+        features: [...plan.features],
+        featuresAr: [...plan.featuresAr],
         monthlyPrice: plan.monthlyPrice,
         yearlyPrice: plan.yearlyPrice,
         maxBranches: plan.maxBranches,
@@ -194,6 +201,18 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
         <SheetHeader><SheetTitle>{t("admin.plans.editPlan")}</SheetTitle></SheetHeader>
         {plan && (
           <form className="mt-6 space-y-3" onSubmit={(e) => { e.preventDefault(); onSave(form); setForm({}); }}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField label={t("admin.plans.nameEnglish")} value={form.name ?? ""} onChange={(name) => setForm((f) => ({ ...f, name }))} dir="ltr" />
+              <TextField label={t("admin.plans.nameArabic")} value={form.nameAr ?? ""} onChange={(nameAr) => setForm((f) => ({ ...f, nameAr }))} dir="rtl" />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField label={t("admin.plans.descriptionEnglish")} value={form.description ?? ""} onChange={(description) => setForm((f) => ({ ...f, description }))} dir="ltr" />
+              <TextField label={t("admin.plans.descriptionArabic")} value={form.descriptionAr ?? ""} onChange={(descriptionAr) => setForm((f) => ({ ...f, descriptionAr }))} dir="rtl" />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FeatureField label={t("admin.plans.featuresEnglish")} value={form.features ?? []} onChange={(features) => setForm((f) => ({ ...f, features }))} dir="ltr" />
+              <FeatureField label={t("admin.plans.featuresArabic")} value={form.featuresAr ?? []} onChange={(featuresAr) => setForm((f) => ({ ...f, featuresAr }))} dir="rtl" />
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <NumField label={t("admin.plans.monthly")} value={form.monthlyPrice ?? 0} onChange={(v) => setForm((f) => ({ ...f, monthlyPrice: v }))} />
               <NumField label={t("admin.plans.yearly")} value={form.yearlyPrice ?? 0} onChange={(v) => setForm((f) => ({ ...f, yearlyPrice: v }))} />
@@ -220,6 +239,14 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
       </SheetContent>
     </Sheet>
   );
+}
+
+function TextField({ label, value, onChange, dir }: { label: string; value: string; onChange: (value: string) => void; dir: "ltr" | "rtl" }) {
+  return <div className="space-y-1.5"><Label className="text-xs">{label}</Label><Input value={value} onChange={(event) => onChange(event.target.value)} dir={dir} /></div>;
+}
+
+function FeatureField({ label, value, onChange, dir }: { label: string; value: string[]; onChange: (value: string[]) => void; dir: "ltr" | "rtl" }) {
+  return <div className="space-y-1.5"><Label className="text-xs">{label}</Label><textarea className="flex min-h-28 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={value.join("\n")} onChange={(event) => onChange(event.target.value.split("\n").map((item) => item.trim()).filter(Boolean))} dir={dir} /></div>;
 }
 
 function NumField({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {

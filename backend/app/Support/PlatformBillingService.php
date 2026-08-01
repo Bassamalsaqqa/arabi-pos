@@ -8,6 +8,7 @@ use App\Models\PlatformPlan;
 use App\Models\PlatformSubscription;
 use App\Models\Tenant;
 use Illuminate\Http\Request;
+use App\Models\PlatformSetting;
 
 class PlatformBillingService
 {
@@ -26,7 +27,7 @@ class PlatformBillingService
         return PlatformSubscription::query()->firstOrCreate(['tenant_id' => $tenant->id], [
             'plan_id' => 'plan_'.$tenant->plan,
             'status' => $tenant->status === 'trial' ? 'trialing' : ($tenant->status === 'suspended' ? 'suspended' : 'active'),
-            'starts_at' => $now, 'trial_ends_at' => $tenant->status === 'trial' ? $now->copy()->addDays(14) : null,
+            'starts_at' => $now, 'trial_ends_at' => $tenant->status === 'trial' ? $now->copy()->addDays($this->trialDurationDays()) : null,
             'current_period_starts_at' => $now, 'current_period_ends_at' => $now->copy()->addDays(30),
             'renews_at' => $now->copy()->addDays(30), 'billing_status' => $tenant->status === 'suspended' ? 'paused' : 'ok',
         ]);
@@ -64,5 +65,12 @@ class PlatformBillingService
             ['id' => 'plan_basic', 'code' => 'basic', 'name' => 'Basic', 'name_ar' => 'أساسية', 'monthly_price' => 49, 'yearly_price' => 490, 'currency' => 'ILS', 'max_branches' => 1, 'max_users' => 5, 'max_products' => 500, 'features' => ['POS', 'Reports', 'Inventory', 'Suppliers'], 'capabilities' => ['onlineMenu' => false], 'active' => true, 'sort_order' => 2],
             ['id' => 'plan_pro', 'code' => 'pro', 'name' => 'Pro', 'name_ar' => 'احترافية', 'monthly_price' => 99, 'yearly_price' => 990, 'currency' => 'ILS', 'max_branches' => 3, 'max_users' => 20, 'max_products' => 5000, 'features' => ['Multi-branch POS', 'Advanced reports', 'Inventory', 'Suppliers', 'Customer debt', 'Online menu'], 'capabilities' => ['onlineMenu' => true], 'active' => true, 'sort_order' => 3],
         ];
+    }
+
+    private function trialDurationDays(): int
+    {
+        $value = PlatformSetting::query()->where('key', 'billing.trial')->value('value');
+
+        return min(90, max(1, (int) ($value['durationDays'] ?? 14)));
     }
 }

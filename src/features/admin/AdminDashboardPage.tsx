@@ -183,33 +183,32 @@ export default function AdminDashboardPage() {
 
         <div className="surface-panel overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="data-table">
+            <table className="data-table min-w-[1080px] table-fixed">
+              <colgroup><col className="w-[22%]" /><col className="w-[18%]" /><col className="w-[13%]" /><col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[12%]" /><col className="w-[15%]" /></colgroup>
               <thead>
                 <tr>
                   <th className="text-start p-3">{t("admin.tenants")}</th>
                   <th className="text-start p-3 hidden md:table-cell">{t("admin.owner")}</th>
-                  <th className="text-start p-3 hidden lg:table-cell">{t("admin.city")}</th>
+                  <th className="text-start p-3">{t("admin.tenants.usage")}</th>
                   <th className="text-center p-3">{t("admin.plan")}</th>
                   <th className="text-center p-3">{t("common.status")}</th>
-                  <th className="text-end p-3 hidden md:table-cell">{t("admin.mrr")}</th>
-                  <th className="text-end p-3 hidden lg:table-cell">{t("admin.joinedAt")}</th>
-                  <th className="text-end p-3"></th>
+                  <th className="text-end p-3">{t("admin.mrr")}</th>
+                  <th className="text-end p-3">{t("admin.joinedAt")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {filtered.map((tn) => (
                   <tr key={tn.id} className="hover:bg-muted/30 cursor-pointer" onClick={() => setDetail(tn)}>
                     <td className="p-3">
-                      <div className="font-semibold">{tn.name}</div>
-                      <div className="text-xs text-muted-foreground" dir="ltr">{tn.ownerEmail}</div>
+                      <div className="font-semibold truncate">{locale === "ar" && tn.nameAr ? tn.nameAr : tn.name}</div>
+                      <div className="text-xs text-muted-foreground truncate" dir="ltr">{tn.companyCode}</div>
                     </td>
-                    <td className="p-3 hidden md:table-cell">{tn.ownerName}</td>
-                    <td className="p-3 hidden lg:table-cell text-muted-foreground">{tn.city}</td>
+                    <td className="p-3"><div className="font-medium truncate">{tn.ownerName}</div><div className="text-xs text-muted-foreground truncate" dir="ltr">{tn.ownerEmail}</div></td>
+                    <td className="p-3 text-xs"><div>{t("admin.branches")}: <span className="num font-semibold">{tn.branchesCount}</span></div><div className="text-muted-foreground">{t("admin.usersCount")}: <span className="num">{tn.usersCount}</span></div></td>
                     <td className="p-3 text-center"><PlanBadge plan={tn.plan} /></td>
                     <td className="p-3 text-center"><StatusBadge status={tn.status} /></td>
-                    <td className="p-3 text-end font-semibold num hidden md:table-cell">{formatMoney(tn.monthlyRevenue, "USD", locale)}</td>
-                    <td className="p-3 text-end num text-muted-foreground hidden lg:table-cell">{formatDate(tn.createdAt, locale)}</td>
-                    <td className="p-3 text-end" onClick={(e) => e.stopPropagation()}>
+                    <td className="p-3 text-end font-semibold num">{formatMoney(tn.monthlyRevenue, "ILS", locale)}</td>
+                    <td className="p-3 text-end" onClick={(e) => e.stopPropagation()}><div className="num text-xs text-muted-foreground">{formatDate(tn.createdAt, locale)}</div>
                       {tn.status === "suspended" ? (
                         <Button size="sm" variant="outline" onClick={() => toggleMut.mutate({ id: tn.id, status: "active" })}>{t("admin.activate")}</Button>
                       ) : (
@@ -219,7 +218,7 @@ export default function AdminDashboardPage() {
                   </tr>
                 ))}
                 {filtered.length === 0 && (
-                  <tr><td colSpan={8} className="p-10 text-center text-muted-foreground text-sm">{t("common.empty")}</td></tr>
+                  <tr><td colSpan={7} className="p-10 text-center text-muted-foreground text-sm">{t("common.empty")}</td></tr>
                 )}
               </tbody>
             </table>
@@ -273,7 +272,7 @@ export default function AdminDashboardPage() {
                     </StatusPill>
                   </div>
                 </div>
-                <DetailItem label={t("admin.mrr")} value={formatMoney(detailLive.monthlyRevenue, "USD", locale)} />
+                <DetailItem label={t("admin.mrr")} value={formatMoney(detailLive.monthlyRevenue, "ILS", locale)} />
                 <DetailItem label={t("admin.branchesCount")} value={String(branches.length)} />
                 <DetailItem label={t("admin.usersCount")} value={String(detailLive.usersCount)} />
               </div>

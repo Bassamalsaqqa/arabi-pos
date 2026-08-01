@@ -6,19 +6,20 @@ Updated: 2026-08-01.
 
 - Controlled one-store pilot software is deployed at `https://pos.palsync.net/`.
 - Runtime is static React plus same-origin Laravel `/api/v1` and Hostinger MySQL.
-- Latest runtime checkpoint: `891c137` (online-menu hardening and plan entitlement), deployed to both production web roots.
+- Latest deployed checkpoint before the current admin-readiness pass: `24d81e0`.
 - Local baseline after online-menu hardening is green: strict TypeScript, dual production/Hostinger builds, 74 Vitest tests, lint with zero errors/24 existing warnings, and 83 PHPUnit tests/827 assertions with one skip.
 - Online Menu with WhatsApp Handoff is live and verified at `https://menu.palsync.net/test-store`. Trial/Pro include it, Basic excludes it, and system admin can change this per plan. The showcase tenant is on Pro; acceptance-test catalog rows are retained internally but hidden from the public menu.
 - Showcase catalog is installed only in tenant `test`, store `main`; see `SHOWCASE_CATALOG.md`.
+- Admin-readiness pass completed locally: subscription plans now carry editable Arabic/English names, descriptions, and feature lists; tenant operations use a fixed, bilingual table with ILS recurring revenue; the platform dashboard surfaces overdue/suspended/trial exceptions; platform settings control password minimum and the default duration for future trials.
 
 ## Next Actions
 
 1. Rotate exposed setup credentials before client data.
 2. Configure monitoring and encrypted off-host backups.
-3. Configure/deploy `menu.palsync.net`, publish one store slug, and complete Android/iOS QR-to-WhatsApp acceptance.
+3. Complete Android/iOS QR-to-WhatsApp acceptance for `menu.palsync.net`.
 4. Perform restore, rollback, hardware, and bilingual device acceptance.
 5. Run the seven-day one-store reconciliation pilot.
-6. Add bilingual fields to owner catalog editing before clients maintain translations.
+6. Decide whether bilingual catalog fields become mandatory after existing client records have been audited; the editor and API fields already exist.
 
 ## Rules
 

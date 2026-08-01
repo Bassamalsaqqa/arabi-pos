@@ -27,9 +27,12 @@ export default function AdminOverviewPage() {
       .filter((s) => s.status === "active")
       .reduce((sum, s) => sum + (planById[s.planId]?.monthlyPrice ?? 0), 0);
     const invoicesDue = invoices.filter((i) => i.status === "issued" || i.status === "overdue").length;
+    const overdueAmount = invoices.filter((i) => i.status === "overdue").reduce((sum, invoice) => sum + invoice.amount, 0);
+    const attentionCutoff = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    const trialsEndingSoon = subs.filter((subscription) => subscription.status === "trialing" && subscription.trialEndsAt && new Date(subscription.trialEndsAt).getTime() <= attentionCutoff).length;
     const planCounts = plans.map((p) => ({ plan: p, count: tenants.filter((tn) => tn.plan === p.code).length }));
     const planTotal = Math.max(1, planCounts.reduce((s, x) => s + x.count, 0));
-    return { active, trialing, pastDue, mrr, invoicesDue, planCounts, planTotal };
+    return { active, trialing, pastDue, mrr, invoicesDue, overdueAmount, trialsEndingSoon, planCounts, planTotal };
   }, [subs, plans, invoices, tenants]);
 
   const recentTenants = [...tenants].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 5);
@@ -39,7 +42,7 @@ export default function AdminOverviewPage() {
     { to: "/admin/plans", label: t("admin.nav.plans"), icon: <Layers className="h-5 w-5" />, hint: `${plans.length}` },
     { to: "/admin/subscriptions", label: t("admin.nav.subscriptions"), icon: <RefreshCw className="h-5 w-5" />, hint: `${subs.length}` },
     { to: "/admin/invoices", label: t("admin.nav.invoices"), icon: <FileText className="h-5 w-5" />, hint: `${invoices.length}` },
-    { to: "/admin/audit", label: t("admin.nav.audit"), icon: <ScrollText className="h-5 w-5" />, hint: `${audit.length}+` },
+    { to: "/admin/audit", label: t("admin.nav.audit"), icon: <ScrollText className="h-5 w-5" />, hint: `${audit.length}` },
   ];
 
   return (
@@ -65,6 +68,17 @@ export default function AdminOverviewPage() {
         <StatTile label={t("admin.overview.activeSubs")} value={String(stats.active)} icon={<RefreshCw className="h-5 w-5" />} tone="success" />
         <StatTile label={t("admin.overview.pastDue")} value={String(stats.pastDue)} icon={<AlertTriangle className="h-5 w-5" />} tone="destructive" />
       </div>
+
+      {(stats.pastDue > 0 || stats.overdueAmount > 0 || stats.trialsEndingSoon > 0) && (
+        <div className="mb-6 border-s-4 border-[hsl(var(--warning))] bg-[hsl(var(--warning-soft))] px-4 py-3">
+          <div className="mb-2 flex items-center gap-2 font-semibold text-[hsl(var(--warning-foreground))]"><AlertTriangle className="h-4 w-4" />{t("admin.overview.attention")}</div>
+          <div className="grid gap-2 text-sm sm:grid-cols-3">
+            <Link to="/admin/subscriptions" className="hover:underline">{t("admin.overview.problemSubscriptions")}: <span className="num font-semibold">{stats.pastDue}</span></Link>
+            <Link to="/admin/invoices" className="hover:underline">{t("admin.overview.overdueAmount")}: <span className="num font-semibold">{formatMoney(stats.overdueAmount, "ILS", locale)}</span></Link>
+            <Link to="/admin/subscriptions" className="hover:underline">{t("admin.overview.trialsEndingSoon")}: <span className="num font-semibold">{stats.trialsEndingSoon}</span></Link>
+          </div>
+        </div>
+      )}
 
       {/* Quick links */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 mb-6">
@@ -131,7 +145,7 @@ export default function AdminOverviewPage() {
                   <div className="text-xs text-muted-foreground" dir="ltr">{tn.companyCode}</div>
                 </div>
                 <div className="text-end">
-                  <div className="text-xs uppercase tracking-wider text-primary/80 font-semibold">{tn.plan}</div>
+                  <div className="text-xs text-primary/80 font-semibold">{t(`admin.plan.${tn.plan}` as TranslationKey)}</div>
                   <div className="text-[11px] text-muted-foreground num">{formatDate(tn.createdAt, locale)}</div>
                 </div>
               </li>
@@ -157,7 +171,7 @@ export default function AdminOverviewPage() {
               <ActionGlyph action={log.action} />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium">{t(`admin.audit.action.${log.action}` as TranslationKey)}</div>
-                <div className="text-xs text-muted-foreground truncate">{log.message}</div>
+                {locale === "en" && <div className="text-xs text-muted-foreground truncate">{log.message}</div>}
               </div>
               <div className="text-[11px] text-muted-foreground num shrink-0">{formatDateTime(log.createdAt, locale)}</div>
             </li>

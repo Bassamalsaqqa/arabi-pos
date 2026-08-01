@@ -741,6 +741,8 @@ export interface PlanDefinition {
   code: TenantPlan;
   name: string;
   nameAr: string;
+  description: string;
+  descriptionAr: string;
   monthlyPrice: number;
   yearlyPrice: number;
   currency: Currency; // default ILS
@@ -748,6 +750,7 @@ export interface PlanDefinition {
   maxUsers: number;
   maxProducts?: number;
   features: string[];
+  featuresAr: string[];
   capabilities: { onlineMenu: boolean };
   active: boolean;
   sortOrder: number;

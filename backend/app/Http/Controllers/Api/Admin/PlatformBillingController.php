@@ -38,10 +38,12 @@ class PlatformBillingController extends Controller
         $plan = PlatformPlan::query()->findOrFail($planId);
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:80'], 'nameAr' => ['sometimes', 'string', 'max:80'],
+            'description' => ['sometimes', 'string', 'max:240'], 'descriptionAr' => ['sometimes', 'string', 'max:240'],
             'monthlyPrice' => ['sometimes', 'numeric', 'min:0'], 'yearlyPrice' => ['sometimes', 'numeric', 'min:0'],
             'currency' => ['sometimes', 'string', 'size:3'], 'maxBranches' => ['sometimes', 'integer', 'min:1'],
             'maxUsers' => ['sometimes', 'integer', 'min:1'], 'maxProducts' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'features' => ['sometimes', 'array'], 'features.*' => ['string', 'max:120'],
+            'featuresAr' => ['sometimes', 'array'], 'featuresAr.*' => ['string', 'max:120'],
             'capabilities' => ['sometimes', 'array:onlineMenu'], 'capabilities.onlineMenu' => ['required_with:capabilities', 'boolean'],
             'active' => ['sometimes', 'boolean'], 'sortOrder' => ['sometimes', 'integer', 'min:0'],
         ]);
@@ -243,7 +245,7 @@ class PlatformBillingController extends Controller
 
     private function planPayload(PlatformPlan $plan): array
     {
-        return ['id' => $plan->id, 'code' => $plan->code, 'name' => $plan->name, 'nameAr' => $plan->name_ar, 'monthlyPrice' => $plan->monthly_price, 'yearlyPrice' => $plan->yearly_price, 'currency' => $plan->currency, 'maxBranches' => $plan->max_branches, 'maxUsers' => $plan->max_users, 'maxProducts' => $plan->max_products, 'features' => $plan->features, 'capabilities' => $plan->capabilities ?? ['onlineMenu' => false], 'active' => $plan->active, 'sortOrder' => $plan->sort_order];
+        return ['id' => $plan->id, 'code' => $plan->code, 'name' => $plan->name, 'nameAr' => $plan->name_ar, 'description' => $plan->description ?? '', 'descriptionAr' => $plan->description_ar ?? '', 'monthlyPrice' => $plan->monthly_price, 'yearlyPrice' => $plan->yearly_price, 'currency' => $plan->currency, 'maxBranches' => $plan->max_branches, 'maxUsers' => $plan->max_users, 'maxProducts' => $plan->max_products, 'features' => $plan->features, 'featuresAr' => $plan->features_ar ?? [], 'capabilities' => $plan->capabilities ?? ['onlineMenu' => false], 'active' => $plan->active, 'sortOrder' => $plan->sort_order];
     }
 
     private function subscriptionPayload(PlatformSubscription $subscription): array

@@ -30,10 +30,11 @@ class PlatformAdminApiTest extends TestCase
     {
         $token = $this->adminToken();
         $this->withToken($token)->getJson('/api/v1/admin/settings/security')
-            ->assertOk()->assertJsonPath('data.minimumPasswordLength', 6);
-        $this->withToken($token)->patchJson('/api/v1/admin/settings/security', ['minimumPasswordLength' => 8])
-            ->assertOk()->assertJsonPath('data.minimumPasswordLength', 8);
+            ->assertOk()->assertJsonPath('data.minimumPasswordLength', 6)->assertJsonPath('data.trialDurationDays', 14);
+        $this->withToken($token)->patchJson('/api/v1/admin/settings/security', ['minimumPasswordLength' => 8, 'trialDurationDays' => 21])
+            ->assertOk()->assertJsonPath('data.minimumPasswordLength', 8)->assertJsonPath('data.trialDurationDays', 21);
         $this->assertDatabaseHas('platform_settings', ['key' => 'security.password']);
+        $this->assertDatabaseHas('platform_settings', ['key' => 'billing.trial']);
         $this->assertDatabaseHas('platform_audit_logs', ['action' => 'platform.security.updated']);
 
         $payload = $this->tenantPayload();
@@ -41,6 +42,20 @@ class PlatformAdminApiTest extends TestCase
         $this->withToken($token)->postJson('/api/v1/admin/tenants', $payload)->assertUnprocessable();
         $payload['ownerPassword'] = '12345678';
         $this->withToken($token)->postJson('/api/v1/admin/tenants', $payload)->assertCreated();
+    }
+
+    public function test_admin_updates_bilingual_plan_content(): void
+    {
+        $response = $this->withToken($this->adminToken())->patchJson('/api/v1/admin/plans/plan_basic', [
+            'name' => 'Essential', 'nameAr' => 'أساسية',
+            'description' => 'Daily operations', 'descriptionAr' => 'العمليات اليومية',
+            'features' => ['POS', 'Inventory'], 'featuresAr' => ['نقطة البيع', 'المخزون'],
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.descriptionAr', 'العمليات اليومية')
+            ->assertJsonPath('data.featuresAr.1', 'المخزون');
+        $this->assertDatabaseHas('platform_plans', ['id' => 'plan_basic', 'description' => 'Daily operations']);
     }
 
     public function test_merchant_token_cannot_access_platform_admin_routes(): void

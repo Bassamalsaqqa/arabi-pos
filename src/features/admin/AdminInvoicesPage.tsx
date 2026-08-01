@@ -241,10 +241,10 @@ function MarkPaidSheet({ invoice, onClose, onPaid }: { invoice: PlatformInvoice 
               <Select value={method} onValueChange={setMethod}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="cash">cash</SelectItem>
-                  <SelectItem value="card">card</SelectItem>
-                  <SelectItem value="transfer">transfer</SelectItem>
-                  <SelectItem value="other">other</SelectItem>
+                  <SelectItem value="cash">{t("receipt.method.cash")}</SelectItem>
+                  <SelectItem value="card">{t("receipt.method.card")}</SelectItem>
+                  <SelectItem value="transfer">{t("expenses.method.transfer")}</SelectItem>
+                  <SelectItem value="other">{t("expenses.method.other")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>

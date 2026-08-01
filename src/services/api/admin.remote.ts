@@ -33,9 +33,9 @@ async function details(tenantId: string): Promise<TenantDetails> {
 }
 
 export const remoteAdminApi = {
-  getSecuritySettings: () => apiRequest<{ minimumPasswordLength: number }>("admin/settings/security", { auth: "admin" }),
-  updateSecuritySettings: (settings: { minimumPasswordLength: number }) =>
-    apiRequest<{ minimumPasswordLength: number }>("admin/settings/security", { method: "PATCH", body: settings, auth: "admin" }),
+  getSecuritySettings: () => apiRequest<{ minimumPasswordLength: number; trialDurationDays: number }>("admin/settings/security", { auth: "admin" }),
+  updateSecuritySettings: (settings: { minimumPasswordLength: number; trialDurationDays: number }) =>
+    apiRequest<{ minimumPasswordLength: number; trialDurationDays: number }>("admin/settings/security", { method: "PATCH", body: settings, auth: "admin" }),
   login: async (email: string, password: string) => {
     const result = await apiRequest<AdminLoginResponse>("admin/auth/login", {
       method: "POST", body: { email, password }, auth: false,
