@@ -14,7 +14,7 @@ Updated: 2026-08-01.
 | Real-API critical browser paths | PASS | Ten merchant/admin, theme and responsive workflows |
 | Tenant scope and financial integrity | PASS | Feature tests cover scope, locks, snapshots and idempotency |
 | Arabic RTL, English LTR and Western digits | PASS | Provider, formatters, unit and browser geometry coverage |
-| Theme/sidebar settings contract | PASS | Global CSS variables, live preview, manual/native color controls and persistence coverage |
+| Theme/sidebar settings contract | PASS | Live on Hostinger; global variables, manual/native controls and persistence coverage |
 | Hostinger build and same-origin routing | PASS | Live health JSON, API JSON 404 and SPA fallback |
 
 ## Operations

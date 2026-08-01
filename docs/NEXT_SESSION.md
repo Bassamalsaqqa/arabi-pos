@@ -7,7 +7,8 @@ Updated: 2026-08-01.
 - Product status: controlled-pilot software ready.
 - Production: `https://pos.palsync.net/` on Hostinger shared hosting.
 - Architecture: static React + same-origin Laravel `/api/v1` + MySQL.
-- Latest deployed checkpoint: C3 receipt/hardware software.
+- Latest deployed checkpoint: bilingual UI/theme audit (`2ecaa66`), live entry
+  asset `assets/index-BO1MUreY.js`.
 - Hardware certification and operational release gates remain open.
 
 ## Read In Order
@@ -20,11 +21,10 @@ Updated: 2026-08-01.
 
 ## Next Work
 
-1. Package and deploy the verified UI/theme audit release when approved.
-2. Rotate exposed credentials before client data is accepted.
-3. Configure monitoring and off-host backup automation.
-4. Perform restore, rollback, physical hardware and bilingual device acceptance.
-5. Start one-store pilot and reconcile every shift for seven days.
+1. Rotate exposed credentials before client data is accepted.
+2. Configure monitoring and off-host backup automation.
+3. Perform restore, rollback, physical hardware and bilingual device acceptance.
+4. Start one-store pilot and reconcile every shift for seven days.
 
 Current local verification is green: strict TypeScript; 70 Vitest tests; ESLint
 with zero errors and 24 Fast Refresh warnings; production and Hostinger builds;
