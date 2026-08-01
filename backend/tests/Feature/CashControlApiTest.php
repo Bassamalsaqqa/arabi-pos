@@ -97,6 +97,65 @@ class CashControlApiTest extends TestCase
             ])->assertUnprocessable();
     }
 
+    public function test_store_credit_is_issued_redeemed_restored_and_cannot_be_overdrawn(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $customer = Customer::create(['store_id' => $store->id, 'name' => 'Credit customer', 'total_debt' => 0, 'active' => true]);
+        $session = $this->openSession($token);
+        $sale = $this->sale($token, $session['id'], $product, 'cash', 1, $customer->id);
+
+        $refund = $this->withToken($token)->withHeader('Idempotency-Key', 'credit-issue')
+            ->postJson('/api/v1/orders/refunds', [
+                'originalOrderId' => $sale['id'], 'cashSessionId' => $session['id'],
+                'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+                'refundMethod' => 'store_credit', 'customerId' => $customer->id,
+                'reasonCode' => 'changed_mind', 'mode' => 'refund',
+            ])->assertCreated()->assertJsonPath('data.payments.0.method', 'store_credit')->json('data');
+
+        $this->assertDatabaseHas('customers', ['id' => $customer->id, 'store_credit_balance' => 8]);
+        $this->assertDatabaseHas('customer_store_credit_movements', [
+            'customer_id' => $customer->id, 'order_id' => $refund['id'], 'type' => 'issue',
+            'amount' => 8, 'balance_after' => 8,
+        ]);
+
+        $checkout = [
+            'cashSessionId' => $session['id'], 'customerId' => $customer->id,
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'payments' => [
+                ['method' => 'store_credit', 'amount' => 8, 'customerId' => $customer->id],
+                ['method' => 'card', 'amount' => 2],
+            ],
+        ];
+        $redeemedSale = $this->withToken($token)->withHeader('Idempotency-Key', 'credit-redeem')
+            ->postJson('/api/v1/orders', $checkout)->assertCreated()->json('data');
+        $this->assertDatabaseHas('customers', ['id' => $customer->id, 'store_credit_balance' => 0]);
+        $this->assertDatabaseHas('customer_store_credit_movements', [
+            'order_id' => $redeemedSale['id'], 'type' => 'redeem', 'amount' => 8, 'balance_after' => 0,
+        ]);
+
+        $this->withToken($token)->postJson('/api/v1/customers/'.$customer->id.'/archive')->assertOk();
+
+        $this->withToken($token)->postJson('/api/v1/orders/'.$redeemedSale['id'].'/void', ['reason' => 'Correction'])
+            ->assertOk()->assertJsonPath('data.status', 'voided');
+        $this->assertDatabaseHas('customers', ['id' => $customer->id, 'store_credit_balance' => 8]);
+        $this->assertDatabaseHas('customer_store_credit_movements', [
+            'order_id' => $redeemedSale['id'], 'type' => 'restore', 'amount' => 8, 'balance_after' => 8,
+        ]);
+        $this->withToken($token)->postJson('/api/v1/customers/'.$customer->id.'/restore')->assertOk();
+
+        $checkout['payments'] = [
+            ['method' => 'store_credit', 'amount' => 9, 'customerId' => $customer->id],
+            ['method' => 'card', 'amount' => 1],
+        ];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'credit-overdraw')
+            ->postJson('/api/v1/orders', $checkout)->assertUnprocessable();
+        $this->assertDatabaseMissing('orders', ['idempotency_key' => 'credit-overdraw']);
+        $this->withToken($token)->postJson('/api/v1/customers/'.$customer->id.'/archive')->assertUnprocessable();
+        $this->withToken($token)->getJson('/api/v1/customers/'.$customer->id)
+            ->assertOk()->assertJsonPath('data.customer.storeCreditBalance', 8)
+            ->assertJsonCount(3, 'data.storeCreditMovements');
+    }
+
     public function test_void_reverses_stock_and_customer_debt_and_is_audited(): void
     {
         [$store, , $token, $product] = $this->fixture();

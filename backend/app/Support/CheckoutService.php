@@ -19,6 +19,7 @@ class CheckoutService
         private readonly StockService $stock,
         private readonly ControlledDiscounts $discounts,
         private readonly CashDrawerLedger $cashLedger,
+        private readonly StoreCreditLedger $storeCredit,
     ) {}
 
     public function complete(
@@ -92,7 +93,7 @@ class CheckoutService
                     'method' => $method, 'amount' => Money::decimal(Money::cents($payment['amount'])),
                     'tendered_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['tenderedAmount'])) : null,
                     'change_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['changeAmount'])) : null,
-                    'customer_id' => $method === 'debt' ? $customer?->id : null,
+                    'customer_id' => in_array($method, ['debt', 'store_credit'], true) ? $customer?->id : null,
                 ]);
                 if ($method === 'cash') {
                     $this->cashLedger->record(
@@ -119,6 +120,11 @@ class CheckoutService
                     'due_at' => now()->addDays($lockedCustomer->payment_terms_days),
                     'note' => 'Sale '.$receipt,
                 ]);
+            }
+
+            $creditCents = collect($input['payments'])->where('method', 'store_credit')->sum(fn (array $payment) => Money::cents($payment['amount']));
+            if ($creditCents > 0 && $customer) {
+                $this->storeCredit->redeem($store, $customer, $order, $user, $creditCents, 'Sale '.$receipt);
             }
 
             return [$order->load(['items.modifiers', 'payments']), true];
@@ -179,10 +185,11 @@ class CheckoutService
     {
         $enabled = $store->settings['payments'] ?? StoreDefaults::settings($store)['payments'];
         $applied = 0;
-        $hasDebt = false;
+        $needsCustomer = false;
         foreach ($payments as $index => $payment) {
             $method = $payment['method'];
-            if (! ($enabled[$method.'Enabled'] ?? false)) {
+            $settingKey = $method === 'store_credit' ? 'storeCreditEnabled' : $method.'Enabled';
+            if (! ($enabled[$settingKey] ?? false)) {
                 throw ValidationException::withMessages(["payments.$index.method" => ['Payment method is disabled.']]);
             }
             $amount = Money::cents($payment['amount']);
@@ -199,16 +206,16 @@ class CheckoutService
             } elseif (isset($payment['tenderedAmount']) || isset($payment['changeAmount'])) {
                 throw ValidationException::withMessages(["payments.$index" => ['Tender and change are cash-only.']]);
             }
-            $hasDebt = $hasDebt || $method === 'debt';
+            $needsCustomer = $needsCustomer || in_array($method, ['debt', 'store_credit'], true);
         }
         if ($applied !== $totalCents) {
             throw ValidationException::withMessages(['payments' => ['Applied payments must equal the server-calculated total.']]);
         }
-        if (! $hasDebt) {
+        if (! $needsCustomer) {
             return null;
         }
         if (! $customerId) {
-            throw ValidationException::withMessages(['customerId' => ['Debt payment requires a customer.']]);
+            throw ValidationException::withMessages(['customerId' => ['Debt and store credit payments require a customer.']]);
         }
         $customer = $store->customers()->whereKey($customerId)->where('active', true)->first();
         if (! $customer) {

@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\CashSession;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
+use App\Models\CustomerStoreCreditMovement;
 use App\Models\HeldOrder;
 use App\Models\Order;
 
@@ -33,6 +34,7 @@ class PosPayload
             'id' => $customer->id, 'storeId' => $customer->store_id, 'name' => $customer->name,
             'phone' => $customer->phone, 'email' => $customer->email, 'address' => $customer->address,
             'note' => $customer->note, 'totalDebt' => $customer->total_debt,
+            'storeCreditBalance' => $customer->store_credit_balance,
             'creditLimit' => $customer->credit_limit, 'paymentTermsDays' => $customer->payment_terms_days,
             'active' => $customer->active, 'aging' => $aging,
             'createdAt' => $customer->created_at?->toISOString(),
@@ -51,6 +53,21 @@ class PosPayload
             'referenceNumber' => $movement->reference_number,
             'dueAt' => $movement->due_at?->toISOString(),
             'createdAt' => $movement->created_at->toISOString(), 'note' => $movement->note,
+        ];
+    }
+
+    public static function storeCredit(CustomerStoreCreditMovement $movement): array
+    {
+        return [
+            'id' => $movement->id,
+            'storeId' => $movement->store_id,
+            'customerId' => $movement->customer_id,
+            'orderId' => $movement->order_id,
+            'type' => $movement->type,
+            'amount' => $movement->amount,
+            'balanceAfter' => $movement->balance_after,
+            'createdAt' => $movement->created_at->toISOString(),
+            'note' => $movement->note,
         ];
     }
 

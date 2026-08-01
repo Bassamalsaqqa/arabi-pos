@@ -694,7 +694,36 @@ drawer on intended hardware.
   store-scoped order reads. The authenticated read used `Acceptance Branch`
   and made no business-data writes.
 
-The next C2 checkpoint is store credit. Do not expose it as a payment option
-until an immutable per-customer ledger, idempotent issuance/redemption,
-checkout balance enforcement, reversal behavior, and liability reporting are
-implemented together. After C2, proceed to C3 receipt/hardware reliability.
+### 2026-08-01 - C2 customer store-credit checkpoint
+
+- Added a store-scoped, immutable customer store-credit ledger with `issue`,
+  `redeem`, and `restore` movements and a transactionally maintained customer
+  balance.
+- Refunds can issue store credit to an active customer. Checkout can redeem it
+  without exceeding the locked balance, including split tender. Voiding a sale
+  restores redeemed credit even if the customer was archived after checkout.
+- Store credit remains separate from debt, cash, and discounts. Customers with
+  a positive debt or store-credit balance cannot be archived.
+- Added the Store Settings enable/disable control, POS tender and refund flows,
+  customer account balance/history, and store-wide outstanding liability.
+- Added migration
+  `2026_08_01_090000_create_customer_store_credit_ledger.php`, real API and mock
+  parity, TypeScript contracts, bilingual labels, and focused backend/frontend
+  coverage.
+
+Verification passed: strict TypeScript; 68 Vitest tests; ESLint with zero errors
+and the existing 24 Fast Refresh warnings; production and Hostinger builds; 77
+Laravel tests / 776 assertions with one MySQL-only concurrency skip; Pint; and
+all eight real-API Playwright workflows.
+
+Deployed to Hostinger after validated backups
+`arabi-pos-backend-20260801T081320Z.tar.gz`,
+`arabi-pos-public-20260801T081320Z.tar.gz`, and
+`arabi-pos-db-20260801T081320Z.sql.gz`. Production migration batch 8 contains
+`2026_08_01_090000_create_customer_store_credit_ledger`; frontend asset
+`assets/index-SHvSch7j.js` is live. See
+`docs/PRODUCTION_VALIDATION_2026-08-01_C2_STORE_CREDIT.md`.
+
+The next product phase is C3 receipt and hardware reliability. Keep arbitrary
+store-credit adjustments, imports, cross-store balances, gift cards, and expiry
+outside C3; each needs a separate accounting and authorization contract.

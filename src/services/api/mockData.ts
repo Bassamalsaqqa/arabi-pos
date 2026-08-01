@@ -7,6 +7,7 @@ import type {
   CashSession,
   Category,
   Customer,
+  CustomerStoreCreditMovement,
   CustomerDebt,
   Expense,
   HeldOrder,
@@ -126,7 +127,7 @@ export function makeSettings(name: string, businessType: string, locale: "ar" | 
     },
     currency: { code: "ILS", available: [...currencies] },
     localization: { defaultLocale: locale, availableLocales: ["ar", "en"] },
-    payments: { cashEnabled: true, cardEnabled: true, debtEnabled: true },
+    payments: { cashEnabled: true, cardEnabled: true, debtEnabled: true, storeCreditEnabled: true },
     receipt: {
       enabled: true,
       includeLogo: true,
@@ -351,10 +352,10 @@ export const purchaseOrders: import("@/types").PurchaseOrder[] = [];
 // ============================================================================
 
 export const customers: Customer[] = [
-  { id: "cu_ak_1", storeId: "store_1", name: "أحمد سعيد", phone: "0599111222", totalDebt: 120, paymentTermsDays: 14, creditLimit: 500, active: true },
-  { id: "cu_ak_2", storeId: "store_1", name: "ليلى عبد", phone: "0598222333", totalDebt: 0, paymentTermsDays: 0, active: true },
-  { id: "cu_akm_1", storeId: "s_ak_market", name: "زبون السوق", phone: "0598000111", totalDebt: 60, paymentTermsDays: 7, active: true },
-  { id: "cu_dc_1", storeId: "s_dc_cafe", name: "Cafe regular", phone: "0599888777", totalDebt: 30, paymentTermsDays: 7, active: true },
+  { id: "cu_ak_1", storeId: "store_1", name: "أحمد سعيد", phone: "0599111222", totalDebt: 120, storeCreditBalance: 0, paymentTermsDays: 14, creditLimit: 500, active: true },
+  { id: "cu_ak_2", storeId: "store_1", name: "ليلى عبد", phone: "0598222333", totalDebt: 0, storeCreditBalance: 25, paymentTermsDays: 0, active: true },
+  { id: "cu_akm_1", storeId: "s_ak_market", name: "زبون السوق", phone: "0598000111", totalDebt: 60, storeCreditBalance: 0, paymentTermsDays: 7, active: true },
+  { id: "cu_dc_1", storeId: "s_dc_cafe", name: "Cafe regular", phone: "0599888777", totalDebt: 30, storeCreditBalance: 0, paymentTermsDays: 7, active: true },
 ];
 
 export const customerDebts: CustomerDebt[] = [
@@ -441,6 +442,8 @@ export const orders: Order[] = [
   mkOrder("o_akm_2", "s_ak_market", "u_ak_mgr", 5, { method: "card", items: [{ pid: "p_akm_6", qty: 1 }] }),
   mkOrder("o_dc_1", "s_dc_cafe", "u_dc_csh", 6, { method: "cash", items: [{ pid: "p_dc_1", qty: 2 }] }),
 ];
+
+export const customerStoreCreditMovements: CustomerStoreCreditMovement[] = [];
 
 export const heldOrders: HeldOrder[] = [];
 

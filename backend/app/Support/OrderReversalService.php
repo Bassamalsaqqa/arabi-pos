@@ -19,6 +19,7 @@ class OrderReversalService
     public function __construct(
         private readonly StockService $stock,
         private readonly CashDrawerLedger $cashLedger,
+        private readonly StoreCreditLedger $storeCredit,
     ) {}
 
     public function refund(Store $store, User $user, array $input, string $key, array $requestMeta): array
@@ -76,6 +77,12 @@ class OrderReversalService
             if ($refundCents <= 0) {
                 throw ValidationException::withMessages(['lines' => ['Refund amount must be positive.']]);
             }
+            if ($input['refundMethod'] === 'store_credit') {
+                $payments = array_replace_recursive(StoreDefaults::settings($store)['payments'], $store->settings['payments'] ?? []);
+                if (! ($payments['storeCreditEnabled'] ?? false)) {
+                    throw ValidationException::withMessages(['refundMethod' => ['Store credit is disabled for this store.']]);
+                }
+            }
             $customer = $this->refundCustomer($store, $original, $input['refundMethod'], $input['customerId'] ?? null, $refundCents);
             $receipt = $this->nextReceipt($store, 'RF');
             $refund = $store->orders()->create([
@@ -111,7 +118,7 @@ class OrderReversalService
             }
             $refundPayment = $refund->payments()->create([
                 'method' => $input['refundMethod'], 'amount' => Money::decimal(-$refundCents),
-                'customer_id' => $input['refundMethod'] === 'debt' ? $customer?->id : null,
+                'customer_id' => in_array($input['refundMethod'], ['debt', 'store_credit'], true) ? $customer?->id : null,
             ]);
             if ($input['refundMethod'] === 'cash') {
                 $this->cashLedger->record(
@@ -122,6 +129,9 @@ class OrderReversalService
             }
             if ($input['refundMethod'] === 'debt' && $customer) {
                 $this->reduceDebt($store, $customer, $refund, $user, $refundCents, 'Refund '.$receipt);
+            }
+            if ($input['refundMethod'] === 'store_credit' && $customer) {
+                $this->storeCredit->issue($store, $customer, $refund, $user, $refundCents, 'Refund '.$receipt);
             }
 
             $thisRefund = collect($refundLines)->mapWithKeys(fn (array $line) => [$line[0]->id => $line[1]]);
@@ -169,6 +179,11 @@ class OrderReversalService
                 $customer = Customer::query()->where('store_id', $store->id)->whereKey($order->customer_id)->lockForUpdate()->firstOrFail();
                 $this->reduceDebt($store, $customer, $order, $user, $debtCents, 'Void '.$order->receipt_number);
             }
+            $creditCents = $order->payments->where('method', 'store_credit')->sum(fn ($payment) => Money::cents($payment->amount));
+            if ($creditCents > 0) {
+                $customer = Customer::query()->where('store_id', $store->id)->whereKey($order->customer_id)->lockForUpdate()->firstOrFail();
+                $this->storeCredit->restore($store, $customer, $order, $user, $creditCents, 'Void '.$order->receipt_number);
+            }
             $order->update(['status' => 'voided', 'void_reason' => $reason, 'voided_at' => now(), 'voided_by_user_id' => $user->id]);
             foreach ($order->payments->where('method', 'cash') as $payment) {
                 $this->cashLedger->record(
@@ -185,15 +200,15 @@ class OrderReversalService
 
     private function refundCustomer(Store $store, Order $order, string $method, ?string $customerId, int $amount): ?Customer
     {
-        if ($method !== 'debt') {
+        if (! in_array($method, ['debt', 'store_credit'], true)) {
             return null;
         }
         $id = $customerId ?? $order->customer_id;
         $customer = $id ? Customer::query()->where('store_id', $store->id)->whereKey($id)->lockForUpdate()->first() : null;
         if (! $customer) {
-            throw ValidationException::withMessages(['customerId' => ['Debt refund requires a valid customer.']]);
+            throw ValidationException::withMessages(['customerId' => ['Debt and store credit refunds require a valid customer.']]);
         }
-        if (Money::cents($customer->total_debt) < $amount) {
+        if ($method === 'debt' && Money::cents($customer->total_debt) < $amount) {
             throw ValidationException::withMessages(['refundMethod' => ['Debt refund exceeds the current customer balance.']]);
         }
 

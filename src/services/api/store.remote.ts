@@ -3,7 +3,7 @@ import { apiRequest } from "@/services/http";
 
 const currencies = ["ILS", "USD", "JOD"];
 const locales: StoreLocale[] = ["ar", "en"];
-const paymentMethods: PaymentMethod[] = ["cash", "card", "debt"];
+const paymentMethods: PaymentMethod[] = ["cash", "card", "debt", "store_credit"];
 
 type CreateUserInput = Omit<User, "id" | "storeId" | "createdAt"> & {
   password?: string;

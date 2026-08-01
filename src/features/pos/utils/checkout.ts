@@ -18,7 +18,7 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
       ...(cart.paymentMethod === "cash"
         ? { tenderedAmount: cart.cashReceived, changeAmount: cart.changeDue }
         : {}),
-      ...(cart.paymentMethod === "debt" ? { customerId: cart.customerId } : {}),
+      ...(cart.paymentMethod === "debt" || cart.paymentMethod === "store_credit" ? { customerId: cart.customerId } : {}),
     };
     payments.push(finalPayment);
   }
@@ -39,7 +39,7 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
     orderDiscount: cart.orderDiscount,
     payments,
     customerId:
-      payments.find((p) => p.method === "debt")?.customerId ??
-      (cart.paymentMethod === "debt" ? cart.customerId : undefined),
+      payments.find((p) => p.method === "debt" || p.method === "store_credit")?.customerId ??
+      (cart.paymentMethod === "debt" || cart.paymentMethod === "store_credit" ? cart.customerId : undefined),
   };
 }

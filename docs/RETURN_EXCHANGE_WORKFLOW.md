@@ -55,16 +55,22 @@ rewriting either sale total.
   not yet implemented.
 - Replacement sales and refund receipts remain separate financial events.
 
-## Store Credit Gate
+## Store Credit
 
-Store credit is intentionally not simulated. A production implementation needs:
+Store credit is a customer liability, not debt, cash, or a discount.
 
-- a per-store, per-customer immutable credit ledger;
-- idempotent issue and redemption entries;
-- customer selection for issuance and redemption;
-- checkout validation that prevents overdrawing credit;
-- reversal behavior for voided or refunded redemptions;
-- reporting for outstanding liability and movement history.
-
-This is the next C2 checkpoint. Until it is complete, the UI does not offer
-store credit.
+- A store-credit refund requires an active customer and creates one immutable
+  `issue` movement tied to the refund order.
+- Checkout may redeem credit as a full or split payment. The backend locks the
+  customer row, rejects overdraw, creates one aggregated `redeem` movement per
+  order, and updates the cached balance in the same transaction.
+- Voiding a completed sale restores its redeemed amount through one `restore`
+  movement. Restoration is allowed for a historically archived customer so a
+  valid reversal cannot strand the liability.
+- Customers with debt or positive store credit cannot be archived.
+- Disabling store credit in Store Settings blocks new issuance and redemption;
+  it does not erase existing balances or history.
+- Customer Accounts displays each movement, current customer balance, and the
+  store-wide outstanding credit liability.
+- The database uniquely constrains movement type per order, while order
+  idempotency and row locks prevent duplicate or concurrent balance changes.

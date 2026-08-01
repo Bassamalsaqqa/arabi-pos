@@ -5,7 +5,7 @@ export type ID = string;
 export type ISODate = string;
 
 export type Currency = string; // e.g. "EGP", "SAR", "AED"
-export type PaymentMethod = "cash" | "card" | "debt";
+export type PaymentMethod = "cash" | "card" | "debt" | "store_credit";
 export const RETURN_REASON_CODES = ["changed_mind", "wrong_item", "damaged", "defective", "quality", "other"] as const;
 export type ReturnReasonCode = (typeof RETURN_REASON_CODES)[number];
 export const RETURN_DISPOSITIONS = ["restock", "damaged", "waste", "no_restock"] as const;
@@ -94,6 +94,7 @@ export interface StorePaymentSettings {
   cashEnabled: boolean;
   cardEnabled: boolean;
   debtEnabled: boolean;
+  storeCreditEnabled: boolean;
 }
 
 export interface StoreReceiptSettings {
@@ -580,6 +581,7 @@ export interface Customer {
   address?: string;
   note?: string;
   totalDebt: number;
+  storeCreditBalance: number;
   creditLimit?: number;
   paymentTermsDays: number;
   active: boolean;
@@ -618,7 +620,22 @@ export type CustomerInput = Pick<Customer, "name" | "paymentTermsDays"> &
 export interface CustomerAccount {
   customer: Customer;
   movements: CustomerDebt[];
+  storeCreditMovements: CustomerStoreCreditMovement[];
   orders: Order[];
+}
+
+export type CustomerStoreCreditMovementType = "issue" | "redeem" | "restore";
+
+export interface CustomerStoreCreditMovement {
+  id: ID;
+  storeId: ID;
+  customerId: ID;
+  orderId: ID;
+  type: CustomerStoreCreditMovementType;
+  amount: number;
+  balanceAfter: number;
+  createdAt: ISODate;
+  note?: string;
 }
 
 export interface DailySalesSummary {

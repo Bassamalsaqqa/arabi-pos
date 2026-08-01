@@ -525,7 +525,7 @@ Creation request:
     discount?: DiscountInput;
   }>;
   orderDiscount?: DiscountInput;
-  paymentMethod: "cash" | "card" | "debt";
+  paymentMethod: "cash" | "card" | "debt" | "store_credit";
   customerId?: ID;
   note?: string;
 }
@@ -614,7 +614,7 @@ Refund request:
     quantity: number;
     disposition: "restock" | "damaged" | "waste" | "no_restock";
   }>;
-  refundMethod: "cash" | "card" | "debt";
+  refundMethod: "cash" | "card" | "debt" | "store_credit";
   customerId?: ID;
   reasonCode: "changed_mind" | "wrong_item" | "damaged" | "defective" | "quality" | "other";
   mode: "refund" | "exchange";
@@ -680,9 +680,9 @@ Invariants:
   the same store. A replacement sale can be linked once. The replacement sale
   is rung up first so both financial legs retain independent receipts,
   payments, stock movements, and totals.
-- Store credit is not part of this contract checkpoint. It must not be emulated
-  as debt or a discount. Before enabling it, add an idempotent per-customer
-  credit ledger and atomic issue/redemption support in checkout.
+- Store-credit refunds require an active customer and issue customer credit in
+  the same transaction as the refund receipt. Store credit is a liability and
+  must never be represented as debt or discount.
 - Discount reasons are mandatory. `other` requires a note. Valid reason codes
   are `promotion`, `loyalty`, `complaint`, `damaged`, `staff`, and `other`.
 - Cashier discounts above `settings.discounts.cashierMaxPercent` require a
@@ -700,7 +700,7 @@ Required fields:
 ```ts
 {
   id: ID;
-  method: "cash" | "card" | "debt";
+  method: "cash" | "card" | "debt" | "store_credit";
   amount: number;
 }
 ```
@@ -725,12 +725,16 @@ Invariants:
   - `changeAmount` is amount returned to the customer.
   - `tenderedAmount >= amount`.
   - `changeAmount = tenderedAmount - amount`.
-- For card and debt, `tenderedAmount` and `changeAmount` should be absent.
+- For card, debt, and store credit, `tenderedAmount` and `changeAmount` should be absent.
 - Debt payment requires `customerId`.
+- Store-credit payment requires `customerId`, cannot exceed the locked customer
+  balance, and creates one aggregated immutable redemption movement per order.
+- Voiding a sale restores redeemed store credit through an immutable movement.
 
 ## Customers And Customer Debts
 
-TypeScript source types: `Customer`, `CustomerDebt`, `CustomerDebtType`
+TypeScript source types: `Customer`, `CustomerDebt`, `CustomerDebtType`,
+`CustomerStoreCreditMovement`
 
 `Customer` required fields:
 
@@ -740,6 +744,7 @@ TypeScript source types: `Customer`, `CustomerDebt`, `CustomerDebtType`
   storeId: ID;
   name: string;
   totalDebt: number;
+  storeCreditBalance: number;
   paymentTermsDays: number;
   active: boolean;
 }
@@ -816,6 +821,26 @@ Create customer request:
   creditLimit?: number; // omitted/null means unlimited
 }
 ```
+
+`CustomerStoreCreditMovement` required fields:
+
+```ts
+{
+  id: ID;
+  storeId: ID;
+  customerId: ID;
+  orderId: ID;
+  type: "issue" | "redeem" | "restore";
+  amount: number;
+  balanceAfter: number;
+  createdAt: ISODate;
+}
+```
+
+The customer account response includes `storeCreditMovements` alongside debt
+movements and orders. Store-credit movements are created only by order refund,
+checkout, and void workflows; there is no arbitrary balance-adjustment endpoint
+in the MVP.
 
 Record payment request:
 

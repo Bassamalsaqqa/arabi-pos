@@ -98,7 +98,7 @@ export default function SettingsPage() {
           languageEnglishHint: "تعمل باتجاه LTR.",
           paymentMethods: "طرق الدفع",
           paymentMethodsHint: "تمكين الطرق التي يسمح بها المتجر في شاشة البيع.",
-          paymentMethod: { cash: "تسديد نقداً", card: "بطاقة", debt: "دين" },
+          paymentMethod: { cash: "تسديد نقداً", card: "بطاقة", debt: "دين", store_credit: "رصيد المتجر" },
           receiptSettings: "إعدادات الفاتورة",
           receiptSettingsHint: "التحكم الأولي بمركبات المطبوعات في المستقبل.",
           receiptEnabled: "تمكين الفاتورة",
@@ -149,7 +149,7 @@ export default function SettingsPage() {
           languageEnglishHint: "Uses LTR direction.",
           paymentMethods: "Payment methods",
           paymentMethodsHint: "Enable the payment methods the store accepts at checkout.",
-          paymentMethod: { cash: "Cash payment", card: "Card payment", debt: "On account" },
+          paymentMethod: { cash: "Cash payment", card: "Card payment", debt: "On account", store_credit: "Store credit" },
           receiptSettings: "Receipt settings",
           receiptSettingsHint: "Placeholder control surface for printed receipts.",
           receiptEnabled: "Enable receipts",
@@ -477,7 +477,8 @@ export default function SettingsPage() {
               const checked =
                 method === "cash" ? settings.payments.cashEnabled :
                 method === "card" ? settings.payments.cardEnabled :
-                settings.payments.debtEnabled;
+                method === "debt" ? settings.payments.debtEnabled :
+                settings.payments.storeCreditEnabled;
               return (
                 <label key={method} className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3">
                   <div className="flex items-center gap-3">
@@ -497,6 +498,7 @@ export default function SettingsPage() {
                       if (method === "cash") updatePayments({ cashEnabled: next });
                       if (method === "card") updatePayments({ cardEnabled: next });
                       if (method === "debt") updatePayments({ debtEnabled: next });
+                      if (method === "store_credit") updatePayments({ storeCreditEnabled: next });
                     }}
                   />
                 </label>

@@ -1,5 +1,5 @@
 import type { DiscountInput, Order, OrderItem, Payment, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
-import { orders, customers, customerDebts } from "./mockData";
+import { orders, customers, customerDebts, customerStoreCreditMovements } from "./mockData";
 import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
 export interface CreateOrderInput {
@@ -30,7 +30,7 @@ export interface CreateRefundInput {
   cashSessionId: string;
   lines: RefundLineInput[];
   /** Method used to issue the refund. */
-  refundMethod: "cash" | "card" | "debt";
+  refundMethod: Payment["method"];
   customerId?: string;
   note?: string;
   reasonCode: ReturnReasonCode;
@@ -136,6 +136,17 @@ export const ordersApi = {
         throw new Error("This sale exceeds the customer credit limit.");
       }
     }
+    const creditByCustomer = new Map<string, number>();
+    for (const payment of payments.filter((row) => row.method === "store_credit")) {
+      const customerId = payment.customerId ?? input.customerId;
+      if (!customerId) throw new Error("Store credit payment requires a customer.");
+      creditByCustomer.set(customerId, (creditByCustomer.get(customerId) ?? 0) + payment.amount);
+    }
+    for (const [customerId, amount] of creditByCustomer) {
+      const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
+      if (!customer?.active) throw new Error("Customer is inactive or invalid for this store.");
+      if (customer.storeCreditBalance < amount) throw new Error("Store credit payment exceeds the customer balance.");
+    }
     const order: Order = {
       id: uid("o"),
       storeId: getCurrentStoreId(),
@@ -168,6 +179,16 @@ export const ordersApi = {
       });
     }
 
+    for (const [customerId, amount] of creditByCustomer) {
+      const customer = customers.find((row) => row.id === customerId)!;
+      customer.storeCreditBalance -= amount;
+      customerStoreCreditMovements.unshift({
+        id: uid("sc"), storeId: getCurrentStoreId(), customerId, orderId: order.id,
+        type: "redeem", amount, balanceAfter: customer.storeCreditBalance,
+        createdAt: order.createdAt, note: `Sale ${order.receiptNumber}`,
+      });
+    }
+
     return ok(order);
   },
   refund: (input: CreateRefundInput) => {
@@ -188,7 +209,6 @@ export const ordersApi = {
         throw new Error("replacement sale is already linked to an exchange");
       }
     }
-
     // Already refunded quantities keyed by ORIGINAL ORDER ITEM ID.
     const alreadyRefunded: Record<string, number> = {};
     for (const o of orders) {
@@ -224,12 +244,18 @@ export const ordersApi = {
 
     const subtotal = refundItems.reduce((s, x) => s + x.lineTotal, 0); // negative
     const total = subtotal; // no discount on refunds
+    const storeCreditCustomer = input.refundMethod === "store_credit"
+      ? customers.find((row) => row.id === (input.customerId ?? original.customerId) && row.storeId === getCurrentStoreId())
+      : undefined;
+    if (input.refundMethod === "store_credit" && !storeCreditCustomer?.active) {
+      throw new Error("Store credit refund requires an active customer.");
+    }
 
     const refundPayment: Payment = {
       id: uid("pay"),
       method: input.refundMethod,
       amount: total, // negative
-      ...(input.refundMethod === "debt" ? { customerId: input.customerId ?? original.customerId } : {}),
+      ...(input.refundMethod === "debt" || input.refundMethod === "store_credit" ? { customerId: input.customerId ?? original.customerId } : {}),
     };
 
     const refund: Order = {
@@ -282,6 +308,15 @@ export const ordersApi = {
         });
       }
     }
+    if (input.refundMethod === "store_credit") {
+      const customer = storeCreditCustomer!;
+      customer.storeCreditBalance += Math.abs(total);
+      customerStoreCreditMovements.unshift({
+        id: uid("sc"), storeId: getCurrentStoreId(), customerId: customer.id, orderId: refund.id,
+        type: "issue", amount: Math.abs(total), balanceAfter: customer.storeCreditBalance,
+        createdAt: refund.createdAt, note: `Refund ${refund.receiptNumber}`,
+      });
+    }
 
     return ok(refund);
   },
@@ -296,6 +331,18 @@ export const ordersApi = {
     o.status = "voided";
     o.voidReason = input.reason;
     o.voidedAt = new Date().toISOString();
+    const creditAmount = o.payments.filter((payment) => payment.method === "store_credit").reduce((sum, payment) => sum + payment.amount, 0);
+    if (creditAmount > 0 && o.customerId) {
+      const customer = customers.find((row) => row.id === o.customerId && row.storeId === getCurrentStoreId());
+      if (customer) {
+        customer.storeCreditBalance += creditAmount;
+        customerStoreCreditMovements.unshift({
+          id: uid("sc"), storeId: getCurrentStoreId(), customerId: customer.id, orderId: o.id,
+          type: "restore", amount: creditAmount, balanceAfter: customer.storeCreditBalance,
+          createdAt: o.voidedAt, note: `Void ${o.receiptNumber}`,
+        });
+      }
+    }
     return ok({ ...o });
   },
 };

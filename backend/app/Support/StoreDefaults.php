@@ -14,7 +14,7 @@ final class StoreDefaults
             'sidebar' => ['displayName' => $store->name, 'tagline' => $store->business_type ?? '', 'logoInitials' => mb_strtoupper(mb_substr($store->name, 0, 2)), 'logoPlaceholder' => mb_strtoupper(mb_substr($store->name, 0, 2)), 'logoUrl' => $store->logo_url ?? ''],
             'currency' => ['code' => $store->currency, 'available' => ['ILS', 'USD', 'JOD']],
             'localization' => ['defaultLocale' => 'ar', 'availableLocales' => ['ar', 'en']],
-            'payments' => ['cashEnabled' => true, 'cardEnabled' => true, 'debtEnabled' => true],
+            'payments' => ['cashEnabled' => true, 'cardEnabled' => true, 'debtEnabled' => true, 'storeCreditEnabled' => true],
             'receipt' => ['enabled' => true, 'includeLogo' => true, 'includeTaxNumber' => true, 'footerNote' => '', 'placeholder' => ''],
             'roles' => ['enabled' => false, 'placeholder' => ''],
             'presets' => ['enabled' => true, 'businessTypes' => [], 'categories' => []],

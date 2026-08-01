@@ -86,7 +86,7 @@ export function removeCartLine(lines: CartLine[], key: string) {
 }
 
 export function hasDebtCustomerRequirement(paymentMethod: PaymentMethod, customerId?: string) {
-  return paymentMethod === "debt" && !customerId;
+  return (paymentMethod === "debt" || paymentMethod === "store_credit") && !customerId;
 }
 
 export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boolean) {
@@ -103,6 +103,6 @@ export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boole
     return true;
   }
 
-  if (snapshot.payments.some((p) => p.method === "debt" && !p.customerId) && !snapshot.customerId) return false;
+  if (snapshot.payments.some((p) => (p.method === "debt" || p.method === "store_credit") && !p.customerId) && !snapshot.customerId) return false;
   return remainingDue === 0;
 }

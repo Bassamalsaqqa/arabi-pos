@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftRight, Coins, CreditCard, UserCheck } from "lucide-react";
+import { ArrowLeftRight, Coins, CreditCard, UserCheck, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnimatedButton } from "@/components/ui/animated-button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -36,6 +36,7 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
   const [mode, setMode] = useState<ReturnMode>("refund");
   const [exchangeOrderId, setExchangeOrderId] = useState("");
   const [dispositions, setDispositions] = useState<Record<string, ReturnDisposition>>({});
+  const [refundCustomerId, setRefundCustomerId] = useState("");
 
   const { data: alreadyMap = {} } = useQuery({
     queryKey: ["orders", "refundedByItem", order?.id],
@@ -53,6 +54,11 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
       && !candidate.exchangeOrderId
     ),
   });
+  const { data: customers = [] } = useQuery({
+    queryKey: ["customers", "refund"],
+    queryFn: () => api.customerDebts.listCustomers(),
+    enabled: open && (method === "debt" || method === "store_credit"),
+  });
 
   useEffect(() => {
     if (open && order) {
@@ -62,6 +68,7 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
       setMode("refund");
       setExchangeOrderId("");
       setDispositions(Object.fromEntries(order.items.map((it) => [it.id, "restock"])));
+      setRefundCustomerId(order.customerId ?? "");
       const dominant = order.payments[0]?.method ?? "cash";
       setMethod(dominant);
     }
@@ -92,6 +99,10 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
       toast.error(t("orders.refundDialog.exchangeRequired"));
       return;
     }
+    if ((method === "debt" || method === "store_credit") && !refundCustomerId) {
+      toast.error(t("orders.refundDialog.customerRequired"));
+      return;
+    }
     const lines = Object.entries(quantities)
       .filter(([, qty]) => qty > 0)
       .map(([orderItemId, quantity]) => ({
@@ -105,8 +116,8 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
       cashierId,
       cashSessionId: sessionId ?? "",
       lines,
-      refundMethod: method as "cash" | "card" | "debt",
-      customerId: order.customerId,
+      refundMethod: method,
+      customerId: refundCustomerId || order.customerId,
       reasonCode,
       mode,
       exchangeOrderId: mode === "exchange" ? exchangeOrderId : undefined,
@@ -228,12 +239,25 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
 
           <div>
             <Label className="text-sm font-semibold mb-2 block">{t("orders.refundDialog.refundMethod")}</Label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <MethodTile active={method === "cash"} onClick={() => setMethod("cash")} icon={<Coins className="h-4 w-4" />} label={t("pos.cash")} />
               <MethodTile active={method === "card"} onClick={() => setMethod("card")} icon={<CreditCard className="h-4 w-4" />} label={t("pos.card")} />
               <MethodTile active={method === "debt"} onClick={() => setMethod("debt")} icon={<UserCheck className="h-4 w-4" />} label={t("pos.debt")} />
+              <MethodTile active={method === "store_credit"} onClick={() => setMethod("store_credit")} icon={<WalletCards className="h-4 w-4" />} label={t("pos.store_credit")} />
             </div>
           </div>
+
+          {(method === "debt" || method === "store_credit") && (
+            <div>
+              <Label className="text-sm font-semibold mb-2 block">{t("orders.refundDialog.creditCustomer")}</Label>
+              <Select value={refundCustomerId} onValueChange={setRefundCustomerId}>
+                <SelectTrigger><SelectValue placeholder={t("pos.selectCustomer")} /></SelectTrigger>
+                <SelectContent>
+                  {customers.map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div>
             <Label className="text-sm font-semibold mb-2 block">{t("orders.refundDialog.reason")}</Label>

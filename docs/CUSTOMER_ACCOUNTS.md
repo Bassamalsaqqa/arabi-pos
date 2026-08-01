@@ -25,8 +25,12 @@ workflow:
 - Aging buckets are current, 1-30, 31-60, and 61+ days overdue.
 - Payments cannot exceed the current balance.
 - An idempotent payment retry returns the original movement and receipt number.
-- Customers with debt cannot be archived. Archived customers remain readable
+- Customers with debt or store credit cannot be archived. Archived customers remain readable
   but are excluded from POS customer selection.
+- Store credit is a separate customer liability ledger. Refunds issue it,
+  checkout redeems it, and voiding a sale restores redeemed credit.
+- Store-credit balances cannot become negative. Every movement snapshots the
+  resulting balance and remains linked to its order.
 - Customer and ledger records are never hard deleted.
 
 ## API Surface
@@ -57,6 +61,7 @@ due date remain current rather than being incorrectly marked overdue.
 - Customer identity shared across stores
 - SMS/WhatsApp reminders and consent tracking
 - Email/PDF statement delivery
-- Loyalty points and store credit
+- Loyalty points
+- Controlled opening store-credit imports and manager adjustments
 
 These require separate contracts and should not be mixed with the debt ledger.

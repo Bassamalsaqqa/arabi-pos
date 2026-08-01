@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Trash2,
   UserCheck,
+  WalletCards,
   X,
   XCircle,
 } from "lucide-react";
@@ -120,19 +121,31 @@ export function CartPanel({
   const tenderOptions = cashTenderOptions(remainingDue);
   const hasSplit = payments.length > 0;
   const isPartial = hasSplit && remainingDue > 0;
+  const selectedCustomer = customers.find((customer) => customer.id === customerId);
+  const creditAlreadyApplied = payments
+    .filter((payment) => payment.method === "store_credit")
+    .reduce((sum, payment) => sum + payment.amount, 0);
+  const availableStoreCredit = Math.max(0, (selectedCustomer?.storeCreditBalance ?? 0) - creditAlreadyApplied);
+  const creditNeeded = paymentMethod === "store_credit" ? remainingDue : 0;
+  const creditInsufficient = paymentMethod === "store_credit" && (creditNeeded > availableStoreCredit || !customerId);
 
   const methodIcon = (m: PaymentMethod) =>
-    m === "cash" ? <Coins className="h-3.5 w-3.5" /> : m === "card" ? <CreditCard className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5" />;
+    m === "cash" ? <Coins className="h-3.5 w-3.5" />
+      : m === "card" ? <CreditCard className="h-3.5 w-3.5" />
+      : m === "store_credit" ? <WalletCards className="h-3.5 w-3.5" />
+      : <UserCheck className="h-3.5 w-3.5" />;
 
   const handleAddSplit = () => {
-    if (paymentMethod === "debt" && !customerId) return;
+    if ((paymentMethod === "debt" || paymentMethod === "store_credit") && !customerId) return;
     if (paymentMethod === "cash") {
       const amount = Math.min(remainingDue, Math.max(0, cashReceived));
       if (amount <= 0) return;
       onAddSplitPayment("cash", amount, { tenderedAmount: cashReceived, changeAmount: changeDue });
     } else {
       // For card/debt, add the full remaining as one split-payment slice.
-      onAddSplitPayment(paymentMethod, remainingDue, paymentMethod === "debt" ? { customerId } : {});
+      const amount = paymentMethod === "store_credit" ? Math.min(remainingDue, availableStoreCredit) : remainingDue;
+      if (amount <= 0) return;
+      onAddSplitPayment(paymentMethod, amount, paymentMethod === "debt" || paymentMethod === "store_credit" ? { customerId } : {});
     }
   };
 
@@ -253,10 +266,11 @@ export function CartPanel({
       {/* === Pinned checkout dock — payment controls always visible === */}
       <div className="shrink-0 border-t bg-card/60 p-3 space-y-3 max-h-[58%] overflow-y-auto scroll-soft">
         {/* Segmented payment method — single tap to switch */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-muted/50">
+        <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-muted/50">
           <SegBtn active={paymentMethod === "cash"} onClick={() => onPaymentMethodChange("cash")} icon={<Coins className="h-4 w-4" />} label={t("pos.cash")} />
           <SegBtn active={paymentMethod === "card"} onClick={() => onPaymentMethodChange("card")} icon={<CreditCard className="h-4 w-4" />} label={t("pos.card")} />
           <SegBtn active={paymentMethod === "debt"} onClick={() => onPaymentMethodChange("debt")} icon={<UserCheck className="h-4 w-4" />} label={t("pos.debt")} />
+          <SegBtn active={paymentMethod === "store_credit"} onClick={() => onPaymentMethodChange("store_credit")} icon={<WalletCards className="h-4 w-4" />} label={t("pos.store_credit")} />
         </div>
 
         {/* Method-specific UI — same vertical slot, swaps content */}
@@ -306,7 +320,7 @@ export function CartPanel({
           </div>
         )}
 
-        {paymentMethod === "debt" && (
+        {(paymentMethod === "debt" || paymentMethod === "store_credit") && (
           <div className="space-y-2">
             <Select value={customerId} onValueChange={onCustomerChange}>
               <SelectTrigger className="h-11"><SelectValue placeholder={t("pos.selectCustomer")} /></SelectTrigger>
@@ -315,7 +329,9 @@ export function CartPanel({
                   <div className="px-2 py-3 text-sm text-muted-foreground text-center">{t("common.empty")}</div>
                 ) : (
                   customers.map((customer) => (
-                    <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>
+                    <SelectItem key={customer.id} value={customer.id}>
+                      {customer.name}{paymentMethod === "store_credit" ? ` · ${money(customer.storeCreditBalance)}` : ""}
+                    </SelectItem>
                   ))
                 )}
               </SelectContent>
@@ -324,6 +340,11 @@ export function CartPanel({
               <div className="flex items-start gap-2 rounded-lg border border-accent/50 bg-accent-soft/50 p-2.5 text-xs text-accent-foreground">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-accent" />
                 <span>{t("pos.debt.warning")}</span>
+              </div>
+            )}
+            {paymentMethod === "store_credit" && customerId && (
+              <div className={`rounded-lg border p-2.5 text-xs ${creditInsufficient ? "border-destructive/40 bg-destructive/10 text-destructive" : "bg-muted/40 text-muted-foreground"}`}>
+                {t("pos.storeCredit.available")}: <strong className="num">{money(availableStoreCredit)}</strong>
               </div>
             )}
           </div>
@@ -380,7 +401,7 @@ export function CartPanel({
         <button
           type="button"
           className="pos-action-primary"
-          disabled={!canComplete || isCompleting}
+          disabled={!canComplete || creditInsufficient || isCompleting}
           onClick={onComplete}
         >
           <span>{t("pos.complete")}</span>
@@ -398,6 +419,7 @@ export function CartPanel({
               remainingDue <= 0 ||
               (paymentMethod === "cash" && cashReceived <= 0) ||
               (paymentMethod === "debt" && !customerId)
+              || (paymentMethod === "store_credit" && (!customerId || availableStoreCredit <= 0))
             }
             className="pos-action-secondary disabled:opacity-50 disabled:cursor-not-allowed"
             title={t("pos.split.help")}

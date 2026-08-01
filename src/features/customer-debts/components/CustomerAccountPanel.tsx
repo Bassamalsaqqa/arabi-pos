@@ -20,7 +20,7 @@ export function CustomerAccountPanel({ account, loading, lifecyclePending, onEdi
   const money = useMoney();
   if (loading) return <div className="card-surface min-h-[420px] animate-pulse bg-muted/30" />;
   if (!account) return <div className="card-surface flex min-h-[420px] items-center justify-center p-8 text-center text-sm text-muted-foreground">{t("debts.selectHint")}</div>;
-  const { customer, movements, orders } = account;
+  const { customer, movements, storeCreditMovements, orders } = account;
   const aging = customer.aging ?? { current: customer.totalDebt, days1To30: 0, days31To60: 0, days61Plus: 0, overdue: 0 };
   const availableCredit = customer.creditLimit === undefined ? undefined : Math.max(0, customer.creditLimit - customer.totalDebt);
 
@@ -37,19 +37,20 @@ export function CustomerAccountPanel({ account, loading, lifecyclePending, onEdi
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => onEdit(customer)}><Pencil className="h-4 w-4" />{t("common.edit")}</Button>
-          <Button size="sm" variant="outline" disabled={lifecyclePending || (customer.active && customer.totalDebt > 0)} onClick={() => onLifecycle(customer)}>
+          <Button size="sm" variant="outline" disabled={lifecyclePending || (customer.active && (customer.totalDebt > 0 || customer.storeCreditBalance > 0))} onClick={() => onLifecycle(customer)}>
             {customer.active ? <Archive className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />}
             {customer.active ? t("debts.archive") : t("debts.restore")}
           </Button>
           <Button size="sm" disabled={!customer.active || customer.totalDebt <= 0} onClick={() => onPayment(customer)}>{t("debts.recordPayment")}</Button>
         </div>
       </header>
-      <div className="mb-5 grid grid-cols-2 gap-2 xl:grid-cols-5">
+      <div className="mb-5 grid grid-cols-2 gap-2 xl:grid-cols-6">
         <Metric label={t("debts.balance")} value={money(customer.totalDebt)} alert={customer.totalDebt > 0} />
         <Metric label={t("debts.current")} value={money(aging.current)} />
         <Metric label={t("debts.days1To30")} value={money(aging.days1To30)} alert={aging.days1To30 > 0} />
         <Metric label={t("debts.days31To60")} value={money(aging.days31To60)} alert={aging.days31To60 > 0} />
         <Metric label={t("debts.days61Plus")} value={money(aging.days61Plus)} alert={aging.days61Plus > 0} />
+        <Metric label={t("storeCredit.balance")} value={money(customer.storeCreditBalance)} />
       </div>
       <div className="mb-5 grid gap-2 border-y py-3 text-sm sm:grid-cols-3">
         <div><span className="text-muted-foreground">{t("debts.creditLimit")}: </span><strong>{customer.creditLimit === undefined ? t("debts.unlimited") : money(customer.creditLimit)}</strong></div>
@@ -60,6 +61,7 @@ export function CustomerAccountPanel({ account, loading, lifecyclePending, onEdi
         <TabsList>
           <TabsTrigger value="statement">{t("debts.statement")}</TabsTrigger>
           <TabsTrigger value="orders">{t("debts.orderHistory")}</TabsTrigger>
+          <TabsTrigger value="store-credit">{t("storeCredit.title")}</TabsTrigger>
           <TabsTrigger value="profile">{t("debts.profile")}</TabsTrigger>
         </TabsList>
         <TabsContent value="statement">
@@ -83,6 +85,30 @@ export function CustomerAccountPanel({ account, loading, lifecyclePending, onEdi
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </TabsContent>
+        <TabsContent value="store-credit">
+          {storeCreditMovements.length === 0 ? <EmptyState title={t("common.empty")} /> : (
+            <div className="divide-y">
+              {storeCreditMovements.map((movement) => {
+                const increasesBalance = movement.type !== "redeem";
+                return (
+                  <div key={movement.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3">
+                    <div className={`flex h-9 w-9 items-center justify-center rounded ${increasesBalance ? "bg-success/10 text-success" : "bg-accent-soft text-accent-foreground"}`}>
+                      {increasesBalance ? <ArrowDownLeft className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium">{t(`storeCredit.type.${movement.type}`)}</div>
+                      <div className="text-xs text-muted-foreground">{formatDateTime(movement.createdAt, locale)} · {movement.note}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="font-semibold">{increasesBalance ? "+" : "-"} {money(movement.amount)}</div>
+                      <div className="text-xs text-muted-foreground">{money(movement.balanceAfter)}</div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </TabsContent>

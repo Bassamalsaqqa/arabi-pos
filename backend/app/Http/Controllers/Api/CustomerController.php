@@ -54,6 +54,7 @@ class CustomerController extends Controller
         return response()->json(['data' => [
             'customer' => PosPayload::customer($customer),
             'movements' => $customer->debtMovements()->with('customer:id,name')->latest()->limit(500)->get()->map(PosPayload::debt(...))->values(),
+            'storeCreditMovements' => $customer->storeCreditMovements()->latest()->limit(500)->get()->map(PosPayload::storeCredit(...))->values(),
             'orders' => $orders->map(PosPayload::order(...))->values(),
         ]]);
     }
@@ -73,8 +74,8 @@ class CustomerController extends Controller
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $customer = $store->customers()->whereKey($customerId)->firstOrFail();
-        if (Money::cents($customer->total_debt) > 0) {
-            throw ValidationException::withMessages(['customer' => ['A customer with outstanding debt cannot be archived.']]);
+        if (Money::cents($customer->total_debt) > 0 || Money::cents($customer->store_credit_balance) > 0) {
+            throw ValidationException::withMessages(['customer' => ['A customer with outstanding debt or store credit cannot be archived.']]);
         }
         $customer->update(['active' => false]);
         $this->audit($request, $store, $customer, 'customer.archived');

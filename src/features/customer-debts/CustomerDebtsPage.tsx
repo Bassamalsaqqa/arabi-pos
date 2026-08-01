@@ -38,6 +38,7 @@ export default function CustomerDebtsPage() {
   });
   const total = useMemo(() => customers.reduce((sum, row) => sum + row.totalDebt, 0), [customers]);
   const overdue = useMemo(() => customers.reduce((sum, row) => sum + (row.aging?.overdue ?? 0), 0), [customers]);
+  const storeCreditLiability = useMemo(() => customers.reduce((sum, row) => sum + row.storeCreditBalance, 0), [customers]);
 
   useEffect(() => {
     if (selectedId && !customers.some((row) => row.id === selectedId)) setSelectedId(undefined);
@@ -85,10 +86,11 @@ export default function CustomerDebtsPage() {
         subtitle={t("debts.accountsSubtitle")}
         actions={<Button onClick={() => setEditing(null)}><Plus className="h-4 w-4" />{t("debts.addCustomer")}</Button>}
       />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label={t("debts.totalDebt")} value={money(total)} icon={<Users className="h-4 w-4" />} tone="destructive" />
         <StatTile label={t("debts.overdue")} value={money(overdue)} icon={<Archive className="h-4 w-4" />} tone={overdue > 0 ? "destructive" : "default"} />
         <StatTile label={t("debts.customers")} value={String(customers.length)} icon={<Users className="h-4 w-4" />} />
+        <StatTile label={t("storeCredit.liability")} value={money(storeCreditLiability)} icon={<Users className="h-4 w-4" />} />
       </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(260px,0.8fr)_minmax(0,2.2fr)]">
         <aside className="card-surface overflow-hidden">

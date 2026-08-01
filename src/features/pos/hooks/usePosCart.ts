@@ -43,12 +43,13 @@ export function usePosCart(hasOpenSession: boolean) {
   // Can complete: have lines, open session, debt requires customer, fully paid.
   const canComplete = (() => {
     if (lines.length === 0 || !hasOpenSession) return false;
-    if (payments.some((p) => p.method === "debt") && !customerId && !payments.find((p) => p.method === "debt")?.customerId) {
+    if (payments.some((p) => p.method === "debt" || p.method === "store_credit") && !customerId
+      && !payments.find((p) => p.method === "debt" || p.method === "store_credit")?.customerId) {
       return false;
     }
     // single-payment fast path: pay full remaining via current method tab
     if (payments.length === 0) {
-      if (paymentMethod === "debt" && !customerId) return false;
+      if ((paymentMethod === "debt" || paymentMethod === "store_credit") && !customerId) return false;
       if (paymentMethod === "cash") {
         return effectiveCashReceived >= total && total > 0;
       }
@@ -141,7 +142,10 @@ export function usePosCart(hasOpenSession: boolean) {
     applyLineDiscount,
     setPaymentMethod,
     setCashReceived: (value: number) => setCashReceivedState(Math.max(0, value || 0)),
-    setCustomerId,
+    setCustomerId: (nextCustomerId?: string) => {
+      setCustomerId(nextCustomerId);
+      setPayments((current) => current.filter((payment) => payment.method !== "debt" && payment.method !== "store_credit"));
+    },
     addSplitPayment,
     removeSplitPayment,
     restoreSnapshot,

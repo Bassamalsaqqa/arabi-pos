@@ -13,7 +13,7 @@ class Customer extends Model
     use HasUlids, SoftDeletes;
 
     protected $fillable = [
-        'store_id', 'name', 'phone', 'email', 'address', 'note', 'total_debt',
+        'store_id', 'name', 'phone', 'email', 'address', 'note', 'total_debt', 'store_credit_balance',
         'credit_limit', 'payment_terms_days', 'active',
     ];
 
@@ -21,6 +21,7 @@ class Customer extends Model
     {
         return [
             'total_debt' => 'float',
+            'store_credit_balance' => 'float',
             'credit_limit' => 'float',
             'payment_terms_days' => 'integer',
             'active' => 'boolean',
@@ -35,6 +36,11 @@ class Customer extends Model
     public function debtMovements(): HasMany
     {
         return $this->hasMany(CustomerDebtMovement::class);
+    }
+
+    public function storeCreditMovements(): HasMany
+    {
+        return $this->hasMany(CustomerStoreCreditMovement::class);
     }
 
     public function orders(): HasMany

@@ -4,7 +4,7 @@ import type { CartLine, PosCartSnapshot } from "@/features/pos/types";
 import { canCompleteCart, cartDiscount, cartTotal, cashChangeDue, cashRemaining, cashTenderOptions, lineDiscountAmount } from "@/features/pos/utils/cart";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { ordersApi, type CreateOrderInput } from "@/services/api/orders";
-import { customerDebts, customers, expenses, orders } from "@/services/api/mockData";
+import { customerDebts, customers, customerStoreCreditMovements, expenses, orders } from "@/services/api/mockData";
 import { expensesApi } from "@/services/api/expenses";
 
 const product: Product = {
@@ -192,6 +192,7 @@ describe("POS order contract", () => {
       storeId: "store_1",
       name: "Credit contract",
       totalDebt: 0,
+      storeCreditBalance: 0,
       creditLimit: 10,
       paymentTermsDays: 7,
       active: true,
@@ -259,6 +260,40 @@ describe("POS completion rules", () => {
   it("keeps debt customer requirement unchanged", () => {
     expect(canCompleteCart(snapshot({ paymentMethod: "debt", customerId: undefined }), true)).toBe(false);
     expect(canCompleteCart(snapshot({ paymentMethod: "debt", customerId: "cu_1" }), true)).toBe(true);
+  });
+
+  it("requires a customer for store credit", () => {
+    expect(canCompleteCart(snapshot({ paymentMethod: "store_credit", customerId: undefined }), true)).toBe(false);
+    expect(canCompleteCart(snapshot({ paymentMethod: "store_credit", customerId: "cu_1" }), true)).toBe(true);
+  });
+});
+
+describe("Store credit mock contract", () => {
+  it("redeems and restores customer credit with immutable movements", async () => {
+    const customer = customers.find((row) => row.id === "cu_ak_2")!;
+    const originalBalance = customer.storeCreditBalance;
+    const order = await ordersApi.create({
+      idempotencyKey: `credit-${Date.now()}`,
+      cashierId: "u_2",
+      cashSessionId: "cs_open_1",
+      customerId: customer.id,
+      items: [{ productId: "p_1", name: "Coffee", unitPrice: 8, quantity: 1, modifiers: [] }],
+      payments: [{ method: "store_credit", amount: 8, customerId: customer.id }],
+    });
+
+    try {
+      expect(customer.storeCreditBalance).toBe(originalBalance - 8);
+      expect(customerStoreCreditMovements.find((row) => row.orderId === order.id && row.type === "redeem")?.balanceAfter).toBe(originalBalance - 8);
+      await ordersApi.voidCompleted({ orderId: order.id, reason: "Correction" });
+      expect(customer.storeCreditBalance).toBe(originalBalance);
+      expect(customerStoreCreditMovements.some((row) => row.orderId === order.id && row.type === "restore")).toBe(true);
+    } finally {
+      customer.storeCreditBalance = originalBalance;
+      for (let index = orders.length - 1; index >= 0; index -= 1) if (orders[index].id === order.id) orders.splice(index, 1);
+      for (let index = customerStoreCreditMovements.length - 1; index >= 0; index -= 1) {
+        if (customerStoreCreditMovements[index].orderId === order.id) customerStoreCreditMovements.splice(index, 1);
+      }
+    }
   });
 });
 

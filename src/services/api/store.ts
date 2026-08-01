@@ -10,7 +10,7 @@ import { currencies, stores, users } from "./mockData";
 import { getCurrentStoreId, getCurrentTenantId, getCurrentUser, ok } from "./_utils";
 
 const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
-const AVAILABLE_PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "debt"];
+const AVAILABLE_PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "debt", "store_credit"];
 
 function cloneStore(value: Store): Store {
   if (typeof structuredClone === "function") return structuredClone(value);
@@ -75,6 +75,7 @@ function createDefaultSettings(source: Partial<Store>): StoreSettings {
       cashEnabled: true,
       cardEnabled: true,
       debtEnabled: true,
+      storeCreditEnabled: true,
     },
     receipt: {
       enabled: true,
