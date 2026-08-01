@@ -56,7 +56,7 @@ export default function PosPage() {
 
   const completeMutation = usePosCheckout(user, session?.id, (order) => {
     toast.success(t("pos.saleCompleted"));
-    setLastReceipt(store?.settings.receipt.enabled ? order : null);
+    setLastReceipt(store?.settings?.receipt.enabled ? order : null);
     cart.clearCart();
   });
 
@@ -310,7 +310,7 @@ export default function PosPage() {
       <ReceiptDialog
         order={lastReceipt}
         open={!!lastReceipt}
-        autoPrint={store?.settings.receipt.autoPrint ?? false}
+        autoPrint={store?.settings?.receipt.autoPrint ?? false}
         onClose={() => setLastReceipt(null)}
       />
     </div>

@@ -423,6 +423,8 @@ export interface Order {
   receiptNumber: string;
   cashSessionId?: ID;
   cashierId: ID;
+  /** Cashier display-name snapshot retained for historical receipts. */
+  cashierName?: string;
   items: OrderItem[];
   subtotal: number;
   discount: number;

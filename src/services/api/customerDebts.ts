@@ -25,25 +25,27 @@ export const customerDebtsApi = {
   },
   updateCustomer: (customerId: string, data: CustomerInput) => {
     const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
-    if (!customer) return ok(null);
+    if (!customer) throw new Error("customer/not-found");
     Object.assign(customer, data);
     return ok({ ...customer });
   },
   archiveCustomer: (customerId: string) => {
     const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
+    if (!customer) throw new Error("customer/not-found");
     if (customer && customer.totalDebt <= 0 && customer.storeCreditBalance <= 0) customer.active = false;
-    return ok(customer ? { ...customer } : null);
+    return ok({ ...customer });
   },
   restoreCustomer: (customerId: string) => {
     const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
-    if (customer) customer.active = true;
-    return ok(customer ? { ...customer } : null);
+    if (!customer) throw new Error("customer/not-found");
+    customer.active = true;
+    return ok({ ...customer });
   },
   history: (customerId: string) =>
     ok<CustomerDebt[]>(customerDebts.filter((d) => d.customerId === customerId).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).map((d) => ({ ...d }))),
   recordPayment: (customerId: string, amount: number, note?: string) => {
     const c = customers.find((x) => x.id === customerId);
-    if (!c) return ok(null);
+    if (!c) throw new Error("customer/not-found");
     c.totalDebt = Math.max(0, c.totalDebt - amount);
     const d: CustomerDebt = {
       id: uid("d"), storeId: getCurrentStoreId(), customerId,

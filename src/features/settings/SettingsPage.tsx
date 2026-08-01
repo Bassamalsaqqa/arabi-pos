@@ -790,6 +790,16 @@ function ColorControl({
   onChange: (hex: string) => void;
 }) {
   const hex = hslStringToHex(value);
+  const [hexDraft, setHexDraft] = useState(hex);
+
+  useEffect(() => setHexDraft(hex), [hex]);
+
+  const commitHex = (next: string) => {
+    const normalized = next.startsWith("#") ? next : `#${next}`;
+    setHexDraft(normalized);
+    if (/^#[0-9a-fA-F]{6}$/.test(normalized)) onChange(normalized);
+  };
+
   return (
     <div className="space-y-1.5">
       <Label>{label}</Label>
@@ -801,7 +811,16 @@ function ColorControl({
           className="h-10 w-14 rounded-md border bg-transparent cursor-pointer"
           aria-label={label}
         />
-        <Input value={hex} readOnly dir="ltr" className="font-mono text-sm uppercase" />
+        <Input
+          value={hexDraft}
+          onChange={(event) => commitHex(event.target.value)}
+          onBlur={() => setHexDraft(hex)}
+          dir="ltr"
+          maxLength={7}
+          spellCheck={false}
+          aria-label={`${label} hex`}
+          className="font-mono text-sm uppercase"
+        />
       </div>
     </div>
   );

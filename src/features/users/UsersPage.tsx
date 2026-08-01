@@ -195,7 +195,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
         <div className="space-y-4">
           <div><Label className="mb-1.5 block">{t("common.name")}</Label><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div><Label className="mb-1.5 block">{t("login.username")}</Label><Input value={username} onChange={(e) => setUsername(e.target.value)} dir="ltr" /></div>
-          {!editing && <div><Label className="mb-1.5 block">{t("login.password")}</Label><Input type="password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} dir="ltr" /></div>}
+          {!editing && <div><Label className="mb-1.5 block">{t("login.password")}</Label><Input type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} dir="ltr" /></div>}
           <div>
             <Label className="mb-1.5 block">{t("staff.pin")} {editing?.pinConfigured ? `(${t("staff.pinConfigured")})` : ""}</Label>
             <Input
@@ -224,7 +224,7 @@ function UserDialog({ target, onClose, onSubmit }: { target: User | "new" | null
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton variant="sweep" disabled={!name.trim() || !username.trim() || (!editing && password.length < 8)}
+          <AnimatedButton variant="sweep" disabled={!name.trim() || !username.trim() || (!editing && password.length < 6)}
             onClick={() => onSubmit({ name: name.trim(), username: username.trim(), role, active, password: editing ? undefined : password, pin: pin || undefined })}>
             {t("common.save")}
           </AnimatedButton>

@@ -43,6 +43,8 @@ const REASON_KEYS: Record<StockMovementReason, TranslationKey> = {
   sale: "products.adjust.reason.sale",
   purchase_receipt: "products.adjust.reason.restock",
   supplier_return: "products.adjust.reason.return",
+  transfer_out: "products.adjust.reason.correction",
+  transfer_in: "products.adjust.reason.restock",
 };
 
 function StockBadge({ p, t }: { p: Product; t: (k: TranslationKey) => string }) {

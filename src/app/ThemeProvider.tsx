@@ -162,34 +162,18 @@ function applyToRoot(theme: ThemeSettings) {
     "--accent-soft",
     isDark ? softFromHsl(theme.accent, 18) : theme.accentSoft,
   );
-  // Only override sidebar tokens in dark mode — light mode keeps the
-  // mode-driven light sidebar palette defined in index.css.
-  const sidebarProps = [
-    "--sidebar-background",
-    "--sidebar-foreground",
-    "--sidebar-muted-foreground",
-    "--sidebar-active-background",
-    "--sidebar-active-foreground",
-    "--sidebar-accent",
-    "--sidebar-accent-foreground",
-    "--sidebar-border",
-    "--sidebar-primary",
-    "--sidebar-ring",
-  ];
-  if (isDark) {
-    r.style.setProperty("--sidebar-background", theme.sidebarBackground);
-    r.style.setProperty("--sidebar-foreground", theme.sidebarForeground);
-    r.style.setProperty("--sidebar-muted-foreground", theme.sidebarMutedForeground);
-    r.style.setProperty("--sidebar-active-background", theme.sidebarActiveBackground);
-    r.style.setProperty("--sidebar-active-foreground", theme.sidebarActiveForeground);
-    r.style.setProperty("--sidebar-accent", theme.sidebarActiveBackground);
-    r.style.setProperty("--sidebar-accent-foreground", theme.sidebarActiveForeground);
-    r.style.setProperty("--sidebar-border", theme.sidebarActiveBackground);
-    r.style.setProperty("--sidebar-primary", theme.primaryGlow);
-    r.style.setProperty("--sidebar-ring", theme.primaryGlow);
-  } else {
-    sidebarProps.forEach((p) => r.style.removeProperty(p));
-  }
+  // Explicit store branding applies in both modes so the saved sidebar
+  // controls remain authoritative.
+  r.style.setProperty("--sidebar-background", theme.sidebarBackground);
+  r.style.setProperty("--sidebar-foreground", theme.sidebarForeground);
+  r.style.setProperty("--sidebar-muted-foreground", theme.sidebarMutedForeground);
+  r.style.setProperty("--sidebar-active-background", theme.sidebarActiveBackground);
+  r.style.setProperty("--sidebar-active-foreground", theme.sidebarActiveForeground);
+  r.style.setProperty("--sidebar-accent", theme.sidebarActiveBackground);
+  r.style.setProperty("--sidebar-accent-foreground", theme.sidebarActiveForeground);
+  r.style.setProperty("--sidebar-border", theme.sidebarActiveBackground);
+  r.style.setProperty("--sidebar-primary", theme.primaryGlow);
+  r.style.setProperty("--sidebar-ring", theme.primaryGlow);
   r.style.setProperty(
     "--gradient-primary",
     `linear-gradient(135deg, hsl(${theme.primary}), hsl(${theme.primaryGlow}))`,

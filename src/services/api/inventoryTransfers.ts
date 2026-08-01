@@ -15,7 +15,7 @@ function build(data: InventoryTransferDraftInput, existing?: InventoryTransfer):
     return {
       id: uid("ti"), sourceProductId: product.id, destinationProductId: match?.id,
       productName: product.name, sku: product.sku, barcode: product.barcode, unit: product.unit ?? "piece",
-      unitCostSnapshot: product.cost, requestedQuantity: input.quantity, sentQuantity: 0,
+      unitCostSnapshot: product.cost ?? 0, requestedQuantity: input.quantity, sentQuantity: 0,
       receivedQuantity: 0, destinationMatched: !!match,
     };
   });

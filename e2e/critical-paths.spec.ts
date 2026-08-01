@@ -111,6 +111,65 @@ test("locale controls document and authenticated sidebar direction", async ({ pa
   await expect.poll(async () => Math.round((await sidebar.boundingBox())?.x ?? -1)).toBe(0);
 });
 
+test("owner can preview, persist, and restore manual theme colors", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/login");
+  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
+  await page.reload();
+  await page.locator("#companyCode").fill("demo-shop");
+  await page.locator("#username").fill("owner");
+  await page.locator("#password").fill("owner123");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+  await page.goto("/settings");
+
+  const primary = page.getByRole("textbox", { name: "Primary color hex" });
+  const sidebar = page.getByRole("textbox", { name: "Sidebar background hex" });
+  const originalPrimary = await primary.inputValue();
+  const originalSidebar = await sidebar.inputValue();
+
+  try {
+    await primary.fill("#123456");
+    await sidebar.fill("#102030");
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())).toBe("210 65% 20%");
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--sidebar-background").trim())).toBe("210 50% 13%");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Settings saved")).toBeVisible();
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())).toBe("210 65% 20%");
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--sidebar-background").trim())).toBe("210 50% 13%");
+  } finally {
+    await page.getByRole("textbox", { name: "Primary color hex" }).fill(originalPrimary);
+    await page.getByRole("textbox", { name: "Sidebar background hex" }).fill(originalSidebar);
+    await page.getByRole("button", { name: "Save changes" }).click();
+  }
+});
+
+test("key merchant surfaces fit phone and tablet widths in Arabic and English", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/login");
+  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
+  await page.reload();
+  await page.locator("#companyCode").fill("demo-shop");
+  await page.locator("#username").fill("owner");
+  await page.locator("#password").fill("owner123");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/pos$/);
+
+  for (const width of [375, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const locale of ["ar", "en"] as const) {
+      await page.evaluate((nextLocale) => localStorage.setItem("pos.locale", nextLocale), locale);
+      for (const route of ["/", "/pos", "/settings"]) {
+        await page.goto(route);
+        await expect(page.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
+        await expect(page.locator("#root")).not.toBeEmpty();
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+      }
+    }
+  }
+});
+
 test("platform admin reads persisted plans", async ({ page, request }) => {
   const apiLogin = await request.post(`${apiBase}/admin/auth/login`, {
     data: { email: "admin@palsync.test", password: "admin123" },
