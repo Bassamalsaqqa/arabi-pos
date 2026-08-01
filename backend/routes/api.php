@@ -13,6 +13,8 @@ use App\Http\Controllers\Api\HeldOrderController;
 use App\Http\Controllers\Api\InventoryTransferController;
 use App\Http\Controllers\Api\ModifierGroupController;
 use App\Http\Controllers\Api\OrderController;
+use App\Http\Controllers\Api\OnlineMenuController;
+use App\Http\Controllers\Api\PublicMenuController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\RegisterController;
@@ -51,6 +53,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
     Route::post('/admin/auth/login', [AdminAuthController::class, 'login'])->middleware('throttle:5,1');
+    Route::get('/public/menu/{slug}', [PublicMenuController::class, 'show'])->middleware('throttle:public-menu');
 
     Route::prefix('admin')->middleware(['auth:sanctum', 'platform.admin'])->group(function (): void {
         Route::get('/auth/me', [AdminAuthController::class, 'me']);
@@ -91,6 +94,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::patch('/store', [StoreController::class, 'update']);
             Route::get('/store/settings', [StoreController::class, 'settings']);
             Route::patch('/store/settings', [StoreController::class, 'updateSettings']);
+            Route::get('/store/online-menu', [OnlineMenuController::class, 'show']);
+            Route::patch('/store/online-menu', [OnlineMenuController::class, 'update']);
             Route::get('/users', [UserController::class, 'index']);
             Route::post('/users', [UserController::class, 'store']);
             Route::patch('/users/{userId}', [UserController::class, 'update']);

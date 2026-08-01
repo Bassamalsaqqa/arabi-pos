@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Store extends Model
@@ -48,6 +49,11 @@ class Store extends Model
     public function modifierGroups(): HasMany
     {
         return $this->hasMany(ModifierGroup::class);
+    }
+
+    public function onlineMenu(): HasOne
+    {
+        return $this->hasOne(StoreOnlineMenu::class);
     }
 
     public function cashSessions(): HasMany

@@ -54,6 +54,8 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    'menu_url' => env('MENU_URL', 'https://menu.palsync.net'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

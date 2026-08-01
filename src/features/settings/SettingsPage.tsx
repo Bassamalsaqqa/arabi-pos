@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { SettingsSection } from "./components/SettingsSection";
+import { OnlineMenuSettings } from "./components/OnlineMenuSettings";
 import { parseLocalizedNumber } from "@/utils/numbers";
 
 function cloneSettings(settings: StoreSettings): StoreSettings {
@@ -277,6 +278,7 @@ export default function SettingsPage() {
       />
 
       <div className="grid gap-6 xl:grid-cols-2">
+        <div className="xl:col-span-2"><OnlineMenuSettings /></div>
         <SettingsSection
           title={copy.storeProfile}
           description={copy.storeProfileHint}

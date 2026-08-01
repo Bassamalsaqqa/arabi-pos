@@ -223,6 +223,8 @@ export interface Category {
   color?: string; // hsl token or hex; UI only
   sortOrder: number;
   active: boolean;
+  menuVisible?: boolean;
+  menuSortOrder?: number;
 }
 
 export type ProductUnit = "piece" | "box" | "kg" | "liter";
@@ -250,6 +252,8 @@ export interface Product {
   barcode?: string;
   imageUrl?: string;
   active: boolean;
+  menuVisible?: boolean;
+  menuSortOrder?: number;
   /** Manual availability override; independent from tracked stock quantity. */
   soldOut?: boolean;
   modifierGroupIds: ID[];
@@ -608,6 +612,25 @@ export interface Customer {
   active: boolean;
   aging?: CustomerDebtAging;
   createdAt?: ISODate;
+}
+
+export type OnlineMenuServiceMode = "pickup" | "delivery" | "dine_in";
+export type OnlineMenuAvailabilityOverride = "schedule" | "open" | "closed";
+export interface StoreOnlineMenu {
+  slug: string;
+  enabled: boolean;
+  whatsappNumber?: string;
+  defaultLocale: StoreLocale;
+  timezone: string;
+  serviceModes: OnlineMenuServiceMode[];
+  menuNote?: string;
+  menuNoteAr?: string;
+  orderingNote?: string;
+  orderingNoteAr?: string;
+  schedule: Record<string, Array<{ open: string; close: string }>>;
+  availabilityOverride: OnlineMenuAvailabilityOverride;
+  publishedAt?: ISODate;
+  publicUrl: string;
 }
 
 export type CustomerDebtType = "charge" | "payment";

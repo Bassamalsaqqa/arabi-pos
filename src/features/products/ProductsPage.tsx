@@ -262,8 +262,11 @@ interface ProductDialogProps {
 }
 
 function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }: ProductDialogProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [name, setName] = useState("");
+  const [nameAr, setNameAr] = useState("");
+  const [description, setDescription] = useState("");
+  const [descriptionAr, setDescriptionAr] = useState("");
   const [price, setPrice] = useState<number>(0);
   const [cost, setCost] = useState<number>(0);
   const [imageUrl, setImageUrl] = useState<string>("");
@@ -278,11 +281,16 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
   const [lowStockThreshold, setLowStockThreshold] = useState<number>(5);
   const [active, setActive] = useState<boolean>(true);
   const [soldOut, setSoldOut] = useState<boolean>(false);
+  const [menuVisible, setMenuVisible] = useState<boolean>(true);
+  const [menuSortOrder, setMenuSortOrder] = useState<number>(0);
 
   // Sync local state whenever the dialog opens or the edited product changes.
   useEffect(() => {
     if (!open) return;
     setName(initial?.name ?? "");
+    setNameAr(initial?.nameAr ?? "");
+    setDescription(initial?.description ?? "");
+    setDescriptionAr(initial?.descriptionAr ?? "");
     setPrice(initial?.price ?? 0);
     setCost(initial?.cost ?? 0);
     setImageUrl(initial?.imageUrl ?? "");
@@ -297,6 +305,8 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
     setLowStockThreshold(initial?.lowStockThreshold ?? 5);
     setActive(initial?.active ?? true);
     setSoldOut(initial?.soldOut ?? false);
+    setMenuVisible(initial?.menuVisible ?? true);
+    setMenuSortOrder(initial?.menuSortOrder ?? 0);
   }, [open, initial, categories]);
 
   const previewSrc = imageUrl || pickDefaultImage(initial?.id ?? name ?? "x");
@@ -315,9 +325,11 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
               <Input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…" dir="ltr" />
             </div>
           </div>
-          <div className="space-y-1.5">
-            <Label>{t("common.name")}</Label>
-            <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5"><Label>{locale === "ar" ? "الاسم بالإنجليزية" : "English name"}</Label><Input autoFocus dir="ltr" value={name} onChange={(e) => setName(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label>{locale === "ar" ? "الاسم بالعربية" : "Arabic name"}</Label><Input dir="rtl" value={nameAr} onChange={(e) => setNameAr(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label>{locale === "ar" ? "الوصف بالإنجليزية" : "English description"}</Label><Input dir="ltr" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label>{locale === "ar" ? "الوصف بالعربية" : "Arabic description"}</Label><Input dir="rtl" value={descriptionAr} onChange={(e) => setDescriptionAr(e.target.value)} /></div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -383,6 +395,11 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
           </div>
           <div className="rounded-lg border p-3 space-y-3">
             <label className="flex items-center gap-3 cursor-pointer">
+              <Switch checked={menuVisible} onCheckedChange={setMenuVisible} />
+              <span className="text-sm font-medium">{locale === "ar" ? "إظهار في القائمة الإلكترونية" : "Show on online menu"}</span>
+            </label>
+            <div className="space-y-1.5"><Label>{locale === "ar" ? "ترتيب القائمة" : "Menu order"}</Label><Input type="text" inputMode="numeric" value={menuSortOrder} onChange={(e) => setMenuSortOrder(Math.max(0, Math.trunc(parseLocalizedNumber(e.target.value) || 0)))} className="num" /></div>
+            <label className="flex items-center gap-3 cursor-pointer">
               <Switch checked={soldOut} onCheckedChange={setSoldOut} />
               <span className="text-sm font-medium">{soldOut ? t("products.soldOut") : t("products.available")}</span>
             </label>
@@ -428,14 +445,14 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           <AnimatedButton variant="sweep" disabled={!name.trim() || !categoryId}
             onClick={() => onSubmit({
-              name: name.trim(), price, cost, categoryId, modifierGroupIds,
+              name: name.trim(), nameAr: nameAr.trim() || undefined, description: description.trim() || undefined, descriptionAr: descriptionAr.trim() || undefined, price, cost, categoryId, modifierGroupIds,
               imageUrl: imageUrl.trim() || undefined,
               sku: sku.trim() || undefined,
               barcode: barcode.trim() || undefined,
               productType, unit,
               trackStock, stockQty: trackStock ? stockQty : undefined,
               lowStockThreshold: trackStock ? lowStockThreshold : undefined,
-              active, soldOut,
+              active, soldOut, menuVisible, menuSortOrder,
             })}>
             {t("common.save")}
           </AnimatedButton>

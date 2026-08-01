@@ -3,6 +3,7 @@ import type {
   PaymentMethod,
   Store,
   StoreLocale,
+  StoreOnlineMenu,
   StoreSettings,
   User,
 } from "@/types";
@@ -11,6 +12,7 @@ import { getCurrentStoreId, getCurrentTenantId, getCurrentUser, ok } from "./_ut
 
 const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
 const AVAILABLE_PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "debt", "store_credit"];
+const onlineMenus = new Map<string, StoreOnlineMenu>();
 
 function cloneStore(value: Store): Store {
   if (typeof structuredClone === "function") return structuredClone(value);
@@ -209,6 +211,22 @@ export const storeApi = {
   updateStoreSettings: (patch: Partial<StoreSettings>) => {
     applyStorePatch({ settings: patch as StoreSettings });
     return ok<StoreSettings>(cloneStore(syncStoreShape(getActiveStore())).settings!);
+  },
+  getOnlineMenu: () => {
+    const existing = onlineMenus.get(getActiveStore().id);
+    if (existing) return ok(existing);
+    const schedule = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, [{ open: "09:00", close: "22:00" }]]));
+    return ok<StoreOnlineMenu>({ slug: "", enabled: false, defaultLocale: "ar", timezone: "Asia/Hebron", serviceModes: ["pickup"], schedule, availabilityOverride: "schedule", publicUrl: "" });
+  },
+  updateOnlineMenu: (menu: Omit<StoreOnlineMenu, "publicUrl" | "publishedAt">) => {
+    const previous = onlineMenus.get(getActiveStore().id);
+    const value: StoreOnlineMenu = {
+      ...menu,
+      publicUrl: `https://menu.palsync.net/${menu.slug}`,
+      publishedAt: previous?.publishedAt ?? (menu.enabled ? new Date().toISOString() : undefined),
+    };
+    onlineMenus.set(getActiveStore().id, value);
+    return ok(value);
   },
   listCurrencies: () => ok<string[]>([...currencies]),
   listLocales: () => ok<StoreLocale[]>([...AVAILABLE_LOCALES]),

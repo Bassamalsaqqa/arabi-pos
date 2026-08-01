@@ -11,11 +11,11 @@ class Category extends Model
 {
     use HasUlids, SoftDeletes;
 
-    protected $fillable = ['store_id', 'name', 'name_ar', 'color', 'sort_order', 'active'];
+    protected $fillable = ['store_id', 'name', 'name_ar', 'color', 'sort_order', 'active', 'menu_visible', 'menu_sort_order'];
 
     protected function casts(): array
     {
-        return ['active' => 'boolean', 'sort_order' => 'integer'];
+        return ['active' => 'boolean', 'sort_order' => 'integer', 'menu_visible' => 'boolean', 'menu_sort_order' => 'integer'];
     }
 
     public function store(): BelongsTo

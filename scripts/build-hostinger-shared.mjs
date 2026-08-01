@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 const root = resolve(import.meta.dirname, "..");
 const output = resolve(root, ".build", "hostinger-shared");
 const publicHtml = join(output, "public_html");
+const menuPublicHtml = join(output, "menu_public_html");
 const backendOutput = join(output, "arabi-pos", "backend");
 
 if (!relative(root, output).startsWith(".build")) {
@@ -27,13 +28,22 @@ const build = spawnSync(process.execPath, [vite, "build"], {
 
 if (build.status !== 0) process.exit(build.status ?? 1);
 
+const menuBuild = spawnSync(process.execPath, [vite, "build", "--config", "menu/vite.config.ts"], {
+  cwd: root, stdio: "inherit",
+});
+if (menuBuild.status !== 0) process.exit(menuBuild.status ?? 1);
+
 rmSync(output, { recursive: true, force: true });
 mkdirSync(publicHtml, { recursive: true });
 cpSync(join(root, "dist"), publicHtml, { recursive: true });
+mkdirSync(menuPublicHtml, { recursive: true });
+cpSync(join(root, "dist-menu"), menuPublicHtml, { recursive: true });
 
 const templateRoot = join(root, "deploy", "hostinger-shared");
 cpSync(join(templateRoot, "public_html.htaccess"), join(publicHtml, ".htaccess"));
 cpSync(join(templateRoot, "api-index.php"), join(publicHtml, "api.php"));
+cpSync(join(templateRoot, "public_html.htaccess"), join(menuPublicHtml, ".htaccess"));
+cpSync(join(templateRoot, "api-index.php"), join(menuPublicHtml, "api.php"));
 
 const excludedNames = new Set([
   ".github",
@@ -73,6 +83,7 @@ writeFileSync(
   "Upload the CONTENTS of public_html/ directly to the subdomain document root.\n" +
     "For pos.palsync.net this is domains/palsync.net/public_html/pos/.\n" +
     "Upload arabi-pos/backend to domains/palsync.net/arabi-pos/backend, outside public_html.\n" +
+    "Upload menu_public_html/ to the menu.palsync.net document root (domains/palsync.net/public_html/menu/).\n" +
     "Do not upload a local .env. Follow docs/HOSTINGER_DEPLOYMENT.md.\n",
 );
 
@@ -80,6 +91,9 @@ const required = [
   join(publicHtml, "index.html"),
   join(publicHtml, ".htaccess"),
   join(publicHtml, "api.php"),
+  join(menuPublicHtml, "index.html"),
+  join(menuPublicHtml, ".htaccess"),
+  join(menuPublicHtml, "api.php"),
   join(backendOutput, "artisan"),
   join(backendOutput, "composer.lock"),
 ];

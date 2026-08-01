@@ -17,5 +17,6 @@ Reference documents:
 - `UI_BILINGUAL_ACCEPTANCE.md` - Arabic/English, RTL/LTR, and device acceptance.
 - `DEPENDENCY_SECURITY.md` - dependency audit decisions and accepted advisory.
 - `SHOWCASE_CATALOG.md` - controlled Palestinian showcase seed and assets.
+- `ONLINE_MENU_SPEC.md` - approved public menu and WhatsApp handoff contract.
 
 Implementation truth lives in code, migrations, routes, tests, and TypeScript types. Documentation must not contain secrets, tokens, production `.env` values, or customer data.

@@ -1196,3 +1196,23 @@ Important invariants:
 - Cash session stats in the mock include fallback date-based matching for old seed orders without `cashSessionId`. Backend should rely on explicit `cashSessionId` for completed orders.
 - Card payment authorization details are not modeled yet.
 - Fiscal receipt compliance, receipt printing layout, and receipt settings remain placeholders.
+# Public Online Menu
+
+TypeScript owner type: `StoreOnlineMenu` in `src/types/index.ts`.
+
+Authenticated owner endpoints:
+
+```text
+GET   /api/v1/store/online-menu
+PATCH /api/v1/store/online-menu
+```
+
+`PATCH` requires `settings.manage`. Required publication fields are `slug`, `enabled`, `defaultLocale`, `timezone`, `serviceModes`, `schedule`, and `availabilityOverride`; enabling also requires an E.164 WhatsApp number without `+`. A slug becomes immutable after first publication.
+
+Anonymous endpoint:
+
+```text
+GET /api/v1/public/menu/{slug}
+```
+
+Response `data` contains public store identity/theme, language and WhatsApp configuration, availability, and category-contained products/modifiers. It excludes tenant/store identifiers, users, cost, margin, SKU/barcode, stock quantities, sessions, and internal settings. Disabled menus and suspended tenants return JSON 404. Responses carry a short public cache policy and ETag. This endpoint never creates an order; WhatsApp handoff is an unconfirmed request.

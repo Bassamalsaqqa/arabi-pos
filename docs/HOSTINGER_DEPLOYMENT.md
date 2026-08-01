@@ -1,5 +1,30 @@
 # Hostinger Shared Hosting Deployment
 
+## Online Menu Subdomain
+
+The production package now contains two web roots:
+
+```text
+.build/hostinger-shared/public_html       -> domains/palsync.net/public_html/pos
+.build/hostinger-shared/menu_public_html  -> domains/palsync.net/public_html/menu
+```
+
+Create `menu.palsync.net` once in hPanel, point its document root to `domains/palsync.net/public_html/menu`, and issue SSL. Both roots contain the reviewed `api.php` wrapper and `.htaccess`, so `/api/v1` executes the same Laravel application without CORS or a persistent process.
+
+Set `MENU_URL=https://menu.palsync.net` in the backend production `.env`, then deploy and run:
+
+```bash
+cd ~/domains/palsync.net/arabi-pos/backend
+composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
+php artisan migrate --force
+php artisan optimize:clear
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+```
+
+Verify `https://menu.palsync.net/{published-slug}` and `https://menu.palsync.net/api/v1/public/menu/{published-slug}`. Complete a physical QR scan and WhatsApp handoff on Android and iOS before advertising the menu.
+
 ## Runtime Model
 
 The production target is a Hostinger Web/Cloud shared-hosting account, not a

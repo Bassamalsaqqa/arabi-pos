@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button";
 import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Trash2, Pencil } from "lucide-react";
 import type { Category } from "@/types";
 import { toast } from "sonner";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 export default function CategoriesPage() {
   const { t } = useI18n();
@@ -78,14 +80,20 @@ export default function CategoriesPage() {
 
 function CategoryDialog({
   open, onClose, onSubmit, initial, colors,
-}: { open: boolean; onClose: () => void; onSubmit: (d: { name: string; color: string }) => void; initial?: Category; colors: string[] }) {
-  const { t } = useI18n();
+}: { open: boolean; onClose: () => void; onSubmit: (d: { name: string; nameAr?: string; color: string; menuVisible: boolean; menuSortOrder: number }) => void; initial?: Category; colors: string[] }) {
+  const { t, locale } = useI18n();
   const [name, setName] = useState(initial?.name ?? "");
+  const [nameAr, setNameAr] = useState(initial?.nameAr ?? "");
   const [color, setColor] = useState(initial?.color ?? colors[0] ?? "168 76% 36%");
+  const [menuVisible, setMenuVisible] = useState(initial?.menuVisible ?? true);
+  const [menuSortOrder, setMenuSortOrder] = useState(initial?.menuSortOrder ?? 0);
 
   useEffect(() => {
     setName(initial?.name ?? "");
+    setNameAr(initial?.nameAr ?? "");
     setColor(initial?.color ?? colors[0] ?? "168 76% 36%");
+    setMenuVisible(initial?.menuVisible ?? true);
+    setMenuSortOrder(initial?.menuSortOrder ?? 0);
   }, [initial, colors]);
 
   return (
@@ -95,8 +103,14 @@ function CategoryDialog({
         <div className="space-y-4">
           <div>
             <Label className="mb-1.5 block">{t("common.name")}</Label>
-            <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+            <Input autoFocus dir="ltr" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
+          <div><Label className="mb-1.5 block">{locale === "ar" ? "الاسم بالعربية" : "Arabic name"}</Label><Input dir="rtl" value={nameAr} onChange={(e) => setNameAr(e.target.value)} /></div>
+          <label className="flex items-center justify-between gap-4 rounded-md border p-3">
+            <span className="text-sm font-medium">{locale === "ar" ? "إظهار في القائمة الإلكترونية" : "Show on online menu"}</span>
+            <Switch checked={menuVisible} onCheckedChange={setMenuVisible} />
+          </label>
+          <div><Label className="mb-1.5 block">{locale === "ar" ? "ترتيب القائمة" : "Menu order"}</Label><Input type="text" inputMode="numeric" value={menuSortOrder} onChange={(e) => setMenuSortOrder(Math.max(0, Math.trunc(parseLocalizedNumber(e.target.value) || 0)))} className="num" /></div>
           <div>
             <Label className="mb-1.5 block">Color</Label>
             <div className="flex gap-2 flex-wrap">
@@ -110,7 +124,7 @@ function CategoryDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton variant="sweep" disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), color }); setName(""); }}>{t("common.save")}</AnimatedButton>
+          <AnimatedButton variant="sweep" disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), nameAr: nameAr.trim() || undefined, color, menuVisible, menuSortOrder }); setName(""); }}>{t("common.save")}</AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

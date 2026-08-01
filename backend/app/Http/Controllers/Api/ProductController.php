@@ -301,6 +301,7 @@ class ProductController extends Controller
             'sku' => ['nullable', 'string', 'max:80', Rule::unique('products')->where('store_id', $store->id)->ignore($product?->id)],
             'barcode' => ['nullable', 'string', 'max:80', Rule::unique('products')->where('store_id', $store->id)->ignore($product?->id)],
             'imageUrl' => ['nullable', 'string', 'max:500'], 'active' => ['sometimes', 'boolean'],
+            'menuVisible' => ['sometimes', 'boolean'], 'menuSortOrder' => ['sometimes', 'integer'],
             'soldOut' => ['sometimes', 'boolean'],
             'modifierGroupIds' => ['sometimes', 'array'], 'modifierGroupIds.*' => ['string'],
             'trackStock' => ['sometimes', 'boolean'], 'stockQty' => ['sometimes', 'numeric'],
@@ -330,6 +331,7 @@ class ProductController extends Controller
             'categoryId' => 'category_id', 'nameAr' => 'name_ar', 'descriptionAr' => 'description_ar',
             'imageUrl' => 'image_url', 'trackStock' => 'track_stock',
             'lowStockThreshold' => 'low_stock_threshold', 'productType' => 'product_type', 'soldOut' => 'sold_out',
+            'menuVisible' => 'menu_visible', 'menuSortOrder' => 'menu_sort_order',
         ];
         $attributes = [];
         foreach (Arr::except($data, ['modifierGroupIds', 'stockQty']) as $key => $value) {

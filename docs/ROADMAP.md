@@ -15,10 +15,11 @@ Completed MVP capabilities are summarized in `PRODUCTION_READINESS.md`. This fil
 
 Build only from observed pilot demand:
 
-1. Expose bilingual catalog names/descriptions in owner edit dialogs.
-2. For food-service pilots, design ingredient recipes, waste, and kitchen workflow as one transactional phase.
-3. For retail pilots, evaluate variants/units, weighted sales, batches, and expiry.
-4. Consider direct printer/card/scale integrations only after selecting supported hardware and providers.
+1. Deliver the approved online-menu slice in `ONLINE_MENU_SPEC.md` without creating financial orders.
+2. Expose bilingual catalog names/descriptions in owner edit dialogs.
+3. For food-service pilots, design ingredient recipes, waste, and kitchen workflow as one transactional phase.
+4. For retail pilots, evaluate variants/units, weighted sales, batches, and expiry.
+5. Consider direct printer/card/scale integrations only after selecting supported hardware and providers.
 
 ## Engineering Follow-Up
 

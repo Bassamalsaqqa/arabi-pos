@@ -36,10 +36,12 @@ class CategoryController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'], 'nameAr' => ['nullable', 'string', 'max:120'], 'color' => ['nullable', 'string', 'max:40'],
             'sortOrder' => ['sometimes', 'integer'], 'active' => ['sometimes', 'boolean'],
+            'menuVisible' => ['sometimes', 'boolean'], 'menuSortOrder' => ['sometimes', 'integer'],
         ]);
         $category = $store->categories()->create([
             'name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null, 'color' => $data['color'] ?? null,
             'sort_order' => $data['sortOrder'] ?? 0, 'active' => $data['active'] ?? true,
+            'menu_visible' => $data['menuVisible'] ?? true, 'menu_sort_order' => $data['menuSortOrder'] ?? 0,
         ]);
 
         return response()->json(['data' => CatalogPayload::category($category)], 201);
@@ -52,9 +54,11 @@ class CategoryController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:120'], 'nameAr' => ['sometimes', 'nullable', 'string', 'max:120'], 'color' => ['nullable', 'string', 'max:40'],
             'sortOrder' => ['sometimes', 'integer'], 'active' => ['sometimes', 'boolean'],
+            'menuVisible' => ['sometimes', 'boolean'], 'menuSortOrder' => ['sometimes', 'integer'],
         ]);
         $category->update(collect($data)->mapWithKeys(fn ($value, $key) => [match ($key) {
-            'sortOrder' => 'sort_order', 'nameAr' => 'name_ar', default => $key,
+            'sortOrder' => 'sort_order', 'nameAr' => 'name_ar', 'menuVisible' => 'menu_visible',
+            'menuSortOrder' => 'menu_sort_order', default => $key,
         } => $value])->all());
 
         return response()->json(['data' => CatalogPayload::category($category->refresh())]);

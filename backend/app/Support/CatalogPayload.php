@@ -15,6 +15,7 @@ class CatalogPayload
         return [
             'id' => $category->id, 'storeId' => $category->store_id, 'name' => $category->name, 'nameAr' => $category->name_ar,
             'color' => $category->color, 'sortOrder' => $category->sort_order, 'active' => $category->active,
+            'menuVisible' => $category->menu_visible, 'menuSortOrder' => $category->menu_sort_order,
         ];
     }
 
@@ -28,7 +29,8 @@ class CatalogPayload
             'description' => $product->description, 'descriptionAr' => $product->description_ar,
             'price' => $product->price, 'cost' => $product->cost,
             'sku' => $product->sku, 'barcode' => $product->barcode, 'imageUrl' => $product->image_url,
-            'active' => $product->active, 'soldOut' => $product->sold_out,
+            'active' => $product->active, 'menuVisible' => $product->menu_visible,
+            'menuSortOrder' => $product->menu_sort_order, 'soldOut' => $product->sold_out,
             'modifierGroupIds' => $product->modifierGroups->pluck('id')->values()->all(),
             'trackStock' => $product->track_stock, 'stockQty' => $product->stock_qty,
             'lowStockThreshold' => $product->low_stock_threshold, 'unit' => $product->unit,

@@ -44,3 +44,11 @@ This is the operational summary for implemented business workflows. Endpoint pay
 ## Deliberate Boundaries
 
 No card-terminal authorization, offline financial queue, tax engine, e-invoicing, silent ESC/POS printing, ingredient recipes, kitchen display, table service, delivery, scale integration, loyalty, or gift cards are included in the current MVP.
+# Online Menu And WhatsApp Request
+
+1. Owner configures a globally unique slug, WhatsApp destination, service modes, schedule, notes, and locale in Store Settings.
+2. First enable publishes the menu and locks the slug through normal owner APIs.
+3. Owner controls category/product public visibility separately from POS active status; sold-out products are omitted.
+4. Customer scans a general or table-specific QR, browses in Arabic RTL or English LTR, chooses valid modifiers, and builds a session-only cart.
+5. Closed availability blocks handoff. Open availability composes a bounded Western-digit message and opens `wa.me`.
+6. The request is not confirmed until staff replies. Staff records accepted sales through the normal POS flow; the menu never changes inventory, cash, or orders.

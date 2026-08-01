@@ -27,5 +27,6 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(180)->by($identity ? "user:$identity" : "ip:{$request->ip()}");
         });
+        RateLimiter::for('public-menu', fn (Request $request): Limit => Limit::perMinute(60)->by("menu:{$request->ip()}"));
     }
 }
