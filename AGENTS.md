@@ -5,7 +5,7 @@
 This is a Vite React POS app using TypeScript, React Query, Tailwind, shadcn/ui primitives, and local mock API services. The app currently stays frontend-only: do not add Supabase and do not connect to a real backend until explicitly requested.
 
 Production backend work is now explicitly authorized. The target is documented
-in `docs/PRODUCTION_READINESS.md` and `docs/PRODUCTION_ROADMAP.md`: React at
+in `docs/PRODUCTION_READINESS.md` and `docs/ROADMAP.md`: React at
 `https://pos.palsync.net/`, Laravel JSON API at `/api/v1`, and MySQL on a
 Hostinger shared Web hosting, with static React assets in `public_html`, Laravel
 executed per request for `/api/v1`, and Hostinger MySQL. No persistent Node/PHP
@@ -29,7 +29,7 @@ process is required. Mock mode remains demo/test-only and must be explicitly sel
 ## Production Workflow
 
 - Read `docs/NEXT_SESSION.md` before continuing production conversion work.
-- Follow phases and exit gates in `docs/PRODUCTION_ROADMAP.md` in order.
+- Follow release gates in `docs/PRODUCTION_CHECKLIST.md` and priorities in `docs/ROADMAP.md`.
 - Keep frontend mock mode operational until a domain has passed real-API E2E tests.
 - Update `docs/NEXT_SESSION.md` after every production implementation pass.
 - Hostinger deployment details belong in `docs/HOSTINGER_DEPLOYMENT.md` and

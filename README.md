@@ -57,19 +57,6 @@ Read `AGENTS.md` before changing architecture or production behavior.
 
 ## Documentation
 
-- [`docs/LOCAL_DEVELOPMENT.md`](docs/LOCAL_DEVELOPMENT.md)
-- [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md)
-- [`docs/PRODUCTION_ROADMAP.md`](docs/PRODUCTION_ROADMAP.md)
-- [`docs/PRODUCTION_CHECKLIST.md`](docs/PRODUCTION_CHECKLIST.md)
-- [`docs/PRODUCTION_VALIDATION_2026-07-23.md`](docs/PRODUCTION_VALIDATION_2026-07-23.md)
-- [`docs/SMALL_BUSINESS_POS_GAP_ANALYSIS.md`](docs/SMALL_BUSINESS_POS_GAP_ANALYSIS.md)
-- [`docs/POS_GLOBAL_BENCHMARK_2026-07-23.md`](docs/POS_GLOBAL_BENCHMARK_2026-07-23.md)
-- [`docs/PRODUCT_IMPLEMENTATION_ROADMAP.md`](docs/PRODUCT_IMPLEMENTATION_ROADMAP.md)
-- [`docs/REGISTER_AND_APPROVAL_CONTRACT.md`](docs/REGISTER_AND_APPROVAL_CONTRACT.md)
-- [`docs/CONTROLLED_DISCOUNTS.md`](docs/CONTROLLED_DISCOUNTS.md)
-- [`docs/HOSTINGER_DEPLOYMENT.md`](docs/HOSTINGER_DEPLOYMENT.md)
-- [`docs/HOSTINGER_VPS_DEPLOYMENT.md`](docs/HOSTINGER_VPS_DEPLOYMENT.md)
-- [`docs/NEXT_SESSION.md`](docs/NEXT_SESSION.md)
-- [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md)
-- [`docs/API_CONTRACT_BACKEND_DRAFT.md`](docs/API_CONTRACT_BACKEND_DRAFT.md)
-- [`docs/DATABASE_MODEL_DRAFT.md`](docs/DATABASE_MODEL_DRAFT.md)
+Start with [`docs/README.md`](docs/README.md). It links the canonical readiness,
+roadmap, API, workflow, development, deployment, security, and acceptance
+documents. Historical implementation detail is available through Git history.

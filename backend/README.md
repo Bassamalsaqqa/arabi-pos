@@ -10,7 +10,7 @@ Phase 0 foundation only. The implemented contract is currently:
 - JSON responses for all `/api/*` errors
 
 No business endpoint is production-ready yet. Follow
-`../docs/PRODUCTION_ROADMAP.md` and `../docs/NEXT_SESSION.md`.
+`../docs/ROADMAP.md` and `../docs/NEXT_SESSION.md`.
 
 ## Local Setup
 
@@ -34,4 +34,3 @@ must supply environment values outside Git.
 - Financial and inventory writes are transactional.
 - Production secrets and `.env` files are never committed.
 - Supabase is not used.
-

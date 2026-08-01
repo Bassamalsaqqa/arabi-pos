@@ -1,20 +1,21 @@
-# Documentation Map
+# Documentation
 
-The active production documents are intentionally small:
+Read these in order:
 
-- `PRODUCTION_READINESS.md`: current capability and risk assessment.
-- `PRODUCTION_CHECKLIST.md`: release gates and pass/block status.
-- `NEXT_SESSION.md`: exact handoff and next actions.
-- `UI_BILINGUAL_ACCEPTANCE.md`: Arabic/English, RTL/LTR and device checklist.
-- `HOSTINGER_QUICK_UPDATE.md`: routine deployment procedure.
-- `HOSTINGER_DEPLOYMENT.md`: detailed hosting and recovery procedure.
-- `API_CONTRACT.md`: frontend/backend resource contract.
+1. `PRODUCTION_READINESS.md` - current capability, boundaries, and release decision.
+2. `PRODUCTION_CHECKLIST.md` - external gates before client data or broad onboarding.
+3. `NEXT_SESSION.md` - concise handoff and immediate actions.
+4. `ROADMAP.md` - unfinished operational and product work.
 
-Domain documents such as `STORE_CREDIT.md`, `PURCHASE_ORDERS.md`, and
-`RETURN_EXCHANGE_WORKFLOW.md` explain implemented workflows. Dated production
-validation files are immutable evidence. Planning, benchmark, gap-analysis and
-backend-draft files are historical references and do not override the active
-readiness documents above.
+Reference documents:
 
-Never place credentials, tokens, production `.env` content, or customer data in
-project documentation.
+- `API_CONTRACT.md` - canonical frontend/backend resource contract.
+- `DOMAIN_WORKFLOWS.md` - business workflow and invariant summary.
+- `LOCAL_DEVELOPMENT.md` - local setup, accounts, and verification.
+- `HOSTINGER_QUICK_UPDATE.md` - routine shared-hosting update.
+- `HOSTINGER_DEPLOYMENT.md` - first deployment, recovery, and hosting constraints.
+- `UI_BILINGUAL_ACCEPTANCE.md` - Arabic/English, RTL/LTR, and device acceptance.
+- `DEPENDENCY_SECURITY.md` - dependency audit decisions and accepted advisory.
+- `SHOWCASE_CATALOG.md` - controlled Palestinian showcase seed and assets.
+
+Implementation truth lives in code, migrations, routes, tests, and TypeScript types. Documentation must not contain secrets, tokens, production `.env` values, or customer data.

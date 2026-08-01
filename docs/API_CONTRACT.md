@@ -127,7 +127,7 @@ Invariants:
   expire after two minutes; and can be consumed only once.
 - Approval consumption and the protected write share one database transaction.
 - Full threat model and rollout rules are in
-  `docs/REGISTER_AND_APPROVAL_CONTRACT.md`.
+  `docs/DOMAIN_WORKFLOWS.md`.
 
 ## Store Current And Settings
 
@@ -496,7 +496,7 @@ Stats response:
 `expectedCash` is the signed sum of append-only drawer events. It is `null`
 while an open session uses blind close. Manual `pay_in`, `pay_out`,
 `safe_drop`, and `correction` events require a reason and
-`Idempotency-Key`. See `docs/CASH_DRAWER_CONTROL.md`.
+`Idempotency-Key`. See `docs/DOMAIN_WORKFLOWS.md`.
 
 Invariants:
 
@@ -1109,7 +1109,7 @@ Invariants:
 
 TypeScript source types: `StockCount`, `StockCountItem`, `StockCountStatus`.
 
-Endpoints and lifecycle are defined in `docs/STOCK_COUNTS.md`. Count documents
+Lifecycle invariants are summarized in `docs/DOMAIN_WORKFLOWS.md`. Count documents
 and line snapshots are store scoped and never hard deleted. Expected quantity
 is frozen at creation, all lines require a non-negative physical count, and
 approval transactionally posts each non-zero variance exactly once to
