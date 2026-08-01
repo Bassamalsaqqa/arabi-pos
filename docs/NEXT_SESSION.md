@@ -6,9 +6,9 @@ Updated: 2026-08-01.
 
 - Controlled one-store pilot software is deployed at `https://pos.palsync.net/`.
 - Runtime is static React plus same-origin Laravel `/api/v1` and Hostinger MySQL.
-- Latest runtime checkpoint: `a2d3c43` (online menu and WhatsApp handoff). POS/backend are deployed; the menu web root is staged but its subdomain does not resolve yet.
+- Latest runtime checkpoint: `891c137` (online-menu hardening and plan entitlement), deployed to both production web roots.
 - Local baseline after online-menu hardening is green: strict TypeScript, dual production/Hostinger builds, 74 Vitest tests, lint with zero errors/24 existing warnings, and 83 PHPUnit tests/827 assertions with one skip.
-- Online Menu with WhatsApp Handoff is live at `menu.palsync.net`; plan entitlement, closed/split schedule controls, ordering instructions, and modifier-minimum hardening are implemented locally pending deployment.
+- Online Menu with WhatsApp Handoff is live and verified at `https://menu.palsync.net/test-store`. Trial/Pro include it, Basic excludes it, and system admin can change this per plan. The showcase tenant is on Pro; acceptance-test catalog rows are retained internally but hidden from the public menu.
 - Showcase catalog is installed only in tenant `test`, store `main`; see `SHOWCASE_CATALOG.md`.
 
 ## Next Actions

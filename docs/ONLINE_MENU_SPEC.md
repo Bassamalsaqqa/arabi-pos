@@ -1,6 +1,6 @@
 # Online Menu And WhatsApp Handoff
 
-Status: POS/backend deployed on 2026-08-01 and menu web root staged on Hostinger. `menu.palsync.net` DNS/SSL and physical-phone acceptance remain pending.
+Status: deployed and production-smoke-tested on 2026-08-01. The owner completed an initial physical menu test; broader Android/iOS device acceptance remains an operational release check.
 
 ## Product Boundary
 
@@ -106,4 +106,4 @@ Customer-facing wording uses “Continue on WhatsApp” and always states that t
 - `npm run build:hostinger-shared` builds both `public_html/` and `menu_public_html/` packages plus the shared Laravel backend.
 - No online order record, payment, stock reservation, or implied confirmation was introduced.
 
-Production evidence: migration completed; API/database health is `ok`; authenticated owner-menu defaults resolve for the test store; unpublished public slugs return JSON 404. Pending release evidence: configure `menu.palsync.net` DNS/SSL, publish one store menu, and complete QR-to-WhatsApp checks on physical Android and iOS devices.
+Production evidence: both migrations completed; API/database health is `ok`; `test-store` is published under the Pro showcase tenant; Trial/Basic/Pro entitlement defaults resolve as enabled/disabled/enabled; internal acceptance categories are excluded; unpublished or unentitled menus return JSON 404. Remaining operational evidence is broader QR-to-WhatsApp acceptance on supported Android and iOS devices.
