@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Models\StoreOnlineMenu;
 use App\Support\OnlineMenuPayload;
+use App\Support\PlanEntitlements;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -17,17 +18,19 @@ class OnlineMenuController extends Controller
 
     public function show(Store $store): JsonResponse
     {
+        $available = PlanEntitlements::onlineMenu($store->tenant);
         $menu = $store->onlineMenu ?? new StoreOnlineMenu([
             'slug' => '', 'enabled' => false, 'default_locale' => 'ar', 'timezone' => 'Asia/Hebron',
             'service_modes' => ['pickup'], 'schedule' => self::defaultSchedule(),
             'availability_override' => 'schedule',
         ]);
-        return response()->json(['data' => OnlineMenuPayload::configuration($menu)]);
+        return response()->json(['data' => [...OnlineMenuPayload::configuration($menu), 'available' => $available]]);
     }
 
     public function update(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('settings.manage'), 403);
+        abort_unless(PlanEntitlements::onlineMenu($store->tenant), 403, 'The current plan does not include the online menu.');
         $menu = $store->onlineMenu;
         $data = $request->validate([
             'slug' => ['required', 'string', 'min:3', 'max:60', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::notIn(self::RESERVED), Rule::unique('store_online_menus', 'slug')->ignore($menu?->id)],
@@ -44,6 +47,9 @@ class OnlineMenuController extends Controller
         if ($data['enabled'] && empty($data['whatsappNumber'])) {
             throw ValidationException::withMessages(['whatsappNumber' => ['A WhatsApp number is required before publishing.']]);
         }
+        if ($data['enabled'] && empty($data['serviceModes'])) {
+            throw ValidationException::withMessages(['serviceModes' => ['Select at least one service mode before publishing.']]);
+        }
         foreach ($data['schedule'] ?? [] as $day => $intervals) {
             if (! in_array($day, ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], true) || ! is_array($intervals) || count($intervals) > 4) {
                 throw ValidationException::withMessages(['schedule' => ['The weekly schedule is invalid.']]);
@@ -51,6 +57,12 @@ class OnlineMenuController extends Controller
             foreach ($intervals as $interval) {
                 if (! is_array($interval) || ! preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $interval['open'] ?? '') || ! preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $interval['close'] ?? '') || $interval['open'] >= $interval['close']) {
                     throw ValidationException::withMessages(['schedule' => ['Each schedule interval must have a valid opening time before its closing time.']]);
+                }
+            }
+            $sorted = collect($intervals)->sortBy('open')->values();
+            for ($index = 1; $index < $sorted->count(); $index++) {
+                if ($sorted[$index]['open'] < $sorted[$index - 1]['close']) {
+                    throw ValidationException::withMessages(['schedule' => ['Schedule intervals cannot overlap.']]);
                 }
             }
         }
@@ -62,7 +74,7 @@ class OnlineMenuController extends Controller
         if ($data['enabled'] && ! $menu?->published_at) $attributes['published_at'] = now();
 
         $menu = StoreOnlineMenu::query()->updateOrCreate(['store_id' => $store->id], $attributes);
-        return response()->json(['data' => OnlineMenuPayload::configuration($menu)]);
+        return response()->json(['data' => [...OnlineMenuPayload::configuration($menu), 'available' => true]]);
     }
 
     private static function defaultSchedule(): array

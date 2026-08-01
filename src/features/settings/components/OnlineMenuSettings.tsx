@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
-import { Download, ExternalLink, QrCode } from "lucide-react";
+import { Download, ExternalLink, Plus, QrCode, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -47,6 +47,12 @@ export function OnlineMenuSettings() {
   });
   if (!draft) return null;
 
+  if (!draft.available) return (
+    <SettingsSection title={ar ? "القائمة الإلكترونية ورمز QR" : "Online menu and QR"} description={ar ? "هذه الميزة غير مشمولة في خطة المتجر الحالية." : "This feature is not included in the store's current plan."} actions={<QrCode className="h-5 w-5 text-muted-foreground" />}>
+      <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground">{ar ? "يمكن لمسؤول النظام تفعيل القائمة الإلكترونية من إعدادات الخطط. ستبقى أي إعدادات سابقة محفوظة عند تغيير الخطة." : "A system administrator can enable Online Menu from plan settings. Existing configuration remains preserved across plan changes."}</div>
+    </SettingsSection>
+  );
+
   const patch = (value: Partial<StoreOnlineMenu>) => setDraft((current) => current ? { ...current, ...value } : current);
   const toggleMode = (mode: OnlineMenuServiceMode, checked: boolean) => patch({
     serviceModes: checked ? [...new Set([...draft.serviceModes, mode])] : draft.serviceModes.filter((item) => item !== mode),
@@ -83,14 +89,18 @@ export function OnlineMenuSettings() {
             <Field label={ar ? "ملاحظة القائمة بالعربية" : "Arabic menu note"}><Textarea dir="rtl" rows={2} value={draft.menuNoteAr ?? ""} onChange={(e) => patch({ menuNoteAr: e.target.value })} /></Field>
             <Field label={ar ? "ملاحظة القائمة بالإنجليزية" : "English menu note"}><Textarea dir="ltr" rows={2} value={draft.menuNote ?? ""} onChange={(e) => patch({ menuNote: e.target.value })} /></Field>
           </div>
-          <div className="rounded-md border p-4"><Label>{ar ? "ساعات الطلب" : "Ordering hours"}</Label><div className="mt-3 grid gap-2">{DAYS.map((day) => { const interval = draft.schedule[day]?.[0] ?? { open: "09:00", close: "22:00" }; return <div key={day} className="grid grid-cols-[52px_1fr_1fr] items-center gap-2"><span className="text-sm font-medium uppercase">{day}</span><Input type="time" value={interval.open} onChange={(e) => patch({ schedule: { ...draft.schedule, [day]: [{ ...interval, open: e.target.value }] } })} /><Input type="time" value={interval.close} onChange={(e) => patch({ schedule: { ...draft.schedule, [day]: [{ ...interval, close: e.target.value }] } })} /></div>; })}</div></div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={ar ? "تعليمات الطلب بالعربية" : "Arabic ordering instructions"}><Textarea dir="rtl" rows={2} value={draft.orderingNoteAr ?? ""} onChange={(e) => patch({ orderingNoteAr: e.target.value })} /></Field>
+            <Field label={ar ? "تعليمات الطلب بالإنجليزية" : "English ordering instructions"}><Textarea dir="ltr" rows={2} value={draft.orderingNote ?? ""} onChange={(e) => patch({ orderingNote: e.target.value })} /></Field>
+          </div>
+          <ScheduleEditor ar={ar} schedule={draft.schedule} onChange={(schedule) => patch({ schedule })} />
           <Button onClick={() => save.mutate()} disabled={save.isPending || !draft.slug || (draft.enabled && !draft.whatsappNumber)}>{ar ? "حفظ إعدادات القائمة" : "Save online menu"}</Button>
         </div>
         <div className="space-y-4 rounded-md border bg-muted/30 p-4">
           <div className="aspect-square overflow-hidden rounded-md bg-white p-3">{qr ? <img src={qr} alt={ar ? "رمز القائمة" : "Menu QR code"} className="h-full w-full" /> : null}</div>
           <Field label={ar ? "رقم الطاولة (اختياري)" : "Table code (optional)"}><Input dir="ltr" value={table} maxLength={20} placeholder="T1" onChange={(e) => setTable(e.target.value)} /></Field>
           <p className="break-all text-xs text-muted-foreground" dir="ltr">{qrUrl}</p>
-          <div className="flex gap-2"><Button variant="outline" size="icon" asChild disabled={!qr}><a href={qr} download={`menu-${draft.slug}${table ? `-${table}` : ""}.png`} title={ar ? "تنزيل" : "Download"}><Download className="h-4 w-4" /></a></Button><Button variant="outline" className="flex-1" asChild disabled={!draft.enabled}><a href={draft.publicUrl} target="_blank" rel="noreferrer"><ExternalLink className="me-2 h-4 w-4" />{ar ? "فتح القائمة" : "Open menu"}</a></Button></div>
+          <div className="flex gap-2">{qr ? <Button variant="outline" size="icon" asChild><a href={qr} download={`menu-${draft.slug}${table ? `-${table}` : ""}.png`} title={ar ? "تنزيل" : "Download"}><Download className="h-4 w-4" /></a></Button> : <Button variant="outline" size="icon" disabled><Download className="h-4 w-4" /></Button>}{draft.enabled && draft.publicUrl ? <Button variant="outline" className="flex-1" asChild><a href={draft.publicUrl} target="_blank" rel="noreferrer"><ExternalLink className="me-2 h-4 w-4" />{ar ? "فتح القائمة" : "Open menu"}</a></Button> : <Button variant="outline" className="flex-1" disabled><ExternalLink className="me-2 h-4 w-4" />{ar ? "فتح القائمة" : "Open menu"}</Button>}</div>
           <p className="text-xs leading-5 text-muted-foreground">{ar ? "إرسال الطلب عبر واتساب لا يؤكده تلقائياً؛ يجب أن يرد المتجر بالتأكيد." : "A WhatsApp handoff does not confirm the order; the store must reply with confirmation."}</p>
         </div>
       </div>
@@ -99,3 +109,13 @@ export function OnlineMenuSettings() {
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <div className="space-y-2"><Label>{label}</Label>{children}</div>; }
+
+type Schedule = StoreOnlineMenu["schedule"];
+function ScheduleEditor({ ar, schedule, onChange }: { ar: boolean; schedule: Schedule; onChange: (value: Schedule) => void }) {
+  const dayNames = ar ? ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"] : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  return <div className="rounded-md border p-4"><Label>{ar ? "ساعات الطلب" : "Ordering hours"}</Label><div className="mt-4 space-y-4">{DAYS.map((day, index) => {
+    const intervals = schedule[day] ?? [];
+    const enabled = intervals.length > 0;
+    return <div key={day} className="border-b pb-4 last:border-0 last:pb-0"><div className="mb-2 flex items-center justify-between"><label className="flex items-center gap-2 text-sm font-medium"><Checkbox checked={enabled} onCheckedChange={(checked) => onChange({ ...schedule, [day]: checked ? [{ open: "09:00", close: "22:00" }] : [] })} />{dayNames[index]}</label><span className="text-xs text-muted-foreground">{enabled ? (ar ? "مفتوح" : "Open") : (ar ? "مغلق" : "Closed")}</span></div>{enabled ? <div className="space-y-2">{intervals.map((interval, intervalIndex) => <div key={`${day}-${intervalIndex}`} className="grid grid-cols-[1fr_1fr_36px] gap-2"><Input type="time" value={interval.open} onChange={(e) => onChange({ ...schedule, [day]: intervals.map((item, i) => i === intervalIndex ? { ...item, open: e.target.value } : item) })} /><Input type="time" value={interval.close} onChange={(e) => onChange({ ...schedule, [day]: intervals.map((item, i) => i === intervalIndex ? { ...item, close: e.target.value } : item) })} /><Button type="button" size="icon" variant="ghost" disabled={intervals.length === 1} onClick={() => onChange({ ...schedule, [day]: intervals.filter((_, i) => i !== intervalIndex) })}><Trash2 className="h-4 w-4" /></Button></div>)}{intervals.length < 4 ? <Button type="button" size="sm" variant="outline" onClick={() => onChange({ ...schedule, [day]: [...intervals, { open: "09:00", close: "17:00" }] })}><Plus className="me-2 h-4 w-4" />{ar ? "فترة أخرى" : "Add interval"}</Button> : null}</div> : null}</div>;
+  })}</div></div>;
+}

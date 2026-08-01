@@ -28,3 +28,5 @@ Build only from observed pilot demand:
 - Keep Laravel, Composer, npm, browsers data, and CI images on supported patched versions.
 
 Do not expand scope ahead of pilot evidence. New financial or inventory features require API contracts, transactional/idempotent backend behavior, tests, documentation, and deployment evidence.
+
+Online Menu with WhatsApp Handoff is implemented as an optional plan capability. Future commercial extensions may add custom domains, analytics, or confirmed online ordering only as separate capabilities; do not blur WhatsApp requests into confirmed POS orders.

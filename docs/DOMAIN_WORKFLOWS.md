@@ -52,3 +52,4 @@ No card-terminal authorization, offline financial queue, tax engine, e-invoicing
 4. Customer scans a general or table-specific QR, browses in Arabic RTL or English LTR, chooses valid modifiers, and builds a session-only cart.
 5. Closed availability blocks handoff. Open availability composes a bounded Western-digit message and opens `wa.me`.
 6. The request is not confirmed until staff replies. Staff records accepted sales through the normal POS flow; the menu never changes inventory, cash, or orders.
+7. System admin controls availability per platform plan. Downgrade blocks owner mutation and public access without destroying the store's menu; upgrade restores it.

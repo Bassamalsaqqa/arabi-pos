@@ -617,6 +617,7 @@ export interface Customer {
 export type OnlineMenuServiceMode = "pickup" | "delivery" | "dine_in";
 export type OnlineMenuAvailabilityOverride = "schedule" | "open" | "closed";
 export interface StoreOnlineMenu {
+  available: boolean;
   slug: string;
   enabled: boolean;
   whatsappNumber?: string;
@@ -747,6 +748,7 @@ export interface PlanDefinition {
   maxUsers: number;
   maxProducts?: number;
   features: string[];
+  capabilities: { onlineMenu: boolean };
   active: boolean;
   sortOrder: number;
 }

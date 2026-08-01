@@ -10,11 +10,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Info, Pencil, Check, Layers, Sparkles, Crown, Leaf } from "lucide-react";
+import { Info, Pencil, Check, Layers, Sparkles, Crown, Leaf, QrCode } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { AdminPageHeader } from "./components/AdminBits";
 import { runtimeConfig } from "@/config/env";
+import { parseLocalizedNumber } from "@/utils/numbers";
 
 const PLAN_ICON: Record<TenantPlan, JSX.Element> = {
   trial: <Leaf className="h-5 w-5" />,
@@ -118,6 +119,11 @@ export default function AdminPlansPage() {
                     ))}
                   </ul>
                 </div>
+                <div className={cn("flex items-center gap-2 rounded-md border px-3 py-2 text-sm", p.capabilities.onlineMenu ? "border-primary/30 bg-primary-soft text-primary" : "text-muted-foreground")}>
+                  <QrCode className="h-4 w-4" />
+                  <span>{locale === "ar" ? "القائمة الإلكترونية وQR" : "Online menu and QR"}</span>
+                  <span className="ms-auto text-xs font-semibold">{p.capabilities.onlineMenu ? t("common.active") : t("common.inactive")}</span>
+                </div>
               </div>
 
               <div className="p-4 border-t bg-muted/30 flex items-center justify-between">
@@ -164,7 +170,7 @@ function Limit({ value, label }: { value: number; label: string }) {
 }
 
 function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null; onClose: () => void; onSave: (patch: Partial<PlanDefinition>) => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [form, setForm] = useState<Partial<PlanDefinition>>({});
   const open = !!plan;
   useEffect(() => {
@@ -176,6 +182,7 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
         maxUsers: plan.maxUsers,
         maxProducts: plan.maxProducts,
         active: plan.active,
+        capabilities: { ...plan.capabilities },
       });
     } else {
       setForm({});
@@ -200,6 +207,10 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
               <Label className="text-xs">{t("common.active")}</Label>
               <Switch checked={form.active ?? false} onCheckedChange={(v) => setForm((f) => ({ ...f, active: v }))} />
             </div>
+            <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+              <div><Label className="text-xs">{locale === "ar" ? "القائمة الإلكترونية ورمز QR" : "Online menu and QR"}</Label><p className="mt-1 text-xs text-muted-foreground">{locale === "ar" ? "يتحكم في النشر والوصول العام لكل عميل مشترك في هذه الخطة." : "Controls owner publishing and public access for every tenant on this plan."}</p></div>
+              <Switch checked={form.capabilities?.onlineMenu ?? false} onCheckedChange={(onlineMenu) => setForm((f) => ({ ...f, capabilities: { onlineMenu } }))} />
+            </div>
             <div className="flex gap-2 pt-2">
               <AnimatedButton variant="sweep" type="submit" className="flex-1">{t("admin.save")}</AnimatedButton>
               <Button type="button" variant="outline" onClick={() => { setForm({}); onClose(); }}>{t("admin.cancel")}</Button>
@@ -215,7 +226,7 @@ function NumField({ label, value, onChange }: { label: string; value: number; on
   return (
     <div className="space-y-1.5">
       <Label className="text-xs">{label}</Label>
-      <Input type="number" inputMode="numeric" value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <Input type="text" inputMode="numeric" value={value} onChange={(e) => onChange(Math.max(0, parseLocalizedNumber(e.target.value) || 0))} className="num" />
     </div>
   );
 }

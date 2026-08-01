@@ -17,3 +17,10 @@ export function safeTableCode(value: string | null): string | undefined {
 export function cappedWhatsAppUrl(phone: string, message: string): string {
   return `https://wa.me/${phone.replace(/\D/g, "").slice(0, 15)}?text=${encodeURIComponent(message.slice(0, 3500))}`;
 }
+
+export function modifierSelectionsValid(
+  groups: Array<{ key: string; required: boolean; minSelect?: number }>,
+  selected: Record<string, unknown[]>,
+): boolean {
+  return groups.every((group) => (selected[group.key]?.length ?? 0) >= (group.required ? Math.max(1, group.minSelect ?? 1) : group.minSelect ?? 0));
+}

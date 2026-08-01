@@ -1209,6 +1209,8 @@ PATCH /api/v1/store/online-menu
 
 `PATCH` requires `settings.manage`. Required publication fields are `slug`, `enabled`, `defaultLocale`, `timezone`, `serviceModes`, `schedule`, and `availabilityOverride`; enabling also requires an E.164 WhatsApp number without `+`. A slug becomes immutable after first publication.
 
+The response includes `available`, derived from the authenticated tenant's active platform-plan `capabilities.onlineMenu`. `PATCH` returns 403 when unavailable. Public access returns 404 when unavailable, while stored configuration remains intact.
+
 Anonymous endpoint:
 
 ```text

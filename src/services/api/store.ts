@@ -216,12 +216,13 @@ export const storeApi = {
     const existing = onlineMenus.get(getActiveStore().id);
     if (existing) return ok(existing);
     const schedule = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, [{ open: "09:00", close: "22:00" }]]));
-    return ok<StoreOnlineMenu>({ slug: "", enabled: false, defaultLocale: "ar", timezone: "Asia/Hebron", serviceModes: ["pickup"], schedule, availabilityOverride: "schedule", publicUrl: "" });
+    return ok<StoreOnlineMenu>({ available: true, slug: "", enabled: false, defaultLocale: "ar", timezone: "Asia/Hebron", serviceModes: ["pickup"], schedule, availabilityOverride: "schedule", publicUrl: "" });
   },
-  updateOnlineMenu: (menu: Omit<StoreOnlineMenu, "publicUrl" | "publishedAt">) => {
+  updateOnlineMenu: (menu: Omit<StoreOnlineMenu, "available" | "publicUrl" | "publishedAt">) => {
     const previous = onlineMenus.get(getActiveStore().id);
     const value: StoreOnlineMenu = {
       ...menu,
+      available: true,
       publicUrl: `https://menu.palsync.net/${menu.slug}`,
       publishedAt: previous?.publishedAt ?? (menu.enabled ? new Date().toISOString() : undefined),
     };

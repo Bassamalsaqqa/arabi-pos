@@ -42,6 +42,7 @@ class PlatformBillingController extends Controller
             'currency' => ['sometimes', 'string', 'size:3'], 'maxBranches' => ['sometimes', 'integer', 'min:1'],
             'maxUsers' => ['sometimes', 'integer', 'min:1'], 'maxProducts' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'features' => ['sometimes', 'array'], 'features.*' => ['string', 'max:120'],
+            'capabilities' => ['sometimes', 'array:onlineMenu'], 'capabilities.onlineMenu' => ['required_with:capabilities', 'boolean'],
             'active' => ['sometimes', 'boolean'], 'sortOrder' => ['sometimes', 'integer', 'min:0'],
         ]);
         $before = $this->planPayload($plan);
@@ -242,7 +243,7 @@ class PlatformBillingController extends Controller
 
     private function planPayload(PlatformPlan $plan): array
     {
-        return ['id' => $plan->id, 'code' => $plan->code, 'name' => $plan->name, 'nameAr' => $plan->name_ar, 'monthlyPrice' => $plan->monthly_price, 'yearlyPrice' => $plan->yearly_price, 'currency' => $plan->currency, 'maxBranches' => $plan->max_branches, 'maxUsers' => $plan->max_users, 'maxProducts' => $plan->max_products, 'features' => $plan->features, 'active' => $plan->active, 'sortOrder' => $plan->sort_order];
+        return ['id' => $plan->id, 'code' => $plan->code, 'name' => $plan->name, 'nameAr' => $plan->name_ar, 'monthlyPrice' => $plan->monthly_price, 'yearlyPrice' => $plan->yearly_price, 'currency' => $plan->currency, 'maxBranches' => $plan->max_branches, 'maxUsers' => $plan->max_users, 'maxProducts' => $plan->max_products, 'features' => $plan->features, 'capabilities' => $plan->capabilities ?? ['onlineMenu' => false], 'active' => $plan->active, 'sortOrder' => $plan->sort_order];
     }
 
     private function subscriptionPayload(PlatformSubscription $subscription): array

@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\PlatformBillingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -57,6 +58,32 @@ class OnlineMenuApiTest extends TestCase
         $this->getJson('/api/v1/public/menu/test-store')->assertNotFound();
     }
 
+    public function test_plan_entitlement_is_enforced_without_deleting_configuration(): void
+    {
+        [$store, $token] = $this->merchant();
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', $this->menuPayload())->assertOk();
+        $store->tenant->update(['plan' => 'basic']);
+
+        $this->withToken($token)->getJson('/api/v1/store/online-menu')->assertOk()->assertJsonPath('data.available', false);
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', $this->menuPayload())->assertForbidden();
+        $this->getJson('/api/v1/public/menu/test-store')->assertNotFound();
+        $this->assertDatabaseHas('store_online_menus', ['store_id' => $store->id, 'slug' => 'test-store', 'enabled' => true]);
+
+        $store->tenant->update(['plan' => 'pro']);
+        $this->getJson('/api/v1/public/menu/test-store')->assertOk();
+    }
+
+    public function test_publication_rejects_missing_service_mode_and_overlapping_schedule(): void
+    {
+        [, $token] = $this->merchant();
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', [...$this->menuPayload(), 'serviceModes' => []])
+            ->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
+        $schedule = $this->menuPayload()['schedule'];
+        $schedule['mon'] = [['open' => '09:00', 'close' => '13:00'], ['open' => '12:00', 'close' => '17:00']];
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', [...$this->menuPayload(), 'schedule' => $schedule])
+            ->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
+    }
+
     private function menuPayload(): array
     {
         $schedule = collect(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])->mapWithKeys(fn ($day) => [$day => [['open' => '09:00', 'close' => '22:00']]])->all();
@@ -65,6 +92,7 @@ class OnlineMenuApiTest extends TestCase
 
     private function merchant(): array
     {
+        app(PlatformBillingService::class)->ensurePlans();
         $tenant = Tenant::create(['company_code' => 'menu-shop', 'name' => 'Shop', 'owner_name' => 'Owner', 'owner_email' => 'owner@menu.test', 'plan' => 'trial', 'status' => 'active']);
         $store = Store::create(['tenant_id' => $tenant->id, 'name' => 'Store', 'currency' => 'ILS']);
         $user = User::create(['tenant_id' => $tenant->id, 'name' => 'Owner', 'username' => 'owner', 'password' => 'password123', 'active' => true]);

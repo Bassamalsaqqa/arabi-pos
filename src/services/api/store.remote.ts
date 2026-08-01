@@ -23,7 +23,7 @@ export const remoteStoreApi = {
     method: "PATCH", body: { settings }, auth: "merchant",
   }),
   getOnlineMenu: () => apiRequest<StoreOnlineMenu>("store/online-menu", { auth: "merchant" }),
-  updateOnlineMenu: (menu: Omit<StoreOnlineMenu, "publicUrl" | "publishedAt">) => apiRequest<StoreOnlineMenu>("store/online-menu", {
+  updateOnlineMenu: (menu: Omit<StoreOnlineMenu, "available" | "publicUrl" | "publishedAt">) => apiRequest<StoreOnlineMenu>("store/online-menu", {
     method: "PATCH", body: menu, auth: "merchant",
   }),
   listCurrencies: async () => [...currencies],

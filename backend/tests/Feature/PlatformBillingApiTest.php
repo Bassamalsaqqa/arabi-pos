@@ -15,6 +15,9 @@ class PlatformBillingApiTest extends TestCase
         $token = $this->adminToken();
         $tenant = $this->createTenant($token);
         $this->withToken($token)->getJson('/api/v1/admin/plans')->assertOk()->assertJsonCount(3, 'data');
+        $this->withToken($token)->patchJson('/api/v1/admin/plans/plan_basic', ['capabilities' => ['onlineMenu' => true]])
+            ->assertOk()->assertJsonPath('data.capabilities.onlineMenu', true);
+        $this->assertDatabaseHas('platform_audit_logs', ['action' => 'plan.changed', 'target_id' => 'plan_basic']);
         $subscription = $this->withToken($token)->getJson('/api/v1/admin/tenants/'.$tenant['id'].'/subscription')
             ->assertOk()->assertJsonPath('data.planId', 'plan_trial')->assertJsonPath('data.status', 'trialing')->json('data');
 

@@ -14,6 +14,10 @@ The MVP is a public online menu with a WhatsApp handoff. It is not confirmed onl
 
 The menu does not create POS orders, move stock, affect cash sessions, accept payment, reserve inventory, or claim that a WhatsApp message was sent. There is no `menu_orders` table in MVP.
 
+## Commercial Entitlement
+
+Online Menu is an explicit platform-plan capability named `onlineMenu`. Trial and Pro include it by default; Basic does not. System administrators can change the capability on any plan from Admin > Plans. Owner configuration and anonymous public access are both enforced by Laravel, not only hidden in the frontend. Removing entitlement returns public 404 and blocks changes without deleting menu configuration; restoring entitlement restores the existing menu.
+
 ## URL And Hosting
 
 - Canonical URL: `https://menu.palsync.net/{slug}`.
@@ -32,6 +36,7 @@ The menu does not create POS orders, move stock, affect cash sessions, accept pa
 - `service_modes`: any of `pickup`, `delivery`, `dine_in`.
 - bilingual menu and ordering notes.
 - weekly schedule plus `schedule`, `open`, or `closed` availability override.
+- zero to four non-overlapping intervals per day; an empty day is closed.
 - `published_at` and timestamps.
 
 Categories and products add `menu_visible` and `menu_sort_order`. Existing POS price remains authoritative; no separate menu price exists in MVP.
@@ -95,6 +100,7 @@ Customer-facing wording uses “Continue on WhatsApp” and always states that t
 
 - Laravel migration/model/controllers implement owner configuration and the anonymous allow-listed menu payload.
 - Store Settings provides publication, WhatsApp, locale, availability, service-mode, schedule, note, QR download, and table-QR controls.
+- Store Settings supports closed days, split shifts, bilingual ordering instructions, and a plan-upgrade state.
 - Category and product dialogs provide explicit public-menu visibility switches.
 - `menu/` is a separate Vite app with Arabic RTL, English LTR, Western digits, product/modifier selection, bounded session cart, availability blocking, and WhatsApp request composition.
 - `npm run build:hostinger-shared` builds both `public_html/` and `menu_public_html/` packages plus the shared Laravel backend.

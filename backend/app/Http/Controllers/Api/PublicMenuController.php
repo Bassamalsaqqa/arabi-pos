@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\StoreOnlineMenu;
 use App\Support\OnlineMenuPayload;
+use App\Support\PlanEntitlements;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Arr;
 
@@ -16,6 +17,7 @@ class PublicMenuController extends Controller
             ->whereHas('store', fn ($query) => $query->whereHas('tenant', fn ($tenant) => $tenant->whereIn('status', ['active', 'trial'])))
             ->with(['store.tenant'])->firstOrFail();
         $store = $menu->store;
+        abort_unless(PlanEntitlements::onlineMenu($store->tenant), 404);
         $categories = $store->categories()->where('active', true)->where('menu_visible', true)
             ->orderBy('menu_sort_order')->orderBy('sort_order')->get();
         $categoryIds = $categories->pluck('id');

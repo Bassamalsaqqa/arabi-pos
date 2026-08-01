@@ -60,9 +60,9 @@ class PlatformBillingService
     private function defaults(): array
     {
         return [
-            ['id' => 'plan_trial', 'code' => 'trial', 'name' => 'Trial', 'name_ar' => 'تجريبي', 'monthly_price' => 0, 'yearly_price' => 0, 'currency' => 'ILS', 'max_branches' => 1, 'max_users' => 3, 'max_products' => 50, 'features' => ['POS', 'Reports', 'Basic inventory'], 'active' => true, 'sort_order' => 1],
-            ['id' => 'plan_basic', 'code' => 'basic', 'name' => 'Basic', 'name_ar' => 'أساسية', 'monthly_price' => 49, 'yearly_price' => 490, 'currency' => 'ILS', 'max_branches' => 1, 'max_users' => 5, 'max_products' => 500, 'features' => ['POS', 'Reports', 'Inventory', 'Suppliers'], 'active' => true, 'sort_order' => 2],
-            ['id' => 'plan_pro', 'code' => 'pro', 'name' => 'Pro', 'name_ar' => 'احترافية', 'monthly_price' => 99, 'yearly_price' => 990, 'currency' => 'ILS', 'max_branches' => 3, 'max_users' => 20, 'max_products' => 5000, 'features' => ['Multi-branch POS', 'Advanced reports', 'Inventory', 'Suppliers', 'Customer debt'], 'active' => true, 'sort_order' => 3],
+            ['id' => 'plan_trial', 'code' => 'trial', 'name' => 'Trial', 'name_ar' => 'تجريبي', 'monthly_price' => 0, 'yearly_price' => 0, 'currency' => 'ILS', 'max_branches' => 1, 'max_users' => 3, 'max_products' => 50, 'features' => ['POS', 'Reports', 'Basic inventory'], 'capabilities' => ['onlineMenu' => true], 'active' => true, 'sort_order' => 1],
+            ['id' => 'plan_basic', 'code' => 'basic', 'name' => 'Basic', 'name_ar' => 'أساسية', 'monthly_price' => 49, 'yearly_price' => 490, 'currency' => 'ILS', 'max_branches' => 1, 'max_users' => 5, 'max_products' => 500, 'features' => ['POS', 'Reports', 'Inventory', 'Suppliers'], 'capabilities' => ['onlineMenu' => false], 'active' => true, 'sort_order' => 2],
+            ['id' => 'plan_pro', 'code' => 'pro', 'name' => 'Pro', 'name_ar' => 'احترافية', 'monthly_price' => 99, 'yearly_price' => 990, 'currency' => 'ILS', 'max_branches' => 3, 'max_users' => 20, 'max_products' => 5000, 'features' => ['Multi-branch POS', 'Advanced reports', 'Inventory', 'Suppliers', 'Customer debt', 'Online menu'], 'capabilities' => ['onlineMenu' => true], 'active' => true, 'sort_order' => 3],
         ];
     }
 }
