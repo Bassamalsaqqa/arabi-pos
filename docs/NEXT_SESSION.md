@@ -1,5 +1,13 @@
 # Next Session
 
+## 2026-08-01 Dependency Security Review
+
+- Upgraded `react-router-dom` from 6.30.1 to 7.18.2, resolving the Router advisories applicable to this static SPA.
+- Updated the lockfile; vulnerable `brace-expansion` was replaced by patched 1.1.18/5.0.8 versions.
+- Composer audit remained clean.
+- Residual npm finding `GHSA-qwww-vcr4-c8h2` is RSC/server-action-only and not reachable in the static Vite deployment. The stable-version conflict and review triggers are recorded in `docs/DEPENDENCY_SECURITY.md`.
+- Verification: TypeScript passed, production build passed, lint passed with 24 existing warnings/no errors, 70 Vitest tests passed, and all 10 Playwright E2E tests passed.
+
 ## 2026-08-01 Palestinian Showcase Catalog
 
 - Added first-class bilingual catalog fields across TypeScript and Laravel: `nameAr` for categories/products/modifiers and bilingual product descriptions.
