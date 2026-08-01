@@ -22,6 +22,8 @@ php artisan app:seed-showcase-store test main --force
 
 The command refuses production execution without `--force`, fails closed if the exact company/store target is missing, updates showcase records by stable English category/group names and product SKUs, restores matching archived records, and does not delete or overwrite unrelated catalog records. It must be run after migration `2026_08_01_090000_add_bilingual_catalog_content`.
 
+Production installation was verified on 2026-08-01 for `test/main`. The second branch remained isolated with no showcase SKUs.
+
 ## Assets And Identity
 
 - Product media uses stable paths under `public/showcase/`.

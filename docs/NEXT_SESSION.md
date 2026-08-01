@@ -9,6 +9,8 @@
 - Operational reference: `docs/SHOWCASE_CATALOG.md`.
 - Verification before deployment: frontend build passed; lint passed with 24 existing warnings and no errors; 70 Vitest tests passed; 78 PHPUnit tests passed with 787 assertions and one existing skip.
 - Remaining UX follow-up: owner catalog dialogs still edit the required canonical name only; expose optional Arabic names/descriptions in those dialogs before clients are expected to maintain translations themselves.
+- Deployed to `https://pos.palsync.net/` on 2026-08-01 after taking timestamped remote application/database-directory/public-file backups. Migration batch 9 completed and the exact-target seed reported store id `01kyev6rvzh6s4063gs3hx4jjd`.
+- Live verification: API health, `/pos`, favicon, manifest, and Musakhan image returned HTTP 200. Authenticated API checks found 4 Arabic-named categories, 7 showcase products with Arabic names and bilingual descriptions, and 2 Arabic-named modifier groups in `test/main`. `Acceptance Branch` contained 0 `PS-*` showcase SKUs.
 
 Updated: 2026-08-01.
 
