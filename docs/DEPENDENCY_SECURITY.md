@@ -8,6 +8,7 @@ Reviewed on 2026-08-01.
 - `brace-expansion` DoS advisory: resolved. Installed versions are 1.1.18 and 5.0.8.
 - React Router SPA redirect/XSS advisories affecting the previous 6.30.1 release: resolved by upgrading to React Router DOM 7.18.2.
 - Verification after the Router major upgrade: TypeScript, production build, lint, 70 Vitest tests, and all 10 Playwright E2E workflows passed.
+- Production deployment verified on 2026-08-01 with SPA routes and API health returning HTTP 200.
 
 ## Accepted React Router Advisory
 

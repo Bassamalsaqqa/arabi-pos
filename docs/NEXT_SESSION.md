@@ -7,6 +7,7 @@
 - Composer audit remained clean.
 - Residual npm finding `GHSA-qwww-vcr4-c8h2` is RSC/server-action-only and not reachable in the static Vite deployment. The stable-version conflict and review triggers are recorded in `docs/DEPENDENCY_SECURITY.md`.
 - Verification: TypeScript passed, production build passed, lint passed with 24 existing warnings/no errors, 70 Vitest tests passed, and all 10 Playwright E2E tests passed.
+- Deployed the frontend-only update to Hostinger after taking a timestamped public-file backup. Live `/`, `/login`, `/pos`, and `/api/v1/health` returned HTTP 200; active entry asset was `assets/index-kONT45xV.js`.
 
 ## 2026-08-01 Palestinian Showcase Catalog
 
