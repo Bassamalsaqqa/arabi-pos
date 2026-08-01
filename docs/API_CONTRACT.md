@@ -282,6 +282,8 @@ Invariants:
 
 ## Products
 
+Catalog localization fields are optional: categories, products, modifier groups, and modifier options may return `nameAr`; products may also return `description` and `descriptionAr`. `name` remains the required canonical fallback. Clients select localized display text by UI locale and must tolerate missing translations.
+
 TypeScript source type: `Product`
 
 Required fields:

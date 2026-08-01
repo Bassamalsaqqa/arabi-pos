@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { Product } from "@/types";
 import { BarcodeScanDialog } from "./BarcodeScanDialog";
 import { scopedPreferenceKey } from "@/services/preferences";
+import { catalogName } from "@/utils/catalog";
 
 interface ProductGridProps {
   products: Product[];
@@ -272,6 +273,7 @@ interface ProductCardProps {
 
 function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, locale, t }: ProductCardProps) {
   const image = product.imageUrl || pickDefaultImage(product.id);
+  const displayName = catalogName(product, locale === "ar" ? "ar" : "en");
   const stock = getStockState(product);
   const isOut = stock.state === "out";
 
@@ -312,7 +314,7 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
         >
           <img
             src={image}
-            alt={product.name}
+            alt={displayName}
             loading="lazy"
             className={cn(
               "w-full object-cover group-hover:scale-105 transition-transform duration-300",
@@ -339,7 +341,7 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
           )}
         </div>
         <div className="font-semibold text-sm leading-tight line-clamp-2 min-h-[2.5rem]">
-          {product.name}
+          {displayName}
         </div>
         <div className="mt-2 flex items-center justify-between">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">

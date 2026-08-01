@@ -34,11 +34,11 @@ class CategoryController extends Controller
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:120'], 'color' => ['nullable', 'string', 'max:40'],
+            'name' => ['required', 'string', 'max:120'], 'nameAr' => ['nullable', 'string', 'max:120'], 'color' => ['nullable', 'string', 'max:40'],
             'sortOrder' => ['sometimes', 'integer'], 'active' => ['sometimes', 'boolean'],
         ]);
         $category = $store->categories()->create([
-            'name' => $data['name'], 'color' => $data['color'] ?? null,
+            'name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null, 'color' => $data['color'] ?? null,
             'sort_order' => $data['sortOrder'] ?? 0, 'active' => $data['active'] ?? true,
         ]);
 
@@ -50,11 +50,11 @@ class CategoryController extends Controller
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
         $category = $store->categories()->whereKey($categoryId)->firstOrFail();
         $data = $request->validate([
-            'name' => ['sometimes', 'string', 'max:120'], 'color' => ['nullable', 'string', 'max:40'],
+            'name' => ['sometimes', 'string', 'max:120'], 'nameAr' => ['sometimes', 'nullable', 'string', 'max:120'], 'color' => ['nullable', 'string', 'max:40'],
             'sortOrder' => ['sometimes', 'integer'], 'active' => ['sometimes', 'boolean'],
         ]);
         $category->update(collect($data)->mapWithKeys(fn ($value, $key) => [match ($key) {
-            'sortOrder' => 'sort_order', default => $key,
+            'sortOrder' => 'sort_order', 'nameAr' => 'name_ar', default => $key,
         } => $value])->all());
 
         return response()->json(['data' => CatalogPayload::category($category->refresh())]);

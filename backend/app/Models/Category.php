@@ -11,7 +11,7 @@ class Category extends Model
 {
     use HasUlids, SoftDeletes;
 
-    protected $fillable = ['store_id', 'name', 'color', 'sort_order', 'active'];
+    protected $fillable = ['store_id', 'name', 'name_ar', 'color', 'sort_order', 'active'];
 
     protected function casts(): array
     {

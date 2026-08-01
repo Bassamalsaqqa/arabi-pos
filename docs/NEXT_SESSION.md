@@ -1,5 +1,15 @@
 # Next Session
 
+## 2026-08-01 Palestinian Showcase Catalog
+
+- Added first-class bilingual catalog fields across TypeScript and Laravel: `nameAr` for categories/products/modifiers and bilingual product descriptions.
+- Added locale-aware POS category, product, modifier rendering and Arabic-name product search.
+- Added an idempotent, exact-target command: `php artisan app:seed-showcase-store test main --force`.
+- Added seven Palestinian showcase products, four categories, two modifier groups, stable product media, favicon, app icon, and web manifest.
+- Operational reference: `docs/SHOWCASE_CATALOG.md`.
+- Verification before deployment: frontend build passed; lint passed with 24 existing warnings and no errors; 70 Vitest tests passed; 78 PHPUnit tests passed with 787 assertions and one existing skip.
+- Remaining UX follow-up: owner catalog dialogs still edit the required canonical name only; expose optional Arabic names/descriptions in those dialogs before clients are expected to maintain translations themselves.
+
 Updated: 2026-08-01.
 
 ## Current State

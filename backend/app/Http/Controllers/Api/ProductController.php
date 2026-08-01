@@ -294,7 +294,9 @@ class ProductController extends Controller
         $sometimes = $product ? 'sometimes' : 'required';
 
         return $request->validate([
-            'name' => [$sometimes, 'string', 'max:160'], 'categoryId' => [$sometimes, 'string'],
+            'name' => [$sometimes, 'string', 'max:160'], 'nameAr' => ['nullable', 'string', 'max:160'],
+            'description' => ['nullable', 'string', 'max:2000'], 'descriptionAr' => ['nullable', 'string', 'max:2000'],
+            'categoryId' => [$sometimes, 'string'],
             'price' => [$sometimes, 'numeric', 'min:0', 'max:9999999999.99'], 'cost' => ['nullable', 'numeric', 'min:0'],
             'sku' => ['nullable', 'string', 'max:80', Rule::unique('products')->where('store_id', $store->id)->ignore($product?->id)],
             'barcode' => ['nullable', 'string', 'max:80', Rule::unique('products')->where('store_id', $store->id)->ignore($product?->id)],
@@ -325,7 +327,8 @@ class ProductController extends Controller
     private function attributes(array $data, ?float $stockQty = null): array
     {
         $map = [
-            'categoryId' => 'category_id', 'imageUrl' => 'image_url', 'trackStock' => 'track_stock',
+            'categoryId' => 'category_id', 'nameAr' => 'name_ar', 'descriptionAr' => 'description_ar',
+            'imageUrl' => 'image_url', 'trackStock' => 'track_stock',
             'lowStockThreshold' => 'low_stock_threshold', 'productType' => 'product_type', 'soldOut' => 'sold_out',
         ];
         $attributes = [];
@@ -345,7 +348,7 @@ class ProductController extends Controller
             $query->where('category_id', $categoryId);
         }
         if ($search = trim((string) $request->query('search'))) {
-            $query->where(fn (Builder $q) => $q->where('name', 'like', "%{$search}%")
+            $query->where(fn (Builder $q) => $q->where('name', 'like', "%{$search}%")->orWhere('name_ar', 'like', "%{$search}%")
                 ->orWhere('sku', 'like', "%{$search}%")->orWhere('barcode', 'like', "%{$search}%"));
         }
         if ($request->query('active') === 'active') {

@@ -219,6 +219,7 @@ export interface Category {
   id: ID;
   storeId: ID;
   name: string;
+  nameAr?: string;
   color?: string; // hsl token or hex; UI only
   sortOrder: number;
   active: boolean;
@@ -239,6 +240,9 @@ export interface Product {
   storeId: ID;
   categoryId: ID;
   name: string;
+  nameAr?: string;
+  description?: string;
+  descriptionAr?: string;
   price: number;
   cost?: number; // estimated cost — used for rough profit
   sku?: string;
@@ -279,6 +283,7 @@ export interface ModifierGroup {
   id: ID;
   storeId: ID;
   name: string;
+  nameAr?: string;
   selectionType: ModifierSelectionType;
   required: boolean;
   minSelect?: number;
@@ -290,6 +295,7 @@ export interface ModifierOption {
   id: ID;
   groupId: ID;
   name: string;
+  nameAr?: string;
   priceDelta: number;
 }
 

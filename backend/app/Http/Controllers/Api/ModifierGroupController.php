@@ -31,7 +31,7 @@ class ModifierGroupController extends Controller
         $group = DB::transaction(function () use ($store, $data): ModifierGroup {
             $group = $store->modifierGroups()->create($this->attributes($data));
             foreach ($data['options'] ?? [] as $option) {
-                $group->options()->create(['name' => $option['name'], 'price_delta' => $option['priceDelta']]);
+                $group->options()->create(['name' => $option['name'], 'name_ar' => $option['nameAr'] ?? null, 'price_delta' => $option['priceDelta']]);
             }
 
             return $group->load('options');
@@ -69,8 +69,8 @@ class ModifierGroupController extends Controller
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
         $group = $store->modifierGroups()->whereKey($groupId)->firstOrFail();
-        $data = $request->validate(['name' => ['required', 'string', 'max:120'], 'priceDelta' => ['required', 'numeric']]);
-        $option = $group->options()->create(['name' => $data['name'], 'price_delta' => $data['priceDelta']]);
+        $data = $request->validate(['name' => ['required', 'string', 'max:120'], 'nameAr' => ['nullable', 'string', 'max:120'], 'priceDelta' => ['required', 'numeric']]);
+        $option = $group->options()->create(['name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null, 'price_delta' => $data['priceDelta']]);
 
         return response()->json(['data' => CatalogPayload::modifierOption($option)], 201);
     }
@@ -90,10 +90,11 @@ class ModifierGroupController extends Controller
         $required = $partial ? 'sometimes' : 'required';
         $data = $request->validate([
             'name' => [$required, 'string', 'max:120'],
+            'nameAr' => ['nullable', 'string', 'max:120'],
             'selectionType' => [$required, Rule::in(['single', 'multiple'])],
             'required' => [$required, 'boolean'], 'minSelect' => ['nullable', 'integer', 'min:0'],
             'maxSelect' => ['nullable', 'integer', 'min:1'], 'options' => ['sometimes', 'array'],
-            'options.*.name' => ['required', 'string', 'max:120'], 'options.*.priceDelta' => ['required', 'numeric'],
+            'options.*.name' => ['required', 'string', 'max:120'], 'options.*.nameAr' => ['nullable', 'string', 'max:120'], 'options.*.priceDelta' => ['required', 'numeric'],
         ]);
         if (isset($data['minSelect'], $data['maxSelect']) && $data['minSelect'] > $data['maxSelect']) {
             throw ValidationException::withMessages(['maxSelect' => ['Maximum selections must be at least the minimum.']]);
@@ -107,7 +108,7 @@ class ModifierGroupController extends Controller
         $attributes = [];
         foreach (collect($data)->except('options') as $key => $value) {
             $attributes[match ($key) {
-                'selectionType' => 'selection_type', 'minSelect' => 'min_select', 'maxSelect' => 'max_select', default => $key
+                'selectionType' => 'selection_type', 'nameAr' => 'name_ar', 'minSelect' => 'min_select', 'maxSelect' => 'max_select', default => $key
             }] = $value;
         }
 

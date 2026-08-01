@@ -14,7 +14,7 @@ class Product extends Model
     use HasUlids, SoftDeletes;
 
     protected $fillable = [
-        'store_id', 'category_id', 'name', 'price', 'cost', 'sku', 'barcode', 'image_url',
+        'store_id', 'category_id', 'name', 'name_ar', 'description', 'description_ar', 'price', 'cost', 'sku', 'barcode', 'image_url',
         'active', 'sold_out', 'track_stock', 'stock_qty', 'low_stock_threshold', 'unit', 'product_type', 'recipe',
     ];
 

@@ -11,7 +11,7 @@ class ModifierOption extends Model
 {
     use HasUlids, SoftDeletes;
 
-    protected $fillable = ['modifier_group_id', 'name', 'price_delta'];
+    protected $fillable = ['modifier_group_id', 'name', 'name_ar', 'price_delta'];
 
     protected function casts(): array
     {

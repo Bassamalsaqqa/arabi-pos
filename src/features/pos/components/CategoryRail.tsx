@@ -2,6 +2,7 @@ import type { Category, Product } from "@/types";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { LayoutGrid } from "lucide-react";
+import { catalogName } from "@/utils/catalog";
 
 interface CategoryRailProps {
   categories: Category[];
@@ -11,7 +12,7 @@ interface CategoryRailProps {
 }
 
 export function CategoryRail({ categories, products, activeCategoryId, onSelect }: CategoryRailProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   return (
     <aside className="col-span-3 lg:col-span-2 surface-panel p-2 overflow-y-auto scroll-soft">
@@ -30,7 +31,7 @@ export function CategoryRail({ categories, products, activeCategoryId, onSelect 
             key={category.id}
             active={active}
             onClick={() => onSelect(category.id)}
-            label={category.name}
+            label={catalogName(category, locale)}
             count={count}
             leading={
               <span

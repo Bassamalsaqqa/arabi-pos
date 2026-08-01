@@ -141,6 +141,7 @@ export default function PosPage() {
       const query = search.trim().toLowerCase();
       nextProducts = nextProducts.filter((product) =>
         product.name.toLowerCase().includes(query) ||
+        product.nameAr?.toLowerCase().includes(query) ||
         product.sku?.toLowerCase().includes(query) ||
         product.barcode?.toLowerCase().includes(query),
       );

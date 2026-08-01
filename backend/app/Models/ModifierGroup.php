@@ -13,7 +13,7 @@ class ModifierGroup extends Model
 {
     use HasUlids, SoftDeletes;
 
-    protected $fillable = ['store_id', 'name', 'selection_type', 'required', 'min_select', 'max_select'];
+    protected $fillable = ['store_id', 'name', 'name_ar', 'selection_type', 'required', 'min_select', 'max_select'];
 
     protected function casts(): array
     {

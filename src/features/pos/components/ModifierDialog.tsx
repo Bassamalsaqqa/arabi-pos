@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ModifierGroup, OrderItemModifier, Product } from "@/types";
+import { catalogName } from "@/utils/catalog";
 
 interface ModifierDialogProps {
   product: Product | null;
@@ -13,7 +14,7 @@ interface ModifierDialogProps {
 }
 
 export function ModifierDialog({ product, groups, onClose, onConfirm }: ModifierDialogProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const money = useMoney();
   const productGroups = useMemo(
     () => (product ? groups.filter((group) => product.modifierGroupIds.includes(group.id)) : []),
@@ -47,7 +48,7 @@ export function ModifierDialog({ product, groups, onClose, onConfirm }: Modifier
       for (const optionId of selected[group.id] ?? []) {
         const option = group.options.find((item) => item.id === optionId);
         if (option) {
-          modifiers.push({ groupId: group.id, optionId: option.id, name: option.name, priceDelta: option.priceDelta });
+          modifiers.push({ groupId: group.id, optionId: option.id, name: catalogName(option, locale), priceDelta: option.priceDelta });
         }
       }
     }
@@ -58,13 +59,13 @@ export function ModifierDialog({ product, groups, onClose, onConfirm }: Modifier
     <Dialog open={!!product} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{product?.name}</DialogTitle>
+          <DialogTitle>{product ? catalogName(product, locale) : ""}</DialogTitle>
         </DialogHeader>
         <div className="space-y-5 max-h-[60vh] overflow-y-auto scroll-soft">
           {productGroups.map((group) => (
             <div key={group.id}>
               <div className="flex items-center justify-between mb-2">
-                <div className="font-semibold">{group.name}</div>
+                <div className="font-semibold">{catalogName(group, locale)}</div>
                 <div className="text-xs text-muted-foreground">
                   {group.required ? t("common.required") : t("common.optional")} • {group.selectionType === "single" ? t("modifiers.single") : t("modifiers.multiple")}
                 </div>
@@ -80,7 +81,7 @@ export function ModifierDialog({ product, groups, onClose, onConfirm }: Modifier
                         isSelected ? "border-primary bg-primary-soft" : "hover:border-primary/40"
                       }`}
                     >
-                      <div className="font-medium text-sm">{option.name}</div>
+                      <div className="font-medium text-sm">{catalogName(option, locale)}</div>
                       {option.priceDelta !== 0 && (
                         <div className="text-xs text-muted-foreground num mt-0.5">+ {money(option.priceDelta)}</div>
                       )}

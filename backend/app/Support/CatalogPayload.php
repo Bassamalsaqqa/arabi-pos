@@ -13,7 +13,7 @@ class CatalogPayload
     public static function category(Category $category): array
     {
         return [
-            'id' => $category->id, 'storeId' => $category->store_id, 'name' => $category->name,
+            'id' => $category->id, 'storeId' => $category->store_id, 'name' => $category->name, 'nameAr' => $category->name_ar,
             'color' => $category->color, 'sortOrder' => $category->sort_order, 'active' => $category->active,
         ];
     }
@@ -24,7 +24,9 @@ class CatalogPayload
 
         return [
             'id' => $product->id, 'storeId' => $product->store_id, 'categoryId' => $product->category_id,
-            'name' => $product->name, 'price' => $product->price, 'cost' => $product->cost,
+            'name' => $product->name, 'nameAr' => $product->name_ar,
+            'description' => $product->description, 'descriptionAr' => $product->description_ar,
+            'price' => $product->price, 'cost' => $product->cost,
             'sku' => $product->sku, 'barcode' => $product->barcode, 'imageUrl' => $product->image_url,
             'active' => $product->active, 'soldOut' => $product->sold_out,
             'modifierGroupIds' => $product->modifierGroups->pluck('id')->values()->all(),
@@ -39,7 +41,7 @@ class CatalogPayload
         $group->loadMissing('options');
 
         return [
-            'id' => $group->id, 'storeId' => $group->store_id, 'name' => $group->name,
+            'id' => $group->id, 'storeId' => $group->store_id, 'name' => $group->name, 'nameAr' => $group->name_ar,
             'selectionType' => $group->selection_type, 'required' => $group->required,
             'minSelect' => $group->min_select, 'maxSelect' => $group->max_select,
             'options' => $group->options->map(self::modifierOption(...))->values()->all(),
@@ -50,7 +52,7 @@ class CatalogPayload
     {
         return [
             'id' => $option->id, 'groupId' => $option->modifier_group_id,
-            'name' => $option->name, 'priceDelta' => $option->price_delta,
+            'name' => $option->name, 'nameAr' => $option->name_ar, 'priceDelta' => $option->price_delta,
         ];
     }
 
