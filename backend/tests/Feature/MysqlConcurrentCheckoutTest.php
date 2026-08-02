@@ -11,8 +11,10 @@ use App\Models\User;
 use App\Support\CheckoutService;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\Concurrency;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
+#[Group('mysql-concurrency')]
 class MysqlConcurrentCheckoutTest extends TestCase
 {
     use DatabaseTruncation;

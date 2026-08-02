@@ -13,7 +13,7 @@ Updated: 2026-08-02.
 - Admin-readiness pass is deployed: subscription plans carry editable Arabic/English names, descriptions, and feature lists; tenant operations use a fixed, bilingual table with ILS recurring revenue; the platform dashboard surfaces overdue/suspended/trial exceptions; platform settings control password minimum and the default duration for future trials.
 - Deployment verification: health/API routing and both SPA roots return the expected content types; authenticated admin reads confirm 3/3 bilingual plans, one intact tenant, minimum password length 6, and default trial duration 14. Local browser E2E passed with no failed tests.
 - Per-store public-menu color customization and canonical app favicon/manifest inheritance are deployed. Production confirms independent settings for both test-tenant stores, a complete five-color public payload for `test-store`, shared favicon assets, healthy API/database state, and intact menu routing. The pass also repairs CI-only tenant typing and PHPUnit empty-suite configuration.
-- CI database isolation uses transaction-based refresh for ordinary feature tests and table truncation for the process-concurrency checkout test. Do not use whole-schema rollback isolation for that test: its child processes require committed fixtures, and rollback teardown can corrupt the remaining MySQL suite state.
+- CI database isolation runs transaction-based MySQL feature tests and the table-truncated process-concurrency checkout test in separate PHPUnit invocations. Keep that boundary: child processes require committed fixtures, while mixing them into the transaction suite leaks rows; whole-schema rollback can also corrupt later MySQL tests.
 
 ## Next Actions
 
