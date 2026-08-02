@@ -133,7 +133,7 @@ Invariants:
 
 TypeScript source types: `Store`, `StoreSettings`, `StoreThemeSettings`, `StoreSidebarSettings`, `StoreLocale`, `PaymentMethod`
 
-### GET `/api/store/current`
+### GET `/api/v1/store`
 
 Response:
 
@@ -166,7 +166,7 @@ Optional fields:
 }
 ```
 
-### PATCH `/api/store/current`
+### PATCH `/api/v1/store`
 
 Request:
 
@@ -180,7 +180,7 @@ Response:
 Store
 ```
 
-### GET `/api/store/settings`
+### GET `/api/v1/store/settings`
 
 Response:
 
@@ -204,7 +204,7 @@ Required settings groups:
 }
 ```
 
-### PATCH `/api/store/settings`
+### PATCH `/api/v1/store/settings`
 
 Request:
 
@@ -220,12 +220,9 @@ StoreSettings
 
 Additional lookup endpoints:
 
-- GET `/api/store/currencies` -> `Currency[]`
-- GET `/api/store/locales` -> `StoreLocale[]`
-- GET `/api/store/payment-methods` -> `PaymentMethod[]`
-- GET `/api/store/business-type-presets` -> `string[]`
-- GET `/api/store/category-presets` -> `string[]`
-- GET `/api/store/users` -> `User[]`
+- Currency, locale, payment-method, business-type, and category preset lists are
+  frontend service constants in the MVP; they do not have network endpoints.
+- GET `/api/v1/users` -> `User[]`
 
 Invariants:
 
@@ -256,11 +253,11 @@ Optional fields:
 
 Endpoints:
 
-- GET `/api/categories` -> `Category[]`
-- GET `/api/categories/colors` -> `string[]`
-- POST `/api/categories`
-- PATCH `/api/categories/{id}`
-- PATCH `/api/categories/{id}/deactivate`
+- GET `/api/v1/categories` -> `Category[]`
+- GET `/api/v1/categories/colors` -> `string[]`
+- POST `/api/v1/categories`
+- PATCH `/api/v1/categories/{id}`
+- DELETE `/api/v1/categories/{id}` -> audited deactivation, not hard deletion
 
 Create request:
 
@@ -383,13 +380,13 @@ TypeScript source types: `ModifierGroup`, `ModifierOption`, `ModifierSelectionTy
 
 Endpoints:
 
-- GET `/api/modifier-groups` -> `ModifierGroup[]`
-- GET `/api/modifier-groups?ids[]=id` -> `ModifierGroup[]`
-- POST `/api/modifier-groups`
-- PATCH `/api/modifier-groups/{id}`
-- PATCH `/api/modifier-groups/{id}/deactivate`
-- POST `/api/modifier-groups/{groupId}/options`
-- PATCH `/api/modifier-groups/{groupId}/options/{optionId}/deactivate`
+- GET `/api/v1/modifier-groups` -> `ModifierGroup[]`
+- GET `/api/v1/modifier-groups?ids=id1,id2` -> `ModifierGroup[]`
+- POST `/api/v1/modifier-groups`
+- PATCH `/api/v1/modifier-groups/{id}`
+- DELETE `/api/v1/modifier-groups/{id}` -> audited deactivation, not hard deletion
+- POST `/api/v1/modifier-groups/{groupId}/options`
+- DELETE `/api/v1/modifier-groups/{groupId}/options/{optionId}` -> audited deactivation, not hard deletion
 
 Create group request:
 
@@ -1188,14 +1185,15 @@ Important invariants:
 - sent transfers cannot be cancelled or edited;
 - transfer/receipt history is append-only and never hard deleted.
 
-## Remaining Backend Blockers
+## Known Contract Boundaries
 
 - Held tickets are a separate `HeldOrder` resource. Completed `Order` creation
   always requires `cashSessionId`; held-ticket creation has no payment or stock
   effect and does not require a cash session.
-- Cash session stats in the mock include fallback date-based matching for old seed orders without `cashSessionId`. Backend should rely on explicit `cashSessionId` for completed orders.
-- Card payment authorization details are not modeled yet.
-- Fiscal receipt compliance, receipt printing layout, and receipt settings remain placeholders.
+- Card tender records bookkeeping only; external terminal authorization details
+  are not modeled.
+- Browser receipt layout and settings are implemented, but jurisdiction-specific
+  fiscal receipt compliance and e-invoicing remain outside the MVP contract.
 # Public Online Menu
 
 TypeScript owner type: `StoreOnlineMenu` in `src/types/index.ts`.

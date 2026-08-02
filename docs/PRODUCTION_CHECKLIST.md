@@ -1,6 +1,6 @@
 # Production Release Gates
 
-Updated: 2026-08-01.
+Updated: 2026-08-02.
 
 `PASS` has reproducible evidence. `READY` requires the target environment.
 `BLOCKED` requires external access, hardware, or an operating pilot.
@@ -9,13 +9,14 @@ Updated: 2026-08-01.
 
 | Gate | Status | Evidence / next action |
 |---|---|---|
-| Frontend typecheck, tests, lint and build | PASS | 70 tests; zero lint errors |
-| Laravel tests and formatting | PASS | 78 tests / 787 assertions; Pint passes |
+| Frontend typecheck, tests, lint and build | PASS | 74 tests; zero lint errors; production build passed |
+| Laravel SQLite and MySQL tests | PASS | SQLite 84 tests / 840 assertions; MySQL transaction and concurrency suites passed |
 | Real-API critical browser paths | PASS | Ten merchant/admin, theme and responsive workflows |
 | Tenant scope and financial integrity | PASS | Feature tests cover scope, locks, snapshots and idempotency |
 | Arabic RTL, English LTR and Western digits | PASS | Provider, formatters, unit and browser geometry coverage |
 | Theme/sidebar settings contract | PASS | Live on Hostinger; global variables, manual/native controls and persistence coverage |
 | Hostinger build and same-origin routing | PASS | Live health JSON, API JSON 404 and SPA fallback |
+| GitHub Actions | PASS | Run `30739467844`: frontend, SQLite, MySQL and 10 E2E workflows |
 
 ## Operations
 

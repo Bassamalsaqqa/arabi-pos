@@ -16,6 +16,7 @@ Reference documents:
 - `HOSTINGER_DEPLOYMENT.md` - first deployment, recovery, and hosting constraints.
 - `UI_BILINGUAL_ACCEPTANCE.md` - Arabic/English, RTL/LTR, and device acceptance.
 - `DEPENDENCY_SECURITY.md` - dependency audit decisions and accepted advisory.
+- `PASSWORD_POLICY.md` - configurable merchant password policy and safeguards.
 - `SHOWCASE_CATALOG.md` - controlled Palestinian showcase seed and assets.
 - `ONLINE_MENU_SPEC.md` - approved public menu and WhatsApp handoff contract.
 

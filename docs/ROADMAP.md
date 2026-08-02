@@ -15,11 +15,10 @@ Completed MVP capabilities are summarized in `PRODUCTION_READINESS.md`. This fil
 
 Build only from observed pilot demand:
 
-1. Deliver the approved online-menu slice in `ONLINE_MENU_SPEC.md` without creating financial orders.
-2. Expose bilingual catalog names/descriptions in owner edit dialogs.
-3. For food-service pilots, design ingredient recipes, waste, and kitchen workflow as one transactional phase.
-4. For retail pilots, evaluate variants/units, weighted sales, batches, and expiry.
-5. Consider direct printer/card/scale integrations only after selecting supported hardware and providers.
+1. For food-service pilots, design ingredient recipes, waste, and kitchen workflow as one transactional phase.
+2. For retail pilots, evaluate variants/units, weighted sales, batches, and expiry.
+3. Consider direct printer/card/scale integrations only after selecting supported hardware and providers.
+4. Consider menu custom domains, analytics, or confirmed online ordering only from demonstrated commercial demand and as separate capabilities.
 
 ## Engineering Follow-Up
 
@@ -29,10 +28,4 @@ Build only from observed pilot demand:
 
 Do not expand scope ahead of pilot evidence. New financial or inventory features require API contracts, transactional/idempotent backend behavior, tests, documentation, and deployment evidence.
 
-Online Menu with WhatsApp Handoff is implemented as an optional plan capability. Future commercial extensions may add custom domains, analytics, or confirmed online ordering only as separate capabilities; do not blur WhatsApp requests into confirmed POS orders.
-## Admin Readiness (Completed 2026-08-01)
-
-- Plan commercial content is editable in Arabic and English, including descriptions and feature bullets.
-- Tenant operations table exposes identity, owner contact, usage, plan, status, ILS recurring revenue, creation date, and account action.
-- Platform overview prioritizes subscriptions, overdue invoice value, and trials requiring attention.
-- Platform settings control minimum password length and default trial duration for future subscriptions.
+Online Menu with WhatsApp Handoff is implemented as an optional plan capability; do not blur WhatsApp requests into confirmed POS orders.

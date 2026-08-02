@@ -1,6 +1,6 @@
 # Production Readiness
 
-Last reviewed: 2026-08-01.
+Last reviewed: 2026-08-02.
 
 ## Decision
 
@@ -32,7 +32,7 @@ approved for unrestricted client onboarding until the external release gates in
 | Customers | DONE | Profiles, debt, aging, payments and store-credit ledger |
 | Back office | DONE | Suppliers, bills, expenses, daily/range reports and CSV |
 | Platform admin | DONE | Tenants, branches, plans, subscriptions, invoices, policy and audit |
-| Deployment | DONE | Shared-host package, same-origin routing, backups and live health checks |
+| Deployment | DONE | Shared-host package, same-origin POS/menu routing and live health checks |
 | Receipt software | DONE | 58/80 mm layout, browser print, audited reprints and scanner diagnostics |
 
 ## Not Complete
@@ -61,17 +61,21 @@ goods kiosk pilot.
 
 ## Verified Baseline
 
-Latest complete checkpoint before this review:
+Latest complete checkpoint:
 
 - Frontend strict TypeScript passed.
-- Vitest: 70 tests passed.
+- Vitest: 74 tests passed.
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.
-- Production and Hostinger package builds passed.
-- Laravel: 78 tests, 787 assertions, one MySQL-only concurrency skip.
+- Production build passed; the latest Hostinger package is deployed.
+- Laravel SQLite: 84 tests and 840 assertions with one MySQL-only skip.
+- GitHub MySQL 8.4: transaction-isolated suite and process-concurrency checkout
+  suite both passed.
 - Ten real-API Playwright workflows passed, including persisted theme controls
   and Arabic/English phone/tablet overflow checks.
 - Live health/database, JSON 404, SPA routing, authentication, settings and
-  audited receipt reprint checks passed.
+  public-menu routing checks passed.
+- GitHub Actions run `30739467844` passed frontend, SQLite backend, MySQL
+  backend, and E2E jobs at checkpoint `24ddb89`.
 
 Use `PRODUCTION_CHECKLIST.md` for current release gates and
 `UI_BILINGUAL_ACCEPTANCE.md` for visual/device acceptance.

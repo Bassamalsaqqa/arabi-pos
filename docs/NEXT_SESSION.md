@@ -14,15 +14,27 @@ Updated: 2026-08-02.
 - Deployment verification: health/API routing and both SPA roots return the expected content types; authenticated admin reads confirm 3/3 bilingual plans, one intact tenant, minimum password length 6, and default trial duration 14. Local browser E2E passed with no failed tests.
 - Per-store public-menu color customization and canonical app favicon/manifest inheritance are deployed. Production confirms independent settings for both test-tenant stores, a complete five-color public payload for `test-store`, shared favicon assets, healthy API/database state, and intact menu routing. The pass also repairs CI-only tenant typing and PHPUnit empty-suite configuration.
 - CI database isolation runs transaction-based MySQL feature tests and the table-truncated process-concurrency checkout test in separate PHPUnit invocations. Keep that boundary: child processes require committed fixtures, while mixing them into the transaction suite leaks rows; whole-schema rollback can also corrupt later MySQL tests.
+- Save-point decision: software and CI are green for a controlled one-store
+  pilot, but client data and broad onboarding remain blocked by the operational
+  gates below. Latest fully green CI checkpoint before this documentation pass
+  is `24ddb89` / GitHub Actions run `30739467844`.
 
 ## Next Actions
 
 1. Rotate exposed setup credentials before client data.
-2. Configure monitoring and encrypted off-host backups.
-3. Complete Android/iOS QR-to-WhatsApp acceptance for `menu.palsync.net`.
-4. Perform restore, rollback, hardware, and bilingual device acceptance.
-5. Run the seven-day one-store reconciliation pilot.
-6. Decide whether bilingual catalog fields become mandatory after existing client records have been audited; the editor and API fields already exist.
+2. Configure external monitoring for POS, API health, and a published menu;
+   assign an alert owner and log-review routine.
+3. Automate encrypted off-host database/application backups and complete an
+   isolated restore plus previous-release rollback drill.
+4. Complete Android/iOS QR-to-WhatsApp, Arabic/English target-device, receipt
+   printer, barcode scanner, label, and cash-drawer acceptance as applicable.
+5. Obtain local receipt, tax, privacy, retention, and fiscal review.
+6. Run the seven-day one-store pilot and reconcile every shift, tender, cash
+   session, refund, expense, debt, stock movement, and report.
+7. Review the accepted React Router RSC-only advisory when a patched stable
+   release exists; update GitHub actions when maintained versions remove the
+   current Node-runtime deprecation annotation.
+8. Decide whether bilingual catalog fields become mandatory after existing client records have been audited; the editor and API fields already exist.
 
 ## Rules
 

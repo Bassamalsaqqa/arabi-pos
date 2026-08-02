@@ -2,9 +2,9 @@
 
 ## Project Shape
 
-This is a Vite React POS app using TypeScript, React Query, Tailwind, shadcn/ui primitives, and local mock API services. The app currently stays frontend-only: do not add Supabase and do not connect to a real backend until explicitly requested.
+This is a Vite React POS app using TypeScript, React Query, Tailwind, shadcn/ui primitives, a Laravel JSON API, and explicit local mock services for demos/tests. Production uses the Laravel API and MySQL; do not add Supabase or another backend architecture unless explicitly requested.
 
-Production backend work is now explicitly authorized. The target is documented
+The production topology is documented
 in `docs/PRODUCTION_READINESS.md` and `docs/ROADMAP.md`: React at
 `https://pos.palsync.net/`, Laravel JSON API at `/api/v1`, and MySQL on a
 Hostinger shared Web hosting, with static React assets in `public_html`, Laravel
@@ -56,7 +56,7 @@ process is required. Mock mode remains demo/test-only and must be explicitly sel
 ## Store Configuration
 
 - Store identity, logo, sidebar text, sidebar colors, and theme colors are part of the `Store` settings contract.
-- Settings should persist through `api.store.updateStore` while the app remains mock-backed.
+- Settings persist through `api.store.updateStore`; remote mode writes Laravel and explicit mock mode writes the mock service.
 - The sidebar should render from store settings with safe fallbacks.
 
 ## Verification

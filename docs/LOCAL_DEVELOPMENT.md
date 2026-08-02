@@ -56,7 +56,14 @@ unnecessary.
 
 An additional local MariaDB test database, `arabi_pos_test`, is used for
 MySQL-family transaction checks. CI also runs the Laravel suite against MySQL
-8.4 in addition to SQLite.
+8.4 in addition to SQLite. The MySQL job intentionally runs ordinary feature
+tests and the process-concurrency checkout test separately because they require
+different database isolation:
+
+```bash
+php artisan test --exclude-group=mysql-concurrency
+php artisan test --group=mysql-concurrency
+```
 
 Never deploy these development credentials or copy the local SQLite database to
 Hostinger. Production credentials are created interactively and require at
@@ -78,6 +85,10 @@ cd backend
 vendor\bin\pint --test
 php artisan test
 ```
+
+The default local `php artisan test` uses SQLite and skips the MySQL-only
+concurrency case. Use the split commands above with a dedicated MySQL test
+database when validating process concurrency.
 
 The development seed is idempotent and revokes existing tokens for its fixture
 accounts. Run it again whenever those local accounts need to be reset.

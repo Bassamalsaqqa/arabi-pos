@@ -1,6 +1,6 @@
 # UI And Bilingual Acceptance
 
-Updated: 2026-08-01.
+Updated: 2026-08-02.
 
 ## Automated Coverage
 
@@ -16,6 +16,7 @@ Updated: 2026-08-01.
 | Manual color entry | PASS | Valid `#RRGGBB` updates preview; invalid partial input is not applied |
 | Sidebar colors in light/dark | PASS | Store palette now applies in both color modes |
 | Theme persistence | PASS | Real-API browser test saves, reloads, verifies and restores colors |
+| Public menu theme | PASS | Store-scoped five-color payload, readable derived foregrounds and shared app icons |
 | Responsive root geometry | PASS | Arabic/English dashboard, POS and settings at 375 px and 768 px have no horizontal overflow |
 
 ## Manual Target-Device Matrix
@@ -30,6 +31,7 @@ Complete each row in both Arabic and English.
 | Catalog and inventory tables/forms | PENDING | PENDING | PENDING |
 | Cash, debt, supplier and report workflows | PENDING | PENDING | PENDING |
 | Store and platform settings | PENDING | PENDING | PENDING |
+| Public menu, modifiers, cart and WhatsApp handoff | PENDING | PENDING | PENDING |
 
 ## Acceptance Procedure
 
@@ -45,6 +47,8 @@ Complete each row in both Arabic and English.
 10. Complete cash, card, debt, hold/resume, refund and close-session workflows.
 11. Print Arabic and English 58 mm and 80 mm receipts on target hardware.
 12. Record browser, OS, device, printer/scanner model, result and evidence.
+13. Scan the public-menu QR on Android and iOS; verify colors, both languages,
+    modifiers, totals, table identifier, and the unconfirmed WhatsApp wording.
 
 ## Remaining Visual Risks
 

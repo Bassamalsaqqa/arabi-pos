@@ -11,10 +11,12 @@ contract. Remote mode covers identity, tenant/store administration, catalog,
 inventory, cash sessions, POS checkout, refunds/voids, customers/debts,
 expenses, suppliers/bills, daily reports, and platform billing administration.
 
-Production runtime and Hostinger deployment assets are implemented, but the app
-is not approved for client data until the external staging, restore, rollback,
-hardware, accessibility, and controlled-pilot gates in
-`docs/PRODUCTION_CHECKLIST.md` pass. No Supabase is used.
+Production runtime is deployed on Hostinger and the software/CI baseline is
+green. The app is approved for demos and internal acceptance, and is ready for
+a controlled one-store pilot after the credential, monitoring, restore,
+hardware, legal, and bilingual device gates in
+`docs/PRODUCTION_CHECKLIST.md` pass. Broad client onboarding remains blocked
+until seven operating days reconcile. No Supabase is used.
 
 ## Stack
 

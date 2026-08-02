@@ -4,13 +4,12 @@ Laravel JSON API for the Arabi POS React application.
 
 ## Status
 
-Phase 0 foundation only. The implemented contract is currently:
-
-- `GET /api/v1/health`
-- JSON responses for all `/api/*` errors
-
-No business endpoint is production-ready yet. Follow
-`../docs/ROADMAP.md` and `../docs/NEXT_SESSION.md`.
+The Laravel API implements the current MVP contract for identity, tenant/store
+administration, catalog and inventory, POS transactions, cash control,
+customers, suppliers, reports, platform billing, and the public online menu.
+It is deployed as a same-origin `/api/v1` application on Hostinger shared
+hosting. Current release limits and external pilot gates are tracked in
+`../docs/PRODUCTION_READINESS.md` and `../docs/PRODUCTION_CHECKLIST.md`.
 
 ## Local Setup
 

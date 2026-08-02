@@ -1,10 +1,11 @@
 # Hostinger Shared-Hosting Quick Update
 
-Updated: 2026-07-30.
+Updated: 2026-08-02.
 
 This is the short release procedure for the current production layout:
 
 - Public web root: `~/domains/palsync.net/public_html/pos`
+- Public menu root: `~/domains/palsync.net/public_html/menu`
 - Private Laravel backend: `~/domains/palsync.net/arabi-pos/backend`
 - Live URL: `https://pos.palsync.net`
 
@@ -75,9 +76,11 @@ Back in the local Command Prompt:
 
 ```bat
 tar -C .build\hostinger-shared\public_html -cf - . | ssh -p 65002 u556956644@89.116.192.222 "tar -C ~/domains/palsync.net/public_html/pos -xf -"
+tar -C .build\hostinger-shared\menu_public_html -cf - . | ssh -p 65002 u556956644@89.116.192.222 "tar -C ~/domains/palsync.net/public_html/menu -xf -"
 curl -i https://pos.palsync.net/api/v1/health
 curl -i https://pos.palsync.net/products
 curl -i https://pos.palsync.net/api/unknown
+curl -i https://menu.palsync.net/test-store
 ```
 
 Expected:
@@ -85,6 +88,8 @@ Expected:
 - Health returns `200` and JSON with `"database":"ok"`.
 - `/products` returns `200` and the React `index.html`.
 - `/api/unknown` returns `404` with JSON, not Hostinger HTML.
+- The menu slug returns `200` and the menu React `index.html`; replace
+  `test-store` with a known published acceptance slug when needed.
 
 Open the site in a private browser window and verify:
 

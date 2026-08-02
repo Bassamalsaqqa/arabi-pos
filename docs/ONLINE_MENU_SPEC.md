@@ -1,6 +1,9 @@
 # Online Menu And WhatsApp Handoff
 
-Status: deployed and production-smoke-tested on 2026-08-01. The owner completed an initial physical menu test; broader Android/iOS device acceptance remains an operational release check.
+Status: deployed and production-smoke-tested through 2026-08-02, including
+per-store appearance and shared app icons. The owner completed an initial
+physical menu test; broader Android/iOS device acceptance remains an
+operational release check.
 
 ## Product Boundary
 

@@ -1,6 +1,6 @@
 # Password Policy
 
-Updated: 2026-07-26.
+Updated: 2026-08-02.
 
 - Merchant passwords default to a minimum of 6 characters.
 - Platform administrators may set the minimum from 6 through 64 at
@@ -13,5 +13,5 @@ Updated: 2026-07-26.
 - Login throttling, account suspension, hashed passwords, token revocation,
   staff PIN isolation, and manager approvals remain unchanged.
 
-Deploy migration `2026_07_26_110000_create_platform_settings.php` before using
-the control.
+Migration `2026_07_26_110000_create_platform_settings.php` is deployed. Future
+environments must run all migrations before exposing the control.
