@@ -9,13 +9,13 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CheckoutService;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\Concurrency;
 use Tests\TestCase;
 
 class MysqlConcurrentCheckoutTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     public function test_concurrent_duplicate_checkout_commits_once(): void
     {

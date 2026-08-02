@@ -1,18 +1,19 @@
 # Next Session
 
-Updated: 2026-08-01.
+Updated: 2026-08-02.
 
 ## State
 
 - Controlled one-store pilot software is deployed at `https://pos.palsync.net/`.
 - Runtime is static React plus same-origin Laravel `/api/v1` and Hostinger MySQL.
 - Latest deployed application checkpoint: `cae9783` (per-store online-menu theming and shared app icons), deployed to Hostinger on 2026-08-02.
-- Local baseline after online-menu hardening is green: strict TypeScript, dual production/Hostinger builds, 74 Vitest tests, lint with zero errors/24 existing warnings, and 83 PHPUnit tests/827 assertions with one skip.
+- Local baseline after online-menu hardening is green: strict TypeScript, production build, 74 Vitest tests, lint with zero errors/24 existing warnings, 84 PHPUnit tests/840 assertions with one MySQL-only skip, and 10 Playwright workflows.
 - Online Menu with WhatsApp Handoff is live and verified at `https://menu.palsync.net/test-store`. Trial/Pro include it, Basic excludes it, and system admin can change this per plan. The showcase tenant is on Pro; acceptance-test catalog rows are retained internally but hidden from the public menu.
 - Showcase catalog is installed only in tenant `test`, store `main`; see `SHOWCASE_CATALOG.md`.
 - Admin-readiness pass is deployed: subscription plans carry editable Arabic/English names, descriptions, and feature lists; tenant operations use a fixed, bilingual table with ILS recurring revenue; the platform dashboard surfaces overdue/suspended/trial exceptions; platform settings control password minimum and the default duration for future trials.
 - Deployment verification: health/API routing and both SPA roots return the expected content types; authenticated admin reads confirm 3/3 bilingual plans, one intact tenant, minimum password length 6, and default trial duration 14. Local browser E2E passed with no failed tests.
 - Per-store public-menu color customization and canonical app favicon/manifest inheritance are deployed. Production confirms independent settings for both test-tenant stores, a complete five-color public payload for `test-store`, shared favicon assets, healthy API/database state, and intact menu routing. The pass also repairs CI-only tenant typing and PHPUnit empty-suite configuration.
+- CI database isolation uses transaction-based refresh for ordinary feature tests and table truncation for the process-concurrency checkout test. Do not use whole-schema rollback isolation for that test: its child processes require committed fixtures, and rollback teardown can corrupt the remaining MySQL suite state.
 
 ## Next Actions
 

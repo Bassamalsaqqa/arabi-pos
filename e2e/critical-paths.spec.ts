@@ -123,8 +123,11 @@ test("owner can preview, persist, and restore manual theme colors", async ({ pag
   await expect(page).toHaveURL(/\/pos$/);
   await page.goto("/settings");
 
-  const primary = page.getByRole("textbox", { name: "Primary color hex" });
-  const sidebar = page.getByRole("textbox", { name: "Sidebar background hex" });
+  const themeSection = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Theme customization" }),
+  });
+  const primary = themeSection.getByRole("textbox", { name: "Primary color hex" });
+  const sidebar = themeSection.getByRole("textbox", { name: "Sidebar background hex" });
   const originalPrimary = await primary.inputValue();
   const originalSidebar = await sidebar.inputValue();
 
@@ -139,8 +142,8 @@ test("owner can preview, persist, and restore manual theme colors", async ({ pag
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())).toBe("210 65% 20%");
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--sidebar-background").trim())).toBe("210 50% 13%");
   } finally {
-    await page.getByRole("textbox", { name: "Primary color hex" }).fill(originalPrimary);
-    await page.getByRole("textbox", { name: "Sidebar background hex" }).fill(originalSidebar);
+    await themeSection.getByRole("textbox", { name: "Primary color hex" }).fill(originalPrimary);
+    await themeSection.getByRole("textbox", { name: "Sidebar background hex" }).fill(originalSidebar);
     await page.getByRole("button", { name: "Save changes" }).click();
   }
 });
