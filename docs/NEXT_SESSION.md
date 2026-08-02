@@ -12,6 +12,7 @@ Updated: 2026-08-01.
 - Showcase catalog is installed only in tenant `test`, store `main`; see `SHOWCASE_CATALOG.md`.
 - Admin-readiness pass is deployed: subscription plans carry editable Arabic/English names, descriptions, and feature lists; tenant operations use a fixed, bilingual table with ILS recurring revenue; the platform dashboard surfaces overdue/suspended/trial exceptions; platform settings control password minimum and the default duration for future trials.
 - Deployment verification: health/API routing and both SPA roots return the expected content types; authenticated admin reads confirm 3/3 bilingual plans, one intact tenant, minimum password length 6, and default trial duration 14. Local browser E2E passed with no failed tests.
+- Current local pass adds per-store public-menu color customization and makes the menu build inherit the canonical app favicon/manifest. It also repairs CI-only tenant typing and PHPUnit empty-suite configuration; deploy after all gates pass.
 
 ## Next Actions
 

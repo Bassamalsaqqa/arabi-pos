@@ -7,7 +7,6 @@ use App\Models\StoreOnlineMenu;
 use App\Support\OnlineMenuPayload;
 use App\Support\PlanEntitlements;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Arr;
 
 class PublicMenuController extends Controller
 {
@@ -25,12 +24,13 @@ class PublicMenuController extends Controller
             ->whereIn('category_id', $categoryIds)->with('modifierGroups.options')
             ->orderBy('menu_sort_order')->orderBy('name')->get();
         $settings = $store->settings ?? [];
+        $menuAppearance = OnlineMenuPayload::appearance($menu, $settings);
 
         $payload = [
             'slug' => $menu->slug,
             'store' => ['name' => $store->name, 'nameAr' => $store->name_ar, 'currency' => $store->currency,
                 'phone' => $store->phone, 'address' => $store->address, 'logoUrl' => $store->logo_url,
-                'theme' => ['primary' => Arr::get($settings, 'appearance.primary'), 'accent' => Arr::get($settings, 'appearance.accent')]],
+                'theme' => $menuAppearance],
             'defaultLocale' => $menu->default_locale, 'whatsappNumber' => $menu->whatsapp_number,
             'serviceModes' => $menu->service_modes ?? [], 'menuNote' => $menu->menu_note, 'menuNoteAr' => $menu->menu_note_ar,
             'orderingNote' => $menu->ordering_note, 'orderingNoteAr' => $menu->ordering_note_ar,
@@ -56,4 +56,5 @@ class PublicMenuController extends Controller
     {
         return $url && str_starts_with($url, '/') ? rtrim((string) config('app.url'), '/').$url : $url;
     }
+
 }

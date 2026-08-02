@@ -204,7 +204,7 @@ export default function AdminDashboardPage() {
                       <div className="text-xs text-muted-foreground truncate" dir="ltr">{tn.companyCode}</div>
                     </td>
                     <td className="p-3"><div className="font-medium truncate">{tn.ownerName}</div><div className="text-xs text-muted-foreground truncate" dir="ltr">{tn.ownerEmail}</div></td>
-                    <td className="p-3 text-xs"><div>{t("admin.branches")}: <span className="num font-semibold">{tn.branchesCount}</span></div><div className="text-muted-foreground">{t("admin.usersCount")}: <span className="num">{tn.usersCount}</span></div></td>
+                    <td className="p-3 text-xs"><div>{t("admin.branches")}: <span className="num font-semibold">{tn.storesCount}</span></div><div className="text-muted-foreground">{t("admin.usersCount")}: <span className="num">{tn.usersCount}</span></div></td>
                     <td className="p-3 text-center"><PlanBadge plan={tn.plan} /></td>
                     <td className="p-3 text-center"><StatusBadge status={tn.status} /></td>
                     <td className="p-3 text-end font-semibold num">{formatMoney(tn.monthlyRevenue, "ILS", locale)}</td>

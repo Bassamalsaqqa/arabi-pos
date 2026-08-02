@@ -1207,7 +1207,7 @@ GET   /api/v1/store/online-menu
 PATCH /api/v1/store/online-menu
 ```
 
-`PATCH` requires `settings.manage`. Required publication fields are `slug`, `enabled`, `defaultLocale`, `timezone`, `serviceModes`, `schedule`, and `availabilityOverride`; enabling also requires an E.164 WhatsApp number without `+`. A slug becomes immutable after first publication.
+`PATCH` requires `settings.manage`. Required publication fields are `slug`, `enabled`, `defaultLocale`, `timezone`, `serviceModes`, `appearance`, `schedule`, and `availabilityOverride`; enabling also requires an E.164 WhatsApp number without `+`. A slug becomes immutable after first publication. `appearance` contains `primary`, `accent`, `background`, `surface`, and `text`, each as a six-digit hex color. It is store-scoped and never changes another shop.
 
 The response includes `available`, derived from the authenticated tenant's active platform-plan `capabilities.onlineMenu`. `PATCH` returns 403 when unavailable. Public access returns 404 when unavailable, while stored configuration remains intact.
 
@@ -1217,4 +1217,4 @@ Anonymous endpoint:
 GET /api/v1/public/menu/{slug}
 ```
 
-Response `data` contains public store identity/theme, language and WhatsApp configuration, availability, and category-contained products/modifiers. It excludes tenant/store identifiers, users, cost, margin, SKU/barcode, stock quantities, sessions, and internal settings. Disabled menus and suspended tenants return JSON 404. Responses carry a short public cache policy and ETag. This endpoint never creates an order; WhatsApp handoff is an unconfirmed request.
+Response `data` contains public store identity/theme, language and WhatsApp configuration, availability, and category-contained products/modifiers. Menu appearance defaults to the store primary/accent theme when no menu-specific colors have been saved. It excludes tenant/store identifiers, users, cost, margin, SKU/barcode, stock quantities, sessions, and internal settings. Disabled menus and suspended tenants return JSON 404. Responses carry a short public cache policy and ETag. This endpoint never creates an order; WhatsApp handoff is an unconfirmed request.

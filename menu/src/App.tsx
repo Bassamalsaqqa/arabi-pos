@@ -6,7 +6,8 @@ type Locale = "ar" | "en";
 type Option = { key: string; name: string; nameAr?: string; priceDelta: number };
 type Group = { key: string; name: string; nameAr?: string; selectionType: "single" | "multiple"; required: boolean; minSelect?: number; maxSelect?: number; options: Option[] };
 type Product = { key: string; categoryKey: string; name: string; nameAr?: string; description?: string; descriptionAr?: string; price: number; imageUrl?: string; modifierGroups: Group[] };
-type Menu = { slug: string; store: { name: string; nameAr?: string; logoUrl?: string; currency: string; theme: { primary?: string; accent?: string } }; defaultLocale: Locale; whatsappNumber: string; serviceModes: string[]; menuNote?: string; menuNoteAr?: string; orderingNote?: string; orderingNoteAr?: string; availability: { isOpen: boolean }; categories: Array<{ key: string; name: string; nameAr?: string; products: Product[] }> };
+type MenuTheme = { primary: string; accent: string; background: string; surface: string; text: string };
+type Menu = { slug: string; store: { name: string; nameAr?: string; logoUrl?: string; currency: string; theme: MenuTheme }; defaultLocale: Locale; whatsappNumber: string; serviceModes: string[]; menuNote?: string; menuNoteAr?: string; orderingNote?: string; orderingNoteAr?: string; availability: { isOpen: boolean }; categories: Array<{ key: string; name: string; nameAr?: string; products: Product[] }> };
 type CartLine = { id: string; product: Product; options: Option[]; quantity: number };
 
 export default function App() {
@@ -21,6 +22,7 @@ export default function App() {
   const [serviceMode, setServiceMode] = useState("");
   useEffect(() => { fetch(`/api/v1/public/menu/${encodeURIComponent(slug)}`).then(async r => { if (!r.ok) throw new Error(); return r.json(); }).then(r => { setMenu(r.data); setLocale(current => localStorage.getItem("menu-locale") ? current : r.data.defaultLocale); setServiceMode(r.data.serviceModes[0] ?? ""); }).catch(() => setError(true)); }, [slug]);
   useEffect(() => { document.documentElement.lang = locale; document.documentElement.dir = locale === "ar" ? "rtl" : "ltr"; localStorage.setItem("menu-locale", locale); }, [locale]);
+  useEffect(() => { if (!menu) return; document.querySelector('meta[name="theme-color"]')?.setAttribute("content", menu.store.theme.primary); document.title = locale === "ar" ? menu.store.nameAr || menu.store.name : menu.store.name; }, [menu, locale]);
   const total = useMemo(() => cart.reduce((sum, line) => sum + (line.product.price + line.options.reduce((n, o) => n + o.priceDelta, 0)) * line.quantity, 0), [cart]);
   const copy = locale === "ar" ? { unavailable: "القائمة غير متاحة", closed: "الطلبات مغلقة الآن", open: "متاح للطلب", cart: "طلبك", empty: "لم تختر أي صنف بعد", noProducts: "لا توجد أصناف متاحة حالياً", add: "أضف للطلب", send: "إرسال الطلب عبر واتساب", pending: "هذا طلب مبدئي وغير مؤكد حتى يرد المتجر بالتأكيد.", total: "المجموع", required: "اختيار مطلوب", pickup: "استلام", delivery: "توصيل", dine_in: "داخل المحل", table: "الطاولة" } : { unavailable: "Menu unavailable", closed: "Ordering is closed", open: "Open for requests", cart: "Your request", empty: "Your cart is empty", noProducts: "No products are currently available", add: "Add to request", send: "Send request on WhatsApp", pending: "This is a request, not a confirmed order. The store must reply to confirm it.", total: "Total", required: "Required selection", pickup: "Pickup", delivery: "Delivery", dine_in: "Dine in", table: "Table" };
   if (error) return <State title={copy.unavailable} />;
@@ -42,8 +44,9 @@ export default function App() {
     window.open(cappedWhatsAppUrl(menu.whatsappNumber, text), "_blank", "noopener,noreferrer");
   };
 
-  return <div className="app-shell">
-    <header className="hero" style={{ "--brand": menu.store.theme.primary ? `hsl(${menu.store.theme.primary})` : undefined } as React.CSSProperties}>
+  const themeStyle = { "--brand": menu.store.theme.primary, "--accent": menu.store.theme.accent, "--page": menu.store.theme.background, "--surface": menu.store.theme.surface, "--ink": menu.store.theme.text, "--brand-ink": readableText(menu.store.theme.primary), "--accent-ink": readableText(menu.store.theme.accent) } as React.CSSProperties;
+  return <div className="app-shell" style={themeStyle}>
+    <header className="hero">
       <div className="hero-inner"><div className="identity">{menu.store.logoUrl ? <img src={menu.store.logoUrl} alt="" /> : <span>{(menu.store.nameAr || menu.store.name).slice(0, 1)}</span>}<div><h1>{locale === "ar" ? menu.store.nameAr || menu.store.name : menu.store.name}</h1><p>{locale === "ar" ? menu.menuNoteAr || menu.menuNote : menu.menuNote}</p></div></div><button className="locale" onClick={() => setLocale(locale === "ar" ? "en" : "ar")}>{locale === "ar" ? "EN" : "ع"}</button></div>
     </header>
     <main>
@@ -60,3 +63,11 @@ export default function App() {
 }
 
 function State({ title }: { title: string }) { return <div className="state"><ShoppingBag/><h1>{title}</h1></div>; }
+
+function readableText(hex: string) {
+  const rgb = /^#([0-9a-f]{6})$/i.exec(hex)?.[1];
+  if (!rgb) return "#ffffff";
+  const channels = [0, 2, 4].map((index) => parseInt(rgb.slice(index, index + 2), 16));
+  const luminance = channels.reduce((sum, channel, index) => sum + channel * [0.299, 0.587, 0.114][index], 0);
+  return luminance > 150 ? "#172019" : "#ffffff";
+}

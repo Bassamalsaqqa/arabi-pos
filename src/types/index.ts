@@ -616,6 +616,13 @@ export interface Customer {
 
 export type OnlineMenuServiceMode = "pickup" | "delivery" | "dine_in";
 export type OnlineMenuAvailabilityOverride = "schedule" | "open" | "closed";
+export interface OnlineMenuAppearance {
+  primary: string;
+  accent: string;
+  background: string;
+  surface: string;
+  text: string;
+}
 export interface StoreOnlineMenu {
   available: boolean;
   slug: string;
@@ -628,6 +635,7 @@ export interface StoreOnlineMenu {
   menuNoteAr?: string;
   orderingNote?: string;
   orderingNoteAr?: string;
+  appearance: OnlineMenuAppearance;
   schedule: Record<string, Array<{ open: string; close: string }>>;
   availabilityOverride: OnlineMenuAvailabilityOverride;
   publishedAt?: ISODate;

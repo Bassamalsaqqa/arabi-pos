@@ -24,6 +24,7 @@ class OnlineMenuController extends Controller
             'service_modes' => ['pickup'], 'schedule' => self::defaultSchedule(),
             'availability_override' => 'schedule',
         ]);
+        $menu->setRelation('store', $store);
         return response()->json(['data' => [...OnlineMenuPayload::configuration($menu), 'available' => $available]]);
     }
 
@@ -39,6 +40,12 @@ class OnlineMenuController extends Controller
             'serviceModes' => ['array', 'max:3'], 'serviceModes.*' => [Rule::in(['pickup', 'delivery', 'dine_in'])],
             'menuNote' => ['nullable', 'string', 'max:500'], 'menuNoteAr' => ['nullable', 'string', 'max:500'],
             'orderingNote' => ['nullable', 'string', 'max:500'], 'orderingNoteAr' => ['nullable', 'string', 'max:500'],
+            'appearance' => ['required', 'array:primary,accent,background,surface,text'],
+            'appearance.primary' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'appearance.accent' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'appearance.background' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'appearance.surface' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'appearance.text' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'schedule' => ['array'], 'availabilityOverride' => ['required', Rule::in(['schedule', 'open', 'closed'])],
         ]);
         if ($menu?->published_at && $menu->slug !== $data['slug']) {

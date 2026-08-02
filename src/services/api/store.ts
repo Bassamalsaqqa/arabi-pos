@@ -216,7 +216,7 @@ export const storeApi = {
     const existing = onlineMenus.get(getActiveStore().id);
     if (existing) return ok(existing);
     const schedule = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, [{ open: "09:00", close: "22:00" }]]));
-    return ok<StoreOnlineMenu>({ available: true, slug: "", enabled: false, defaultLocale: "ar", timezone: "Asia/Hebron", serviceModes: ["pickup"], schedule, availabilityOverride: "schedule", publicUrl: "" });
+    return ok<StoreOnlineMenu>({ available: true, slug: "", enabled: false, defaultLocale: "ar", timezone: "Asia/Hebron", serviceModes: ["pickup"], appearance: { primary: "#166534", accent: "#f59e0b", background: "#f4f6f2", surface: "#ffffff", text: "#172019" }, schedule, availabilityOverride: "schedule", publicUrl: "" });
   },
   updateOnlineMenu: (menu: Omit<StoreOnlineMenu, "available" | "publicUrl" | "publishedAt">) => {
     const previous = onlineMenus.get(getActiveStore().id);

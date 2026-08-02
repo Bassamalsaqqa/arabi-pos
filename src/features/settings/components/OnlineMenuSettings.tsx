@@ -5,7 +5,7 @@ import { Download, ExternalLink, Plus, QrCode, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
-import type { OnlineMenuServiceMode, StoreOnlineMenu } from "@/types";
+import type { OnlineMenuAppearance, OnlineMenuServiceMode, StoreOnlineMenu } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -93,6 +93,7 @@ export function OnlineMenuSettings() {
             <Field label={ar ? "تعليمات الطلب بالعربية" : "Arabic ordering instructions"}><Textarea dir="rtl" rows={2} value={draft.orderingNoteAr ?? ""} onChange={(e) => patch({ orderingNoteAr: e.target.value })} /></Field>
             <Field label={ar ? "تعليمات الطلب بالإنجليزية" : "English ordering instructions"}><Textarea dir="ltr" rows={2} value={draft.orderingNote ?? ""} onChange={(e) => patch({ orderingNote: e.target.value })} /></Field>
           </div>
+          <MenuAppearanceEditor ar={ar} value={draft.appearance} storeName={ar ? "متجرك" : "Your store"} onChange={(appearance) => patch({ appearance })} />
           <ScheduleEditor ar={ar} schedule={draft.schedule} onChange={(schedule) => patch({ schedule })} />
           <Button onClick={() => save.mutate()} disabled={save.isPending || !draft.slug || (draft.enabled && !draft.whatsappNumber)}>{ar ? "حفظ إعدادات القائمة" : "Save online menu"}</Button>
         </div>
@@ -109,6 +110,43 @@ export function OnlineMenuSettings() {
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <div className="space-y-2"><Label>{label}</Label>{children}</div>; }
+
+const MENU_THEME_DEFAULTS: OnlineMenuAppearance = { primary: "#166534", accent: "#f59e0b", background: "#f4f6f2", surface: "#ffffff", text: "#172019" };
+
+function MenuAppearanceEditor({ ar, value, storeName, onChange }: { ar: boolean; value: OnlineMenuAppearance; storeName: string; onChange: (value: OnlineMenuAppearance) => void }) {
+  const colors = value ?? MENU_THEME_DEFAULTS;
+  const labels: Record<keyof OnlineMenuAppearance, string> = ar
+    ? { primary: "اللون الرئيسي", accent: "لون التمييز", background: "خلفية الصفحة", surface: "خلفية البطاقات", text: "لون النص" }
+    : { primary: "Primary color", accent: "Accent color", background: "Page background", surface: "Card background", text: "Text color" };
+  const setColor = (key: keyof OnlineMenuAppearance, color: string) => onChange({ ...colors, [key]: color });
+  return (
+    <div className="rounded-md border p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><Label>{ar ? "مظهر القائمة" : "Menu appearance"}</Label><p className="mt-1 text-sm text-muted-foreground">{ar ? "خصص ألوان قائمة هذا المتجر فقط." : "Customize colors for this store's public menu only."}</p></div>
+        <Button type="button" size="sm" variant="outline" onClick={() => onChange(MENU_THEME_DEFAULTS)}>{ar ? "استرجاع الافتراضي" : "Reset defaults"}</Button>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {(Object.keys(labels) as Array<keyof OnlineMenuAppearance>).map((key) => <MenuColorField key={key} label={labels[key]} value={colors[key]} fallback={MENU_THEME_DEFAULTS[key]} onChange={(color) => setColor(key, color)} />)}
+      </div>
+      <div className="mt-4 overflow-hidden rounded-md border" style={{ background: colors.background, color: colors.text }}>
+        <div className="flex items-center justify-between gap-3 px-4 py-3" style={{ background: colors.primary, color: readableText(colors.primary) }}><strong>{storeName}</strong><span className="rounded px-2 py-1 text-xs" style={{ background: colors.accent, color: readableText(colors.accent) }}>{ar ? "متاح للطلب" : "Open"}</span></div>
+        <div className="p-3"><div className="rounded-md border p-3" style={{ background: colors.surface }}><strong>{ar ? "صنف تجريبي" : "Sample item"}</strong><div className="mt-2 font-semibold" style={{ color: colors.primary }}>12.00 ILS</div></div></div>
+      </div>
+    </div>
+  );
+}
+
+function MenuColorField({ label, value, fallback, onChange }: { label: string; value: string; fallback: string; onChange: (value: string) => void }) {
+  const pickerValue = /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
+  return <Field label={label}><div className="flex gap-2"><input aria-label={`${label} picker`} type="color" value={pickerValue} onChange={(event) => onChange(event.target.value)} className="h-10 w-11 cursor-pointer rounded border bg-transparent p-1" /><Input aria-label={`${label} hex`} dir="ltr" value={value} maxLength={7} onChange={(event) => { const next = event.target.value; if (/^#[0-9a-fA-F]{0,6}$/.test(next)) onChange(next); }} onBlur={() => { if (!/^#[0-9a-fA-F]{6}$/.test(value)) onChange(fallback); }} /></div></Field>;
+}
+
+function readableText(hex: string) {
+  const rgb = /^#([0-9a-f]{6})$/i.exec(hex)?.[1];
+  if (!rgb) return "#ffffff";
+  const luminance = [0, 2, 4].map((index) => parseInt(rgb.slice(index, index + 2), 16)).reduce((sum, channel, index) => sum + channel * [0.299, 0.587, 0.114][index], 0);
+  return luminance > 150 ? "#172019" : "#ffffff";
+}
 
 type Schedule = StoreOnlineMenu["schedule"];
 function ScheduleEditor({ ar, schedule, onChange }: { ar: boolean; schedule: Schedule; onChange: (value: Schedule) => void }) {

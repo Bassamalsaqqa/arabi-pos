@@ -35,6 +35,7 @@ Online Menu is an explicit platform-plan capability named `onlineMenu`. Trial an
 - `enabled`, `whatsapp_number` in E.164 format, `default_locale`, `timezone`.
 - `service_modes`: any of `pickup`, `delivery`, `dine_in`.
 - bilingual menu and ordering notes.
+- store-specific appearance: primary, accent, page background, card surface, and text colors.
 - weekly schedule plus `schedule`, `open`, or `closed` availability override.
 - zero to four non-overlapping intervals per day; an empty day is closed.
 - `published_at` and timestamps.
@@ -68,7 +69,7 @@ Menu availability is independent of POS cash sessions. It is calculated from sto
 
 A lightweight second Vite entry is built from `menu/`. It includes only public-menu API access, localization/direction, Western-digit formatting, catalog browsing, modifiers, session cart, and WhatsApp composition. It does not import POS auth, React Query business mutations, admin routes, or cash/inventory providers.
 
-Owner Store Settings includes menu configuration, publish controls, public URL, QR preview/download, and optional table QR (`?table=N`). Product/category screens expose menu visibility and ordering controls.
+Owner Store Settings includes menu configuration, store-scoped color pickers with hex inputs and live preview, publish controls, public URL, QR preview/download, and optional table QR (`?table=N`). Product/category screens expose menu visibility and ordering controls. The menu build copies the canonical main-app favicon, SVG icon, app icon, and manifest so both hosts share product identity.
 
 Customer-facing wording uses “Continue on WhatsApp” and always states that the request is not confirmed until the store replies.
 
@@ -80,6 +81,7 @@ Customer-facing wording uses “Continue on WhatsApp” and always states that t
 - Cart: maximum 30 lines, quantity 1-99, message length capped before redirect.
 - Modifier required/min/max rules enforced in the menu UI; API values remain authoritative.
 - Product image URLs are rendered defensively; no HTML from notes/descriptions is interpreted.
+- Menu colors must be six-digit hex values. Public action/header foregrounds are derived for readable contrast.
 
 ## Delivery Plan
 

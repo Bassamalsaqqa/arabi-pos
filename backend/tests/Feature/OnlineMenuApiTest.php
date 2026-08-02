@@ -19,7 +19,8 @@ class OnlineMenuApiTest extends TestCase
     {
         [$store, $token] = $this->merchant();
         $this->withToken($token)->getJson('/api/v1/store/online-menu')
-            ->assertOk()->assertJsonPath('data.enabled', false)->assertJsonPath('data.timezone', 'Asia/Hebron');
+            ->assertOk()->assertJsonPath('data.enabled', false)->assertJsonPath('data.timezone', 'Asia/Hebron')
+            ->assertJsonPath('data.appearance.primary', '#166534');
 
         $this->withToken($token)->patchJson('/api/v1/store/online-menu', $this->menuPayload())
             ->assertOk()->assertJsonPath('data.slug', 'test-store')->assertJsonPath('data.enabled', true);
@@ -41,6 +42,8 @@ class OnlineMenuApiTest extends TestCase
 
         $response = $this->getJson('/api/v1/public/menu/test-store')->assertOk()
             ->assertJsonPath('data.categories.0.products.0.name', 'Falafel')
+            ->assertJsonPath('data.store.theme.primary', '#14532d')
+            ->assertJsonPath('data.store.theme.background', '#fff7ed')
             ->assertJsonCount(1, 'data.categories')->assertJsonCount(1, 'data.categories.0.products');
         $json = $response->getContent();
         $this->assertStringNotContainsString('SECRET', $json);
@@ -82,12 +85,14 @@ class OnlineMenuApiTest extends TestCase
         $schedule['mon'] = [['open' => '09:00', 'close' => '13:00'], ['open' => '12:00', 'close' => '17:00']];
         $this->withToken($token)->patchJson('/api/v1/store/online-menu', [...$this->menuPayload(), 'schedule' => $schedule])
             ->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', [...$this->menuPayload(), 'appearance' => [...$this->menuPayload()['appearance'], 'primary' => 'red']])
+            ->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
     }
 
     private function menuPayload(): array
     {
         $schedule = collect(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])->mapWithKeys(fn ($day) => [$day => [['open' => '09:00', 'close' => '22:00']]])->all();
-        return ['slug' => 'test-store', 'enabled' => true, 'whatsappNumber' => '970599123456', 'defaultLocale' => 'ar', 'timezone' => 'Asia/Hebron', 'serviceModes' => ['pickup'], 'schedule' => $schedule, 'availabilityOverride' => 'open'];
+        return ['slug' => 'test-store', 'enabled' => true, 'whatsappNumber' => '970599123456', 'defaultLocale' => 'ar', 'timezone' => 'Asia/Hebron', 'serviceModes' => ['pickup'], 'appearance' => ['primary' => '#14532d', 'accent' => '#f59e0b', 'background' => '#fff7ed', 'surface' => '#ffffff', 'text' => '#1c1917'], 'schedule' => $schedule, 'availabilityOverride' => 'open'];
     }
 
     private function merchant(): array
