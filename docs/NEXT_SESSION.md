@@ -6,11 +6,12 @@ Updated: 2026-08-01.
 
 - Controlled one-store pilot software is deployed at `https://pos.palsync.net/`.
 - Runtime is static React plus same-origin Laravel `/api/v1` and Hostinger MySQL.
-- Latest deployed checkpoint before the current admin-readiness pass: `24d81e0`.
+- Latest deployed application checkpoint: `d644d98` (bilingual platform administration and trial policy), deployed to Hostinger on 2026-08-02.
 - Local baseline after online-menu hardening is green: strict TypeScript, dual production/Hostinger builds, 74 Vitest tests, lint with zero errors/24 existing warnings, and 83 PHPUnit tests/827 assertions with one skip.
 - Online Menu with WhatsApp Handoff is live and verified at `https://menu.palsync.net/test-store`. Trial/Pro include it, Basic excludes it, and system admin can change this per plan. The showcase tenant is on Pro; acceptance-test catalog rows are retained internally but hidden from the public menu.
 - Showcase catalog is installed only in tenant `test`, store `main`; see `SHOWCASE_CATALOG.md`.
-- Admin-readiness pass completed locally: subscription plans now carry editable Arabic/English names, descriptions, and feature lists; tenant operations use a fixed, bilingual table with ILS recurring revenue; the platform dashboard surfaces overdue/suspended/trial exceptions; platform settings control password minimum and the default duration for future trials.
+- Admin-readiness pass is deployed: subscription plans carry editable Arabic/English names, descriptions, and feature lists; tenant operations use a fixed, bilingual table with ILS recurring revenue; the platform dashboard surfaces overdue/suspended/trial exceptions; platform settings control password minimum and the default duration for future trials.
+- Deployment verification: health/API routing and both SPA roots return the expected content types; authenticated admin reads confirm 3/3 bilingual plans, one intact tenant, minimum password length 6, and default trial duration 14. Local browser E2E passed with no failed tests.
 
 ## Next Actions
 
