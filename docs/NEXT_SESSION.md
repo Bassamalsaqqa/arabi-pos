@@ -21,6 +21,10 @@ Updated: 2026-08-16.
 - Production uses ES2020-compatible bundles, runtime fallbacks for modern ID
   and clone APIs, route/vendor splitting, immutable hashed assets, no-cache
   application shells, and zero npm/Composer advisories.
+- Compatible dependency maintenance is current through 2026-08-16: Laravel
+  12.66, Sanctum 4.3.3, Playwright 1.62, React Query 5.101, TypeScript 5.9,
+  current Radix minors and Browserslist data. Major framework migrations remain
+  deferred until separately planned and acceptance-tested.
 - POS and menu now enforce a restrictive Content Security Policy, HSTS,
   framing/plugin denial and `nosniff`. Package guards reject unsafe script
   policy and the six-surface monitor validates the headers. The public-menu

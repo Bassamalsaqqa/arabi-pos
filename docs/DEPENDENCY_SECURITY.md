@@ -6,14 +6,21 @@ Reviewed on 2026-08-16.
 
 - Composer audit: no advisories and no abandoned packages.
 - npm audit: no advisories.
+- Compatible maintenance refresh: Laravel 12.66.0, Sanctum 4.3.3,
+  Playwright 1.62.1, React Query 5.101.4, TypeScript 5.9.3, current Radix
+  primitives, and related patch/minor tooling. React 19, Vite 8, Tailwind 4,
+  Zod 4, and other major migrations remain deliberately deferred.
+- Browserslist `caniuse-lite` is current at 1.0.30001809 with no target-browser
+  changes.
 - August transitive advisories are resolved in the lockfiles: `nanoid`
   3.3.18, `js-yaml` 4.3.1, `brace-expansion` 5.0.9, `undici` 7.29.0,
   `guzzlehttp/guzzle` 7.15.3, and `league/commonmark` 2.10.0.
 - React Router SPA redirect/XSS advisories affecting the previous 6.30.1 release: resolved by upgrading to React Router DOM 7.18.2.
-- Verification after the production hardening pass: TypeScript, production
-  build, lint, 80 Vitest tests, 3 monitor tests, 84 Laravel tests, and all 10
-  Playwright E2E workflows passed. GitHub Actions run `30739467844` remains the
-  last hosted MySQL evidence.
+- Verification after the maintenance refresh: TypeScript, zero-warning lint,
+  Hostinger package build, 80 Vitest tests, 8 operational/recovery tests, 86
+  SQLite tests/878 assertions, 86 MariaDB 10.4 tests/878 assertions, isolated
+  concurrent checkout/5 assertions, and all 11 Playwright workflows passed.
+  GitHub Actions run `30739467844` remains the last hosted MySQL 8.4 evidence.
 - Production deployment verified on 2026-08-16 with POS/menu routes, API and
   database health returning HTTP 200.
 - GitHub `actions/checkout` and `actions/setup-node` use the maintained v7

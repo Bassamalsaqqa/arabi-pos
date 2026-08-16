@@ -93,6 +93,9 @@ Latest complete checkpoint:
 - npm and Composer audits report zero advisories. The production build has no
   oversized-chunk warning; its former monolithic entry is split into cacheable
   React, UI, query, route and feature chunks.
+- Compatible August maintenance updates pass the full SQLite, MariaDB 10.4,
+  browser and package matrix; major React/Vite/Tailwind/Zod migrations remain
+  intentionally outside this production checkpoint.
 - GitHub Actions run `30739467844` passed frontend, SQLite backend, MySQL
   backend, and E2E jobs at checkpoint `24ddb89`. Runs `31935320500` and
   `31935320530`, followed by `31935780130` and `31935780038`, were refused
