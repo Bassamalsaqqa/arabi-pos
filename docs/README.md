@@ -16,6 +16,7 @@ Reference documents:
 - `HOSTINGER_DEPLOYMENT.md` - first deployment, recovery, and hosting constraints.
 - `PRODUCTION_MONITORING.md` - scheduled synthetic checks, alert ownership, and incident runbook.
 - `DISASTER_RECOVERY.md` - encrypted shared-host backups and isolated restore drills.
+- `PILOT_RUNBOOK.md` - controlled seven-day store operation and reconciliation evidence.
 - `UI_BILINGUAL_ACCEPTANCE.md` - Arabic/English, RTL/LTR, and device acceptance.
 - `DEPENDENCY_SECURITY.md` - dependency audit decisions and accepted advisory.
 - `PASSWORD_POLICY.md` - configurable merchant password policy and safeguards.

@@ -201,6 +201,9 @@ Required settings groups:
   receipt: StoreReceiptSettings;
   roles: StoreRoleSettings;
   presets: StorePresetSettings;
+  operations: StoreOperationsSettings;
+  discounts: StoreDiscountSettings;
+  cashControl: StoreCashControlSettings;
 }
 ```
 
@@ -209,7 +212,7 @@ Required settings groups:
 Request:
 
 ```ts
-Partial<StoreSettings>
+{ settings: StoreSettings }
 ```
 
 Response:
@@ -226,7 +229,10 @@ Additional lookup endpoints:
 
 Invariants:
 
-- Store settings drive theme, sidebar display, currency, language, and available payment methods.
+- Store settings drive theme, sidebar display, currency, language, business
+  timezone, and available payment methods.
+- `StoreLocalizationSettings.timezone` is a valid IANA timezone. It defines
+  business-day boundaries; timestamps remain stored and transported in UTC.
 - Do not trust client-sent `storeId`; infer it from authenticated context.
 
 ## Categories
@@ -1080,6 +1086,10 @@ Response:
 Invariants:
 
 - Reports are store-scoped.
+- `YYYY-MM-DD` report parameters are calendar dates in the authenticated
+  store's configured IANA timezone. The backend converts local day boundaries
+  to UTC before querying timestamps. When `date` is omitted, the backend uses
+  the store's current local date rather than the browser or server date.
 - Backend derives report values from persisted orders, payments, expenses, and
   immutable sale-time snapshots. It never accepts client-computed report totals.
 - Range requests are inclusive, require `from <= to`, and are limited to 366

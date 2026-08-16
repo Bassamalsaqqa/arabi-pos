@@ -209,7 +209,8 @@ class IdentityApiTest extends TestCase
         $token = $this->login($tenant, $user);
         $defaults = $this->withToken($token)->getJson('/api/v1/store/settings')
             ->assertOk()
-            ->assertJsonStructure(['data' => ['profile', 'appearance', 'sidebar', 'currency', 'localization', 'payments', 'receipt', 'roles', 'presets', 'operations']]);
+            ->assertJsonStructure(['data' => ['profile', 'appearance', 'sidebar', 'currency', 'localization' => ['timezone'], 'payments', 'receipt', 'roles', 'presets', 'operations']])
+            ->assertJsonPath('data.localization.timezone', 'Asia/Hebron');
 
         $settings = $defaults->json('data');
         $settings['profile']['storeName'] = 'Configured Store';
@@ -217,7 +218,8 @@ class IdentityApiTest extends TestCase
 
         $this->withToken($token)->patchJson('/api/v1/store/settings', ['settings' => $settings])
             ->assertOk()
-            ->assertJsonPath('data.profile.storeName', 'Configured Store');
+            ->assertJsonPath('data.profile.storeName', 'Configured Store')
+            ->assertJsonPath('data.localization.timezone', 'Asia/Hebron');
         $this->assertDatabaseHas('stores', ['id' => $store->id, 'name' => 'Configured Store']);
     }
 
@@ -239,6 +241,13 @@ class IdentityApiTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonPath('error.code', 'validation_failed')
             ->assertJsonStructure(['error' => ['fields' => ['settings.appearance.primary']]]);
+
+        $settings['appearance']['primary'] = '10 70% 50%';
+        $settings['localization']['timezone'] = 'Not/A-Timezone';
+        $this->withToken($token)->patchJson('/api/v1/store/settings', ['settings' => $settings])
+            ->assertUnprocessable()
+            ->assertJsonPath('error.code', 'validation_failed')
+            ->assertJsonStructure(['error' => ['fields' => ['settings.localization.timezone']]]);
 
         $this->assertNull($store->fresh()->settings);
     }

@@ -10,8 +10,8 @@ function localDate(date: Date): string {
 }
 
 export const remoteReportsApi = {
-  daily: (date: Date = new Date()) => apiRequest<DailySalesSummary>(`reports/daily?date=${localDate(date)}`, { auth: "merchant" }),
-  csv: (date: Date = new Date()) => apiRequest<ReportCsvExport>(`reports/daily.csv?date=${localDate(date)}`, { auth: "merchant" }),
+  daily: (date?: Date) => apiRequest<DailySalesSummary>(`reports/daily${date ? `?date=${localDate(date)}` : ""}`, { auth: "merchant" }),
+  csv: (date?: Date) => apiRequest<ReportCsvExport>(`reports/daily.csv${date ? `?date=${localDate(date)}` : ""}`, { auth: "merchant" }),
   range: (from: string, to: string) => apiRequest<SalesRangeReport>(`reports/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { auth: "merchant" }),
   rangeCsv: (from: string, to: string) => apiRequest<ReportCsvExport>(`reports/range.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { auth: "merchant" }),
 };

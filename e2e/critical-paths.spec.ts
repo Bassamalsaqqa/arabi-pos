@@ -130,10 +130,16 @@ test("owner can preview, persist, and restore manual theme colors", async ({ pag
   const sidebar = themeSection.getByRole("textbox", { name: "Sidebar background hex" });
   const originalPrimary = await primary.inputValue();
   const originalSidebar = await sidebar.inputValue();
+  const timezone = page.getByRole("combobox", { name: "Business timezone" });
+  const originalTimezoneText = await timezone.innerText();
+  const originalTimezone = ["Asia/Hebron", "Asia/Amman", "Asia/Jerusalem", "Asia/Riyadh", "Asia/Dubai", "Africa/Cairo", "UTC"]
+    .find((value) => originalTimezoneText.includes(value)) ?? "Asia/Hebron";
 
   try {
     await primary.fill("#123456");
     await sidebar.fill("#102030");
+    await timezone.click();
+    await page.getByRole("option", { name: /UTC/ }).click();
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())).toBe("210 65% 20%");
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--sidebar-background").trim())).toBe("210 50% 13%");
     await page.getByRole("button", { name: "Save changes" }).click();
@@ -141,9 +147,12 @@ test("owner can preview, persist, and restore manual theme colors", async ({ pag
     await page.reload();
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())).toBe("210 65% 20%");
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--sidebar-background").trim())).toBe("210 50% 13%");
+    await expect(page.getByRole("combobox", { name: "Business timezone" })).toContainText("UTC");
   } finally {
     await themeSection.getByRole("textbox", { name: "Primary color hex" }).fill(originalPrimary);
     await themeSection.getByRole("textbox", { name: "Sidebar background hex" }).fill(originalSidebar);
+    await page.getByRole("combobox", { name: "Business timezone" }).click();
+    await page.getByRole("option", { name: new RegExp(originalTimezone.replace("/", "\\/")) }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
   }
 });

@@ -22,6 +22,16 @@ import { OnlineMenuSettings } from "./components/OnlineMenuSettings";
 import { parseLocalizedNumber } from "@/utils/numbers";
 import { ensureReadableThemeText, themeContrastIssues } from "@/utils/theme";
 
+const STORE_TIMEZONES = [
+  { value: "Asia/Hebron", ar: "الخليل والقدس", en: "Hebron / Jerusalem" },
+  { value: "Asia/Amman", ar: "عمّان", en: "Amman" },
+  { value: "Asia/Jerusalem", ar: "القدس", en: "Jerusalem" },
+  { value: "Asia/Riyadh", ar: "الرياض", en: "Riyadh" },
+  { value: "Asia/Dubai", ar: "دبي", en: "Dubai" },
+  { value: "Africa/Cairo", ar: "القاهرة", en: "Cairo" },
+  { value: "UTC", ar: "التوقيت العالمي", en: "UTC" },
+] as const;
+
 function cloneSettings(settings: StoreSettings): StoreSettings {
   return JSON.parse(JSON.stringify(settings)) as StoreSettings;
 }
@@ -94,6 +104,8 @@ export default function SettingsPage() {
           languageSettings: "إعدادات اللغة",
           languageSettingsHint: "اختر اللغة الافتراضية واللغات المتاحة للمتجر.",
           defaultLanguage: "اللغة الافتراضية",
+          businessTimezone: "المنطقة الزمنية للأعمال",
+          businessTimezoneHint: "تحدد اليوم الذي تنتمي إليه المبيعات والتقارير والمصروفات.",
           languageArabic: "العربية",
           languageEnglish: "English",
           languageArabicHint: "تعمل باتجاه RTL.",
@@ -150,6 +162,8 @@ export default function SettingsPage() {
           languageSettings: "Language settings",
           languageSettingsHint: "Choose the default language and the languages the store can use.",
           defaultLanguage: "Default language",
+          businessTimezone: "Business timezone",
+          businessTimezoneHint: "Determines which business day receives sales, reports, and expenses.",
           languageArabic: "Arabic",
           languageEnglish: "English",
           languageArabicHint: "Uses RTL direction.",
@@ -486,6 +500,19 @@ export default function SettingsPage() {
                   ))}
                 </SelectContent>
               </Select>
+            </Field>
+            <Field label={copy.businessTimezone}>
+              <Select value={settings.localization.timezone} onValueChange={(timezone) => updateLocalization({ timezone })}>
+                <SelectTrigger aria-label={copy.businessTimezone} dir="ltr"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {STORE_TIMEZONES.map((timezone) => (
+                    <SelectItem key={timezone.value} value={timezone.value}>
+                      <span dir="ltr">{timezone.value}</span> / {locale === "ar" ? timezone.ar : timezone.en}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{copy.businessTimezoneHint}</p>
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
               {locales.map((localeCode) => {

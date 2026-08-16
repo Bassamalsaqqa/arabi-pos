@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\Expense;
 use App\Models\IntegrationIncident;
 use App\Models\Product;
 use App\Models\Store;
@@ -11,6 +12,7 @@ use App\Models\Supplier;
 use App\Models\SupplierBill;
 use App\Models\Tenant;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -88,6 +90,61 @@ class ReportApiTest extends TestCase
         $this->withToken($token)->getJson('/api/v1/reports/daily?date=21-07-2026')->assertUnprocessable();
         $this->withToken($token)->getJson('/api/v1/reports/range?from=2026-07-22&to=2026-07-21')->assertUnprocessable();
         $this->withToken($token)->getJson('/api/v1/reports/range?from=2025-01-01&to=2026-07-21')->assertUnprocessable();
+    }
+
+    public function test_store_timezone_controls_business_day_reports_and_today_lists(): void
+    {
+        [$token, $product] = $this->fixture();
+        $store = $product->store;
+        $store->update(['settings' => [
+            'localization' => ['defaultLocale' => 'ar', 'availableLocales' => ['ar', 'en'], 'timezone' => 'Asia/Hebron'],
+        ]]);
+        $owner = User::where('tenant_id', $store->tenant_id)->firstOrFail();
+        $outside = CarbonImmutable::parse('2026-07-20 23:30:00', 'Asia/Hebron')->utc();
+        $inside = CarbonImmutable::parse('2026-07-21 00:30:00', 'Asia/Hebron')->utc();
+
+        $outsideOrder = $store->orders()->create([
+            'receipt_number' => 'R-TZ-OUT', 'idempotency_key' => 'tz-out',
+            'request_hash' => hash('sha256', 'tz-out'), 'cashier_id' => $owner->id,
+            'cashier_name' => $owner->name, 'subtotal' => 11, 'discount' => 0,
+            'total' => 11, 'status' => 'completed', 'refunded_amount' => 0,
+        ]);
+        $outsideOrder->forceFill(['created_at' => $outside, 'updated_at' => $outside])->saveQuietly();
+        $insideOrder = $store->orders()->create([
+            'receipt_number' => 'R-TZ-IN', 'idempotency_key' => 'tz-in',
+            'request_hash' => hash('sha256', 'tz-in'), 'cashier_id' => $owner->id,
+            'cashier_name' => $owner->name, 'subtotal' => 22, 'discount' => 0,
+            'total' => 22, 'status' => 'completed', 'refunded_amount' => 0,
+        ]);
+        $insideOrder->forceFill(['created_at' => $inside, 'updated_at' => $inside])->saveQuietly();
+
+        foreach ([[$outside, 3], [$inside, 4]] as [$createdAt, $amount]) {
+            $expense = Expense::create([
+                'store_id' => $store->id, 'created_by_user_id' => $owner->id,
+                'category' => 'Timezone fixture', 'amount' => $amount,
+                'payment_method' => 'card',
+            ]);
+            $expense->forceFill(['created_at' => $createdAt, 'updated_at' => $createdAt])->saveQuietly();
+        }
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-07-21 12:00:00', 'Asia/Hebron')->utc());
+        try {
+            $this->withToken($token)->getJson('/api/v1/reports/daily?date=2026-07-21')
+                ->assertOk()
+                ->assertJsonPath('data.totalSales', 22)
+                ->assertJsonPath('data.totalOrders', 1)
+                ->assertJsonPath('data.totalExpenses', 4);
+            $this->withToken($token)->getJson('/api/v1/orders?today=true')
+                ->assertOk()
+                ->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.receiptNumber', 'R-TZ-IN');
+            $this->withToken($token)->getJson('/api/v1/expenses?today=true')
+                ->assertOk()
+                ->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.amount', 4);
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
     }
 
     public function test_exception_inbox_is_store_scoped_and_uses_persisted_sources(): void

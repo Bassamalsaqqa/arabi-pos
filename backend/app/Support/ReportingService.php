@@ -32,8 +32,9 @@ class ReportingService
 
     private function period(Store $store, CarbonImmutable $from, CarbonImmutable $to, bool $breakdowns = true): array
     {
+        [$fromUtc, $toUtc] = StoreTime::rangeBoundsUtc($store, $from, $to);
         $orders = $store->orders()->with(['items', 'payments'])
-            ->whereBetween('created_at', [$from->startOfDay(), $to->endOfDay()])
+            ->whereBetween('created_at', [$fromUtc, $toUtc])
             ->get();
         $financial = $orders->whereIn('status', ['completed', 'refunded', 'partially_refunded']);
         $sales = $financial->whereNull('refund_of_order_id');
@@ -46,7 +47,7 @@ class ReportingService
         }));
         $payments = $financial->flatMap(fn ($order) => $order->payments);
         $expenses = (float) $store->expenses()
-            ->whereBetween('created_at', [$from->startOfDay(), $to->endOfDay()])
+            ->whereBetween('created_at', [$fromUtc, $toUtc])
             ->sum('amount');
         $grossMargin = (float) $items->sum(fn ($item) => $this->itemMargin($item));
         $summary = [
@@ -146,8 +147,9 @@ class ReportingService
     {
         $items = collect();
         $threshold = (float) ($store->settings['discounts']['cashierMaxPercent'] ?? 10);
+        [$fromUtc, $toUtc] = StoreTime::rangeBoundsUtc($store, $from, $to);
         foreach ($store->cashSessions()->where('status', 'closed')
-            ->whereBetween('closed_at', [$from->startOfDay(), $to->endOfDay()])
+            ->whereBetween('closed_at', [$fromUtc, $toUtc])
             ->where(fn ($query) => $query->where('difference', '<', -0.009)->orWhere('difference', '>', 0.009))
             ->get() as $session) {
             $items->push($this->exception('cash_variance', abs((float) $session->difference) >= 5 ? 'high' : 'medium', $session->id, (float) $session->difference, $session->closed_at));
@@ -155,7 +157,7 @@ class ReportingService
         foreach ($store->products()->where('track_stock', true)->where('stock_qty', '<', 0)->get() as $product) {
             $items->push($this->exception('negative_stock', 'high', $product->id, (float) $product->stock_qty, $product->updated_at));
         }
-        $orders = $store->orders()->whereBetween('created_at', [$from->startOfDay(), $to->endOfDay()])->get();
+        $orders = $store->orders()->whereBetween('created_at', [$fromUtc, $toUtc])->get();
         foreach ($orders->whereNull('refund_of_order_id')->whereIn('status', ['completed', 'refunded', 'partially_refunded']) as $order) {
             $percent = (float) $order->subtotal > 0 ? (float) $order->discount / (float) $order->subtotal * 100 : 0;
             if ($percent > $threshold) {
@@ -168,7 +170,7 @@ class ReportingService
         foreach ($store->customers()->where('total_debt', '>', 0)->get() as $customer) {
             $items->push($this->exception('customer_debt', 'medium', $customer->id, (float) $customer->total_debt, $customer->updated_at));
         }
-        foreach ($store->supplierBills()->whereIn('status', ['unpaid', 'partial'])->whereDate('due_date', '<', now()->toDateString())->get() as $bill) {
+        foreach ($store->supplierBills()->whereIn('status', ['unpaid', 'partial'])->whereDate('due_date', '<', StoreTime::today($store))->get() as $bill) {
             $items->push($this->exception('overdue_bill', 'high', $bill->id, (float) $bill->remaining_amount, $bill->due_date));
         }
         foreach ($store->integrationIncidents()->whereNull('resolved_at')->get() as $incident) {

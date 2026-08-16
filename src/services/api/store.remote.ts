@@ -19,7 +19,7 @@ export const remoteStoreApi = {
   updateStore: (patch: Partial<Store>) => apiRequest<Store>("store", {
     method: "PATCH", body: patch, auth: "merchant",
   }),
-  updateStoreSettings: (settings: Partial<StoreSettings>) => apiRequest<StoreSettings>("store/settings", {
+  updateStoreSettings: (settings: StoreSettings) => apiRequest<StoreSettings>("store/settings", {
     method: "PATCH", body: { settings }, auth: "merchant",
   }),
   getOnlineMenu: () => apiRequest<StoreOnlineMenu>("store/online-menu", { auth: "merchant" }),

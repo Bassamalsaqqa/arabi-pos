@@ -16,6 +16,7 @@ Updated: 2026-08-16.
 | Manual color entry | PASS | Valid `#RRGGBB` updates preview; invalid partial input is not applied |
 | Sidebar colors in light/dark | PASS | Store palette now applies in both color modes |
 | Theme persistence | PASS | Real-API browser test saves, reloads, verifies and restores colors |
+| Business timezone persistence | PASS | Named settings control saves, reloads and restores through the real API |
 | Theme contrast safety | PASS | Persisted HSL is bounded; runtime foreground correction and preview diagnostics cover configurable pairs |
 | Public menu theme | PASS | Store-scoped five-color payload, readable derived foregrounds and shared app icons |
 | Responsive root geometry | PASS | Arabic/English dashboard, POS and settings at 375 px and 768 px have no horizontal overflow |
@@ -44,11 +45,12 @@ Complete each row in both Arabic and English.
 6. Select every theme preset and verify primary/accent/sidebar preview.
 7. Set all seven colors with the native picker and manual hex field.
 8. Save, reload and log in again; verify identity, logo and colors persist.
-9. Enter Arabic/Persian digits in every numeric field; verify normalized Western digits.
-10. Complete cash, card, debt, hold/resume, refund and close-session workflows.
-11. Print Arabic and English 58 mm and 80 mm receipts on target hardware.
-12. Record browser, OS, device, printer/scanner model, result and evidence.
-13. Scan the public-menu QR on Android and iOS; verify colors, both languages,
+9. Set the business timezone and verify sales around local midnight belong to the correct report day.
+10. Enter Arabic/Persian digits in every numeric field; verify normalized Western digits.
+11. Complete cash, card, debt, hold/resume, refund and close-session workflows.
+12. Print Arabic and English 58 mm and 80 mm receipts on target hardware.
+13. Record browser, OS, device, printer/scanner model, result and evidence.
+14. Scan the public-menu QR on Android and iOS; verify colors, both languages,
     modifiers, totals, table identifier, and the unconfirmed WhatsApp wording.
 
 ## Remaining Visual Risks

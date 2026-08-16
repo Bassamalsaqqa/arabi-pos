@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Support\ReportingService;
+use App\Support\StoreTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,7 +18,7 @@ class ReportController extends Controller
     public function daily(Request $request, Store $store): JsonResponse
     {
         $this->authorizeRead($request);
-        $date = $this->date((string) $request->query('date', now()->toDateString()), 'date');
+        $date = $this->date((string) $request->query('date', StoreTime::today($store)), 'date', $store);
         $report = $this->reports->report($store, $date, $date);
         $summary = $report['summary'];
 
@@ -40,7 +41,7 @@ class ReportController extends Controller
     public function range(Request $request, Store $store): JsonResponse
     {
         $this->authorizeRead($request);
-        [$from, $to] = $this->rangeDates($request);
+        [$from, $to] = $this->rangeDates($request, $store);
 
         return response()->json(['data' => $this->reports->report($store, $from, $to)]);
     }
@@ -48,7 +49,7 @@ class ReportController extends Controller
     public function dailyCsv(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('reports.read'), 403);
-        $date = $this->date((string) $request->query('date', now()->toDateString()), 'date');
+        $date = $this->date((string) $request->query('date', StoreTime::today($store)), 'date', $store);
         $report = $this->reports->report($store, $date, $date);
         $summary = $report['summary'];
         $payments = $report['payments']->keyBy('method');
@@ -89,7 +90,7 @@ class ReportController extends Controller
     public function rangeCsv(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('reports.read'), 403);
-        [$from, $to] = $this->rangeDates($request);
+        [$from, $to] = $this->rangeDates($request, $store);
 
         return $this->csvResponse($this->reports->report($store, $from, $to), 'sales-report-'.$from->format('Y-m-d').'-'.$to->format('Y-m-d').'.csv');
     }
@@ -132,10 +133,12 @@ class ReportController extends Controller
         return response()->json(['data' => ['filename' => $filename, 'content' => "\xEF\xBB\xBF".$content]]);
     }
 
-    private function rangeDates(Request $request): array
+    private function rangeDates(Request $request, Store $store): array
     {
-        $from = $this->date((string) $request->query('from', now()->startOfMonth()->toDateString()), 'from');
-        $to = $this->date((string) $request->query('to', now()->toDateString()), 'to');
+        $timezone = StoreTime::timezone($store);
+        $today = CarbonImmutable::now($timezone);
+        $from = $this->date((string) $request->query('from', $today->startOfMonth()->toDateString()), 'from', $store);
+        $to = $this->date((string) $request->query('to', $today->toDateString()), 'to', $store);
         if ($from->greaterThan($to)) {
             throw ValidationException::withMessages(['from' => ['From date must be on or before to date.']]);
         }
@@ -146,10 +149,10 @@ class ReportController extends Controller
         return [$from, $to];
     }
 
-    private function date(string $value, string $field): CarbonImmutable
+    private function date(string $value, string $field, Store $store): CarbonImmutable
     {
         try {
-            $date = CarbonImmutable::createFromFormat('!Y-m-d', $value, config('app.timezone'));
+            $date = CarbonImmutable::createFromFormat('!Y-m-d', $value, StoreTime::timezone($store));
         } catch (\Throwable) {
             $date = null;
         }

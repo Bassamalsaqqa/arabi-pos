@@ -8,6 +8,7 @@ use App\Models\CashSession;
 use App\Models\Expense;
 use App\Models\Store;
 use App\Support\CashDrawerLedger;
+use App\Support\StoreTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ class ExpenseController extends Controller
     {
         $query = $store->expenses()->latest();
         if ($request->boolean('today')) {
-            $query->whereDate('created_at', today());
+            $query->whereBetween('created_at', StoreTime::todayBoundsUtc($store));
         }
 
         return response()->json(['data' => $query->get()->map($this->payload(...))->values()]);

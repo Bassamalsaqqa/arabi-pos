@@ -72,6 +72,7 @@ function createDefaultSettings(source: Partial<Store>): StoreSettings {
     localization: {
       defaultLocale: "ar",
       availableLocales: [...AVAILABLE_LOCALES],
+      timezone: "Asia/Hebron",
     },
     payments: {
       cashEnabled: true,
@@ -208,8 +209,8 @@ export const storeApi = {
     applyStorePatch(patch);
     return ok<Store>(cloneStore(syncStoreShape(getActiveStore())));
   },
-  updateStoreSettings: (patch: Partial<StoreSettings>) => {
-    applyStorePatch({ settings: patch as StoreSettings });
+  updateStoreSettings: (settings: StoreSettings) => {
+    applyStorePatch({ settings });
     return ok<StoreSettings>(cloneStore(syncStoreShape(getActiveStore())).settings!);
   },
   getOnlineMenu: () => {

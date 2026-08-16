@@ -24,14 +24,14 @@ seven-day reconciled pilot.
 |---|---|---|
 | Tenant security | DONE | Sanctum, tenant/store scope, RBAC, registers, staff PIN, manager approvals |
 | Arabic/English | DONE | Provider-owned RTL/LTR, bilingual navigation and workflows, Western digits |
-| Store controls | DONE | Identity, logo, theme, sidebar, language, currency, payment and receipt settings |
+| Store controls | DONE | Identity, logo, theme, sidebar, language, business timezone, currency, payment and receipt settings |
 | Catalog | DONE | Categories, products, modifiers, SKU/barcode, archive, import and labels |
 | Inventory | DONE | Ledger, adjustments, counts, purchasing, receiving, returns and transfers |
 | POS | DONE | Cart, modifiers, discounts, holds, cash tender, split payment and checkout |
 | Cash control | DONE | Sessions, drawer movements, close, variance and shift reporting |
 | Orders | DONE | Snapshot contracts, receipts, void, refund, partial refund and exchange |
 | Customers | DONE | Profiles, debt, aging, payments and store-credit ledger |
-| Back office | DONE | Suppliers, bills, expenses, daily/range reports and CSV |
+| Back office | DONE | Suppliers, bills, expenses, store-local daily/range reports and CSV |
 | Platform admin | DONE | Tenants, branches, plans, subscriptions, invoices, policy and audit |
 | Deployment | DONE | Shared-host package, same-origin POS/menu routing and live health checks |
 | Receipt software | DONE | 58/80 mm layout, browser print, audited reprints and scanner diagnostics |
@@ -77,8 +77,8 @@ Latest complete checkpoint:
   including guarded empty-target import and production-target refusal.
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.
 - Production build passed; the latest Hostinger package is deployed.
-- Laravel SQLite: 84 passed tests and 852 assertions with one intentional MySQL-only skip.
-- Local MariaDB 10.4: 84 passed tests/852 assertions plus the separately
+- Laravel SQLite: 85 passed tests and 871 assertions with one intentional MySQL-only skip.
+- Local MariaDB 10.4: 85 passed tests/871 assertions plus the separately
   isolated process-concurrency checkout test/5 assertions.
 - GitHub MySQL 8.4: transaction-isolated suite and process-concurrency checkout
   suite both passed.
@@ -96,4 +96,5 @@ Latest complete checkpoint:
   failures.
 
 Use `PRODUCTION_CHECKLIST.md` for current release gates and
-`UI_BILINGUAL_ACCEPTANCE.md` for visual/device acceptance.
+`UI_BILINGUAL_ACCEPTANCE.md` for visual/device acceptance. Use
+`PILOT_RUNBOOK.md` to collect the final seven-day operating evidence.

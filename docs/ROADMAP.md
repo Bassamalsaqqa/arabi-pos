@@ -13,7 +13,8 @@ Completed MVP capabilities are summarized in `PRODUCTION_READINESS.md`. This fil
    and rollback drills.
 4. Certify the intended tablet/browser, receipt printer, scanner, labels, and cash drawer in Arabic and English.
 5. Confirm local receipt, tax, privacy, retention, and fiscal requirements with qualified advisers.
-6. Operate one store for seven consecutive days with every shift reconciled and no unresolved money, stock, tenant, or receipt defects.
+6. Complete `PILOT_RUNBOOK.md`: operate one store for seven consecutive days
+   with every shift reconciled and no unresolved money, stock, tenant, or receipt defects.
 
 ## Product Follow-Up
 

@@ -88,6 +88,8 @@ export interface StoreCurrencySettings {
 export interface StoreLocalizationSettings {
   defaultLocale: StoreLocale;
   availableLocales: StoreLocale[];
+  /** IANA timezone used for business-day reporting boundaries. */
+  timezone: string;
 }
 
 export interface StorePaymentSettings {

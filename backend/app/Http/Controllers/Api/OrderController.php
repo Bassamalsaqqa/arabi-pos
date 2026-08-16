@@ -11,6 +11,7 @@ use App\Support\ControlledDiscounts;
 use App\Support\OrderReversalService;
 use App\Support\PosPayload;
 use App\Support\RegisterContext;
+use App\Support\StoreTime;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,7 +25,7 @@ class OrderController extends Controller
     {
         $query = $store->orders()->with(['items.modifiers', 'payments'])->latest();
         if ($request->boolean('today')) {
-            $query->whereDate('created_at', today());
+            $query->whereBetween('created_at', StoreTime::todayBoundsUtc($store));
         }
         if ($search = trim((string) $request->query('search'))) {
             $query->where(fn (Builder $builder) => $builder->where('receipt_number', 'like', "%{$search}%")

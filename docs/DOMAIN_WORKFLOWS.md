@@ -34,6 +34,9 @@ This is the operational summary for implemented business workflows. Endpoint pay
 - Supplier bills and payments are append-only. Drawer cash payments require an open session.
 - Cash expenses require `cashSessionId`; non-cash expenses may omit it.
 - Reports derive persisted sales, refunds, discounts, tenders, expenses, margins, cashiers, and exceptions. CSV export neutralizes spreadsheet formulas.
+- Business dates use the store's configured IANA timezone while persisted
+  timestamps remain UTC. Daily reports and `today` order/expense views use the
+  same converted boundaries.
 
 ## Identity And Administration
 

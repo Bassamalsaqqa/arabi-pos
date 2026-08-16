@@ -126,7 +126,7 @@ export function makeSettings(name: string, businessType: string, locale: "ar" | 
       logoUrl: "",
     },
     currency: { code: "ILS", available: [...currencies] },
-    localization: { defaultLocale: locale, availableLocales: ["ar", "en"] },
+    localization: { defaultLocale: locale, availableLocales: ["ar", "en"], timezone: "Asia/Hebron" },
     payments: { cashEnabled: true, cardEnabled: true, debtEnabled: true, storeCreditEnabled: true },
     receipt: {
       enabled: true,
