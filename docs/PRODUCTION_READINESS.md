@@ -69,7 +69,8 @@ goods kiosk pilot.
 
 Latest complete checkpoint:
 
-- Deployed source checkpoint: `903fd5c` (Hostinger, 2026-08-16).
+- Deployed source checkpoint: `2ad0f4b` (Hostinger, 2026-08-16; private
+  recovery tooling and revision marker only, public runtime unchanged).
 
 - Frontend and menu strict TypeScript passed.
 - Vitest: 80 tests passed; 7 recovery/production-monitor tests passed,

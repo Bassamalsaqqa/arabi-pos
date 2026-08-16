@@ -4,7 +4,7 @@ Updated: 2026-08-16.
 
 ## Current State
 
-- Source checkpoint `903fd5c` is deployed to Hostinger shared hosting. The
+- Source checkpoint `2ad0f4b` is deployed to Hostinger shared hosting. The
   backend `REVISION` marker and private recovery tools match this checkpoint;
   runtime frontend/backend code is unchanged from the preceding verified release.
 - React is served at `https://pos.palsync.net`, the public menu at
@@ -37,7 +37,7 @@ Updated: 2026-08-16.
 - TypeScript: pass for POS and menu.
 - ESLint: pass with zero errors and 24 existing development-only Fast Refresh
   warnings.
-- Frontend: 80 Vitest tests plus 5 backup/production-monitor tests passed.
+- Frontend: 80 Vitest tests plus 7 recovery/production-monitor tests passed.
 - Laravel SQLite: 84 tests and 852 assertions passed; the one MySQL-only
   process-concurrency case was intentionally skipped. A fresh MariaDB 10.4
   compatibility run passed all 84 tests/852 assertions, then the isolated
@@ -50,12 +50,15 @@ Updated: 2026-08-16.
   private recovery tools.
 - Encrypted backup tooling: tested local creation/decryption, outer/inner
   checksums, source-revision metadata, lock/retention behavior and fail-closed
-  off-site configuration. Production destination, schedule and restore evidence
-  remain operator gates; see `DISASTER_RECOVERY.md`.
+  off-site configuration. Guarded restore tests prove empty-target import,
+  production-target refusal, `.env` quarantine and revision evidence.
+  Production destination, schedule and real-archive restore evidence remain
+  operator gates; see `DISASTER_RECOVERY.md`.
 - Hostinger recovery tools are installed privately at
   `~/domains/palsync.net/arabi-pos/recovery-tools` with scripts mode 700 and
-  example configuration mode 600. No production key, destination, archive or
-  schedule was created automatically.
+  example configuration mode 600. Backup, verification and guarded restore
+  scripts pass Hostinger shell syntax checks; MariaDB client 11.8.8 is present.
+  No production key, destination, archive or schedule was created automatically.
 - Live: 6/6 API/database/POS/menu checks passed; JSON 404, crawler metadata,
   cache policy, production environment, maintenance status and deployed
   Composer audit passed.
