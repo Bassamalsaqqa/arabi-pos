@@ -45,7 +45,7 @@ test("shared-host backup creates and verifies an encrypted local fixture", () =>
     chmodSync(key, 0o600);
 
     const dump = join(bin, "fake-mysqldump");
-    writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' '-- SQL fixture' 'CREATE TABLE example (id INT);'\n");
+    writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' '/*M!999999\\- enable the sandbox mode */ ' '-- SQL fixture' 'CREATE TABLE example (id INT);'\n");
     chmodSync(dump, 0o700);
     const config = join(root, "backup.env");
     writeFileSync(config, [
@@ -106,7 +106,7 @@ test("encrypted backup completes a guarded isolated restore drill", () => {
     chmodSync(key, 0o600);
 
     const dump = join(bin, "fake-mysqldump");
-    writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' '-- SQL fixture' 'CREATE TABLE example (id INT);'\n");
+    writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' '/*M!999999\\- enable the sandbox mode */ ' '-- SQL fixture' 'CREATE TABLE example (id INT);'\n");
     chmodSync(dump, 0o700);
     const backupConfig = join(root, "backup.env");
     writeFileSync(backupConfig, [
@@ -144,6 +144,7 @@ test("encrypted backup completes a guarded isolated restore drill", () => {
     assert.equal(restored.status, 0, restored.stderr);
     assert.match(restored.stdout, /Isolated restore completed/);
     assert.match(readFileSync(mysqlCapture, "utf8"), /CREATE TABLE example/);
+    assert.doesNotMatch(readFileSync(mysqlCapture, "utf8"), /enable the sandbox mode/);
     assert.equal(readFileSync(join(restoreRoot, ".env.production-reference"), "utf8").includes("production"), true);
     assert.equal(readdirSync(restoreRoot).includes(".env"), false);
     const evidence = readFileSync(join(restoreRoot, "RESTORE_EVIDENCE.txt"), "utf8");

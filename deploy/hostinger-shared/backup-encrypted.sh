@@ -33,7 +33,7 @@ key_permissions="$(stat -c '%a' "$BACKUP_ENCRYPTION_KEY_FILE")"
 [[ -s "$BACKUP_ENCRYPTION_KEY_FILE" ]] || { echo "Encryption key file is empty." >&2; exit 1; }
 (( $(wc -c < "$BACKUP_ENCRYPTION_KEY_FILE") >= 32 )) || { echo "Encryption key must contain at least 32 bytes." >&2; exit 1; }
 
-for command in "$MYSQLDUMP_BIN" gzip tar openssl sha256sum find mktemp wc; do
+for command in "$MYSQLDUMP_BIN" gzip tar openssl sha256sum find mktemp sed wc; do
   command -v "$command" >/dev/null || { echo "Required command is unavailable: $command" >&2; exit 1; }
 done
 
@@ -76,7 +76,9 @@ user=$DB_USERNAME
 password="$escaped_password"
 EOF
 
-"$MYSQLDUMP_BIN" --defaults-extra-file="$mysql_options" --single-transaction --quick --routines --triggers --hex-blob "$DB_DATABASE" | gzip -9 > "$work/database.sql.gz"
+"$MYSQLDUMP_BIN" --defaults-extra-file="$mysql_options" --single-transaction --quick --routines --triggers --hex-blob "$DB_DATABASE" \
+  | sed '/^\/\*M!999999\\- enable the sandbox mode \*\/[[:space:]]*$/d' \
+  | gzip -9 > "$work/database.sql.gz"
 gzip -t "$work/database.sql.gz"
 [[ -s "$work/database.sql.gz" ]] || { echo "Database dump is empty." >&2; exit 1; }
 tar -czf "$work/runtime.tar.gz" -C "$APP_ROOT" .env storage/app
