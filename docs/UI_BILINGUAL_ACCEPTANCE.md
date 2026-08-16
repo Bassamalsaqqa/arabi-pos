@@ -57,7 +57,8 @@ Complete each row in both Arabic and English.
 ## Remaining Visual Risks
 
 - Physical device and printer behavior cannot be certified from browser automation.
-- Browser/OS font rendering can differ; Google Fonts have system fallbacks.
+- Browser/OS font rendering can differ because the release intentionally uses
+  operating-system font stacks to avoid an external font-service dependency.
 - Browser print margins and cash-drawer pulse depend on the installed driver.
 - Some shadcn primitives retain physical positioning internally where geometry is
   intrinsically physical; app-owned layout uses logical direction utilities.

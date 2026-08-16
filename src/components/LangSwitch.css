@@ -68,7 +68,7 @@
 .lang-switch__label--ar {
   right: 0.95em;
   font-size: 1.35em;
-  font-family: "Tajawal", "Cairo", ui-sans-serif, sans-serif;
+  font-family: Tahoma, Arial, "Segoe UI", ui-sans-serif, sans-serif;
   line-height: 1;
 }
 
@@ -112,7 +112,7 @@
 }
 .lang-switch__code--ar {
   font-size: 1.45em;
-  font-family: "Tajawal", "Cairo", ui-sans-serif, sans-serif;
+  font-family: Tahoma, Arial, "Segoe UI", ui-sans-serif, sans-serif;
 }
 
 /* Hidden checkbox drives all state */

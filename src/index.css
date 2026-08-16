@@ -186,12 +186,12 @@
   }
 
   html {
-    font-family: 'Cairo', 'Inter', system-ui, sans-serif;
+    font-family: Tahoma, Arial, "Segoe UI", system-ui, sans-serif;
     scrollbar-gutter: stable;
   }
 
   html[dir="ltr"] {
-    font-family: 'Inter', 'Cairo', system-ui, sans-serif;
+    font-family: "Segoe UI", Arial, Tahoma, system-ui, sans-serif;
   }
 
   body {

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -140,6 +140,21 @@ const menuHtml = readFileSync(join(menuPublicHtml, "index.html"), "utf8");
 if (!menuHtml.includes("<!-- SOCIAL_META -->")) {
   throw new Error("Menu package is missing the server-side social metadata marker.");
 }
+for (const [name, content] of [["POS HTML", html], ["menu HTML", menuHtml]]) {
+  if (content.includes("fonts.googleapis.com") || content.includes("fonts.gstatic.com")) {
+    throw new Error(`${name} depends on an external Google Fonts runtime.`);
+  }
+}
+for (const webRoot of [publicHtml, menuPublicHtml]) {
+  const assetRoot = join(webRoot, "assets");
+  for (const asset of readdirSync(assetRoot)) {
+    if (!asset.endsWith(".css")) continue;
+    const css = readFileSync(join(assetRoot, asset), "utf8");
+    if (css.includes("fonts.googleapis.com") || css.includes("fonts.gstatic.com")) {
+      throw new Error(`${relative(output, join(assetRoot, asset))} depends on an external Google Fonts runtime.`);
+    }
+  }
+}
 for (const webRoot of [publicHtml, menuPublicHtml]) {
   const headers = readFileSync(join(webRoot, ".htaccess"), "utf8");
   if (
@@ -149,7 +164,9 @@ for (const webRoot of [publicHtml, menuPublicHtml]) {
     !headers.includes("frame-ancestors 'none'") ||
     !headers.includes("Strict-Transport-Security") ||
     headers.includes("script-src 'self' 'unsafe-inline'") ||
-    headers.includes("'unsafe-eval'")
+    headers.includes("'unsafe-eval'") ||
+    headers.includes("fonts.googleapis.com") ||
+    headers.includes("fonts.gstatic.com")
   ) {
     throw new Error(`${relative(output, webRoot)} is missing the reviewed production security-header policy.`);
   }

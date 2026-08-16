@@ -97,8 +97,9 @@ additional `public_html` directory inside it.
 
 Both reviewed `.htaccess` files enforce HSTS, deny framing and plugins, and
 restrict scripts/API connections to the same origin. Styles permit inline
-values for runtime theme variables and Google Fonts; images permit HTTPS,
-`data:` and `blob:` sources for store media, QR codes and downloads. Any new
+values for runtime theme variables. The POS and menu use local operating-system
+font stacks and do not depend on a font CDN. Images permit HTTPS, `data:` and
+`blob:` sources for store media, QR codes and downloads. Any new
 third-party script, payment widget, analytics provider or CDN requires an
 explicit policy review before deployment. Do not weaken `script-src` with
 `unsafe-inline` or `unsafe-eval`.
