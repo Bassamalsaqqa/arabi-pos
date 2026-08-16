@@ -24,6 +24,6 @@ updates first; never use `npm audit fix --force` without reviewing the proposed
 major-version changes and rerunning every release gate.
 
 GitHub reported 16 alerts before this lockfile refresh. Local npm and Composer
-audits are clean afterward. Dependabot closure and hosted verification cannot
-be confirmed until the repository Actions billing/spending-limit block is
-resolved.
+audits, the production Composer audit, and Dependabot are clean afterward.
+Hosted test execution still awaits resolution of the repository Actions
+billing/spending-limit block.

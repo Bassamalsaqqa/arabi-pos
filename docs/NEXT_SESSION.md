@@ -6,7 +6,10 @@ Updated: 2026-08-16.
 
 - Controlled one-store pilot software is deployed at `https://pos.palsync.net/`.
 - Runtime is static React plus same-origin Laravel `/api/v1` and Hostinger MySQL.
-- Latest deployed application checkpoint: `cae9783` (per-store online-menu theming and shared app icons), deployed to Hostinger on 2026-08-02.
+- Latest deployed application checkpoint: `38eccd0` (patched npm/Composer
+  transitive dependencies and corrected production status), deployed to
+  Hostinger on 2026-08-16. The latest runtime feature checkpoint remains
+  `cae9783` (per-store online-menu theming and shared app icons).
 - Local baseline is green: strict TypeScript, production build, 74 Vitest plus
   3 production-monitor tests, lint with zero errors/24 existing warnings, and
   83 passed PHPUnit tests/840 assertions with one MySQL-only skip. The latest
@@ -26,11 +29,13 @@ Updated: 2026-08-16.
   `npm run check:production-health`. The monitor is implemented and live checks
   pass. GitHub currently refuses all jobs before startup due to an account
   billing/spending-limit problem, so scheduled execution, notification
-  ownership, and delivery proof remain operator gates. Runs `31935320500` and
-  `31935320530` are billing refusals, not test failures.
+  ownership, and delivery proof remain operator gates. Runs `31935780130` and
+  `31935780038` are the latest billing refusals, not test failures.
 - The 2026-08-16 dependency refresh resolves all 16 reported transitive npm and
-  Composer advisories. Local `npm audit` and `composer audit` both report zero
-  vulnerabilities; hosted Dependabot closure awaits restored GitHub job access.
+  Composer advisories. Local audits, the production Composer audit, and
+  Dependabot all report zero open vulnerabilities. The Hostinger package was
+  checksum-verified before extraction; all migrations remain current and the
+  six live production checks pass after release.
 
 ## Next Actions
 

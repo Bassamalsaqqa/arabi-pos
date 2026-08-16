@@ -77,10 +77,14 @@ Latest complete checkpoint:
   and Arabic/English phone/tablet overflow checks.
 - Live health/database, JSON 404, SPA routing, authentication, settings and
   public-menu routing checks passed.
+- Dependency release `38eccd0` is deployed; local npm/Composer audits,
+  production Composer audit, and Dependabot report zero advisories. The six
+  production monitor surfaces pass after deployment.
 - GitHub Actions run `30739467844` passed frontend, SQLite backend, MySQL
   backend, and E2E jobs at checkpoint `24ddb89`. Runs `31935320500` and
-  `31935320530` were refused before job startup due to account billing/spending
-  limits; they are not code failures.
+  `31935320530`, followed by `31935780130` and `31935780038`, were refused
+  before job startup due to account billing/spending limits; they are not code
+  failures.
 
 Use `PRODUCTION_CHECKLIST.md` for current release gates and
 `UI_BILINGUAL_ACCEPTANCE.md` for visual/device acceptance.
