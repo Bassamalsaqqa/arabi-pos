@@ -31,7 +31,7 @@ Updated: 2026-08-16.
 | Scheduled uptime/TLS/API monitoring | BLOCKED | Six checks pass locally/live; configure an independent external monitor before client data |
 | Alert delivery and escalation owner | BLOCKED | Subscribe named primary/backup owners and prove failure notification delivery |
 | Encrypted off-host backups | READY | Tested encryption/checksum/off-site tooling exists; configure independent destination and observe a successful scheduled run |
-| Isolated restore drill | BLOCKED | Guarded empty-target restore is fixture-tested; execute it against a real off-site archive, configure disposable `.env`, then run smoke/acceptance checks |
+| Isolated restore drill | BLOCKED | Real archive integrity passed and exposed a MariaDB 11.8-to-10.4 sandbox-preamble issue before table import; fix `0631235` is tested but awaits deployment, fresh archive, guarded restore and smoke checks |
 | Previous-release rollback drill | BLOCKED | Practice during a maintenance window |
 | Production acceptance transaction | PASS | Isolated Acceptance Branch: cash receipt `R-000001`, 1 ILS sale, stock 10 to 9, expected/closing cash 101 ILS, zero variance, session closed; post-check found no open session and live monitor passed 6/6 (2026-08-16) |
 

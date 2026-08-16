@@ -6,6 +6,12 @@ Updated: 2026-08-16.
 
 - Source checkpoint `9ed1947` is deployed to Hostinger shared hosting. The
   backend `REVISION` marker matches this checkpoint.
+- Local commit `0631235` is not deployed yet. It removes MariaDB 11.8's
+  client-only sandbox preamble from encrypted backup SQL so supported older
+  MariaDB restore clients can consume the dump. Recovery tests and full npm
+  tests/lint pass. Deploy the private recovery script plus revision marker,
+  generate a fresh archive, and resume the real restore drill documented in
+  `DISASTER_RECOVERY.md`.
 - React is served at `https://pos.palsync.net`, the public menu at
   `https://menu.palsync.net`, Laravel at same-origin `/api/v1`, and MySQL is the
   durable store. Production has no persistent Node/PHP process and never falls
@@ -74,6 +80,12 @@ Updated: 2026-08-16.
   production-target refusal, `.env` quarantine and revision evidence.
   Production destination, schedule and real-archive restore evidence remain
   operator gates; see `DISASTER_RECOVERY.md`.
+- A real production archive was transferred off Hostinger and passed outer and
+  inner integrity/decryption checks. Its first MariaDB 10.4 import discovered
+  the MariaDB 11.8 sandbox-preamble incompatibility before importing tables;
+  `0631235` fixes and regression-tests that producer behavior. The final fresh-
+  archive restore remains pending because deployment/local cleanup commands
+  were refused after the execution approval service exhausted its quota.
 - Hostinger recovery tools are installed privately at
   `~/domains/palsync.net/arabi-pos/recovery-tools` with scripts mode 700 and
   example configuration mode 600. Backup, verification and guarded restore

@@ -16,6 +16,12 @@ archive containing:
 - inner SHA-256 checksums and creation metadata;
 - the exact 40-character source revision from deployed `REVISION`.
 
+The producer removes MariaDB 11.8's client-only sandbox preamble before
+compression. That directive is not database content and older supported restore
+clients such as MariaDB 10.4 reject it before reading the first SQL statement.
+Regression coverage emits the real directive, including trailing whitespace,
+and proves it is absent from imported SQL.
+
 The encrypted archive has an outer SHA-256 checksum. Database credentials are
 written only to a mode-600 temporary MySQL option file and are not passed in
 process arguments. A lock prevents overlapping runs. Local and remote retention
@@ -118,3 +124,21 @@ a daily run is observed, alert delivery is proven, and the isolated restore
 drill above is completed with a real off-site archive. Do not commit destination
 credentials, private keys, encryption keys, production `.env`, or backup
 archives.
+
+### 2026-08-16 Drill Checkpoint
+
+A real encrypted Hostinger archive was created and transferred to the operator
+workstation. Its ciphertext checksum, decryption, both inner checksums, SQL gzip
+and runtime tar passed verification. The first isolated XAMPP MariaDB 10.4
+import correctly exposed the MariaDB 11.8 sandbox-preamble incompatibility
+before any table was imported. Source commit `0631235` fixes the producer and
+passes 80 frontend tests, 8 operational tests (including all 4 backup/restore
+tests), and zero-warning lint. The actual downloaded payload was filtered with
+the same expression, re-encrypted, and passed full integrity verification.
+
+The local restore target database remains empty. Execution-tool quota prevented
+the final disposable-directory cleanup/restore command and prevented deployment
+of `0631235`; therefore this is diagnostic evidence, not a passed real-restore
+gate. Resume by deploying the recovery script and revision marker, generating a
+fresh archive from that deployed script, then completing the guarded restore and
+smoke checks. Do not use the locally repacked archive as scheduled-backup proof.
