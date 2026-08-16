@@ -11,17 +11,23 @@ const env = {
   MENU_SMOKE_SLUG: "demo-store",
 };
 
-function responseFor(url) {
+function responseFor(url, headerOverrides = {}) {
+  const headers = {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'",
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Content-Type-Options": "nosniff",
+    ...headerOverrides,
+  };
   if (url.endsWith("/api/v1/health")) {
-    return Response.json({ data: { status: "ok", database: "ok", version: 1 } });
+    return Response.json({ data: { status: "ok", database: "ok", version: 1 } }, { headers });
   }
   if (url.endsWith("/api/monitoring-not-found")) {
-    return Response.json({ error: { code: "not_found" } }, { status: 404 });
+    return Response.json({ error: { code: "not_found" } }, { status: 404, headers });
   }
   if (url.includes("/api/v1/public/menu/")) {
-    return Response.json({ data: { slug: "demo-store", store: { name: "Demo" }, categories: [{}] } });
+    return Response.json({ data: { slug: "demo-store", store: { name: "Demo" }, categories: [{}] } }, { headers });
   }
-  return new Response('<div id="root"></div>', { headers: { "Content-Type": "text/html" } });
+  return new Response('<div id="root"></div>', { headers: { ...headers, "Content-Type": "text/html" } });
 }
 
 test("production monitor validates every expected surface and retries once", async () => {
@@ -57,5 +63,19 @@ test("production monitor fails closed after two invalid responses", async () => 
       fetchImpl: async () => new Response("wrong", { status: 200, headers: { "Content-Type": "text/plain" } }),
     }),
     /failed twice/,
+  );
+});
+
+test("production monitor rejects missing or weakened security headers", async () => {
+  await assert.rejects(
+    runProductionHealthChecks({
+      env,
+      retryDelayMs: 0,
+      fetchImpl: async (url) => responseFor(url, {
+        "Content-Security-Policy": "default-src *; script-src 'self' 'unsafe-inline'",
+        "Strict-Transport-Security": "",
+      }),
+    }),
+    /failed twice: .*CSP/,
   );
 });

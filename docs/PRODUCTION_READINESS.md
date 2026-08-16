@@ -38,6 +38,7 @@ seven-day reconciled pilot.
 | Performance and compatibility | DONE | ES2020 target, route splitting, stable vendor chunks and legacy runtime fallbacks |
 | Social sharing | DONE | Canonical Open Graph/Twitter preview plus per-store menu crawler metadata |
 | Theme quality | DONE | Accessible defaults, bounded persisted colors, contrast correction and live preview |
+| Browser security | DONE | Restrictive same-origin scripts/API CSP, HSTS, framing/plugin denial and package/live-monitor enforcement |
 
 ## Not Complete
 
@@ -73,7 +74,7 @@ Latest complete checkpoint:
   backend-authoritative role capability display and register management).
 
 - Frontend and menu strict TypeScript passed.
-- Vitest: 80 tests passed; 7 recovery/production-monitor tests passed,
+- Vitest: 80 tests passed; 8 recovery/production-monitor tests passed,
   including guarded empty-target import and production-target refusal.
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.
 - Production build passed; the latest Hostinger package is deployed.

@@ -22,6 +22,10 @@ The monitor validates:
 5. Published menu React application shell.
 6. Published menu API slug, store identity, and non-empty visible catalog.
 
+Every response must also retain the reviewed Content Security Policy, HSTS,
+`nosniff`, self-only scripts, disabled plugins, and framing protection. A
+missing or weakened browser boundary fails the monitor after one bounded retry.
+
 HTTPS certificate validity, DNS, redirects, HTTP status, content type, and the
 minimum response contract are exercised by the same requests. The workflow has
 read-only repository permissions and contains no production credentials.
@@ -70,5 +74,6 @@ credentials to encode ownership.
 - This is availability and contract monitoring, not full observability. It does
   not replace Hostinger resource alerts, centralized logs, backup checks, or
   business reconciliation.
-- A green anonymous monitor does not prove authenticated checkout or hardware;
+- A green anonymous monitor does not prove authenticated checkout, browser CSP
+  rendering, or hardware;
   those remain covered by CI, acceptance tests, and the pilot checklist.

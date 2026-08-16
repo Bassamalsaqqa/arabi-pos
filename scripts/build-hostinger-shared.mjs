@@ -140,6 +140,20 @@ const menuHtml = readFileSync(join(menuPublicHtml, "index.html"), "utf8");
 if (!menuHtml.includes("<!-- SOCIAL_META -->")) {
   throw new Error("Menu package is missing the server-side social metadata marker.");
 }
+for (const webRoot of [publicHtml, menuPublicHtml]) {
+  const headers = readFileSync(join(webRoot, ".htaccess"), "utf8");
+  if (
+    !headers.includes("Content-Security-Policy") ||
+    !headers.includes("script-src 'self'") ||
+    !headers.includes("object-src 'none'") ||
+    !headers.includes("frame-ancestors 'none'") ||
+    !headers.includes("Strict-Transport-Security") ||
+    headers.includes("script-src 'self' 'unsafe-inline'") ||
+    headers.includes("'unsafe-eval'")
+  ) {
+    throw new Error(`${relative(output, webRoot)} is missing the reviewed production security-header policy.`);
+  }
+}
 if (
   existsSync(join(backendOutput, ".env")) ||
   existsSync(join(backendOutput, ".env.example")) ||

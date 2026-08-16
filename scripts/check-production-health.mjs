@@ -35,6 +35,19 @@ function assertHtml(body, label) {
   assert(/<div\s+id=["']root["']><\/div>/i.test(body), `${label} did not return the React application shell.`);
 }
 
+function assertSecurityHeaders(headers, label) {
+  const csp = headers.get("content-security-policy") || "";
+  const hsts = headers.get("strict-transport-security") || "";
+  assert(csp.includes("default-src 'self'"), `${label} is missing the default CSP boundary.`);
+  assert(csp.includes("script-src 'self'"), `${label} does not restrict scripts to self.`);
+  assert(csp.includes("object-src 'none'"), `${label} does not disable plugins.`);
+  assert(csp.includes("frame-ancestors 'none'"), `${label} does not block framing.`);
+  assert(!csp.includes("'unsafe-eval'"), `${label} CSP permits unsafe-eval.`);
+  assert(!/script-src[^;]*'unsafe-inline'/.test(csp), `${label} CSP permits inline scripts.`);
+  assert(/^max-age=\d+/.test(hsts), `${label} is missing HSTS.`);
+  assert(headers.get("x-content-type-options")?.toLowerCase() === "nosniff", `${label} is missing nosniff.`);
+}
+
 export function productionChecks(config) {
   const { posBaseUrl, menuBaseUrl, menuSlug } = config;
 
@@ -127,6 +140,7 @@ export async function runProductionHealthChecks({
 
         assert(response.status === check.status, `${check.name} returned HTTP ${response.status}; expected ${check.status}.`);
         assert(contentType.toLowerCase().includes(check.contentType), `${check.name} returned unexpected content type ${contentType || "(missing)"}.`);
+        assertSecurityHeaders(response.headers, check.name);
         check.validate(body);
 
         return {

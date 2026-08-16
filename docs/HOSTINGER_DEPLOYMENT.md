@@ -95,6 +95,14 @@ source, `.env`, logs, and Composer packages stay outside `public_html`. Confirm
 the actual subdomain document root in hPanel before uploading; do not create an
 additional `public_html` directory inside it.
 
+Both reviewed `.htaccess` files enforce HSTS, deny framing and plugins, and
+restrict scripts/API connections to the same origin. Styles permit inline
+values for runtime theme variables and Google Fonts; images permit HTTPS,
+`data:` and `blob:` sources for store media, QR codes and downloads. Any new
+third-party script, payment widget, analytics provider or CDN requires an
+explicit policy review before deployment. Do not weaken `script-src` with
+`unsafe-inline` or `unsafe-eval`.
+
 ## Build The Upload Package
 
 Run from the repository root on the development machine:
@@ -235,6 +243,8 @@ Expected results:
 - Health returns `200`, JSON, and `database: ok`.
 - Unknown API routes return JSON `404`, never HTML or PHP source.
 - A client-side route returns the React shell.
+- POS, menu, API success, and API error responses return the reviewed CSP,
+  HSTS, and `X-Content-Type-Options: nosniff` headers.
 - `https://pos.palsync.net/arabi-pos/backend/.env` is inaccessible because the
   backend is outside the document root.
 
