@@ -128,7 +128,9 @@ development dependencies, and `vendor`. Do not upload the repository root or
 The package also includes `recovery-tools/` for installation under the private
 `domains/palsync.net/arabi-pos/recovery-tools` directory. These tools never
 belong in a public web root. Every packaged backend includes a `REVISION` marker
-used to bind encrypted backups to the exact source checkpoint.
+used to bind encrypted backups to the exact source checkpoint. The package
+contains mode-safe backup, verification and guarded isolated-restore commands,
+plus secret-free configuration examples.
 
 ## Database And Environment
 
@@ -270,7 +272,8 @@ previous frontend where practical.
 Use `DISASTER_RECOVERY.md` for the encrypted backup configuration, independent
 off-site upload, integrity verification and isolated restore drill. The shared-
 host tooling fails closed when no off-site destination is configured unless an
-operator explicitly selects local-only staging mode.
+operator explicitly selects local-only staging mode. Its restore command refuses
+production or non-empty targets and quarantines the backed-up production `.env`.
 
 Enable Hostinger's available automatic backup schedule and take an explicit
 backup before every release. Export a second encrypted copy off the hosting

@@ -87,7 +87,13 @@ if (revisionResult.status !== 0 || !/^[0-9a-f]{40}$/.test(revision)) {
 writeFileSync(join(backendOutput, "REVISION"), `${revision}\n`);
 
 mkdirSync(recoveryTools, { recursive: true });
-for (const name of ["backup-encrypted.sh", "verify-encrypted-backup.sh", "backup.env.example"]) {
+for (const name of [
+  "backup-encrypted.sh",
+  "verify-encrypted-backup.sh",
+  "restore-encrypted-backup.sh",
+  "backup.env.example",
+  "restore.env.example",
+]) {
   cpSync(join(templateRoot, name), join(recoveryTools, name));
 }
 
@@ -117,7 +123,9 @@ const required = [
   join(backendOutput, "REVISION"),
   join(recoveryTools, "backup-encrypted.sh"),
   join(recoveryTools, "verify-encrypted-backup.sh"),
+  join(recoveryTools, "restore-encrypted-backup.sh"),
   join(recoveryTools, "backup.env.example"),
+  join(recoveryTools, "restore.env.example"),
 ];
 for (const path of required) {
   if (!existsSync(path)) throw new Error(`Missing package output: ${relative(output, path)}`);

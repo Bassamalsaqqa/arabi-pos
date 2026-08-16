@@ -20,8 +20,8 @@ MYSQLDUMP_BIN="${MYSQLDUMP_BIN:-mysqldump}"
 
 [[ "$DB_HOST" =~ ^[A-Za-z0-9._:-]+$ ]] || { echo "Invalid DB_HOST." >&2; exit 1; }
 [[ "$DB_PORT" =~ ^[0-9]{1,5}$ ]] || { echo "Invalid DB_PORT." >&2; exit 1; }
-[[ "$DB_DATABASE" =~ ^[A-Za-z0-9_$.-]+$ ]] || { echo "Invalid DB_DATABASE." >&2; exit 1; }
-[[ "$DB_USERNAME" =~ ^[A-Za-z0-9_$.-]+$ ]] || { echo "Invalid DB_USERNAME." >&2; exit 1; }
+[[ "$DB_DATABASE" =~ ^[A-Za-z0-9_][A-Za-z0-9_$.\-]*$ ]] || { echo "Invalid DB_DATABASE." >&2; exit 1; }
+[[ "$DB_USERNAME" =~ ^[A-Za-z0-9_][A-Za-z0-9_$.\-]*$ ]] || { echo "Invalid DB_USERNAME." >&2; exit 1; }
 [[ "$DB_PASSWORD" != *$'\n'* && "$DB_PASSWORD" != *$'\r'* ]] || { echo "DB_PASSWORD must be one line." >&2; exit 1; }
 [[ "$BACKUP_RETENTION_DAYS" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "Invalid BACKUP_RETENTION_DAYS." >&2; exit 1; }
 [[ -d "$APP_ROOT/storage/app" && -f "$APP_ROOT/.env" && -f "$APP_ROOT/REVISION" ]] || { echo "APP_ROOT is missing .env, REVISION, or storage/app." >&2; exit 1; }

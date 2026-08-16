@@ -71,18 +71,38 @@ It does not modify a database.
 
 ## Isolated Restore Drill
 
-1. Provision a disposable database and application directory outside production.
-2. Verify and decrypt the selected archive. Extract `payload.tar.gz`, then
-   verify `payload.sha256` again.
-3. Check `backup-info.txt`; deploy the exact recorded Git revision.
-4. Restore `runtime.tar.gz` into the disposable backend. Replace database host,
-   database name, credentials and URL in the restored `.env`; never point the
-   drill at production.
-5. Import `database.sql.gz` using a temporary mode-600 MySQL option file.
-6. Run `composer install --no-dev`, rebuild Laravel caches, call health, and run
+Provision an empty disposable database with a dedicated restore-only user and a
+separate application directory. Copy `restore.env.example` to a mode-600 file
+outside the application and set both the production identifiers and disposable
+targets. The required confirmation phrase is intentional.
+
+Run the guarded restore command from the private recovery-tools directory:
+
+```bash
+./restore-encrypted-backup.sh \
+  /secure/arabi-pos_TIMESTAMP.tar.gz.enc \
+  /secure/backup.key \
+  /secure/restore.env
+```
+
+The command refuses the production database, production application tree,
+non-empty target database, non-empty target directory, weak file permissions,
+invalid archive paths, bad checksums, bad encryption, and malformed revision
+metadata. It imports through a temporary mode-600 MySQL option file. The backed-
+up production `.env` is deliberately renamed to `.env.production-reference` so
+Laravel cannot accidentally boot against production. Successful completion
+writes `RESTORE_EVIDENCE.txt` with archive hash, timestamps, database and exact
+source revision.
+
+After the guarded restore:
+
+1. Check `RESTORE_EVIDENCE.txt`; deploy the exact recorded Git revision.
+2. Create a new `.env` with only disposable database, URL and service settings.
+   Never rename or execute `.env.production-reference`.
+3. Run `composer install --no-dev`, rebuild Laravel caches, call health, and run
    read-only tenant/catalog/report checks plus a disposable acceptance sale.
-7. Record archive timestamp, revision, restore duration, operator and result in
-   the private operations log. Destroy the disposable data securely afterward.
+4. Record restore duration, operator, smoke results and cleanup in the private
+   operations log. Destroy the disposable database/files securely afterward.
 
 Never use a production database name/user for a drill. Never run schema
 rollback commands against production. For real recovery, place the app in
@@ -91,8 +111,10 @@ run smoke tests, then reopen access.
 
 ## Remaining Operator Evidence
 
-The scripts and automated encryption round-trip are implemented. The production
-gate remains blocked until an independent destination is configured, a daily
-run is observed, alert delivery is proven, and the isolated restore drill above
-is completed. Do not commit destination credentials, private keys, encryption
-keys, production `.env`, or backup archives.
+The scripts, automated encryption round-trip, guarded empty-target import,
+production-target refusal and evidence generation are implemented. The
+production gate remains blocked until an independent destination is configured,
+a daily run is observed, alert delivery is proven, and the isolated restore
+drill above is completed with a real off-site archive. Do not commit destination
+credentials, private keys, encryption keys, production `.env`, or backup
+archives.

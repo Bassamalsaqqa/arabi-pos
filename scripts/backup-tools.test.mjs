@@ -13,8 +13,13 @@ function bashPath(value) {
   return converted.stdout.trim();
 }
 
+function nativeToolPath(value) {
+  return process.platform === "win32" ? value.replaceAll("\\", "/") : value;
+}
+
 const backupScript = bashPath(resolve("deploy/hostinger-shared/backup-encrypted.sh"));
 const verifyScript = bashPath(resolve("deploy/hostinger-shared/verify-encrypted-backup.sh"));
+const restoreScript = bashPath(resolve("deploy/hostinger-shared/restore-encrypted-backup.sh"));
 
 function run(script, args = [], env = {}) {
   return spawnSync(bash, [script, ...args], {
@@ -81,4 +86,96 @@ test("shared-host backup fails closed without an off-site destination", () => {
   const result = run(backupScript, [], { ARABI_POS_BACKUP_ENV: "/missing/backup.env" });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Cannot read backup configuration/);
+});
+
+test("encrypted backup completes a guarded isolated restore drill", () => {
+  const root = mkdtempSync(resolve(".test-restore-"));
+  try {
+    const app = join(root, "production-backend");
+    const storage = join(app, "storage", "app");
+    const bin = join(root, "bin");
+    const backups = join(root, "backups");
+    const restoreRoot = join(root, "isolated-restore");
+    mkdirSync(storage, { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(join(app, ".env"), "APP_ENV=production\nDB_DATABASE=production\n");
+    writeFileSync(join(app, "REVISION"), "0123456789abcdef0123456789abcdef01234567\n");
+    writeFileSync(join(storage, "upload.txt"), "private fixture\n");
+    const key = join(root, "backup.key");
+    writeFileSync(key, "correct horse battery staple with 40 bytes\n");
+    chmodSync(key, 0o600);
+
+    const dump = join(bin, "fake-mysqldump");
+    writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' '-- SQL fixture' 'CREATE TABLE example (id INT);'\n");
+    chmodSync(dump, 0o700);
+    const backupConfig = join(root, "backup.env");
+    writeFileSync(backupConfig, [
+      "DB_HOST='localhost'", "DB_PORT='3306'", "DB_DATABASE='production'",
+      "DB_USERNAME='fixture'", "DB_PASSWORD='fixture'",
+      `APP_ROOT='${bashPath(app)}'`, `LOCAL_BACKUP_DIR='${bashPath(backups)}'`,
+      `BACKUP_ENCRYPTION_KEY_FILE='${nativeToolPath(key)}'`, "BACKUP_ALLOW_LOCAL_ONLY='true'", "",
+    ].join("\n"));
+    chmodSync(backupConfig, 0o600);
+    const created = run(backupScript, [], {
+      ARABI_POS_BACKUP_ENV: bashPath(backupConfig), MYSQLDUMP_BIN: bashPath(dump),
+    });
+    assert.equal(created.status, 0, created.stderr);
+    const artifact = created.stdout.trim().split(/\r?\n/).at(-1);
+
+    const mysqlCapture = join(root, "imported.sql");
+    const mysql = join(bin, "fake-mysql");
+    writeFileSync(mysql, [
+      "#!/usr/bin/env bash",
+      "if [[ \" $* \" == *\" -Nse \"* ]]; then printf '0\\n'; exit 0; fi",
+      `cat > '${bashPath(mysqlCapture)}'`,
+      "",
+    ].join("\n"));
+    chmodSync(mysql, 0o700);
+    const restoreConfig = join(root, "restore.env");
+    writeFileSync(restoreConfig, [
+      `RESTORE_ROOT='${bashPath(restoreRoot)}'`, `PRODUCTION_APP_ROOT='${bashPath(app)}'`,
+      "PRODUCTION_DB_DATABASE='production'", "RESTORE_DB_HOST='localhost'", "RESTORE_DB_PORT='3306'",
+      "RESTORE_DB_DATABASE='restore_drill'", "RESTORE_DB_USERNAME='fixture'", "RESTORE_DB_PASSWORD='fixture'",
+      "RESTORE_CONFIRMATION='REPLACE_EMPTY_DISPOSABLE_TARGET'", `MYSQL_BIN='${bashPath(mysql)}'`, "",
+    ].join("\n"));
+    chmodSync(restoreConfig, 0o600);
+
+    const restored = run(restoreScript, [artifact, nativeToolPath(key), bashPath(restoreConfig)]);
+    assert.equal(restored.status, 0, restored.stderr);
+    assert.match(restored.stdout, /Isolated restore completed/);
+    assert.match(readFileSync(mysqlCapture, "utf8"), /CREATE TABLE example/);
+    assert.equal(readFileSync(join(restoreRoot, ".env.production-reference"), "utf8").includes("production"), true);
+    assert.equal(readdirSync(restoreRoot).includes(".env"), false);
+    const evidence = readFileSync(join(restoreRoot, "RESTORE_EVIDENCE.txt"), "utf8");
+    assert.match(evidence, /revision=0123456789abcdef0123456789abcdef01234567/);
+    assert.match(evidence, /database=restore_drill/);
+    assert.match(evidence, /production_env_quarantined=true/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("restore refuses the production database before decrypting", () => {
+  const root = mkdtempSync(resolve(".test-restore-guard-"));
+  try {
+    const artifact = join(root, "missing.enc");
+    const key = join(root, "key");
+    const config = join(root, "restore.env");
+    writeFileSync(artifact, "fixture");
+    writeFileSync(`${artifact}.sha256`, "fixture");
+    writeFileSync(key, "correct horse battery staple with 40 bytes\n");
+    writeFileSync(config, [
+      `RESTORE_ROOT='${bashPath(join(root, "restore"))}'`, `PRODUCTION_APP_ROOT='${bashPath(join(root, "production"))}'`,
+      "PRODUCTION_DB_DATABASE='production'", "RESTORE_DB_HOST='localhost'", "RESTORE_DB_PORT='3306'",
+      "RESTORE_DB_DATABASE='production'", "RESTORE_DB_USERNAME='fixture'", "RESTORE_DB_PASSWORD='fixture'",
+      "RESTORE_CONFIRMATION='REPLACE_EMPTY_DISPOSABLE_TARGET'", "",
+    ].join("\n"));
+    chmodSync(key, 0o600);
+    chmodSync(config, 0o600);
+    const refused = run(restoreScript, [bashPath(artifact), bashPath(key), bashPath(config)]);
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /Refusing to restore into the production database/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

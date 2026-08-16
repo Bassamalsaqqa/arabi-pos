@@ -47,7 +47,7 @@ seven-day reconciled pilot.
 | Synthetic monitoring | BLOCKED | Six checks pass live on demand; use an external monitor because paid GitHub scheduling is intentionally paused |
 | Hosted CI | PAUSED | Automatic triggers are disabled while Actions billing is unavailable; local gates are authoritative |
 | Alert ownership | BLOCKED | Prove notification delivery and assign primary/backup escalation owners |
-| Disaster recovery | BLOCKED | Encrypted off-host backup plus isolated restore and rollback drills |
+| Disaster recovery | BLOCKED | Backup and guarded restore tooling are tested; configure off-host scheduling and complete real isolated restore plus rollback drills |
 | Physical acceptance | BLOCKED | Certify target tablet, scanner, printer, labels and cash drawer |
 | Legal/accounting | BLOCKED | Confirm local receipt, tax and fiscal obligations with an accountant |
 | Pilot evidence | BLOCKED | One store, every shift reconciled for seven consecutive operating days |
@@ -72,7 +72,8 @@ Latest complete checkpoint:
 - Deployed source checkpoint: `903fd5c` (Hostinger, 2026-08-16).
 
 - Frontend and menu strict TypeScript passed.
-- Vitest: 80 tests passed; 5 backup/production-monitor tests passed.
+- Vitest: 80 tests passed; 7 recovery/production-monitor tests passed,
+  including guarded empty-target import and production-target refusal.
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.
 - Production build passed; the latest Hostinger package is deployed.
 - Laravel SQLite: 84 passed tests and 852 assertions with one intentional MySQL-only skip.

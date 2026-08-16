@@ -9,7 +9,7 @@ Updated: 2026-08-16.
 
 | Gate | Status | Evidence / next action |
 |---|---|---|
-| Frontend typecheck, tests, lint and build | PASS | 80 Vitest + 5 deployment/monitor tests; zero lint errors; production/Hostinger builds passed |
+| Frontend typecheck, tests, lint and build | PASS | 80 Vitest + 7 recovery/monitor tests; zero lint errors; production/Hostinger builds passed |
 | Laravel SQLite and MySQL tests | PASS | SQLite 84/852; MariaDB 10.4 ordinary suite 84/852 plus isolated concurrency 1/5; last hosted MySQL 8.4 suites passed |
 | Real-API critical browser paths | PASS | Ten merchant/admin, theme and responsive workflows |
 | Tenant scope and financial integrity | PASS | Feature tests cover scope, locks, snapshots and idempotency |
@@ -28,7 +28,7 @@ Updated: 2026-08-16.
 | Scheduled uptime/TLS/API monitoring | BLOCKED | Six checks pass locally/live; configure an independent external monitor before client data |
 | Alert delivery and escalation owner | BLOCKED | Subscribe named primary/backup owners and prove failure notification delivery |
 | Encrypted off-host backups | READY | Tested encryption/checksum/off-site tooling exists; configure independent destination and observe a successful scheduled run |
-| Isolated restore drill | BLOCKED | Restore latest application and database backup |
+| Isolated restore drill | BLOCKED | Guarded empty-target restore is fixture-tested; execute it against a real off-site archive, configure disposable `.env`, then run smoke/acceptance checks |
 | Previous-release rollback drill | BLOCKED | Practice during a maintenance window |
 | Production acceptance transaction | READY | Run sale through close/reconciliation on an acceptance tenant |
 
