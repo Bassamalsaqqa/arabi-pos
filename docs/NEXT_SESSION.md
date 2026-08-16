@@ -88,6 +88,13 @@ Updated: 2026-08-16.
   `~/backups/pos-font-20260816T105600Z.tar.gz` and
   `~/backups/menu-font-20260816T105600Z.tar.gz`. The dependency/backend rollback
   backup is `~/backups/arabi-pos-deps-20260816T104746Z`.
+- A controlled production transaction was completed on the isolated Acceptance
+  Branch: cash receipt `R-000001`, 1 ILS total, stock 10 to 9, expected and
+  counted cash 101 ILS, zero variance, and a closed session. Independent
+  re-authentication found exactly one matching completed receipt and no open
+  session; the six-surface monitor remained 6/6. This proves the deployed
+  login/register/session/checkout/inventory/report/close path, but does not
+  replace the seven-day pilot or target-hardware acceptance.
 - Static sweep: no Arabic-Indic/Persian digit literals; direct Intl calls force
   Latin digits; mock data imports remain inside API services and tests.
 

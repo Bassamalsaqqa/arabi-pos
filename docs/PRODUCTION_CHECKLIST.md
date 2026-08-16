@@ -33,7 +33,7 @@ Updated: 2026-08-16.
 | Encrypted off-host backups | READY | Tested encryption/checksum/off-site tooling exists; configure independent destination and observe a successful scheduled run |
 | Isolated restore drill | BLOCKED | Guarded empty-target restore is fixture-tested; execute it against a real off-site archive, configure disposable `.env`, then run smoke/acceptance checks |
 | Previous-release rollback drill | BLOCKED | Practice during a maintenance window |
-| Production acceptance transaction | READY | Run sale through close/reconciliation on an acceptance tenant |
+| Production acceptance transaction | PASS | Isolated Acceptance Branch: cash receipt `R-000001`, 1 ILS sale, stock 10 to 9, expected/closing cash 101 ILS, zero variance, session closed; post-check found no open session and live monitor passed 6/6 (2026-08-16) |
 
 ## Physical And Business Acceptance
 

@@ -93,6 +93,10 @@ Latest complete checkpoint:
   public-menu routing checks passed. All six anonymous surfaces retain CSP,
   HSTS and `nosniff`; POS browser execution produced no CSP, page, or
   failed-resource errors. Deployed HTML, CSS, and CSP contain no font-CDN URL.
+- The deployed transactional path passed a controlled Acceptance Branch sale:
+  register selection, fresh cash session, receipt `R-000001`, server-priced
+  1 ILS cash checkout, stock decrement from 10 to 9, session reporting, exact
+  101 ILS close, zero variance, persisted receipt, and no dangling open session.
 - npm and Composer audits report zero advisories. The production build has no
   oversized-chunk warning; its former monolithic entry is split into cacheable
   React, UI, query, route and feature chunks.
