@@ -21,8 +21,10 @@ Reviewed on 2026-08-16.
   SQLite tests/878 assertions, 86 MariaDB 10.4 tests/878 assertions, isolated
   concurrent checkout/5 assertions, and all 11 Playwright workflows passed.
   GitHub Actions run `30739467844` remains the last hosted MySQL 8.4 evidence.
-- Production deployment verified on 2026-08-16 with POS/menu routes, API and
-  database health returning HTTP 200.
+- Production deployment at `9ed1947` verified on 2026-08-16 with POS/menu
+  routes, API and database health returning HTTP 200. POS/menu fonts are now
+  provided by operating-system stacks, eliminating the failed third-party font
+  requests observed during the first post-refresh browser check.
 - GitHub `actions/checkout` and `actions/setup-node` use the maintained v7
   releases verified from their official repositories on 2026-08-16, removing
   the previous Node-runtime deprecation annotation.

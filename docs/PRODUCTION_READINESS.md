@@ -39,6 +39,7 @@ seven-day reconciled pilot.
 | Social sharing | DONE | Canonical Open Graph/Twitter preview plus per-store menu crawler metadata |
 | Theme quality | DONE | Accessible defaults, bounded persisted colors, contrast correction and live preview |
 | Browser security | DONE | Restrictive same-origin scripts/API CSP, HSTS, framing/plugin denial and package/live-monitor enforcement |
+| Runtime fonts | DONE | OS Arabic/Latin stacks; no third-party font fetch; package rejects external font dependencies |
 
 ## Not Complete
 
@@ -70,8 +71,9 @@ goods kiosk pilot.
 
 Latest complete checkpoint:
 
-- Deployed source checkpoint: `e068a1c` (Hostinger, 2026-08-16; restrictive
-  browser policy, header monitoring, and versioned public-menu cache contract).
+- Deployed source checkpoint: `9ed1947` (Hostinger, 2026-08-16; compatible
+  dependency refresh plus self-contained POS/menu font rendering and tightened
+  CSP). Backend `REVISION` matches the checkpoint.
 
 - Frontend and menu strict TypeScript passed.
 - Vitest: 80 tests passed; 8 recovery/production-monitor tests passed,
@@ -89,7 +91,8 @@ Latest complete checkpoint:
   and Arabic/English phone/tablet overflow checks.
 - Live health/database, JSON 404, SPA routing, authentication, settings and
   public-menu routing checks passed. All six anonymous surfaces retain CSP,
-  HSTS and `nosniff`; POS browser execution produced no CSP/page errors.
+  HSTS and `nosniff`; POS browser execution produced no CSP, page, or
+  failed-resource errors. Deployed HTML, CSS, and CSP contain no font-CDN URL.
 - npm and Composer audits report zero advisories. The production build has no
   oversized-chunk warning; its former monolithic entry is split into cacheable
   React, UI, query, route and feature chunks.

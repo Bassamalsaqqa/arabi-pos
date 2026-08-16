@@ -4,7 +4,7 @@ Updated: 2026-08-16.
 
 ## Current State
 
-- Source checkpoint `e068a1c` is deployed to Hostinger shared hosting. The
+- Source checkpoint `9ed1947` is deployed to Hostinger shared hosting. The
   backend `REVISION` marker matches this checkpoint.
 - React is served at `https://pos.palsync.net`, the public menu at
   `https://menu.palsync.net`, Laravel at same-origin `/api/v1`, and MySQL is the
@@ -25,6 +25,10 @@ Updated: 2026-08-16.
   12.66, Sanctum 4.3.3, Playwright 1.62, React Query 5.101, TypeScript 5.9,
   current Radix minors and Browserslist data. Major framework migrations remain
   deferred until separately planned and acceptance-tested.
+- POS and menu font rendering now uses operating-system Arabic/Latin stacks.
+  There is no runtime font-CDN dependency, CSP no longer permits Google Fonts,
+  and the Hostinger package rejects external font references in HTML, CSS, or
+  server-header templates.
 - POS and menu now enforce a restrictive Content Security Policy, HSTS,
   framing/plugin denial and `nosniff`. Package guards reject unsafe script
   policy and the six-surface monitor validates the headers. The public-menu
@@ -75,12 +79,15 @@ Updated: 2026-08-16.
   example configuration mode 600. Backup, verification and guarded restore
   scripts pass Hostinger shell syntax checks; MariaDB client 11.8.8 is present.
   No production key, destination, archive or schedule was created automatically.
-- Live: the `e068a1c` release passed 6/6 API/database/POS/menu checks with CSP,
+- Live: the `9ed1947` release passed 6/6 API/database/POS/menu checks with CSP,
   HSTS and `nosniff` enforced. POS executed under the deployed CSP without
-  console/page errors. Hostinger CDN blocks automated Chromium on the menu
+  console/page or failed-resource errors after removing the external font
+  dependency. Hostinger CDN blocks automated Chromium on the menu
   subdomain with HTTP 403; HTTP shell/API checks pass and prior manual menu
-  acceptance remains the browser evidence. Current rollback backup:
-  `~/backups/arabi-pos-security-20260816T102357Z`.
+  acceptance remains the browser evidence. Current static rollback backups:
+  `~/backups/pos-font-20260816T105600Z.tar.gz` and
+  `~/backups/menu-font-20260816T105600Z.tar.gz`. The dependency/backend rollback
+  backup is `~/backups/arabi-pos-deps-20260816T104746Z`.
 - Static sweep: no Arabic-Indic/Persian digit literals; direct Intl calls force
   Latin digits; mock data imports remain inside API services and tests.
 
