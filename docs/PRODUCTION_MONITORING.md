@@ -25,6 +25,8 @@ The monitor validates:
 Every response must also retain the reviewed Content Security Policy, HSTS,
 `nosniff`, self-only scripts, disabled plugins, and framing protection. A
 missing or weakened browser boundary fails the monitor after one bounded retry.
+The public-menu request uses the same contract-version cache key as the menu
+frontend so the monitor validates the representation clients actually consume.
 
 HTTPS certificate validity, DNS, redirects, HTTP status, content type, and the
 minimum response contract are exercised by the same requests. The workflow has

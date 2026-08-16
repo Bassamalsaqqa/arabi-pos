@@ -97,7 +97,7 @@ export function productionChecks(config) {
     },
     {
       name: "Published menu API contract",
-      url: `${menuBaseUrl}/api/v1/public/menu/${menuSlug}`,
+      url: `${menuBaseUrl}/api/v1/public/menu/${menuSlug}?contract=2026-08`,
       status: 200,
       contentType: "application/json",
       validate(body) {

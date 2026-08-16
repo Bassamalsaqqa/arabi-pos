@@ -103,6 +103,10 @@ third-party script, payment widget, analytics provider or CDN requires an
 explicit policy review before deployment. Do not weaken `script-src` with
 `unsafe-inline` or `unsafe-eval`.
 
+The menu read request carries a contract-version query key. Keep the menu app
+and production monitor on the same key, and advance it only when an edge-cached
+menu representation or response contract must be invalidated.
+
 ## Build The Upload Package
 
 Run from the repository root on the development machine:

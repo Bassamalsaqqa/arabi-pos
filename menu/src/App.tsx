@@ -20,7 +20,7 @@ export default function App() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [serviceMode, setServiceMode] = useState("");
-  useEffect(() => { fetch(`/api/v1/public/menu/${encodeURIComponent(slug)}`).then(async r => { if (!r.ok) throw new Error(); return r.json(); }).then(r => { setMenu(r.data); setLocale(current => localStorage.getItem("menu-locale") ? current : r.data.defaultLocale); setServiceMode(r.data.serviceModes[0] ?? ""); }).catch(() => setError(true)); }, [slug]);
+  useEffect(() => { fetch(`/api/v1/public/menu/${encodeURIComponent(slug)}?contract=2026-08`).then(async r => { if (!r.ok) throw new Error(); return r.json(); }).then(r => { setMenu(r.data); setLocale(current => localStorage.getItem("menu-locale") ? current : r.data.defaultLocale); setServiceMode(r.data.serviceModes[0] ?? ""); }).catch(() => setError(true)); }, [slug]);
   useEffect(() => { document.documentElement.lang = locale; document.documentElement.dir = locale === "ar" ? "rtl" : "ltr"; localStorage.setItem("menu-locale", locale); }, [locale]);
   useEffect(() => {
     if (!menu) return;

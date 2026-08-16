@@ -127,9 +127,10 @@ test("owner can preview, persist, and restore manual theme colors", async ({ pag
     has: page.getByRole("heading", { name: "Theme customization" }),
   });
   const primary = themeSection.getByRole("textbox", { name: "Primary color hex" });
-  const sidebar = themeSection.getByRole("textbox", { name: "Sidebar background hex" });
+  const sidebarHex = themeSection.getByRole("textbox", { name: "Sidebar background hex" });
+  const sidebarPicker = themeSection.locator('input[type="color"][aria-label="Sidebar background"]');
   const originalPrimary = await primary.inputValue();
-  const originalSidebar = await sidebar.inputValue();
+  const originalSidebar = await sidebarHex.inputValue();
   const timezone = page.getByRole("combobox", { name: "Business timezone" });
   const originalTimezoneText = await timezone.innerText();
   const originalTimezone = ["Asia/Hebron", "Asia/Amman", "Asia/Jerusalem", "Asia/Riyadh", "Asia/Dubai", "Africa/Cairo", "UTC"]
@@ -137,11 +138,11 @@ test("owner can preview, persist, and restore manual theme colors", async ({ pag
 
   try {
     await primary.fill("#123456");
-    await sidebar.fill("#102030");
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())).toBe("210 65% 20%");
+    await sidebarPicker.fill("#102030");
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--sidebar-background").trim())).toBe("210 50% 13%");
     await timezone.click();
     await page.getByRole("option", { name: /UTC/ }).click();
-    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())).toBe("210 65% 20%");
-    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--sidebar-background").trim())).toBe("210 50% 13%");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Settings saved")).toBeVisible();
     await page.reload();
