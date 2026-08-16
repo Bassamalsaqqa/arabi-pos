@@ -8,7 +8,9 @@ Completed MVP capabilities are summarized in `PRODUCTION_READINESS.md`. This fil
 2. Configure an external uptime monitor for the six production health surfaces,
    prove failure notification, assign primary/backup owners, and establish the
    log-review routine. Restore hosted CI later if its cost is justified.
-3. Automate encrypted off-host backups; run isolated restore and rollback drills.
+3. Configure the implemented encrypted backup tooling with an independent
+   destination, observe scheduled/alerted execution, then run isolated restore
+   and rollback drills.
 4. Certify the intended tablet/browser, receipt printer, scanner, labels, and cash drawer in Arabic and English.
 5. Confirm local receipt, tax, privacy, retention, and fiscal requirements with qualified advisers.
 6. Operate one store for seven consecutive days with every shift reconciled and no unresolved money, stock, tenant, or receipt defects.

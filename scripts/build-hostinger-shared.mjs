@@ -7,6 +7,7 @@ const output = resolve(root, ".build", "hostinger-shared");
 const publicHtml = join(output, "public_html");
 const menuPublicHtml = join(output, "menu_public_html");
 const backendOutput = join(output, "arabi-pos", "backend");
+const recoveryTools = join(output, "recovery-tools");
 
 if (!relative(root, output).startsWith(".build")) {
   throw new Error("Refusing to package outside the repository build directory.");
@@ -78,6 +79,18 @@ cpSync(join(root, "backend"), backendOutput, {
   },
 });
 
+const revisionResult = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
+const revision = revisionResult.stdout?.trim();
+if (revisionResult.status !== 0 || !/^[0-9a-f]{40}$/.test(revision)) {
+  throw new Error("Cannot determine the Git revision for the production package.");
+}
+writeFileSync(join(backendOutput, "REVISION"), `${revision}\n`);
+
+mkdirSync(recoveryTools, { recursive: true });
+for (const name of ["backup-encrypted.sh", "verify-encrypted-backup.sh", "backup.env.example"]) {
+  cpSync(join(templateRoot, name), join(recoveryTools, name));
+}
+
 cpSync(join(templateRoot, "backend.env.production.example"), join(output, "backend.env.production.example"));
 writeFileSync(
   join(output, "UPLOAD_LAYOUT.txt"),
@@ -85,6 +98,7 @@ writeFileSync(
     "For pos.palsync.net this is domains/palsync.net/public_html/pos/.\n" +
     "Upload arabi-pos/backend to domains/palsync.net/arabi-pos/backend, outside public_html.\n" +
     "Upload menu_public_html/ to the menu.palsync.net document root (domains/palsync.net/public_html/menu/).\n" +
+    "Install recovery-tools/ under domains/palsync.net/arabi-pos/recovery-tools, outside public_html.\n" +
     "Do not upload a local .env. Follow docs/HOSTINGER_DEPLOYMENT.md.\n",
 );
 
@@ -100,6 +114,10 @@ const required = [
   join(menuPublicHtml, "social-preview.jpg"),
   join(backendOutput, "artisan"),
   join(backendOutput, "composer.lock"),
+  join(backendOutput, "REVISION"),
+  join(recoveryTools, "backup-encrypted.sh"),
+  join(recoveryTools, "verify-encrypted-backup.sh"),
+  join(recoveryTools, "backup.env.example"),
 ];
 for (const path of required) {
   if (!existsSync(path)) throw new Error(`Missing package output: ${relative(output, path)}`);

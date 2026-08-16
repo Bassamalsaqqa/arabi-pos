@@ -35,7 +35,7 @@ Updated: 2026-08-16.
 - TypeScript: pass for POS and menu.
 - ESLint: pass with zero errors and 24 existing development-only Fast Refresh
   warnings.
-- Frontend: 80 Vitest tests plus 3 production-monitor tests passed.
+- Frontend: 80 Vitest tests plus 5 backup/production-monitor tests passed.
 - Laravel SQLite: 84 tests and 852 assertions passed; the one MySQL-only
   process-concurrency case was intentionally skipped. A fresh MariaDB 10.4
   compatibility run passed all 84 tests/852 assertions, then the isolated
@@ -44,7 +44,12 @@ Updated: 2026-08-16.
 - Playwright: all 10 real-API merchant/admin, theme, RTL/LTR and responsive
   workflows passed.
 - Hostinger package: pass, including social metadata/assets and secret/vendor
-  exclusion guards.
+  exclusion guards. The package now records its exact Git `REVISION` and ships
+  private recovery tools.
+- Encrypted backup tooling: tested local creation/decryption, outer/inner
+  checksums, source-revision metadata, lock/retention behavior and fail-closed
+  off-site configuration. Production destination, schedule and restore evidence
+  remain operator gates; see `DISASTER_RECOVERY.md`.
 - Live: 6/6 API/database/POS/menu checks passed; JSON 404, crawler metadata,
   cache policy, production environment, maintenance status and deployed
   Composer audit passed.

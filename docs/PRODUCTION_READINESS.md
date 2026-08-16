@@ -72,7 +72,7 @@ Latest complete checkpoint:
 - Deployed source checkpoint: `9fae10c` (Hostinger, 2026-08-16).
 
 - Frontend and menu strict TypeScript passed.
-- Vitest: 80 tests passed; 3 production-monitor tests passed.
+- Vitest: 80 tests passed; 5 backup/production-monitor tests passed.
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.
 - Production build passed; the latest Hostinger package is deployed.
 - Laravel SQLite: 84 passed tests and 852 assertions with one intentional MySQL-only skip.

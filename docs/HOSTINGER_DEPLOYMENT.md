@@ -125,6 +125,11 @@ The package intentionally excludes `.env`, local databases/logs, tests,
 development dependencies, and `vendor`. Do not upload the repository root or
 `node_modules`.
 
+The package also includes `recovery-tools/` for installation under the private
+`domains/palsync.net/arabi-pos/recovery-tools` directory. These tools never
+belong in a public web root. Every packaged backend includes a `REVISION` marker
+used to bind encrypted backups to the exact source checkpoint.
+
 ## Database And Environment
 
 In hPanel, create one production database and one application user. Grant that
@@ -261,6 +266,11 @@ database migrations are changing. Keep migrations backward-compatible with the
 previous frontend where practical.
 
 ## Backup, Restore, And Rollback
+
+Use `DISASTER_RECOVERY.md` for the encrypted backup configuration, independent
+off-site upload, integrity verification and isolated restore drill. The shared-
+host tooling fails closed when no off-site destination is configured unless an
+operator explicitly selects local-only staging mode.
 
 Enable Hostinger's available automatic backup schedule and take an explicit
 backup before every release. Export a second encrypted copy off the hosting
