@@ -1,5 +1,6 @@
 import type { InventoryTransfer } from "@/types";
 import { apiRequest } from "@/services/http";
+import { createClientId } from "@/utils/runtime";
 
 export type InventoryTransferDraftInput = {
   destinationStoreId: string;
@@ -17,7 +18,7 @@ function receiptKey(id: string, data: InventoryTransferReceiptInput) {
   const fingerprint = JSON.stringify({ id, data });
   const existing = receiptKeys.get(fingerprint);
   if (existing) return existing;
-  const key = crypto.randomUUID();
+  const key = createClientId();
   receiptKeys.set(fingerprint, key);
   return key;
 }

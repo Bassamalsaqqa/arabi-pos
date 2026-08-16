@@ -11,20 +11,21 @@ import { useStore } from "@/app/StoreProvider";
 import { useColorMode } from "@/app/ColorModeProvider";
 import type { StoreAppearanceSettings } from "@/types";
 import { scopedPreferenceKey } from "@/services/preferences";
+import { ensureReadableThemeText, sanitizeThemeSettings } from "@/utils/theme";
 
 export type ThemeSettings = StoreAppearanceSettings;
 
 export const DEFAULT_THEME: ThemeSettings = {
-  primary: "234 70% 56%",
-  primaryGlow: "234 80% 66%",
-  primarySoft: "234 90% 95%",
-  accent: "262 70% 60%",
-  accentForeground: "0 0% 100%",
-  accentSoft: "262 80% 96%",
-  sidebarBackground: "222 30% 10%",
-  sidebarForeground: "220 16% 90%",
-  sidebarMutedForeground: "220 12% 68%",
-  sidebarActiveBackground: "234 40% 22%",
+  primary: "158 64% 32%",
+  primaryGlow: "166 62% 42%",
+  primarySoft: "154 45% 94%",
+  accent: "12 78% 56%",
+  accentForeground: "220 25% 12%",
+  accentSoft: "12 70% 95%",
+  sidebarBackground: "220 18% 14%",
+  sidebarForeground: "150 12% 94%",
+  sidebarMutedForeground: "150 8% 70%",
+  sidebarActiveBackground: "158 42% 24%",
   sidebarActiveForeground: "0 0% 100%",
 };
 
@@ -36,7 +37,7 @@ export interface ThemePreset {
 }
 
 export const THEME_PRESETS: ThemePreset[] = [
-  { id: "teal", labelAr: "تركوازي (افتراضي)", labelEn: "Teal", theme: DEFAULT_THEME },
+  { id: "olive", labelAr: "زيتوني عصري (افتراضي)", labelEn: "Modern olive", theme: DEFAULT_THEME },
   {
     id: "indigo",
     labelAr: "نيلي",
@@ -148,6 +149,7 @@ function applyToRoot(theme: ThemeSettings) {
   const isDark = r.classList.contains("dark");
 
   r.style.setProperty("--primary", theme.primary);
+  r.style.setProperty("--primary-foreground", ensureReadableThemeText(theme.primary, "0 0% 100%"));
   r.style.setProperty("--primary-glow", theme.primaryGlow);
   // In dark mode derive a dark "soft" so it stays a dark tinted surface
   // (the light primarySoft from presets would otherwise blast white).
@@ -157,7 +159,7 @@ function applyToRoot(theme: ThemeSettings) {
   );
   r.style.setProperty("--ring", theme.primary);
   r.style.setProperty("--accent", theme.accent);
-  r.style.setProperty("--accent-foreground", theme.accentForeground);
+  r.style.setProperty("--accent-foreground", ensureReadableThemeText(theme.accent, theme.accentForeground));
   r.style.setProperty(
     "--accent-soft",
     isDark ? softFromHsl(theme.accent, 18) : theme.accentSoft,
@@ -165,12 +167,13 @@ function applyToRoot(theme: ThemeSettings) {
   // Explicit store branding applies in both modes so the saved sidebar
   // controls remain authoritative.
   r.style.setProperty("--sidebar-background", theme.sidebarBackground);
-  r.style.setProperty("--sidebar-foreground", theme.sidebarForeground);
-  r.style.setProperty("--sidebar-muted-foreground", theme.sidebarMutedForeground);
+  r.style.setProperty("--sidebar-foreground", ensureReadableThemeText(theme.sidebarBackground, theme.sidebarForeground));
+  r.style.setProperty("--sidebar-muted-foreground", ensureReadableThemeText(theme.sidebarBackground, theme.sidebarMutedForeground, 3));
   r.style.setProperty("--sidebar-active-background", theme.sidebarActiveBackground);
-  r.style.setProperty("--sidebar-active-foreground", theme.sidebarActiveForeground);
+  const sidebarActiveForeground = ensureReadableThemeText(theme.sidebarActiveBackground, theme.sidebarActiveForeground);
+  r.style.setProperty("--sidebar-active-foreground", sidebarActiveForeground);
   r.style.setProperty("--sidebar-accent", theme.sidebarActiveBackground);
-  r.style.setProperty("--sidebar-accent-foreground", theme.sidebarActiveForeground);
+  r.style.setProperty("--sidebar-accent-foreground", sidebarActiveForeground);
   r.style.setProperty("--sidebar-border", theme.sidebarActiveBackground);
   r.style.setProperty("--sidebar-primary", theme.primaryGlow);
   r.style.setProperty("--sidebar-ring", theme.primaryGlow);
@@ -204,7 +207,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (typeof window === "undefined") return DEFAULT_THEME;
     try {
       const raw = localStorage.getItem(scopedPreferenceKey(LS_KEY));
-      if (raw) return { ...DEFAULT_THEME, ...JSON.parse(raw) };
+      if (raw) return sanitizeThemeSettings(JSON.parse(raw), DEFAULT_THEME);
     } catch {
       // ignore
     }
@@ -213,7 +216,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const next = store?.settings?.appearance ?? store?.theme;
-    if (next) setThemeState({ ...DEFAULT_THEME, ...next });
+    if (next) setThemeState(sanitizeThemeSettings(next, DEFAULT_THEME));
   }, [store?.settings?.appearance, store?.theme]);
 
   useEffect(() => {
@@ -225,7 +228,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [theme, resolved]);
 
-  const setTheme = useCallback((next: ThemeSettings) => setThemeState(next), []);
+  const setTheme = useCallback((next: ThemeSettings) => setThemeState(sanitizeThemeSettings(next, DEFAULT_THEME)), []);
   const applyPreset = useCallback((id: string) => {
     const preset = THEME_PRESETS.find((item) => item.id === id);
     if (preset) setThemeState(preset.theme);

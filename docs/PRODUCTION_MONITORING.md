@@ -4,16 +4,14 @@ Updated: 2026-08-16.
 
 ## Automated Checks
 
-GitHub workflow `.github/workflows/production-health.yml` is configured to run
-every 15 minutes and on demand. It executes `npm run check:production-health`
+GitHub workflow `.github/workflows/production-health.yml` is available on
+manual dispatch only while Actions billing is unavailable. It executes `npm run check:production-health`
 with a 15-second request timeout and one bounded retry. Checks run in parallel
 and fail closed.
 
-Current operational status: **blocked**. GitHub is refusing repository jobs
-before startup because the account has a billing or Actions spending-limit
-problem. The script itself passes against production. Restore Actions billing,
-manually dispatch this workflow, and prove alert delivery before treating the
-schedule as active monitoring.
+Current operational status: **blocked** until an independent scheduled monitor
+and alert owner are configured. The script itself passes against production.
+Do not treat a manual GitHub run or an operator laptop as continuous monitoring.
 
 The monitor validates:
 
@@ -40,14 +38,11 @@ non-client acceptance fixture with at least one visible category.
 
 ## Alert Ownership
 
-GitHub workflow failure is the initial alert channel. Before accepting client
-data, the operator must:
+Before accepting client data, the operator must:
 
-1. Subscribe the named on-call owner to Actions failure notifications.
-2. Resolve the GitHub account billing/spending-limit block and confirm a normal
-   manual `Production Health` run starts and passes.
-3. Trigger `Production Health` manually with an intentionally invalid URL on a
-   temporary branch or fork and confirm delivery.
+1. Configure an external HTTPS monitor to run the six checks or equivalent.
+2. Subscribe named primary and backup owners to failure notifications.
+3. Prove delivery with an intentionally failing test monitor.
 4. Record the primary owner, backup owner, and escalation contact outside the
    public repository.
 5. Review failed runs immediately and Laravel `storage/logs` at least daily
@@ -71,9 +66,7 @@ credentials to encode ownership.
 
 ## Limits
 
-- GitHub scheduled workflows can be delayed and may be disabled after prolonged
-  repository inactivity. Check the workflow monthly and after repository
-  ownership or billing changes.
+- GitHub Actions is not currently an automatic monitoring or CI dependency.
 - This is availability and contract monitoring, not full observability. It does
   not replace Hostinger resource alerts, centralized logs, backup checks, or
   business reconciliation.

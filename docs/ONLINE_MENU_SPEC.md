@@ -1,7 +1,7 @@
 # Online Menu And WhatsApp Handoff
 
-Status: deployed and production-smoke-tested through 2026-08-02, including
-per-store appearance and shared app icons. The owner completed an initial
+Status: deployed and production-smoke-tested, including per-store appearance
+and shared app icons. The owner completed an initial
 physical menu test; broader Android/iOS device acceptance remains an
 operational release check.
 
@@ -73,6 +73,11 @@ Menu availability is independent of POS cash sessions. It is calculated from sto
 A lightweight second Vite entry is built from `menu/`. It includes only public-menu API access, localization/direction, Western-digit formatting, catalog browsing, modifiers, session cart, and WhatsApp composition. It does not import POS auth, React Query business mutations, admin routes, or cash/inventory providers.
 
 Owner Store Settings includes menu configuration, store-scoped color pickers with hex inputs and live preview, publish controls, public URL, QR preview/download, and optional table QR (`?table=N`). Product/category screens expose menu visibility and ordering controls. The menu build copies the canonical main-app favicon, SVG icon, app icon, and manifest so both hosts share product identity.
+
+Social crawlers receive escaped, store-specific title, description, canonical
+URL, locale and shared preview-image metadata from the lightweight `social.php`
+wrapper. Normal customers continue to receive the static SPA. The wrapper has a
+short timeout and generic fallback so API trouble cannot expose an error page.
 
 Customer-facing wording uses “Continue on WhatsApp” and always states that the request is not confirmed until the store replies.
 

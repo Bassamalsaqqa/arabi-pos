@@ -1,5 +1,15 @@
 export type MenuLocale = "ar" | "en";
 
+export function createMenuLineId(): string {
+  if (typeof crypto !== "undefined") {
+    if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    if (typeof crypto.getRandomValues === "function") {
+      return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    }
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export function formatMenuNumber(value: number, locale: MenuLocale, currency?: string): string {
   return new Intl.NumberFormat(`${locale}-u-nu-latn`, currency
     ? { style: "currency", currency, numberingSystem: "latn" }
@@ -23,4 +33,18 @@ export function modifierSelectionsValid(
   selected: Record<string, unknown[]>,
 ): boolean {
   return groups.every((group) => (selected[group.key]?.length ?? 0) >= (group.required ? Math.max(1, group.minSelect ?? 1) : group.minSelect ?? 0));
+}
+
+export function setMenuDocumentMetadata(input: { title: string; description: string; slug: string; themeColor: string }): void {
+  document.title = input.title;
+  document.querySelector('meta[name="description"]')?.setAttribute("content", input.description);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", input.themeColor);
+  const canonicalUrl = `https://menu.palsync.net/${encodeURIComponent(input.slug)}`;
+  let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!canonical) {
+    canonical = document.createElement("link");
+    canonical.rel = "canonical";
+    document.head.append(canonical);
+  }
+  canonical.href = canonicalUrl;
 }

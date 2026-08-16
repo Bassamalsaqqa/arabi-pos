@@ -1,9 +1,9 @@
 name: CI
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  # Automatic runners are paused while GitHub Actions billing is unavailable.
+  # Run the documented local release gates before every manual deployment.
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -1,5 +1,6 @@
 import type { Order, RecordReceiptReprintInput } from "@/types";
 import { apiRequest } from "@/services/http";
+import { createClientId } from "@/utils/runtime";
 import type { CreateOrderInput, CreateRefundInput, VoidOrderInput } from "./orders";
 
 function queryString(params?: { today?: boolean; limit?: number; search?: string }): string {
@@ -16,7 +17,7 @@ function refundKey(input: CreateRefundInput): string {
   const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined, approvalToken: undefined });
   const existing = refundKeys.get(fingerprint);
   if (existing) return existing;
-  const key = input.idempotencyKey ?? crypto.randomUUID();
+  const key = input.idempotencyKey ?? createClientId();
   refundKeys.set(fingerprint, key);
   return key;
 }

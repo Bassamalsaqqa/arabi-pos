@@ -5,9 +5,9 @@ Completed MVP capabilities are summarized in `PRODUCTION_READINESS.md`. This fil
 ## Pilot Gates
 
 1. Rotate all exposed setup credentials before accepting client data.
-2. Restore GitHub Actions billing/spending capacity, prove the production
-   monitor schedule and failure notification, assign primary/backup owners, and
-   establish the log-review routine.
+2. Configure an external uptime monitor for the six production health surfaces,
+   prove failure notification, assign primary/backup owners, and establish the
+   log-review routine. Restore hosted CI later if its cost is justified.
 3. Automate encrypted off-host backups; run isolated restore and rollback drills.
 4. Certify the intended tablet/browser, receipt printer, scanner, labels, and cash drawer in Arabic and English.
 5. Confirm local receipt, tax, privacy, retention, and fiscal requirements with qualified advisers.
@@ -25,7 +25,8 @@ Build only from observed pilot demand:
 ## Engineering Follow-Up
 
 - Keep npm and Composer audits clean; no advisory is currently accepted.
-- Reduce the main JavaScript chunk and remove existing Fast Refresh lint warnings when touching their owning modules.
+- Remove existing Fast Refresh lint warnings when touching their owning modules;
+  they are development-only and are not release errors.
 - Keep Laravel, Composer, npm, browsers data, and CI images on supported patched versions. Official checkout/setup-node actions are currently pinned to v7.
 
 Do not expand scope ahead of pilot evidence. New financial or inventory features require API contracts, transactional/idempotent backend behavior, tests, documentation, and deployment evidence.

@@ -1,8 +1,8 @@
 name: Production Health
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
+  # Scheduled runners are paused while GitHub Actions billing is unavailable.
+  # Use the local health command and an external uptime monitor in production.
   workflow_dispatch:
 
 permissions:

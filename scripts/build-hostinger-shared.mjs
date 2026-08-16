@@ -42,8 +42,9 @@ cpSync(join(root, "dist-menu"), menuPublicHtml, { recursive: true });
 const templateRoot = join(root, "deploy", "hostinger-shared");
 cpSync(join(templateRoot, "public_html.htaccess"), join(publicHtml, ".htaccess"));
 cpSync(join(templateRoot, "api-index.php"), join(publicHtml, "api.php"));
-cpSync(join(templateRoot, "public_html.htaccess"), join(menuPublicHtml, ".htaccess"));
 cpSync(join(templateRoot, "api-index.php"), join(menuPublicHtml, "api.php"));
+cpSync(join(templateRoot, "menu.htaccess"), join(menuPublicHtml, ".htaccess"));
+cpSync(join(templateRoot, "menu-social.php"), join(menuPublicHtml, "social.php"));
 
 const excludedNames = new Set([
   ".github",
@@ -89,11 +90,14 @@ writeFileSync(
 
 const required = [
   join(publicHtml, "index.html"),
+  join(publicHtml, "social-preview.jpg"),
   join(publicHtml, ".htaccess"),
   join(publicHtml, "api.php"),
   join(menuPublicHtml, "index.html"),
   join(menuPublicHtml, ".htaccess"),
   join(menuPublicHtml, "api.php"),
+  join(menuPublicHtml, "social.php"),
+  join(menuPublicHtml, "social-preview.jpg"),
   join(backendOutput, "artisan"),
   join(backendOutput, "composer.lock"),
 ];
@@ -103,6 +107,13 @@ for (const path of required) {
 
 const html = readFileSync(join(publicHtml, "index.html"), "utf8");
 if (!html.includes("/assets/")) throw new Error("Frontend package does not reference built assets.");
+if (!html.includes('property="og:image"') || !html.includes('name="twitter:card"')) {
+  throw new Error("Frontend package is missing social sharing metadata.");
+}
+const menuHtml = readFileSync(join(menuPublicHtml, "index.html"), "utf8");
+if (!menuHtml.includes("<!-- SOCIAL_META -->")) {
+  throw new Error("Menu package is missing the server-side social metadata marker.");
+}
 if (
   existsSync(join(backendOutput, ".env")) ||
   existsSync(join(backendOutput, ".env.example")) ||

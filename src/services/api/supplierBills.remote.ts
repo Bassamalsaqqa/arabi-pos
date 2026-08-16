@@ -1,5 +1,6 @@
 import type { Supplier, SupplierBill, SupplierBillPayment } from "@/types";
 import { apiRequest } from "@/services/http";
+import { createClientId } from "@/utils/runtime";
 
 const paymentKeys = new Map<string, string>();
 
@@ -7,7 +8,7 @@ function paymentKey(billId: string, data: object): string {
   const fingerprint = JSON.stringify({ billId, ...data });
   const existing = paymentKeys.get(fingerprint);
   if (existing) return existing;
-  const key = crypto.randomUUID();
+  const key = createClientId();
   paymentKeys.set(fingerprint, key);
   return key;
 }

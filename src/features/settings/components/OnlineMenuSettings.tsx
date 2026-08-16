@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { OnlineMenuAppearance, OnlineMenuServiceMode, StoreOnlineMenu } from "@/types";
+import { cloneApiState } from "@/utils/runtime";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -26,7 +27,7 @@ export function OnlineMenuSettings() {
   const [table, setTable] = useState("");
   const [qr, setQr] = useState("");
 
-  useEffect(() => { if (data) setDraft(structuredClone(data)); }, [data]);
+  useEffect(() => { if (data) setDraft(cloneApiState(data)); }, [data]);
   const qrUrl = useMemo(() => {
     if (!draft?.publicUrl) return "";
     const clean = table.trim().replace(/[^A-Za-z0-9-]/g, "").slice(0, 20);
@@ -40,7 +41,7 @@ export function OnlineMenuSettings() {
   const save = useMutation({
     mutationFn: () => api.store.updateOnlineMenu(draft!),
     onSuccess: (saved) => {
-      setDraft(structuredClone(saved));
+      setDraft(cloneApiState(saved));
       queryClient.setQueryData(["settings", "online-menu"], saved);
       toast.success(ar ? "تم حفظ إعدادات القائمة" : "Online menu settings saved");
     },

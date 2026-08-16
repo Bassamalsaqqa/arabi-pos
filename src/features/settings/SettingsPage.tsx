@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, CreditCard, Wallet } from "lucide-react";
+import { Check, CreditCard, ShieldCheck, TriangleAlert, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -20,6 +20,7 @@ import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { SettingsSection } from "./components/SettingsSection";
 import { OnlineMenuSettings } from "./components/OnlineMenuSettings";
 import { parseLocalizedNumber } from "@/utils/numbers";
+import { ensureReadableThemeText, themeContrastIssues } from "@/utils/theme";
 
 function cloneSettings(settings: StoreSettings): StoreSettings {
   return JSON.parse(JSON.stringify(settings)) as StoreSettings;
@@ -241,6 +242,7 @@ export default function SettingsPage() {
   };
 
   const currentTheme = useMemo(() => settings?.appearance ?? theme, [settings?.appearance, theme]);
+  const contrastIssues = useMemo(() => themeContrastIssues(currentTheme), [currentTheme]);
   const sidebarName = settings?.sidebar.displayName || settings?.profile.storeName || store?.name || t("app.name");
 
   if (!settings) {
@@ -372,6 +374,36 @@ export default function SettingsPage() {
               value={currentTheme.sidebarActiveForeground}
               onChange={(hex) => updateAppearance(hexToThemePatch(hex, "sidebarActiveForeground"))}
             />
+          </div>
+
+          <div className="mt-6 overflow-hidden rounded-lg border bg-background">
+            <div className="grid min-h-44 sm:grid-cols-[12rem_1fr]">
+              <div className="space-y-3 bg-sidebar p-4 text-sidebar-foreground">
+                <div className="font-semibold">{sidebarName}</div>
+                <div className="rounded-md bg-sidebar-active px-3 py-2 text-sm font-medium text-sidebar-active-foreground">
+                  {locale === "ar" ? "نقطة البيع" : "Point of sale"}
+                </div>
+                <div className="px-3 text-sm text-sidebar-muted">{locale === "ar" ? "التقارير" : "Reports"}</div>
+              </div>
+              <div className="flex flex-col justify-between gap-5 p-5">
+                <div>
+                  <div className="text-xs font-medium text-muted-foreground">{locale === "ar" ? "معاينة المظهر" : "Theme preview"}</div>
+                  <div className="mt-1 text-lg font-semibold">{locale === "ar" ? "واجهة واضحة وسريعة" : "Clear, fast workspace"}</div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm">{locale === "ar" ? "إجراء رئيسي" : "Primary action"}</Button>
+                  <Button type="button" size="sm" variant="secondary">{locale === "ar" ? "إجراء ثانوي" : "Secondary action"}</Button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className={`mt-4 flex items-start gap-3 rounded-md border p-3 text-sm ${contrastIssues.length ? "border-amber-500/40 bg-amber-500/10" : "border-emerald-500/30 bg-emerald-500/10"}`}>
+            {contrastIssues.length ? <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" /> : <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />}
+            <div>
+              <div className="font-medium">{contrastIssues.length ? (locale === "ar" ? "تباين بعض الألوان منخفض" : "Some colors have low contrast") : (locale === "ar" ? "تباين الألوان واضح" : "Color contrast is clear")}</div>
+              <p className="mt-1 text-muted-foreground">{contrastIssues.length ? (locale === "ar" ? "سيصحح التطبيق لون النص تلقائياً عند العرض. عدّل الألوان المشار إليها قبل الحفظ للحصول على أفضل هوية بصرية." : "Text is corrected automatically when rendered. Adjust the highlighted color pairs before saving for the best brand result.") : (locale === "ar" ? "ألوان النصوص والخلفيات مناسبة للقراءة في الواجهة." : "Text and background colors meet the interface readability targets.")}</p>
+            </div>
           </div>
         </SettingsSection>
 
@@ -888,7 +920,7 @@ function hexToThemePatch(hex: string, field: keyof StoreSettings["appearance"]):
   if (field === "accent") {
     return {
       accent: main,
-      accentForeground: l > 55 ? "30 50% 12%" : "0 0% 100%",
+      accentForeground: ensureReadableThemeText(main, "0 0% 100%"),
       accentSoft: `${h} ${Math.max(35, s - 10)}% ${Math.min(96, l + 35)}%`,
     };
   }

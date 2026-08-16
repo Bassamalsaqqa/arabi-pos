@@ -7,6 +7,7 @@ import type { CatalogImportPreview, ProductBulkUpdate } from "@/services/api/pro
 import type { Category, Product } from "@/types";
 import { useI18n } from "@/i18n/I18nProvider";
 import { parseLocalizedNumber } from "@/utils/numbers";
+import { createClientId } from "@/utils/runtime";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,7 +39,7 @@ export function CatalogTools({ products, categories, selected, onChanged }: Cata
       const result = await api.products.previewImport(rows);
       setImportRows(rows);
       setPreview(result);
-      setImportKey(crypto.randomUUID());
+      setImportKey(createClientId());
       setImportOpen(true);
     } catch {
       toast.error(t("products.import.invalid"));

@@ -2,8 +2,6 @@ name: Build Hostinger Shared Package
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -27,5 +25,5 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Deployment remains manual because shared-hosting releases require a database
+# Packaging and deployment remain manual because shared-hosting releases require a database
 # backup, migration, cache rebuild, and smoke test. Do not add blind FTP deploys.

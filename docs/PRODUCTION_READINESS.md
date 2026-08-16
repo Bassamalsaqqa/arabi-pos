@@ -35,14 +35,17 @@ seven-day reconciled pilot.
 | Platform admin | DONE | Tenants, branches, plans, subscriptions, invoices, policy and audit |
 | Deployment | DONE | Shared-host package, same-origin POS/menu routing and live health checks |
 | Receipt software | DONE | 58/80 mm layout, browser print, audited reprints and scanner diagnostics |
+| Performance and compatibility | DONE | ES2020 target, route splitting, stable vendor chunks and legacy runtime fallbacks |
+| Social sharing | DONE | Canonical Open Graph/Twitter preview plus per-store menu crawler metadata |
+| Theme quality | DONE | Accessible defaults, bounded persisted colors, contrast correction and live preview |
 
 ## Not Complete
 
 | Area | Status | Required action |
 |---|---|---|
 | Secret hygiene | BLOCKED | Rotate all setup credentials before client data is accepted |
-| Synthetic monitoring | BLOCKED | Six checks are implemented and pass live on demand; GitHub Actions billing currently prevents scheduled execution |
-| Hosted CI | BLOCKED | Last green run is retained, but current jobs are refused before startup by the GitHub account billing/spending limit |
+| Synthetic monitoring | BLOCKED | Six checks pass live on demand; use an external monitor because paid GitHub scheduling is intentionally paused |
+| Hosted CI | PAUSED | Automatic triggers are disabled while Actions billing is unavailable; local gates are authoritative |
 | Alert ownership | BLOCKED | Prove notification delivery and assign primary/backup escalation owners |
 | Disaster recovery | BLOCKED | Encrypted off-host backup plus isolated restore and rollback drills |
 | Physical acceptance | BLOCKED | Certify target tablet, scanner, printer, labels and cash drawer |
@@ -66,20 +69,20 @@ goods kiosk pilot.
 
 Latest complete checkpoint:
 
-- Frontend strict TypeScript passed.
-- Vitest: 74 tests passed.
+- Frontend and menu strict TypeScript passed.
+- Vitest: 80 tests passed; 3 production-monitor tests passed.
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.
 - Production build passed; the latest Hostinger package is deployed.
-- Laravel SQLite: 83 passed tests and 840 assertions with one MySQL-only skip.
+- Laravel SQLite: 84 passed tests and 852 assertions with one intentional MySQL-only skip.
 - GitHub MySQL 8.4: transaction-isolated suite and process-concurrency checkout
   suite both passed.
 - Ten real-API Playwright workflows passed, including persisted theme controls
   and Arabic/English phone/tablet overflow checks.
 - Live health/database, JSON 404, SPA routing, authentication, settings and
   public-menu routing checks passed.
-- Dependency release `38eccd0` is deployed; local npm/Composer audits,
-  production Composer audit, and Dependabot report zero advisories. The six
-  production monitor surfaces pass after deployment.
+- npm and Composer audits report zero advisories. The production build has no
+  oversized-chunk warning; its former monolithic entry is split into cacheable
+  React, UI, query, route and feature chunks.
 - GitHub Actions run `30739467844` passed frontend, SQLite backend, MySQL
   backend, and E2E jobs at checkpoint `24ddb89`. Runs `31935320500` and
   `31935320530`, followed by `31935780130` and `31935780038`, were refused

@@ -21,4 +21,20 @@ export default defineConfig(({ mode }) => ({
     },
     dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime", "@tanstack/react-query", "@tanstack/query-core"],
   },
+  build: {
+    target: "es2020",
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/node_modules[\\/](@?react|react-dom|react-router)/.test(id)) return "react-vendor";
+          if (id.includes("@tanstack")) return "query-vendor";
+          if (/node_modules[\\/](@radix-ui|lucide-react|sonner)/.test(id)) return "ui-vendor";
+          if (/node_modules[\\/](react-hook-form|@hookform|zod)/.test(id)) return "forms-vendor";
+          if (id.includes("recharts")) return "charts-vendor";
+          return undefined;
+        },
+      },
+    },
+  },
 }));

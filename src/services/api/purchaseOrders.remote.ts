@@ -1,5 +1,6 @@
 import type { PurchaseOrder } from "@/types";
 import { apiRequest } from "@/services/http";
+import { createClientId } from "@/utils/runtime";
 
 export type PurchaseOrderDraftInput = {
   supplierId: string; expectedDate?: string; note?: string;
@@ -16,7 +17,7 @@ function mutationKey(kind: string, id: string, data: object) {
   const fingerprint = JSON.stringify({ kind, id, data });
   const existing = keys.get(fingerprint);
   if (existing) return existing;
-  const key = crypto.randomUUID(); keys.set(fingerprint, key); return key;
+  const key = createClientId(); keys.set(fingerprint, key); return key;
 }
 
 export const remotePurchaseOrdersApi = {

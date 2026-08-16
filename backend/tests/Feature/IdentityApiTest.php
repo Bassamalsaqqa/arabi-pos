@@ -221,6 +221,28 @@ class IdentityApiTest extends TestCase
         $this->assertDatabaseHas('stores', ['id' => $store->id, 'name' => 'Configured Store']);
     }
 
+    public function test_store_settings_reject_unknown_keys_and_invalid_theme_values(): void
+    {
+        [$tenant, $user, $store] = $this->identity('owner');
+        $token = $this->login($tenant, $user);
+        $settings = $this->withToken($token)->getJson('/api/v1/store/settings')->json('data');
+
+        $settings['unexpected'] = ['payload' => str_repeat('x', 1000)];
+        $this->withToken($token)->patchJson('/api/v1/store/settings', ['settings' => $settings])
+            ->assertUnprocessable()
+            ->assertJsonPath('error.code', 'validation_failed')
+            ->assertJsonStructure(['error' => ['fields' => ['settings']]]);
+
+        unset($settings['unexpected']);
+        $settings['appearance']['primary'] = 'url(javascript:alert(1))';
+        $this->withToken($token)->patchJson('/api/v1/store/settings', ['settings' => $settings])
+            ->assertUnprocessable()
+            ->assertJsonPath('error.code', 'validation_failed')
+            ->assertJsonStructure(['error' => ['fields' => ['settings.appearance.primary']]]);
+
+        $this->assertNull($store->fresh()->settings);
+    }
+
     /** @return array{Tenant, User, Store, Store} */
     private function identity(string $role, string $code = 'demo-company'): array
     {

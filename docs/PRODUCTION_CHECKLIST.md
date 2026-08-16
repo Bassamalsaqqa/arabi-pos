@@ -9,21 +9,23 @@ Updated: 2026-08-16.
 
 | Gate | Status | Evidence / next action |
 |---|---|---|
-| Frontend typecheck, tests, lint and build | PASS | 74 Vitest + 3 monitor tests; zero lint errors; production build passed |
-| Laravel SQLite and MySQL tests | PASS | Local SQLite 83 passed / 840 assertions with one MySQL-only skip; last hosted MySQL suites passed |
+| Frontend typecheck, tests, lint and build | PASS | 80 Vitest + 3 monitor tests; zero lint errors; production/Hostinger builds passed |
+| Laravel SQLite and MySQL tests | PASS | Local SQLite 84 passed / 852 assertions with one MySQL-only skip; last hosted MySQL suites passed |
 | Real-API critical browser paths | PASS | Ten merchant/admin, theme and responsive workflows |
 | Tenant scope and financial integrity | PASS | Feature tests cover scope, locks, snapshots and idempotency |
 | Arabic RTL, English LTR and Western digits | PASS | Provider, formatters, unit and browser geometry coverage |
 | Theme/sidebar settings contract | PASS | Live on Hostinger; global variables, manual/native controls and persistence coverage |
 | Hostinger build and same-origin routing | PASS | Live health JSON, API JSON 404 and SPA fallback |
-| GitHub Actions | BLOCKED | Last green run `30739467844`; current jobs are refused before startup by repository account billing/spending limit |
+| GitHub Actions | PAUSED | Automatic triggers are disabled while billing is unavailable; workflows remain manually dispatchable |
+| Social metadata and crawler rendering | PASS | Main OG/Twitter metadata and per-store menu crawler wrapper are package-validated |
+| Browser compatibility and bundle budget | PASS | ES2020 target, runtime fallbacks and production code splitting verified |
 
 ## Operations
 
 | Gate | Status | Owner action |
 |---|---|---|
 | Rotate setup credentials and secrets | BLOCKED | Complete before accepting client data |
-| Scheduled uptime/TLS/API monitoring | BLOCKED | Workflow and six checks are implemented and pass locally/live; GitHub cannot schedule jobs until Actions billing is restored |
+| Scheduled uptime/TLS/API monitoring | BLOCKED | Six checks pass locally/live; configure an independent external monitor before client data |
 | Alert delivery and escalation owner | BLOCKED | Subscribe named primary/backup owners and prove failure notification delivery |
 | Encrypted off-host backups | READY | Backups exist; copy automatically off Hostinger |
 | Isolated restore drill | BLOCKED | Restore latest application and database backup |

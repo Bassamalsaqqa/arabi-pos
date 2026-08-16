@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Wallet, Coins, CreditCard, Receipt, TrendingUp, AlertCircle, CheckCircle2, ArrowRightLeft } from "lucide-react";
 import { toast } from "sonner";
 import { parseLocalizedNumber } from "@/utils/numbers";
+import { createClientId } from "@/utils/runtime";
 import { DrawerEventDialog, type DrawerEventDraft } from "./components/DrawerEventDialog";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import type { ApprovalGrant } from "@/types";
@@ -67,7 +68,7 @@ export default function CashSessionsPage() {
     mutationFn: ({ draft, approvalToken }: { draft: DrawerEventDraft; approvalToken?: string }) =>
       api.cashSessions.addEvent(current!.id, {
         ...draft,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: createClientId(),
         approvalToken,
       }),
     onSuccess: () => {
