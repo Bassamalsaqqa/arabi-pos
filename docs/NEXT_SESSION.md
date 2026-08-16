@@ -1,6 +1,6 @@
 # Next Session
 
-Updated: 2026-08-02.
+Updated: 2026-08-16.
 
 ## State
 
@@ -18,12 +18,16 @@ Updated: 2026-08-02.
   pilot, but client data and broad onboarding remain blocked by the operational
   gates below. Latest fully green CI checkpoint before this documentation pass
   is `24ddb89` / GitHub Actions run `30739467844`.
+- Production synthetic monitoring now checks six POS/API/menu surfaces every
+  15 minutes with bounded retry and can be run locally with
+  `npm run check:production-health`. The monitor is implemented and live checks
+  pass; notification ownership and delivery proof remain an operator gate.
 
 ## Next Actions
 
 1. Rotate exposed setup credentials before client data.
-2. Configure external monitoring for POS, API health, and a published menu;
-   assign an alert owner and log-review routine.
+2. Subscribe named primary/backup owners to the scheduled production monitor,
+   prove failure-notification delivery, and establish the log-review routine.
 3. Automate encrypted off-host database/application backups and complete an
    isolated restore plus previous-release rollback drill.
 4. Complete Android/iOS QR-to-WhatsApp, Arabic/English target-device, receipt

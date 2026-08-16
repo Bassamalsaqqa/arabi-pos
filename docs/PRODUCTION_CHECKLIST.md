@@ -1,6 +1,6 @@
 # Production Release Gates
 
-Updated: 2026-08-02.
+Updated: 2026-08-16.
 
 `PASS` has reproducible evidence. `READY` requires the target environment.
 `BLOCKED` requires external access, hardware, or an operating pilot.
@@ -23,7 +23,8 @@ Updated: 2026-08-02.
 | Gate | Status | Owner action |
 |---|---|---|
 | Rotate setup credentials and secrets | BLOCKED | Complete before accepting client data |
-| External uptime/TLS/API monitoring | BLOCKED | Configure alerts and escalation owner |
+| Scheduled uptime/TLS/API monitoring | PASS | Six production surfaces checked every 15 minutes and on demand |
+| Alert delivery and escalation owner | BLOCKED | Subscribe named primary/backup owners and prove failure notification delivery |
 | Encrypted off-host backups | READY | Backups exist; copy automatically off Hostinger |
 | Isolated restore drill | BLOCKED | Restore latest application and database backup |
 | Previous-release rollback drill | BLOCKED | Practice during a maintenance window |

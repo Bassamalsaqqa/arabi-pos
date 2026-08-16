@@ -2,7 +2,7 @@
 
 ## Current Review
 
-Reviewed on 2026-08-02.
+Reviewed on 2026-08-16.
 
 - Composer audit: no advisories and no abandoned packages.
 - `brace-expansion` DoS advisory: resolved. Installed versions are 1.1.18 and 5.0.8.
@@ -12,6 +12,9 @@ Reviewed on 2026-08-02.
   passed. GitHub Actions run `30739467844` also passed both Laravel database
   jobs.
 - Production deployment verified on 2026-08-01 with SPA routes and API health returning HTTP 200.
+- GitHub `actions/checkout` and `actions/setup-node` use the maintained v7
+  releases verified from their official repositories on 2026-08-16, removing
+  the previous Node-runtime deprecation annotation.
 
 ## Accepted React Router Advisory
 

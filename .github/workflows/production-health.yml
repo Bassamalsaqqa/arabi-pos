@@ -1,0 +1,29 @@
+name: Production Health
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-health
+  cancel-in-progress: false
+
+jobs:
+  synthetic-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Check production surfaces
+        run: npm run check:production-health
+        env:
+          POS_BASE_URL: https://pos.palsync.net
+          MENU_BASE_URL: https://menu.palsync.net
+          MENU_SMOKE_SLUG: test-store

@@ -14,6 +14,7 @@ Reference documents:
 - `LOCAL_DEVELOPMENT.md` - local setup, accounts, and verification.
 - `HOSTINGER_QUICK_UPDATE.md` - routine shared-hosting update.
 - `HOSTINGER_DEPLOYMENT.md` - first deployment, recovery, and hosting constraints.
+- `PRODUCTION_MONITORING.md` - scheduled synthetic checks, alert ownership, and incident runbook.
 - `UI_BILINGUAL_ACCEPTANCE.md` - Arabic/English, RTL/LTR, and device acceptance.
 - `DEPENDENCY_SECURITY.md` - dependency audit decisions and accepted advisory.
 - `PASSWORD_POLICY.md` - configurable merchant password policy and safeguards.

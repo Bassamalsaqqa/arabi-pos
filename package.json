@@ -9,10 +9,11 @@
     "build:menu": "vite build --config menu/vite.config.ts",
     "build:dev": "vite build --mode development",
     "build:hostinger-shared": "node scripts/build-hostinger-shared.mjs",
+    "check:production-health": "node scripts/check-production-health.mjs",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run && node --test scripts/*.test.mjs",
     "test:watch": "vitest",
     "test:e2e": "node scripts/prepare-e2e.mjs && node scripts/run-e2e.mjs"
   },

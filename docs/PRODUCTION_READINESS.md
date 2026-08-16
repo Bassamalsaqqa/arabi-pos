@@ -1,6 +1,6 @@
 # Production Readiness
 
-Last reviewed: 2026-08-02.
+Last reviewed: 2026-08-16.
 
 ## Decision
 
@@ -40,7 +40,8 @@ approved for unrestricted client onboarding until the external release gates in
 | Area | Status | Required action |
 |---|---|---|
 | Secret hygiene | BLOCKED | Rotate all setup credentials before client data is accepted |
-| Monitoring | BLOCKED | External uptime/TLS/health alerts and an owned log-review procedure |
+| Synthetic monitoring | DONE | Six POS/API/menu checks scheduled every 15 minutes through GitHub Actions |
+| Alert ownership | BLOCKED | Prove notification delivery and assign primary/backup escalation owners |
 | Disaster recovery | BLOCKED | Encrypted off-host backup plus isolated restore and rollback drills |
 | Physical acceptance | BLOCKED | Certify target tablet, scanner, printer, labels and cash drawer |
 | Legal/accounting | BLOCKED | Confirm local receipt, tax and fiscal obligations with an accountant |
