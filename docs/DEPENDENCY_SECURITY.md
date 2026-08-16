@@ -10,11 +10,12 @@ Reviewed on 2026-08-16.
   3.3.18, `js-yaml` 4.3.1, `brace-expansion` 5.0.9, `undici` 7.29.0,
   `guzzlehttp/guzzle` 7.15.3, and `league/commonmark` 2.10.0.
 - React Router SPA redirect/XSS advisories affecting the previous 6.30.1 release: resolved by upgrading to React Router DOM 7.18.2.
-- Verification after the Router major upgrade and menu-theme pass: TypeScript,
-  production build, lint, 74 Vitest tests, and all 10 Playwright E2E workflows
-  passed. GitHub Actions run `30739467844` also passed both Laravel database
-  jobs.
-- Production deployment verified on 2026-08-01 with SPA routes and API health returning HTTP 200.
+- Verification after the production hardening pass: TypeScript, production
+  build, lint, 80 Vitest tests, 3 monitor tests, 84 Laravel tests, and all 10
+  Playwright E2E workflows passed. GitHub Actions run `30739467844` remains the
+  last hosted MySQL evidence.
+- Production deployment verified on 2026-08-16 with POS/menu routes, API and
+  database health returning HTTP 200.
 - GitHub `actions/checkout` and `actions/setup-node` use the maintained v7
   releases verified from their official repositories on 2026-08-16, removing
   the previous Node-runtime deprecation annotation.
@@ -25,5 +26,5 @@ major-version changes and rerunning every release gate.
 
 GitHub reported 16 alerts before this lockfile refresh. Local npm and Composer
 audits, the production Composer audit, and Dependabot are clean afterward.
-Hosted test execution still awaits resolution of the repository Actions
-billing/spending-limit block.
+Automatic hosted execution is paused while Actions billing is unavailable;
+the workflows remain manually dispatchable.

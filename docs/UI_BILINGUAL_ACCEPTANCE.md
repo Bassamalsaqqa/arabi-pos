@@ -1,6 +1,6 @@
 # UI And Bilingual Acceptance
 
-Updated: 2026-08-02.
+Updated: 2026-08-16.
 
 ## Automated Coverage
 
@@ -16,6 +16,7 @@ Updated: 2026-08-02.
 | Manual color entry | PASS | Valid `#RRGGBB` updates preview; invalid partial input is not applied |
 | Sidebar colors in light/dark | PASS | Store palette now applies in both color modes |
 | Theme persistence | PASS | Real-API browser test saves, reloads, verifies and restores colors |
+| Theme contrast safety | PASS | Persisted HSL is bounded; runtime foreground correction and preview diagnostics cover configurable pairs |
 | Public menu theme | PASS | Store-scoped five-color payload, readable derived foregrounds and shared app icons |
 | Responsive root geometry | PASS | Arabic/English dashboard, POS and settings at 375 px and 768 px have no horizontal overflow |
 
@@ -57,4 +58,5 @@ Complete each row in both Arabic and English.
 - Browser print margins and cash-drawer pulse depend on the installed driver.
 - Some shadcn primitives retain physical positioning internally where geometry is
   intrinsically physical; app-owned layout uses logical direction utilities.
-- The main entry chunk remains above Vite's 500 kB warning threshold.
+- Physical target-device and assistive-technology sign-off remains manual even
+  when responsive browser automation passes.

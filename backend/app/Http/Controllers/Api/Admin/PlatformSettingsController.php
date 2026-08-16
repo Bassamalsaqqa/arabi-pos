@@ -14,6 +14,7 @@ class PlatformSettingsController extends Controller
     public function show(PasswordPolicy $policy): JsonResponse
     {
         $trial = PlatformSetting::query()->where('key', 'billing.trial')->value('value');
+
         return response()->json(['data' => ['minimumPasswordLength' => $policy->minimum(), 'trialDurationDays' => (int) ($trial['durationDays'] ?? 14)]]);
     }
 

@@ -16,6 +16,7 @@ class SeedShowcaseStore extends Command
     {
         if (app()->isProduction() && ! $this->option('force')) {
             $this->error('Use --force in production after confirming the target company and store.');
+
             return self::FAILURE;
         }
 
@@ -24,11 +25,13 @@ class SeedShowcaseStore extends Command
             ->first();
         if (! $store) {
             $this->error('Target store was not found; no data was changed.');
+
             return self::FAILURE;
         }
 
         DB::transaction(fn () => $this->seed($store), 3);
         $this->info("Showcase catalog ready for {$store->name} ({$store->id}).");
+
         return self::SUCCESS;
     }
 

@@ -92,6 +92,7 @@ class OnlineMenuApiTest extends TestCase
     private function menuPayload(): array
     {
         $schedule = collect(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])->mapWithKeys(fn ($day) => [$day => [['open' => '09:00', 'close' => '22:00']]])->all();
+
         return ['slug' => 'test-store', 'enabled' => true, 'whatsappNumber' => '970599123456', 'defaultLocale' => 'ar', 'timezone' => 'Asia/Hebron', 'serviceModes' => ['pickup'], 'appearance' => ['primary' => '#14532d', 'accent' => '#f59e0b', 'background' => '#fff7ed', 'surface' => '#ffffff', 'text' => '#1c1917'], 'schedule' => $schedule, 'availabilityOverride' => 'open'];
     }
 
@@ -103,6 +104,7 @@ class OnlineMenuApiTest extends TestCase
         $user = User::create(['tenant_id' => $tenant->id, 'name' => 'Owner', 'username' => 'owner', 'password' => 'password123', 'active' => true]);
         $user->stores()->attach($store->id, ['role' => 'owner']);
         $token = $this->postJson('/api/v1/auth/login', ['companyCode' => 'menu-shop', 'username' => 'owner', 'password' => 'password123'])->assertOk()->json('data.token');
+
         return [$store, $token];
     }
 }

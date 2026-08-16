@@ -25,6 +25,7 @@ class OnlineMenuController extends Controller
             'availability_override' => 'schedule',
         ]);
         $menu->setRelation('store', $store);
+
         return response()->json(['data' => [...OnlineMenuPayload::configuration($menu), 'available' => $available]]);
     }
 
@@ -77,10 +78,15 @@ class OnlineMenuController extends Controller
             'menuNote' => 'menu_note', 'menuNoteAr' => 'menu_note_ar', 'orderingNote' => 'ordering_note',
             'orderingNoteAr' => 'ordering_note_ar', 'availabilityOverride' => 'availability_override'];
         $attributes = [];
-        foreach ($data as $key => $value) $attributes[$map[$key] ?? $key] = $value;
-        if ($data['enabled'] && ! $menu?->published_at) $attributes['published_at'] = now();
+        foreach ($data as $key => $value) {
+            $attributes[$map[$key] ?? $key] = $value;
+        }
+        if ($data['enabled'] && ! $menu?->published_at) {
+            $attributes['published_at'] = now();
+        }
 
         $menu = StoreOnlineMenu::query()->updateOrCreate(['store_id' => $store->id], $attributes);
+
         return response()->json(['data' => [...OnlineMenuPayload::configuration($menu), 'available' => true]]);
     }
 

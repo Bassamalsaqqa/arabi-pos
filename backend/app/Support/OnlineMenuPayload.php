@@ -39,41 +39,75 @@ class OnlineMenuPayload
 
     public static function isOpen(StoreOnlineMenu $menu, ?CarbonImmutable $at = null): bool
     {
-        if ($menu->availability_override === 'open') return true;
-        if ($menu->availability_override === 'closed') return false;
+        if ($menu->availability_override === 'open') {
+            return true;
+        }
+        if ($menu->availability_override === 'closed') {
+            return false;
+        }
 
         $now = ($at ?? CarbonImmutable::now($menu->timezone))->setTimezone($menu->timezone);
         $key = strtolower($now->format('D'));
         $minutes = ((int) $now->format('H')) * 60 + (int) $now->format('i');
         foreach (($menu->schedule ?? [])[$key] ?? [] as $interval) {
-            if (! is_array($interval) || ! isset($interval['open'], $interval['close'])) continue;
+            if (! is_array($interval) || ! isset($interval['open'], $interval['close'])) {
+                continue;
+            }
             $start = self::minutes((string) $interval['open']);
             $end = self::minutes((string) $interval['close']);
-            if ($start !== null && $end !== null && $minutes >= $start && $minutes < $end) return true;
+            if ($start !== null && $end !== null && $minutes >= $start && $minutes < $end) {
+                return true;
+            }
         }
+
         return false;
     }
 
     private static function minutes(string $time): ?int
     {
-        if (! preg_match('/^(\d{2}):(\d{2})$/', $time, $match)) return null;
-        $hour = (int) $match[1]; $minute = (int) $match[2];
+        if (! preg_match('/^(\d{2}):(\d{2})$/', $time, $match)) {
+            return null;
+        }
+        $hour = (int) $match[1];
+        $minute = (int) $match[2];
+
         return $hour < 24 && $minute < 60 ? $hour * 60 + $minute : null;
     }
 
     private static function hslToHex(?string $value): ?string
     {
-        if (! $value || ! preg_match('/^(\d{1,3})\s+(\d{1,3})%\s+(\d{1,3})%$/', trim($value), $match)) return null;
+        if (! $value || ! preg_match('/^(\d{1,3})\s+(\d{1,3})%\s+(\d{1,3})%$/', trim($value), $match)) {
+            return null;
+        }
         [$h, $s, $l] = [(int) $match[1] / 360, (int) $match[2] / 100, (int) $match[3] / 100];
         $hue = function (float $p, float $q, float $t): float {
-            if ($t < 0) $t += 1; if ($t > 1) $t -= 1;
-            if ($t < 1 / 6) return $p + ($q - $p) * 6 * $t;
-            if ($t < 1 / 2) return $q;
-            if ($t < 2 / 3) return $p + ($q - $p) * (2 / 3 - $t) * 6;
+            if ($t < 0) {
+                $t += 1;
+            } if ($t > 1) {
+                $t -= 1;
+            }
+            if ($t < 1 / 6) {
+                return $p + ($q - $p) * 6 * $t;
+            }
+            if ($t < 1 / 2) {
+                return $q;
+            }
+            if ($t < 2 / 3) {
+                return $p + ($q - $p) * (2 / 3 - $t) * 6;
+            }
+
             return $p;
         };
-        if ($s === 0.0) $r = $g = $b = $l;
-        else { $q = $l < .5 ? $l * (1 + $s) : $l + $s - $l * $s; $p = 2 * $l - $q; $r = $hue($p, $q, $h + 1 / 3); $g = $hue($p, $q, $h); $b = $hue($p, $q, $h - 1 / 3); }
+        if ($s === 0.0) {
+            $r = $g = $b = $l;
+        } else {
+            $q = $l < .5 ? $l * (1 + $s) : $l + $s - $l * $s;
+            $p = 2 * $l - $q;
+            $r = $hue($p, $q, $h + 1 / 3);
+            $g = $hue($p, $q, $h);
+            $b = $hue($p, $q, $h - 1 / 3);
+        }
+
         return sprintf('#%02x%02x%02x', round($r * 255), round($g * 255), round($b * 255));
     }
 }

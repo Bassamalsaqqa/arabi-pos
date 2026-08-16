@@ -5,10 +5,10 @@ namespace App\Support;
 use App\Models\PlatformAdmin;
 use App\Models\PlatformAuditLog;
 use App\Models\PlatformPlan;
+use App\Models\PlatformSetting;
 use App\Models\PlatformSubscription;
 use App\Models\Tenant;
 use Illuminate\Http\Request;
-use App\Models\PlatformSetting;
 
 class PlatformBillingService
 {

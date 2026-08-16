@@ -38,17 +38,20 @@ class PublicMenuController extends Controller
             'categories' => $categories->map(function ($category) use ($products) {
                 return ['key' => $category->id, 'name' => $category->name, 'nameAr' => $category->name_ar,
                     'color' => $category->color, 'products' => $products->where('category_id', $category->id)->map(fn ($product) => ['key' => $product->id, 'categoryKey' => $product->category_id,
-                'name' => $product->name, 'nameAr' => $product->name_ar, 'description' => $product->description,
-                'descriptionAr' => $product->description_ar, 'price' => (float) $product->price, 'imageUrl' => $this->publicAssetUrl($product->image_url),
-                'modifierGroups' => $product->modifierGroups->map(fn ($group) => ['key' => $group->id, 'name' => $group->name,
-                    'nameAr' => $group->name_ar, 'selectionType' => $group->selection_type, 'required' => $group->required,
-                    'minSelect' => $group->min_select, 'maxSelect' => $group->max_select,
-                    'options' => $group->options->map(fn ($option) => ['key' => $option->id, 'name' => $option->name,
-                        'nameAr' => $option->name_ar, 'priceDelta' => (float) $option->price_delta])->values()])->values()])->values()];
+                        'name' => $product->name, 'nameAr' => $product->name_ar, 'description' => $product->description,
+                        'descriptionAr' => $product->description_ar, 'price' => (float) $product->price, 'imageUrl' => $this->publicAssetUrl($product->image_url),
+                        'modifierGroups' => $product->modifierGroups->map(fn ($group) => ['key' => $group->id, 'name' => $group->name,
+                            'nameAr' => $group->name_ar, 'selectionType' => $group->selection_type, 'required' => $group->required,
+                            'minSelect' => $group->min_select, 'maxSelect' => $group->max_select,
+                            'options' => $group->options->map(fn ($option) => ['key' => $option->id, 'name' => $option->name,
+                                'nameAr' => $option->name_ar, 'priceDelta' => (float) $option->price_delta])->values()])->values()])->values()];
             })->values(),
         ];
         $etag = '"'.hash('sha256', json_encode($payload)).'"';
-        if (request()->header('If-None-Match') === $etag) return response()->json(null, 304)->header('ETag', $etag);
+        if (request()->header('If-None-Match') === $etag) {
+            return response()->json(null, 304)->header('ETag', $etag);
+        }
+
         return response()->json(['data' => $payload])->header('ETag', $etag)->header('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
     }
 
@@ -56,5 +59,4 @@ class PublicMenuController extends Controller
     {
         return $url && str_starts_with($url, '/') ? rtrim((string) config('app.url'), '/').$url : $url;
     }
-
 }
