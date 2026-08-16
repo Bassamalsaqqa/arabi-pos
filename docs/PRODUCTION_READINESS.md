@@ -69,6 +69,8 @@ goods kiosk pilot.
 
 Latest complete checkpoint:
 
+- Deployed source checkpoint: `9fae10c` (Hostinger, 2026-08-16).
+
 - Frontend and menu strict TypeScript passed.
 - Vitest: 80 tests passed; 3 production-monitor tests passed.
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.

@@ -4,7 +4,7 @@ Updated: 2026-08-16.
 
 ## Current State
 
-- Source checkpoint `f7a7cac` is deployed to Hostinger shared hosting.
+- Source checkpoint `9fae10c` is deployed to Hostinger shared hosting.
 - React is served at `https://pos.palsync.net`, the public menu at
   `https://menu.palsync.net`, Laravel at same-origin `/api/v1`, and MySQL is the
   durable store. Production has no persistent Node/PHP process and never falls
@@ -15,7 +15,8 @@ Updated: 2026-08-16.
   `~/backups/arabi-pos-20260816T084423Z`. Known obsolete POS `api`/`old`
   directories, menu fallback PHP files, and old hashed asset generations were
   archived there. Public POS size fell from 40 MB to 6.2 MB; menu from 588 KB
-  to 384 KB.
+  to 384 KB. Formatter-only backend sync backup is
+  `~/backups/arabi-pos-format-20260816T084659Z`.
 - Production uses ES2020-compatible bundles, runtime fallbacks for modern ID
   and clone APIs, route/vendor splitting, immutable hashed assets, no-cache
   application shells, and zero npm/Composer advisories.
