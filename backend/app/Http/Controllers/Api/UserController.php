@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Models\User;
 use App\Support\PasswordPolicy;
+use App\Support\RoleAbilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,14 @@ use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
+    public function capabilities(Request $request): JsonResponse
+    {
+        $this->authorizeManagement($request);
+
+        return response()->json(['data' => collect(['owner', 'manager', 'cashier'])
+            ->mapWithKeys(fn (string $role) => [$role => RoleAbilities::for($role)])]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $this->authorizeManagement($request);

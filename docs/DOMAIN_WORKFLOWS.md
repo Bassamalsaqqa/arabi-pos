@@ -42,6 +42,9 @@ This is the operational summary for implemented business workflows. Endpoint pay
 
 - Merchant users belong to a tenant and explicit stores. Backend authorization derives store scope from the authenticated session, never request `storeId`.
 - Registers identify terminals. Staff PIN switching and manager grants are time/action scoped and audited.
+- Owner, manager, and cashier are fixed MVP role templates. The permissions
+  matrix is read from Laravel's enforced ability definitions; store settings
+  cannot enable, disable, or elevate authorization.
 - Platform administrators use separate authentication to manage tenants, branches, plans, subscriptions, invoices, policy, and audit records.
 
 ## Deliberate Boundaries

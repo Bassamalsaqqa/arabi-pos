@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\RoleAbilities;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -122,6 +123,19 @@ class IdentityApiTest extends TestCase
             ->assertJsonPath('data.role', 'manager');
     }
 
+    public function test_role_capability_contract_matches_enforced_templates_and_requires_user_management(): void
+    {
+        [$tenant, $owner] = $this->identity('owner');
+
+        $this->withToken($this->login($tenant, $owner))->getJson('/api/v1/role-capabilities')
+            ->assertOk()
+            ->assertExactJson(['data' => [
+                'owner' => RoleAbilities::for('owner'),
+                'manager' => RoleAbilities::for('manager'),
+                'cashier' => RoleAbilities::for('cashier'),
+            ]]);
+    }
+
     public function test_user_creation_requires_configured_minimum_password_length(): void
     {
         [$tenant, $owner] = $this->identity('owner');
@@ -162,6 +176,9 @@ class IdentityApiTest extends TestCase
         foreach (['manager', 'cashier'] as $role) {
             [$tenant, $user] = $this->identity($role, $role.'-company');
             $this->withToken($this->login($tenant, $user))->getJson('/api/v1/users')
+                ->assertForbidden()
+                ->assertJsonPath('error.code', 'forbidden');
+            $this->getJson('/api/v1/role-capabilities')
                 ->assertForbidden()
                 ->assertJsonPath('error.code', 'forbidden');
         }

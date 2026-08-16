@@ -97,6 +97,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/store/online-menu', [OnlineMenuController::class, 'show']);
             Route::patch('/store/online-menu', [OnlineMenuController::class, 'update']);
             Route::get('/users', [UserController::class, 'index']);
+            Route::get('/role-capabilities', [UserController::class, 'capabilities']);
             Route::post('/users', [UserController::class, 'store']);
             Route::patch('/users/{userId}', [UserController::class, 'update']);
             Route::get('/registers', [RegisterController::class, 'index']);

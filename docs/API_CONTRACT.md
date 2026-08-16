@@ -100,13 +100,14 @@ AuthSession
 ## Registers, Staff PINs, And Approvals
 
 TypeScript source types: `Register`, `PinUser`, `ApprovalAction`,
-`ApprovalGrant`.
+`ApprovalGrant`, `UserRole`, `RoleCapabilities`.
 
 Endpoints:
 
 - `GET /api/v1/registers` -> `Register[]`
 - `POST /api/v1/registers` with `{ name, code }` -> `Register`
 - `PATCH /api/v1/registers/{id}` with `{ name?, code?, active? }` -> `Register`
+- `GET /api/v1/role-capabilities` -> `RoleCapabilities`
 - `POST /api/v1/registers/select` with `{ registerId }` -> `Register`
 - `GET /api/v1/staff/pin-users` -> `PinUser[]`
 - `POST /api/v1/staff/switch` with `{ userId, pin }` ->
@@ -119,6 +120,9 @@ Protected mutations submit an approval token through `X-Approval-Token`.
 Invariants:
 
 - Registers and staff memberships are store-scoped.
+- `RoleCapabilities` contains the fixed `owner`, `manager`, and `cashier`
+  templates returned from the same backend definitions used for token abilities.
+  Access requires `users.manage`; the client must not invent or override grants.
 - PINs are 4-6 Western digits, stored only as hashes, and never returned.
 - A switch rotates the access token and preserves the selected register.
 - Selecting another store clears register binding.
@@ -231,6 +235,9 @@ Invariants:
 
 - Store settings drive theme, sidebar display, currency, language, business
   timezone, and available payment methods.
+- `settings.roles` is retained only for backward-compatible settings payloads;
+  it is not an authorization switch. Users, fixed role templates, PINs, and
+  registers are managed through their dedicated APIs.
 - `StoreLocalizationSettings.timezone` is a valid IANA timezone. It defines
   business-day boundaries; timestamps remain stored and transported in UTC.
 - Do not trust client-sent `storeId`; infer it from authenticated context.

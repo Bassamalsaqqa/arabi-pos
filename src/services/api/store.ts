@@ -1,6 +1,7 @@
 import type {
   Currency,
   PaymentMethod,
+  RoleCapabilities,
   Store,
   StoreLocale,
   StoreOnlineMenu,
@@ -12,6 +13,11 @@ import { getCurrentStoreId, getCurrentTenantId, getCurrentUser, ok } from "./_ut
 
 const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
 const AVAILABLE_PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "debt", "store_credit"];
+const ROLE_CAPABILITIES: RoleCapabilities = {
+  owner: ["pos.sell", "pos.discount", "pos.refund", "pos.void", "inventory.read", "inventory.adjust", "catalog.write", "expenses.write", "bills.pay", "reports.read", "users.manage", "settings.manage"],
+  manager: ["pos.sell", "pos.discount", "pos.refund", "pos.void", "inventory.read", "inventory.adjust", "catalog.write", "expenses.write", "bills.pay", "reports.read"],
+  cashier: ["pos.sell", "inventory.read"],
+};
 const onlineMenus = new Map<string, StoreOnlineMenu>();
 
 function cloneStore(value: Store): Store {
@@ -238,6 +244,7 @@ export const storeApi = {
   listCategoryPresets: () =>
     ok<string[]>(cloneStore(syncStoreShape(getActiveStore())).settings!.presets.categories),
   listUsers: () => ok<User[]>(visibleUsers()),
+  getRoleCapabilities: () => ok<RoleCapabilities>(JSON.parse(JSON.stringify(ROLE_CAPABILITIES)) as RoleCapabilities),
   createUser: (data: Omit<User, "id" | "storeId" | "createdAt"> & { storeId?: string; storeIds?: string[]; tenantId?: string; password?: string; pin?: string }) => {
     const activeStore = getActiveStore();
     const tenantId = data.tenantId ?? getCurrentTenantId() ?? activeStore.tenantId;

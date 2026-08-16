@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, CreditCard, ShieldCheck, TriangleAlert, Wallet } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -126,11 +127,10 @@ export default function SettingsPage() {
           receiptIncludeCashier: "إظهار اسم الكاشير",
           receiptFooterNote: "ملاحظة التذييل",
           receiptPlaceholderTitle: "قالب الفاتورة",
-          rolesSettings: "إعدادات الصلاحيات",
-          rolesSettingsHint: "مرجع للتوسع الفني في مرحلة لاحقة.",
-          rolesEnabled: "تمكين الصلاحيات",
-          rolesEnabledHint: "الحقوق المتقدمة ستكون متاحة بعد اتصال الخادم.",
-          rolesPlaceholderTitle: "قالب الصلاحيات",
+          rolesSettings: "المستخدمون والصلاحيات",
+          rolesSettingsHint: "إدارة الموظفين والأدوار الثابتة وأجهزة الكاشير ورموز PIN.",
+          rolesSummary: "تُطبّق صلاحيات المالك والمدير والكاشير من الخادم وتظهر في شاشة الإدارة.",
+          manageRoles: "إدارة المستخدمين والأجهزة",
           businessPresets: "قوالب النشاط",
           businessPresetsHint: "أداة تنظيم جاهزة للاستخدام في المستقبل.",
           presetsEnabled: "تمكين القوالب",
@@ -184,11 +184,10 @@ export default function SettingsPage() {
           receiptIncludeCashier: "Show cashier name",
           receiptFooterNote: "Footer note",
           receiptPlaceholderTitle: "Receipt template",
-          rolesSettings: "Roles settings",
-          rolesSettingsHint: "Placeholder for future permission management.",
-          rolesEnabled: "Enable roles",
-          rolesEnabledHint: "Advanced permissions will be added when user management is connected.",
-          rolesPlaceholderTitle: "Roles template",
+          rolesSettings: "Users and permissions",
+          rolesSettingsHint: "Manage staff, fixed role templates, registers, and PIN access.",
+          rolesSummary: "Owner, manager, and cashier permissions are enforced by the server and shown on the management screen.",
+          manageRoles: "Manage users and registers",
           businessPresets: "Business presets",
           businessPresetsHint: "Seed presets for future quick setup flows.",
           presetsEnabled: "Enable presets",
@@ -245,10 +244,6 @@ export default function SettingsPage() {
 
   const updateReceipt = (patch: Partial<StoreSettings["receipt"]>) => {
     setDraft((current) => (current ? { ...current, receipt: { ...current.receipt, ...patch } } : current));
-  };
-
-  const updateRoles = (patch: Partial<StoreSettings["roles"]>) => {
-    setDraft((current) => (current ? { ...current, roles: { ...current.roles, ...patch } } : current));
   };
 
   const updatePresets = (patch: Partial<StoreSettings["presets"]>) => {
@@ -632,18 +627,14 @@ export default function SettingsPage() {
           title={copy.rolesSettings}
           description={copy.rolesSettingsHint}
         >
-          <div className="grid gap-4">
-            <div className="flex items-center justify-between rounded-xl border px-4 py-3">
-              <div>
-                <div className="font-medium">{copy.rolesEnabled}</div>
-                <div className="text-xs text-muted-foreground">{copy.rolesEnabledHint}</div>
-              </div>
-              <Switch checked={settings.roles.enabled} onCheckedChange={(next) => updateRoles({ enabled: next })} />
+          <div className="flex flex-col items-start gap-4 rounded-xl border bg-muted/20 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3 text-sm text-muted-foreground">
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+              <p>{copy.rolesSummary}</p>
             </div>
-            <div className="rounded-xl border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
-              <div className="font-medium text-foreground">{copy.rolesPlaceholderTitle}</div>
-              <p className="mt-1">{settings.roles.placeholder}</p>
-            </div>
+            <Button asChild className="shrink-0">
+              <Link to="/users">{copy.manageRoles}</Link>
+            </Button>
           </div>
         </SettingsSection>
 

@@ -13,20 +13,25 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Users, Info, Check, Pencil, Monitor, Plus } from "lucide-react";
 import { toast } from "sonner";
-import type { User, UserRole } from "@/types";
+import type { Register, User, UserRole } from "@/types";
 import { normalizeNumericInput } from "@/utils/numbers";
 
 const ROLES: UserRole[] = ["owner", "manager", "cashier"];
 
-const PERMS: Array<{ key: TranslationKey; allow: Record<UserRole, boolean> }> = [
-  { key: "users.perm.pos",          allow: { owner: true,  manager: true,  cashier: true  } },
-  { key: "users.perm.refunds",      allow: { owner: true,  manager: true,  cashier: false } },
-  { key: "users.perm.void",         allow: { owner: true,  manager: true,  cashier: false } },
-  { key: "users.perm.cashSessions", allow: { owner: true,  manager: true,  cashier: true  } },
-  { key: "users.perm.products",     allow: { owner: true,  manager: true,  cashier: false } },
-  { key: "users.perm.reports",      allow: { owner: true,  manager: true,  cashier: false } },
-  { key: "users.perm.settings",     allow: { owner: true,  manager: false, cashier: false } },
-];
+const CAPABILITY_LABELS: Record<string, TranslationKey> = {
+  "pos.sell": "users.perm.pos",
+  "pos.discount": "users.perm.discounts",
+  "pos.refund": "users.perm.refunds",
+  "pos.void": "users.perm.void",
+  "inventory.read": "users.perm.inventoryRead",
+  "inventory.adjust": "users.perm.inventoryAdjust",
+  "catalog.write": "users.perm.products",
+  "expenses.write": "users.perm.expenses",
+  "bills.pay": "users.perm.bills",
+  "reports.read": "users.perm.reports",
+  "users.manage": "users.perm.users",
+  "settings.manage": "users.perm.settings",
+};
 
 type UserFormData = { name: string; username: string; role: UserRole; active: boolean; password?: string; pin?: string };
 
@@ -35,7 +40,9 @@ export default function UsersPage() {
   const qc = useQueryClient();
   const { data: users = [] } = useQuery({ queryKey: ["users"], queryFn: () => api.store.listUsers() });
   const { data: registers = [] } = useQuery({ queryKey: ["registers"], queryFn: () => api.staffAccess.listRegisters() });
+  const { data: roleCapabilities } = useQuery({ queryKey: ["role-capabilities"], queryFn: () => api.store.getRoleCapabilities() });
   const [edit, setEdit] = useState<User | "new" | null>(null);
+  const [editingRegister, setEditingRegister] = useState<Register | null>(null);
   const [registerName, setRegisterName] = useState("");
   const [registerCode, setRegisterCode] = useState("");
 
@@ -52,6 +59,15 @@ export default function UsersPage() {
       qc.invalidateQueries({ queryKey: ["registers"] });
       setRegisterName("");
       setRegisterCode("");
+      toast.success(t("common.save"));
+    },
+  });
+  const updateRegisterMut = useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<Pick<Register, "name" | "code" | "active">> }) =>
+      api.staffAccess.updateRegister(id, patch),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["registers"] });
+      setEditingRegister(null);
       toast.success(t("common.save"));
     },
   });
@@ -81,6 +97,9 @@ export default function UsersPage() {
             <span key={item.id} className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
               <span className={`h-2 w-2 rounded-full ${item.active ? "bg-success" : "bg-muted-foreground"}`} />
               {item.name}<span className="text-muted-foreground num" dir="ltr">{item.code}</span>
+              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingRegister(item)} aria-label={t("staff.editRegister")}>
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
             </span>
           ))}
         </div>
@@ -93,8 +112,8 @@ export default function UsersPage() {
         </div>
       </div>
 
-      <div className="card-surface overflow-hidden mb-6">
-        <table className="w-full text-sm">
+      <div className="card-surface mb-6 overflow-x-auto">
+        <table className="w-full min-w-[720px] text-sm">
           <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
             <tr>
               <th className="text-start p-3">{t("common.name")}</th>
@@ -134,9 +153,9 @@ export default function UsersPage() {
         </table>
       </div>
 
-      <div className="card-surface overflow-hidden">
+      <div className="card-surface overflow-x-auto">
         <div className="px-4 py-3 border-b font-semibold">{t("users.permissionsMatrix")}</div>
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
             <tr>
               <th className="text-start p-3">—</th>
@@ -144,12 +163,12 @@ export default function UsersPage() {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {PERMS.map((row) => (
-              <tr key={row.key}>
-                <td className="p-3 font-medium">{t(row.key)}</td>
+            {Object.entries(CAPABILITY_LABELS).map(([ability, label]) => (
+              <tr key={ability}>
+                <td className="p-3 font-medium">{t(label)}</td>
                 {ROLES.map((r) => (
                   <td key={r} className="p-3 text-center">
-                    {row.allow[r] ? <Check className="inline h-4 w-4 text-success" /> : <span className="text-muted-foreground">—</span>}
+                    {roleCapabilities?.[r].includes(ability) ? <Check className="inline h-4 w-4 text-success" /> : <span className="text-muted-foreground">—</span>}
                   </td>
                 ))}
               </tr>
@@ -163,7 +182,52 @@ export default function UsersPage() {
         onClose={() => setEdit(null)}
         onSubmit={(d) => saveMut.mutate({ ...d, id: edit && edit !== "new" ? edit.id : undefined })}
       />
+      <RegisterDialog
+        target={editingRegister}
+        pending={updateRegisterMut.isPending}
+        onClose={() => setEditingRegister(null)}
+        onSubmit={(patch) => editingRegister && updateRegisterMut.mutate({ id: editingRegister.id, patch })}
+      />
     </PageContainer>
+  );
+}
+
+function RegisterDialog({ target, pending, onClose, onSubmit }: {
+  target: Register | null;
+  pending: boolean;
+  onClose: () => void;
+  onSubmit: (patch: Pick<Register, "name" | "code" | "active">) => void;
+}) {
+  const { t } = useI18n();
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [active, setActive] = useState(true);
+
+  useEffect(() => {
+    if (!target) return;
+    setName(target.name);
+    setCode(target.code);
+    setActive(target.active);
+  }, [target]);
+
+  return (
+    <Dialog open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{t("staff.editRegister")}</DialogTitle></DialogHeader>
+        <div className="space-y-4">
+          <div><Label htmlFor="edit-register-name" className="mb-1.5 block">{t("staff.registerName")}</Label><Input id="edit-register-name" value={name} onChange={(event) => setName(event.target.value)} /></div>
+          <div><Label htmlFor="edit-register-code" className="mb-1.5 block">{t("staff.registerCode")}</Label><Input id="edit-register-code" dir="ltr" value={code} onChange={(event) => setCode(event.target.value)} /></div>
+          <label className="flex h-10 items-center gap-3 rounded-md border px-3">
+            <Switch checked={active} onCheckedChange={setActive} />
+            <span className="text-sm">{active ? t("common.active") : t("common.inactive")}</span>
+          </label>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button disabled={pending || !name.trim() || !code.trim()} onClick={() => onSubmit({ name: name.trim(), code: code.trim(), active })}>{t("common.save")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

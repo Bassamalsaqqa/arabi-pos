@@ -22,7 +22,7 @@ seven-day reconciled pilot.
 
 | Area | Status | Scope |
 |---|---|---|
-| Tenant security | DONE | Sanctum, tenant/store scope, RBAC, registers, staff PIN, manager approvals |
+| Tenant security | DONE | Sanctum, tenant/store scope, server-driven fixed RBAC templates, registers, staff PIN, manager approvals |
 | Arabic/English | DONE | Provider-owned RTL/LTR, bilingual navigation and workflows, Western digits |
 | Store controls | DONE | Identity, logo, theme, sidebar, language, business timezone, currency, payment and receipt settings |
 | Catalog | DONE | Categories, products, modifiers, SKU/barcode, archive, import and labels |
@@ -77,13 +77,14 @@ Latest complete checkpoint:
   including guarded empty-target import and production-target refusal.
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.
 - Production build passed; the latest Hostinger package is deployed.
-- Laravel SQLite: 85 passed tests and 871 assertions with one intentional MySQL-only skip.
-- Local MariaDB 10.4: 85 passed tests/871 assertions plus the separately
+- Laravel SQLite: 86 passed tests and 878 assertions with one intentional MySQL-only skip.
+- Local MariaDB 10.4: 86 passed tests/878 assertions plus the separately
   isolated process-concurrency checkout test/5 assertions.
 - GitHub MySQL 8.4: transaction-isolated suite and process-concurrency checkout
   suite both passed.
-- Ten real-API Playwright workflows passed, including persisted theme/timezone
-  controls and Arabic/English phone/tablet overflow checks.
+- Eleven real-API Playwright workflows passed, including persisted
+  theme/timezone controls, enforced role capability display, register lifecycle,
+  and Arabic/English phone/tablet overflow checks.
 - Live health/database, JSON 404, SPA routing, authentication, settings and
   public-menu routing checks passed.
 - npm and Composer audits report zero advisories. The production build has no

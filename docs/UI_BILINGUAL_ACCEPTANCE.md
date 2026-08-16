@@ -17,6 +17,7 @@ Updated: 2026-08-16.
 | Sidebar colors in light/dark | PASS | Store palette now applies in both color modes |
 | Theme persistence | PASS | Real-API browser test saves, reloads, verifies and restores colors |
 | Business timezone persistence | PASS | Named settings control saves, reloads and restores through the real API |
+| Users, roles and registers | PASS | Bilingual server-driven matrix, responsive tables and real-API register edit lifecycle |
 | Theme contrast safety | PASS | Persisted HSL is bounded; runtime foreground correction and preview diagnostics cover configurable pairs |
 | Public menu theme | PASS | Store-scoped five-color payload, readable derived foregrounds and shared app icons |
 | Responsive root geometry | PASS | Arabic/English dashboard, POS and settings at 375 px and 768 px have no horizontal overflow |

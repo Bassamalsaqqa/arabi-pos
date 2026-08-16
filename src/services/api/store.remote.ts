@@ -1,4 +1,4 @@
-import type { PaymentMethod, Store, StoreLocale, StoreOnlineMenu, StoreSettings, User } from "@/types";
+import type { PaymentMethod, RoleCapabilities, Store, StoreLocale, StoreOnlineMenu, StoreSettings, User } from "@/types";
 import { apiRequest } from "@/services/http";
 
 const currencies = ["ILS", "USD", "JOD"];
@@ -32,6 +32,7 @@ export const remoteStoreApi = {
   listBusinessTypePresets: async () => [],
   listCategoryPresets: async () => [],
   listUsers: () => apiRequest<User[]>("users", { auth: "merchant" }),
+  getRoleCapabilities: () => apiRequest<RoleCapabilities>("role-capabilities", { auth: "merchant" }),
   createUser: (data: CreateUserInput) => {
     if (!data.password) throw new Error("A password is required for a new user");
     return apiRequest<User>("users", { method: "POST", body: data, auth: "merchant" });

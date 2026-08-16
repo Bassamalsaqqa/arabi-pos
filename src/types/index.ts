@@ -170,6 +170,7 @@ export interface StoreSettings {
 }
 
 export type UserRole = "owner" | "manager" | "cashier";
+export type RoleCapabilities = Record<UserRole, string[]>;
 
 export interface User {
   id: ID;
