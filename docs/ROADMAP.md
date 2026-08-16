@@ -5,8 +5,9 @@ Completed MVP capabilities are summarized in `PRODUCTION_READINESS.md`. This fil
 ## Pilot Gates
 
 1. Rotate all exposed setup credentials before accepting client data.
-2. Assign primary/backup owners for the scheduled production monitor, prove
-   failure-notification delivery, and establish the log-review routine.
+2. Restore GitHub Actions billing/spending capacity, prove the production
+   monitor schedule and failure notification, assign primary/backup owners, and
+   establish the log-review routine.
 3. Automate encrypted off-host backups; run isolated restore and rollback drills.
 4. Certify the intended tablet/browser, receipt printer, scanner, labels, and cash drawer in Arabic and English.
 5. Confirm local receipt, tax, privacy, retention, and fiscal requirements with qualified advisers.
@@ -23,7 +24,7 @@ Build only from observed pilot demand:
 
 ## Engineering Follow-Up
 
-- Upgrade React Router when a stable release fixes the accepted RSC-only advisory in `DEPENDENCY_SECURITY.md`.
+- Keep npm and Composer audits clean; no advisory is currently accepted.
 - Reduce the main JavaScript chunk and remove existing Fast Refresh lint warnings when touching their owning modules.
 - Keep Laravel, Composer, npm, browsers data, and CI images on supported patched versions. Official checkout/setup-node actions are currently pinned to v7.
 

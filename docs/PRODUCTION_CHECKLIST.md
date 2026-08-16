@@ -9,21 +9,21 @@ Updated: 2026-08-16.
 
 | Gate | Status | Evidence / next action |
 |---|---|---|
-| Frontend typecheck, tests, lint and build | PASS | 74 tests; zero lint errors; production build passed |
-| Laravel SQLite and MySQL tests | PASS | SQLite 84 tests / 840 assertions; MySQL transaction and concurrency suites passed |
+| Frontend typecheck, tests, lint and build | PASS | 74 Vitest + 3 monitor tests; zero lint errors; production build passed |
+| Laravel SQLite and MySQL tests | PASS | Local SQLite 83 passed / 840 assertions with one MySQL-only skip; last hosted MySQL suites passed |
 | Real-API critical browser paths | PASS | Ten merchant/admin, theme and responsive workflows |
 | Tenant scope and financial integrity | PASS | Feature tests cover scope, locks, snapshots and idempotency |
 | Arabic RTL, English LTR and Western digits | PASS | Provider, formatters, unit and browser geometry coverage |
 | Theme/sidebar settings contract | PASS | Live on Hostinger; global variables, manual/native controls and persistence coverage |
 | Hostinger build and same-origin routing | PASS | Live health JSON, API JSON 404 and SPA fallback |
-| GitHub Actions | PASS | Run `30739467844`: frontend, SQLite, MySQL and 10 E2E workflows |
+| GitHub Actions | BLOCKED | Last green run `30739467844`; current jobs are refused before startup by repository account billing/spending limit |
 
 ## Operations
 
 | Gate | Status | Owner action |
 |---|---|---|
 | Rotate setup credentials and secrets | BLOCKED | Complete before accepting client data |
-| Scheduled uptime/TLS/API monitoring | PASS | Six production surfaces checked every 15 minutes and on demand |
+| Scheduled uptime/TLS/API monitoring | BLOCKED | Workflow and six checks are implemented and pass locally/live; GitHub cannot schedule jobs until Actions billing is restored |
 | Alert delivery and escalation owner | BLOCKED | Subscribe named primary/backup owners and prove failure notification delivery |
 | Encrypted off-host backups | READY | Backups exist; copy automatically off Hostinger |
 | Isolated restore drill | BLOCKED | Restore latest application and database backup |

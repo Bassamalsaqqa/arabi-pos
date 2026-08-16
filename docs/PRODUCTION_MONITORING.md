@@ -4,9 +4,16 @@ Updated: 2026-08-16.
 
 ## Automated Checks
 
-GitHub workflow `.github/workflows/production-health.yml` runs every 15 minutes
-and on demand. It executes `npm run check:production-health` with a 15-second
-request timeout and one bounded retry. Checks run in parallel and fail closed.
+GitHub workflow `.github/workflows/production-health.yml` is configured to run
+every 15 minutes and on demand. It executes `npm run check:production-health`
+with a 15-second request timeout and one bounded retry. Checks run in parallel
+and fail closed.
+
+Current operational status: **blocked**. GitHub is refusing repository jobs
+before startup because the account has a billing or Actions spending-limit
+problem. The script itself passes against production. Restore Actions billing,
+manually dispatch this workflow, and prove alert delivery before treating the
+schedule as active monitoring.
 
 The monitor validates:
 
@@ -37,11 +44,13 @@ GitHub workflow failure is the initial alert channel. Before accepting client
 data, the operator must:
 
 1. Subscribe the named on-call owner to Actions failure notifications.
-2. Trigger `Production Health` manually with an intentionally invalid URL on a
+2. Resolve the GitHub account billing/spending-limit block and confirm a normal
+   manual `Production Health` run starts and passes.
+3. Trigger `Production Health` manually with an intentionally invalid URL on a
    temporary branch or fork and confirm delivery.
-3. Record the primary owner, backup owner, and escalation contact outside the
+4. Record the primary owner, backup owner, and escalation contact outside the
    public repository.
-4. Review failed runs immediately and Laravel `storage/logs` at least daily
+5. Review failed runs immediately and Laravel `storage/logs` at least daily
    during the pilot.
 
 Do not commit personal phone numbers, email addresses, tokens, or Hostinger

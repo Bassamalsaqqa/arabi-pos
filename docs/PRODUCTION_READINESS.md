@@ -4,9 +4,10 @@ Last reviewed: 2026-08-16.
 
 ## Decision
 
-Arabi POS is **ready for a controlled one-store production pilot**. It is not
-approved for unrestricted client onboarding until the external release gates in
-`PRODUCTION_CHECKLIST.md` pass.
+Arabi POS software is **ready for controlled one-store acceptance**. Starting a
+client-data pilot is not approved until the external release gates in
+`PRODUCTION_CHECKLIST.md` pass. General onboarding additionally requires the
+seven-day reconciled pilot.
 
 ## Production Topology
 
@@ -40,7 +41,8 @@ approved for unrestricted client onboarding until the external release gates in
 | Area | Status | Required action |
 |---|---|---|
 | Secret hygiene | BLOCKED | Rotate all setup credentials before client data is accepted |
-| Synthetic monitoring | DONE | Six POS/API/menu checks scheduled every 15 minutes through GitHub Actions |
+| Synthetic monitoring | BLOCKED | Six checks are implemented and pass live on demand; GitHub Actions billing currently prevents scheduled execution |
+| Hosted CI | BLOCKED | Last green run is retained, but current jobs are refused before startup by the GitHub account billing/spending limit |
 | Alert ownership | BLOCKED | Prove notification delivery and assign primary/backup escalation owners |
 | Disaster recovery | BLOCKED | Encrypted off-host backup plus isolated restore and rollback drills |
 | Physical acceptance | BLOCKED | Certify target tablet, scanner, printer, labels and cash drawer |
@@ -68,7 +70,7 @@ Latest complete checkpoint:
 - Vitest: 74 tests passed.
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.
 - Production build passed; the latest Hostinger package is deployed.
-- Laravel SQLite: 84 tests and 840 assertions with one MySQL-only skip.
+- Laravel SQLite: 83 passed tests and 840 assertions with one MySQL-only skip.
 - GitHub MySQL 8.4: transaction-isolated suite and process-concurrency checkout
   suite both passed.
 - Ten real-API Playwright workflows passed, including persisted theme controls
@@ -76,7 +78,9 @@ Latest complete checkpoint:
 - Live health/database, JSON 404, SPA routing, authentication, settings and
   public-menu routing checks passed.
 - GitHub Actions run `30739467844` passed frontend, SQLite backend, MySQL
-  backend, and E2E jobs at checkpoint `24ddb89`.
+  backend, and E2E jobs at checkpoint `24ddb89`. Runs `31935320500` and
+  `31935320530` were refused before job startup due to account billing/spending
+  limits; they are not code failures.
 
 Use `PRODUCTION_CHECKLIST.md` for current release gates and
 `UI_BILINGUAL_ACCEPTANCE.md` for visual/device acceptance.
