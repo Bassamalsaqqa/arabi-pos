@@ -37,8 +37,10 @@ Updated: 2026-08-16.
   warnings.
 - Frontend: 80 Vitest tests plus 3 production-monitor tests passed.
 - Laravel SQLite: 84 tests and 852 assertions passed; the one MySQL-only
-  process-concurrency case was intentionally skipped. Its last isolated MySQL
-  run remains green.
+  process-concurrency case was intentionally skipped. A fresh MariaDB 10.4
+  compatibility run passed all 84 tests/852 assertions, then the isolated
+  process-concurrency checkout passed 1 test/5 assertions. The last hosted
+  MySQL 8.4 run also remains green.
 - Playwright: all 10 real-API merchant/admin, theme, RTL/LTR and responsive
   workflows passed.
 - Hostinger package: pass, including social metadata/assets and secret/vendor

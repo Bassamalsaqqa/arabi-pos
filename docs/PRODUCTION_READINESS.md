@@ -76,6 +76,8 @@ Latest complete checkpoint:
 - ESLint: zero errors and 24 development-only Fast Refresh warnings.
 - Production build passed; the latest Hostinger package is deployed.
 - Laravel SQLite: 84 passed tests and 852 assertions with one intentional MySQL-only skip.
+- Local MariaDB 10.4: 84 passed tests/852 assertions plus the separately
+  isolated process-concurrency checkout test/5 assertions.
 - GitHub MySQL 8.4: transaction-isolated suite and process-concurrency checkout
   suite both passed.
 - Ten real-API Playwright workflows passed, including persisted theme controls
