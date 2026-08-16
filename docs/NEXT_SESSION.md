@@ -4,7 +4,9 @@ Updated: 2026-08-16.
 
 ## Current State
 
-- Source checkpoint `9fae10c` is deployed to Hostinger shared hosting.
+- Source checkpoint `903fd5c` is deployed to Hostinger shared hosting. The
+  backend `REVISION` marker and private recovery tools match this checkpoint;
+  runtime frontend/backend code is unchanged from the preceding verified release.
 - React is served at `https://pos.palsync.net`, the public menu at
   `https://menu.palsync.net`, Laravel at same-origin `/api/v1`, and MySQL is the
   durable store. Production has no persistent Node/PHP process and never falls
@@ -50,6 +52,10 @@ Updated: 2026-08-16.
   checksums, source-revision metadata, lock/retention behavior and fail-closed
   off-site configuration. Production destination, schedule and restore evidence
   remain operator gates; see `DISASTER_RECOVERY.md`.
+- Hostinger recovery tools are installed privately at
+  `~/domains/palsync.net/arabi-pos/recovery-tools` with scripts mode 700 and
+  example configuration mode 600. No production key, destination, archive or
+  schedule was created automatically.
 - Live: 6/6 API/database/POS/menu checks passed; JSON 404, crawler metadata,
   cache policy, production environment, maintenance status and deployed
   Composer audit passed.
