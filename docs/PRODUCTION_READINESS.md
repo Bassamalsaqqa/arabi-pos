@@ -70,8 +70,8 @@ goods kiosk pilot.
 
 Latest complete checkpoint:
 
-- Deployed source checkpoint: `828e56b` (Hostinger, 2026-08-16;
-  backend-authoritative role capability display and register management).
+- Deployed source checkpoint: `e068a1c` (Hostinger, 2026-08-16; restrictive
+  browser policy, header monitoring, and versioned public-menu cache contract).
 
 - Frontend and menu strict TypeScript passed.
 - Vitest: 80 tests passed; 8 recovery/production-monitor tests passed,
@@ -87,7 +87,8 @@ Latest complete checkpoint:
   theme/timezone controls, enforced role capability display, register lifecycle,
   and Arabic/English phone/tablet overflow checks.
 - Live health/database, JSON 404, SPA routing, authentication, settings and
-  public-menu routing checks passed.
+  public-menu routing checks passed. All six anonymous surfaces retain CSP,
+  HSTS and `nosniff`; POS browser execution produced no CSP/page errors.
 - npm and Composer audits report zero advisories. The production build has no
   oversized-chunk warning; its former monolithic entry is split into cacheable
   React, UI, query, route and feature chunks.

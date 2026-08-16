@@ -4,7 +4,7 @@ Updated: 2026-08-16.
 
 ## Current State
 
-- Source checkpoint `828e56b` is deployed to Hostinger shared hosting. The
+- Source checkpoint `e068a1c` is deployed to Hostinger shared hosting. The
   backend `REVISION` marker matches this checkpoint.
 - React is served at `https://pos.palsync.net`, the public menu at
   `https://menu.palsync.net`, Laravel at same-origin `/api/v1`, and MySQL is the
@@ -21,6 +21,11 @@ Updated: 2026-08-16.
 - Production uses ES2020-compatible bundles, runtime fallbacks for modern ID
   and clone APIs, route/vendor splitting, immutable hashed assets, no-cache
   application shells, and zero npm/Composer advisories.
+- POS and menu now enforce a restrictive Content Security Policy, HSTS,
+  framing/plugin denial and `nosniff`. Package guards reject unsafe script
+  policy and the six-surface monitor validates the headers. The public-menu
+  frontend and monitor share a versioned read cache key to avoid stale CDN
+  representations after policy/contract changes.
 - Main-app Open Graph/Twitter metadata and a 1200x630 preview are deployed.
   Menu social crawlers receive escaped per-store title, description, canonical
   URL, locale and image metadata while normal traffic remains a static SPA.
@@ -43,7 +48,7 @@ Updated: 2026-08-16.
 - TypeScript: pass for POS and menu.
 - ESLint: pass with zero errors and 24 existing development-only Fast Refresh
   warnings.
-- Frontend: 80 Vitest tests plus 7 recovery/production-monitor tests passed.
+- Frontend: 80 Vitest tests plus 8 recovery/production-monitor tests passed.
 - Laravel SQLite: 86 tests and 878 assertions passed; the one MySQL-only
   process-concurrency case was intentionally skipped. A fresh MariaDB 10.4
   compatibility run passed all 86 tests/878 assertions, then the isolated
@@ -65,10 +70,12 @@ Updated: 2026-08-16.
   example configuration mode 600. Backup, verification and guarded restore
   scripts pass Hostinger shell syntax checks; MariaDB client 11.8.8 is present.
   No production key, destination, archive or schedule was created automatically.
-- Live: the `828e56b` release passed 6/6 API/database/POS/menu checks. Exact
-  revision, new guarded route, JSON 401/404, production/debug state, migrations,
-  and maintenance-off status passed. Rollback backup:
-  `~/backups/arabi-pos-20260816T095340Z`.
+- Live: the `e068a1c` release passed 6/6 API/database/POS/menu checks with CSP,
+  HSTS and `nosniff` enforced. POS executed under the deployed CSP without
+  console/page errors. Hostinger CDN blocks automated Chromium on the menu
+  subdomain with HTTP 403; HTTP shell/API checks pass and prior manual menu
+  acceptance remains the browser evidence. Current rollback backup:
+  `~/backups/arabi-pos-security-20260816T102357Z`.
 - Static sweep: no Arabic-Indic/Persian digit literals; direct Intl calls force
   Latin digits; mock data imports remain inside API services and tests.
 

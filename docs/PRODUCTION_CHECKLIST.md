@@ -21,7 +21,7 @@ Updated: 2026-08-16.
 | GitHub Actions | PAUSED | Automatic triggers are disabled while billing is unavailable; workflows remain manually dispatchable |
 | Social metadata and crawler rendering | PASS | Main OG/Twitter metadata and per-store menu crawler wrapper are package-validated |
 | Browser compatibility and bundle budget | PASS | ES2020 target, runtime fallbacks and production code splitting verified |
-| Browser security policy | PASS | Package rejects weakened script policy; monitor enforces CSP, HSTS, framing/plugin denial and nosniff on POS/menu/API responses |
+| Browser security policy | PASS | Package rejects weakened scripts; live 6/6 monitor enforces CSP, HSTS, framing/plugin denial and nosniff; POS browser execution is clean |
 
 ## Operations
 
