@@ -4,9 +4,8 @@ Updated: 2026-08-16.
 
 ## Current State
 
-- Source checkpoint `2ad0f4b` is deployed to Hostinger shared hosting. The
-  backend `REVISION` marker and private recovery tools match this checkpoint;
-  runtime frontend/backend code is unchanged from the preceding verified release.
+- Source checkpoint `12dbbaf` is deployed to Hostinger shared hosting. The
+  backend `REVISION` marker matches this checkpoint.
 - React is served at `https://pos.palsync.net`, the public menu at
   `https://menu.palsync.net`, Laravel at same-origin `/api/v1`, and MySQL is the
   durable store. Production has no persistent Node/PHP process and never falls
@@ -28,6 +27,9 @@ Updated: 2026-08-16.
 - Store themes use an accessible olive/coral/charcoal default, bounded HSL
   persistence, automatic readable text correction, presets, manual/native
   color controls, full sidebar controls and a live contrast preview.
+- Store settings now include a validated business timezone. Daily/range reports,
+  `today` order/expense views, cash exceptions, and overdue dates use store-local
+  boundaries while database timestamps and the Laravel process remain UTC.
 - GitHub Actions automatic triggers are intentionally paused while billing is
   unavailable. Manual workflows remain available; local release gates are the
   current authority.
@@ -38,13 +40,13 @@ Updated: 2026-08-16.
 - ESLint: pass with zero errors and 24 existing development-only Fast Refresh
   warnings.
 - Frontend: 80 Vitest tests plus 7 recovery/production-monitor tests passed.
-- Laravel SQLite: 84 tests and 852 assertions passed; the one MySQL-only
+- Laravel SQLite: 85 tests and 871 assertions passed; the one MySQL-only
   process-concurrency case was intentionally skipped. A fresh MariaDB 10.4
-  compatibility run passed all 84 tests/852 assertions, then the isolated
+  compatibility run passed all 85 tests/871 assertions, then the isolated
   process-concurrency checkout passed 1 test/5 assertions. The last hosted
   MySQL 8.4 run also remains green.
-- Playwright: all 10 real-API merchant/admin, theme, RTL/LTR and responsive
-  workflows passed.
+- Playwright: all 10 real-API merchant/admin, theme/timezone, RTL/LTR and
+  responsive workflows passed.
 - Hostinger package: pass, including social metadata/assets and secret/vendor
   exclusion guards. The package now records its exact Git `REVISION` and ships
   private recovery tools.
@@ -59,9 +61,9 @@ Updated: 2026-08-16.
   example configuration mode 600. Backup, verification and guarded restore
   scripts pass Hostinger shell syntax checks; MariaDB client 11.8.8 is present.
   No production key, destination, archive or schedule was created automatically.
-- Live: 6/6 API/database/POS/menu checks passed; JSON 404, crawler metadata,
-  cache policy, production environment, maintenance status and deployed
-  Composer audit passed.
+- Live: the `12dbbaf` release passed 6/6 API/database/POS/menu checks. Exact
+  revision, JSON 404, production/debug state, migrations, and maintenance-off
+  status passed. Rollback backup: `~/backups/arabi-pos-20260816T093553Z`.
 - Static sweep: no Arabic-Indic/Persian digit literals; direct Intl calls force
   Latin digits; mock data imports remain inside API services and tests.
 
@@ -75,8 +77,8 @@ Updated: 2026-08-16.
 4. Certify target tablet, scanner, 58/80 mm receipt printer, labels and cash
    drawer in Arabic and English as applicable.
 5. Obtain local tax, receipt, privacy, retention and fiscal review.
-6. Run the controlled one-store seven-day pilot and reconcile every shift,
-   tender, refund, expense, debt and stock movement.
+6. Complete `PILOT_RUNBOOK.md`: run the controlled one-store seven-day pilot
+   and reconcile every shift, tender, refund, expense, debt and stock movement.
 
 Use `PRODUCTION_READINESS.md` for the release decision,
 `PRODUCTION_CHECKLIST.md` for gates, and `HOSTINGER_QUICK_UPDATE.md` for the

@@ -69,8 +69,8 @@ goods kiosk pilot.
 
 Latest complete checkpoint:
 
-- Deployed source checkpoint: `2ad0f4b` (Hostinger, 2026-08-16; private
-  recovery tooling and revision marker only, public runtime unchanged).
+- Deployed source checkpoint: `12dbbaf` (Hostinger, 2026-08-16; store-local
+  business-day reporting and settings UI).
 
 - Frontend and menu strict TypeScript passed.
 - Vitest: 80 tests passed; 7 recovery/production-monitor tests passed,
@@ -82,8 +82,8 @@ Latest complete checkpoint:
   isolated process-concurrency checkout test/5 assertions.
 - GitHub MySQL 8.4: transaction-isolated suite and process-concurrency checkout
   suite both passed.
-- Ten real-API Playwright workflows passed, including persisted theme controls
-  and Arabic/English phone/tablet overflow checks.
+- Ten real-API Playwright workflows passed, including persisted theme/timezone
+  controls and Arabic/English phone/tablet overflow checks.
 - Live health/database, JSON 404, SPA routing, authentication, settings and
   public-menu routing checks passed.
 - npm and Composer audits report zero advisories. The production build has no
