@@ -69,8 +69,8 @@ goods kiosk pilot.
 
 Latest complete checkpoint:
 
-- Deployed source checkpoint: `12dbbaf` (Hostinger, 2026-08-16; store-local
-  business-day reporting and settings UI).
+- Deployed source checkpoint: `828e56b` (Hostinger, 2026-08-16;
+  backend-authoritative role capability display and register management).
 
 - Frontend and menu strict TypeScript passed.
 - Vitest: 80 tests passed; 7 recovery/production-monitor tests passed,
