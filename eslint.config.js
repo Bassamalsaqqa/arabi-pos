@@ -19,8 +19,36 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
+      "react-refresh/only-export-components": ["warn", {
+        allowConstantExport: true,
+        allowExportNames: [
+          "DEFAULT_THEME",
+          "THEME_PRESETS",
+          "formatDate",
+          "formatDateLong",
+          "formatDateTime",
+          "formatMoney",
+          "formatNumber",
+          "useAuth",
+          "useColorMode",
+          "useCurrency",
+          "useI18n",
+          "useNetworkStatus",
+          "useSidebarVisibility",
+          "useStore",
+          "useTheme",
+          "useTopBarActions",
+          "useTopBarSlot",
+        ],
+      }],
       "@typescript-eslint/no-unused-vars": "off",
+    },
+  },
+  {
+    files: ["src/components/ui/**/*.{ts,tsx}"],
+    rules: {
+      // shadcn primitives intentionally export components with their variants and hooks.
+      "react-refresh/only-export-components": "off",
     },
   },
 );

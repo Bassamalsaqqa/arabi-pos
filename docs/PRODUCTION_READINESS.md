@@ -76,7 +76,8 @@ Latest complete checkpoint:
 - Frontend and menu strict TypeScript passed.
 - Vitest: 80 tests passed; 8 recovery/production-monitor tests passed,
   including guarded empty-target import and production-target refusal.
-- ESLint: zero errors and 24 development-only Fast Refresh warnings.
+- ESLint: zero errors and zero warnings; reviewed provider and UI primitive
+  exports use narrow rule exceptions while feature code remains checked.
 - Production build passed; the latest Hostinger package is deployed.
 - Laravel SQLite: 86 passed tests and 878 assertions with one intentional MySQL-only skip.
 - Local MariaDB 10.4: 86 passed tests/878 assertions plus the separately

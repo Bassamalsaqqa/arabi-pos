@@ -46,8 +46,9 @@ Updated: 2026-08-16.
 ## Verification Evidence
 
 - TypeScript: pass for POS and menu.
-- ESLint: pass with zero errors and 24 existing development-only Fast Refresh
-  warnings.
+- ESLint: pass with zero errors and zero warnings. Stable provider APIs are
+  explicitly allowlisted and generated shadcn primitives have a scoped override;
+  feature/application components remain protected by the Fast Refresh rule.
 - Frontend: 80 Vitest tests plus 8 recovery/production-monitor tests passed.
 - Laravel SQLite: 86 tests and 878 assertions passed; the one MySQL-only
   process-concurrency case was intentionally skipped. A fresh MariaDB 10.4

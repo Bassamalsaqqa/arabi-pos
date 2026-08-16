@@ -9,7 +9,7 @@ Updated: 2026-08-16.
 
 | Gate | Status | Evidence / next action |
 |---|---|---|
-| Frontend typecheck, tests, lint and build | PASS | 80 Vitest + 8 recovery/monitor tests; zero lint errors; production/Hostinger builds passed |
+| Frontend typecheck, tests, lint and build | PASS | 80 Vitest + 8 recovery/monitor tests; zero lint errors/warnings; production/Hostinger builds passed |
 | Laravel SQLite and MySQL tests | PASS | SQLite 86/878; MariaDB 10.4 ordinary suite 86/878 plus isolated concurrency 1/5; last hosted MySQL 8.4 suites passed |
 | Real-API critical browser paths | PASS | Eleven merchant/admin, access-management, theme and responsive workflows |
 | Tenant scope and financial integrity | PASS | Feature tests cover scope, locks, snapshots and idempotency |

@@ -28,8 +28,6 @@ Build only from observed pilot demand:
 ## Engineering Follow-Up
 
 - Keep npm and Composer audits clean; no advisory is currently accepted.
-- Remove existing Fast Refresh lint warnings when touching their owning modules;
-  they are development-only and are not release errors.
 - Keep Laravel, Composer, npm, browsers data, and CI images on supported patched versions. Official checkout/setup-node actions are currently pinned to v7.
 
 Do not expand scope ahead of pilot evidence. New financial or inventory features require API contracts, transactional/idempotent backend behavior, tests, documentation, and deployment evidence.
