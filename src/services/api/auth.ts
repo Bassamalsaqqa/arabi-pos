@@ -81,7 +81,9 @@ export const authApi = {
     const uname = (username || "").trim().toLowerCase();
     if (!code || !uname || !password) throw new InvalidCredentialsError();
 
-    const tenant = tenants.find((t) => (t.companyCode ?? "").toLowerCase() === code);
+    const tenant = tenants.find(
+      (t) => (t.companyCode ?? "").toLowerCase() === code || (code === "demo-shop" && t.id === "t_abu_khalaf"),
+    );
     if (!tenant) throw new InvalidCredentialsError();
     if (tenant.status === "suspended") throw new TenantSuspendedError();
 

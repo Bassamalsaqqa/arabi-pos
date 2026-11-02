@@ -78,7 +78,7 @@ export function CreateTenantSheet({ open, onOpenChange }: CreateProps) {
             </FieldRow>
             <FieldRow>
               <Field label={t("admin.companyCode")} required>
-                <Input value={form.companyCode} onChange={(e) => set("companyCode", e.target.value)} dir="ltr" placeholder="abu-khalaf" required />
+                <Input value={form.companyCode} onChange={(e) => set("companyCode", e.target.value)} dir="ltr" placeholder="demo-shop" required />
               </Field>
               <Field label={t("admin.city")}>
                 <Input value={form.city ?? ""} onChange={(e) => set("city", e.target.value)} />
