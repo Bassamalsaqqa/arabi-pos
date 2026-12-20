@@ -336,6 +336,15 @@ class PlatformAdminApiTest extends TestCase
         $this->assertDatabaseCount('tenants', 0);
     }
 
+    public function test_owners_can_sign_in_with_the_exact_secret_chosen_during_setup(): void
+    {
+        $input = ['ownerPassword' => 'space at the end '] + $this->tenantPayload();
+        $this->withToken($this->adminToken())->postJson('/api/v1/admin/tenants', $input)->assertCreated();
+        $this->postJson('/api/v1/auth/login', [
+            'companyCode' => $input['companyCode'], 'username' => $input['ownerUsername'], 'password' => $input['ownerPassword'],
+        ])->assertOk();
+    }
+
     public function test_new_shop_cannot_receive_a_shorter_trial_than_reviewed(): void
     {
         $token = $this->adminToken();

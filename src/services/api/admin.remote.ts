@@ -32,12 +32,13 @@ export const remoteAdminApi = {
     return { ok: true };
   },
   current: async () => {
-    if (!authTokens.get("admin")) return null;
+    const token = authTokens.get("admin");
+    if (!token) return null;
     try {
       return await apiRequest<AdminUser>("admin/auth/me", { auth: "admin" });
     } catch (error) {
       if (error instanceof ApiError && [401, 403].includes(error.status)) {
-        authTokens.clear("admin");
+        if (authTokens.get("admin") === token) authTokens.clear("admin");
         return null;
       }
       throw error;
