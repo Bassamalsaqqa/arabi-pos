@@ -2,6 +2,12 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
+  webServer: {
+    command: "npm run build:menu && npm run preview -- --config menu/vite.config.ts --host 127.0.0.1 --port 4174 --strictPort",
+    env: { VITE_DEV_API_PROXY: "http://127.0.0.1:8001" },
+    url: "http://127.0.0.1:4174",
+    reuseExistingServer: false,
+  },
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 2 : 0,

@@ -1,3 +1,4 @@
+import { toWesternDigits } from "../../src/utils/digits";
 import { allowedChoices } from "../../src/utils/modifierLimits";
 export type MenuLocale = "ar" | "en";
 
@@ -11,10 +12,19 @@ export function createMenuLineId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
+const formats = new Map<string, Intl.NumberFormat>();
+
 export function formatMenuNumber(value: number, locale: MenuLocale, currency?: string): string {
-  return new Intl.NumberFormat(`${locale}-u-nu-latn`, currency
-    ? { style: "currency", currency, numberingSystem: "latn", minimumFractionDigits: 2, maximumFractionDigits: 2 }
-    : { numberingSystem: "latn" }).format(value);
+  const key = locale + (currency ?? "");
+  let format = formats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(locale === "ar" ? "ar-PS" : "en", {
+      numberingSystem: "latn",
+      ...(currency ? { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 } as const : {}),
+    });
+    formats.set(key, format);
+  }
+  return format.format(value);
 }
 
 export function localizedName(item: { name: string; nameAr?: string }, locale: MenuLocale): string {
@@ -22,11 +32,15 @@ export function localizedName(item: { name: string; nameAr?: string }, locale: M
 }
 
 export function safeTableCode(value: string | null): string | undefined {
-  return value?.replace(/[^A-Za-z0-9-]/g, "").slice(0, 20) || undefined;
+  const code = toWesternDigits(value ?? "").trim();
+  return /^[A-Za-z0-9-]{1,20}$/.test(code) ? code : undefined;
 }
 
-export function cappedWhatsAppUrl(phone: string, message: string): string {
-  return `https://wa.me/${phone.replace(/\D/g, "").slice(0, 15)}?text=${encodeURIComponent(message.slice(0, 3500))}`;
+export function cappedWhatsAppUrl(phone: string, message: string): string | null {
+  const number = toWesternDigits(phone).trim().replace(/[\s()-]/g, "").replace(/^\+/, "");
+  if (!/^[1-9]\d{7,14}$/.test(number) || !message || message.length > 3500) return null;
+  const url = "https://wa.me/" + number + "?text=" + encodeURIComponent(message);
+  return url.length <= 8000 ? url : null;
 }
 
 export function modifierSelectionsValid(

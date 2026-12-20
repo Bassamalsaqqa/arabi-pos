@@ -1,0 +1,236 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { accessibilityFailures } from "./accessibility";
+import { base, shop } from "./shop";
+
+const publicSite = "http://127.0.0.1:4174/";
+const settings = base + "/store/online-menu";
+
+async function menuFixture(request: APIRequestContext, locale: "ar" | "en" = "ar") {
+  const { headers, owner, session } = await shop(request);
+  const slug = owner.companyCode;
+  const post = async (path: string, data: object) => {
+    const res = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    return (await res.json()).data;
+  };
+  const original = (await (await request.get(settings, { headers })).json()).data;
+  const drinks = await post("/categories", { name: "Drinks", nameAr: "مشروبات" });
+  const plates = await post("/categories", { name: "Breakfast", nameAr: "فطور" });
+  const options = await post("/modifier-groups", { name: "Choose milk", nameAr: "نوع الحليب", selectionType: "single",
+    minSelect: 1, maxSelect: 1, required: true, options: [{ name: "Oat", nameAr: "شوفان", priceDelta: 0.75 },
+      { name: "No milk", nameAr: "بدون حليب", priceDelta: -0.25 }] });
+  const add = (name: string, nameAr: string, price: number, categoryId = drinks.id, change = {}) => post("/products", {
+    name, nameAr, price, cost: 1, unit: "piece", categoryId, productType: "retail_item", modifierGroupIds: [],
+    active: true, trackStock: true, stockQty: 5, lowStockThreshold: 1, ...change,
+  });
+  const water = await add("Spring water", "مياه معدنية", 3, drinks.id, { stockQty: 1 });
+  await add("Cardamom coffee", "قهوة بالهيل", 6, drinks.id, { modifierGroupIds: [options.id], description: "Fresh ground coffee, served hot",
+    descriptionAr: "بن طازج مطحون مع الهيل، يُقدّم ساخنًا" });
+  await add("Sage tea", "شاي بالميرمية", 4.25);
+  await add("Orange juice", "عصير برتقال", 7.50);
+  await add("Labneh and olive oil", "لبنة وزيت زيتون", 11, plates.id, { descriptionAr: "مع خبز الطابون والزعتر البلدي", description: "With taboon bread and local thyme" });
+  await add("Falafel and pickles", "فلافل ومخلل", 8, plates.id);
+  await add("Hummus", "حمّص", 9.50, plates.id);
+  await add("Out of stock", "غير متوفر", 5, plates.id, { stockQty: 0 });
+  let configuration = { ...original, slug, enabled: true, whatsappNumber: "970599123456", availabilityOverride: "open",
+    serviceModes: ["pickup", "delivery", "dine_in"], defaultLocale: locale, menuNote: "Fresh from our kitchen", menuNoteAr: "من مطبخنا كل صباح" };
+  async function save(input: object = {}) {
+    const result = await request.patch(settings, { headers, data: { ...configuration, ...input } });
+    expect(result.ok(), await result.text()).toBeTruthy();
+    configuration = (await result.json()).data;
+  }
+  await save();
+  const ledger = async () => {
+    const receipts = (await (await request.get(base + "/orders", { headers })).json()).data;
+    const drawer = (await (await request.get(base + "/cash-sessions/current", { headers })).json()).data;
+    const items = (await (await request.get(base + "/products", { headers })).json()).data;
+    return { receipts, drawer, units: items.map((item: { id: string; stockQty: number }) => [item.id, item.stockQty]) };
+  };
+  return { headers, session, post, water, ledger, save, slug, address: publicSite + slug };
+}
+
+async function intercept(page: Page) {
+  const urls: URL[] = [];
+  await page.context().route("https://wa.me/**", async route => {
+    urls.push(new URL(route.request().url()));
+    await route.fulfill({ status: 204 });
+  });
+  const publicCalls: string[] = [];
+  page.on("request", req => {
+    if (req.url().includes("/api/")) publicCalls.push(req.method() + " " + new URL(req.url()).pathname);
+  });
+  return { urls, publicCalls };
+}
+
+async function inspect(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/menu-" + name + ".png", animations: "disabled" });
+  expect(await accessibilityFailures(page)).toEqual([]);
+}
+
+for (const locale of ["ar", "en"] as const) {
+  test("public menu checks modifiers, table, locale, total and request only · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { address, slug, ledger } = await menuFixture(request, locale);
+    const initial = await ledger();
+    const { urls, publicCalls } = await intercept(page);
+    await page.setViewportSize(ar ? { width: 360, height: 740 } : { width: 1280, height: 720 });
+    await page.goto(address + "?table=١٢");
+    const coffee = page.getByRole("button", { name: ar ? /قهوة بالهيل/ : /Cardamom coffee/ });
+    await expect(coffee).toBeVisible({ timeout: 4000 });
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(page.getByRole("button", { name: ar ? "داخل المطعم" : "Dine in" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(/غير متوفر|Out of stock/)).toHaveCount(0);
+    await inspect(page, "catalog-" + locale);
+    await coffee.click();
+    const dialog = page.getByRole("dialog", { name: ar ? "قهوة بالهيل" : "Cardamom coffee" });
+    const add = dialog.getByRole("button", { name: ar ? /أضف للطلب/ : /Add to request/ });
+    await expect(add).toBeDisabled();
+    await dialog.getByRole("radio", { name: ar ? /بدون حليب/ : /No milk/ }).check();
+    await expect(add).toContainText("5.75");
+    await inspect(page, "options-" + locale);
+    await page.keyboard.press("Escape");
+    await expect(coffee).toBeFocused();
+    await coffee.click();
+    await dialog.getByRole("radio", { name: ar ? /شوفان/ : /Oat/ }).check();
+    await dialog.getByRole("button", { name: ar ? "زيادة الكمية" : "Increase quantity", exact: true }).click();
+    await expect(add).toContainText("13.50");
+    await add.click();
+    const cart = page.getByRole("button", { name: ar ? /مراجعة الطلب/ : /Review request/ });
+    await expect(cart).toContainText("13.50");
+    await cart.click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toContainText(ar ? "طاولة 12" : "Table 12");
+    await inspect(page, "basket-" + locale);
+    await sheet.getByRole("button", { name: /WhatsApp|واتساب/ }).click();
+    await expect.poll(() => urls.length).toBe(1);
+    expect(urls[0].pathname).toBe("/970599123456");
+    const message = urls[0].searchParams.get("text")!;
+    for (const value of ar ? ["طاولة 12", "قهوة بالهيل", "شوفان", "13.50", "تأكيد المتجر"] :
+      ["Table 12", "Cardamom coffee", "Oat", "13.50", "store confirms"]) expect(message).toContain(value);
+    expect(message).not.toMatch(/[٠-٩۰-۹]/);
+    expect(new Set(publicCalls)).toEqual(new Set(["GET /api/v1/public/menu/" + slug, "POST /api/v1/public/menu/" + slug + "/check"]));
+    expect(await ledger()).toEqual(initial);
+  });
+}
+
+test("a changed price, last unit, pause and network failure never send an outdated basket", async ({ page, request }) => {
+  const { headers, post, water, save, address } = await menuFixture(request, "en");
+  await save({ serviceModes: ["pickup"] });
+  const { urls } = await intercept(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(address + "?table=١٢");
+  await page.getByRole("button", { name: /Spring water/ }).click({ timeout: 4000 });
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Add to request/ }).click();
+  await page.getByRole("button", { name: /Review request/ }).click();
+  await expect(dialog).not.toContainText("Table");
+  const handoff = dialog.getByRole("button", { name: /WhatsApp/ });
+  const price = await request.patch(base + "/products/" + water.id, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { price: 3.5 } });
+  expect(price.ok(), await price.text()).toBeTruthy();
+  await handoff.click();
+  await expect(dialog.getByRole("alert")).toContainText("changed");
+  await expect(dialog).toContainText("3.50");
+  await page.route("**/public/menu/*/check", route => route.abort(), { times: 1 });
+  await handoff.click();
+  await expect(dialog.getByRole("alert")).toContainText("connection");
+  await save({ availabilityOverride: "closed" });
+  await handoff.click();
+  await expect(dialog.getByRole("alert")).toContainText("closed");
+  await save({ availabilityOverride: "open" });
+  await post("/products/" + water.id + "/stock-movements", { delta: -1, reason: "damage" });
+  await handoff.click();
+  await expect(dialog.getByRole("alert")).toContainText("available");
+  await save({ enabled: false });
+  await handoff.click();
+  await expect(dialog.getByRole("alert")).toContainText("unavailable");
+  await expect(dialog).toContainText("Spring water");
+  await inspect(page, "changed-320");
+  expect(urls).toEqual([]);
+});
+
+
+test("retry, search, service choice, night theme, remembered language and total stock across lines", async ({ page, request }) => {
+  const { address } = await menuFixture(request);
+  const { urls } = await intercept(page);
+  await page.setViewportSize({ width: 375, height: 720 });
+  await page.route("**/api/v1/public/menu/*", route => route.abort(), { times: 1 });
+  await page.goto(address + "?table=A-١٢");
+  await page.getByRole("button", { name: "إعادة المحاولة" }).click();
+  const search = page.getByRole("searchbox");
+  await search.fill("حمص");
+  await expect(page.getByRole("button", { name: /حمّص/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /قهوة بالهيل/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "الوضع الداكن" }).click();
+  await inspect(page, "dark-search");
+  await page.getByRole("button", { name: "English" }).click();
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await expect(page.getByRole("button", { name: /Hummus/ })).toBeVisible();
+  await search.clear();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Dark mode" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Delivery" }).click();
+  const dialog = page.getByRole("dialog");
+  for (let i = 0; i < 2; ++i) {
+    await page.getByRole("button", { name: /Spring water/ }).click();
+    await dialog.getByRole("button", { name: /Add to request/ }).click();
+  }
+  await page.getByRole("button", { name: /Review request/ }).click();
+  await expect(dialog).toContainText("Delivery");
+  await page.reload();
+  await page.getByRole("button", { name: /Review request/ }).click();
+  await expect(dialog).toContainText("Delivery");
+  await expect(dialog).not.toContainText("A-12");
+  await dialog.getByRole("button", { name: "Copy" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("no longer available");
+  expect(urls).toHaveLength(0);
+  await dialog.getByRole("button", { name: /Remove Spring water/ }).first().click();
+  await expect(dialog).not.toContainText("Reduce the total");
+  await inspect(page, "dark-review");
+  await dialog.getByRole("button", { name: /WhatsApp/ }).click();
+  await expect.poll(() => urls.length).toBe(1);
+  const message = urls[0].searchParams.get("text");
+  expect(message).toContain("Delivery");
+  expect(message).not.toContain("Table");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "العربية" }).click();
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+});
+
+test("a 31st line is blocked and all 30 long Arabic lines survive reload and clipboard failure", async ({ request, page }) => {
+  const { address, post, water, ledger } = await menuFixture(request);
+  const { urls } = await intercept(page);
+  const nameAr = "وجبة خاصة " + "فطائر جبنة وزيتون ".repeat(7);
+  await post("/products", { name: "Special plate", nameAr, price: 3, cost: 1, unit: "piece",
+    categoryId: water.categoryId, productType: "retail_item", modifierGroupIds: [], active: true, trackStock: true,
+    stockQty: 30, lowStockThreshold: 1 });
+  const original = await ledger();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await page.goto(address);
+  const plate = page.getByRole("button", { name: /وجبة خاصة/ });
+  const sheet = page.getByRole("dialog");
+  for (let i = 0; i < 30; ++i) {
+    await plate.click();
+    await sheet.getByRole("button", { name: /أضف للطلب/ }).click();
+  }
+  await page.reload();
+  await plate.click();
+  await expect(sheet).toContainText("الحد الأقصى 30");
+  await expect(sheet).toContainText("90.00");
+  await sheet.getByRole("button", { name: /واتساب/ }).click();
+  await expect(sheet.getByRole("alert")).toContainText("أطول");
+  const text = sheet.getByRole("textbox", { name: "نص الطلب" });
+  const full = await text.inputValue();
+  expect(full.match(/وجبة خاصة/g)).toHaveLength(30);
+  expect(full).toContain("30. 1 × وجبة خاصة");
+  expect(full).toContain("90.00");
+  expect(full).toContain("تأكيد المتجر");
+  await sheet.getByRole("button", { name: "نسخ" }).click();
+  await expect(sheet.getByRole("alert")).toContainText("حدّد النص");
+  await expect(text).toHaveValue(full);
+  await inspect(page, "long-ar");
+  expect(urls).toHaveLength(0);
+  expect(await ledger()).toEqual(original);
+});

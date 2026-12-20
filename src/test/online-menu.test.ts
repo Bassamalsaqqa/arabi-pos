@@ -8,14 +8,19 @@ describe("online menu boundary helpers", () => {
   });
 
   it("sanitizes bounded table identifiers", () => {
-    expect(safeTableCode("T-12<script>" )).toBe("T-12script");
-    expect(safeTableCode("123456789012345678901234")).toHaveLength(20);
+    expect(safeTableCode("T-12<script>" )).toBeUndefined();
+    expect(safeTableCode("طاولة" )).toBeUndefined();
+    expect(safeTableCode("A-١٢۳" )).toBe("A-123");
+    expect(safeTableCode("123456789012345678901234")).toBeUndefined();
   });
 
-  it("normalizes the WhatsApp number and caps message length", () => {
-    const url = cappedWhatsAppUrl("+970 599-123456", "x".repeat(4000));
+  it("never truncates a request or links to a malformed destination", () => {
+    expect(cappedWhatsAppUrl("+970 599-123456", "x".repeat(4000))).toBeNull();
+    expect(cappedWhatsAppUrl("97059oops123456", "طلب")).toBeNull();
+    expect(cappedWhatsAppUrl("9705991234567899", "طلب")).toBeNull();
+    const url = cappedWhatsAppUrl("+٩٧٠ ۵۹۹-١٢٣٤٥٦", "طلب & إنهاء");
     expect(url).toMatch(/^https:\/\/wa\.me\/970599123456\?text=/);
-    expect(decodeURIComponent(url.split("text=")[1])).toHaveLength(3500);
+    expect(new URL(url!).searchParams.get("text")).toBe("طلب & إنهاء");
   });
 
   it("enforces required and minimum modifier selections", () => {
