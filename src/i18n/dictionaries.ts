@@ -805,6 +805,7 @@ const ar = {
   "expense.periodClosed": "فترة مغلقة",
   "expense.closedError": "أُغلقت الفترة. لم يُعكس المصروف.",
   "expense.alreadyReversed": "سبق عكس هذا المصروف.",
+  "drawer.moveReviewed": "راجعت نافذة أخرى هذه الحركة. تحقّق من السجل ولا تكرّرها.",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -2216,6 +2217,7 @@ const en: Record<TranslationKey, string> = {
   "expense.periodClosed": "Closed period",
   "expense.closedError": "The period closed. This expense was not reversed.",
   "expense.alreadyReversed": "This expense has already been reversed.",
+  "drawer.moveReviewed": "Another tab reviewed this movement. Check the history and do not repeat it.",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

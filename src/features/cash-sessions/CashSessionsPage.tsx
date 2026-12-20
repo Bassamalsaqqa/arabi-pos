@@ -83,6 +83,8 @@ export default function CashSessionsPage() {
   const devices = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, enabled: !!current, staleTime: 0 });
   const choose = !!devices.data?.length && !devices.data.some(r => r.id === register?.id && r.active);
   const [dialog, setDialog] = useState<"open" | "close" | "movement" | "history" | "register" | "review" | null>(null);
+  const movementContext = current && user && ticketScope(current.storeId, user.id, register?.id) + "." + current.id;
+  const [moveAt, setMoveAt] = useState<string>();
   const [approval, setApproval] = useState<(Action & { id: string }) | null>(null);
   // Keep the count bound to the figures shown when it began, even on a background refresh.
   const [count, setCount] = useState<{ id: string; stats: CashSessionStats; changed?: boolean }>();
@@ -104,6 +106,7 @@ export default function CashSessionsPage() {
     onError: error => { void shift.refetch(); void devices.refetch(); toast.error(explain(error)); },
   });
   const post = useMutation({
+    networkMode: "always",
     mutationFn: async (input: Action & { id: string; approvalToken?: string }) => {
       if (input.type === "movement") {
         if (!user || !current || current.id !== input.id || input.draft.expectedRegisterId !== (register?.id ?? null)) throw new Error("Drawer changed");
@@ -126,6 +129,14 @@ export default function CashSessionsPage() {
       if (error instanceof ApiError && error.fields?.approval) {
         setApproval({ id: input.id, type: input.type, draft: input.draft } as Action & { id: string });
       } else if (input.type === "movement") {
+        if (error.message === "movement/offline") return void toast.error(t("network.offline"));
+        if (error.message === "movement/reviewed" || error.message === "Drawer changed" ||
+          (error instanceof ApiError && (error.status === 404 || error.fields?.register))) {
+          setDialog(null);
+          toast.info(t(error.message === "movement/reviewed" ? "drawer.moveReviewed" : "drawer.sessionChanged"));
+          void refresh();
+          return;
+        }
         try {
           if (storeId && movementSlot(storeId)) setDialog(null);
           else toast.error(explain(error));
@@ -135,7 +146,7 @@ export default function CashSessionsPage() {
     },
   });
   const submit = (action: Action) => {
-    if (!current || post.isPending) return;
+    if (!current || post.isPending || (action.type === "movement" && (!moveAt || moveAt !== movementContext))) return;
     const input = action.type === "movement"
       ? { ...action, id: current.id, draft: { ...action.draft, expectedRegisterId: register?.id ?? null } }
       : { ...action, id: current.id };
@@ -144,6 +155,7 @@ export default function CashSessionsPage() {
   };
   const open = (type: typeof dialog) => {
     post.reset();
+    setMoveAt(type === "movement" ? movementContext : undefined);
     setCount(type === "close" && current && stats.data ? { id: current.id, stats: stats.data } : undefined);
     setDialog(type);
   };
@@ -241,7 +253,7 @@ export default function CashSessionsPage() {
           ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error)
           : count.changed ? t("drawer.changed") : undefined)}
         onSubmit={draft => submit({ type: "close", draft })} />}
-      {!restricted && dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
+      {!restricted && dialog === "movement" && current && moveAt === movementContext && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}
       {dialog === "history" && current && figures && !figures.blindClose && <MovementHistory id={current.id} onClose={() => open(null)} />}
       {dialog === "review" && supervisor && storeId && <DeviceReview storeId={storeId} onClose={() => open(null)} onDone={() => {
@@ -251,7 +263,7 @@ export default function CashSessionsPage() {
       {approval && <ManagerApprovalDialog summary={approvalText()} action="cash.adjust" onReviewChanged={reviewAgain}
         operation={{ path: "cash-sessions/" + approval.id + (approval.type === "close" ? "/close" : "/events"), body: approval.draft }}
         onClose={() => setApproval(null)} onApproved={grant => {
-        if (approval && current?.id === approval.id) post.mutate({ ...approval, approvalToken: grant.token });
+        if (approval && current?.id === approval.id && (approval.type !== "movement" || moveAt === movementContext)) post.mutate({ ...approval, approvalToken: grant.token });
         setApproval(null);
       }} />}
       {report && <ShiftReportDialog id={report} onClose={() => setReport(undefined)} />}

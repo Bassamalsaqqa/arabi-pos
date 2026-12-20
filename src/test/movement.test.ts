@@ -1,8 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { deviceTickets } from "@/services/deviceTickets";
+import { reportApiReachability } from "@/services/networkStatus";
 import { ApiError } from "@/services/http";
 import { recordMovement, savedMovement, signedMovement } from "@/services/drawerMovement";
 import { ticketScope, unresolvedCount, unsettledTicket } from "@/services/ticketStorage";
+
+vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote" } }));
 
 const scope = ticketScope("shop", "staff", "till");
 const movement = { type: "safe_drop" as const, amount: 8, reasonCode: "bag", reasonNote: "private", approvalToken: "private" };
@@ -54,4 +57,25 @@ it("signs safe drops, paid out cash, and both directions of a correction", () =>
   expect(signedMovement({ ...movement, type: "correction", direction: "out" })).toBe(-8);
   expect(signedMovement({ ...movement, type: "correction", direction: "in" })).toBe(8);
   expect(signedMovement({ ...movement, type: "pay_in" })).toBe(8);
+});
+
+it("never creates a pending movement when the network is known offline", async () => {
+  reportApiReachability("offline");
+  const send = vi.fn(async () => { throw new Error("should not send"); });
+  try {
+    await expect(write(send)).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+    expect(savedMovement("shop")).toBeNull();
+  } finally { reportApiReachability("online"); }
+});
+
+it("tells the posting tab to close its draft when another tab resolves the movement first", async () => {
+  let reject!: () => void;
+  const first = write(() => new Promise<string>((_done, fail) => {
+    reject = () => fail(new ApiError(0, "API_UNAVAILABLE", "lost reply"));
+  }));
+  savedMovement("shop")!.finish("event");
+  reject();
+  await expect(first).rejects.toThrow("movement/reviewed");
+  expect(savedMovement("shop")).toBeNull();
 });

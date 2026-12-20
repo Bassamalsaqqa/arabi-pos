@@ -1,5 +1,7 @@
 import type { CreateCashDrawerEventInput, TicketIdentity } from "@/types";
 import { createClientId } from "@/utils/runtime";
+import { runtimeConfig } from "@/config/env";
+import { remoteWritesAllowed } from "./networkStatus";
 import { ApiError } from "./http";
 import { assignmentKey, branchTickets, movementKey, ticketScope } from "./ticketStorage";
 
@@ -52,6 +54,7 @@ export function recordMovement<T>(storeId: string, cashierId: string, registerId
   draft: CreateCashDrawerEventInput, send: (key: string) => Promise<T>,
 ) {
   const post = async () => {
+    if (runtimeConfig.apiMode === "remote" && !remoteWritesAllowed()) throw new Error("movement/offline");
     const scope = ticketScope(storeId, cashierId, registerId);
     if (movementSlot(storeId) || localStorage.getItem(assignmentKey(scope))) throw new Error("Review previous movement");
     const identity: MovementIdentity = {
@@ -72,6 +75,8 @@ export function recordMovement<T>(storeId: string, cashierId: string, registerId
       clear();
       return result;
     } catch (error) {
+      // A peer may already have inspected and cleared this command while our reply was in flight.
+      if (localStorage.getItem(slot) !== raw) throw new Error("movement/reviewed");
       if (error instanceof ApiError && [401, 403, 404, 409, 422, 429].includes(error.status)) clear();
       throw error;
     }

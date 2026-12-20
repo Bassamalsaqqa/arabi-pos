@@ -198,3 +198,63 @@ for (const posted of [true, false]) {
     expect((await stats.json()).data).toMatchObject({ movementCount: posted ? 2 : 1, expectedCash: posted ? 92 : 100 });
   });
 }
+
+test("verifying a posted drop in another tab closes the original draft even if its reply is lost", async ({ page, context, request }) => {
+  const { headers, session } = await shop(request);
+  const opened = await request.post(base + "/cash-sessions", { headers: { ...headers, "Idempotency-Key": "shift" }, data: { openingFloat: 100 } });
+  const { id } = (await opened.json()).data;
+  await visit(page, session.token, "/cash-sessions", "en");
+  const peer = await context.newPage();
+  await visit(peer, session.token, "/cash-sessions", "en");
+  let release!: () => void;
+  const wait = new Promise<void>(done => { release = done; });
+  let committed = false;
+  await page.route("**/cash-sessions/*/events", async route => {
+    const result = await route.fetch();
+    expect(result.status()).toBe(201);
+    committed = true;
+    await wait;
+    await route.abort();
+  });
+  await page.getByTestId("cash-movement").click();
+  await page.getByRole("button", { name: "Safe drop" }).click();
+  await page.locator("#drawer-event-amount").fill("8");
+  await page.locator("#drawer-event-reason").fill("Bag 1");
+  await page.getByRole("button", { name: "Record movement" }).click();
+  try {
+    await expect.poll(() => committed).toBeTruthy();
+    await peer.getByRole("button", { name: "Check movement" }).click();
+    await expect(peer.getByText("Movement recorded. Do not repeat it.").first()).toBeVisible();
+  } finally { release(); }
+  await expect(page.locator("#drawer-event-amount")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Record movement" })).toHaveCount(0);
+  const stats = await request.get(base + "/cash-sessions/" + id + "/stats", { headers });
+  expect((await stats.json()).data).toMatchObject({ expectedCash: 92, movementCount: 2 });
+  await peer.close();
+});
+
+test("a payout begun in the previous shift cannot migrate to a new drawer", async ({ page, request }) => {
+  const { headers, session } = await shop(request);
+  const post = async (path: string, data: object) => {
+    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).data;
+  };
+  const { id } = await post("/cash-sessions", { openingFloat: 100 });
+  await visit(page, session.token, "/cash-sessions", "en");
+  await page.getByTestId("cash-movement").click();
+  await page.getByRole("button", { name: "Pay out", exact: true }).click();
+  await page.locator("#drawer-event-amount").fill("12");
+  await page.locator("#drawer-event-reason").fill("Till A");
+  const path = "/cash-sessions/" + id;
+  const { review } = (await (await request.get(base + path + "/stats", { headers })).json()).data;
+  await post(path + "/close", { review, closingAmount: 100 });
+  const next = await post("/cash-sessions", { openingFloat: 200 });
+  await page.getByRole("button", { name: "Record movement" }).click();
+  await expect(page.getByRole("main")).toContainText("200.00");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByTestId("cash-movement").click();
+  await expect(page.locator("#drawer-event-amount")).toHaveValue("");
+  const stats = await request.get(base + "/cash-sessions/" + next.id + "/stats", { headers });
+  expect((await stats.json()).data).toMatchObject({ expectedCash: 200, movementCount: 1 });
+});
