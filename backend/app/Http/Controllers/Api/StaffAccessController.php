@@ -11,6 +11,7 @@ use App\Support\ApprovalOperation;
 use App\Support\ApprovalService;
 use App\Support\Money;
 use App\Support\RoleAbilities;
+use App\Support\SubscriptionAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -79,7 +80,10 @@ class StaffAccessController extends Controller
             'approverUserId' => ['required', 'string', 'ulid'],
             'pin' => ['required', 'string', 'regex:/^[0-9]{4,6}$/'],
             'action' => ['required', Rule::in(array_keys(ApprovalService::ACTION_ABILITIES))],
-            'operation' => ['required', 'array:path,body,total,discount'],
+            'operation' => ['required', 'array:path,body,total,discount,idempotencyKey'],
+            'operation.idempotencyKey' => ['required_if:action,pos.settlement', 'string', 'max:100'],
+            'reason' => ['required_if:action,pos.settlement', 'string', 'max:500'],
+            'verified' => ['exclude_unless:action,pos.settlement', 'required', 'accepted'],
             'operation.path' => ['required', 'string', 'max:120'],
             'operation.body' => ['required', 'array', 'max:40'],
             'operation.total' => ['required_if:action,pos.discount', 'numeric', Money::AMOUNT],
@@ -87,6 +91,9 @@ class StaffAccessController extends Controller
         ]);
 
         return DB::transaction(function () use ($store, $request, $data) {
+            if ($data['action'] === 'pos.settlement' && SubscriptionAccess::for($store->tenant)['mode'] !== 'restricted') {
+                throw ValidationException::withMessages(['action' => ['Check the original sale first.']]);
+            }
             $hash = ApprovalOperation::forGrant($store, $data['action'], $data['operation']);
             $approver = $store->users()->whereKey($data['approverUserId'])->where('users.tenant_id', $store->tenant_id)->where('users.active', true)->lockForUpdate()->first();
             $requiredAbility = ApprovalService::ACTION_ABILITIES[$data['action']];
@@ -111,6 +118,7 @@ class StaffAccessController extends Controller
                 'action' => 'approval.granted', 'target_type' => 'approval_grant', 'target_id' => $grant->id,
                 'metadata' => [
                     'requestedByUserId' => $request->user()->id,
+                    'reason' => $data['reason'] ?? null,
                     'approvedAction' => $grant->action, 'path' => $data['operation']['path'], 'registerId' => $grant->register_id,
                 ],
                 'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),

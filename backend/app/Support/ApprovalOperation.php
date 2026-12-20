@@ -11,6 +11,19 @@ final class ApprovalOperation
     public static function forGrant(Store $store, string $action, array $operation): string
     {
         $path = $operation['path'];
+        if ($action === 'pos.settlement') {
+            $body = $operation['body'];
+            $paid = $path === 'orders' && is_array($body['payments'] ?? null)
+                && collect($body['payments'])->contains(fn ($part) => is_array($part)
+                    && (($part['method'] ?? null) === 'cash' || (($part['method'] ?? null) === 'card' && ($part['terminalConfirmed'] ?? false) === true)));
+            $terminal = ($body['terminalConfirmed'] ?? false) === true
+                && preg_match('#^(orders/(refunds|[a-z0-9]{26}/void)|customers/[a-z0-9]{26}/payments(/[a-z0-9]{26}/reverse)?)$#iD', $path);
+            if (! $paid && ! $terminal) {
+                throw ValidationException::withMessages(['operation' => ['Only a verified tender can be settled.']]);
+            }
+
+            return self::settlement($path, $body, $operation['idempotencyKey']);
+        }
         $allowed = match ($action) {
             'pos.discount' => in_array($path, ['orders', 'held-orders'], true),
             'pos.refund' => $path === 'orders/refunds',
@@ -36,9 +49,19 @@ final class ApprovalOperation
         return self::digest($path, $operation['body'], $amounts);
     }
 
-    public static function forWrite(Request $request, ?array $amounts): string
+    public static function forWrite(Request $request, ?array $amounts, string $action): string
     {
-        return self::digest(str($request->path())->after('api/v1/')->toString(), $request->all(), $amounts);
+        $path = str($request->path())->after('api/v1/')->toString();
+
+        return $action === 'pos.settlement'
+            ? self::settlement($path, $request->all(), TicketInput::key($request))
+            : self::digest($path, $request->all(), $amounts);
+    }
+
+    // Unlike a pre-payment approval, terminal evidence, cash tender and the retry key are now final.
+    private static function settlement(string $path, array $body, string $key): string
+    {
+        return hash('sha256', json_encode([$path, self::ordered($body), $key], JSON_THROW_ON_ERROR));
     }
 
     private static function digest(string $path, array $body, ?array $amounts): string

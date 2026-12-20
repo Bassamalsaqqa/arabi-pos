@@ -169,6 +169,7 @@ class OrderController extends Controller
 
             return $reversal->refund($store, $request->user(), $data, $key, [
                 'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
+                'settlement' => $request->attributes->has('settlement'),
             ]);
         }, 3);
 
@@ -204,6 +205,7 @@ class OrderController extends Controller
 
             return $reversal->void($store, $request->user(), $order, $data, [
                 'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
+                'settlement' => $request->attributes->has('settlement'),
             ]);
         }, 3);
 

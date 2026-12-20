@@ -52,7 +52,11 @@ class OrderReversalService
             if (! hash_equals($quote['quoteId'], $input['quoteId'])) {
                 throw ValidationException::withMessages(['quoteId' => ['The return changed. Review the new total before confirming.']]);
             }
-            if (in_array('card', array_column($quote['payments'], 'method'), true) && ($input['terminalConfirmed'] ?? false) !== true) {
+            $card = in_array('card', array_column($quote['payments'], 'method'), true);
+            if (! $card && ($requestMeta['settlement'] ?? false)) {
+                throw ValidationException::withMessages(['terminalConfirmed' => ['No terminal refund is due.']]);
+            }
+            if ($card && ($input['terminalConfirmed'] ?? false) !== true) {
                 throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm the return on the payment terminal first.']]);
             }
             $refundCents = $quote['amountCents'];
@@ -165,10 +169,20 @@ class OrderReversalService
             $reason = $input['reason'];
             $order = $store->orders()->whereKey($order->id)->with(['items', 'payments'])->lockForUpdate()->firstOrFail();
             if ($order->status === 'voided') {
+                $prior = BusinessAuditLog::where('store_id', $store->id)->where('action', 'order.voided')->where('target_id', $order->id)->first();
+                if ($order->voided_by_user_id !== $user->id || $order->void_reason !== $reason
+                    || ($prior?->metadata['terminalReference'] ?? null) !== ($input['terminalReference'] ?? null)
+                    || ($prior?->metadata['terminalConfirmed'] ?? false) !== ($input['terminalConfirmed'] ?? false)) {
+                    throw ValidationException::withMessages(['orderId' => ['This order was already voided with different details.']]);
+                }
+
                 return $order;
             }
             [$session, $debtCents, $customer] = $this->voidContext($store, $order, lock: true);
             $card = $order->payments->contains('method', 'card');
+            if (! $card && ($requestMeta['settlement'] ?? false)) {
+                throw ValidationException::withMessages(['terminalConfirmed' => ['This order has no terminal payment.']]);
+            }
             if ($card && ($input['terminalConfirmed'] ?? false) !== true) {
                 throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm reversal on the card terminal first.']]);
             }

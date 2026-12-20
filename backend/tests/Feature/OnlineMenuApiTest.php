@@ -55,6 +55,18 @@ class OnlineMenuApiTest extends TestCase
         $this->assertNotEmpty($response->headers->get('ETag'));
     }
 
+    public function test_billing_pause_hides_menu_and_basket_check_but_keeps_publication_for_renewal(): void
+    {
+        [$store, $token] = $this->merchant();
+        $sub = app(PlatformBillingService::class)->initialSubscription($store->tenant);
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', $this->menuPayload())->assertOk();
+        $sub->update(['status' => 'suspended']);
+        $this->getJson('/api/v1/public/menu/test-store')->assertNotFound();
+        $this->postJson('/api/v1/public/menu/test-store/check', [])->assertNotFound();
+        $sub->update(['status' => 'active']);
+        $this->getJson('/api/v1/public/menu/test-store')->assertOk();
+    }
+
     public function test_disabled_or_suspended_store_menu_is_not_public(): void
     {
         [$store, $token] = $this->merchant();

@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\RoleAbilities;
+use App\Support\SubscriptionAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -144,6 +145,7 @@ class AuthController extends Controller
             ],
             'stores' => $stores->map(fn (Store $store) => $this->storeData($store))->values(),
             'selectedStore' => $selected ? $this->storeData($selected) : null,
+            'access' => SubscriptionAccess::for($tenant),
             'abilities' => $selected ? RoleAbilities::for($selected->pivot->role) : [],
             'register' => $this->registerData($user, $selected, $register),
         ];

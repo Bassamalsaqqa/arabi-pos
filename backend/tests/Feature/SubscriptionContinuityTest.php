@@ -1,0 +1,254 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\BusinessAuditLog;
+use App\Models\PlatformSubscription;
+use App\Models\Store;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Support\PlatformBillingService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+final class SubscriptionContinuityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Store $store;
+
+    private User $owner;
+
+    private User $cashier;
+
+    private PlatformSubscription $sub;
+
+    private string $id;
+
+    private array $sale;
+
+    private const API = '/api/v1/';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $tenant = Tenant::create(['name' => 'Nablus Market', 'company_code' => 'nablus', 'owner_name' => 'Omar',
+            'owner_email' => 'shop@example.test', 'plan' => 'pro', 'status' => 'trial']);
+        $this->store = $tenant->stores()->create(['name' => 'Main', 'currency' => 'ILS']);
+        $this->sub = app(PlatformBillingService::class)->initialSubscription($tenant);
+        foreach (['owner', 'cashier'] as $role) {
+            $this->$role = $tenant->users()->create(['name' => $role, 'username' => $role, 'password' => 'example-test', 'active' => true]);
+            $this->store->users()->attach($this->$role, ['role' => $role, 'pin' => Hash::make($role === 'owner' ? '1234' : '4321')]);
+        }
+        $category = $this->store->categories()->create(['name' => 'Food', 'active' => true]);
+        $product = $this->store->products()->create(['category_id' => $category->id, 'name' => 'Coffee',
+            'active' => true, 'price' => 10, 'cost' => 3, 'stock_qty' => 4, 'track_stock' => true]);
+        $this->signIn();
+        $this->id = $this->postJson(self::API.'cash-sessions', ['openingFloat' => 0], ['Idempotency-Key' => 'drawer'])->assertCreated()->json('data.id');
+        $this->sale = ['cashSessionId' => $this->id, 'items' => [['productId' => $product->id, 'quantity' => 1]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10]]];
+    }
+
+    private function signIn(string $role = 'owner'): array
+    {
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $data = $this->postJson(self::API.'auth/login', ['companyCode' => 'nablus', 'username' => $role, 'password' => 'example-test'])
+            ->assertOk()->json('data');
+        $this->withToken($data['token']);
+
+        return $data;
+    }
+
+    private function pause(): void
+    {
+        $this->sub->update(['status' => 'suspended', 'billing_status' => 'paused']);
+    }
+
+    public function test_exact_expiry_warns_all_sessions_then_stops_new_trading_without_logging_out_or_losing_history(): void
+    {
+        $expires = now()->addMinutes(2);
+        $this->sub->update(['trial_ends_at' => $expires, 'grace_ends_at' => $expires->copy()->addMinute()]);
+        $this->assertSame('warning', $this->signIn()['access']['mode']);
+        $this->travelTo($expires);
+        $this->getJson(self::API.'auth/me')->assertOk()->assertJsonPath('data.access.mode', 'grace');
+        $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'one'])->assertCreated();
+        $this->travelTo($this->sub->grace_ends_at);
+        $this->getJson(self::API.'auth/me')->assertOk()->assertJsonPath('data.access.reason', 'trial_expired');
+        foreach (['cash-sessions', 'cash-sessions/'.$this->id.'/events', 'orders', 'orders/refunds', 'held-orders',
+            'staff/approvals', 'expenses', 'users', 'customers', 'products', 'inventory-transfers', 'purchase-orders',
+            'products/import/apply', 'supplier-bills', 'stock-counts'] as $path) {
+            $this->postJson(self::API.$path, $this->sale, ['Idempotency-Key' => 'two'])->assertConflict()
+                ->assertJsonPath('error.code', 'subscription_restricted')->assertJsonPath('error.access.mode', 'restricted');
+        }
+        $this->patchJson(self::API.'store', ['name' => 'Changed'])->assertConflict();
+        $this->deleteJson(self::API.'categories/'.$this->store->categories()->first()->id)->assertConflict();
+        $this->getJson(self::API.'orders')->assertOk();
+        $this->getJson(self::API.'orders.csv')->assertOk();
+        $this->getJson(self::API.'reports/daily')->assertOk();
+        $this->getJson(self::API.'cash-sessions/current')->assertOk()->assertJsonPath('data.id', $this->id);
+        $this->getJson(self::API.'orders/checkout-result?cashSessionId='.$this->id, ['Idempotency-Key' => 'one'])->assertOk()->assertJsonPath('data.total', 10);
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['closingAmount' => 10])->assertOk();
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertSame(3.0, (float) $this->store->products()->sole()->stock_qty);
+        $this->sub->update(['trial_ends_at' => now()->addMonth()]);
+        $this->postJson(self::API.'cash-sessions', ['openingFloat' => 0], ['Idempotency-Key' => 'fresh'])->assertCreated();
+    }
+
+    public function test_lost_replies_replay_only_saved_documents_and_holds_can_be_released_and_closed(): void
+    {
+        $post = fn (string $path, array $body, string $id) => $this->postJson(self::API.$path, $body, ['Idempotency-Key' => $id]);
+        $order = $post('orders', $this->sale, 'one')->assertCreated()->json('data.id');
+        $hold = ['items' => $this->sale['items'], 'paymentMethod' => 'cash'];
+        $ticket = $post('held-orders', $hold, 'save')->assertCreated()->json('data.id');
+        $claimPath = 'held-orders/'.$ticket.'/claim';
+        $claim = $post($claimPath, [], 'claim')->assertOk()->json('data.claim.id');
+        $post('categories', ['name' => 'Produce'], 'category')->assertCreated();
+        $this->pause();
+        $post('cash-sessions', ['openingFloat' => 0], 'drawer')->assertOk();
+        $post('orders', $this->sale, 'one')->assertOk()->assertJsonPath('data.id', $order);
+        $post('orders', ['note' => 'other'] + $this->sale, 'one')->assertUnprocessable();
+        $post('orders', $this->sale, 'save')->assertConflict();
+        $post('held-orders', $hold, 'save')->assertOk()->assertJsonPath('data.id', $ticket);
+        $post('held-orders', $hold, 'save-new')->assertConflict();
+        $post($claimPath, [], 'claim')->assertOk();
+        $post('categories', ['name' => 'Produce'], 'category')->assertOk();
+        $post('categories', ['name' => 'Drinks'], 'category')->assertConflict();
+        $post('held-orders/'.$ticket.'/release', ['claimId' => $claim, 'claimKey' => 'claim', 'confirmedUnpaid' => true], 'release')->assertOk();
+        $post($claimPath, [], 'claim-fresh')->assertConflict();
+        $post('held-orders/'.$ticket.'/cancel', [], 'cancel')->assertOk();
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['closingAmount' => 10])->assertOk();
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('held_orders', 1);
+        $this->assertDatabaseCount('categories', 2);
+    }
+
+    public function test_verified_pending_tender_requires_one_exact_manager_decision_and_never_collects_twice(): void
+    {
+        $this->pause();
+        $this->assertSame('paused', $this->signIn('cashier')['access']['reason']);
+        $path = self::API.'staff/approvals';
+        $op = ['path' => 'orders', 'idempotencyKey' => 'paid-before-cutoff', 'body' => $this->sale];
+        $approval = ['action' => 'pos.settlement', 'approverUserId' => $this->owner->id, 'pin' => '1234', 'operation' => $op];
+        $this->postJson($path, $approval)->assertUnprocessable();
+        $approval += ['verified' => true, 'reason' => 'Counted the cash already received'];
+        $this->postJson($path, ['operation' => ['path' => 'products'] + $op] + $approval)->assertUnprocessable();
+        $this->postJson($path, ['approverUserId' => $this->cashier->id, 'pin' => '4321'] + $approval)->assertUnprocessable();
+        $grant = $this->postJson($path, $approval)->assertCreated()->json('data.token');
+        $headers = ['Idempotency-Key' => 'paid-before-cutoff', 'X-Settlement-Token' => $grant];
+        $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'new'] + $headers)->assertUnprocessable();
+        $this->postJson(self::API.'orders', ['note' => 'New'] + $this->sale, $headers)->assertUnprocessable();
+        $this->postJson(self::API.'orders', $this->sale, $headers)->assertCreated()->assertJsonPath('data.total', 10);
+        $this->postJson(self::API.'orders', $this->sale, $headers)->assertOk();
+        $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'new'] + $headers)->assertUnprocessable();
+        $this->assertSame(1, BusinessAuditLog::where('action', 'approval.used')->count());
+        $this->assertSame($approval['reason'], BusinessAuditLog::where('action', 'approval.granted')->sole()->metadata['reason']);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertSame(3.0, (float) $this->store->products()->sole()->stock_qty);
+    }
+
+    public function test_a_supervisor_can_confirm_returned_tender_and_fence_replay_after_renewal(): void
+    {
+        $this->pause();
+        $path = self::API.'cash-sessions/recoveries';
+        $ticket = ['cashierId' => $this->cashier->id, 'registerId' => null, 'key' => 'unposted', 'kind' => 'sale', 'cashSessionId' => $this->id];
+        $this->postJson($path.'/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'unposted');
+        $this->postJson($path, $ticket + ['status' => 'unposted', 'verified' => true, 'reason' => 'Returned to customer',
+            'observed' => [['method' => 'cash', 'amount' => 10]]], ['Idempotency-Key' => 'fence'])->assertOk();
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['closingAmount' => 0])->assertOk();
+        $this->sub->update(['status' => 'trialing', 'billing_status' => 'ok']);
+        $this->signIn('cashier');
+        $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'unposted'])->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['reconciled']]]);
+        $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_only_owner_can_restore_the_last_register_to_close_a_zero_drawer(): void
+    {
+        $register = $this->store->registers()->create(['name' => 'Desk', 'code' => 'D1', 'active' => false]);
+        $path = self::API.'registers/'.$register->id;
+        $this->pause();
+        $this->signIn('cashier');
+        $this->patchJson($path, ['active' => true])->assertForbidden();
+        $this->signIn();
+        $this->patchJson($path, ['active' => true, 'name' => 'Other'])->assertConflict();
+        $this->patchJson($path, ['active' => true])->assertOk();
+        $this->postJson(self::API.'registers/select', ['registerId' => $register->id])->assertOk();
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['closingAmount' => 0])->assertOk();
+        $this->patchJson($path, ['active' => false])->assertConflict();
+    }
+
+    private function verify(string $path, array $body, string $key): array
+    {
+        $grant = $this->postJson(self::API.'staff/approvals', [
+            'approverUserId' => $this->owner->id, 'pin' => '1234', 'action' => 'pos.settlement',
+            'verified' => true, 'reason' => 'Terminal proof checked',
+            'operation' => ['path' => $path, 'idempotencyKey' => $key, 'body' => $body],
+        ])->assertCreated()->json('data.token');
+
+        return ['Idempotency-Key' => $key, 'X-Settlement-Token' => $grant];
+    }
+
+    public function test_a_terminal_collection_and_a_reversal_match_the_verified_evidence_and_are_replayable(): void
+    {
+        $customer = $this->store->customers()->create(['name' => 'Customer', 'active' => true, 'total_debt' => 0]);
+        $path = "customers/{$customer->id}";
+        $this->postJson(self::API.$path.'/opening-balance', ['amount' => 32, 'effectiveDate' => now()->toDateString(), 'note' => 'Opening'],
+            ['Idempotency-Key' => 'debt'])->assertCreated();
+        $this->pause();
+        $path .= '/payments';
+        $pay = ['amount' => 12.35, 'method' => 'card', 'terminalConfirmed' => true, 'terminalReference' => '1001'];
+        $this->postJson(self::API.$path, $pay, ['Idempotency-Key' => 'new'])->assertConflict();
+        $headers = $this->verify($path, $pay, 'pay');
+        $this->postJson(self::API.$path, ['terminalReference' => 'changed'] + $pay, $headers)->assertUnprocessable();
+        $id = $this->postJson(self::API.$path, $pay, $headers)->assertCreated()->assertJsonPath('data.balanceAfter', 19.65)->json('data.id');
+        $this->postJson(self::API.$path, $pay, ['Idempotency-Key' => 'pay'])->assertOk()->assertJsonPath('data.id', $id);
+        $path .= '/'.$id.'/reverse';
+        $correction = ['terminalConfirmed' => true, 'terminalReference' => '1002', 'reason' => 'Wrong account'];
+        $this->postJson(self::API.$path, $correction, $this->verify($path, $correction, 'correct'))
+            ->assertCreated()->assertJsonPath('data.balanceAfter', 32);
+        $this->postJson(self::API.$path, $correction, ['Idempotency-Key' => 'correct'])->assertOk();
+        $this->assertDatabaseCount('customer_debt_movements', 3);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertSame(2, BusinessAuditLog::where('action', 'settlement.recorded')->count());
+    }
+
+    public function test_a_verified_card_reversal_must_match_the_original_tender_and_document(): void
+    {
+        $card = ['payments' => [['method' => 'card', 'amount' => 10, 'terminalConfirmed' => true, 'terminalReference' => 'A1']]] + $this->sale;
+        $cashId = $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'cash'])->assertCreated()->json('data.id');
+        $cardId = $this->postJson(self::API.'orders', $card, ['Idempotency-Key' => 'card'])->assertCreated()->json('data.id');
+        $this->pause();
+        $cash = 'orders/'.$cashId.'/void';
+        $path = 'orders/'.$cardId.'/void';
+        $input = ['reason' => 'Mistake', 'terminalConfirmed' => true, 'terminalReference' => 'R1'];
+        $this->postJson(self::API.$cash, $input, $this->verify($cash, $input, 'cash-void'))->assertUnprocessable();
+        $headers = $this->verify($path, $input, 'card-void');
+        $this->postJson(self::API.$cash, $input, $headers)->assertUnprocessable();
+        $this->postJson(self::API.$path, $input, $headers)->assertOk()->assertJsonPath('data.status', 'voided');
+        $this->postJson(self::API.$path, $input)->assertOk();
+        $this->postJson(self::API.$path, ['reason' => 'Changed'] + $input)->assertUnprocessable();
+        $this->getJson(self::API.'cash-sessions/'.$this->id.'/stats')->assertOk()->assertJsonPath('data.expectedCash', 10);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'approval.used')->count());
+        $this->assertSame($cardId, BusinessAuditLog::where('action', 'settlement.recorded')->sole()->target_id);
+    }
+
+    public function test_a_cashier_can_get_a_close_approval_during_a_pause_without_seeing_the_blind_count(): void
+    {
+        $this->store->update(['settings' => ['cashControl' => ['blindClose' => true, 'varianceApprovalThreshold' => 0]]]);
+        $this->pause();
+        $this->signIn('cashier');
+        $path = 'cash-sessions/'.$this->id.'/close';
+        $input = ['closingAmount' => 3, 'varianceReason' => 'Overage'];
+        $this->getJson(self::API.'cash-sessions/'.$this->id.'/stats')->assertOk()->assertJsonPath('data.expectedCash', null);
+        $this->postJson(self::API.$path, $input)->assertUnprocessable();
+        $grant = $this->postJson(self::API.'staff/approvals', [
+            'approverUserId' => $this->owner->id, 'pin' => '1234', 'action' => 'cash.adjust',
+            'operation' => ['path' => $path, 'body' => $input],
+        ])->assertCreated()->assertJsonMissingPath('data.expectedCash')->json('data.token');
+        $this->postJson(self::API.$path, $input, ['X-Approval-Token' => $grant])->assertOk()->assertJsonPath('data.difference', 3);
+        $this->postJson(self::API.$path, $input)->assertOk();
+    }
+}

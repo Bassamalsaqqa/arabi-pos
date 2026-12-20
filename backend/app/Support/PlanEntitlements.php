@@ -9,7 +9,7 @@ class PlanEntitlements
 {
     public static function onlineMenu(Tenant $tenant): bool
     {
-        if (! in_array($tenant->status, ['active', 'trial'], true)) {
+        if (! in_array($tenant->status, ['active', 'trial'], true) || SubscriptionAccess::for($tenant)['mode'] === 'restricted') {
             return false;
         }
         $plan = PlatformPlan::query()->where('code', $tenant->plan)->where('active', true)->first();

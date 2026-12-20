@@ -33,6 +33,7 @@ use App\Http\Controllers\Api\StoreController;
 use App\Http\Controllers\Api\SupplierBillController;
 use App\Http\Controllers\Api\TicketRecoveryController;
 use App\Http\Controllers\Api\UserController;
+use App\Http\Middleware\EnsureSubscriptionAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
@@ -101,7 +102,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/auth/select-store', [AuthController::class, 'selectStore']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
 
-        Route::middleware('store.context')->group(function (): void {
+        Route::middleware(['store.context', EnsureSubscriptionAccess::class])->group(function (): void {
             Route::get('/store', [StoreController::class, 'show']);
             Route::patch('/store', [StoreController::class, 'update']);
             Route::get('/store/settings', [StoreController::class, 'settings']);

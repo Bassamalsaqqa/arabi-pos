@@ -98,6 +98,9 @@ final class CustomerPaymentController extends Controller
             $customer = $store->customers()->whereKey($customerId)->where('active', true)->lockForUpdate()->firstOrFail();
             $original = $movementId ? $this->reversible($store, $customer, $movementId, $request) : null;
             $method = $original?->method ?? $data['method'] ?? null;
+            if ($method !== 'card' && $request->attributes->has('settlement')) {
+                throw ValidationException::withMessages(['method' => ['Only an existing card transaction may be settled.']]);
+            }
             $tenders = array_replace(StoreDefaults::settings($store)['payments'], $store->settings['payments'] ?? []);
             if ($source === 'collection' && in_array($method, ['cash', 'card'], true) && ! $tenders[$method.'Enabled']) {
                 throw ValidationException::withMessages(['method' => ['This collection method is disabled.']]);

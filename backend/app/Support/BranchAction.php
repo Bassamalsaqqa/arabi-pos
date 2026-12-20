@@ -26,6 +26,19 @@ final class BranchAction
         return self::save($request, $store, $action, $targetType, $write, $key, true);
     }
 
+    public static function isReplay(Request $request, Store $store, string $key): bool
+    {
+        $prior = BusinessAuditLog::where('store_id', $store->id)->where('user_id', $request->user()->id)
+            ->where('idempotency_key', $key)->first();
+        if (! $prior?->request_hash) {
+            return false;
+        }
+        $hash = Posting::hash($request, $prior->action.'/'.$request->path(), $request->all());
+
+        return hash_equals($prior->request_hash, $hash)
+            || hash_equals($prior->request_hash, hash_hmac('sha256', $hash, config('app.key')));
+    }
+
     private static function save(Request $request, Store $store, string $action, string $targetType, Closure $write, ?string $key, bool $management, ?string $reconciledTicket = null): BusinessAuditLog
     {
         $hash = $key !== null ? Posting::hash($request, $action.'/'.$request->path(), $request->all()) : null;

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Support\BranchAction;
 use App\Support\Money;
+use App\Support\SubscriptionAccess;
 use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -75,7 +76,7 @@ final class TicketRecoveryController extends Controller
         if ($resolution) {
             abort_unless($resolution->metadata['registerId'] === $input['registerId']
                 && $resolution->metadata['cashSessionId'] === $input['cashSessionId'], 403);
-        } elseif ($employee->active) {
+        } elseif ($employee->active && SubscriptionAccess::for($store->tenant)['mode'] !== 'restricted') {
             return ['status' => 'active'];
         }
         $register = $input['registerId'] ? $store->registers()->whereKey($input['registerId'])->firstOrFail() : null;

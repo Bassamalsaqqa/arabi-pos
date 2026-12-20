@@ -14,7 +14,7 @@ class PublicMenuController extends Controller
 {
     public function show(Request $request, string $slug): JsonResponse
     {
-        $payload = $this->catalog($slug);
+        $payload = $this->catalog($this->published($slug));
         $etag = '"'.hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR)).'"';
         $response = $request->header('If-None-Match') === $etag
             ? response()->json(null, 304)
@@ -26,6 +26,7 @@ class PublicMenuController extends Controller
     /** A fresh, read-only check before composing a request. Never reserve or post stock. */
     public function check(Request $request, string $slug): JsonResponse
     {
+        $menu = $this->published($slug);
         $data = $request->validate([
             'lines' => ['required', 'array', 'list', 'min:1', 'max:30'],
             'lines.*' => ['array:key,quantity'],
@@ -38,16 +39,22 @@ class PublicMenuController extends Controller
             $quantities[$key] = ($quantities[$key] ?? 0) + $line['quantity'];
         }
 
-        return response()->json(['data' => $this->catalog($slug, $quantities)])->header('Cache-Control', 'no-store');
+        return response()->json(['data' => $this->catalog($menu, $quantities)])->header('Cache-Control', 'no-store');
     }
 
-    private function catalog(string $slug, array $quantities = []): array
+    private function published(string $slug): StoreOnlineMenu
     {
         $menu = StoreOnlineMenu::query()->where('slug', $slug)->where('enabled', true)
             ->whereHas('store.tenant', fn ($tenant) => $tenant->whereIn('status', ['active', 'trial']))
             ->with('store.tenant')->firstOrFail();
+        abort_unless(PlanEntitlements::onlineMenu($menu->store->tenant), 404);
+
+        return $menu;
+    }
+
+    private function catalog(StoreOnlineMenu $menu, array $quantities = []): array
+    {
         $store = $menu->store;
-        abort_unless(PlanEntitlements::onlineMenu($store->tenant), 404);
         $categories = $store->categories()->where('active', true)->where('menu_visible', true)
             ->orderBy('menu_sort_order')->orderBy('sort_order')->orderBy('id')->get(['id', 'name', 'name_ar', 'color']);
         $products = $store->products()->where('active', true)->where('menu_visible', true)->where('sold_out', false)

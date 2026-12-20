@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,9 @@ class EnsureAccountActive
         $tenant = $user?->tenant;
 
         if (! $user?->active || ! $tenant || $tenant->status === 'suspended') {
-            $user?->currentAccessToken()?->delete();
+            if ($user instanceof User) {
+                $user->currentAccessToken()?->delete();
+            }
 
             return new JsonResponse([
                 'error' => [
