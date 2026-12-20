@@ -36,10 +36,7 @@ final class PurchaseSources
             foreach ($return->items as $item) {
                 $sources = $this->sources[$item->purchase_order_item_id] ?? [];
                 $id = $item->purchase_receipt_item_id;
-                if (! $id && count($sources) === 1) {
-                    $id = array_key_first($sources);
-                }
-                if (! isset($sources[$id])) {
+                if (! isset($sources[$id]) || $item->amount === null) {
                     foreach ($sources as $line) {
                         $this->ambiguous[$line->id] = true;
                     }

@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Store;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class ProductCode
@@ -29,6 +30,39 @@ final class ProductCode
 
         return $store->products()->where(fn (Builder $query) => $query->whereRaw('LOWER(sku) = ?', [$key])
             ->orWhereRaw('LOWER(barcode) = ?', [$key]));
+    }
+
+    /** One lookup for the whole ticket while the caller holds the store lock. */
+    public static function verifyScans(Store $store, array $items): void
+    {
+        $keys = [];
+        foreach ($items as $index => $line) {
+            foreach ($line['scannedCodes'] ?? [] as $code) {
+                $keys[self::key($code)][$index] = $line['productId'];
+            }
+        }
+        if (! $keys) {
+            return;
+        }
+        $codes = array_map('strval', array_keys($keys));
+        $products = $store->products()->where('active', true)
+            ->where(fn ($q) => $q->whereIn(DB::raw('LOWER(sku)'), $codes)->orWhereIn(DB::raw('LOWER(barcode)'), $codes))
+            ->orderBy('id')->lockForUpdate()->get(['id', 'barcode', 'sku']);
+        $matches = [];
+        foreach ($products as $product) {
+            foreach ([$product->barcode, $product->sku] as $code) {
+                if ($code !== null) {
+                    $matches[self::key($code)][$product->id] = true;
+                }
+            }
+        }
+        foreach ($keys as $code => $lines) {
+            foreach ($lines as $index => $expected) {
+                if (array_keys($matches[$code] ?? []) !== [$expected]) {
+                    throw ValidationException::withMessages(["items.$index.scannedCodes" => ['The scanned identifier changed. Choose the item again.']]);
+                }
+            }
+        }
     }
 
     public static function check(Store $store, array $data, ?string $exceptId = null): void

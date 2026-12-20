@@ -78,6 +78,11 @@ final class StockCountService
     {
         $this->complete($count);
         $lines = $count->items()->orderBy('product_id')->get();
+        // Counts opened before overlap prevention may already be in review together.
+        $other = $store->stockCounts()->whereKeyNot($count->id)->whereIn('status', ['counting', 'review'])->select('id');
+        if (StockCountItem::whereIn('stock_count_id', $other)->whereIn('product_id', $lines->pluck('product_id'))->exists()) {
+            throw ValidationException::withMessages(['overlap' => ['Cancel the duplicate count before approving.']]);
+        }
         $products = $store->products()->whereKey($lines->pluck('product_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         foreach ($lines as $line) {
             $p = $products->get($line->product_id);

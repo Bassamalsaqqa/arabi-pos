@@ -39,7 +39,7 @@ final class PurchasePayload
                 'netAmount' => Money::decimal($receipt->items->sum(PurchaseAmounts::net(...))),
                 'bill' => $receipt->bill ? ['id' => $receipt->bill->id, 'totalAmount' => $receipt->bill->total_amount, 'remainingAmount' => $receipt->bill->remaining_amount,
                     'paidAmount' => $receipt->bill->paid_amount, 'creditedAmount' => $receipt->bill->credited_amount] : null,
-                'supplierInvoiceNumber' => $receipt->supplier_invoice_number, 'note' => $receipt->note,
+                'supplierInvoiceNumber' => $receipt->supplier_invoice_number ?? $receipt->bill?->invoice_number, 'note' => $receipt->note,
                 'items' => $receipt->items->map(fn ($item) => [
                     'id' => $item->id, 'discountAmount' => $item->discount_amount, 'netAmount' => Money::decimal(PurchaseAmounts::net($item)),
                     'returnableQuantity' => $sources->remaining($item) === null ? null : $sources->remaining($item) / 1000,

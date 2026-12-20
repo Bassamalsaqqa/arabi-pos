@@ -169,6 +169,7 @@ class CheckoutService
     {
         $snapshots = [];
         $subtotal = 0;
+        ProductCode::verifyScans($store, $items);
         $products = $store->products()->whereKey(array_unique(array_column($items, 'productId')))
             ->where('active', true)->where('sold_out', false)
             ->with(['category', 'modifierGroups.options'])
@@ -179,6 +180,9 @@ class CheckoutService
                 throw ValidationException::withMessages(["items.$index.productId" => ['Product is unavailable.']]);
             }
 
+            if (isset($inputItem['expectedUnit']) && $product->unit !== $inputItem['expectedUnit']) {
+                throw ValidationException::withMessages(["items.$index.expectedUnit" => ['The product unit changed. Choose it again.']]);
+            }
             if (isset($inputItem['expectedUnitPrice']) && Money::cents($inputItem['expectedUnitPrice']) !== Money::cents($product->price)) {
                 throw ValidationException::withMessages(["items.$index.expectedUnitPrice" => ['Price changed. Review the ticket before taking payment.']]);
             }

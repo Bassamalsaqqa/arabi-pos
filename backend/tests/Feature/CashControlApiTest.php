@@ -290,9 +290,32 @@ class CashControlApiTest extends TestCase
         $this->assertDatabaseHas('orders', ['id' => $sale['id'], 'refunded_amount' => 1, 'status' => 'refunded']);
     }
 
+    public function test_return_units_match_the_original_receipt_and_cannot_create_half_a_piece(): void
+    {
+        [$store,,$token,$product] = $this->fixture();
+        $session = $this->openSession($token);
+        foreach (['piece', 'box', 'kg'] as $unit) {
+            $product->update(['unit' => $unit]);
+            $sale = $this->withToken($token)->withHeader('Idempotency-Key', 'sale-'.$unit)->postJson('/api/v1/orders', [
+                'cashSessionId' => $session['id'], 'items' => [['productId' => $product->id, 'quantity' => 1]], 'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+            ])->assertCreated()->json('data');
+            $input = ['originalOrderId' => $sale['id'], 'cashSessionId' => $session['id'], 'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => $unit === 'kg' ? 0.125 : 0.5, 'disposition' => 'restock']],
+                'refundMethod' => 'cash', 'reasonCode' => 'changed_mind', 'mode' => 'refund'];
+            if ($unit !== 'kg') {
+                $this->postJson('/api/v1/orders/refunds/quote', $input)->assertUnprocessable();
+
+                continue;
+            }
+            $quote = $this->postJson('/api/v1/orders/refunds/quote', $input)->assertOk()->assertJsonPath('data.amountCents', 125)->json('data');
+            $this->withHeader('Idempotency-Key', 'return-kg')->postJson('/api/v1/orders/refunds', $input + ['quoteId' => $quote['quoteId']])->assertCreated();
+        }
+        $this->assertEquals(7.125, $product->fresh()->stock_qty);
+    }
+
     public function test_return_uses_saved_split_and_confirms_manual_card_without_a_second_cash_event(): void
     {
         [$store, , $token, $product] = $this->fixture();
+        $product->update(['unit' => 'kg']);
         $session = $this->openSession($token);
         $payload = [
             'cashSessionId' => $session['id'],

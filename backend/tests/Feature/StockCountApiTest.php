@@ -157,6 +157,27 @@ class StockCountApiTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 1);
     }
 
+    public function test_pre_upgrade_overlapping_observations_cannot_both_correct_the_same_shelf(): void
+    {
+        [$store,$token] = $this->merchant('owner');
+        $product = $this->product($store);
+        $this->withToken($token);
+        $paths = [];
+        foreach (['First', 'Second'] as $name) {
+            $count = $store->stockCounts()->create(['name' => $name, 'status' => 'review', 'type' => 'full', 'review_version' => 1]);
+            $count->items()->create(['product_id' => $product->id, 'product_name' => $product->name, 'unit' => 'piece', 'expected_quantity' => 10,
+                'counted_quantity' => 8, 'variance' => -2, 'stock_at_count' => 10, 'counted_at' => now(), 'counted_version' => 0, 'revision' => 1]);
+            $paths[] = '/api/v1/stock-counts/'.$count->id;
+        }
+        foreach ($paths as $path) {
+            $this->postJson($path.'/approve', ['reviewVersion' => 1])->assertUnprocessable();
+        }
+        $this->postJson($paths[1].'/cancel', ['reviewVersion' => 1])->assertOk();
+        $this->postJson($paths[0].'/approve', ['reviewVersion' => 1])->assertOk();
+        $this->assertEquals(8, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 1);
+    }
+
     private function product(Store $store): Product
     {
         return $store->products()->create(['name' => 'Milk', 'name_ar' => 'حليب', 'price' => 3, 'active' => true,

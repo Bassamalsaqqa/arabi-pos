@@ -50,9 +50,14 @@ final class SupplierReturns
         if ($receipt->currency && $receipt->currency !== $store->currency) {
             throw ValidationException::withMessages(['items' => ['Review the currency of this delivery.']]);
         }
+        if (! $receipt->bill && $receipt->supplier_invoice_number !== null &&
+            $store->supplierBills()->where('supplier_id', $order->supplier_id)->where('invoice_number', $receipt->supplier_invoice_number)->exists()) {
+            throw ValidationException::withMessages(['billId' => ['Link the invoice to this delivery before posting a return.']]);
+        }
         if ($receipt->bill && $total > 0) {
             $bill = $store->supplierBills()->where('purchase_receipt_id', $receiptId)->where('purchase_order_id', $order->id)
                 ->where('supplier_id', $order->supplier_id)->lockForUpdate()->sole();
+            PurchaseBills::checkHistory($bill);
             SupplierCredits::issue($store, $return, $bill, $total, $user);
         }
         $order->increment('revision');

@@ -25,7 +25,13 @@ class StockService
         return DB::transaction(function () use ($product, $delta, $reason, $note, $user, $referenceType, $referenceId, $returnSource, $unitCostSnapshot): StockMovement {
             $locked = Product::query()->when($returnSource, fn ($query) => $query->withTrashed())->whereKey($product->id)->where('store_id', $product->store_id)->lockForUpdate()->firstOrFail();
             $units = StockQuantity::units($delta);
-            if (! $returnSource) {
+            if ($returnSource) {
+                $unit = $returnSource->unit ?? $locked->unit;
+                if ($locked->unit !== $unit) {
+                    throw ValidationException::withMessages(['productId' => ['Restore the original unit before restocking this return.']]);
+                }
+                StockQuantity::check('delta', $unit, $units);
+            } else {
                 if (! $locked->active || ! $locked->track_stock) {
                     throw ValidationException::withMessages(['productId' => ['Choose an active, stock-tracked product.']]);
                 }

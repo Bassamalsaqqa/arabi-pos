@@ -159,6 +159,23 @@ class PosCheckoutApiTest extends TestCase
         $this->assertSame(10.0, $product->fresh()->stock_qty);
     }
 
+    public function test_checkout_refuses_a_changed_or_ambiguous_scan_before_posting(): void
+    {
+        [$store,,$token,$product] = $this->fixture();
+        $session = $this->openSession($token);
+        $payload = $this->orderPayload($session['id'], $product, 'cash');
+        $payload['items'][0]['scannedCodes'] = ['0007'];
+        $other = $product->replicate();
+        $other->fill(['name' => 'Second', 'sku' => '0007', 'barcode' => null])->save();
+        $this->withToken($token)->withHeader('Idempotency-Key', 'stale')->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+        $product->update(['barcode' => '0007']);
+        $this->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+        $this->assertDatabaseCount('stock_movements', 0);
+        $other->update(['sku' => '0008']);
+        $this->postJson('/api/v1/orders', $payload)->assertCreated();
+        $this->assertEquals(8, $product->fresh()->stock_qty);
+    }
+
     private function openSession(string $token): array
     {
         return $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');

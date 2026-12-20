@@ -97,6 +97,7 @@ final class RefundQuote
             }
             $units = (int) round($original[$id]->quantity * 1000);
             $selected = (int) round($line['quantity'] * 1000);
+            StockQuantity::check("lines.$index.quantity", $original[$id]->unit ?? 'piece', $selected);
             $cumulative = ($returned[$id] ?? 0) + $selected;
             if ($selected <= 0 || $cumulative > $units) {
                 $this->reject("lines.$index.quantity", 'Refund quantity exceeds the remaining quantity.');

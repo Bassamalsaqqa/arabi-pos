@@ -34,6 +34,7 @@ final class SupplierCredits
 
     public static function apply(Store $store, SupplierCredit $credit, SupplierBill $bill, int $amount, User $actor): void
     {
+        PurchaseBills::checkHistory($bill);
         $available = Money::cents($credit->amount) - Money::cents($credit->applications()->sum('amount'));
         $due = Money::cents($bill->remaining_amount);
         if ($bill->store_id !== $store->id || $credit->store_id !== $store->id || $credit->supplier_id !== $bill->supplier_id ||
@@ -64,8 +65,8 @@ final class SupplierCredits
             ->selectRaw('supplier_credits.*, round(amount - coalesce(used_amount, 0), 2) as available');
     }
 
-    public static function total(Store $store): float
+    public static function totalQuery(Store $store): \Illuminate\Database\Query\Builder
     {
-        return round((float) DB::query()->fromSub(self::available($store), 'credits')->sum('available'), 2);
+        return DB::query()->fromSub(self::available($store), 'credits')->selectRaw('coalesce(sum(available), 0)');
     }
 }

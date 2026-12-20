@@ -10,6 +10,7 @@ use App\Support\CatalogAction;
 use App\Support\Money;
 use App\Support\Posting;
 use App\Support\PurchaseAmounts;
+use App\Support\PurchaseBills;
 use App\Support\PurchasePayload;
 use App\Support\PurchaseReceiving;
 use App\Support\StockQuantity;
@@ -162,6 +163,26 @@ class PurchaseOrderController extends Controller
         return $this->post($request, $store, $orderId, $data, false);
     }
 
+    public function bill(Request $request, Store $store, string $orderId, string $receiptId): JsonResponse
+    {
+        $this->authorizePurchases($request);
+        $data = $request->validate([
+            'expectedRevision' => ['required', 'integer', 'min:1'], 'billId' => ['sometimes', 'ulid'],
+            'invoiceNumber' => ['required', 'string', 'max:120'], 'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'],
+            'billDueDate' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $log = CatalogAction::record($request, $store, 'purchase_order.billed', 'purchase_order', function () use ($store, $orderId, $receiptId, $data) {
+            $order = $store->purchaseOrders()->whereKey($orderId)->lockForUpdate()->firstOrFail();
+            $this->checkRevision($order, $data);
+            $bill = PurchaseBills::attach($store, $order, $receiptId, $data);
+            $order->increment('revision');
+
+            return [$orderId, ['receiptId' => $receiptId, 'billId' => $bill->id, 'linked' => isset($data['billId'])]];
+        });
+
+        return $this->detail($store, $orderId, $log->wasRecentlyCreated);
+    }
+
     public function createReturn(Request $request, Store $store, string $orderId): JsonResponse
     {
         $this->authorizePurchases($request);
@@ -240,10 +261,10 @@ class PurchaseOrderController extends Controller
 
     private function authorizePurchases(Request $request): void
     {
-        abort_unless($request->user()->tokenCan('inventory.adjust') && $request->user()->tokenCan('bills.pay'),403);
+        abort_unless($request->user()->tokenCan('inventory.adjust') && $request->user()->tokenCan('bills.pay'), 403);
     }
 
-    private function audit(Request $request,Store $store,string $action,PurchaseOrder $order,array $metadata): void
+    private function audit(Request $request, Store $store, string $action, PurchaseOrder $order, array $metadata): void
     {
         BusinessAuditLog::create([
             'store_id' => $store->id, 'user_id' => $request->user()->id, 'action' => $action,

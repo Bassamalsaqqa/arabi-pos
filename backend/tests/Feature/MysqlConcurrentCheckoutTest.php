@@ -12,10 +12,12 @@ use App\Models\Category;
 use App\Models\HeldOrder;
 use App\Models\Product;
 use App\Models\Store;
+use App\Models\SupplierCredit;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\ApprovalService;
 use App\Support\CheckoutService;
+use App\Support\SupplierCredits;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Concurrency;
@@ -181,6 +183,44 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertSame(0.0, $product->refresh()->stock_qty);
         $this->assertDatabaseCount('stock_movements', 1);
         $this->assertDatabaseCount('supplier_credits', 1);
+    }
+
+    public function test_supplier_totals_read_one_snapshot_during_credit_application(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MySQL-only concurrency test.');
+        }
+        [$store,$user] = $this->fixture();
+        $supplier = $store->suppliers()->create(['name' => 'Supplier']);
+        $bill = $store->supplierBills()->create(['supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'total_amount' => 40, 'paid_amount' => 0, 'remaining_amount' => 40, 'status' => 'unpaid']);
+        $order = $store->purchaseOrders()->create(['supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'created_by_user_id' => $user->id, 'status' => 'received', 'order_number' => 'PO-000001']);
+        $return = $order->returns()->create(['store_id' => $store->id, 'created_by_user_id' => $user->id, 'idempotency_key' => 'ret', 'request_hash' => str_repeat('a', 64), 'reason' => 'test', 'returned_at' => now()]);
+        $credit = SupplierCredit::create(['store_id' => $store->id, 'supplier_id' => $supplier->id, 'source_bill_id' => $bill->id, 'supplier_return_id' => $return->id, 'amount' => 5, 'currency' => 'ILS']);
+        $task = function () use ($store, $bill, $credit, $user): bool {
+            DB::transaction(function () use ($store, $bill, $credit, $user) {
+                $locked = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+                $target = $locked->supplierBills()->whereKey($bill->id)->lockForUpdate()->firstOrFail();
+                SupplierCredits::apply($locked, $credit, $target, 500, $user);
+            });
+
+            return true;
+        };
+        $user->withAccessToken($user->createToken('accounts', ['bills.pay'])->accessToken->refresh());
+        $request = Request::create('/');
+        $request->setUserResolver(fn () => $user);
+        $posted = false;
+        DB::listen(function ($event) use (&$posted, $task) {
+            if (! $posted && str_contains($event->sql, 'AS outstanding')) {
+                $posted = true;
+                Concurrency::driver('process')->run([$task]);
+            }
+        });
+        $read = fn () => app(SupplierBillController::class)->totals($request, $store)->getData(true)['data'];
+        $before = $read();
+        $this->assertTrue($posted);
+        $this->assertSame([40, 5], [$before['outstanding'], $before['availableCredit']]);
+        $after = $read();
+        $this->assertSame([35, 0], [$after['outstanding'], $after['availableCredit']]);
     }
 
     public function test_drawer_reads_a_single_snapshot_while_a_cashier_commits(): void

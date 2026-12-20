@@ -14,6 +14,7 @@ use App\Support\CashDrawerLedger;
 use App\Support\CatalogAction;
 use App\Support\Money;
 use App\Support\Posting;
+use App\Support\PurchaseBills;
 use App\Support\SupplierCredits;
 use App\Support\TicketInput;
 use Illuminate\Http\JsonResponse;
@@ -63,7 +64,7 @@ class SupplierBillController extends Controller
     public function bills(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('bills.pay'), 403);
-        $query = $store->supplierBills()->with(['payments', 'credits.credit.sourceBill'])->latest()->orderByDesc('id');
+        $query = $store->supplierBills()->with(['payments', 'credits.credit.sourceBill'])->withExists('unverifiedReturns as needs_review')->latest()->orderByDesc('id');
         if ($supplierId = $request->query('supplierId')) {
             $query->where('supplier_id', $supplierId);
         }
@@ -75,11 +76,11 @@ class SupplierBillController extends Controller
     {
         abort_unless($request->user()->tokenCan('bills.pay'), 403);
         $row = $store->supplierBills()->selectRaw('SUM(remaining_amount) AS outstanding, SUM(paid_amount) AS paid,
-            SUM(credited_amount) AS credited, COUNT(CASE WHEN remaining_amount > 0 THEN 1 END) AS unpaid')->first();
+            SUM(credited_amount) AS credited, COUNT(CASE WHEN remaining_amount > 0 THEN 1 END) AS unpaid')->selectSub(SupplierCredits::totalQuery($store), 'available_credit')->first();
 
         return response()->json(['data' => [
             'outstanding' => round((float) $row->outstanding, 2), 'paid' => round((float) $row->paid, 2),
-            'credited' => round((float) $row->credited, 2), 'availableCredit' => SupplierCredits::total($store), 'unpaid' => (int) $row->unpaid,
+            'credited' => round((float) $row->credited, 2), 'availableCredit' => round((float) $row->available_credit, 2), 'unpaid' => (int) $row->unpaid,
         ]]);
     }
 
@@ -172,6 +173,7 @@ class SupplierBillController extends Controller
 
                 return [$bill->load('payments'), false];
             }
+            PurchaseBills::checkHistory($bill);
             $cents = Money::cents($data['amount']);
             $amount = Money::decimal($cents);
             if ($cents > Money::cents($bill->remaining_amount)) {
@@ -215,6 +217,7 @@ class SupplierBillController extends Controller
 
         return [
             'id' => $bill->id, 'storeId' => $bill->store_id, 'supplierId' => $bill->supplier_id,
+            'needsReview' => (bool) $bill->needs_review,
             'purchaseOrderId' => $bill->purchase_order_id, 'purchaseReceiptId' => $bill->purchase_receipt_id,
             'supplierName' => $bill->supplier_name, 'invoiceNumber' => $bill->invoice_number,
             'totalAmount' => $bill->total_amount, 'paidAmount' => $bill->paid_amount, 'creditedAmount' => $bill->credited_amount,

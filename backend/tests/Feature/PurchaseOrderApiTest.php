@@ -266,6 +266,69 @@ class PurchaseOrderApiTest extends TestCase
         $this->assertDatabaseCount('supplier_returns', 1);
     }
 
+    public function test_manual_bill_and_delivery_require_an_explicit_match_before_returning_stock(): void
+    {
+        [$store,$product,$path,$line] = $this->purchase(20);
+        $supplierId = $store->suppliers()->sole()->id;
+        foreach ([false, true] as $first) {
+            $ref = $first ? 'INV-PRE' : 'INV-POST';
+            $bill = function () use ($ref, $supplierId) {
+                return $this->withHeader('Idempotency-Key', $ref)->postJson('/api/v1/supplier-bills', ['supplierId' => $supplierId, 'totalAmount' => 40, 'invoiceNumber' => $ref])->assertCreated()->json('data.id');
+            };
+            if ($first) {
+                $id = $bill();
+            }
+            $row = ['itemId' => $line, 'acceptedQuantity' => 10, 'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0, 'unitCost' => 4];
+            $data = $this->withHeader('Idempotency-Key', 'receive-'.$ref)->postJson("$path/receipts", ['items' => [$row], 'supplierInvoiceNumber' => $ref])->assertCreated()->json('data');
+            $receipt = end($data['receipts']);
+            if (! $first) {
+                $id = $bill();
+            }
+            $this->withHeader('Idempotency-Key', 'pay-'.$ref)->postJson("/api/v1/supplier-bills/$id/payments", ['method' => 'transfer', 'amount' => 15])->assertCreated();
+            $payload = $this->returnItems($line, $receipt['items'][0]['id'], 2);
+            $this->withHeader('Idempotency-Key', 'return-'.$ref)->postJson("$path/returns", $payload)->assertUnprocessable();
+            $url = "$path/receipts/{$receipt['id']}/bill";
+            $link = ['billId' => $id, 'invoiceNumber' => $ref, 'amount' => 40, 'expectedRevision' => $data['revision']];
+            $this->withHeader('Idempotency-Key', 'link-'.$ref)->postJson($url, $link)->assertCreated();
+            $this->postJson($url, $link)->assertOk();
+            $this->withHeader('Idempotency-Key', 'return-'.$ref)->postJson("$path/returns", $payload)->assertCreated();
+            $this->assertDatabaseHas('supplier_bills', ['id' => $id, 'remaining_amount' => 17, 'paid_amount' => 15, 'credited_amount' => 8]);
+        }
+        $this->assertEquals(16, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('supplier_bills', 2);
+    }
+
+    public function test_delayed_bill_must_match_receipt_and_cannot_be_issued_twice(): void
+    {
+        [$store,,$path,$line] = $this->purchase(5);
+        $receipt = $this->receive($path, $line, 5, 3);
+        $url = "$path/receipts/{$receipt['id']}/bill";
+        $payload = ['invoiceNumber' => '001', 'amount' => 15, 'expectedRevision' => 3];
+        $this->withHeader('Idempotency-Key', 'bill')->postJson($url, ['amount' => 10] + $payload)->assertUnprocessable();
+        $this->postJson($url, $payload)->assertCreated()->assertJsonPath('data.receipts.0.bill.remainingAmount', 15);
+        $this->postJson($url, $payload)->assertOk();
+        $this->withHeader('Idempotency-Key', 'duplicate')->postJson($url, $payload)->assertConflict();
+        $this->assertDatabaseCount('supplier_bills', 1);
+    }
+
+    public function test_legacy_return_without_a_credit_blocks_further_payments_and_returns(): void
+    {
+        [$store,$product,$path,$line] = $this->purchase(10);
+        $receipt = $this->receive($path, $line, 10, 4, 'H');
+        $order = $store->purchaseOrders()->sole();
+        $return = $order->returns()->create(['store_id' => $store->id, 'created_by_user_id' => $order->created_by_user_id, 'idempotency_key' => 'legacy', 'request_hash' => str_repeat('a', 64), 'reason' => 'quality', 'returned_at' => now()]);
+        $return->items()->create(['product_id' => $product->id, 'purchase_order_item_id' => $line, 'quantity' => 2, 'unit_cost' => 4]);
+        $order->items()->update(['returned_quantity' => 2]);
+        $product->update(['stock_qty' => 8]);
+        $this->withHeader('Idempotency-Key', 'next')->postJson("$path/returns", $this->returnItems($line, $receipt['items'][0]['id'], 8))->assertUnprocessable();
+        $this->getJson($path)->assertJsonPath('data.receipts.0.items.0.returnableQuantity', null);
+        $bill = $store->supplierBills()->sole();
+        $this->getJson('/api/v1/supplier-bills')->assertJsonPath('data.0.needsReview', true);
+        $this->postJson("/api/v1/supplier-bills/{$bill->id}/payments", ['method' => 'transfer', 'amount' => 15])->assertUnprocessable();
+        $this->assertEquals(8, $product->fresh()->stock_qty);
+        $this->assertEquals(40, $bill->fresh()->remaining_amount);
+    }
+
     private function purchase(float $quantity, string $unit = 'piece', bool $send = true): array
     {
         [$store,$token] = $this->merchant();

@@ -18,8 +18,8 @@ final class PurchaseReceiving
         abort_unless(in_array($order->status, ['sent', 'partial'], true), 409, 'Purchase order is not open for receiving.');
         $invoice = $data['supplierInvoiceNumber'] ?? null;
         $createBill = (bool) ($data['createBill'] ?? false);
-        if ($createBill && ($invoice === null || $store->supplierBills()->where('supplier_id', $order->supplier_id)->where('invoice_number', $invoice)->exists())) {
-            throw ValidationException::withMessages(['supplierInvoiceNumber' => ['Use a new invoice number for this supplier.']]);
+        if ($createBill && $invoice === null) {
+            throw ValidationException::withMessages(['supplierInvoiceNumber' => ['Enter an invoice number.']]);
         }
         $items = $order->items->keyBy('id');
         $total = 0;
@@ -79,12 +79,7 @@ final class PurchaseReceiving
         $complete = $items->every(fn ($item) => $item->outstanding() === 0);
         $order->update(['status' => $complete ? 'received' : 'partial', 'received_at' => $complete ? now() : null, 'revision' => $order->revision + 1]);
         if ($createBill) {
-            $store->supplierBills()->create([
-                'supplier_id' => $order->supplier_id, 'purchase_order_id' => $order->id, 'purchase_receipt_id' => $receipt->id,
-                'supplier_name' => $order->supplier_name, 'invoice_number' => $invoice, 'total_amount' => Money::decimal($net),
-                'paid_amount' => 0, 'credited_amount' => 0, 'remaining_amount' => Money::decimal($net), 'due_date' => $data['billDueDate'] ?? null,
-                'status' => 'unpaid',
-            ]);
+            PurchaseBills::create($store, $order, $receipt, $invoice, $net, $data['billDueDate'] ?? null);
         }
 
         return $receipt;

@@ -146,6 +146,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/purchase-orders/{orderId}/cancel', [PurchaseOrderController::class, 'cancel']);
             Route::post('/purchase-orders/{orderId}/close', [PurchaseOrderController::class, 'close']);
             Route::post('/purchase-orders/{orderId}/receipts', [PurchaseOrderController::class, 'receive']);
+            Route::post('/purchase-orders/{orderId}/receipts/{receiptId}/bill', [PurchaseOrderController::class, 'bill']);
             Route::post('/purchase-orders/{orderId}/returns', [PurchaseOrderController::class, 'createReturn']);
             Route::get('/inventory-transfers', [InventoryTransferController::class, 'index']);
             Route::post('/inventory-transfers', [InventoryTransferController::class, 'store']);

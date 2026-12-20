@@ -119,7 +119,8 @@ class HeldOrderController extends Controller
                 'note' => $data['note'] ?? null,
             ]);
 
-            foreach ($snapshots as $snapshot) {
+            foreach ($snapshots as $index => $snapshot) {
+                $snapshot['scanned_codes'] = $data['items'][$index]['scannedCodes'] ?? null;
                 $item = $order->items()->create(Arr::except($snapshot, ['product', 'modifiers']));
                 foreach ($snapshot['modifiers'] as $modifier) {
                     $item->modifiers()->create($modifier);

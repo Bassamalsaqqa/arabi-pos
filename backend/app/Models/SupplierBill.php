@@ -23,6 +23,12 @@ class SupplierBill extends Model
         return $this->belongsTo(Supplier::class)->withTrashed();
     }
 
+    public function unverifiedReturns(): HasMany
+    {
+        return $this->hasMany(SupplierReturn::class, 'purchase_order_id', 'purchase_order_id')
+            ->whereHas('items', fn ($items) => $items->whereNull('purchase_receipt_item_id')->orWhereNull('amount'));
+    }
+
     public function payments(): HasMany
     {
         return $this->hasMany(SupplierBillPayment::class);
