@@ -15,7 +15,7 @@ class OnlineMenuPayload
 
     public static function configuration(StoreOnlineMenu $menu): array
     {
-        return [
+        $data = [
             'slug' => $menu->slug, 'enabled' => $menu->enabled,
             'whatsappNumber' => $menu->whatsapp_number, 'defaultLocale' => $menu->default_locale,
             'timezone' => $menu->timezone, 'serviceModes' => $menu->service_modes ?? [],
@@ -26,6 +26,8 @@ class OnlineMenuPayload
             'publishedAt' => $menu->published_at?->toISOString(),
             'publicUrl' => $menu->slug ? rtrim((string) config('app.menu_url', 'https://menu.palsync.net'), '/').'/'.$menu->slug : '',
         ];
+
+        return $data + ['revision' => hash('sha256', json_encode($data, JSON_THROW_ON_ERROR))];
     }
 
     public static function appearance(StoreOnlineMenu $menu, array $storeSettings = []): array
@@ -47,31 +49,8 @@ class OnlineMenuPayload
         }
 
         $now = ($at ?? CarbonImmutable::now($menu->timezone))->setTimezone($menu->timezone);
-        $key = strtolower($now->format('D'));
-        $minutes = ((int) $now->format('H')) * 60 + (int) $now->format('i');
-        foreach (($menu->schedule ?? [])[$key] ?? [] as $interval) {
-            if (! is_array($interval) || ! isset($interval['open'], $interval['close'])) {
-                continue;
-            }
-            $start = self::minutes((string) $interval['open']);
-            $end = self::minutes((string) $interval['close']);
-            if ($start !== null && $end !== null && $minutes >= $start && $minutes < $end) {
-                return true;
-            }
-        }
 
-        return false;
-    }
-
-    private static function minutes(string $time): ?int
-    {
-        if (! preg_match('/^(\d{2}):(\d{2})$/', $time, $match)) {
-            return null;
-        }
-        $hour = (int) $match[1];
-        $minute = (int) $match[2];
-
-        return $hour < 24 && $minute < 60 ? $hour * 60 + $minute : null;
+        return MenuHours::includes($menu->schedule ?? [], $now);
     }
 
     private static function hslToHex(?string $value): ?string

@@ -7,8 +7,11 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\OnlineMenuPayload;
 use App\Support\PlatformBillingService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
 
 class OnlineMenuApiTest extends TestCase
@@ -87,6 +90,109 @@ class OnlineMenuApiTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
         $this->withToken($token)->patchJson('/api/v1/store/online-menu', [...$this->menuPayload(), 'appearance' => [...$this->menuPayload()['appearance'], 'primary' => 'red']])
             ->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
+    }
+
+    public function test_opening_times_cross_midnight_without_cross_day_or_week_overlap(): void
+    {
+        [$store, $token] = $this->merchant();
+        $night = [['open' => '20:00', 'close' => '02:00']];
+        $input = ['schedule' => ['thu' => $night, 'sun' => $night], 'availabilityOverride' => 'schedule'] + $this->menuPayload();
+        $path = '/api/v1/store/online-menu';
+        $this->withToken($token)->patchJson($path, $input)->assertOk();
+        $menu = $store->onlineMenu;
+        foreach (['2026-12-17 19:59' => false, '2026-12-17 20:00' => true,
+            '2026-12-18 01:59' => true, '2026-12-18 02:00' => false, '2026-12-21 01:59' => true] as $time => $open) {
+            $at = CarbonImmutable::parse($time, 'Asia/Hebron')->utc();
+            $this->assertSame($open, OnlineMenuPayload::isOpen($menu, $at), $time);
+        }
+        foreach (['fri', 'mon'] as $day) {
+            $schedule = $input['schedule'] + [$day => [['open' => '01:59', 'close' => '03:00']]];
+            $this->patchJson($path, compact('schedule') + $input)->assertUnprocessable()->assertJsonValidationErrors('schedule', 'error.fields');
+            $schedule[$day][0]['open'] = '02:00';
+            $this->patchJson($path, compact('schedule') + $input)->assertOk();
+        }
+        foreach ([['open' => '20:00', 'close' => '20:00'], ['open' => '25:00', 'close' => '02:00'],
+            ['open' => ['08:00'], 'close' => '09:00'], ['open' => '09:00', 'close' => '13:00', 'extra' => 'no']] as $slot) {
+            $this->patchJson($path, ['schedule' => ['mon' => [$slot]]] + $input)->assertUnprocessable();
+        }
+        $now = CarbonImmutable::parse('2026-12-18 01:59', 'Asia/Hebron');
+        $this->patchJson($path, ['availabilityOverride' => 'closed'] + $input)->assertOk();
+        $this->assertFalse(OnlineMenuPayload::isOpen($menu->refresh(), $now));
+        $this->patchJson($path, ['availabilityOverride' => 'open'] + $input)->assertOk();
+        $this->assertTrue(OnlineMenuPayload::isOpen($menu->refresh(), $now->addHours(5)));
+    }
+
+    public function test_basket_checks_use_current_catalog_and_combined_stock_without_posting_a_sale(): void
+    {
+        [$store, $token] = $this->merchant();
+        $path = '/api/v1/public/menu/test-store';
+        $category = $store->categories()->create(['name' => 'Tea', 'sort_order' => 1, 'active' => true]);
+        $product = $store->products()->create(['category_id' => $category->id, 'name' => 'Mint', 'cost' => 2,
+            'price' => 3, 'active' => true, 'track_stock' => true, 'stock_qty' => 1, 'unit' => 'piece']);
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', $this->menuPayload())->assertOk();
+        $this->flushHeaders();
+        $etag = $this->getJson($path)->assertOk()->assertJsonPath('data.categories.0.products.0.name', 'Mint')->headers->get('ETag');
+        $this->getJson($path, ['If-None-Match' => $etag])->assertStatus(304);
+        $line = ['key' => $product->id, 'quantity' => 1];
+        $check = fn (array $lines) => $this->postJson($path.'/check', compact('lines'));
+        $both = $check([$line, $line])->assertOk()->assertJsonPath('data.unavailable', [$product->id]);
+        $this->assertStringContainsString('no-store', $both->headers->get('Cache-Control'));
+        $this->assertStringNotContainsString('stockQty', $both->getContent());
+        $this->assertStringNotContainsString('cost', $both->getContent());
+        $product->update(['price' => 3.50]);
+        $check([$line])->assertOk()->assertJsonPath('data.unavailable', [])->assertJsonPath('data.categories.0.products.0.price', 3.5);
+        $product->update(['stock_qty' => 0]);
+        $this->getJson($path, ['If-None-Match' => $etag])->assertOk()->assertJsonCount(0, 'data.categories');
+        $check([$line])->assertOk()->assertJsonPath('data.unavailable', [$product->id])->assertJsonCount(0, 'data.categories');
+        foreach ([[], [['key' => $product->id, 'quantity' => 100]], array_fill(0, 31, $line),
+            [['key' => $product->id, 'quantity' => 1.25]], [['key' => $product->id, 'quantity' => 1, 'cost' => 5]]] as $invalid) {
+            $check($invalid)->assertUnprocessable();
+        }
+        $product->update(['track_stock' => false]);
+        $check([$line])->assertOk()->assertJsonPath('data.unavailable', []);
+        $store->onlineMenu->update(['availability_override' => 'closed']);
+        $check([$line])->assertOk()->assertJsonPath('data.availability.isOpen', false);
+        $store->onlineMenu->update(['enabled' => false]);
+        $check([$line])->assertNotFound();
+        $store->onlineMenu->update(['enabled' => true]);
+        $store->tenant->update(['plan' => 'basic']);
+        $check([$line])->assertNotFound();
+        $this->assertEquals(0, $product->refresh()->stock_qty);
+        foreach (['orders', 'payments', 'cash_drawer_events', 'stock_movements'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+    }
+
+    public function test_phone_digits_private_drafts_and_lost_publish_responses_are_handled_explicitly(): void
+    {
+        [$store, $token] = $this->merchant();
+        $path = '/api/v1/store/online-menu';
+        $input = ['enabled' => false, 'whatsappNumber' => null, 'serviceModes' => []] + $this->menuPayload();
+        $this->withToken($token)->patchJson($path, ['slug' => 'admin'] + $input)->assertUnprocessable();
+        $draft = $this->patchJson($path, $input)->assertOk()->assertJsonPath('data.publishedAt', null)->json('data');
+        $this->getJson('/api/v1/public/menu/test-store')->assertNotFound();
+        $this->patchJson($path, ['serviceModes' => ['pickup', 'pickup']] + $this->menuPayload())->assertUnprocessable();
+        $publish = ['revision' => $draft['revision'], 'whatsappNumber' => '+٩٧٠ ٥٩۹-١٢٣۴۵٦'] + $this->menuPayload();
+        $saved = $this->patchJson($path, $publish)->assertOk()->assertJsonPath('data.whatsappNumber', '970599123456')->json('data');
+        $this->patchJson($path, $publish)->assertOk()->assertJsonPath('data.revision', $saved['revision']);
+        $this->patchJson($path, ['enabled' => false] + $publish)->assertUnprocessable()->assertJsonValidationErrors('revision', 'error.fields');
+        $this->patchJson($path, ['enabled' => false, 'revision' => $saved['revision']] + $publish)->assertOk()
+            ->assertJsonPath('data.publishedAt', $saved['publishedAt']);
+        $this->patchJson($path, ['slug' => 'brand-new'] + $input)->assertUnprocessable();
+        $this->getJson('/api/v1/public/menu/test-store')->assertNotFound();
+        $this->assertSame(1, $store->onlineMenu()->count());
+    }
+
+    public function test_cashiers_cannot_read_or_edit_owner_menu_drafts(): void
+    {
+        [$store, $token] = $this->merchant();
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', ['enabled' => false] + $this->menuPayload())->assertOk();
+        $staff = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Employee', 'username' => 'employee', 'password' => 'example-test-357', 'active' => true]);
+        $staff->stores()->attach($store->id, ['role' => 'cashier']);
+        $auth = $this->postJson('/api/v1/auth/login', ['companyCode' => 'menu-shop', 'username' => 'employee', 'password' => 'example-test-357'])->assertOk();
+        Auth::forgetGuards();
+        $this->withToken($auth->json('data.token'))->getJson('/api/v1/store/online-menu')->assertForbidden();
+        $this->patchJson('/api/v1/store/online-menu', $this->menuPayload())->assertForbidden();
     }
 
     private function menuPayload(): array

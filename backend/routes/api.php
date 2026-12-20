@@ -57,6 +57,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
     Route::post('/admin/auth/login', [AdminAuthController::class, 'login'])->middleware('throttle:5,1');
+    Route::post('/public/menu/{slug}/check', [PublicMenuController::class, 'check'])->middleware('throttle:public-menu');
     Route::get('/public/menu/{slug}', [PublicMenuController::class, 'show'])->middleware('throttle:public-menu');
 
     Route::prefix('admin')->middleware(['auth:sanctum', 'platform.admin'])->group(function (): void {
