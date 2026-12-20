@@ -1,5 +1,5 @@
 import type { Product } from "@/types";
-import { toWesternDigits } from "@/utils/numbers";
+import { fitsUnit, toWesternDigits } from "@/utils/numbers";
 import type { CartLine } from "../types";
 import { cents } from "./cart";
 
@@ -8,7 +8,7 @@ export function normalizeSearch(value: string) {
 }
 
 export function buildCatalog(products: Product[]) {
-  const codes = new Map<string, Product | null>();
+  const codes = new Map<string, Product[]>();
   const byId = new Map<string, Product>();
   const search = new Map<string, string>();
   for (const product of products) {
@@ -17,7 +17,9 @@ export function buildCatalog(products: Product[]) {
     for (const code of [product.sku, product.barcode]) {
       if (!code?.trim()) continue;
       const key = toWesternDigits(code).trim().toLowerCase();
-      codes.set(key, !codes.has(key) || codes.get(key)?.id === product.id ? product : null);
+      const matches = codes.get(key);
+      if (!matches) codes.set(key, [product]);
+      else if (!matches.some(p => p.id === product.id)) matches.push(product);
     }
   }
   return { codes, byId, search };
@@ -30,7 +32,7 @@ export function lineAvailable(product: Product | undefined, lines: CartLine[], a
 }
 
 export function reviewLine(line: CartLine, product: Product | undefined, lines: CartLine[]) {
-  if (!product || !lineAvailable(product, lines)) return "unavailable";
+  if (!product || !fitsUnit(line.quantity, product.unit) || !lineAvailable(product, lines)) return "unavailable";
   if (cents(line.product.price) !== cents(product.price)) return "price";
   return null;
 }

@@ -205,7 +205,9 @@ export function ProductGrid({ products, categoryId, search, onSearchChange, onPr
                     <bdi className="truncate">{product.sku || product.barcode}</bdi>
                     {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
                   </div>}
-                  <bdi className="num text-lg font-bold text-primary">{money(product.price)}</bdi>
+                  <bdi className="num text-lg font-bold text-primary">{money(product.price)}
+                    {(product.unit === "kg" || product.unit === "liter") && <small> / {t(product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</small>}
+                  </bdi>
                 </button>
                 <button type="button" aria-pressed={pinned} aria-label={t(pinned ? "pos.unpin" : "pos.pin") + " " + name}
                   onClick={() => togglePin(product.id)}

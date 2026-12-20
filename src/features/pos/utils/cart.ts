@@ -1,4 +1,5 @@
 import type { DiscountInput, OrderItemModifier, PaymentMethod, Product } from "@/types";
+import { fitsUnit } from "@/utils/numbers";
 import type { CartLine, PosCartSnapshot } from "../types";
 
 export function makeCartLineKey(productId: string, modifiers: OrderItemModifier[] = []) {
@@ -84,15 +85,15 @@ export function cashTenderOptions(total: number): number[] {
   return Array.from(new Set<number>([safeTotal, ...usable]));
 }
 
-export function addProductLine(lines: CartLine[], product: Product, modifiers: OrderItemModifier[] = []) {
+export function addProductLine(lines: CartLine[], product: Product, modifiers: OrderItemModifier[] = [], quantity = 1) {
   const key = makeCartLineKey(product.id, modifiers);
   const existing = lines.find((line) => line.key === key);
 
   if (existing) {
-    return lines.map((line) => (line.key === key ? { ...line, quantity: (Math.round(line.quantity * 1000) + 1000) / 1000 } : line));
+    return lines.map((line) => (line.key === key ? { ...line, quantity: (Math.round(line.quantity * 1000) + Math.round(quantity * 1000)) / 1000 } : line));
   }
 
-  return [...lines, { key, product, quantity: 1, modifiers }];
+  return [...lines, { key, product, quantity, modifiers }];
 }
 
 export function updateLineQuantity(lines: CartLine[], key: string, delta: number) {
@@ -124,7 +125,7 @@ export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boole
   const { lines, payments, customerId, cashReceived, paymentMethod } = snapshot;
   if (!hasOpenSession || !lines.length || lines.length > 200 || payments.length > 10) return false;
   if (lines.some(({ quantity, product }) => quantity <= 0 || quantity >= 1e9 ||
-    Math.round(quantity * 1000) / 1000 !== quantity || !validAmount(product.price) ||
+    !fitsUnit(quantity, product.unit) || !validAmount(product.price) ||
     product.active === false || product.soldOut)) return false;
   const discountValid = (base: number, discount?: DiscountInput) => !discount || (validAmount(discount.value)
     && discount.value > 0 && discount.value < 1e9 && discount.value <= (discount.type === "percentage" ? 100 : base)

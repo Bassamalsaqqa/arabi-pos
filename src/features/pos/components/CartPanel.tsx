@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { catalogName } from "@/utils/catalog";
-import { formatQuantity, readMoney, readQuantity } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, readMoney, readQuantity } from "@/utils/numbers";
 import { cashRemaining, cashTenderOptions, cents, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice } from "../utils/cart";
 import type { PosCart } from "../hooks/usePosCart";
 import type { CartLine } from "../types";
@@ -39,7 +39,8 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onH
   const count = cart.lines.length;
   const close = () => setDialog(undefined);
   const locked = cart.locked || cart.paidCash || busy;
-  const quantity = readQuantity(draft);
+  const value = readQuantity(draft);
+  const quantity = value && fitsUnit(value, target?.product.unit) ? value : null;
   const outstanding = cashRemaining(cart.remainingDue, cart.cashReceived);
   const hasCash = cart.enabled.includes("cash");
   const validCash = readMoney(cart.cashText) != null;
@@ -181,6 +182,7 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onH
             : <AmountInput autoFocus quantity value={draft} onFocus={e => e.target.select()} onValueChange={setDraft} aria-label={t("common.quantity")} />}
           <DialogFooter>
             <Button variant="outline" onClick={close}>{t("common.cancel")}</Button>
+            {dialog === "quantity" && !!value && !quantity && <p role="alert">{t("pos.wholeUnits")}</p>}
             <Button disabled={dialog === "quantity" && !quantity} onClick={() => {
               if (dialog === "note") cart.setNote(draft.trim());
               if (dialog === "quantity" && quantity && key) cart.setQuantity(key, quantity);

@@ -15,7 +15,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ticketScope } from "@/services/ticketStorage";
 import { scanEvent } from "@/hooks/useScannerGuard";
-import { toWesternDigits } from "@/utils/numbers";
+import { measuredUnit, toWesternDigits } from "@/utils/numbers";
 import { catalogName } from "@/utils/catalog";
 import type { Order, Product } from "@/types";
 import { CartPanel } from "./components/CartPanel";
@@ -68,6 +68,14 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const [activeCategoryId, setCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
+  const [barcodeChoice, setBarcodeChoice] = useState<{ code: string; items: Product[] }>();
+  const acceptBarcode = useRef<(item?: Product) => void>();
+  const selectBarcode = (item?: Product) => {
+    setBarcodeChoice(undefined);
+    acceptBarcode.current?.(item);
+    acceptBarcode.current = undefined;
+    if (!item) searchInputRef.current?.focus();
+  };
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const [approval, setApproval] = useState<"checkout" | "hold" | null>(null);
   const [scans, setScans] = useState(0);
@@ -150,9 +158,9 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const onProductClick = (product: Product) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
-    if (!lineAvailable(product, cart.lines, 1)) { toast.error(t("pos.stock.out")); return; }
-    if (product.modifierGroupIds.length) {
-      if (!modifiers.data) { void modifiers.refetch(); toast.error(t("common.loading")); return; }
+    if (!lineAvailable(product, cart.lines, measuredUnit(product.unit) ? 0.001 : 1)) { toast.error(t("pos.stock.out")); return; }
+    if (product.modifierGroupIds.length || measuredUnit(product.unit)) {
+      if (product.modifierGroupIds.length && !modifiers.data) { void modifiers.refetch(); toast.error(t("common.loading")); return; }
       let resolve!: () => void;
       const done = new Promise<void>(finish => { resolve = finish; });
       options.current = { done, resolve };
@@ -167,28 +175,31 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   choose.current = onProductClick;
   useEffect(() => {
     active.current = true;
-    return () => { active.current = false; options.current?.resolve(); };
+    return () => { active.current = false; options.current?.resolve(); acceptBarcode.current?.(); };
   }, []);
   const handleScanCode = (text: string) => {
     const code = toWesternDigits(text).trim();
     if (!code || !session || busy) return;
     setScans(n => n + 1);
-    const match = catalog.codes.get(code.toLowerCase());
+    const matches = catalog.codes.get(code.toLowerCase());
     setSearch("");
     scanQueue.current = scanQueue.current.then(async () => {
       if (options.current) await options.current.done;
       if (!active.current) return;
-      const item = match === undefined ? await api.products.findByCode(code) : match;
+      const candidates = matches ?? (await api.products.matches(code)).filter(p => p.active && p.storeId === storeId);
       if (!active.current) return;
-      if (item && item.storeId === storeId) {
-        if (!catalog.byId.has(item.id)) void productQuery.refetch();
-        if (options.current) await options.current.done;
-        if (active.current) await choose.current(item);
-      } else {
+      if (!candidates.length) {
         setSearch(code);
-        if (match === null) toast.warning(t("pos.scan.multiple"));
-        else toast.error(t("pos.scan.notFound"));
+        toast.error(t("pos.scan.notFound"));
+        return;
       }
+      if (!matches) void productQuery.refetch();
+      const item = candidates.length === 1 ? candidates[0] : await new Promise<Product | undefined>(resolve => {
+        acceptBarcode.current = resolve;
+        setBarcodeChoice({ code, items: candidates });
+      });
+      if (options.current) await options.current.done;
+      if (active.current && item) await choose.current(item);
     }).catch(() => { if (active.current) toast.error(t("common.loadError")); })
       .finally(() => { if (active.current) setScans(n => n - 1); });
   };
@@ -284,8 +295,28 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
           }}
           onClear={claims.clear} claimEnded={claims.ended} />
       </div>
+      {barcodeChoice && <Dialog open onOpenChange={open => { if (!open) selectBarcode(); }}>
+        <DialogContent data-modifier-options="">
+          <DialogHeader>
+            <DialogTitle>{t("pos.scan.multiple")}</DialogTitle>
+            <DialogDescription><bdi>{barcodeChoice.code}</bdi></DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            {barcodeChoice.items.map(item => <Button key={item.id} variant="outline" className="h-auto justify-between whitespace-normal py-3 text-start"
+              disabled={!lineAvailable(item, cart.lines, measuredUnit(item.unit) ? 0.001 : 1)} onClick={() => selectBarcode(item)}>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{catalogName(item, locale)}
+                <small className="block text-muted-foreground"><bdi>{[item.sku, item.barcode].filter(Boolean).join(" · ")}</bdi></small>
+              </span>
+              <bdi>{money(item.price)}</bdi>
+            </Button>)}
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => selectBarcode()}>{t("common.cancel")}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>}
       {modifierProduct && <ModifierDialog product={modifierProduct} groups={modifiers.data ?? []} onClose={closeOptions}
-        onConfirm={choices => { cart.addProduct(modifierProduct, choices); closeOptions(); }} />}
+        available={modifierProduct.trackStock ? (Math.round((modifierProduct.stockQty ?? 0) * 1000)
+          - cart.lines.reduce((n, line) => line.product.id === modifierProduct.id ? n + Math.round(line.quantity * 1000) : n, 0)) / 1000 : undefined}
+        onConfirm={(choices, quantity) => { cart.addProduct(modifierProduct, choices, quantity); closeOptions(); }} />}
       {claims.open && <HeldCartsDialog claims={claims} />}
       {approval && <ManagerApprovalDialog action="pos.discount" summary={[t("pos.discount"), money(discount)].join(" · ")} onClose={() => setApproval(null)}
         onApproved={grant => {

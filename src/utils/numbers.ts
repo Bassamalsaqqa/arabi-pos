@@ -59,6 +59,13 @@ export function readQuantity(text: string, signed = false): number | null {
   return /^(?:\d{1,9}(?:\.\d{0,3})?|\.\d{1,3})$/.test(raw) ? Number(draft) : null;
 }
 
+export const measuredUnit = (unit?: string) => unit === "kg" || unit === "liter";
+
+export function fitsUnit(value: number, unit?: string) {
+  return Number.isFinite(value) && Math.abs(value) < 1e9 &&
+    (measuredUnit(unit) ? Math.round(value * 1000) / 1000 === value : Number.isInteger(value));
+}
+
 /** Keep the saved precision by switching small metric amounts to grams or millilitres. */
 export function formatQuantity(value: number, unit?: string, locale: Locale = "ar"): string {
   const amount = Math.round(value * 1000);

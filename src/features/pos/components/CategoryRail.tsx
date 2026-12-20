@@ -26,7 +26,7 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
         count={products.length}
         leading={<LayoutGrid className="h-4 w-4" />}
       />
-      {categories.map((category) => {
+      {categories.filter(category => category.active && counts.has(category.id)).map((category) => {
         const count = counts.get(category.id) ?? 0;
         const active = activeCategoryId === category.id;
         return (
@@ -39,7 +39,7 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
             leading={
               <span
                 className="h-2.5 w-2.5 rounded-full ring-2 ring-white/40"
-                style={{ backgroundColor: category.color ? `hsl(${category.color})` : "hsl(var(--primary))" }}
+                style={{ backgroundColor: category.color?.startsWith("#") ? category.color : "hsl(var(--primary))" }}
               />
             }
           />
