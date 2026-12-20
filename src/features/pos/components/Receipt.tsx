@@ -1,73 +1,82 @@
 import { forwardRef } from "react";
-import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
+import { useI18n, formatDateTime, formatMoney } from "@/i18n/I18nProvider";
 import { useStore } from "@/app/StoreProvider";
-import { useMoney } from "@/hooks/useMoney";
+import { catalogName } from "@/utils/catalog";
+import { formatQuantity } from "@/utils/numbers";
+import { cents } from "../utils/cart";
 import type { Order } from "@/types";
 
 interface ReceiptProps {
   order: Order;
   originalReceiptNumber?: string;
+  isReprint?: boolean;
 }
 
-/**
- * Printable, thermal-style receipt (~80mm). Uses semantic tokens for on-screen preview;
- * print mode forces black-on-white via global @media print rules.
- */
 export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt(
-  { order, originalReceiptNumber },
+  { order, originalReceiptNumber, isReprint },
   ref,
 ) {
   const { t, locale } = useI18n();
   const { store } = useStore();
-  const money = useMoney();
+  const seller = order.seller ?? store;
+  const money = (amount: number) => formatMoney(amount, seller?.currency, locale);
+  const original = order.originalReceiptNumber ?? originalReceiptNumber;
+  const timezone = order.seller?.timezone ?? store?.settings?.localization.timezone;
   const receiptSettings = store?.settings?.receipt;
 
   const isRefund = !!order.refundOfOrderId;
   const totalAbs = Math.abs(order.total);
   const subtotalAbs = Math.abs(order.subtotal);
 
-  const cashPay = order.payments.find((p) => p.method === "cash");
+  const cash = order.payments.filter(p => p.method === "cash" && p.tenderedAmount != null);
+  const tendered = cash.reduce((sum, p) => sum + cents(p.tenderedAmount ?? 0), 0);
+  const change = cash.reduce((sum, p) => sum + cents(p.changeAmount ?? 0), 0);
 
   return (
     <div
       ref={ref}
-      data-receipt
-      dir={locale === "ar" ? "rtl" : "ltr"}
-      className={`receipt mx-auto bg-white text-black p-4 text-[13px] leading-snug font-mono ${receiptSettings?.paperWidth === "58mm" ? "w-[232px]" : "w-[320px]"}`}
+      data-receipt={receiptSettings?.paperWidth === "58mm" ? "58mm" : "80mm"}
+      className="receipt mx-auto max-w-full bg-white p-3 text-[13px] leading-snug text-black [overflow-wrap:anywhere]"
     >
       <div className="text-center space-y-0.5">
-        {receiptSettings?.includeLogo && store?.logoUrl && (
-          <img src={store.logoUrl} alt="" className="mx-auto mb-1 h-12 max-w-32 object-contain" />
+        {receiptSettings?.includeLogo && seller?.logoUrl && (
+          <img src={seller.logoUrl} alt="" className="mx-auto mb-1 h-12 max-w-32 object-contain" />
         )}
-        <div className="font-bold text-base">{store?.name ?? t("app.name")}</div>
-        {receiptSettings?.includeAddress && store?.address && <div className="text-[11px]">{store.address}</div>}
-        {receiptSettings?.includePhone && store?.phone && <div className="text-[11px] num">{store.phone}</div>}
-        {receiptSettings?.includeTaxNumber && store?.taxNumber && <div className="text-[11px] num">{store.taxNumber}</div>}
+        <div className="font-bold text-base">{seller ? catalogName(seller, locale) : t("app.name")}</div>
+        {receiptSettings?.includeAddress && seller?.address && <div className="text-[11px]">{seller.address}</div>}
+        {receiptSettings?.includePhone && seller?.phone && <div className="text-[11px] num">{seller.phone}</div>}
+        {receiptSettings?.includeTaxNumber && seller?.taxNumber && <div className="text-[11px] num">{seller.taxNumber}</div>}
       </div>
 
       <div className="border-t border-dashed border-black my-2" />
 
       <div className="text-center font-bold text-sm">
         {isRefund ? t("receipt.refundTitle") : t("receipt.title")}
+        {isReprint && <div className="mt-1 border border-black text-xs">{t("receipt.copy")}</div>}
+        {order.status === "voided" && <div>{t("orders.status.voided")}</div>}
       </div>
 
       <div className="mt-2 grid grid-cols-2 gap-1 text-[12px]">
         <div className="text-start">{t("receipt.number")}</div>
         <div className="text-end num">{order.receiptNumber}</div>
         <div className="text-start">{t("receipt.date")}</div>
-        <div className="text-end num">{formatDateTime(order.createdAt, locale)}</div>
+        <div className="text-end num">{formatDateTime(order.createdAt, locale, timezone)}</div>
         {receiptSettings?.includeCashier && order.cashierName && (
           <>
             <div className="text-start">{t("receipt.cashier")}</div>
             <div className="text-end">{order.cashierName}</div>
           </>
         )}
-        {originalReceiptNumber && (
+        {original && (
           <>
             <div className="text-start">{t("receipt.refundReference")}</div>
-            <div className="text-end num">{originalReceiptNumber}</div>
+            <div className="text-end num">{original}</div>
           </>
         )}
+        {order.replacementReceiptNumber && <>
+          <div>{t("orders.return.replacementReceipt")}</div>
+          <bdi className="text-end">{order.replacementReceiptNumber}</bdi>
+        </>}
       </div>
 
       <div className="border-t border-dashed border-black my-2" />
@@ -84,15 +93,16 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
           {order.items.map((it) => (
             <tr key={it.id} className="align-top">
               <td className="text-start py-0.5">
-                <div>{it.name}</div>
+                <div>{catalogName(it, locale)}</div>
                 {it.modifiers.length > 0 && (
                   <div className="text-[10px] opacity-80">
-                    {it.modifiers.map((m) => m.name).join(" • ")}
+                    {it.modifiers.map(m => catalogName(m, locale) + (m.priceDelta ? " " + money(m.priceDelta) : "")).join(" • ")}
                   </div>
                 )}
-                <div className="text-[10px] opacity-80 num">{money(it.unitPrice)}</div>
+                <div className="text-[11px] num">{money(it.unitPrice)}</div>
+                {!!it.discountShare && <div className="text-[11px]">{t("receipt.discount")} <bdi>{money(it.discountShare)}</bdi></div>}
               </td>
-              <td className="text-end py-0.5 num">{Math.abs(it.quantity)}</td>
+              <td className="text-end py-0.5 num">{formatQuantity(Math.abs(it.quantity), it.unit, locale)}</td>
               <td className="text-end py-0.5 num">{money(Math.abs(it.lineTotal))}</td>
             </tr>
           ))}
@@ -113,25 +123,22 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
       <div className="border-t border-dashed border-black my-2" />
 
       <div className="space-y-1 text-[12px]">
-        {order.payments.map((p, i) => (
+        {order.payments.map(p => (
           <Row
-            key={i}
-            label={t(`receipt.method.${p.method}` as "receipt.method.cash")}
+            key={p.id}
+            label={t(`receipt.method.${p.method}`) + (p.terminalReference ? " · " + p.terminalReference : "")}
             value={(p.amount < 0 ? "- " : "") + money(Math.abs(p.amount))}
           />
         ))}
-        {cashPay?.tenderedAmount != null && (
-          <Row label={t("receipt.paid")} value={money(cashPay.tenderedAmount)} />
-        )}
-        {cashPay?.changeAmount != null && cashPay.changeAmount > 0 && (
-          <Row label={t("receipt.change")} value={money(cashPay.changeAmount)} />
-        )}
+        {cash.length > 0 && <Row label={t("receipt.paid")} value={money(tendered / 100)} />}
+        {change > 0 && <Row label={t("receipt.change")} value={money(change / 100)} />}
+        {isRefund && order.total === 0 && <p>{t("orders.qtyOnly")}</p>}
       </div>
 
       <div className="border-t border-dashed border-black my-2" />
 
       <div className="text-center text-[11px]">
-        {store?.settings?.receipt?.footerNote || t("receipt.thankYou")}
+        {(order.seller ? order.seller.footer : receiptSettings?.footerNote) || t("receipt.thankYou")}
       </div>
     </div>
   );

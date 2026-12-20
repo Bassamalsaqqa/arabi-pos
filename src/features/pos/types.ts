@@ -27,3 +27,10 @@ export interface PosCartSnapshot {
   /** Partial payments already taken (split tender). Empty for single-tender sales. */
   payments: PendingPayment[];
 }
+
+export interface TerminalState {
+  terminalConfirmed: boolean;
+  terminalReference: string;
+}
+
+export const unconfirmed = { terminalConfirmed: false, terminalReference: "" };

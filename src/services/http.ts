@@ -70,7 +70,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     reportApiReachability("online");
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
     reportApiReachability("offline");
     throw new ApiError(0, "API_UNAVAILABLE", "The API could not be reached. Changes remain blocked.");
   }

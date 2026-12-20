@@ -70,16 +70,22 @@ function intlLocale(locale: Locale, currency?: string) {
   return localeWithWesternDigits("en-US");
 }
 
-/** Format money using current store currency. Tabular numerals applied via .num class. */
+const moneyFormats = new Map<string, Intl.NumberFormat>();
 export function formatMoney(amount: number, currency = "ILS", locale: Locale = "ar") {
   try {
-    return toWesternDigits(new Intl.NumberFormat(intlLocale(locale, currency), {
-      style: "currency",
-      currency,
-      numberingSystem: "latn",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount));
+    const key = locale + currency;
+    let formatter = moneyFormats.get(key);
+    if (!formatter) {
+      formatter = new Intl.NumberFormat(intlLocale(locale, currency), {
+        style: "currency",
+        currency,
+        numberingSystem: "latn",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      moneyFormats.set(key, formatter);
+    }
+    return formatter.format(amount);
   } catch {
     return toWesternDigits(`${amount.toFixed(2)} ${currency}`);
   }
@@ -89,11 +95,12 @@ export function formatNumber(n: number, locale: Locale = "ar", options?: Intl.Nu
   return formatWesternNumber(n, intlLocale(locale), options);
 }
 
-export function formatDateTime(iso: string, locale: Locale = "ar") {
+export function formatDateTime(iso: string, locale: Locale = "ar", timeZone = "Asia/Hebron") {
   const d = new Date(iso);
   return toWesternDigits(new Intl.DateTimeFormat(intlLocale(locale), {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone,
     numberingSystem: "latn",
   }).format(d));
 }

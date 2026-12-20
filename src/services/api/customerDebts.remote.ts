@@ -5,8 +5,10 @@ import { createClientId } from "@/utils/runtime";
 const paymentKeys = new Map<string, string>();
 
 export const remoteCustomerDebtsApi = {
-  listCustomers: (options?: { search?: string; includeArchived?: boolean }) => {
+  listCustomers: (options?: { search?: string; includeArchived?: boolean; picker?: boolean; id?: string }) => {
     const query = new URLSearchParams();
+    if (options?.id) query.set("id", options.id);
+    if (options?.picker) query.set("picker", "1");
     if (options?.search) query.set("search", options.search);
     if (options?.includeArchived) query.set("includeArchived", "1");
     return apiRequest<Customer[]>(`customers${query.size ? `?${query}` : ""}`, { auth: "merchant" });

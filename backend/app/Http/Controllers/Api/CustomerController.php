@@ -25,13 +25,24 @@ class CustomerController extends Controller
         if (! $request->boolean('includeArchived')) {
             $query->where('active', true);
         }
-        if ($search = trim((string) $request->query('search'))) {
+        if ($request->filled('id')) {
+            $query->whereKey($request->string('id')->toString());
+        }
+        if (($search = trim((string) $request->query('search'))) !== '') {
             $query->where(fn (Builder $builder) => $builder
                 ->where('name', 'like', "%{$search}%")
                 ->orWhere('phone', 'like', "%{$search}%")
                 ->orWhere('email', 'like', "%{$search}%"));
         }
-        $customers = $accounts->enrich($query->orderBy('name')->limit(500)->get());
+        $query->orderBy('name')->orderBy('id');
+        if ($request->boolean('picker')) {
+            abort_unless($request->user()->tokenCan('pos.sell'), 403);
+            $customers = $query->where('active', true)->limit(20)->get([
+                'id', 'store_id', 'name', 'phone', 'active', 'credit_limit', 'payment_terms_days', 'total_debt', 'store_credit_balance',
+            ]);
+        } else {
+            $customers = $accounts->enrich($query->limit(500)->get());
+        }
 
         return response()->json(['data' => $customers->map(PosPayload::customer(...))->values()]);
     }

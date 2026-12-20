@@ -3,11 +3,11 @@ import { customers, customerDebts, customerStoreCreditMovements, orders } from "
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
 export const customerDebtsApi = {
-  listCustomers: (options?: { search?: string; includeArchived?: boolean }) => ok<Customer[]>(customers.filter((c) => {
+  listCustomers: (options?: { search?: string; includeArchived?: boolean; picker?: boolean; id?: string }) => ok<Customer[]>(customers.filter((c) => {
     const search = options?.search?.toLocaleLowerCase();
-    return c.storeId === getCurrentStoreId() && (options?.includeArchived || c.active) &&
+    return c.storeId === getCurrentStoreId() && (!options?.id || options.id === c.id) && (options?.includeArchived || c.active) &&
       (!search || [c.name, c.phone, c.email].some((value) => value?.toLocaleLowerCase().includes(search)));
-  }).map((c) => ({ ...c, aging: mockAging(c.id) }))),
+  }).slice(0, options?.picker ? 20 : undefined).map((c) => ({ ...c, aging: options?.picker ? undefined : mockAging(c.id) }))),
   createCustomer: (data: CustomerInput) => {
     const c: Customer = { ...data, id: uid("cu"), storeId: getCurrentStoreId(), totalDebt: 0, storeCreditBalance: 0, active: true };
     customers.push(c);

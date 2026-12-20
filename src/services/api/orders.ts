@@ -1,6 +1,9 @@
+import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
+import { prorate } from "@/features/pos/utils/refundPreview";
+import { mockQuote } from "./refunds.mock";
 import type { DiscountInput, Order, OrderItem, Payment, RecordReceiptReprintInput, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { orders, customers, customerDebts, customerStoreCreditMovements } from "./mockData";
-import { getCurrentStoreId, isToday, ok, uid } from "./_utils";
+import { getCurrentStore, getCurrentUser, getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
 export interface CreateOrderInput {
   idempotencyKey?: string;
@@ -30,7 +33,10 @@ export interface CreateRefundInput {
   cashSessionId: string;
   lines: RefundLineInput[];
   /** Method used to issue the refund. */
-  refundMethod: Payment["method"];
+  refundMethod: "original" | Payment["method"];
+  quoteId?: string;
+  terminalConfirmed?: boolean;
+  terminalReference?: string;
   customerId?: string;
   note?: string;
   reasonCode: ReturnReasonCode;
@@ -54,12 +60,6 @@ function nextReceiptNumber(prefix = "R") {
     return Math.max(max, numericPart);
   }, 0);
   return `${prefix}-${String(maxReceipt + 1).padStart(6, "0")}`;
-}
-
-function discountAmount(base: number, discount?: DiscountInput) {
-  if (!discount) return 0;
-  const amount = discount.type === "percentage" ? base * discount.value / 100 : discount.value;
-  return Math.min(Math.max(0, amount), base);
 }
 
 export const ordersApi = {
@@ -87,11 +87,11 @@ export const ordersApi = {
   refundedByItem: (originalOrderId: string) => {
     const map: Record<string, number> = {};
     for (const o of orders) {
-      if (o.refundOfOrderId !== originalOrderId) continue;
+      if (o.storeId !== getCurrentStoreId() || o.refundOfOrderId !== originalOrderId) continue;
       for (const it of o.items) {
         const k = it.refundOfOrderItemId;
         if (!k) continue;
-        map[k] = (map[k] || 0) + Math.abs(it.quantity);
+        map[k] = Math.round(((map[k] || 0) + Math.abs(it.quantity)) * 1000) / 1000;
       }
     }
     return ok(map);
@@ -101,27 +101,34 @@ export const ordersApi = {
       throw new Error("cashSessionId is required to create a completed POS order");
     }
 
-    const items: OrderItem[] = input.items.map((it) => {
-      const modSum = it.modifiers.reduce((s, m) => s + m.priceDelta, 0);
-      const lineTotal = (it.unitPrice + modSum) * it.quantity;
-      const lineDiscount = discountAmount(lineTotal, it.discount);
+    const items: OrderItem[] = input.items.map(it => {
+      const price = it.modifiers.reduce((sum, mod) => sum + cents(mod.priceDelta), cents(it.unitPrice));
+      const lineTotal = extendedPrice(price / 100, it.quantity);
       return {
-        id: uid("oi"),
-        productId: it.productId,
-        name: it.name,
-        unitPrice: it.unitPrice,
-        quantity: it.quantity,
-        modifiers: it.modifiers.map((modifier) => ({ ...modifier })),
-        lineTotal,
-        lineDiscount,
-        discount: it.discount,
+        ...it, id: uid("oi"), modifiers: it.modifiers.map(mod => ({ ...mod })), lineTotal,
+        lineDiscount: discountAmount(lineTotal, it.discount),
       };
     });
-    const subtotal = items.reduce((s, x) => s + x.lineTotal, 0);
-    const lineDiscounts = items.reduce((sum, item) => sum + (item.lineDiscount || 0), 0);
-    const orderDiscountAmount = discountAmount(subtotal - lineDiscounts, input.orderDiscount);
-    const discount = lineDiscounts + orderDiscountAmount;
-    const total = Math.max(0, subtotal - discount);
+    const gross = items.reduce((sum, x) => sum + cents(x.lineTotal), 0);
+    const lineDiscounts = items.reduce((sum, x) => sum + cents(x.lineDiscount ?? 0), 0);
+    const base = gross - lineDiscounts;
+    const orderDiscount = cents(discountAmount(base / 100, input.orderDiscount));
+    const subtotal = gross / 100;
+    const discount = (lineDiscounts + orderDiscount) / 100;
+    const total = (base - orderDiscount) / 100;
+    if (!(total > 0) || input.payments.reduce((sum, p) => sum + cents(p.amount), 0) !== cents(total)
+      || input.payments.some(p => p.amount <= 0 || (p.customerId && p.customerId !== input.customerId)
+        || (p.method === "card" && !p.terminalConfirmed))) throw new Error("Check payments");
+    let eligible = 0;
+    let allocated = 0;
+    for (const item of items) {
+      const line = cents(item.lineDiscount ?? 0);
+      eligible += cents(item.lineTotal) - line;
+      const target = prorate(orderDiscount, eligible, base);
+      item.orderDiscountShare = (target - allocated) / 100;
+      item.discountShare = (line + target - allocated) / 100;
+      allocated = target;
+    }
     const payments: Payment[] = input.payments.map((p) => ({ ...p, id: uid("pay") }));
     const debtByCustomer = new Map<string, number>();
     for (const payment of payments.filter((row) => row.method === "debt")) {
@@ -147,7 +154,14 @@ export const ordersApi = {
       if (!customer?.active) throw new Error("Customer is inactive or invalid for this store.");
       if (customer.storeCreditBalance < amount) throw new Error("Store credit payment exceeds the customer balance.");
     }
+    const store = getCurrentStore();
     const order: Order = {
+      seller: store ? {
+        name: store.name, nameAr: store.nameAr, phone: store.phone, address: store.address,
+        taxNumber: store.taxNumber, logoUrl: store.logoUrl, currency: store.currency,
+        timezone: store.settings?.localization.timezone, footer: store.settings?.receipt.footerNote,
+      } : undefined,
+      cashierName: getCurrentUser()?.name,
       id: uid("o"),
       storeId: getCurrentStoreId(),
       receiptNumber: nextReceiptNumber(),
@@ -169,7 +183,7 @@ export const ordersApi = {
       if (!cid) continue;
       const cust = customers.find((c) => c.id === cid);
       if (!cust) continue;
-      cust.totalDebt += dp.amount;
+      cust.totalDebt = (cents(cust.totalDebt) + cents(dp.amount)) / 100;
       customerDebts.unshift({
         id: uid("d"), storeId: getCurrentStoreId(), customerId: cid,
         customerName: cust?.name ?? "—", type: "charge", amount: dp.amount,
@@ -181,7 +195,7 @@ export const ordersApi = {
 
     for (const [customerId, amount] of creditByCustomer) {
       const customer = customers.find((row) => row.id === customerId)!;
-      customer.storeCreditBalance -= amount;
+      customer.storeCreditBalance = (cents(customer.storeCreditBalance) - cents(amount)) / 100;
       customerStoreCreditMovements.unshift({
         id: uid("sc"), storeId: getCurrentStoreId(), customerId, orderId: order.id,
         type: "redeem", amount, balanceAfter: customer.storeCreditBalance,
@@ -191,84 +205,40 @@ export const ordersApi = {
 
     return ok(order);
   },
+  quoteRefund: (input: CreateRefundInput) => ok(mockQuote(input)),
   refund: (input: CreateRefundInput) => {
-    const original = orders.find((o) => o.id === input.originalOrderId && o.storeId === getCurrentStoreId());
-    if (!original) throw new Error("original order not found");
-    if (original.refundOfOrderId) throw new Error("cannot refund a refund");
-    if (original.status === "voided") throw new Error("cannot refund a voided order");
-    if (input.mode === "exchange") {
-      const replacement = orders.find((o) =>
-        o.id === input.exchangeOrderId
-        && o.storeId === getCurrentStoreId()
-        && o.status === "completed"
-        && !o.refundOfOrderId
-        && o.id !== original.id
-      );
-      if (!replacement) throw new Error("a completed replacement sale is required");
-      if (orders.some((o) => o.exchangeOrderId === replacement.id)) {
-        throw new Error("replacement sale is already linked to an exchange");
-      }
-    }
-    // Already refunded quantities keyed by ORIGINAL ORDER ITEM ID.
-    const alreadyRefunded: Record<string, number> = {};
-    for (const o of orders) {
-      if (o.refundOfOrderId !== original.id) continue;
-      for (const it of o.items) {
-        const key = it.refundOfOrderItemId;
-        if (!key) continue;
-        alreadyRefunded[key] = (alreadyRefunded[key] || 0) + Math.abs(it.quantity);
-      }
-    }
-
-    const refundItems: OrderItem[] = [];
-    for (const line of input.lines) {
-      const orig = original.items.find((it) => it.id === line.orderItemId);
-      if (!orig) continue;
-      const remaining = orig.quantity - (alreadyRefunded[orig.id] || 0);
-      const qty = Math.min(line.quantity, remaining);
-      if (qty <= 0) continue;
-      refundItems.push({
-        id: uid("oi"),
-        productId: orig.productId,
-        name: orig.name,
-        unitPrice: orig.unitPrice,
-        quantity: -qty,
-        modifiers: orig.modifiers.map((m) => ({ ...m })),
-        lineTotal: -((orig.unitPrice + orig.modifiers.reduce((s, m) => s + m.priceDelta, 0)) * qty),
-        refundOfOrderItemId: orig.id,
-        returnDisposition: line.disposition,
-      });
-    }
-
-    if (refundItems.length === 0) throw new Error("nothing to refund");
-
-    const subtotal = refundItems.reduce((s, x) => s + x.lineTotal, 0); // negative
-    const total = subtotal; // no discount on refunds
-    const storeCreditCustomer = input.refundMethod === "store_credit"
-      ? customers.find((row) => row.id === (input.customerId ?? original.customerId) && row.storeId === getCurrentStoreId())
-      : undefined;
-    if (input.refundMethod === "store_credit" && !storeCreditCustomer?.active) {
-      throw new Error("Store credit refund requires an active customer.");
-    }
-
-    const refundPayment: Payment = {
-      id: uid("pay"),
-      method: input.refundMethod,
-      amount: total, // negative
-      ...(input.refundMethod === "debt" || input.refundMethod === "store_credit" ? { customerId: input.customerId ?? original.customerId } : {}),
-    };
-
+    const quote = mockQuote(input);
+    if (input.quoteId && quote.quoteId !== input.quoteId) throw new Error("Return changed");
+    if (quote.payments.some(p => p.method === "card") && !input.terminalConfirmed) throw new Error("Check card terminal");
+    const original = orders.find(o => o.id === input.originalOrderId && o.storeId === getCurrentStoreId())!;
+    const refundItems = quote.lines.map(line => {
+      const item = original.items.find(i => i.id === line.orderItemId)!;
+      return {
+        id: uid("oi"), productId: item.productId, name: item.name, nameAr: item.nameAr, unit: item.unit,
+        unitPrice: item.unitPrice, modifiers: item.modifiers.map(m => ({ ...m })),
+        quantity: -line.quantity, lineTotal: -line.amountCents / 100,
+        refundOfOrderItemId: item.id, returnDisposition: line.disposition,
+      };
+    });
+    const total = -quote.amountCents / 100;
     const refund: Order = {
       id: uid("o"),
       storeId: getCurrentStoreId(),
       receiptNumber: nextReceiptNumber("RF"),
       cashSessionId: input.cashSessionId,
       cashierId: input.cashierId,
-      items: refundItems,
-      subtotal,
+      items: refundItems, seller: original.seller, cashierName: getCurrentUser()?.name,
+      originalReceiptNumber: original.receiptNumber,
+      replacementReceiptNumber: orders.find(o => o.id === quote.exchangeOrderId)?.receiptNumber,
+      refundSources: quote.sources,
+      subtotal: total,
       discount: 0,
       total,
-      payments: [refundPayment],
+      payments: quote.payments.map(p => ({
+        id: uid("pay"), method: p.method, amount: -p.amountCents / 100,
+        ...(p.method === "card" ? { terminalReference: input.terminalReference } : {}),
+        ...(["debt", "store_credit"].includes(p.method) ? { customerId: quote.customerId } : {}),
+      })),
       status: "completed",
       customerId: input.customerId ?? original.customerId,
       createdAt: new Date().toISOString(),
@@ -281,43 +251,23 @@ export const ordersApi = {
     };
     orders.unshift(refund);
 
-    // Update original status & refundedAmount, computed PER ORIGINAL LINE ID.
-    original.refundedAmount = (original.refundedAmount || 0) + Math.abs(total);
-    const refundedThisCall: Record<string, number> = {};
-    for (const r of refundItems) {
-      const k = r.refundOfOrderItemId!;
-      refundedThisCall[k] = (refundedThisCall[k] || 0) + Math.abs(r.quantity);
-    }
-    const totalQty = original.items.reduce((s, it) => s + it.quantity, 0);
-    const refundedQty = original.items.reduce((s, it) => {
-      const done = (alreadyRefunded[it.id] || 0) + (refundedThisCall[it.id] || 0);
-      return s + Math.min(it.quantity, done);
-    }, 0);
-    original.status = refundedQty >= totalQty ? "refunded" : "partially_refunded";
-
-    // If refund issued via debt, reduce customer debt (negative charge).
-    if (input.refundMethod === "debt") {
-      const cid = input.customerId ?? original.customerId;
-      if (cid) {
-        const cust = customers.find((c) => c.id === cid);
-        if (cust) cust.totalDebt += total; // total is negative
-        customerDebts.unshift({
-          id: uid("d"), storeId: getCurrentStoreId(), customerId: cid,
-          customerName: cust?.name ?? "—", type: "payment", amount: Math.abs(total),
-          orderId: refund.id, createdAt: refund.createdAt, note: "مرتجع",
-        });
+    original.refundedAmount = (cents(original.refundedAmount ?? 0) + quote.amountCents) / 100;
+    original.status = quote.fullyReturned ? "refunded" : "partially_refunded";
+    const customer = customers.find(c => c.id === quote.customerId && c.storeId === original.storeId);
+    for (const { method, amountCents } of quote.payments) {
+      if (!customer) continue;
+      const movement = {
+        id: uid("movement"), storeId: original.storeId, customerId: customer.id,
+        orderId: refund.id, createdAt: refund.createdAt, amount: amountCents / 100, note: refund.receiptNumber,
+      };
+      if (method === "debt") {
+        customer.totalDebt = (cents(customer.totalDebt) - amountCents) / 100;
+        customerDebts.unshift({ ...movement, customerName: customer.name, type: "payment", balanceAfter: customer.totalDebt });
+      } else if (method === "store_credit") {
+        customer.storeCreditBalance = (cents(customer.storeCreditBalance) + amountCents) / 100;
+        customerStoreCreditMovements.unshift({ ...movement, type: "issue", balanceAfter: customer.storeCreditBalance });
       }
     }
-    if (input.refundMethod === "store_credit") {
-      const customer = storeCreditCustomer!;
-      customer.storeCreditBalance += Math.abs(total);
-      customerStoreCreditMovements.unshift({
-        id: uid("sc"), storeId: getCurrentStoreId(), customerId: customer.id, orderId: refund.id,
-        type: "issue", amount: Math.abs(total), balanceAfter: customer.storeCreditBalance,
-        createdAt: refund.createdAt, note: `Refund ${refund.receiptNumber}`,
-      });
-    }
-
     return ok(refund);
   },
   voidCompleted: (input: VoidOrderInput) => {

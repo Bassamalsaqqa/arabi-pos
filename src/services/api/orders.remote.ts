@@ -1,4 +1,4 @@
-import type { Order, RecordReceiptReprintInput } from "@/types";
+import type { Order, RecordReceiptReprintInput, RefundQuote } from "@/types";
 import { apiRequest } from "@/services/http";
 import { createClientId } from "@/utils/runtime";
 import type { CreateOrderInput, CreateRefundInput, VoidOrderInput } from "./orders";
@@ -42,6 +42,8 @@ export const remoteOrdersApi = {
       headers: { "Idempotency-Key": idempotencyKey, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
     });
   },
+  quoteRefund: (input: CreateRefundInput, signal?: AbortSignal) =>
+    apiRequest<RefundQuote>("orders/refunds/quote", { method: "POST", body: input, auth: "merchant", signal }),
   refund: async (input: CreateRefundInput): Promise<Order> => {
     const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined, approvalToken: undefined });
     const { idempotencyKey: _idempotencyKey, approvalToken, cashierId: _cashierId, ...body } = input;

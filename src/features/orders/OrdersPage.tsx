@@ -40,6 +40,7 @@ export default function OrdersPage() {
   const [filter, setFilter] = useState<"today" | "all">("today");
   const [search, setSearch] = useState("");
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+  const [newReceiptId, setNewReceiptId] = useState<string>();
   const [refundOrder, setRefundOrder] = useState<Order | null>(null);
   const [voidOrder, setVoidOrder] = useState<Order | null>(null);
   const [voidReason, setVoidReason] = useState("");
@@ -61,9 +62,13 @@ export default function OrdersPage() {
       qc.invalidateQueries();
       toast.success(t("orders.refundDialog.successful"));
       setRefundOrder(null);
+      setNewReceiptId(refund.id);
       setReceiptOrder(refund);
     },
-    onError: (e: unknown) => toast.error(String(e instanceof Error ? e.message : e)),
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: ["orders"] });
+      toast.error(t("orders.returnChange"));
+    },
   });
 
   const voidMut = useMutation({
@@ -80,8 +85,7 @@ export default function OrdersPage() {
 
   const requiresApproval = (ability: "pos.refund" | "pos.void") =>
     !abilities.includes("*")
-    && !abilities.includes(ability)
-    && store?.settings?.operations.permissionMode === "manager_pin_optional";
+    && !abilities.includes(ability);
 
   const requestRefund = (input: CreateRefundInput) => {
     if (requiresApproval("pos.refund")) {
@@ -196,18 +200,8 @@ export default function OrdersPage() {
       <ReceiptDialog
         order={receiptOrder}
         open={!!receiptOrder}
-        isReprint
-        onRecordReprint={async (input) => {
-          if (!receiptOrder) return;
-          try {
-            await api.orders.recordReprint(receiptOrder.id, input);
-            toast.success(t("receipt.reprintRecorded"));
-          } catch (error) {
-            toast.error(error instanceof Error ? error.message : String(error));
-            throw error;
-          }
-        }}
-        onClose={() => setReceiptOrder(null)}
+        isReprint={receiptOrder?.id !== newReceiptId}
+        onClose={() => { setReceiptOrder(null); setNewReceiptId(undefined); }}
         originalReceiptNumber={receiptOrder?.refundOfOrderId ? orderMap.get(receiptOrder.refundOfOrderId)?.receiptNumber : undefined}
       />
 
@@ -216,7 +210,7 @@ export default function OrdersPage() {
         open={!!refundOrder}
         onClose={() => setRefundOrder(null)}
         sessionId={session?.id}
-        cashierId={user?.id ?? "u_2"}
+        cashierId={user?.id}
         onSubmit={requestRefund}
         submitting={refundMut.isPending}
       />

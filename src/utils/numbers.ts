@@ -58,3 +58,17 @@ export function readQuantity(text: string, signed = false): number | null {
   const raw = signed && draft.startsWith("-") ? draft.slice(1) : draft;
   return /^(?:\d{1,9}(?:\.\d{0,3})?|\.\d{1,3})$/.test(raw) ? Number(draft) : null;
 }
+
+/** Keep the saved precision by switching small metric amounts to grams or millilitres. */
+export function formatQuantity(value: number, unit?: string, locale: Locale = "ar"): string {
+  const amount = Math.round(value * 1000);
+  const ar = locale === "ar";
+  if (unit === "kg" || unit === "liter") {
+    const small = amount % 10 !== 0 || (amount !== 0 && Math.abs(amount) < 1000);
+    const suffix = unit === "kg"
+      ? (small ? (ar ? "غ" : "g") : (ar ? "كغ" : "kg"))
+      : (small ? (ar ? "مل" : "ml") : (ar ? "لتر" : "L"));
+    return (small ? amount : amount / 1000) + " " + suffix;
+  }
+  return String(amount / 1000);
+}

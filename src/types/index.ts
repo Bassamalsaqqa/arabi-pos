@@ -384,6 +384,7 @@ export interface OrderItemModifier {
   groupId: ID;
   optionId: ID;
   name: string;
+  nameAr?: string;
   priceDelta: number;
 }
 
@@ -401,6 +402,8 @@ export interface OrderItem {
   id: ID;
   productId: ID;
   name: string;
+  nameAr?: string;
+  unit?: ProductUnit;
   unitPrice: number;
   quantity: number;
   modifiers: OrderItemModifier[];
@@ -408,6 +411,7 @@ export interface OrderItem {
   lineTotal: number;
   lineDiscount?: number;
   orderDiscountShare?: number;
+  discountShare?: number;
   discount?: DiscountInput;
   /** When this item is on a refund order, the original order item being refunded. */
   refundOfOrderItemId?: ID;
@@ -420,6 +424,8 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export interface Payment {
   id: ID;
+  terminalConfirmed?: boolean;
+  terminalReference?: string;
   method: PaymentMethod;
   /** Amount applied to the order total. */
   amount: number;
@@ -430,8 +436,45 @@ export interface Payment {
   customerId?: ID; // when method = "debt"
 }
 
+export interface RefundQuote {
+  quoteId: string;
+  amountCents: number;
+  lines: Array<{
+    orderItemId: ID;
+    quantity: number;
+    disposition: ReturnDisposition;
+    amountCents: number;
+    creditedCents: number;
+    remainingCents: number;
+    remainingQuantity: number;
+  }>;
+  sources: Partial<Record<PaymentMethod, number>>;
+  payments: Array<{ method: PaymentMethod; amountCents: number }>;
+  customerId?: ID;
+  fullyReturned: boolean;
+  alternate: boolean;
+  exchangeOrderId?: ID;
+  exchangeDifferenceCents?: number | null;
+}
+
 export interface Order {
   id: ID;
+  seller?: {
+    name: string;
+    nameAr?: string;
+    address?: string;
+    taxNumber?: string;
+    phone?: string;
+    logoUrl?: string;
+    currency: string;
+    timezone?: string;
+    footer?: string;
+  };
+  registerId?: ID;
+  heldOrderId?: ID;
+  originalReceiptNumber?: string;
+  replacementReceiptNumber?: string;
+  refundSources?: RefundQuote["sources"];
   storeId: ID;
   receiptNumber: string;
   cashSessionId?: ID;

@@ -15,7 +15,11 @@ export function lineUnitPrice(line: CartLine) {
 }
 
 export function lineTotal(line: CartLine) {
-  const gross = cents(lineUnitPrice(line)) * Math.round(line.quantity * 1000);
+  return extendedPrice(lineUnitPrice(line), line.quantity);
+}
+
+export function extendedPrice(price: number, quantity: number) {
+  const gross = cents(price) * Math.round(quantity * 1000);
   if (!Number.isSafeInteger(gross) || gross < 0) return NaN;
   return Math.round(gross / 1000) / 100;
 }

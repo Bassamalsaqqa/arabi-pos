@@ -423,22 +423,33 @@
 /* ============================
    Print: thermal-style receipt
    ============================ */
+[data-receipt="58mm"] { width: 58mm; }
+[data-receipt="80mm"] { width: 80mm; }
 @media print {
-  @page { size: 80mm auto; margin: 4mm; }
-  html, body { background: #ffffff !important; color: #000000 !important; }
-  body * { visibility: hidden !important; }
-  [data-receipt], [data-receipt] * { visibility: visible !important; }
-  [data-receipt] {
-    position: absolute !important;
-    inset-inline-start: 0 !important;
-    top: 0 !important;
-    width: 80mm !important;
-    box-shadow: none !important;
-    border: none !important;
-    background: #ffffff !important;
-    color: #000000 !important;
-    padding: 0 !important;
+  @page receipt { size: auto; margin: 0; }
+  body:has([data-receipt]) { page: receipt; }
+  body:has([data-receipt]) *:not(:has([data-receipt]), [data-receipt], [data-receipt] *) {
+    display: none !important;
   }
+  body:has([data-receipt]), body *:has([data-receipt]) {
+    position: static !important;
+    display: block !important;
+    transform: none !important;
+    animation: none !important;
+    overflow: visible !important;
+    width: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    max-width: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+    box-shadow: none !important;
+  }
+  [data-receipt], [data-receipt] * { visibility: visible !important; color: black !important; }
+  [data-receipt] { margin: 0 !important; padding: 2mm !important; }
+  [data-receipt] tr { break-inside: avoid; }
 }
 
 /* ============================
