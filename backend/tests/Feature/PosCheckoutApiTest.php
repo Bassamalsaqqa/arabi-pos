@@ -91,6 +91,46 @@ class PosCheckoutApiTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('error.fields.idempotencyKey.0', 'This idempotency key was already used for a different checkout.');
     }
 
+    public function test_legacy_sale_retry_is_read_only_and_checks_the_original_register_when_recorded(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $front = $this->withToken($token)->postJson('/api/v1/registers', ['name' => 'Front', 'code' => 'F1'])->assertCreated()->json('data.id');
+        $other = $this->postJson('/api/v1/registers', ['name' => 'Other', 'code' => 'F2'])->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/registers/select', ['registerId' => $front])->assertOk();
+        $sessionId = $this->openSession($token)['id'];
+
+        foreach (['card', 'cash'] as $method) {
+            $legacy = [
+                'cashSessionId' => $sessionId, 'note' => 'سوق الخليل',
+                'items' => [['productId' => $product->id, 'quantity' => 2, 'modifiers' => []]],
+                'payments' => [$method === 'cash' ? ['method' => 'cash', 'amount' => 20, 'tenderedAmount' => 50, 'changeAmount' => 30] : ['method' => 'card', 'amount' => 20]],
+            ];
+            $current = $legacy;
+            if ($method === 'card') {
+                $current['payments'][0]['terminalConfirmed'] = true;
+            }
+            $this->withHeader('Idempotency-Key', 'legacy-'.$method);
+            $id = $this->postJson('/api/v1/orders', $current)->assertCreated()->json('data.id');
+            DB::table('orders')->where('id', $id)->update([
+                'register_id' => null, 'seller_snapshot' => null,
+                'request_hash' => hash('sha256', json_encode($legacy, JSON_THROW_ON_ERROR)),
+            ]);
+
+            $this->postJson('/api/v1/orders', $legacy)->assertOk()->assertJsonPath('data.id', $id);
+            $this->postJson('/api/v1/orders', ['note' => 'Changed'] + $legacy)->assertUnprocessable();
+            $this->postJson('/api/v1/orders', ['expectedRegisterId' => $front] + $legacy)->assertUnprocessable();
+            $changed = $legacy;
+            $changed['items'][0]['expectedUnitPrice'] = 10;
+            $this->postJson('/api/v1/orders', $changed)->assertUnprocessable();
+        }
+        $this->postJson('/api/v1/registers/select', ['registerId' => $other])->assertOk();
+        $this->withHeader('Idempotency-Key', 'legacy-cash')->postJson('/api/v1/orders', $legacy)->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 2);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertEquals(6, $product->fresh()->stock_qty);
+        $this->assertSame(1, DB::table('cash_drawer_events')->where('type', 'sale')->count());
+    }
+
     public function test_invalid_cash_and_server_total_roll_back_every_write(): void
     {
         [, , $token, $product] = $this->fixture();

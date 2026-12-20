@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\BusinessAuditLog;
+use App\Models\CashDrawerEvent;
 use App\Models\CashSession;
 use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
@@ -39,7 +40,7 @@ class CheckoutService
             TicketRecovery::ensureOpen($store, 'sale', $user->id, $idempotencyKey);
             $existing = $store->orders()->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
             if ($existing) {
-                if ($existing->cashier_id !== $user->id || $existing->register_id !== $user->currentAccessToken()?->register_id || ! hash_equals($existing->request_hash, $hash)) {
+                if (! $this->matchesCheckout($existing, $store, $user, $input, $hash)) {
                     throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different checkout.']]);
                 }
 
@@ -151,6 +152,30 @@ class CheckoutService
 
             return [$order->load(['items.modifiers', 'payments']), true];
         }, 3);
+    }
+
+    private function matchesCheckout(Order $order, Store $store, User $user, array $input, string $hash): bool
+    {
+        if ($order->cashier_id !== $user->id || $order->refund_of_order_id !== null || $order->cash_session_id !== $input['cashSessionId']) {
+            return false;
+        }
+        if ($order->seller_snapshot !== null || $order->register_id !== null) {
+            return $order->register_id === $user->currentAccessToken()?->register_id && hash_equals($order->request_hash, $hash);
+        }
+
+        // Receipts predating seller snapshots validated cashSessionId first.
+        // Keep every field in the comparison. Only the sequence changes.
+        $legacy = ['cashSessionId' => $input['cashSessionId']] + $input;
+        if (array_key_exists('expectedRegisterId', $input) || ! hash_equals($order->request_hash, hash('sha256', json_encode($legacy, JSON_THROW_ON_ERROR)))) {
+            return false;
+        }
+
+        // Legacy sales recorded the register on cash drawer entries only.
+        $register = RegisterContext::forUser($user, $store, true);
+
+        return ! CashDrawerEvent::query()->where('store_id', $store->id)->where('cash_session_id', $order->cash_session_id)
+            ->where('type', 'sale')->where('source_type', 'payment')->whereIn('source_id', $order->payments()->select('id'))
+            ->whereNotNull('register_id')->where('register_id', '!=', $register?->id)->exists();
     }
 
     /** Only server-calculated fields reach these inserts. Preserve position across batches. */
