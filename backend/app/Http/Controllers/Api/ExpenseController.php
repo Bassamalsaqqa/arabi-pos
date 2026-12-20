@@ -32,7 +32,9 @@ class ExpenseController extends Controller
             $query->whereBetween('created_at', StoreTime::todayBoundsUtc($store));
         }
 
-        return response()->json(['data' => $query->get()->map($this->payload(...))->values()]);
+        $canReverse = $this->reversalWindow($store);
+
+        return response()->json(['data' => $query->get()->map(fn (Expense $expense) => $this->payload($expense, $canReverse($expense)))->values()]);
     }
 
     public function store(Request $request, Store $store): JsonResponse
@@ -80,7 +82,9 @@ class ExpenseController extends Controller
             return [$expense, true];
         }, 3);
 
-        return response()->json(['data' => $this->payload($expense)], $created ? 201 : 200);
+        $canReverse = $this->reversalWindow($store);
+
+        return response()->json(['data' => $this->payload($expense, $canReverse($expense))], $created ? 201 : 200);
     }
 
     public function destroy(Request $request, Store $store, string $expenseId): JsonResponse
@@ -97,6 +101,10 @@ class ExpenseController extends Controller
 
                 return;
             }
+            $canReverse = $this->reversalWindow($store);
+            if (! $canReverse($expense)) {
+                throw ValidationException::withMessages(['expensePeriod' => ['This expense belongs to a closed period.']]);
+            }
             if ($expense->payment_method === 'cash') {
                 $session = $this->ledger->active($store, $request->user(), $expense->cash_session_id);
                 $this->ledger->record(
@@ -105,9 +113,6 @@ class ExpenseController extends Controller
                     reasonCode: 'expense_reversed', reasonNote: $reason,
                     registerId: $request->user()->currentAccessToken()?->register_id,
                 );
-            } elseif ($expense->created_at->lt(StoreTime::todayBoundsUtc($store)[0]) ||
-                $store->cashSessions()->where('closed_at', '>=', $expense->created_at)->exists()) {
-                throw ValidationException::withMessages(['expenseId' => ['This expense belongs to a closed period.']]);
             }
             $expense->update(['reversal_reason' => $reason, 'reversed_by_user_id' => $request->user()->id]);
             $expense->delete();
@@ -117,11 +122,24 @@ class ExpenseController extends Controller
         return response()->json(['data' => ['ok' => true]]);
     }
 
-    private function payload(Expense $expense): array
+    /** One branch lookup for the whole list. Recompute under the posting lock on reversal. */
+    private function reversalWindow(Store $store): \Closure
+    {
+        $period = $store->cashSessions()->toBase()
+            ->selectRaw("MAX(CASE WHEN status = 'open' THEN id END) AS active_id, MAX(closed_at) AS closed_through")->first();
+        [$start, $end] = StoreTime::todayBoundsUtc($store);
+
+        return static fn (Expense $expense): bool => ! $expense->trashed() && ($expense->payment_method === 'cash'
+            ? $period->active_id !== null && $expense->cash_session_id === $period->active_id
+            : $expense->created_at->betweenIncluded($start, $end)
+                && ($period->closed_through === null || $expense->created_at->toDateTimeString() > $period->closed_through));
+    }
+
+    private function payload(Expense $expense, bool $canReverse): array
     {
         return [
             'id' => $expense->id, 'storeId' => $expense->store_id,
-            'cashSessionId' => $expense->cash_session_id, 'category' => $expense->category,
+            'cashSessionId' => $expense->cash_session_id, 'category' => $expense->category, 'canReverse' => $canReverse,
             'amount' => $expense->amount, 'paymentMethod' => $expense->payment_method,
             'note' => $expense->note, 'createdAt' => $expense->created_at->toISOString(),
             'createdByUserId' => $expense->created_by_user_id,

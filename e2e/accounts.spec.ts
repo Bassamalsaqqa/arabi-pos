@@ -122,3 +122,39 @@ test("Arabic supplier, purchase bill and partial payment affect the payable and 
   const bills = await request.get(base + "/supplier-bills", { headers });
   expect((await bills.json()).data).toHaveLength(1);
 });
+
+test("Arabic expenses explain a closed period and only cash changes the drawer", async ({ page, request }) => {
+  const { headers, session } = await shop(request);
+  const post = async (path: string, data: object) => {
+    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).data;
+  };
+  const { id } = await post("/cash-sessions", { openingFloat: 100 });
+  for (const [paymentMethod, category] of [["cash", "مياه"], ["card", "اتصالات"], ["transfer", "توصيل"]]) {
+    await post("/expenses", { category, paymentMethod, reference: "M-189", cashSessionId: id, amount: 2.75 });
+  }
+  await page.setViewportSize({ width: 360, height: 740 });
+  await visit(page, session.token, "/expenses", "ar");
+  const reverse = page.getByRole("button", { name: /^عكس المصروف/ });
+  await expect(reverse).toHaveCount(3);
+  await expect(page.getByRole("main")).toContainText("8.25");
+  await evidence(page, "expenses-before-ar");
+  await page.getByRole("button", { name: "عكس المصروف · اتصالات" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("سبب العكس").fill("مكرّر");
+  const path = "/cash-sessions/" + id;
+  const stats = (await (await request.get(base + path + "/stats", { headers })).json()).data;
+  expect(stats.expectedCash).toBe(97.25);
+  await post(path + "/close", { review: stats.review, closingAmount: 97.25 });
+  const submit = dialog.getByRole("button", { name: "عكس المصروف" });
+  await submit.click();
+  await expect(dialog.getByRole("alert")).toContainText("أُغلقت الفترة");
+  await expect(submit).toBeDisabled();
+  await dialog.locator("[data-popup-close]").click();
+  await page.reload();
+  await expect(page.getByRole("main")).toContainText("8.25");
+  await expect(reverse).toHaveCount(0);
+  await expect(page.getByText("فترة مغلقة", { exact: true })).toHaveCount(3);
+  await evidence(page, "expenses-closed-ar");
+});

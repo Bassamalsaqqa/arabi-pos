@@ -17,6 +17,39 @@ class DrawerAccountingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_expense_history_and_reversal_both_observe_the_same_closed_period(): void
+    {
+        [$store, , $token] = $this->fixture();
+        $id = $this->openSession($token)['id'];
+        $path = '/api/v1/expenses';
+        $ids = [];
+        foreach (['cash', 'card', 'transfer', 'other'] as $method) {
+            $ids[$method] = $this->postJson($path, [
+                'category' => $method, 'amount' => 2.75, 'paymentMethod' => $method, 'cashSessionId' => $id, 'reference' => 'E-1',
+            ], ['Idempotency-Key' => $method])->assertCreated()->json('data.id');
+        }
+        $current = $this->getJson($path.'?today=1')->assertOk()->json('data');
+        $this->assertSame([true, true, true, true], array_column($current, 'canReverse'));
+        $this->postJson("/api/v1/cash-sessions/$id/close", ['review' => $this->drawerReview($id), 'closingAmount' => 97.25])
+            ->assertOk()->assertJsonPath('data.difference', 0);
+        $closed = $this->getJson($path.'?today=1')->assertOk()->json('data');
+        $this->assertSame([false, false, false, false], array_column($closed, 'canReverse'));
+        foreach ($ids as $expenseId) {
+            $this->deleteJson($path.'/'.$expenseId, ['reason' => 'Recheck after close'])
+                ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expensePeriod']]]);
+        }
+        $this->travel(2)->seconds();
+        $after = $this->postJson($path, [
+            'category' => 'New delivery', 'amount' => 2.75, 'paymentMethod' => 'card', 'reference' => 'E-2',
+        ], ['Idempotency-Key' => 'after'])->assertCreated()->assertJsonPath('data.canReverse', true)->json('data.id');
+        $this->travel(1)->day();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.0.id', $after)->assertJsonPath('data.0.canReverse', false);
+        $this->deleteJson($path.'/'.$after, ['reason' => 'Previous day'])->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['expensePeriod']]]);
+        $this->assertSame(5, $store->expenses()->count());
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+    }
+
     public function test_an_interrupted_manual_movement_can_be_verified_once_even_after_close(): void
     {
         [$store, $owner, $token] = $this->fixture();

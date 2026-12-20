@@ -15,6 +15,8 @@ export function useLedger() {
     if (fields?.review || (error instanceof Error && error.message === "session/changed")) return t("drawer.changed");
     if (fields?.approval) return t("ledger.approval");
     if (fields?.varianceReason || (error instanceof Error && error.message === "session/reason")) return t("drawer.reasonRequired");
+    if (fields?.expensePeriod || (error instanceof Error && error.message === "expense/closed")) return t("expense.closedError");
+    if (fields?.expenseId || (error instanceof Error && error.message === "expense/reversed")) return t("expense.alreadyReversed");
     if (fields?.register || fields?.cashSessionId) return t("ledger.closed");
     if (fields?.session) return t("drawer.sessionChanged");
     if (fields?.reconcile) return t("purchase.review");

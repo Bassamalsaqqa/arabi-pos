@@ -755,6 +755,7 @@ export interface HeldOrder {
 export type ExpensePaymentMethod = "cash" | "card" | "transfer" | "other";
 
 export interface Expense {
+  canReverse?: boolean;
   id: ID;
   storeId: ID;
   cashSessionId?: ID;

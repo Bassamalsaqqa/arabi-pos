@@ -19,7 +19,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
 import type { Expense, ExpensePaymentMethod } from "@/types";
 import { readMoney } from "@/utils/numbers";
-import { storeDay } from "@/utils/storeTime";
+import { ApiError } from "@/services/http";
 
 export default function ExpensesPage() {
   const { t, locale } = useI18n();
@@ -30,8 +30,7 @@ export default function ExpensesPage() {
   const [includeReversed, showReversed] = useState(false);
   const [editing, setEditing] = useState<Expense | "new">();
   const list = useQuery({ queryKey: ["expenses", { today, includeReversed }],
-    queryFn: () => api.expenses.list({ today, includeReversed }), staleTime: 0 });
-  const session = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, staleTime: 0 });
+    queryFn: () => api.expenses.list({ today, includeReversed }), staleTime: 0, refetchOnWindowFocus: true });
   const active = list.data?.filter(e => !e.reversedAt) ?? [];
   const total = (cashOnly = false) => active.reduce((sum, e) => sum + (cashOnly && e.paymentMethod !== "cash" ? 0 : Math.round(e.amount * 100)), 0) / 100;
 
@@ -57,19 +56,18 @@ export default function ExpensesPage() {
           ]} />
           <ul className="surface-panel divide-y">
             {list.data.map(e => {
-              const reversible = !e.reversedAt && (e.paymentMethod === "cash"
-                ? session.data?.id === e.cashSessionId && session.isSuccess
-                : storeDay(zone, e.createdAt) === storeDay(zone));
+              const reversible = !e.reversedAt && e.canReverse === true;
               return (
                 <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
                     <h2 className="font-semibold">{e.category}</h2>
                     <p className="text-sm text-muted-foreground">{t(`expenses.method.${e.paymentMethod}`)} · <bdi>{formatDateTime(e.createdAt, locale, zone)}</bdi></p>
                     {(e.reference || e.note) && <p className="text-sm">{[e.reference, e.note].filter(Boolean).join(" · ")}</p>}
+                    {!e.reversedAt && e.canReverse === false && <span className="text-sm text-muted-foreground">{t("expense.periodClosed")}</span>}
                     {e.reversedAt && <p className="text-sm font-medium">{t("ledger.reversed")} · {e.reversalReason}</p>}
                   </div>
                   <bdi className={`num text-lg font-bold ${e.reversedAt ? "text-muted-foreground line-through" : ""}`}>{money(e.amount)}</bdi>
-                  {reversible && <Button variant="ghost" size="icon" aria-label={t("expense.reverse") + " · " + e.category}
+                  {reversible && <Button disabled={list.isFetching} variant="ghost" size="icon" aria-label={t("expense.reverse") + " · " + e.category}
                     title={t("expense.reverse")} onClick={() => setEditing(e)}><Undo2 /></Button>}
                 </li>
               );
@@ -80,6 +78,11 @@ export default function ExpensesPage() {
         categories={[...new Set(active.map(e => e.category))].slice(0, 12)} onClose={() => setEditing(undefined)} />}
     </PageContainer>
   );
+}
+
+function isClosed(error: Error | null) {
+  return !!error && ((error instanceof ApiError && !!(error.fields?.expensePeriod || error.fields?.expenseId))
+    || error.message === "expense/closed" || error.message === "expense/reversed");
 }
 
 function ExpenseDialog({ original, categories, onClose }: { original?: Expense; categories: string[]; onClose: () => void }) {
@@ -106,7 +109,9 @@ function ExpenseDialog({ original, categories, onClose }: { original?: Expense; 
         cashSessionId: method === "cash" ? session.data?.id : undefined });
     },
     onSuccess: () => { void refresh(); onClose(); },
+    onError: error => { if (original && isClosed(error)) void refresh(); },
   });
+  const closed = isClosed(save.error);
   return (
     <Dialog open onOpenChange={next => !next && !save.isPending && onClose()}>
       <DialogContent className="max-w-md">
@@ -135,7 +140,7 @@ function ExpenseDialog({ original, categories, onClose }: { original?: Expense; 
         {save.isError && <p role="alert" className="text-destructive">{explain(save.error)}</p>}
         <DialogFooter className="sticky bottom-0 bg-card pt-2">
           <Button variant="outline" disabled={save.isPending} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button size="lg" disabled={!ready || save.isPending} onClick={() => save.mutate()}>
+          <Button size="lg" disabled={!ready || save.isPending || closed} onClick={() => save.mutate()}>
             {t(save.isPending ? "common.loading" : original ? "expense.reverse" : "common.save")}
           </Button>
         </DialogFooter>
