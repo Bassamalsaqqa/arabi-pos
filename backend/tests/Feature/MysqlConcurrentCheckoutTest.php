@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Api\CashSessionController;
 use App\Models\CashSession;
 use App\Models\Category;
 use App\Models\Product;
@@ -10,7 +11,9 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CheckoutService;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Concurrency;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
@@ -43,6 +46,35 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseCount('payments', 1);
         $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 1]);
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id, 'delta' => -1, 'reason' => 'sale']);
+    }
+
+    public function test_drawer_reads_a_single_snapshot_while_a_cashier_commits(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MySQL-only concurrency test.');
+        }
+        [$store, $user, $session, $product] = $this->fixture();
+        $input = [
+            'cashSessionId' => $session->id,
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+        ];
+        $task = fn (): string => app(CheckoutService::class)->complete(
+            Store::findOrFail($store->id), User::findOrFail($user->id), $input, 'sale-mid-report',
+        )[0]->id;
+        $posted = false;
+        DB::listen(function ($event) use (&$posted, $task): void {
+            if (! $posted && str_contains($event->sql, 'AS documents')) {
+                $posted = true;
+                Concurrency::driver('process')->run([$task]);
+            }
+        });
+        $read = fn () => app(CashSessionController::class)->stats(Request::create('/'), $store, $session->id)->getData(true)['data'];
+        $before = $read();
+        $this->assertTrue($posted);
+        $this->assertSame([0, 0, 0], [$before['orders'], $before['cashSales'], $before['expectedCash']]);
+        $after = $read();
+        $this->assertSame([1, 10, 10], [$after['orders'], $after['cashSales'], $after['expectedCash']]);
     }
 
     /** @return array{Store, User, CashSession, Product} */

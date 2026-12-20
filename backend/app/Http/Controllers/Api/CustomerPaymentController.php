@@ -9,9 +9,11 @@ use App\Models\CustomerDebtMovement;
 use App\Models\CustomerPaymentSequence;
 use App\Models\Store;
 use App\Support\CashDrawerLedger;
+use App\Support\CustomerAccountService;
 use App\Support\Money;
 use App\Support\PosPayload;
 use App\Support\Posting;
+use App\Support\StoreDefaults;
 use App\Support\StoreTime;
 use App\Support\TicketInput;
 use Carbon\CarbonImmutable;
@@ -23,7 +25,7 @@ use Illuminate\Validation\ValidationException;
 
 final class CustomerPaymentController extends Controller
 {
-    public function __construct(private readonly CashDrawerLedger $ledger) {}
+    public function __construct(private readonly CashDrawerLedger $ledger, private readonly CustomerAccountService $accounts) {}
 
     public function opening(Request $request, Store $store, string $customerId): JsonResponse
     {
@@ -81,6 +83,10 @@ final class CustomerPaymentController extends Controller
             $customer = $store->customers()->whereKey($customerId)->where('active', true)->lockForUpdate()->firstOrFail();
             $original = $movementId ? $this->reversible($store, $customer, $movementId, $request) : null;
             $method = $original?->method ?? $data['method'] ?? null;
+            $tenders = array_replace(StoreDefaults::settings($store)['payments'], $store->settings['payments'] ?? []);
+            if ($source === 'collection' && in_array($method, ['cash', 'card'], true) && ! $tenders[$method.'Enabled']) {
+                throw ValidationException::withMessages(['method' => ['This collection method is disabled.']]);
+            }
             $session = $method === 'cash'
                 ? $this->ledger->active($store, $user, $original?->cash_session_id ?? $data['cashSessionId'] ?? null)
                 : null;
@@ -94,12 +100,17 @@ final class CustomerPaymentController extends Controller
             if ($balance < 0 || $balance > Money::MAX_CENTS) {
                 throw ValidationException::withMessages(['amount' => ['The amount exceeds the available balance.']]);
             }
+            $receipt = [
+                'customerName' => $customer->name, 'operatorName' => $user->name, 'branchName' => $store->name,
+                'originalReference' => $original?->reference_number,
+                'invoices' => $collect ? $this->accounts->collectionSources($customer, $amount) : [],
+            ];
             $customer->update(['total_debt' => Money::decimal($balance)]);
             $opening = $source === 'opening';
             $entry = $customer->debtMovements()->create([
                 'store_id' => $store->id, 'created_by_user_id' => $user->id,
                 'idempotency_key' => $key, 'request_hash' => $hash,
-                'reference_number' => $this->nextReference($store, $source),
+                'receipt_snapshot' => $receipt, 'reference_number' => $this->nextReference($store, $source),
                 'source' => $source, 'method' => $method, 'type' => $collect ? 'payment' : 'charge',
                 'effective_date' => $data['effectiveDate'] ?? StoreTime::today($store),
                 'due_at' => $opening ? CarbonImmutable::parse($data['effectiveDate'], StoreTime::timezone($store))
@@ -134,6 +145,13 @@ final class CustomerPaymentController extends Controller
         $last = $customer->debtMovements()->where('store_id', $store->id)->latest()->orderByDesc('id')->lockForUpdate()->first();
         if ($last?->id !== $id || $last->source !== 'collection' || Money::cents($last->balance_after) !== Money::cents($customer->total_debt)) {
             throw ValidationException::withMessages(['movement' => ['Only the latest unreversed collection can be reversed.']]);
+        }
+        $invoices = $last->receipt_snapshot['invoices'] ?? null;
+        if ($invoices === null || ($invoices && $customer->orders()->where('store_id', $store->id)
+            ->whereIn('id', array_keys($invoices))->lockForUpdate()->get(['id', 'status', 'refunded_amount'])
+            ->filter(fn ($order) => $order->status !== 'voided' &&
+                Money::cents($order->refunded_amount) === $invoices[$order->id]['returnedCents'])->count() !== count($invoices))) {
+            throw ValidationException::withMessages(['movement' => ['A return already used this payment. Check the linked receipt.']]);
         }
         if ($last->method === 'card' && ! $request->boolean('terminalConfirmed')) {
             throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm the refund on the card terminal.']]);

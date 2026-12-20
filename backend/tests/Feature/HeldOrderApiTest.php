@@ -77,7 +77,7 @@ class HeldOrderApiTest extends TestCase
         $this->withToken($token)->getJson('/api/v1/held-orders/'.$held['id'])
             ->assertOk()->assertJsonPath('data.status', 'active');
         $this->getJson('/api/v1/held-orders/'.$held['id'])->assertOk()->assertJsonPath('data.status', 'active');
-        $session = $this->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
+        $session = $this->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
         $payload = [
             'cashSessionId' => $session['id'], 'heldOrderId' => $held['id'],
             'items' => [['productId' => $product->id, 'quantity' => 1, 'expectedUnitPrice' => 10]],
@@ -100,7 +100,7 @@ class HeldOrderApiTest extends TestCase
     public function test_lost_checkout_response_is_scoped_and_never_creates_a_second_order(): void
     {
         [, , $token, $product] = $this->fixture('lost-response');
-        $session = $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
         $path = '/api/v1/orders/checkout-result?cashSessionId='.$session['id'];
         $this->withHeader('Idempotency-Key', 'lost-key')->getJson($path)->assertOk()->assertJsonPath('data', null);
         $basket = ['cashSessionId' => $session['id'], 'items' => [['productId' => $product->id, 'quantity' => 1]],

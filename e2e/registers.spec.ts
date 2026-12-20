@@ -44,7 +44,7 @@ for (const count of [0, 1, 2]) {
 
 test("a new operator must choose an active register before taking payment on a shared shift", async ({ page, request }) => {
   const { headers, login } = await shop(request);
-  const opening = await request.post(base + "/cash-sessions", { headers, data: { openingFloat: 0 } });
+  const opening = await request.post(base + "/cash-sessions", { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 } });
   expect(opening.ok()).toBeTruthy();
   const register = await request.post(base + "/registers", { headers, data: { name: "Front", code: "REG-1" } });
   const id = (await register.json()).data.id;

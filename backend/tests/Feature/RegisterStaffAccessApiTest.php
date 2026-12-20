@@ -74,11 +74,11 @@ class RegisterStaffAccessApiTest extends TestCase
         [$store, , $token] = $this->fixture();
         $register = $this->registerAndSelect($token);
         $this->withToken($token)->patchJson("/api/v1/registers/$register", ['active' => false])->assertOk();
-        $this->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
+        $this->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
         $this->flushHeaders();
         Auth::forgetGuards();
         $fresh = $this->postJson('/api/v1/auth/login', ['companyCode' => 'register-shop', 'username' => 'owner', 'password' => 'password123'])->json('data.token');
-        $this->withToken($fresh)->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
+        $this->withToken($fresh)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
         $this->assertDatabaseCount('cash_sessions', 0);
     }
 

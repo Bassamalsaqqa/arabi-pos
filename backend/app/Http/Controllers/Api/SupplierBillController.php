@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
+use App\Models\CashDrawerEvent;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\SupplierBill;
@@ -132,7 +133,12 @@ class SupplierBillController extends Controller
             $bill = $store->supplierBills()->whereKey($billId)->lockForUpdate()->firstOrFail();
             $existing = $bill->payments()->where('idempotency_key', $key)->first();
             if ($existing) {
-                Posting::assertRetry($existing->request_hash, $hash);
+                $sameActor = $existing->created_by_user_id === $request->user()->id;
+                $sameRegister = $existing->method !== 'cash' || CashDrawerEvent::where('store_id', $store->id)
+                    ->where('source_type', 'supplier_bill_payment')->where('source_id', $existing->id)
+                    ->where('register_id', $request->user()->currentAccessToken()?->register_id)->exists();
+                $legacy = $sameActor && $sameRegister ? $request->only(['amount', 'method', 'cashSessionId', 'note']) : null;
+                Posting::assertRetry($existing->request_hash, $hash, $legacy);
 
                 return [$bill->load('payments'), false];
             }

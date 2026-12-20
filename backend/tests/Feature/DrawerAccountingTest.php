@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\CashDrawerEvent;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Store;
+use App\Models\SupplierBillPayment;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -134,7 +136,7 @@ class DrawerAccountingTest extends TestCase
         [$store, , $token] = $this->fixture();
         $session = $this->openSession($token)['id'];
         $expense = ['paymentMethod' => 'cash', 'cashSessionId' => $session, 'category' => 'Power', 'reference' => 'E1', 'amount' => 12.45];
-        $this->postJson('/api/v1/expenses', $expense)->assertUnprocessable();
+        $this->withoutHeader('Idempotency-Key')->postJson('/api/v1/expenses', $expense)->assertUnprocessable();
         $id = $this->withHeader('Idempotency-Key', 'expense')->postJson('/api/v1/expenses', $expense)->assertCreated()->json('data.id');
         $this->postJson('/api/v1/expenses', $expense)->assertOk()->assertJsonPath('data.id', $id);
         $this->postJson('/api/v1/expenses', ['amount' => 1] + $expense)->assertUnprocessable();
@@ -166,6 +168,90 @@ class DrawerAccountingTest extends TestCase
         $this->postJson($path, ['denominations' => [['value' => 1, 'count' => 0]]])->assertOk()->assertJsonPath('data.difference', 0);
     }
 
+    public function test_a_collection_cannot_be_paid_back_twice_after_a_cash_or_credit_return(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token)['id'];
+        $expected = 100;
+        foreach (['cash', 'store_credit'] as $method) {
+            $customer = $store->customers()->create(['name' => 'Nour', 'active' => true]);
+            $sale = $this->withHeader('Idempotency-Key', 'sale-'.$method)->postJson('/api/v1/orders', [
+                'cashSessionId' => $session, 'customerId' => $customer->id,
+                'items' => [['productId' => $product->id, 'quantity' => 2]],
+                'payments' => [['method' => 'debt', 'amount' => 20, 'customerId' => $customer->id]],
+            ])->assertCreated()->json('data');
+            $url = "/api/v1/customers/{$customer->id}/payments";
+            $payment = $this->withHeader('Idempotency-Key', 'collect-'.$method)->postJson($url, [
+                'method' => 'cash', 'amount' => 20, 'cashSessionId' => $session,
+            ])->assertCreated()->json('data.id');
+            $refund = $this->quotedRefund([
+                'originalOrderId' => $sale['id'], 'cashSessionId' => $session,
+                'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => $method === 'cash' ? 2 : 1, 'disposition' => 'restock']],
+                'refundMethod' => $method, 'mode' => 'refund', 'reason' => 'Customer paid debt', 'reasonCode' => 'changed_mind',
+            ]);
+            $this->withHeader('Idempotency-Key', 'refund-'.$method)->postJson('/api/v1/orders/refunds', $refund)->assertCreated();
+            $this->withHeader('Idempotency-Key', 'second-'.$method)->postJson($url.'/'.$payment.'/reverse', ['reason' => 'Delayed correction'])->assertUnprocessable();
+            $expected += $method === 'cash' ? 0 : 20;
+            $this->getJson("/api/v1/cash-sessions/$session/stats")->assertJsonPath('data.expectedCash', $expected);
+            $this->assertDatabaseHas('customers', ['id' => $customer->id, 'total_debt' => 0, 'store_credit_balance' => $method === 'cash' ? 0 : 10]);
+            $this->assertSame(2, $customer->debtMovements()->count());
+        }
+    }
+
+    public function test_receipt_identity_survives_renames_and_a_tender_disabled_after_collection(): void
+    {
+        [$store, $owner, $token] = $this->fixture();
+        $customer = $store->customers()->create(['name' => 'Sam', 'active' => true, 'total_debt' => 20]);
+        $session = $this->openSession($token)['id'];
+        $url = "/api/v1/customers/{$customer->id}/payments";
+        $payload = ['method' => 'cash', 'amount' => 10, 'cashSessionId' => $session];
+        $receipt = $this->withHeader('Idempotency-Key', 'cash-receipt')->postJson($url, $payload)->assertCreated()->json('data');
+        $customer->update(['name' => 'Mona']);
+        $owner->update(['name' => 'Ali']);
+        $store->update(['name' => 'New', 'settings' => ['payments' => ['cardEnabled' => false, 'cashEnabled' => false]]]);
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('data.customerName', 'Sam')->assertJsonPath('data.operatorName', 'Owner')
+            ->assertJsonPath('data.branchName', 'Store')->assertJsonPath('data.id', $receipt['id']);
+        $this->withHeader('Idempotency-Key', 'disabled-cash')->postJson($url, $payload)->assertUnprocessable();
+        $this->withHeader('Idempotency-Key', 'disabled-card')->postJson($url, ['method' => 'card', 'terminalConfirmed' => true, 'amount' => 10])->assertUnprocessable();
+        $this->assertSame(1, $customer->debtMovements()->count());
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+    }
+
+    public function test_replaying_an_opening_after_close_never_reopens_the_drawer(): void
+    {
+        [, , $token] = $this->fixture();
+        $path = '/api/v1/cash-sessions';
+        $this->withToken($token)->postJson($path, ['openingFloat' => 0])->assertUnprocessable();
+        $id = $this->withHeader('Idempotency-Key', 'single-opening')->postJson($path, ['openingFloat' => 0])->assertCreated()->json('data.id');
+        $this->postJson($path.'/'.$id.'/close', ['closingAmount' => 0])->assertOk();
+        $this->postJson($path, ['openingFloat' => 0])->assertOk()->assertJsonPath('data.status', 'closed');
+        $this->assertDatabaseCount('cash_sessions', 1);
+    }
+
+    public function test_retries_recover_pre_upgrade_cash_documents_for_the_same_operator(): void
+    {
+        [$store, , $token] = $this->fixture();
+        $session = $this->openSession($token)['id'];
+        $data = ['type' => 'pay_in', 'amount' => 1.05, 'reasonCode' => 'change'];
+        $url = "/api/v1/cash-sessions/$session/events";
+        $event = $this->withHeader('Idempotency-Key', 'old-event')->postJson($url, $data)->assertCreated()->json('data.id');
+        CashDrawerEvent::whereKey($event)->update(['request_hash' => hash('sha256', json_encode($data))]);
+        $this->postJson($url, $data)->assertOk()->assertJsonPath('data.id', $event);
+        $this->postJson($url, ['amount' => 2] + $data)->assertUnprocessable();
+        $this->postJson('/api/v1/cash-sessions/other/events', $data)->assertUnprocessable();
+
+        $supplier = $store->suppliers()->create(['name' => 'Bakery']);
+        $bill = $this->withHeader('Idempotency-Key', 'bill')->postJson('/api/v1/supplier-bills', [
+            'supplierId' => $supplier->id, 'totalAmount' => 20,
+        ])->assertCreated()->json('data.id');
+        $pay = ['amount' => 10, 'method' => 'cash', 'cashSessionId' => $session];
+        $url = "/api/v1/supplier-bills/$bill/payments";
+        $payment = $this->withHeader('Idempotency-Key', 'old-payment')->postJson($url, $pay)->assertCreated()->json('data.payments.0.id');
+        SupplierBillPayment::whereKey($payment)->update(['request_hash' => hash('sha256', json_encode($pay))]);
+        $this->postJson($url, $pay)->assertOk()->assertJsonCount(1, 'data.payments')->assertJsonPath('data.remainingAmount', 10);
+        $this->assertDatabaseCount('cash_drawer_events', 3);
+    }
+
     private function sale(string $token, string $sessionId, Product $product, string $method, int $quantity, ?string $customerId = null): array
     {
         $total = $quantity * 10 - 2;
@@ -193,7 +279,7 @@ class DrawerAccountingTest extends TestCase
 
     private function openSession(string $token): array
     {
-        return $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])
+        return $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])
             ->assertCreated()->json('data');
     }
 

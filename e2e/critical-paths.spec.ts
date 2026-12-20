@@ -11,7 +11,7 @@ async function merchantSetup(request: APIRequestContext) {
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
   const current = await request.get(`${apiBase}/cash-sessions/current`, { headers });
   if ((await current.json()).data === null) {
-    const opened = await request.post(`${apiBase}/cash-sessions`, { headers, data: { openingFloat: 100 } });
+    const opened = await request.post(`${apiBase}/cash-sessions`, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 100 } });
     expect(opened.ok()).toBeTruthy();
   }
   const productsResponse = await request.get(`${apiBase}/products?active=active`, { headers });
@@ -301,7 +301,7 @@ test("register selection and PIN switch rotate the active cashier session", asyn
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
   const current = await request.get(apiBase + "/cash-sessions/current", { headers });
   if (!(await current.json()).data) {
-    const open = await request.post(apiBase + "/cash-sessions", { headers, data: { openingFloat: 0 } });
+    const open = await request.post(apiBase + "/cash-sessions", { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 } });
     expect(open.ok()).toBeTruthy();
   }
   const suffix = Date.now().toString().slice(-6);

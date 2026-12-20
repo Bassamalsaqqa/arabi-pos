@@ -15,7 +15,7 @@ class SupplierBillApiTest extends TestCase
     public function test_supplier_bill_cash_payment_is_idempotent_and_reconciles_drawer(): void
     {
         [, $token] = $this->fixture('owner');
-        $session = $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');
         $supplier = $this->withToken($token)->postJson('/api/v1/suppliers', ['name' => 'Coffee Supply'])->assertCreated()->json('data');
         $bill = $this->withToken($token)->withHeader('Idempotency-Key', 'vendor-bill')->postJson('/api/v1/supplier-bills', [
             'supplierId' => $supplier['id'], 'supplierName' => 'Forged', 'invoiceNumber' => 'INV-1', 'totalAmount' => 30,

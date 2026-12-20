@@ -112,7 +112,7 @@ class ControlledDiscountApiTest extends TestCase
 
     private function openSession(string $token): string
     {
-        return $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 20])
+        return $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 20])
             ->assertCreated()->json('data.id');
     }
 

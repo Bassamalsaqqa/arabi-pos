@@ -23,7 +23,7 @@ class PosCheckoutApiTest extends TestCase
 
         $session = $this->openSession($token);
         $this->assertSame($store->id, $session['storeId']);
-        $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 10])->assertUnprocessable();
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 10])->assertUnprocessable();
     }
 
     public function test_checkout_recalculates_snapshots_payments_stock_and_receipt_number(): void
@@ -141,7 +141,7 @@ class PosCheckoutApiTest extends TestCase
     public function test_amount_precision_price_changes_and_conflicting_customers_fail_before_writes(): void
     {
         [$store, , $token, $product] = $this->fixture();
-        $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 0.001])->assertUnprocessable();
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 0.001])->assertUnprocessable();
         $session = $this->openSession($token);
         $customer = Customer::create(['store_id' => $store->id, 'name' => 'Customer', 'total_debt' => 0]);
         foreach (['items.0.quantity' => 2.0001, 'payments.0.amount' => 20.001, 'items.0.expectedUnitPrice' => 9.99] as $field => $value) {
@@ -161,7 +161,7 @@ class PosCheckoutApiTest extends TestCase
 
     private function openSession(string $token): array
     {
-        return $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');
+        return $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');
     }
 
     private function orderPayload(string $sessionId, Product $product, string $method): array

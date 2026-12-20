@@ -412,7 +412,7 @@ class CashControlApiTest extends TestCase
 
     private function openSession(string $token): array
     {
-        return $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])
+        return $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])
             ->assertCreated()->json('data');
     }
 

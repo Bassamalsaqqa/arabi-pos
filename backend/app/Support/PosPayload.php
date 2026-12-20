@@ -44,11 +44,17 @@ class PosPayload
 
     public static function debt(CustomerDebtMovement $movement): array
     {
-        $movement->loadMissing('customer:id,name');
+        $snapshot = $movement->receipt_snapshot;
+        if (! $snapshot) {
+            $movement->loadMissing('customer:id,name');
+        }
 
         return [
             'id' => $movement->id, 'storeId' => $movement->store_id, 'customerId' => $movement->customer_id,
-            'customerName' => $movement->customer->name, 'type' => $movement->type,
+            'customerName' => $snapshot['customerName'] ?? $movement->customer?->name,
+            'operatorName' => $snapshot['operatorName'] ?? null, 'branchName' => $snapshot['branchName'] ?? null,
+            'historicalIdentity' => ! $snapshot, 'originalReference' => $snapshot['originalReference'] ?? null,
+            'type' => $movement->type,
             'amount' => $movement->amount, 'orderId' => $movement->order_id,
             'balanceAfter' => $movement->balance_after,
             'referenceNumber' => $movement->reference_number,

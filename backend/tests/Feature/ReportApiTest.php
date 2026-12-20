@@ -23,7 +23,7 @@ class ReportApiTest extends TestCase
     public function test_daily_report_uses_snapshots_and_nets_refunds_and_expenses(): void
     {
         [$token, $product] = $this->fixture();
-        $session = $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');
         $sale = $this->withToken($token)->withHeader('Idempotency-Key', 'report-sale')->postJson('/api/v1/orders', [
             'cashSessionId' => $session['id'],
             'items' => [['productId' => $product->id, 'quantity' => 2, 'modifiers' => []]],

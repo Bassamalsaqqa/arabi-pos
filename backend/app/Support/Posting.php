@@ -17,8 +17,13 @@ final class Posting
         ], JSON_THROW_ON_ERROR));
     }
 
-    public static function assertRetry(?string $stored, string $submitted): void
+    public static function assertRetry(?string $stored, string $submitted, ?array $legacy = null): void
     {
+        // Only callers that established the original actor, device and target
+        // from stored columns may supply a pre-upgrade payload.
+        if ($legacy !== null && hash_equals((string) $stored, hash('sha256', json_encode($legacy, JSON_THROW_ON_ERROR)))) {
+            return;
+        }
         if (! hash_equals((string) $stored, $submitted)) {
             throw ValidationException::withMessages(['idempotencyKey' => ['This action has already been recorded with different details.']]);
         }

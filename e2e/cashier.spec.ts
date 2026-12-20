@@ -14,7 +14,7 @@ async function till(request: APIRequestContext, page: Page, locale = "en") {
   const headers = { Authorization: "Bearer " + token, Accept: "application/json" };
   const current = await request.get(base + "/cash-sessions/current", { headers });
   if (!(await current.json()).data) {
-    const opened = await request.post(base + "/cash-sessions", { headers, data: { openingFloat: 0 } });
+    const opened = await request.post(base + "/cash-sessions", { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 } });
     expect(opened.ok()).toBeTruthy();
   }
   const result = await request.get(base + "/products/find-by-code?code=000003", { headers });

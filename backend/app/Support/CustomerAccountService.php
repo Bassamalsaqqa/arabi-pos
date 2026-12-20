@@ -50,6 +50,34 @@ class CustomerAccountService
         return $charges[$orderId]['remaining'];
     }
 
+    /** Capture exactly which FIFO invoices this collection settled under the store lock. */
+    public function collectionSources(Customer $customer, int $amount): array
+    {
+        $invoices = [];
+        foreach ($this->charges($customer) as $charge) {
+            $applied = min($amount, $charge['remaining']);
+            if ($applied && $charge['orderId']) {
+                $invoices[$charge['orderId']] = ['paidCents' => $applied];
+            }
+            $amount -= $applied;
+            if ($amount === 0) {
+                break;
+            }
+        }
+        if ($invoices) {
+            $returned = $customer->orders()->where('store_id', $customer->store_id)
+                ->whereIn('id', array_keys($invoices))->pluck('refunded_amount', 'id');
+            foreach (array_keys($invoices) as $id) {
+                if (! $returned->has($id)) {
+                    $this->inconsistent();
+                }
+                $invoices[$id]['returnedCents'] = Money::cents($returned[$id]);
+            }
+        }
+
+        return $invoices;
+    }
+
     private function inconsistent(): never
     {
         throw ValidationException::withMessages(['customerId' => ['The debt history needs review before any payout.']]);
@@ -72,7 +100,7 @@ class CustomerAccountService
                 if ($strict && isset($charges[$key])) {
                     $this->inconsistent();
                 }
-                $charges[$key] = ['remaining' => $amount, 'original' => $amount, 'dueAt' => $row->due_at];
+                $charges[$key] = ['remaining' => $amount, 'original' => $amount, 'orderId' => $row->order_id, 'dueAt' => $row->due_at];
 
                 continue;
             }

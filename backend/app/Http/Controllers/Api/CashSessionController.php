@@ -45,16 +45,16 @@ class CashSessionController extends Controller
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $data = $request->validate(['openingFloat' => ['required', 'numeric', Money::AMOUNT, 'min:0'], 'notes' => ['nullable', 'string', 'max:2000']]);
-        $key = $request->hasHeader('Idempotency-Key') ? TicketInput::key($request) : null;
+        $key = TicketInput::key($request);
         $hash = Posting::hash($request, 'opening', $data);
         [$session, $created] = DB::transaction(function () use ($store, $request, $data, $key, $hash): array {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $register = RegisterContext::forUser($request->user(), $store, true);
-            if ($key !== null && ($existing = $store->cashSessions()->where('opening_key', $key)->first())) {
+            if ($existing = $store->cashSessions()->where('opening_key', $key)->first()) {
                 Posting::assertRetry($existing->opening_hash, $hash);
 
                 return [$existing, false];
             }
+            $register = RegisterContext::forUser($request->user(), $store, true);
             if ($store->cashSessions()->where('status', 'open')->exists()) {
                 throw ValidationException::withMessages(['session' => ['This store already has an open cash session.']]);
             }
@@ -77,17 +77,21 @@ class CashSessionController extends Controller
 
     public function stats(Request $request, Store $store, string $sessionId): JsonResponse
     {
-        $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
+        return DB::transaction(function () use ($store, $sessionId): JsonResponse {
+            $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
 
-        return response()->json(['data' => DrawerSummary::for($store, $session)]);
+            return response()->json(['data' => DrawerSummary::for($store, $session)]);
+        });
     }
 
     public function events(Request $request, Store $store, string $sessionId): JsonResponse
     {
-        $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
-        abort_if(DrawerSummary::blind($store, $session), 403);
+        return DB::transaction(function () use ($store, $sessionId): JsonResponse {
+            $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
+            abort_if(DrawerSummary::blind($store, $session), 403);
 
-        return response()->json(['data' => $session->drawerEvents()->where('store_id', $store->id)->oldest()->orderBy('id')->get()->map($this->eventPayload(...))->values()]);
+            return response()->json(['data' => $session->drawerEvents()->where('store_id', $store->id)->oldest()->orderBy('id')->get()->map($this->eventPayload(...))->values()]);
+        });
     }
 
     public function addEvent(Request $request, Store $store, string $sessionId): JsonResponse
@@ -107,12 +111,14 @@ class CashSessionController extends Controller
         $hash = Posting::hash($request, $sessionId, $data);
         [$event, $created] = DB::transaction(function () use ($request, $store, $sessionId, $key, $hash, $data): array {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $register = RegisterContext::forUser($request->user(), $store, true);
             if ($existing = CashDrawerEvent::query()->where('store_id', $store->id)->where('idempotency_key', $key)->first()) {
-                Posting::assertRetry($existing->request_hash, $hash);
+                $matches = $existing->cash_session_id === $sessionId && $existing->created_by_user_id === $request->user()->id
+                    && $existing->register_id === $request->user()->currentAccessToken()?->register_id;
+                Posting::assertRetry($existing->request_hash, $hash, $matches ? $data : null);
 
                 return [$existing, false];
             }
+            $register = RegisterContext::forUser($request->user(), $store, true);
             $session = $store->cashSessions()->whereKey($sessionId)->where('status', 'open')->lockForUpdate()->firstOrFail();
             $approval = $this->approvals->authorize($request, $store, 'cash.adjust');
             $out = in_array($data['type'], ['pay_out', 'safe_drop'], true)
@@ -154,13 +160,13 @@ class CashSessionController extends Controller
         $hash = Posting::hash($request, $sessionId, $data);
         $session = DB::transaction(function () use ($store, $sessionId, $request, $data, $counted, $hash): CashSession {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
-            RegisterContext::forUser($request->user(), $store, true);
             $session = $store->cashSessions()->whereKey($sessionId)->lockForUpdate()->firstOrFail();
             if ($session->status !== 'open') {
                 Posting::assertRetry($session->closing_hash, $hash);
 
                 return $session;
             }
+            RegisterContext::forUser($request->user(), $store, true);
             $settings = $this->cashSettings($store);
             if (isset($data['denominations']) && ! $settings['denominationCountEnabled']) {
                 throw ValidationException::withMessages(['denominations' => ['Denomination counting is disabled for this store.']]);
@@ -211,14 +217,16 @@ class CashSessionController extends Controller
 
     public function report(Request $request, Store $store, string $sessionId): JsonResponse
     {
-        $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
-        abort_if(DrawerSummary::blind($store, $session), 403);
+        return DB::transaction(function () use ($store, $sessionId): JsonResponse {
+            $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
+            abort_if(DrawerSummary::blind($store, $session), 403);
 
-        return response()->json(['data' => [
-            'session' => $this->sessionPayload($store, $session),
-            'stats' => DrawerSummary::for($store, $session),
-            'events' => $session->drawerEvents()->where('store_id', $store->id)->oldest()->orderBy('id')->get()->map($this->eventPayload(...))->values(),
-        ]]);
+            return response()->json(['data' => [
+                'session' => $this->sessionPayload($store, $session),
+                'stats' => DrawerSummary::for($store, $session),
+                'events' => $session->drawerEvents()->where('store_id', $store->id)->oldest()->orderBy('id')->get()->map($this->eventPayload(...))->values(),
+            ]]);
+        });
     }
 
     private function sessionPayload(Store $store, CashSession $session): array
