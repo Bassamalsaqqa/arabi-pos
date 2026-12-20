@@ -9,6 +9,7 @@ import { QueryState } from "@/components/QueryState";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
+import { manualLabels } from "../movements";
 import { deviceTickets } from "@/services/deviceTickets";
 
 export function DeviceReview({ storeId, onClose, onDone }: {
@@ -52,20 +53,21 @@ export function DeviceReview({ storeId, onClose, onDone }: {
   });
   const match = review && review.match.status !== "active" ? review.match : undefined;
   const already = !!match?.resolutionId;
+  const movement = review?.ticket.identity.movementType;
   const hold = review?.ticket.identity.kind === "hold";
   const payment = !!review?.ticket.identity.subjectId;
   const disabled = save.isPending || check.isFetching;
   return <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
     <DialogContent className="max-h-[94dvh] overflow-y-auto">
       <DialogHeader className="pe-6">
-        <DialogTitle>{t("drawer.review")}</DialogTitle>
-        <DialogDescription>{t("drawer.reviewHint")}</DialogDescription>
+        <DialogTitle>{t(movement ? "drawer.reviewMove" : "drawer.review")}</DialogTitle>
+        <DialogDescription>{t(movement ? "drawer.moveHint" : "drawer.reviewHint")}</DialogDescription>
       </DialogHeader>
       {!check.isSuccess ? <QueryState query={check} /> : !match ? <p>{t("drawer.reviewActive")}</p> : <>
         <section className="space-y-2">
           <div className="text-sm"><bdi>{match.cashier}</bdi>{match.register && <> · <bdi>{match.register}</bdi></>}</div>
           <div className="flex flex-wrap justify-between gap-2 text-base font-bold">
-            {t(payment ? (match.status === "posted" ? "tender.recorded" : "tender.missing") : match.status === "posted" ? "drawer.reviewPosted" : match.status === "held" ? "drawer.reviewHeld" : "drawer.reviewMissing")}
+            {t(movement ? (match.status === "posted" ? "drawer.moveFound" : already ? "drawer.moveReconciled" : "drawer.moveMissing") : payment ? (match.status === "posted" ? "tender.recorded" : "tender.missing") : match.status === "posted" ? "drawer.reviewPosted" : match.status === "held" ? "drawer.reviewHeld" : "drawer.reviewMissing")}
             {match.number && <bdi>{match.number}</bdi>}
             {match.total != null && <bdi className="num">{money(match.total)}</bdi>}
           </div>
@@ -73,7 +75,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
             <p className="text-sm text-muted-foreground">{t("drawer.reviewLocal")}</p>
             {review.tenders.map((part, i) => <div key={i}>
               <div className="flex flex-wrap justify-between gap-2 font-semibold">
-                {t(part.method === "transfer" ? "expenses.method.transfer" : `receipt.method.${part.method}`)}
+                {t(movement ? manualLabels[movement] : part.method === "transfer" ? "expenses.method.transfer" : `receipt.method.${part.method}`)}
                 {part.terminalReference && <bdi className="break-all">{part.terminalReference}</bdi>}
                 <bdi className="num">{money(part.tenderedAmount ?? part.amount)}</bdi>
               </div>
@@ -91,7 +93,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           <label className="flex min-h-11 cursor-pointer items-start gap-3 leading-6">
             <Checkbox checked={verified} disabled={disabled} className="mt-1 size-5"
               onCheckedChange={value => setVerified(value === true)} />
-            {t(payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
+            {t(movement ? "drawer.moveChecked" : payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
           </label>
         </>}
       </>}

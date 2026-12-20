@@ -377,6 +377,8 @@ export interface CloseCashSessionInput {
 }
 
 export interface CreateCashDrawerEventInput {
+  expectedRegisterId?: ID | null;
+  idempotencyKey?: string;
   type: "pay_in" | "pay_out" | "safe_drop" | "correction";
   amount: number;
   direction?: "in" | "out";
@@ -387,7 +389,9 @@ export interface CreateCashDrawerEventInput {
 
 export interface TicketIdentity {
   key: string;
-  kind: "sale" | "hold" | "refund" | "void" | "collection" | "reversal";
+  kind: "sale" | "hold" | "refund" | "void" | "collection" | "reversal" | "movement";
+  movementType?: CreateCashDrawerEventInput["type"];
+  movementAmount?: number;
   subjectId?: ID;
   cashierId: ID;
   registerId: ID | null;
@@ -511,6 +515,8 @@ export interface CashDrawerEvent {
   registerId?: ID;
   createdByUserId?: ID;
   approvedByUserId?: ID;
+  createdByName?: string | null;
+  approvedByName?: string | null;
   type: CashDrawerEventType;
   amount: number;
   reasonCode?: string;

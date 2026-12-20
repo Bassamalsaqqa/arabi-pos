@@ -123,3 +123,78 @@ test("Arabic cashier reviews a changed drawer before closing and a manager sees 
   const history = await request.get(base + "/cash-sessions", { headers });
   expect((await history.json()).data).toMatchObject([{ status: "closed", closingAmount: 100, difference: -12 }]);
 });
+
+for (const posted of [true, false]) {
+  test(`Interrupted Arabic drawer movement · ${posted ? "approved safe drop" : "unposted pay-out"}`, async ({ page, request }) => {
+    const { headers, owner, session } = await shop(request);
+    const post = async (url: string, data: object) => {
+      const response = await request.post(base + url, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+      expect(response.ok(), await response.text()).toBeTruthy();
+      return (await response.json()).data;
+    };
+    const password = "staff-test-772212";
+    const { id } = await post("/cash-sessions", { openingFloat: 100 });
+    await post("/users", { name: "سماح", username: "till", role: "cashier", password });
+    await post("/users", { name: "وسام", username: "lead", role: "manager", password, pin: "4848" });
+    const login = await post("/auth/login", { companyCode: owner.companyCode, username: "till", password });
+    await page.setViewportSize({ width: 360, height: 740 });
+    await visit(page, posted ? login.token : session.token, "/cash-sessions", "ar");
+    const movement = page.getByTestId("cash-movement");
+    await movement.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: posted ? "إيداع في الخزنة" : "سحب نقدي" }).click();
+    await dialog.locator("#drawer-event-amount").fill("٨");
+    await dialog.locator("#drawer-event-reason").fill("غلاف ١٢");
+    await dialog.locator("#drawer-event-note").fill("تسليم للمشرف");
+    let sends = 0;
+    await page.route("**/cash-sessions/*/events", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      sends++;
+      if (posted) expect((await route.fetch()).status()).toBe(201);
+      return route.abort();
+    });
+    await dialog.getByRole("button", { name: "تسجيل الحركة" }).click();
+    if (posted) {
+      const approval = page.getByRole("dialog", { name: "موافقة المدير" });
+      await expect(approval).toContainText("-8.00");
+      await approval.locator("#approval-pin").fill("٤٨٤٨");
+      await approval.getByRole("button", { name: "موافقة لهذا الإجراء" }).click();
+    }
+    await expect(page.getByText("لا تكرّر الحركة", { exact: false }).first()).toBeVisible();
+    await expect(movement).toBeDisabled();
+    await expect(page.locator("#drawer-event-amount")).toHaveCount(0);
+    await page.reload();
+    const close = page.getByRole("button", { name: "إغلاق الجلسة", exact: true });
+    await expect(close).toBeDisabled();
+    await expect(movement).toBeDisabled();
+    await expect(page.getByText("لا تكرّر الحركة", { exact: false }).first()).toBeVisible();
+    const leftOnDisk = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.endsWith(".movement")));
+    expect(leftOnDisk).toHaveLength(1);
+    expect(JSON.stringify(leftOnDisk)).not.toMatch(/غلاف|للمشرف|4848|approvalToken/);
+    await capture(page, posted ? "drawer-safe-drop-ar" : "drawer-pay-out-ar");
+    await page.getByRole("button", { name: "تحقّق من الحركة" }).click();
+    if (posted) {
+      await expect(page.getByText("سُجّلت الحركة", { exact: false }).first()).toBeVisible();
+      await page.getByRole("button", { name: "سجل الحركات اليدوية" }).click();
+      await expect(dialog.getByRole("listitem")).toHaveCount(1);
+      for (const value of ["غلاف ١٢", "وسام", "سماح", "-8.00", "تسليم للمشرف"]) await expect(dialog).toContainText(value);
+      await capture(page, "drawer-manual-ar");
+      await dialog.locator("[data-popup-close]").click();
+    } else {
+      await expect(page.getByText("لم تُسجّل الحركة", { exact: false }).first()).toBeVisible();
+      await expect(movement).toBeDisabled();
+      await page.getByRole("button", { name: "مراجعة الحركة" }).click();
+      await expect(dialog).toContainText("لم تُسجّل الحركة");
+      await expect(dialog).toContainText("-8.00");
+      await dialog.getByRole("textbox").fill("لم نُخرج أي مبلغ من الصندوق");
+      await dialog.getByRole("checkbox").check();
+      await dialog.getByRole("button", { name: "حفظ المراجعة" }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+    await expect(close).toBeEnabled();
+    await expect(movement).toBeEnabled();
+    expect(sends).toBe(1);
+    const stats = await request.get(base + "/cash-sessions/" + id + "/stats", { headers });
+    expect((await stats.json()).data).toMatchObject({ movementCount: posted ? 2 : 1, expectedCash: posted ? 92 : 100 });
+  });
+}

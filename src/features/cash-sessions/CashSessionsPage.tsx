@@ -25,7 +25,11 @@ import { ticketScope, unsettledTicket, unresolvedCount } from "@/services/ticket
 import type { CashSessionStats, CloseCashSessionInput } from "@/types";
 import { CloseDialog } from "./components/CloseDialog";
 import { DrawerBreakdown } from "./components/DrawerBreakdown";
-import { DrawerEventDialog, type DrawerEventDraft } from "./components/DrawerEventDialog";
+import { DrawerEventDialog } from "./components/DrawerEventDialog";
+import { movementSlot, recordMovement, signedMovement } from "@/services/drawerMovement";
+import { manualLabels, type DrawerEventDraft } from "./movements";
+import { MovementHistory } from "./components/MovementHistory";
+import { MovementRecovery } from "./components/MovementRecovery";
 import { ShiftReportDialog } from "./components/ShiftReportDialog";
 
 type Action = { type: "close"; draft: CloseCashSessionInput } | { type: "movement"; draft: DrawerEventDraft };
@@ -69,13 +73,16 @@ export default function CashSessionsPage() {
       window.removeEventListener("pageshow", check);
     };
   }, [storeId, unresolved, shift.dataUpdatedAt]);
+  const pendingMove = useSyncExternalStore(watchDevice, () => {
+    try { return storeId && movementSlot(storeId); } catch { return undefined; }
+  });
   const warning = unresolved == null ? t("pos.storageFailed") : unresolved > 0 ? t("drawer.local") + " · " + unresolved : undefined;
   const stats = useQuery({
     queryKey: ["session", "stats", current?.id], queryFn: () => api.cashSessions.stats(current!.id), enabled: !!current, staleTime: 0,
   });
   const devices = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, enabled: !!current, staleTime: 0 });
   const choose = !!devices.data?.length && !devices.data.some(r => r.id === register?.id && r.active);
-  const [dialog, setDialog] = useState<"open" | "close" | "movement" | "register" | "review" | null>(null);
+  const [dialog, setDialog] = useState<"open" | "close" | "movement" | "history" | "register" | "review" | null>(null);
   const [approval, setApproval] = useState<(Action & { id: string }) | null>(null);
   // Keep the count bound to the figures shown when it began, even on a background refresh.
   const [count, setCount] = useState<{ id: string; stats: CashSessionStats; changed?: boolean }>();
@@ -98,7 +105,11 @@ export default function CashSessionsPage() {
   });
   const post = useMutation({
     mutationFn: async (input: Action & { id: string; approvalToken?: string }) => {
-      if (input.type === "movement") return api.cashSessions.addEvent(input.id, { ...input.draft, approvalToken: input.approvalToken });
+      if (input.type === "movement") {
+        if (!user || !current || current.id !== input.id || input.draft.expectedRegisterId !== (register?.id ?? null)) throw new Error("Drawer changed");
+        return recordMovement(current.storeId, user.id, register?.id, input.id, input.draft, idempotencyKey =>
+          api.cashSessions.addEvent(input.id, { ...input.draft, idempotencyKey, approvalToken: input.approvalToken }));
+      }
       if (!current || unresolvedCount(current.storeId) !== 0 || unsettledTicket(ticketScope(current.storeId, user!.id, register?.id))) throw new Error(t("drawer.unsettled"));
       return api.cashSessions.close(input.id, { ...input.draft, approvalToken: input.approvalToken });
     },
@@ -114,13 +125,20 @@ export default function CashSessionsPage() {
       }
       if (error instanceof ApiError && error.fields?.approval) {
         setApproval({ id: input.id, type: input.type, draft: input.draft } as Action & { id: string });
-      } else if (input.type === "movement") toast.error(explain(error));
+      } else if (input.type === "movement") {
+        try {
+          if (storeId && movementSlot(storeId)) setDialog(null);
+          else toast.error(explain(error));
+        } catch { toast.error(t("pos.storageFailed")); }
+      }
       if (error instanceof ApiError && (error.fields?.session || error.status === 404)) void refresh();
     },
   });
   const submit = (action: Action) => {
     if (!current || post.isPending) return;
-    const input = { ...action, id: current.id };
+    const input = action.type === "movement"
+      ? { ...action, id: current.id, draft: { ...action.draft, expectedRegisterId: register?.id ?? null } }
+      : { ...action, id: current.id };
     if (action.type === "movement" && user?.role === "cashier") setApproval(input);
     else post.mutate(input);
   };
@@ -144,10 +162,8 @@ export default function CashSessionsPage() {
         delta != null && t(delta < 0 ? "session.diffShort" : delta > 0 ? "session.diffOver" : "session.diffMatch") + " " + money(Math.abs(delta)),
         varianceReason].filter(Boolean).join("\n");
     }
-    const { type, direction, amount, reasonCode, reasonNote } = approval.draft;
-    const label = ({ pay_in: "ledger.payIn", pay_out: "ledger.payOut", correction: "ledger.correction", safe_drop: "ledger.drop" }) as const;
-    const debit = type === "pay_out" || type === "safe_drop" || (type === "correction" && direction === "out");
-    return [t(label[type]), money(debit ? -amount : amount), reasonCode, reasonNote].filter(Boolean).join(" · ");
+    const { type, reasonCode, reasonNote } = approval.draft;
+    return [t(manualLabels[type]), money(signedMovement(approval.draft)), reasonCode, reasonNote].filter(Boolean).join(" · ");
   };
   const busy = post.isPending || !!approval;
   const ready = !!figures?.review && !stats.isError && !devices.isError && devices.isSuccess && !choose;
@@ -159,7 +175,9 @@ export default function CashSessionsPage() {
         </Button>
       } />
       <SavedTenderReview review={supervisor && unresolved === 1 ? () => open("review") : undefined} />
-      {warning && !(record && unresolved === 1) && <div role="alert" className="mb-4 space-y-1 rounded-lg border border-warning/60 bg-card p-3">
+      {storeId && pendingMove && !post.isPending && <MovementRecovery key={pendingMove} storeId={storeId} cashierId={user?.id}
+        register={register?.id} supervisor={supervisor} review={() => open("review")} refresh={refresh} />}
+      {warning && !((record || pendingMove) && unresolved === 1) && <div role="alert" className="mb-4 space-y-1 rounded-lg border border-warning/60 bg-card p-3">
         <strong>{warning}</strong>
         <p className="text-sm">{t("drawer.resolveLocal")}</p>
         {supervisor && !!unresolved && <Button variant="outline" className="mt-2 h-auto min-h-11 whitespace-normal"
@@ -179,7 +197,7 @@ export default function CashSessionsPage() {
             </div>
             <div className="flex flex-wrap gap-2">
               {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
-                {!restricted && <Button variant="outline" data-testid="cash-movement" disabled={!ready || busy} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>}
+                {!restricted && <Button variant="outline" data-testid="cash-movement" disabled={!ready || busy || !!pendingMove || unresolved == null} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>}
                 <Button size="lg" disabled={!ready || busy || !!warning} onClick={() => open("close")}>{t("session.close")}</Button>
               </>}
             </div>
@@ -196,6 +214,7 @@ export default function CashSessionsPage() {
               <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t("drawer.details")}</summary>
               <div className="max-w-xl"><DrawerBreakdown stats={figures} /></div>
             </details>
+            <Button variant="outline" onClick={() => open("history")}>{t("drawer.manual")}</Button>
           </>}
         </section>
       )}
@@ -224,6 +243,7 @@ export default function CashSessionsPage() {
         onSubmit={draft => submit({ type: "close", draft })} />}
       {!restricted && dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}
+      {dialog === "history" && current && figures && !figures.blindClose && <MovementHistory id={current.id} onClose={() => open(null)} />}
       {dialog === "review" && supervisor && storeId && <DeviceReview storeId={storeId} onClose={() => open(null)} onDone={() => {
         open(null);
         void refresh();

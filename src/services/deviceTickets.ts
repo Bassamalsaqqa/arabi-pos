@@ -1,3 +1,4 @@
+import { savedMovement } from "./drawerMovement";
 import { branchTenders, finishTender, readTender, type TenderPart } from "./savedTender";
 import type { TicketIdentity } from "@/types";
 import {
@@ -82,6 +83,8 @@ export function deviceTickets(storeId: string) {
       },
     };
   });
+  const movement = savedMovement(storeId);
+  if (movement) payments.unshift(movement);
   return payments.concat(Array.from(scopes).map(scope => {
     const [cashier, counter] = scope.split(".");
     return candidate(storeId, cashier, counter === "counter" ? null : counter);

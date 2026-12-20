@@ -1,4 +1,5 @@
 import type { CashDrawerEvent, CashDrawerEventType, CashSession, CashSessionReport, CashSessionStats, DrawerAmounts, PaymentMethod } from "@/types";
+import { signedMovement } from "../drawerMovement";
 import { heldByKey } from "./heldOrders";
 import { ordersApi } from "./orders";
 import type { TicketIdentity, TicketMatch, TicketReview, CloseCashSessionInput, CreateCashDrawerEventInput } from "@/types";
@@ -6,6 +7,7 @@ import { users, cashSessions, customerDebts, orders, expenses, supplierBills } f
 import { getCurrentStore, getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
 
 const manual: CashDrawerEvent[] = [];
+const movementKeys = new Map<string, CashDrawerEvent>();
 const closed = new Map<string, CashSessionReport>();
 const cents = (n: number) => Math.round(n * 100);
 const sum = (values: number[]) => values.reduce((total, value) => total + cents(value), 0) / 100;
@@ -72,7 +74,15 @@ const resolutions = new Map<string, string>();
 const resolutionKey = (input: TicketIdentity) => [getCurrentStoreId(), input.cashierId, input.kind, input.key].join("/");
 async function inspectTicket(input: TicketIdentity): Promise<TicketMatch> {
   const employee = users.find(u => u.id === input.cashierId && (u.storeIds ?? [u.storeId]).includes(getCurrentStoreId()));
-  if (!employee || !["owner", "manager"].includes(getCurrentUser()?.role ?? "")) throw new Error("Access denied");
+  const supervisor = ["owner", "manager"].includes(getCurrentUser()?.role ?? "");
+  if (!employee || (!supervisor && !(input.kind === "movement" && employee.id === getCurrentUser()?.id))) throw new Error("Access denied");
+  if (input.kind === "movement") {
+    const event = movementKeys.get(resolutionKey(input));
+    if (event && (event.cashSessionId !== input.cashSessionId || event.type !== input.movementType
+      || event.amount !== input.movementAmount || (event.registerId ?? null) !== input.registerId)) throw new Error("Movement mismatch");
+    return { cashier: employee.name, status: event ? "posted" : "unposted", total: event?.amount,
+      resolutionId: resolutions.get(resolutionKey(input)) ?? event?.id };
+  }
   if (employee.active) return { status: "active" };
   const sale = input.kind === "sale" ? await ordersApi.checkoutResult(input.key, input.cashSessionId!) : null;
   const held = input.kind === "hold" ? heldByKey(input.key) : null;
@@ -87,6 +97,7 @@ async function inspectTicket(input: TicketIdentity): Promise<TicketMatch> {
 export const cashSessionsApi = {
   inspectTicket,
   resolveTicket: async (input: TicketReview) => {
+    if (!["owner", "manager"].includes(getCurrentUser()?.role ?? "")) throw new Error("Access denied");
     const ticket = await inspectTicket(input);
     if (ticket.status !== input.status || !input.verified || !input.reason.trim()) throw new Error("Check the ticket again");
     const resolutionId = ticket.resolutionId ?? uid("review");
@@ -136,19 +147,31 @@ export const cashSessionsApi = {
     const hidden = Object.fromEntries(Object.keys(stats).map(k => [k, null])) as { [K in keyof DrawerAmounts]: null };
     return ok<CashSessionStats>({ ...hidden, blindClose: true, review });
   },
-  events: (id: string) => {
+  events: (id: string, onlyManual = false) => {
     const s = sessionFor(id);
     if (blind(s)) throw new Error("session/blind");
-    return ok(report(s).events);
+    const { events } = report(s);
+    return ok(onlyManual ? events.filter(event => event.sourceType === "manual").reverse() : events);
   },
   addEvent: (id: string, data: CreateCashDrawerEventInput) => {
-    if (sessionFor(id).status !== "open") throw new Error("session/closed");
-    const outgoing = ["pay_out", "safe_drop"].includes(data.type) || (data.type === "correction" && data.direction === "out");
+    const user = getCurrentUser();
+    const key = data.idempotencyKey && user ? resolutionKey({ kind: "movement", key: data.idempotencyKey, cashierId: user.id,
+      cashSessionId: id, registerId: data.expectedRegisterId ?? null }) : undefined;
+    const prior = key && movementKeys.get(key);
+    if (prior) {
+      if (prior.cashSessionId !== id || prior.type !== data.type || prior.amount !== signedMovement(data)
+        || prior.reasonCode !== data.reasonCode || prior.reasonNote !== data.reasonNote
+        || prior.registerId !== (data.expectedRegisterId ?? undefined)) throw new Error("Movement changed");
+      return ok({ ...prior });
+    }
+    if (sessionFor(id).status !== "open" || (key && resolutions.has(key))) throw new Error("session/closed");
     const event: CashDrawerEvent = {
       id: uid("cde"), cashSessionId: id, type: data.type,
-      amount: (outgoing ? -1 : 1) * data.amount, reasonCode: data.reasonCode,
+      createdByUserId: user?.id, createdByName: user?.name, registerId: data.expectedRegisterId ?? undefined,
+      amount: signedMovement(data), reasonCode: data.reasonCode,
       reasonNote: data.reasonNote, sourceType: "manual", sourceId: uid("source"), createdAt: new Date().toISOString(),
     };
+    if (key) movementKeys.set(key, event);
     manual.push(event);
     return ok({ ...event });
   },

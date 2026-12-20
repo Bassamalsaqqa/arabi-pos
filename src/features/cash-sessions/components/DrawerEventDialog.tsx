@@ -1,5 +1,5 @@
 import { AmountInput } from "@/components/AmountInput";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, Landmark, RefreshCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,15 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
+import type { DrawerEventDraft } from "../movements";
 import { readMoney } from "@/utils/numbers";
-
-export interface DrawerEventDraft {
-  type: "pay_in" | "pay_out" | "safe_drop" | "correction";
-  amount: number;
-  direction?: "in" | "out";
-  reasonCode: string;
-  reasonNote?: string;
-}
 
 const eventTypes = [
   { value: "pay_in", ar: "إيداع نقدي", en: "Pay in", icon: ArrowDownToLine },
@@ -45,17 +38,8 @@ export function DrawerEventDialog({
   const [reasonCode, setReasonCode] = useState("");
   const [reasonNote, setReasonNote] = useState("");
 
-  useEffect(() => {
-    if (!open) {
-      setDraft("");
-      setReasonCode("");
-      setReasonNote("");
-      setDirection("in");
-    }
-  }, [open]);
-
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && !submitting && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{arabic ? "حركة نقدية" : "Cash movement"}</DialogTitle>
@@ -69,7 +53,7 @@ export function DrawerEventDialog({
                   key={item.value}
                   type="button"
                   variant={type === item.value ? "default" : "outline"}
-                  className="h-12 justify-start"
+                  aria-pressed={type === item.value} className="h-auto min-h-12 justify-start whitespace-normal px-2 text-start"
                   onClick={() => setType(item.value)}
                 >
                   <Icon className="h-4 w-4" />
@@ -80,9 +64,9 @@ export function DrawerEventDialog({
           </div>
           {type === "correction" && (
             <div className="space-y-1.5">
-              <Label>{arabic ? "اتجاه التصحيح" : "Correction direction"}</Label>
+              <Label htmlFor="movement-direction">{arabic ? "اتجاه التصحيح" : "Correction direction"}</Label>
               <Select value={direction} onValueChange={(value: "in" | "out") => setDirection(value)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="movement-direction"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="in">{arabic ? "إضافة" : "Cash in"}</SelectItem>
                   <SelectItem value="out">{arabic ? "خصم" : "Cash out"}</SelectItem>
@@ -105,7 +89,7 @@ export function DrawerEventDialog({
               id="drawer-event-reason" maxLength={80}
               value={reasonCode}
               onChange={(event) => setReasonCode(event.target.value)}
-              placeholder={arabic ? "فكّة إضافية" : "Extra change"}
+              placeholder={type === "pay_in" ? (arabic ? "فكّة إضافية" : "Extra change") : undefined}
             />
           </div>
           <div className="space-y-1.5">
@@ -114,7 +98,7 @@ export function DrawerEventDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{arabic ? "إلغاء" : "Cancel"}</Button>
+          <Button variant="outline" disabled={submitting} onClick={onClose}>{arabic ? "إلغاء" : "Cancel"}</Button>
           <Button
             disabled={submitting || amount <= 0 || !reasonCode.trim()}
             onClick={() => onSubmit({

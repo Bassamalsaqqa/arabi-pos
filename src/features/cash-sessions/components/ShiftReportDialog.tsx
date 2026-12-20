@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
+import { MovementRows } from "./MovementHistory";
 import { DrawerBreakdown } from "./DrawerBreakdown";
 
 export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => void }) {
@@ -16,13 +17,6 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
   const date = (d: string) => formatDateTime(d, locale, store?.settings?.localization.timezone);
   const report = useQuery({ queryKey: ["session", "report", id], queryFn: () => api.cashSessions.report(id) });
   const { session, stats, events } = report.data ?? {};
-  const labels = {
-    opening_float: t("session.openingFloat"), sale: t("session.cashSales"), refund: t("ledger.returns"),
-    void: locale === "ar" ? "إلغاء بيع" : "Voided sale", expense: t("expenses.title"),
-    supplier_payment: t("ledger.paidToSuppliers"), collection: t("ledger.collection"),
-    collection_reversal: t("ledger.reversal"), pay_in: t("ledger.payIn"), pay_out: t("ledger.payOut"),
-    safe_drop: t("ledger.drop"), correction: t("ledger.correction"),
-  };
   return (
     <Dialog open onOpenChange={next => !next && onClose()}>
       <DialogContent className="sm:max-w-xl">
@@ -58,14 +52,7 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
             </div>
             <details className="print:hidden">
               <summary className="cursor-pointer py-3 font-semibold">{t("drawer.history")} ({stats.movementCount})</summary>
-              <ol className="divide-y">
-                {events?.map(e => <li key={e.id} className="py-2">
-                  <Row label={labels[e.type]} value={money(e.amount)} />
-                  <p className="text-xs text-muted-foreground">
-                    {[date(e.createdAt), e.sourceType === "manual" && e.reasonCode, e.reasonNote].filter(Boolean).join(" · ")}
-                  </p>
-                </li>)}
-              </ol>
+              {events && <MovementRows events={events} />}
             </details>
           </div>}
         <Button size="lg" onClick={() => window.print()} disabled={report.isError || !session || stats?.blindClose}>

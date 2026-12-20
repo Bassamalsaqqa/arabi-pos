@@ -22,6 +22,7 @@ export const holdKey = (scope: string) => scope + ".hold";
 export const draftKey = (scope: string) => scope + ".draft";
 export const assignmentKey = (scope: string) => scope + ".assign";
 export const reviewKey = (scope: string) => scope + ".review";
+export const movementKey = (scope: string) => scope + ".drawer.movement";
 export const terminalKey = (scope: string) => scope + ".taking";
 export const tenderTab = createClientId();
 export const savedTenderKey = (scope: string) => Object.keys(localStorage).find(key => key.startsWith(scope + ".") && key.endsWith(".tender"));
@@ -171,7 +172,7 @@ export function finishCheckout(scope: string, key: string, posted: boolean) {
 
 export function unsettledTicket(scope: string) {
   const draft = loadDraft(scope);
-  return !!savedTenderKey(scope) || !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(terminalKey(scope)) || !!localStorage.getItem(acceptedKey(scope))
+  return !!localStorage.getItem(movementKey(scope)) || !!savedTenderKey(scope) || !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(terminalKey(scope)) || !!localStorage.getItem(acceptedKey(scope))
     || !!draft?.payments.length || !!draft?.terminal?.terminalConfirmed || !!draft?.cashText;
 }
 
@@ -199,7 +200,7 @@ export function unresolvedCount(storeId: string): number | null {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (!key?.startsWith(prefix) || !/\.(accepted|pending|hold|taking|tender)$/.test(key)) continue;
+      if (!key?.startsWith(prefix) || !/\.(accepted|pending|hold|taking|tender|movement)$/.test(key)) continue;
       scopes.add(key.slice(0, key.lastIndexOf(".")));
     }
     return scopes.size;
@@ -223,7 +224,7 @@ export function clearSelectionIntent(storeId: string, userId: string, expected: 
 }
 
 function moveCandidate(from: string, to: string, commandId: string) {
-  if (savedTenderKey(from) || savedTenderKey(to) || localStorage.getItem(reviewKey(from)) || localStorage.getItem(reviewKey(to)) || pendingCheckout(from) || pendingHold(from) || pendingCheckout(to) || pendingHold(to)
+  if (localStorage.getItem(movementKey(from)) || localStorage.getItem(movementKey(to)) || savedTenderKey(from) || savedTenderKey(to) || localStorage.getItem(reviewKey(from)) || localStorage.getItem(reviewKey(to)) || pendingCheckout(from) || pendingHold(from) || pendingCheckout(to) || pendingHold(to)
     || localStorage.getItem(terminalKey(from)) || localStorage.getItem(terminalKey(to))) throw new Error("Ticket is posting");
   const draft = loadDraft(from);
   const other = loadDraft(to);
