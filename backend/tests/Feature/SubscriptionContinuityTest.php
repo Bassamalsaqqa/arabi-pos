@@ -423,9 +423,11 @@ final class SubscriptionContinuityTest extends TestCase
             ['method' => 'card', 'amount' => 6.95, 'terminalConfirmed' => true],
         ]] + $this->sale;
         $id = $this->postJson(self::API.'orders', $sale, ['Idempotency-Key' => 'split'])->assertCreated()->json('data.id');
+        $body = ['reason' => 'Incorrect ticket', 'expectedRegisterId' => null];
+        $this->postJson(self::API."orders/$id/card-return", ['kind' => 'void', 'body' => $body], ['Idempotency-Key' => 'payout'])->assertCreated();
         $this->pause();
         $path = 'orders/'.$id.'/void';
-        $proof = ['reason' => 'Incorrect ticket', 'terminalConfirmed' => true, 'terminalReference' => 'T1'];
+        $proof = $body + ['terminalConfirmed' => true, 'terminalReference' => 'T1'];
         $this->verify($path, $proof, 'payout')->assertUnprocessable();
         $this->verify($path, $proof, 'payout', returned: 500)->assertUnprocessable();
         $this->verify($path, ['reason' => 'Incorrect ticket'], 'payout', returned: 305)->assertUnprocessable();
@@ -439,14 +441,17 @@ final class SubscriptionContinuityTest extends TestCase
         $card = ['payments' => [['method' => 'card', 'amount' => 10, 'terminalConfirmed' => true, 'terminalReference' => 'A1']]] + $this->sale;
         $cashId = $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'cash'])->assertCreated()->json('data.id');
         $cardId = $this->postJson(self::API.'orders', $card, ['Idempotency-Key' => 'card'])->assertCreated()->json('data.id');
+        $body = ['reason' => 'Mistake', 'expectedRegisterId' => null];
+        $headers = ['Idempotency-Key' => 'card-void'];
+        $this->postJson(self::API."orders/$cardId/card-return", ['kind' => 'void', 'body' => $body], $headers)->assertCreated();
         $this->pause();
         $cash = 'orders/'.$cashId.'/void';
         $path = 'orders/'.$cardId.'/void';
-        $input = ['reason' => 'Mistake', 'terminalConfirmed' => true, 'terminalReference' => 'R1'];
+        $input = $body + ['terminalConfirmed' => true, 'terminalReference' => 'R1'];
         $this->verify($cash, $input, 'cash-void')->assertUnprocessable();
         $this->verify($path, $input, 'card-void')->assertOk()->assertJsonPath('data.status', 'voided');
-        $this->postJson(self::API.$path, $input)->assertOk();
-        $this->postJson(self::API.$path, ['reason' => 'Changed'] + $input)->assertUnprocessable();
+        $this->postJson(self::API.$path, $input, $headers)->assertOk();
+        $this->postJson(self::API.$path, ['reason' => 'Changed'] + $input, $headers)->assertUnprocessable();
         $this->getJson(self::API.'cash-sessions/'.$this->id.'/stats')->assertOk()->assertJsonPath('data.expectedCash', 10);
         $this->assertSame($cardId, BusinessAuditLog::where('action', 'settlement.recorded')->sole()->target_id);
     }
@@ -561,14 +566,19 @@ final class SubscriptionContinuityTest extends TestCase
             $ticket = ['key' => 'result-'.$kind, 'kind' => $kind, 'cashierId' => $this->owner->id, 'subjectId' => $sale['id'], 'registerId' => null, 'cashSessionId' => $this->id];
             $headers = ['Idempotency-Key' => $ticket['key']];
             $this->postJson($lookup, $ticket)->assertOk()->assertJsonPath('data.status', 'unposted');
-            $proof = ['reason' => 'Incorrect item', 'terminalConfirmed' => true, 'terminalReference' => 'test-'.$kind];
+            $body = ['reason' => 'Incorrect item', 'expectedRegisterId' => null];
+            $proof = ['terminalConfirmed' => true, 'terminalReference' => 'test-'.$kind];
+            $reserve = self::API.'orders/'.$sale['id'].'/card-return';
             if ($kind === 'void') {
-                $this->postJson(self::API.'orders/'.$sale['id'].'/void', $proof, $headers)->assertOk();
+                $this->postJson($reserve, compact('kind', 'body'), $headers)->assertCreated();
+                $this->postJson(self::API.'orders/'.$sale['id'].'/void', $proof + $body, $headers)->assertOk();
             } else {
                 $refund = ['originalOrderId' => $sale['id'], 'cashSessionId' => $this->id, 'mode' => 'refund', 'refundMethod' => 'original', 'reasonCode' => 'wrong_item',
                     'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']]];
                 $refund['quoteId'] = $this->postJson(self::API.'orders/refunds/quote', $refund)->assertOk()->json('data.quoteId');
-                $this->postJson(self::API.'orders/refunds', $proof + $refund, $headers)->assertCreated();
+                $body += $refund;
+                $this->postJson($reserve, compact('kind', 'body'), $headers)->assertCreated();
+                $this->postJson(self::API.'orders/refunds', $proof + $body, $headers)->assertCreated();
             }
             $this->postJson($lookup, $ticket)->assertOk()->assertJsonPath('data.status', 'posted')->assertJsonPath('data.total', 10);
         }
@@ -633,8 +643,12 @@ final class SubscriptionContinuityTest extends TestCase
         $path = "orders/$sale/void";
         $proof = ['reason' => 'Wrong basket', 'terminalConfirmed' => true];
         $this->postJson(self::API.$path, ['expectedRegisterId' => null] + $proof)->assertUnprocessable();
-        $this->postJson(self::API.$path, $proof)->assertOk();
-        BusinessAuditLog::where('action', 'order.voided')->update(['metadata' => json_encode($proof), 'reconciled_ticket' => null]);
+        $this->postJson(self::API.$path, $proof)->assertUnprocessable();
+        // Seed a pre-reservation keyless void. New card voids require a claim.
+        $this->store->orders()->findOrFail($sale)->update(['status' => 'voided', 'voided_by_user_id' => $this->owner->id,
+            'void_reason' => $proof['reason'], 'voided_at' => now()]);
+        BusinessAuditLog::create(['store_id' => $this->store->id, 'user_id' => $this->owner->id,
+            'action' => 'order.voided', 'target_type' => 'order', 'target_id' => $sale, 'metadata' => $proof]);
         $this->pause();
         $ticket = ['kind' => 'void', 'cashierId' => $this->owner->id, 'subjectId' => $sale, 'cashSessionId' => $this->id, 'registerId' => null, 'key' => 'later'];
         $this->postJson(self::API.'cash-sessions/recoveries/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'posted');

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
+use App\Models\CardReturnClaim;
 use App\Models\CollectionReturnClaim;
 use App\Models\CustomerDebtMovement;
 use App\Models\CustomerPaymentSequence;
@@ -125,6 +126,7 @@ final class CustomerPaymentController extends Controller
                 }
                 $claim->verify($user->id, $user->currentAccessToken()?->register_id, $customerId, $movementId, $key, $data['reason']);
             } elseif (! $movementId) {
+                CardReturnClaim::ensureCustomerClear($store, $customerId);
                 CollectionReturnClaim::ensureClear($store, $customerId);
                 if (CollectionReturnClaim::where('store_id', $store->id)->where('command_key', $key)->exists()) {
                     CollectionReturnClaim::conflict();

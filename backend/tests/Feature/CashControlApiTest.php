@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BusinessAuditLog;
+use App\Models\CardReturnClaim;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\OrderItem;
@@ -199,7 +200,10 @@ class CashControlApiTest extends TestCase
 
         $this->withToken($token)->postJson('/api/v1/customers/'.$customer->id.'/archive')->assertOk();
 
-        $this->withToken($token)->postJson('/api/v1/orders/'.$redeemedSale['id'].'/void', ['reason' => 'Correction', 'terminalConfirmed' => true])
+        $void = ['reason' => 'Correction', 'expectedRegisterId' => null];
+        $this->withHeader('Idempotency-Key', 'credit-void')->postJson('/api/v1/orders/'.$redeemedSale['id'].'/card-return',
+            ['kind' => 'void', 'body' => $void])->assertCreated();
+        $this->withToken($token)->postJson('/api/v1/orders/'.$redeemedSale['id'].'/void', $void + ['terminalConfirmed' => true])
             ->assertOk()->assertJsonPath('data.status', 'voided');
         $this->assertDatabaseHas('customers', ['id' => $customer->id, 'store_credit_balance' => 8]);
         $this->assertDatabaseHas('customer_store_credit_movements', [
@@ -413,6 +417,8 @@ class CashControlApiTest extends TestCase
         $input['quoteId'] = $quote['quoteId'];
         $this->withHeader('Idempotency-Key', 'split-return')->postJson('/api/v1/orders/refunds', $input)->assertUnprocessable();
         $this->assertDatabaseCount('orders', 1);
+        $input['expectedRegisterId'] = null;
+        $this->postJson('/api/v1/orders/'.$sale['id'].'/card-return', ['kind' => 'refund', 'body' => $input])->assertCreated();
         $input['terminalConfirmed'] = true;
         $input['terminalReference'] = 'rf-1234';
         $this->postJson('/api/v1/orders/refunds', $input)->assertCreated()->assertJsonCount(2, 'data.payments');
@@ -491,6 +497,9 @@ class CashControlApiTest extends TestCase
         $reason = ['reason' => 'Duplicate ticket'];
         $this->postJson($target, $reason)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['terminalConfirmed']]]);
         $this->assertEquals(9, $product->refresh()->stock_qty);
+        $reason['expectedRegisterId'] = null;
+        $this->withHeader('Idempotency-Key', 'void-card')->postJson('/api/v1/orders/'.$sale['id'].'/card-return',
+            ['kind' => 'void', 'body' => $reason])->assertCreated();
         $input = $reason + ['terminalConfirmed' => true, 'terminalReference' => 'C89'];
         $this->postJson($target, $input)->assertOk()->assertJsonPath('data.status', 'voided');
         $this->postJson($target, $input)->assertOk()->assertJsonPath('data.status', 'voided');
@@ -499,6 +508,186 @@ class CashControlApiTest extends TestCase
         $this->assertSame('C89', $audit->metadata['terminalReference']);
         $this->assertTrue($audit->metadata['terminalConfirmed']);
         $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.totalSales', 0)->assertJsonPath('data.summary.voidAmount', 8);
+    }
+
+    private function reserveRefund(array $input, string $key): array
+    {
+        $input['expectedRegisterId'] = null;
+        $body = array_diff_key($input, array_flip(['terminalConfirmed', 'terminalReturns', 'terminalReference']));
+        $claim = $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/v1/orders/'.$input['originalOrderId'].'/card-return', ['kind' => 'refund', 'body' => $body])
+            ->assertCreated()->json('data');
+        $this->assertGreaterThan(0, $claim['cardCents']);
+        $this->assertNotEmpty($claim['cardDestinations']);
+
+        return $input;
+    }
+
+    public function test_credit_and_partial_returns_consume_the_same_original_card_balances(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        [$sale, $input, $cards] = $this->twoCardSale($token, $product);
+        $customer = $store->customers()->create(['name' => 'Buyer', 'total_debt' => 0, 'active' => true]);
+        $credit = ['customerId' => $customer->id, 'refundMethod' => 'store_credit', 'reason' => 'Requested credit'] + $input;
+        $preview = $this->postJson('/api/v1/orders/refunds/quote', $credit)->assertOk()
+            ->assertJsonPath('data.sources.card', 1000)->assertJsonPath('data.cardDestinations', [])
+            ->assertJsonPath('data.payments.0.method', 'store_credit')->json('data');
+        $credit['quoteId'] = $preview['quoteId'];
+        $this->withHeader('Idempotency-Key', 'credit')->postJson('/api/v1/orders/refunds', $credit + [
+            'terminalConfirmed' => true, 'terminalReturns' => $this->proof($cards),
+        ])->assertUnprocessable();
+        $id = $this->postJson('/api/v1/orders/refunds', $credit)->assertCreated()->json('data.id');
+        $this->assertSame($cards[0]['paymentId'], $store->orders()->findOrFail($id)->refund_sources['cardSources'][0]['paymentId']);
+
+        $first = $cards[0]['amountCents'] - 1000;
+        $cards[0]['amountCents'] = $first;
+        $cards[1]['amountCents'] = 1000 - $first;
+        $quote = $this->postJson('/api/v1/orders/refunds/quote', $input)->assertOk()
+            ->assertJsonPath('data.payments', [['method' => 'card', 'amountCents' => 1000]])
+            ->assertJsonPath('data.cardDestinations', $cards)->json('data');
+        $proof = $this->proof($cards);
+        $post = $input + ['quoteId' => $quote['quoteId'], 'terminalConfirmed' => true, 'terminalReturns' => $proof];
+        $post = $this->reserveRefund($post, 'partial');
+        $this->postJson('/api/v1/orders/refunds', ['terminalConfirmed' => false] + $post)->assertUnprocessable();
+        $this->postJson('/api/v1/orders/refunds', ['terminalReference' => 'aggregate'] + $post)->assertUnprocessable();
+        foreach ([[], [$proof[0]], array_reverse($proof), [$proof[0], $proof[0]],
+            [['terminalConfirmed' => false] + $proof[0], $proof[1]],
+            [['paymentId' => (string) str()->ulid()] + $proof[0], $proof[1]],
+            [['amountCents' => $first + 1] + $proof[0], ['amountCents' => 999 - $first] + $proof[1]],
+        ] as $invalid) {
+            $this->postJson('/api/v1/orders/refunds', ['terminalReturns' => $invalid] + $post)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('orders', 2);
+        $refund = $this->postJson('/api/v1/orders/refunds', $post)->assertCreated()->assertJsonCount(2, 'data.payments')->json('data');
+        $this->postJson('/api/v1/orders/refunds', $post)->assertOk()->assertJsonPath('data.id', $refund['id']);
+        $post['terminalReturns'][0]['terminalReference'] = 'different';
+        $this->postJson('/api/v1/orders/refunds', $post)->assertUnprocessable();
+        $sources = $store->orders()->findOrFail($refund['id'])->refund_sources;
+        $this->assertSame(1000, $sources['card']);
+        $this->assertCount(2, $sources['cardSources']);
+        $audit = BusinessAuditLog::where('store_id', $store->id)->where('action', 'order.refunded')->where('target_id', $refund['id'])->sole();
+        $this->assertEquals($proof, $audit->metadata['terminalReturns']);
+        foreach ($sources['cardSources'] as $i => $source) {
+            $this->assertSame($proof[$i]['paymentId'], $source['paymentId']);
+            $this->assertDatabaseHas('payments', ['id' => $source['refundPaymentId'], 'order_id' => $refund['id'],
+                'amount' => -$proof[$i]['amountCents'] / 100, 'terminal_reference' => $proof[$i]['terminalReference']]);
+        }
+
+        $last = [[...$cards[1], 'amountCents' => 1000]];
+        $quote = $this->postJson('/api/v1/orders/refunds/quote', $input)->assertOk()
+            ->assertJsonPath('data.cardDestinations', $last)->json('data');
+        $post = $input + ['quoteId' => $quote['quoteId'], 'terminalConfirmed' => true];
+        $post = $this->reserveRefund($post, 'last');
+        $this->postJson('/api/v1/orders/refunds', $post)->assertUnprocessable();
+        $this->postJson('/api/v1/orders/refunds', $post + ['terminalReturns' => $this->proof($last)])->assertCreated();
+        $this->assertDatabaseHas('orders', ['id' => $sale['id'], 'status' => 'refunded', 'refunded_amount' => 30]);
+    }
+
+    public function test_equal_cards_without_references_remain_distinct_and_cash_is_returned_once(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $card = ['method' => 'card', 'amount' => 4, 'terminalConfirmed' => true];
+        $sale = $this->withHeader('Idempotency-Key', 'equal')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session['id'], 'items' => [['productId' => $product->id, 'quantity' => 1]],
+            'payments' => [$card, ['method' => 'cash', 'amount' => 2, 'tenderedAmount' => 2], $card],
+        ])->assertCreated()->json('data');
+        $input = ['originalOrderId' => $sale['id'], 'cashSessionId' => $session['id'],
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+            'refundMethod' => 'original', 'reasonCode' => 'wrong_item', 'mode' => 'refund'];
+        $quote = $this->postJson('/api/v1/orders/refunds/quote', $input)->assertOk()
+            ->assertJsonPath('data.sources.cash', 200)->assertJsonPath('data.sources.card', 800)
+            ->assertJsonCount(2, 'data.cardDestinations')->json('data');
+        $ids = collect($sale['payments'])->where('method', 'card')->pluck('id')->sort()->values()->all();
+        $this->assertSame($ids, array_column($quote['cardDestinations'], 'paymentId'));
+        $proof = array_map(fn ($id) => ['paymentId' => $id, 'amountCents' => 400, 'terminalConfirmed' => true], $ids);
+        $post = $input + ['quoteId' => $quote['quoteId'], 'terminalConfirmed' => true, 'terminalReturns' => $proof];
+        $post = $this->reserveRefund($post, 'mixed');
+        $this->postJson('/api/v1/orders/refunds', $post)
+            ->assertCreated()->assertJsonCount(3, 'data.payments');
+        $this->postJson('/api/v1/orders/refunds', $post)->assertOk();
+        $this->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')->assertJsonPath('data.expectedCash', 100);
+    }
+
+    public function test_an_unattributed_or_corrupt_multi_card_return_blocks_the_next_quote(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        [, $input, $cards] = $this->twoCardSale($token, $product);
+        $cards[0]['amountCents'] = 1000;
+        $post = $this->quotedRefund($input) + ['terminalConfirmed' => true, 'terminalReturns' => $this->proof([$cards[0]])];
+        $post = $this->reserveRefund($post, 'first');
+        $id = $this->postJson('/api/v1/orders/refunds', $post)->assertCreated()->json('data.id');
+        $refund = $store->orders()->findOrFail($id);
+        $sources = $refund->refund_sources;
+        $sources['cardSources'][0]['paymentId'] = (string) str()->ulid();
+        foreach ([$sources, ['card' => 1000], null] as $snapshot) {
+            $refund->update(['refund_sources' => $snapshot]);
+            $this->postJson('/api/v1/orders/refunds/quote', $input)->assertUnprocessable()
+                ->assertJsonStructure(['error' => ['fields' => ['originalOrderId']]]);
+        }
+    }
+
+    public function test_void_and_supervisor_retry_require_the_exact_original_cards_and_proof(): void
+    {
+        [$store, $owner, $token, $product] = $this->fixture();
+        [$sale, , $cards] = $this->twoCardSale($token, $product);
+        $target = 'orders/'.$sale['id'].'/void';
+        $this->getJson('/api/v1/orders/'.$sale['id'].'?forVoid=1')->assertOk()->assertJsonPath('data.cardDestinations', $cards);
+        $body = ['reason' => 'Duplicate ticket', 'expectedRegisterId' => null];
+        $this->withHeader('Idempotency-Key', 'void')->postJson('/api/v1/orders/'.$sale['id'].'/card-return', [
+            'kind' => 'void', 'body' => $body,
+        ])->assertCreated()->assertJsonPath('data.cardDestinations', $cards);
+        $body['terminalConfirmed'] = true;
+        $this->withHeader('Idempotency-Key', 'void')->postJson('/api/v1/'.$target, $body)->assertUnprocessable();
+        $settle = fn (array $input) => $this->postJson('/api/v1/staff/settlements', [
+            'approverUserId' => $owner->id, 'password' => 'password123', 'verified' => true, 'reason' => 'Checked terminal',
+            'operation' => ['path' => $target, 'idempotencyKey' => 'void', 'body' => $input],
+        ]);
+        $settle($body + ['terminalReturns' => $this->proof([$cards[0]])])->assertUnprocessable();
+        $this->assertEquals(7, $product->refresh()->stock_qty);
+        $body['terminalReturns'] = $this->proof($cards);
+        $claim = CardReturnClaim::pending($store)->sole();
+        $snapshot = $claim->snapshot;
+        $changed = $snapshot;
+        $changed['cardDestinations'][0]['amountCents'] = (string) $changed['cardDestinations'][0]['amountCents'];
+        $claim->update(['snapshot' => $changed]);
+        $settle($body)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['cardReturn']]]);
+        $snapshot['cardDestinations'][0] = array_reverse($snapshot['cardDestinations'][0], true);
+        $claim->update(['snapshot' => $snapshot]);
+        $settle($body)->assertOk()->assertJsonPath('data.status', 'voided');
+        $this->postJson('/api/v1/'.$target, $body)->assertOk();
+        $audit = BusinessAuditLog::where('store_id', $store->id)->where('action', 'order.voided')->sole();
+        $this->assertEquals($body['terminalReturns'], $audit->metadata['terminalReturns']);
+        $body['terminalReturns'][1]['terminalReference'] = 'changed';
+        $this->postJson('/api/v1/'.$target, $body)->assertUnprocessable();
+        $this->assertEquals(10, $product->refresh()->stock_qty);
+    }
+
+    private function twoCardSale(string $token, Product $product): array
+    {
+        $session = $this->openSession($token);
+        $sale = $this->withHeader('Idempotency-Key', 'two-cards')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session['id'], 'items' => [['productId' => $product->id, 'quantity' => 3]],
+            'payments' => [
+                ['method' => 'card', 'amount' => 15.01, 'terminalConfirmed' => true, 'terminalReference' => 'original-a'],
+                ['method' => 'card', 'amount' => 14.99, 'terminalConfirmed' => true, 'terminalReference' => 'original-b'],
+            ],
+        ])->assertCreated()->json('data');
+        $input = ['originalOrderId' => $sale['id'], 'cashSessionId' => $session['id'],
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+            'refundMethod' => 'original', 'reasonCode' => 'wrong_item', 'mode' => 'refund'];
+        $cards = collect($sale['payments'])->sortBy('id')->values()->map(fn ($payment) => [
+            'paymentId' => $payment['id'], 'amountCents' => (int) round($payment['amount'] * 100),
+            'terminalReference' => $payment['terminalReference'],
+        ])->all();
+
+        return [$sale, $input, $cards];
+    }
+
+    private function proof(array $cards): array
+    {
+        return array_map(fn ($part) => ['paymentId' => $part['paymentId'], 'amountCents' => $part['amountCents'],
+            'terminalConfirmed' => true, 'terminalReference' => 'refund-'.$part['terminalReference']], $cards);
     }
 
     private function sale(string $token, string $sessionId, Product $product, string $method, int $quantity, ?string $customerId = null): array

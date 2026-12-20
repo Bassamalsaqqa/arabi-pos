@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\BusinessAuditLog;
+use App\Models\CardReturnClaim;
 use App\Models\CashDrawerEvent;
 use App\Models\CashSession;
 use App\Models\CollectionReturnClaim;
@@ -47,6 +48,9 @@ class CheckoutService
                 return [$existing->load(['items.modifiers', 'payments']), false];
             }
 
+            if (CardReturnClaim::byKey($store, $idempotencyKey)) {
+                CardReturnClaim::conflict();
+            }
             $register = RegisterContext::forTicket($user, $store, $input);
             $session = CashSession::query()->where('store_id', $store->id)->whereKey($input['cashSessionId'])
                 ->where('status', 'open')->lockForUpdate()->first();

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
+use App\Models\CardReturnClaim;
 use App\Models\CashDrawerEvent;
 use App\Models\CashSession;
 use App\Models\CollectionReturnClaim;
@@ -180,6 +181,9 @@ class CashSessionController extends Controller
                 return $session;
             }
             RegisterContext::forUser($request->user(), $store, true);
+            if (CardReturnClaim::pending($store)->where('cash_session_id', $session->id)->exists()) {
+                CardReturnClaim::conflict();
+            }
             if (CollectionReturnClaim::where('store_id', $store->id)->where('active', true)->where('cash_session_id', $sessionId)->exists()) {
                 CollectionReturnClaim::conflict();
             }

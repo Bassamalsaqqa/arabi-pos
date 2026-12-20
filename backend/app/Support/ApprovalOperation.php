@@ -45,6 +45,10 @@ final class ApprovalOperation
     {
         // Terminal evidence is collected after approval. The allocated amount, method and customer stay bound.
         unset($body['terminalConfirmed'], $body['terminalReference']);
+        if ($path === 'orders/refunds' || str_ends_with($path, '/void')) {
+            // The quote ID or original order fixes every destination before terminal confirmation.
+            unset($body['terminalReturns']);
+        }
         if ($path === 'orders' && is_array($body['payments'] ?? null)) {
             foreach ($body['payments'] as $index => $payment) {
                 if (! is_array($payment)) {

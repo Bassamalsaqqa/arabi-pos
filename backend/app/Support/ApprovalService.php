@@ -19,7 +19,7 @@ class ApprovalService
         'cash.adjust' => 'expenses.write',
     ];
 
-    public function authorize(Request $request, Store $store, string $action, bool $force = false, ?array $amounts = null): ?ApprovalGrant
+    public function authorize(Request $request, Store $store, string $action, bool $force = false, ?array $amounts = null, bool $consume = true): ?ApprovalGrant
     {
         $ability = self::ACTION_ABILITIES[$action] ?? null;
         abort_unless($ability, 500);
@@ -34,7 +34,7 @@ class ApprovalService
             ]);
         }
 
-        return DB::transaction(function () use ($request, $store, $action, $plainToken, $amounts): ApprovalGrant {
+        return DB::transaction(function () use ($request, $store, $action, $plainToken, $amounts, $consume): ApprovalGrant {
             $grant = ApprovalGrant::query()
                 ->where('store_id', $store->id)
                 ->where('token_hash', hash('sha256', $plainToken))
@@ -63,6 +63,10 @@ class ApprovalService
                 ->whereNotNull('store_user.pin')->lockForUpdate()->first();
             if (! $manager || ! in_array(self::ACTION_ABILITIES[$action], RoleAbilities::for($manager->pivot->role), true)) {
                 throw ValidationException::withMessages(['approval' => ['Manager authorization has changed.']]);
+            }
+
+            if (! $consume) {
+                return $grant;
             }
 
             $grant->update(['used_at' => now()]);

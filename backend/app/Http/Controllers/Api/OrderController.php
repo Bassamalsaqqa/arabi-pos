@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
 use App\Models\Store;
 use App\Support\ApprovalService;
+use App\Support\CardReturns;
 use App\Support\CheckoutService;
 use App\Support\Money;
 use App\Support\OrderReversalService;
@@ -47,10 +48,15 @@ class OrderController extends Controller
         if ($request->boolean('forVoid')) {
             abort_unless($request->user()->tokenCan('pos.sell'), 403);
             RegisterContext::requireIfConfigured($request, $store);
-            $reversal->voidContext($store, $order);
+            [, , , $destinations] = $reversal->voidContext($store, $order);
         }
 
-        return response()->json(['data' => PosPayload::order($order)])->header('Cache-Control', 'private, no-store');
+        $data = PosPayload::order($order);
+        if (isset($destinations)) {
+            $data['cardDestinations'] = $destinations;
+        }
+
+        return response()->json(['data' => $data])->header('Cache-Control', 'private, no-store');
     }
 
     public function checkoutResult(Request $request, Store $store): JsonResponse
@@ -122,13 +128,14 @@ class OrderController extends Controller
         $sale = $store->orders()->with(['items', 'payments'])->whereKey($data['originalOrderId'])->firstOrFail();
 
         $quote = $quotes->calculate($store, $sale, $data);
+        unset($quote['cardSources']);
         // Even a zero-cent allocation is a method-to-cents map on the wire.
         $quote['sources'] = (object) $quote['sources'];
 
         return response()->json(['data' => $quote]);
     }
 
-    private function refundInput(Request $request, bool $commit): array
+    public function refundInput(Request $request, bool $commit): array
     {
         return $request->validate([
             'originalOrderId' => ['required', 'string'], 'cashSessionId' => ['required', 'string'],
@@ -140,6 +147,7 @@ class OrderController extends Controller
             'expectedRegisterId' => ['sometimes', 'nullable', 'ulid'],
             'terminalConfirmed' => ['sometimes', 'boolean'],
             'terminalReference' => ['nullable', 'string', 'max:80'],
+            ...($commit ? CardReturns::rules() : []),
             'refundMethod' => ['required', Rule::in(['original', 'cash', 'card', 'debt', 'store_credit'])],
             'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
             'reason' => ['nullable', 'string', 'max:500'],
@@ -181,6 +189,17 @@ class OrderController extends Controller
         return response()->json(['data' => PosPayload::order($order)], $created ? 201 : 200);
     }
 
+    public function voidInput(Request $request): array
+    {
+        return $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'expectedRegisterId' => ['sometimes', 'nullable', 'ulid'],
+            'terminalConfirmed' => ['sometimes', 'boolean'],
+            'terminalReference' => ['nullable', 'string', 'max:80'],
+            ...CardReturns::rules(),
+        ]);
+    }
+
     public function void(
         Request $request,
         Store $store,
@@ -188,12 +207,7 @@ class OrderController extends Controller
         OrderReversalService $reversal,
         ApprovalService $approvals,
     ): JsonResponse {
-        $data = $request->validate([
-            'reason' => ['required', 'string', 'max:500'],
-            'expectedRegisterId' => ['sometimes', 'nullable', 'ulid'],
-            'terminalConfirmed' => ['sometimes', 'boolean'],
-            'terminalReference' => ['nullable', 'string', 'max:80'],
-        ]);
+        $data = $this->voidInput($request);
         $order = DB::transaction(function () use (
             $request,
             $store,

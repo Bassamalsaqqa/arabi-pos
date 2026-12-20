@@ -33,6 +33,7 @@ final class RefundQuote
         }
         $original = $sale->items->keyBy('id');
         $history = $store->orders()->where('refund_of_order_id', $sale->id)->with(['items', 'payments'])->orderBy('id')->get();
+        $cards = CardReturns::forSale($sale);
         $returned = $credited = $funds = [];
         foreach ($sale->payments as $payment) {
             $cents = Money::cents($payment->amount);
@@ -69,15 +70,20 @@ final class RefundQuote
             // Before source snapshots, a payout could use a different method.
             // A single original tender is unambiguous. Mixed history must reconcile.
             $sources = $refund->refund_sources ?? (count($funds) === 1 ? [array_key_first($funds) => $sum] : $paid);
-            if ($sum !== -Money::cents($refund->total) || $sum !== array_sum($paid) || $sum !== array_sum($sources)) {
+            if (! is_array($sources) || (isset($sources['cardSources']) && ! $cards)) {
                 $this->inconsistent();
             }
+            unset($sources['cardSources']);
             foreach ($sources as $method => $amount) {
-                if ($amount < 0 || ($funds[$method] ?? 0) < $amount) {
+                if (! is_int($amount) || $amount < 0 || ($funds[$method] ?? 0) < $amount) {
                     $this->inconsistent();
                 }
                 $funds[$method] -= $amount;
             }
+            if ($sum !== -Money::cents($refund->total) || $sum !== array_sum($paid) || $sum !== array_sum($sources)) {
+                $this->inconsistent();
+            }
+            $cards?->deduct($refund, $sources['card'] ?? 0);
         }
 
         $net = [];
@@ -143,6 +149,18 @@ final class RefundQuote
             'exchangeOrderId' => $replacement?->id, 'replacementReceiptNumber' => $replacement?->receipt_number,
             'exchangeDifferenceCents' => $replacement ? Money::cents($replacement->total) - $amount : null,
         ];
+        if ($cards) {
+            $parts = $cards->destinations($sources['card'] ?? 0);
+            $payout = array_column($payments, 'amountCents', 'method')['card'] ?? 0;
+            if ($payout && $payout !== ($sources['card'] ?? 0)) {
+                $this->inconsistent();
+            }
+            // Store credit consumes the same sources but has no terminal destinations.
+            $quote['cardSources'] = array_map(fn ($part) => [
+                'paymentId' => $part['paymentId'], 'amountCents' => $part['amountCents'],
+            ], $parts);
+            $quote['cardDestinations'] = $payout ? $parts : [];
+        }
         if ($customer) {
             $quote['customerLabel'] = PosPayload::customerLabel($customer);
         }

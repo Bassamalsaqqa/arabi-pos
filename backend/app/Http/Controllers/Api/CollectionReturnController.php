@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
+use App\Models\CardReturnClaim;
 use App\Models\CollectionReturnClaim;
 use App\Models\CustomerDebtMovement;
 use App\Models\Store;
@@ -48,6 +49,7 @@ final class CollectionReturnController extends Controller
 
                 return response()->json(['data' => $prior->payload()]);
             }
+            CardReturnClaim::ensureCustomerClear($store, $customerId);
             CollectionReturnClaim::ensureClear($store, $customerId);
             $customer = $store->customers()->whereKey($customerId)->where('active', true)->lockForUpdate()->firstOrFail();
             $original = $accounts->returnable($store, $customer, $movementId);

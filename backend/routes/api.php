@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\Admin\PlatformPlanController;
 use App\Http\Controllers\Api\Admin\PlatformSettingsController;
 use App\Http\Controllers\Api\Admin\TenantController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CardReturnController;
 use App\Http\Controllers\Api\CashSessionController;
 use App\Http\Controllers\Api\CatalogImportController;
 use App\Http\Controllers\Api\CategoryController;
@@ -184,6 +185,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
             Route::post('/cash-sessions/recoveries/inspect', [TicketRecoveryController::class, 'inspect']);
             Route::post('/cash-sessions/recoveries', [TicketRecoveryController::class, 'confirm']);
+            Route::get('/cash-sessions/card-returns', [CardReturnController::class, 'index']);
+            Route::post('/cash-sessions/card-returns/{claimId}/resolve', [CardReturnController::class, 'resolve']);
+            Route::post('/orders/{orderId}/card-return', [CardReturnController::class, 'reserve']);
             Route::get('/cash-sessions/collection-returns', [CollectionReturnController::class, 'index']);
             Route::post('/cash-sessions/collection-returns/{claimId}/resolve', [CollectionReturnController::class, 'resolve']);
             Route::get('/cash-sessions/current', [CashSessionController::class, 'current']);

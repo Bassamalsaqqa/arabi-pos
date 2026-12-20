@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
+use App\Models\CardReturnClaim;
 use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
 use App\Models\Store;
@@ -104,6 +105,7 @@ class CustomerController extends Controller
 
         return DB::transaction(function () use ($request, $store, $customerId) {
             $customer = $store->customers()->whereKey($customerId)->lockForUpdate()->firstOrFail();
+            CardReturnClaim::ensureCustomerClear($store, $customerId);
             $before = $customer->only(['name', 'phone', 'email', 'address', 'note', 'credit_limit', 'payment_terms_days']);
             $customer->update($this->validateCustomer($request, $customer));
             $this->audit($request, $store, $customer, 'customer.updated', ['before' => $before]);
@@ -116,6 +118,7 @@ class CustomerController extends Controller
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $customer = $store->customers()->whereKey($customerId)->firstOrFail();
+        CardReturnClaim::ensureCustomerClear($store, $customerId);
         CollectionReturnClaim::ensureClear($store, $customerId);
         if (Money::cents($customer->total_debt) > 0 || Money::cents($customer->store_credit_balance) > 0) {
             throw ValidationException::withMessages(['customer' => ['A customer with outstanding debt or store credit cannot be archived.']]);

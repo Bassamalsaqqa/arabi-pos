@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\BusinessAuditLog;
+use App\Models\CardReturnClaim;
 use App\Models\CashSession;
 use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
@@ -27,8 +28,30 @@ class OrderReversalService
         private readonly StoreCreditLedger $storeCredit,
     ) {}
 
+    public function refundContext(Store $store, array $input): array
+    {
+        $original = $store->orders()->whereKey($input['originalOrderId'])->with(['items.modifiers', 'payments'])->lockForUpdate()->firstOrFail();
+        if ($original->refund_of_order_id || ! in_array($original->status, ['completed', 'partially_refunded'], true)) {
+            throw ValidationException::withMessages(['originalOrderId' => ['This order cannot be refunded.']]);
+        }
+        $session = CashSession::query()->where('store_id', $store->id)->whereKey($input['cashSessionId'])->where('status', 'open')->lockForUpdate()->first();
+        if (! $session) {
+            throw ValidationException::withMessages(['cashSessionId' => ['An open cash session is required.']]);
+        }
+
+        $quote = $this->quotes->calculate($store, $original, $input, true);
+        if (! hash_equals($quote['quoteId'], $input['quoteId'])) {
+            throw ValidationException::withMessages(['quoteId' => ['The return changed. Review the new total before confirming.']]);
+        }
+
+        return [$original, $session, $quote];
+    }
+
     public function refund(Store $store, User $user, array $input, string $key, array $requestMeta): array
     {
+        if (isset($input['terminalReturns'])) {
+            $input['terminalReturns'] = CardReturns::proof($input);
+        }
         $hash = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
 
         return DB::transaction(function () use ($store, $user, $input, $key, $hash, $requestMeta): array {
@@ -44,21 +67,13 @@ class OrderReversalService
 
                 return [$existing->load(['items.modifiers', 'payments']), false];
             }
-            TicketRecovery::ensureOpen($store, 'refund', $user->id, $key);
-            RegisterContext::forTicket($user, $store, $input);
-            $original = $store->orders()->whereKey($input['originalOrderId'])->with(['items.modifiers', 'payments'])->lockForUpdate()->firstOrFail();
-            if ($original->refund_of_order_id || ! in_array($original->status, ['completed', 'partially_refunded'], true)) {
-                throw ValidationException::withMessages(['originalOrderId' => ['This order cannot be refunded.']]);
+            $recovery = $requestMeta['cardRecovery'] ?? null;
+            $operatorId = $recovery?->user_id ?? $user->id;
+            TicketRecovery::ensureOpen($store, 'refund', $operatorId, $key);
+            if (! $recovery) {
+                RegisterContext::forTicket($user, $store, $input);
             }
-            $session = CashSession::query()->where('store_id', $store->id)->whereKey($input['cashSessionId'])->where('status', 'open')->lockForUpdate()->first();
-            if (! $session) {
-                throw ValidationException::withMessages(['cashSessionId' => ['An open cash session is required.']]);
-            }
-
-            $quote = $this->quotes->calculate($store, $original, $input, true);
-            if (! hash_equals($quote['quoteId'], $input['quoteId'])) {
-                throw ValidationException::withMessages(['quoteId' => ['The return changed. Review the new total before confirming.']]);
-            }
+            [$original, $session, $quote] = $this->refundContext($store, $input);
             $card = in_array('card', array_column($quote['payments'], 'method'), true);
             if ($requestMeta['settlement'] ?? false) {
                 $cash = array_column($quote['payments'], 'amountCents', 'method')['cash'] ?? 0;
@@ -67,6 +82,9 @@ class OrderReversalService
             if ($card && ($input['terminalConfirmed'] ?? false) !== true) {
                 throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm the return on the payment terminal first.']]);
             }
+            CardReturns::verify($quote['cardDestinations'] ?? null, $input);
+            $claim = CardReturnClaim::forPosting($store, $original, $user, 'refund', $key, $input, $quote['payments'], $recovery, $quote['cardDestinations'] ?? null);
+            $registerId = $claim ? $claim->register_id : $user->currentAccessToken()?->register_id;
             $refundCents = $quote['amountCents'];
             $customer = $quote['customerId'] ? $store->customers()->whereKey($quote['customerId'])->firstOrFail() : null;
             $receipt = $this->nextReceipt($store, 'RF');
@@ -77,7 +95,7 @@ class OrderReversalService
                     'originalReceiptNumber' => $original->receipt_number,
                     'replacementReceiptNumber' => $quote['replacementReceiptNumber'],
                 ],
-                'register_id' => $user->currentAccessToken()?->register_id,
+                'register_id' => $registerId,
                 'refund_sources' => $quote['sources'],
                 'receipt_number' => $receipt, 'idempotency_key' => $key, 'request_hash' => $hash,
                 'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'cashier_name' => $user->name, 'customer_id' => $customer?->id,
@@ -115,9 +133,21 @@ class OrderReversalService
                     $this->restoreStock($store, $user, $source, $quantity, 'order', $refund->id, 'Refund '.$receipt);
                 }
             }
+            $cardSources = $quote['cardSources'] ?? [];
             foreach ($quote['payments'] as $part) {
                 $method = $part['method'];
                 $cents = $part['amountCents'];
+                if ($method === 'card' && $cardSources) {
+                    foreach ($cardSources as $index => $source) {
+                        $payment = $refund->payments()->create([
+                            'method' => 'card', 'amount' => Money::decimal(-$source['amountCents']),
+                            'terminal_reference' => $input['terminalReturns'][$index]['terminalReference'] ?? null,
+                        ]);
+                        $cardSources[$index]['refundPaymentId'] = $payment->id;
+                    }
+
+                    continue;
+                }
                 $payment = $refund->payments()->create([
                     'method' => $method, 'amount' => Money::decimal(-$cents),
                     'terminal_reference' => $method === 'card' ? ($input['terminalReference'] ?? null) : null,
@@ -125,7 +155,7 @@ class OrderReversalService
                 ]);
                 if ($method === 'cash') {
                     $this->cashLedger->record($session, 'refund', $payment->amount, 'payment', $payment->id, $user,
-                        registerId: $user->currentAccessToken()?->register_id);
+                        registerId: $registerId);
                 } elseif ($method === 'debt' && $customer) {
                     $this->reduceDebt($store, $customer, $refund, $user, $cents, 'Refund '.$receipt);
                 } elseif ($method === 'store_credit' && $customer) {
@@ -133,20 +163,26 @@ class OrderReversalService
                 }
             }
 
+            if ($cardSources) {
+                $refund->update(['refund_sources' => [...$quote['sources'], 'cardSources' => $cardSources]]);
+            }
             $original->update([
                 'status' => $quote['fullyReturned'] ? 'refunded' : 'partially_refunded',
                 'refunded_amount' => Money::decimal(Money::cents($original->refunded_amount) + $refundCents),
             ]);
             $this->audit($store, $user, $input['mode'] === 'exchange' ? 'order.exchanged' : 'order.refunded', $refund->id, [
                 'originalOrderId' => $original->id,
-                'registerId' => $user->currentAccessToken()?->register_id, 'cashSessionId' => $session->id,
+                'registerId' => $registerId, 'cashSessionId' => $session->id,
                 'subjectId' => $original->id, 'number' => $receipt, 'documentId' => $refund->id, 'result' => 'posted',
                 'exchangeOrderId' => $quote['exchangeOrderId'],
                 'amount' => Money::decimal($refundCents),
                 'sources' => $quote['sources'], 'payments' => $quote['payments'],
+                ...($cardSources ? ['cardSources' => $cardSources, 'terminalReturns' => $input['terminalReturns'] ?? []] : []),
                 'alternate' => $quote['alternate'], 'reason' => $input['reason'] ?? null,
                 'reasonCode' => $input['reasonCode'],
-            ], $requestMeta, TicketRecovery::key('refund', $user->id, $key));
+            ], $requestMeta, TicketRecovery::key('refund', $operatorId, $key));
+
+            $claim?->finish($user, $refund->id);
 
             return [$refund->load(['items.modifiers', 'payments']), true];
         }, 3);
@@ -173,7 +209,12 @@ class OrderReversalService
             }
         }
 
-        return [$session, $debtCents, $customer];
+        $cards = CardReturns::forSale($order);
+        if ($cards && ($order->refunded_amount || $store->orders()->where('refund_of_order_id', $order->id)->exists())) {
+            throw ValidationException::withMessages(['orderId' => ['This order has already been returned.']]);
+        }
+
+        return [$session, $debtCents, $customer, $cards?->destinations()];
     }
 
     public function void(Store $store, User $user, Order $order, array $input, array $requestMeta): Order
@@ -181,13 +222,16 @@ class OrderReversalService
         return DB::transaction(function () use ($store, $user, $order, $input, $requestMeta): Order {
             $reason = $input['reason'];
             $key = $requestMeta['key'] ?? null;
-            $ticket = $key !== null ? TicketRecovery::key('void', $user->id, $key) : null;
+            $recovery = $requestMeta['cardRecovery'] ?? null;
+            $operatorId = $recovery?->user_id ?? $user->id;
+            $ticket = $key !== null ? TicketRecovery::key('void', $operatorId, $key) : null;
             $order = $store->orders()->whereKey($order->id)->with(['items', 'payments'])->lockForUpdate()->firstOrFail();
             if ($order->status === 'voided') {
                 $prior = BusinessAuditLog::where('store_id', $store->id)->where('action', 'order.voided')->where('target_id', $order->id)->first();
                 if (($ticket && ($ticket !== $prior?->reconciled_ticket
                     || $prior->metadata['registerId'] !== $user->currentAccessToken()?->register_id)) || $order->voided_by_user_id !== $user->id || $order->void_reason !== $reason
                     || ($prior?->metadata['terminalReference'] ?? null) !== ($input['terminalReference'] ?? null)
+                    || CardReturns::proof($prior?->metadata ?? []) !== CardReturns::proof($input)
                     || ($prior?->metadata['terminalConfirmed'] ?? false) !== ($input['terminalConfirmed'] ?? false)) {
                     throw ValidationException::withMessages(['orderId' => ['This order was already voided with different details.']]);
                 }
@@ -198,11 +242,13 @@ class OrderReversalService
 
                 return $order;
             }
-            if ($key !== null && TicketRecovery::resolution($store, 'void', $user->id, $key)) {
+            if ($key !== null && TicketRecovery::resolution($store, 'void', $operatorId, $key)) {
                 throw ValidationException::withMessages(['reconciled' => ['The terminal action is already settled.']]);
             }
-            RegisterContext::forTicket($user, $store, $input);
-            [$session, $debtCents, $customer] = $this->voidContext($store, $order, lock: true);
+            if (! $recovery) {
+                RegisterContext::forTicket($user, $store, $input);
+            }
+            [$session, $debtCents, $customer, $destinations] = $this->voidContext($store, $order, lock: true);
             $card = $order->payments->contains('method', 'card');
             if ($requestMeta['settlement'] ?? false) {
                 $this->verifyRecordedPayout($order, $requestMeta, $input);
@@ -210,6 +256,9 @@ class OrderReversalService
             if ($card && ($input['terminalConfirmed'] ?? false) !== true) {
                 throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm reversal on the card terminal first.']]);
             }
+            CardReturns::verify($destinations, $input);
+            $claim = CardReturnClaim::forPosting($store, $order, $user, 'void', $key, $input, CardReturnClaim::voidPayments($order), $recovery, $destinations);
+            $registerId = $claim ? $claim->register_id : $user->currentAccessToken()?->register_id;
             foreach ($order->items as $item) {
                 $this->restoreStock($store, $user, $item, $item->quantity, 'order_void', $order->id, 'Void '.$order->receipt_number);
             }
@@ -226,15 +275,18 @@ class OrderReversalService
                 $this->cashLedger->record(
                     $session, 'void', -(float) $payment->amount,
                     'payment_void', $payment->id, $user, reasonCode: 'order_void',
-                    reasonNote: $reason, registerId: $user->currentAccessToken()?->register_id,
+                    reasonNote: $reason, registerId: $registerId,
                 );
             }
             $this->audit($store, $user, 'order.voided', $order->id, [
-                'registerId' => $user->currentAccessToken()?->register_id, 'cashSessionId' => $session->id,
+                'registerId' => $registerId, 'cashSessionId' => $session->id,
                 'subjectId' => $order->id, 'documentId' => $order->id, 'result' => 'posted', 'number' => $order->receipt_number, 'amount' => $order->total,
                 'reason' => $reason, 'terminalConfirmed' => $card ? true : null,
                 'terminalReference' => $card ? ($input['terminalReference'] ?? null) : null,
+                ...($destinations ? ['cardDestinations' => $destinations, 'terminalReturns' => $input['terminalReturns']] : []),
             ], $requestMeta, $ticket);
+
+            $claim?->finish($user, $order->id);
 
             return $order->refresh()->load(['items.modifiers', 'payments']);
         }, 3);

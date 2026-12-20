@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\CardReturnClaim;
 use App\Models\CashDrawerEvent;
 use App\Models\CustomerDebtMovement;
 use App\Models\InventoryTransfer;
@@ -21,7 +22,7 @@ final class EnsureSubscriptionAccess
 {
     private const RECOVERY = [
         'registers/select', 'staff/switch', 'staff/settlements', 'cash-sessions/{sessionId}/close',
-        'cash-sessions/collection-returns/{claimId}/resolve',
+        'cash-sessions/collection-returns/{claimId}/resolve', 'cash-sessions/card-returns/{claimId}/resolve',
         'cash-sessions/recoveries', 'cash-sessions/recoveries/inspect',
         'orders/refunds/quote', 'orders/{orderId}/reprints',
         'customers/{customerId}/payments/{movementId}/reprints',
@@ -111,6 +112,7 @@ final class EnsureSubscriptionAccess
                 ->where('store_id', $store->id)->where('idempotency_key', $key)->exists(),
             'cash-sessions' => $store->cashSessions()->where('opening_key', $key)->exists(),
             'cash-sessions/{sessionId}/events' => CashDrawerEvent::where('store_id', $store->id)->where('idempotency_key', $key)->exists(),
+            'orders/{orderId}/card-return' => CardReturnClaim::pending($store)->where('command_key', $key)->exists(),
             'orders', 'orders/refunds' => $store->orders()->where('idempotency_key', $key)->exists(),
             'held-orders' => $store->heldOrders()->where('idempotency_key', $key)->exists(),
             'held-orders/{heldOrderId}/claim' => $store->heldOrders()->whereKey($request->route('heldOrderId'))

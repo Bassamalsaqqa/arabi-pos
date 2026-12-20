@@ -243,9 +243,11 @@ class DrawerAccountingTest extends TestCase
         $refund = $this->quotedRefund([
             'originalOrderId' => $sale['id'], 'cashSessionId' => $session,
             'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
-            'refundMethod' => 'card', 'terminalConfirmed' => true, 'reason' => 'Customer requested card', 'mode' => 'refund', 'reasonCode' => 'changed_mind',
+            'refundMethod' => 'card', 'expectedRegisterId' => null, 'reason' => 'Customer requested card', 'mode' => 'refund', 'reasonCode' => 'changed_mind',
         ]);
-        $this->withHeader('Idempotency-Key', 'mixed-return')->postJson('/api/v1/orders/refunds', $refund)
+        $this->withHeader('Idempotency-Key', 'mixed-return')->postJson('/api/v1/orders/'.$sale['id'].'/card-return',
+            ['kind' => 'refund', 'body' => $refund])->assertCreated();
+        $this->postJson('/api/v1/orders/refunds', $refund + ['terminalConfirmed' => true])
             ->assertCreated()->assertJsonPath('data.total', -10);
         $this->getJson($path.'/stats')->assertJsonPath('data.expectedCash', 140);
         $collect = ['amount' => 20, 'method' => 'cash', 'cashSessionId' => $session];
