@@ -83,6 +83,25 @@ test("shared-host backup creates and verifies an encrypted local fixture", () =>
     assert.equal(verified.status, 0, verified.stderr);
     assert.match(verified.stdout, /integrity and decryption verified/);
 
+    if (process.platform !== "win32" && spawnSync("php", ["-v"]).status === 0) {
+      const inventory = () => spawnSync("php", ["-n", "deploy/hostinger-shared/storage-report.php", storage, backups], { encoding: "utf8" });
+      const before = readdirSync(backups);
+      const measured = inventory();
+      assert.equal(measured.status, 0, measured.stderr);
+      const report = JSON.parse(measured.stdout);
+      assert.equal(report.storage_app_files, 1);
+      assert.equal(report.storage_app_bytes, Buffer.byteLength("private fixture\n"));
+      assert.equal(report.private_pairs, 1);
+      assert.equal(report.archive_files, 1);
+      assert.equal(report.archive_bytes, readFileSync(join(backups, artifactFile)).byteLength);
+      assert.match(report.latest_pair_utc, /^\d{8}T\d{6}Z$/);
+      assert.ok(!measured.stdout.includes("upload.txt") && !measured.stdout.includes(root));
+      assert.deepEqual(readdirSync(backups), before);
+      chmodSync(backups, 0o755);
+      assert.notEqual(inventory().status, 0);
+      chmodSync(backups, 0o700);
+    }
+
     for (const content of ["", "CREATE TABLE orders (id INT);"]) {
       writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' '" + content + "'\n");
       const missing = run(backupScript, [], { ARABI_POS_BACKUP_ENV: bashPath(config), MYSQLDUMP_BIN: bashPath(dump) });

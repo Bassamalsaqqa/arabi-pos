@@ -58,6 +58,8 @@ function assemble(source, revision, output) {
     "backup-encrypted.sh",
     "verify-encrypted-backup.sh",
     "restore-encrypted-backup.sh",
+    "storage-report.php",
+    "storage-report.sql",
     "backup.env.example",
     "restore.env.example",
   ]) {
@@ -97,6 +99,8 @@ function assemble(source, revision, output) {
     join(recoveryTools, "backup-encrypted.sh"),
     join(recoveryTools, "verify-encrypted-backup.sh"),
     join(recoveryTools, "restore-encrypted-backup.sh"),
+    join(recoveryTools, "storage-report.php"),
+    join(recoveryTools, "storage-report.sql"),
     join(recoveryTools, "backup.env.example"),
     join(recoveryTools, "restore.env.example"),
   ];

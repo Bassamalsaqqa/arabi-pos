@@ -20,6 +20,8 @@ Install the complete package at `~/domains/palsync.net/arabi-pos/recovery-tools`
 - Keep `BACKUP_ALLOW_LOCAL_ONLY=false`. Use independent credentials and storage, dedicated SSH key, verified host key pinned in `known_hosts`, SCP and remote shell access. Review both dedicated paths first. After remote SHA-256 verification the script **prunes matching archives and sidecars locally and remotely** using `-mtime +14` by default. Preserve rollback copies separately.
 - Run `~/domains/palsync.net/arabi-pos/recovery-tools/backup-encrypted.sh` manually. After off-site verification schedule it daily in hPanel, log privately and prove failure alert delivery. Also confirm provider backup schedule and retention.
 
+Track growth privately at each release. With backups idle, run `php -n storage-report.php /absolute/backend/storage/app /absolute/private-backups`. Compare bytes, filesystem space, private archive pairs and separate hosting quotas. Pair counts do not prove recoverability. Run `storage-report.sql` against the restored copy for database size and current, archived and historical image references. Keep referenced assets, including older logos. External images remain with their hosts.
+
 Before migration, pause writes and back up the active database under the **old** backend `REVISION`. Record its full SHA and archive hash independently.
 
 The job prevents overlap and encrypts a transactional dump (routines, triggers, binary data), `.env`, `storage/app`, checksums, UTC time and revision with AES-256-CBC/PBKDF2. It strips MariaDB 11.8’s sandbox preamble for 10.4 clients. Use a fresh original archive for proof, never a repack.
