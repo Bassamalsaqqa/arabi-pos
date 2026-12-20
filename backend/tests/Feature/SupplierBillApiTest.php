@@ -16,7 +16,7 @@ class SupplierBillApiTest extends TestCase
     {
         [, $token] = $this->fixture('owner');
         $session = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');
-        $supplier = $this->withToken($token)->postJson('/api/v1/suppliers', ['name' => 'Coffee Supply'])->assertCreated()->json('data');
+        $supplier = $this->withToken($token)->withHeader('Idempotency-Key', 'supplier')->postJson('/api/v1/suppliers', ['name' => 'Coffee Supply'])->assertCreated()->json('data');
         $bill = $this->withToken($token)->withHeader('Idempotency-Key', 'vendor-bill')->postJson('/api/v1/supplier-bills', [
             'supplierId' => $supplier['id'], 'supplierName' => 'Forged', 'invoiceNumber' => 'INV-1', 'totalAmount' => 30,
         ])->assertCreated()->assertJsonPath('data.supplierName', 'Coffee Supply')->json('data');
@@ -40,7 +40,11 @@ class SupplierBillApiTest extends TestCase
     public function test_non_cash_payment_omits_session_and_bill_reaches_paid_status(): void
     {
         [, $token] = $this->fixture('owner');
-        $supplier = $this->withToken($token)->postJson('/api/v1/suppliers', ['name' => 'Packaging'])->assertCreated()->json('data');
+        $supplier = $this->withToken($token)->withHeader('Idempotency-Key', 'supplier')->postJson('/api/v1/suppliers', ['name' => 'Packaging'])->assertCreated()->json('data');
+        $this->postJson('/api/v1/suppliers', ['name' => 'Packaging'])->assertOk()->assertJsonPath('data.id', $supplier['id']);
+        $this->postJson('/api/v1/suppliers', ['name' => 'Other'])->assertUnprocessable();
+        $this->getJson('/api/v1/suppliers/'.$supplier['id'])->assertOk()->assertJsonPath('data.name', 'Packaging');
+        $this->patchJson('/api/v1/suppliers/'.$supplier['id'], ['phone' => '12345'])->assertOk()->assertJsonPath('data.phone', '12345');
         $bill = $this->withToken($token)->withHeader('Idempotency-Key', 'vendor-bill')->postJson('/api/v1/supplier-bills', [
             'supplierId' => $supplier['id'], 'totalAmount' => 12,
         ])->assertCreated()->json('data');

@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/services/http";
 
-const affected = new Set(["session", "sessions", "expenses", "bills", "supplier-bills", "reports", "daily", "report",
+const affected = new Set(["session", "sessions", "purchase-orders", "expenses", "bills", "supplier-bills", "reports", "daily", "report",
   "customers", "customer-account", "customer-balances", "debts", "dashboard", "orders", "customer-picker", "customer"]);
 
 export function useLedger() {
@@ -15,6 +15,8 @@ export function useLedger() {
     if (fields?.varianceReason) return t("drawer.reasonRequired");
     if (fields?.register || fields?.cashSessionId) return t("ledger.closed");
     if (fields?.session) return t("drawer.sessionChanged");
+    if (fields?.reconcile) return t("purchase.review");
+    if (fields?.creditId) return t("ledger.changed");
     if (fields?.invoiceNumber) return t("ledger.duplicate");
     if (fields?.movement || fields?.amount || fields?.customerId || fields?.method) return t("ledger.changed");
     return t("ledger.retry");

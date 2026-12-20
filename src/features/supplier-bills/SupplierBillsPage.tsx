@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { ApplyCredit } from "./components/ApplyCredit";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Pencil, Plus, Search, Users } from "lucide-react";
@@ -27,6 +29,15 @@ export default function SupplierBillsPage() {
   const bills = useQuery({ queryKey: ["bills"], queryFn: api.supplierBills.list, staleTime: 0 });
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
   const totals = useQuery({ queryKey: ["bills", "totals"], queryFn: api.supplierBills.totals, staleTime: 0 });
+  const credits = useQuery({ queryKey: ["bills", "credits"], queryFn: api.supplierBills.credits, enabled: !!totals.data?.availableCredit, staleTime: 0 });
+  const available = useMemo(() => {
+    const bySupplier = new Map<string, number>();
+    if (totals.data?.availableCredit) for (const c of credits.data ?? []) {
+      bySupplier.set(c.supplierId, (bySupplier.get(c.supplierId) ?? 0) + Math.round(c.available * 100));
+    }
+    return bySupplier;
+  }, [totals.data?.availableCredit, credits.data]);
+  const [creditBill, setCreditBill] = useState<SupplierBill>();
   const [search, setSearch] = useState("");
   const [bill, focusBill] = useRecordParam("bill");
   const [unpaid, setUnpaid] = useState(false);
@@ -56,9 +67,11 @@ export default function SupplierBillsPage() {
           { label: t("suppliers.totalPayable"), value: money(totals.data.outstanding) },
           { label: t("bills.paid"), value: money(totals.data.paid) },
           { label: t("bills.credited"), value: money(totals.data.credited) },
+          ...(totals.data.availableCredit ? [{ label: t("supplier.available"), value: money(totals.data.availableCredit) }] : []),
           { label: t("bills.open"), value: totals.data.unpaid },
         ]} />}
       </div>
+      {!!totals.data?.availableCredit && credits.isError && <QueryState query={credits} />}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative min-w-0 flex-1 basis-60">
           <Search aria-hidden className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -85,7 +98,7 @@ export default function SupplierBillsPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="font-semibold">{b.supplierName}</h2>
                       <StatusPill tone={overdue ? "danger" : b.status === "paid" ? "success" : "neutral"}>
-                        {t(overdue ? "bills.statusOverdue" : b.status === "paid" ? "bills.statusPaid" : b.status === "partial" ? "bills.statusPartial" : "bills.statusUnpaid")}
+                        {t(overdue ? "bills.statusOverdue" : b.status === "paid" ? b.creditedAmount ? "supplier.settled" : "bills.statusPaid" : b.status === "partial" ? "bills.statusPartial" : "bills.statusUnpaid")}
                       </StatusPill>
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -96,8 +109,13 @@ export default function SupplierBillsPage() {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div><p className="text-sm text-muted-foreground">{t("bills.remaining")}</p><bdi className="num text-xl font-bold">{money(b.remainingAmount)}</bdi></div>
-                    {b.remainingAmount > 0 && <Button onClick={() => setPaying(b)}>{t("bills.payNow")}</Button>}
+                    {b.remainingAmount > 0 && !b.needsReview && <>
+                      {available.has(b.supplierId) &&
+                        <Button variant="outline" onClick={() => setCreditBill(b)}>{t("supplier.use")}</Button>}
+                      <Button onClick={() => setPaying(b)}>{t("bills.payNow")}</Button>
+                    </>}
                   </div>
+                  {b.needsReview && <p className="text-sm text-destructive md:col-span-2">{t("purchase.review")}</p>}
                   <details className="md:col-span-2">
                     <summary className="min-h-11 cursor-pointer py-2 text-sm">
                       {t("common.total")} <bdi className="num font-medium">{money(b.totalAmount)}</bdi>
@@ -105,6 +123,14 @@ export default function SupplierBillsPage() {
                       {!!b.creditedAmount && <span> · {t("bills.credited")} <bdi>{money(b.creditedAmount)}</bdi></span>}
                     </summary>
                     {b.note && <p>{b.note}</p>}
+                    {b.purchaseOrderId && <Button variant="link" className="px-0" asChild>
+                      <Link to={"/purchase-orders?purchase=" + b.purchaseOrderId}>{t("supplier.openOrder")}</Link>
+                    </Button>}
+                    {!!b.credits?.length && <h3 className="mt-2 text-sm font-semibold">{t("supplier.creditHistory")}</h3>}
+                    {b.credits?.map(c => <div key={c.id} className="flex flex-wrap justify-between gap-2 border-t py-2 text-sm">
+                      <span>{formatDate(c.createdAt, locale, zone)} · {t("supplier.creditFrom")} <bdi>{c.invoiceNumber}</bdi></span>
+                      <bdi className="num">{money(c.amount)}</bdi>
+                    </div>)}
                     <h3 className="mt-2 text-sm font-semibold">{t("bills.paymentHistory")}</h3>
                     {!b.payments.length && <p className="pt-2 text-sm text-muted-foreground">{t("common.empty")}</p>}
                     {b.payments.map(p => <div key={p.id} className="flex flex-wrap justify-between gap-1 border-t py-2 text-sm">
@@ -125,7 +151,10 @@ export default function SupplierBillsPage() {
                   document.querySelector("main")?.scrollTo({ top: 0 });
                 }}>
                   <span className="min-w-0"><span className="block truncate font-medium">{s.name}</span>
-                    {bills.isSuccess && <bdi className="num text-sm text-muted-foreground">{money((balances.get(s.id) ?? 0) / 100)}</bdi>}</span>
+                    {bills.isSuccess && <bdi className="num text-sm text-muted-foreground">{money((balances.get(s.id) ?? 0) / 100)}</bdi>}
+                    {available.has(s.id) && <span className="block text-sm">{t("supplier.available")} <bdi>
+                      {money((available.get(s.id) ?? 0) / 100)}
+                    </bdi></span>}</span>
                   <ChevronRight className="size-4 rtl:rotate-180" />
                 </button>
                 <Button variant="ghost" size="icon" aria-label={t("suppliers.edit") + " · " + s.name} onClick={() => edit(s)}><Pencil /></Button>
@@ -135,6 +164,8 @@ export default function SupplierBillsPage() {
       {editor && <SupplierEditor supplier={editor === "new" ? undefined : editor} onClose={() => edit(undefined)}
         onSave={row => { if (selected?.id === row.id) setSelected(row); }} />}
       {creating && <BillDialog suppliers={suppliers.data ?? []} selected={selected?.id} onClose={() => setCreating(false)} />}
+      {creditBill && <ApplyCredit bill={creditBill} onClose={() => setCreditBill(undefined)}
+        credits={(credits.data ?? []).filter(c => c.supplierId === creditBill.supplierId)} />}
       {paying && <BillPayment bill={paying} onClose={() => setPaying(undefined)} />}
     </PageContainer>
   );

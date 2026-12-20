@@ -1,49 +1,183 @@
-import type { PurchaseOrder } from "@/types";
-import { products, purchaseOrders, stockMovements, supplierBills, suppliers } from "./mockData";
+import type { PurchaseBillInput, PurchaseOrder, PurchaseOrderDraftInput, PurchaseOrderStatus, PurchaseReceiptInput, PurchaseReceiptItem, SupplierBill, SupplierReturnInput } from "@/types";
+import { prorate } from "@/features/pos/utils/refundPreview";
+import { fitsUnit, readMoney } from "@/utils/numbers";
+import { lineAmount, minor, outstanding, qtyUnits, receiptAmounts, returnCents } from "@/utils/purchases";
+import { products, purchaseOrders, supplierBills, suppliers } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
-import type { PurchaseOrderDraftInput, PurchaseReceiptInput, SupplierReturnInput } from "./purchaseOrders.remote";
+import { creditReturn } from "./supplierBills";
+import { recordStock } from "./stock.mock";
+
+const scoped = () => purchaseOrders.filter(order => order.storeId === getCurrentStoreId());
+const now = () => new Date().toISOString();
+function check(condition: unknown): asserts condition {
+  if (!condition) throw new Error("purchase/invalid");
+}
+
+function get(id: string, revision?: number, statuses?: PurchaseOrderStatus[]) {
+  const order = scoped().find(row => row.id === id);
+  check(order && (revision === undefined || order.revision === revision) && (!statuses || statuses.includes(order.status)));
+  return order;
+}
+
+function show(order: PurchaseOrder) {
+  const copy = structuredClone(order);
+  for (const receipt of copy.receipts) {
+    const bill = supplierBills.find(b => b.purchaseReceiptId === receipt.id && b.storeId === order.storeId);
+    if (bill) receipt.supplierInvoiceNumber ??= bill.invoiceNumber;
+    if (bill) receipt.bill = { id: bill.id, paidAmount: bill.paidAmount, creditedAmount: bill.creditedAmount ?? 0,
+      remainingAmount: bill.remainingAmount, totalAmount: bill.totalAmount };
+  }
+  return ok(copy);
+}
+
+function productFor(id: string, unit?: string) {
+  const product = products.find(p => p.id === id && p.storeId === getCurrentStoreId() && p.trackStock && p.active);
+  check(product && (!unit || (product.unit ?? "piece") === unit));
+  return product;
+}
 
 function draft(data: PurchaseOrderDraftInput, existing?: PurchaseOrder): PurchaseOrder {
-  const sid = getCurrentStoreId(); const supplier = suppliers.find((s) => s.id === data.supplierId && s.storeId === sid)!;
-  const items = data.items.map((row) => {
-    const product = products.find((p) => p.id === row.productId && p.storeId === sid)!;
-    return { id: uid("poi"), productId: product.id, productName: product.name, sku: product.sku, unit: product.unit ?? "piece", orderedQuantity: row.quantity, acceptedQuantity: 0, damagedQuantity: 0, rejectedQuantity: 0, returnedQuantity: 0, estimatedUnitCost: row.unitCost };
+  const storeId = getCurrentStoreId();
+  const supplier = suppliers.find(s => s.id === data.supplierId && s.storeId === storeId);
+  check(supplier && data.items.length && new Set(data.items.map(row => row.productId)).size === data.items.length);
+  const items = data.items.map(row => {
+    const product = productFor(row.productId);
+    check(row.quantity > 0 && fitsUnit(row.quantity, product.unit) && readMoney(String(row.unitCost)) != null);
+    return { id: uid("poi"), productId: product.id, productName: product.name, productNameAr: product.nameAr, sku: product.sku,
+      unit: product.unit ?? "piece", orderedQuantity: row.quantity, acceptedQuantity: 0, damagedQuantity: 0,
+      rejectedQuantity: 0, returnedQuantity: 0, estimatedUnitCost: row.unitCost };
   });
-  return { id: existing?.id ?? uid("po"), storeId: sid, orderNumber: existing?.orderNumber ?? `PO-${String(purchaseOrders.filter((p) => p.storeId === sid).length + 1).padStart(6, "0")}`, supplierId: supplier.id, supplierName: supplier.name, status: "draft", expectedDate: data.expectedDate, note: data.note, estimatedTotal: items.reduce((sum, row) => sum + row.orderedQuantity * row.estimatedUnitCost, 0), createdAt: existing?.createdAt ?? new Date().toISOString(), items, receipts: [], returns: [] };
+  const total = items.reduce((n, item) => n + lineAmount(item.orderedQuantity, item.estimatedUnitCost), 0);
+  check(total < 1e12);
+  return { id: existing?.id ?? uid("po"), storeId, orderNumber: existing?.orderNumber ?? "PO-" + String(scoped().length + 1).padStart(6, "0"),
+    supplierId: supplier.id, supplierName: supplier.name, status: "draft", revision: (existing?.revision ?? 0) + 1, expectedDate: data.expectedDate,
+    note: data.note, estimatedTotal: total / 100, createdAt: existing?.createdAt ?? now(), items, receipts: [], returns: [] };
+}
+
+function transition(id: string, revision: number, status: PurchaseOrderStatus, from: PurchaseOrderStatus[], reason?: string) {
+  const order = get(id);
+  if (order.status === status && order.closeReason === reason) return show(order);
+  check(order.revision === revision && from.includes(order.status) && (status !== "closed" || reason?.trim()));
+  if (status === "sent") order.sentAt = now();
+  order.closeReason = reason;
+  order.status = status;
+  order.revision++;
+  return show(order);
+}
+
+function receive(id: string, data: PurchaseReceiptInput) {
+  const current = get(id, data.expectedRevision, ["sent", "partial"]);
+  const order = structuredClone(current);
+  const receiptId = uid("pr");
+  const discountAmount = data.discountAmount ?? 0;
+  check(data.items.length && new Set(data.items.map(row => row.itemId)).size === data.items.length && readMoney(String(discountAmount)) != null);
+  const staged = data.items.map(row => {
+    const item = order.items.find(line => line.id === row.itemId);
+    check(item && readMoney(String(row.unitCost)) != null);
+    const parts = [row.acceptedQuantity, row.damagedQuantity, row.rejectedQuantity, row.backorderedQuantity];
+    const units = parts.reduce((n, x) => n + qtyUnits(x), 0);
+    check(parts.every(q => q >= 0 && fitsUnit(q, item.unit)) && units > 0 && units <= qtyUnits(outstanding(item)));
+    item.acceptedQuantity = (qtyUnits(item.acceptedQuantity) + qtyUnits(row.acceptedQuantity)) / 1000;
+    item.damagedQuantity = (qtyUnits(item.damagedQuantity) + qtyUnits(row.damagedQuantity)) / 1000;
+    item.rejectedQuantity = (qtyUnits(item.rejectedQuantity) + qtyUnits(row.rejectedQuantity)) / 1000;
+    return productFor(item.productId, item.unit);
+  });
+  const amounts = receiptAmounts(data.items, discountAmount);
+  check(amounts && (data.billTotal == null || data.billTotal === amounts.total));
+  let bill: SupplierBill | undefined;
+  if (data.createBill) {
+    check(amounts.total > 0 && data.supplierInvoiceNumber?.trim() && !supplierBills.some(b => b.storeId === order.storeId &&
+      b.supplierId === order.supplierId && b.invoiceNumber === data.supplierInvoiceNumber));
+    bill = { id: uid("sb"), storeId: order.storeId, supplierId: order.supplierId, supplierName: order.supplierName,
+      invoiceNumber: data.supplierInvoiceNumber, totalAmount: amounts.total, paidAmount: 0, remainingAmount: amounts.total,
+      dueDate: data.billDueDate, createdAt: now(), status: "unpaid", payments: [], purchaseOrderId: order.id, purchaseReceiptId: receiptId };
+  }
+  const items: PurchaseReceiptItem[] = amounts.items.map(row => ({ ...row, id: uid("pri"), returnableQuantity: row.acceptedQuantity }));
+  recordStock(items.flatMap((row, index) => row.acceptedQuantity ? [{ product: staged[index], delta: row.acceptedQuantity,
+    reason: "purchase_receipt" as const, note: order.orderNumber }] : []), "purchase_receipt", receiptId);
+  items.forEach((row, index) => {
+    const net = minor(row.netAmount);
+    if (row.acceptedQuantity) staged[index].cost = row.discountAmount ?
+      prorate(minor(row.unitCost), net, net + minor(row.discountAmount)) / 100 : row.unitCost;
+  });
+  if (bill) supplierBills.unshift(bill);
+  order.receipts.push({ id: receiptId, receivedAt: now(), supplierInvoiceNumber: data.supplierInvoiceNumber, note: data.note,
+    items, netAmount: amounts.total, discountAmount });
+  order.status = order.items.every(row => !outstanding(row)) ? "received" : "partial";
+  if (order.status === "received") order.receivedAt = now();
+  order.revision++;
+  return show(Object.assign(current, order));
+}
+
+function createReturn(id: string, data: SupplierReturnInput) {
+  const current = get(id, data.expectedRevision, ["partial", "received", "closed"]);
+  const order = structuredClone(current);
+  const receipt = order.receipts.find(r => r.items.some(item => item.id === data.items[0]?.receiptItemId));
+  check(receipt && data.reason.trim() && data.items.length && new Set(data.items.map(r => r.itemId)).size === data.items.length);
+  const returnId = uid("sr");
+  const items = data.items.map(row => {
+    const item = order.items.find(i => i.id === row.itemId);
+    const source = receipt.items.find(i => i.itemId === row.itemId && i.id === row.receiptItemId);
+    check(source && item && fitsUnit(row.quantity, item.unit));
+    const cents = returnCents(source, row.quantity);
+    check(cents != null);
+    source.returnableQuantity = (qtyUnits(source.returnableQuantity!) - qtyUnits(row.quantity)) / 1000;
+    item.returnedQuantity = (qtyUnits(item.returnedQuantity) + qtyUnits(row.quantity)) / 1000;
+    return { ...row, unitCost: source.unitCost, amount: cents / 100, product: productFor(item.productId, item.unit) };
+  });
+  const total = items.reduce((n, item) => n + minor(item.amount), 0) / 100;
+  check(total === data.expectedAmount);
+  const bill = supplierBills.find(b => b.storeId === order.storeId && b.purchaseReceiptId === receipt.id);
+  check(bill || !receipt.supplierInvoiceNumber || !supplierBills.some(b => b.storeId === order.storeId &&
+    b.supplierId === order.supplierId && b.invoiceNumber === receipt.supplierInvoiceNumber));
+  recordStock(items.map(({ product, quantity }) => ({ product, delta: -quantity, reason: "supplier_return", note: data.reason })),
+    "supplier_return", returnId);
+  if (bill && total) creditReturn(bill, returnId, total);
+  order.returns.push({ id: returnId, status: "completed", returnedAt: now(), reason: data.reason, creditAmount: bill ? total : null,
+    items: items.map(({ receiptItemId, itemId, amount, quantity, unitCost }) => ({ receiptItemId, itemId, amount, quantity, unitCost })) });
+  order.revision++;
+  return show(Object.assign(current, order));
 }
 
 export const purchaseOrdersApi = {
-  list: () => ok(purchaseOrders.filter((row) => row.storeId === getCurrentStoreId())),
-  create: (data: PurchaseOrderDraftInput) => { const order = draft(data); purchaseOrders.unshift(order); return ok(order); },
-  update: (id: string, data: PurchaseOrderDraftInput) => { const index = purchaseOrders.findIndex((row) => row.id === id); purchaseOrders[index] = draft(data, purchaseOrders[index]); return ok(purchaseOrders[index]); },
-  send: (id: string) => { const order = purchaseOrders.find((row) => row.id === id)!; order.status = "sent"; order.sentAt = new Date().toISOString(); return ok(order); },
-  cancel: (id: string) => { const order = purchaseOrders.find((row) => row.id === id)!; order.status = "cancelled"; return ok(order); },
-  receive: (id: string, data: PurchaseReceiptInput) => {
-    const order = purchaseOrders.find((row) => row.id === id)!; const receiptId = uid("pr");
-    for (const row of data.items) {
-      const item = order.items.find((line) => line.id === row.itemId)!; const product = products.find((p) => p.id === item.productId)!;
-      item.acceptedQuantity += row.acceptedQuantity; item.damagedQuantity += row.damagedQuantity; item.rejectedQuantity += row.rejectedQuantity;
-      if (row.acceptedQuantity) {
-        product.stockQty = (product.stockQty ?? 0) + row.acceptedQuantity; product.cost = row.unitCost;
-        stockMovements.unshift({ id: uid("sm"), storeId: order.storeId, productId: product.id, productName: product.name, delta: row.acceptedQuantity, reason: "purchase_receipt", note: order.orderNumber, createdAt: new Date().toISOString() });
-      }
-    }
-    order.receipts.push({ id: receiptId, receivedAt: new Date().toISOString(), supplierInvoiceNumber: data.supplierInvoiceNumber, note: data.note, items: data.items });
-    order.status = order.items.every((row) => row.acceptedQuantity + row.damagedQuantity + row.rejectedQuantity >= row.orderedQuantity) ? "received" : "partial";
-    if (order.status === "received") order.receivedAt = new Date().toISOString();
-    if (data.createBill && data.supplierInvoiceNumber) {
-      const total = data.items.reduce((sum, row) => sum + row.acceptedQuantity * row.unitCost, 0);
-      supplierBills.unshift({ id: uid("sb"), storeId: order.storeId, supplierId: order.supplierId, supplierName: order.supplierName, invoiceNumber: data.supplierInvoiceNumber, totalAmount: total, paidAmount: 0, remainingAmount: total, dueDate: data.billDueDate, createdAt: new Date().toISOString(), status: "unpaid", payments: [], purchaseOrderId: order.id, purchaseReceiptId: receiptId });
-    }
-    return ok(order);
+  page: (cursor?: string) => {
+    const orders = scoped();
+    const start = cursor ? orders.findIndex(order => order.id === cursor) + 1 : 0;
+    const rows = orders.slice(start, start + 25);
+    return ok({ rows, nextCursor: orders.length > start + 25 ? rows[24].id : null });
   },
-  createReturn: (id: string, data: SupplierReturnInput) => {
-    const order = purchaseOrders.find((row) => row.id === id)!; const returnedAt = new Date().toISOString();
-    for (const row of data.items) {
-      const item = order.items.find((line) => line.id === row.itemId)!; const product = products.find((p) => p.id === item.productId)!;
-      item.returnedQuantity += row.quantity; product.stockQty = (product.stockQty ?? 0) - row.quantity;
-      stockMovements.unshift({ id: uid("sm"), storeId: order.storeId, productId: product.id, productName: product.name, delta: -row.quantity, reason: "supplier_return", note: data.reason, createdAt: returnedAt });
-    }
-    order.returns.push({ id: uid("sr"), status: "completed", reason: data.reason, returnedAt, items: data.items.map((row) => ({ ...row, unitCost: order.items.find((item) => item.id === row.itemId)!.estimatedUnitCost })) }); return ok(order);
+  get: (id: string) => show(get(id)),
+  create: (data: PurchaseOrderDraftInput) => {
+    const order = draft(data);
+    purchaseOrders.unshift(order);
+    return show(order);
   },
+  update: (id: string, data: PurchaseOrderDraftInput) => {
+    const current = get(id, data.expectedRevision, ["draft"]);
+    return show(Object.assign(current, draft(data, current)));
+  },
+  send: (id: string, revision: number) => transition(id, revision, "sent", ["draft"]),
+  cancel: (id: string, revision: number, reason?: string) => transition(id, revision, "cancelled", ["draft", "sent"], reason),
+  close: (id: string, revision: number, reason: string) => transition(id, revision, "closed", ["partial"], reason),
+  bill: (id: string, receiptId: string, data: PurchaseBillInput) => {
+    const order = get(id, data.expectedRevision);
+    const receipt = order.receipts.find(r => r.id === receiptId);
+    check(receipt && data.invoiceNumber.trim() && data.amount > 0 && receipt.netAmount === data.amount &&
+      (!receipt.supplierInvoiceNumber || receipt.supplierInvoiceNumber === data.invoiceNumber) &&
+      receipt.items.every(i => i.acceptedQuantity === i.returnableQuantity) && !supplierBills.some(b => b.purchaseReceiptId === receiptId));
+    const existing = supplierBills.find(b => b.storeId === order.storeId && b.supplierId === order.supplierId && b.invoiceNumber === data.invoiceNumber);
+    if (data.billId) {
+      check(existing && existing.id === data.billId && existing.totalAmount === data.amount && !existing.purchaseReceiptId);
+      existing.purchaseOrderId = id;
+      existing.purchaseReceiptId = receiptId;
+    } else {
+      check(!existing);
+      supplierBills.unshift({ id: uid("sb"), storeId: order.storeId, supplierId: order.supplierId, supplierName: order.supplierName,
+        invoiceNumber: data.invoiceNumber, totalAmount: data.amount, paidAmount: 0, remainingAmount: data.amount, purchaseOrderId: id,
+        purchaseReceiptId: receiptId, dueDate: data.billDueDate, createdAt: now(), status: "unpaid", payments: [] });
+    }
+    order.revision++;
+    return show(order);
+  },
+  receive, createReturn,
 };

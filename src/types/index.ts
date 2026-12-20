@@ -692,7 +692,16 @@ export interface SupplierBillPayment {
   cashSessionId?: ID;
 }
 
+export interface SupplierCredit {
+  id: ID; supplierId: ID; sourceBillId: ID; returnId: ID; invoiceNumber?: string;
+  amount: number; available: number; createdAt: ISODate;
+}
+export interface SupplierCreditApplication {
+  id: ID; creditId: ID; returnId: ID; invoiceNumber?: string; purchaseOrderId?: ID;
+  amount: number; createdAt: ISODate;
+}
 export interface SupplierBill {
+  needsReview?: boolean;
   id: ID;
   storeId: ID;
   supplierId: ID;
@@ -706,33 +715,58 @@ export interface SupplierBill {
   createdAt: ISODate;
   status: "unpaid" | "partial" | "paid";
   payments: SupplierBillPayment[];
+  credits?: SupplierCreditApplication[];
   note?: string;
   purchaseOrderId?: ID;
   purchaseReceiptId?: ID;
 }
 
-export type PurchaseOrderStatus = "draft" | "sent" | "partial" | "received" | "cancelled";
+export type PurchaseOrderStatus = "draft" | "sent" | "partial" | "received" | "closed" | "cancelled";
 export interface PurchaseOrderItem {
-  id: ID; productId: ID; productName: string; sku?: string; unit: ProductUnit;
+  id: ID; productId: ID; productName: string; productNameAr?: string; sku?: string; unit: ProductUnit;
   orderedQuantity: number; acceptedQuantity: number; damagedQuantity: number;
   rejectedQuantity: number; returnedQuantity: number; estimatedUnitCost: number;
 }
-export interface PurchaseReceiptItem {
+export interface PurchaseReceiptRow {
   itemId: ID; acceptedQuantity: number; damagedQuantity: number; rejectedQuantity: number;
   backorderedQuantity: number; unitCost: number;
 }
+export interface PurchaseReceiptItem extends PurchaseReceiptRow {
+  id: ID; netAmount: number; discountAmount: number; returnableQuantity: number | null;
+}
 export interface PurchaseReceipt {
   id: ID; receivedAt: ISODate; supplierInvoiceNumber?: string; note?: string; items: PurchaseReceiptItem[];
+  currency?: string; discountAmount: number; netAmount: number;
+  bill?: Pick<SupplierBill, "id" | "totalAmount" | "paidAmount" | "remainingAmount" | "creditedAmount"> | null;
 }
-export interface SupplierReturnItem { itemId: ID; quantity: number; unitCost: number }
+export interface SupplierReturnItem {
+  itemId: ID; receiptItemId?: ID; quantity: number; unitCost: number; amount: number | null;
+}
 export interface SupplierReturn {
-  id: ID; status: "completed"; reason: string; returnedAt: ISODate; items: SupplierReturnItem[];
+  id: ID; status: "completed"; reason: string; returnedAt: ISODate; creditAmount?: number | null; items: SupplierReturnItem[];
 }
-export interface PurchaseOrder {
-  id: ID; storeId: ID; orderNumber: string; supplierId: ID; supplierName: string;
+export interface PurchaseOrderSummary {
+  id: ID; storeId: ID; orderNumber: string; supplierId: ID; supplierName: string; revision: number;
   status: PurchaseOrderStatus; expectedDate?: ISODate; estimatedTotal: number; note?: string;
-  createdAt: ISODate; sentAt?: ISODate; receivedAt?: ISODate; items: PurchaseOrderItem[];
-  receipts: PurchaseReceipt[]; returns: SupplierReturn[];
+  createdAt: ISODate; sentAt?: ISODate; receivedAt?: ISODate; closeReason?: string;
+}
+export interface PurchaseOrder extends PurchaseOrderSummary {
+  items: PurchaseOrderItem[]; receipts: PurchaseReceipt[]; returns: SupplierReturn[];
+}
+export interface PurchaseOrderDraftInput {
+  supplierId: ID; expectedDate?: string; note?: string; expectedRevision?: number;
+  items: { productId: ID; quantity: number; unitCost: number }[];
+}
+export interface PurchaseReceiptInput {
+  supplierInvoiceNumber?: string; createBill?: boolean; billDueDate?: string; note?: string;
+  expectedRevision: number; billTotal?: number; discountAmount?: number; items: PurchaseReceiptRow[];
+}
+export interface PurchaseBillInput {
+  expectedRevision: number; invoiceNumber: string; amount: number; billId?: ID; billDueDate?: string;
+}
+export interface SupplierReturnInput {
+  expectedRevision: number; expectedAmount: number; reason: string;
+  items: { itemId: ID; receiptItemId: ID; quantity: number }[];
 }
 
 export type InventoryTransferStatus = "draft" | "sent" | "partially_received" | "received" | "cancelled";

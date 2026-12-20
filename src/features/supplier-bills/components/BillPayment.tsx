@@ -14,7 +14,7 @@ import { api } from "@/services/api";
 import type { SupplierBill, SupplierBillPayment } from "@/types";
 import { readMoney } from "@/utils/numbers";
 
-export function BillPayment({ bill, onClose }: { bill: SupplierBill; onClose: () => void }) {
+export function BillPayment({ bill, onClose }: { bill: Pick<SupplierBill, "id" | "supplierName" | "invoiceNumber" | "remainingAmount">; onClose: () => void }) {
   const { t } = useI18n();
   const { refresh, explain } = useLedger();
   const money = useMoney();

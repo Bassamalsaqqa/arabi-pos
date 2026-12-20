@@ -1,135 +1,145 @@
-import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, PackageCheck, Pencil, Plus, RotateCcw, Truck, X } from "lucide-react";
-import { toast } from "sonner";
+import { useState } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, PackageCheck, Plus, RefreshCw } from "lucide-react";
 import { useAuth } from "@/app/AuthProvider";
-import { PageContainer, PageHeader } from "@/components/PageHeader";
-import { Badge } from "@/components/ui/badge";
+import { useStore } from "@/app/StoreProvider";
+import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
+import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { formatDate, formatDateTime, formatNumber, useI18n } from "@/i18n/I18nProvider";
+import { BillPayment } from "@/features/supplier-bills/components/BillPayment";
+import { useRecordParam } from "@/hooks/useRecordParam";
+import { formatDate, formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
-import type { Product, PurchaseOrder } from "@/types";
-import { normalizeNumericInput } from "@/utils/numbers";
+import type { PurchaseOrder, PurchaseOrderStatus, PurchaseReceipt } from "@/types";
+import { DraftPurchase } from "./DraftPurchase";
+import { MatchBill } from "./MatchBill";
+import { OrderHistory } from "./OrderHistory";
+import { ReceivePurchase } from "./ReceivePurchase";
+import { ReturnPurchase } from "./ReturnPurchase";
+import { purchaseError, type PurchaseEdit } from "./purchase";
 
-type DraftLine = { productId: string; quantity: string; unitCost: string };
-type ReceiveLine = { itemId: string; accepted: string; damaged: string; rejected: string; backordered: string; unitCost: string };
+function Status({ value }: { value: PurchaseOrderStatus }) {
+  const { t } = useI18n();
+  return <StatusPill tone={value === "received" ? "success" : value === "partial" ? "warning" : value === "sent" ? "info" : "neutral"}>
+    {t(`purchase.${value}`)}
+  </StatusPill>;
+}
 
 export default function PurchaseOrdersPage() {
-  const { locale } = useI18n(); const ar = locale === "ar"; const money = useMoney(); const qc = useQueryClient();
-  const { abilities } = useAuth(); const canAdjust = abilities.includes("*") || abilities.includes("inventory.adjust");
-  const { data: orders = [] } = useQuery({ queryKey: ["purchase-orders"], queryFn: api.purchaseOrders.list });
-  const { data: suppliers = [] } = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
-  const { data: products = [] } = useQuery({ queryKey: ["products", "purchase-orders"], queryFn: () => api.products.list({ active: "active" }) });
-  const [selectedId, setSelectedId] = useState<string>(); const [editing, setEditing] = useState<PurchaseOrder | "new">();
-  const [receiving, setReceiving] = useState<PurchaseOrder>(); const [returning, setReturning] = useState<PurchaseOrder>();
-  const selected = orders.find((row) => row.id === selectedId);
-  const refresh = (order: PurchaseOrder) => {
-    qc.setQueryData<PurchaseOrder[]>(["purchase-orders"], (old = []) => [order, ...old.filter((row) => row.id !== order.id)]);
-    setSelectedId(order.id);
+  const { t, locale } = useI18n();
+  const { selectedStore } = useAuth();
+  const { store } = useStore();
+  const client = useQueryClient();
+  const money = useMoney();
+  const [id, select] = useRecordParam("purchase");
+  const [adding, setAdding] = useState(false);
+  const root = ["purchase-orders", selectedStore?.id];
+  const history = useInfiniteQuery({
+    queryKey: [...root, "summary"], queryFn: ({ pageParam }) => api.purchaseOrders.page(pageParam),
+    initialPageParam: undefined as string | undefined, getNextPageParam: result => result.nextCursor ?? undefined, enabled: !id && !adding,
+  });
+  const query = useQuery({
+    queryKey: [...root, id], queryFn: () => api.purchaseOrders.get(id!), enabled: !!id, staleTime: 0, refetchOnWindowFocus: false,
+  });
+  const save = (order: PurchaseOrder) => {
+    client.setQueryData([...root, order.id], order);
+    void client.invalidateQueries({ queryKey: [...root, "summary"] });
+    if (order.receipts.length) {
+      for (const key of ["products", "stockMovements", "stock-counts", "bills", "reports", "daily", "report", "dashboard"]) {
+        void client.invalidateQueries({ queryKey: [key] });
+      }
+    }
+    setAdding(false);
+    if (id !== order.id) select(order.id);
   };
-  const send = useMutation({ mutationFn: (id: string) => api.purchaseOrders.send(id), onSuccess: refresh });
-  const cancel = useMutation({ mutationFn: (id: string) => api.purchaseOrders.cancel(id), onSuccess: refresh });
-
+  const rows = history.data?.pages.flatMap(page => page.rows);
+  if (adding) return <PageContainer><DraftPurchase onSaved={save} onCancel={() => setAdding(false)} /></PageContainer>;
+  if (id) return <PageContainer>{query.data
+    ? <PurchaseDetail key={id} order={query.data} onSaved={save} refresh={() => void query.refetch()} onCancel={() => select()} />
+    : <><Button variant="ghost" onClick={() => select()}>{t("purchase.back")}</Button><QueryState query={query} /></>}
+  </PageContainer>;
   return <PageContainer>
-    <PageHeader title={ar ? "طلبات الشراء والاستلام" : "Purchase orders & receiving"} subtitle={ar ? "افصل ما تم طلبه عن ما تم استلامه وما تم تسجيله كفاتورة." : "Keep ordered, physically received, and billed quantities independently controlled."} actions={canAdjust ? <Button onClick={() => setEditing("new")}><Plus className="me-2 h-4 w-4" />{ar ? "طلب شراء" : "Purchase order"}</Button> : undefined} />
-    <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
-      <div className="surface-panel overflow-hidden">
-        {orders.length === 0 && <div className="p-8 text-center text-muted-foreground">{ar ? "لا توجد طلبات شراء" : "No purchase orders"}</div>}
-        {orders.map((order) => <button key={order.id} onClick={() => setSelectedId(order.id)} className={`w-full border-b p-3 text-start hover:bg-muted/40 ${selectedId === order.id ? "bg-muted/50" : ""}`}>
-          <div className="flex items-center justify-between gap-2"><span className="font-semibold num">{order.orderNumber}</span><Badge variant="secondary">{statusLabel(order.status, ar)}</Badge></div>
-          <div className="mt-1 flex justify-between gap-2 text-sm"><span>{order.supplierName}</span><span className="num">{money(order.estimatedTotal)}</span></div>
-          <div className="text-xs text-muted-foreground num">{formatDateTime(order.createdAt, locale)}</div>
-        </button>)}
-      </div>
-      <div className="surface-panel min-h-[480px] overflow-hidden">
-        {!selected ? <div className="grid min-h-[480px] place-items-center text-muted-foreground"><div className="text-center"><PackageCheck className="mx-auto mb-3 h-10 w-10" />{ar ? "اختر طلب شراء" : "Select a purchase order"}</div></div> : <>
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b p-4">
-            <div><div className="flex items-center gap-2"><h2 className="text-lg font-bold num">{selected.orderNumber}</h2><Badge>{statusLabel(selected.status, ar)}</Badge></div><p className="text-sm text-muted-foreground">{selected.supplierName}{selected.expectedDate ? ` · ${formatDate(selected.expectedDate, locale)}` : ""}</p></div>
-            {canAdjust && <div className="flex flex-wrap gap-2">
-              {selected.status === "draft" && <><Button variant="outline" onClick={() => setEditing(selected)}><Pencil className="me-2 h-4 w-4" />{ar ? "تعديل" : "Edit"}</Button><Button onClick={() => send.mutate(selected.id)}><ArrowUpRight className="me-2 h-4 w-4" />{ar ? "إرسال للمورد" : "Mark sent"}</Button><Button variant="outline" onClick={() => cancel.mutate(selected.id)}><X className="me-2 h-4 w-4" />{ar ? "إلغاء" : "Cancel"}</Button></>}
-              {["sent", "partial"].includes(selected.status) && <Button onClick={() => setReceiving(selected)}><Truck className="me-2 h-4 w-4" />{ar ? "استلام شحنة" : "Receive delivery"}</Button>}
-              {selected.items.some((row) => row.acceptedQuantity > row.returnedQuantity) && <Button variant="outline" onClick={() => setReturning(selected)}><RotateCcw className="me-2 h-4 w-4" />{ar ? "إرجاع للمورد" : "Supplier return"}</Button>}
-            </div>}
-          </div>
-          <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm"><thead className="border-b text-muted-foreground"><tr>
-            <th className="p-3 text-start">{ar ? "المنتج" : "Product"}</th><th className="p-3 text-end">{ar ? "المطلوب" : "Ordered"}</th><th className="p-3 text-end">{ar ? "المقبول" : "Accepted"}</th><th className="p-3 text-end">{ar ? "تالف" : "Damaged"}</th><th className="p-3 text-end">{ar ? "مرفوض" : "Rejected"}</th><th className="p-3 text-end">{ar ? "متبقي" : "Outstanding"}</th><th className="p-3 text-end">{ar ? "التكلفة" : "Est. cost"}</th>
-          </tr></thead><tbody className="divide-y">{selected.items.map((item) => {
-            const outstanding = Math.max(0, item.orderedQuantity - item.acceptedQuantity - item.damagedQuantity - item.rejectedQuantity);
-            return <tr key={item.id}><td className="p-3"><div className="font-medium">{item.productName}</div><div className="text-xs text-muted-foreground num">{item.sku}</div></td><N value={item.orderedQuantity} locale={locale} /><N value={item.acceptedQuantity} locale={locale} /><N value={item.damagedQuantity} locale={locale} /><N value={item.rejectedQuantity} locale={locale} /><N value={outstanding} locale={locale} strong={outstanding > 0} /><td className="p-3 text-end num">{money(item.estimatedUnitCost)}</td></tr>;
-          })}</tbody></table></div>
-          <div className="grid gap-3 border-t p-4 sm:grid-cols-3"><Summary label={ar ? "الشحنات" : "Receipts"} value={formatNumber(selected.receipts.length, locale)} /><Summary label={ar ? "مرتجعات المورد" : "Returns"} value={formatNumber(selected.returns.length, locale)} /><Summary label={ar ? "القيمة التقديرية" : "Estimated total"} value={money(selected.estimatedTotal)} /></div>
-        </>}
-      </div>
-    </div>
-    {editing && <DraftDialog initial={editing === "new" ? undefined : editing} products={products} suppliers={suppliers} ar={ar} onClose={() => setEditing(undefined)} onSaved={(order) => { refresh(order); setEditing(undefined); }} />}
-    {receiving && <ReceiveDialog order={receiving} ar={ar} onClose={() => setReceiving(undefined)} onSaved={(order) => { refresh(order); setReceiving(undefined); qc.invalidateQueries({ queryKey: ["products"] }); qc.invalidateQueries({ queryKey: ["bills"] }); }} />}
-    {returning && <ReturnDialog order={returning} ar={ar} onClose={() => setReturning(undefined)} onSaved={(order) => { refresh(order); setReturning(undefined); qc.invalidateQueries({ queryKey: ["products"] }); }} />}
+    <PageHeader title={t("nav.purchaseOrders")} divider={false} actions={
+      <Button size="lg" onClick={() => setAdding(true)}><Plus />{t("purchase.new")}</Button>
+    } />
+    {(history.isPending || history.isError) && <QueryState query={history} />}
+    {rows?.length === 0 ? <EmptyState title={t("purchase.empty")} icon={<PackageCheck />} /> :
+      <ul className="surface-panel divide-y">
+        {rows?.map(row => <li key={row.id}>
+          <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-4 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[minmax(0,1fr)_auto_auto_auto] md:gap-6"
+            onClick={() => select(row.id)}>
+            <span className="min-w-0 [overflow-wrap:anywhere]"><bdi className="block font-semibold">{row.supplierName}</bdi>
+              <bdi className="num text-sm text-muted-foreground">{row.orderNumber}</bdi></span>
+            <Status value={row.status} />
+            <time className="text-sm text-muted-foreground" dateTime={row.createdAt}>{formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}</time>
+            <span className="text-end"><span className="block text-sm text-muted-foreground">{t("purchase.estimate")}</span>
+              <bdi className="num font-semibold">{money(row.estimatedTotal)}</bdi></span>
+          </button>
+        </li>)}
+      </ul>}
+    {history.hasNextPage && <Button variant="outline" className="mt-4 w-full" onClick={() => void history.fetchNextPage()} disabled={history.isFetching}>{t("figures.showMore")}</Button>}
   </PageContainer>;
 }
 
-function DraftDialog({ initial, products, suppliers, ar, onClose, onSaved }: { initial?: PurchaseOrder; products: Product[]; suppliers: { id: string; name: string }[]; ar: boolean; onClose: () => void; onSaved: (order: PurchaseOrder) => void }) {
-  const [supplierId, setSupplierId] = useState(initial?.supplierId ?? suppliers[0]?.id ?? ""); const [expectedDate, setExpectedDate] = useState(initial?.expectedDate ?? ""); const [note, setNote] = useState(initial?.note ?? "");
-  const [lines, setLines] = useState<DraftLine[]>(initial?.items.map((row) => ({ productId: row.productId, quantity: String(row.orderedQuantity), unitCost: String(row.estimatedUnitCost) })) ?? [{ productId: products[0]?.id ?? "", quantity: "1", unitCost: String(products[0]?.cost ?? 0) }]);
-  const mutation = useMutation({ mutationFn: () => { const data = { supplierId, expectedDate: expectedDate || undefined, note: note || undefined, items: lines.map((row) => ({ productId: row.productId, quantity: Number(row.quantity), unitCost: Number(row.unitCost) })) }; return initial ? api.purchaseOrders.update(initial.id, data) : api.purchaseOrders.create(data); }, onSuccess: (order) => { toast.success(ar ? "تم حفظ المسودة" : "Draft saved"); onSaved(order); } });
-  const setLine = (index: number, patch: Partial<DraftLine>) => setLines((old) => old.map((row, i) => i === index ? { ...row, ...patch } : row));
-  const valid = supplierId && lines.length > 0 && lines.every((row) => row.productId && Number(row.quantity) > 0 && Number(row.unitCost) >= 0) && new Set(lines.map((row) => row.productId)).size === lines.length;
-  return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent className="max-w-3xl"><DialogHeader><DialogTitle>{ar ? "مسودة طلب شراء" : "Draft purchase order"}</DialogTitle></DialogHeader>
-    <div className="grid gap-3 sm:grid-cols-2"><Field label={ar ? "المورد" : "Supplier"}><Select value={supplierId} onValueChange={setSupplierId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select></Field><Field label={ar ? "تاريخ الوصول المتوقع" : "Expected date"}><Input type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} /></Field></div>
-    <div className="max-h-[40vh] space-y-2 overflow-y-auto">{lines.map((line, index) => <div key={index} className="grid gap-2 border p-2 sm:grid-cols-[1fr_110px_120px_40px]">
-      <Select value={line.productId} onValueChange={(productId) => { const product = products.find((p) => p.id === productId); setLine(index, { productId, unitCost: String(product?.cost ?? 0) }); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{products.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent></Select>
-      <Numeric value={line.quantity} onChange={(quantity) => setLine(index, { quantity })} placeholder={ar ? "الكمية" : "Qty"} /><Numeric value={line.unitCost} onChange={(unitCost) => setLine(index, { unitCost })} placeholder={ar ? "التكلفة" : "Unit cost"} />
-      <Button size="icon" variant="ghost" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, i) => i !== index))}><X className="h-4 w-4" /></Button>
-    </div>)}</div>
-    <Button variant="outline" onClick={() => setLines([...lines, { productId: "", quantity: "1", unitCost: "0" }])}><Plus className="me-2 h-4 w-4" />{ar ? "إضافة منتج" : "Add product"}</Button>
-    <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder={ar ? "ملاحظة للمورد" : "Supplier note"} />
-    <DialogFooter><Button variant="outline" onClick={onClose}>{ar ? "إلغاء" : "Cancel"}</Button><Button disabled={!valid || mutation.isPending} onClick={() => mutation.mutate()}>{ar ? "حفظ المسودة" : "Save draft"}</Button></DialogFooter>
-  </DialogContent></Dialog>;
-}
+type Task = "draft" | "receive" | "cancel" | "close" | { action: "pay" | "bill" | "return"; receipt: PurchaseReceipt };
 
-function ReceiveDialog({ order, ar, onClose, onSaved }: { order: PurchaseOrder; ar: boolean; onClose: () => void; onSaved: (order: PurchaseOrder) => void }) {
-  const outstanding = order.items.filter((row) => row.acceptedQuantity + row.damagedQuantity + row.rejectedQuantity < row.orderedQuantity);
-  const [lines, setLines] = useState<ReceiveLine[]>(outstanding.map((row) => ({ itemId: row.id, accepted: "", damaged: "0", rejected: "0", backordered: "0", unitCost: String(row.estimatedUnitCost) })));
-  const [invoice, setInvoice] = useState(""); const [createBill, setCreateBill] = useState(false); const [dueDate, setDueDate] = useState(""); const [note, setNote] = useState("");
-  const mutation = useMutation({ mutationFn: () => api.purchaseOrders.receive(order.id, { supplierInvoiceNumber: invoice || undefined, createBill, billDueDate: dueDate || undefined, note: note || undefined, items: lines.filter((row) => totalDisposition(row) > 0).map((row) => ({ itemId: row.itemId, acceptedQuantity: Number(row.accepted || 0), damagedQuantity: Number(row.damaged || 0), rejectedQuantity: Number(row.rejected || 0), backorderedQuantity: Number(row.backordered || 0), unitCost: Number(row.unitCost) })) }), onSuccess: onSaved });
-  const patch = (itemId: string, change: Partial<ReceiveLine>) => setLines((old) => old.map((row) => row.itemId === itemId ? { ...row, ...change } : row));
-  const valid = lines.some((row) => totalDisposition(row) > 0) && lines.every((row) => {
-    const item = order.items.find((line) => line.id === row.itemId)!; const remaining = item.orderedQuantity - item.acceptedQuantity - item.damagedQuantity - item.rejectedQuantity;
-    return totalDisposition(row) <= remaining && Number(row.unitCost) >= 0;
-  }) && (!createBill || !!invoice.trim());
-  return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent className="max-w-5xl"><DialogHeader><DialogTitle>{ar ? "استلام شحنة" : "Receive delivery"} · <span className="num">{order.orderNumber}</span></DialogTitle></DialogHeader>
-    <div className="max-h-[46vh] overflow-auto"><table className="w-full min-w-[800px] text-sm"><thead><tr><th className="p-2 text-start">{ar ? "المنتج" : "Product"}</th>{[ar ? "مقبول" : "Accepted", ar ? "تالف" : "Damaged", ar ? "مرفوض" : "Rejected", ar ? "متأخر" : "Backorder", ar ? "التكلفة" : "Unit cost"].map((x) => <th key={x} className="p-2 text-end">{x}</th>)}</tr></thead><tbody>{lines.map((line) => { const item = order.items.find((row) => row.id === line.itemId)!; return <tr key={line.itemId} className="border-t"><td className="p-2"><div>{item.productName}</div><div className="text-xs text-muted-foreground num">{formatNumber(item.orderedQuantity - item.acceptedQuantity - item.damagedQuantity - item.rejectedQuantity, "en")} {ar ? "متبقي" : "remaining"}</div></td>{(["accepted", "damaged", "rejected", "backordered", "unitCost"] as const).map((key) => <td key={key} className="p-2"><Numeric className="ms-auto w-24" value={line[key]} onChange={(value) => patch(line.itemId, { [key]: value })} /></td>)}</tr>; })}</tbody></table></div>
-    <div className="grid gap-3 sm:grid-cols-3"><Field label={ar ? "رقم فاتورة المورد" : "Supplier invoice"}><Input value={invoice} onChange={(e) => setInvoice(e.target.value)} dir="ltr" /></Field><Field label={ar ? "تاريخ استحقاق الفاتورة" : "Bill due date"}><Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} disabled={!createBill} /></Field><label className="flex items-center gap-2 pt-7"><Checkbox checked={createBill} onCheckedChange={(value) => setCreateBill(value === true)} />{ar ? "إنشاء فاتورة مورد" : "Create supplier bill"}</label></div>
-    <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder={ar ? "ملاحظة الاستلام" : "Receiving note"} />
-    <DialogFooter><Button variant="outline" onClick={onClose}>{ar ? "إلغاء" : "Cancel"}</Button><Button disabled={!valid || mutation.isPending} onClick={() => mutation.mutate()}>{ar ? "ترحيل الاستلام" : "Post receipt"}</Button></DialogFooter>
-  </DialogContent></Dialog>;
-}
-
-function ReturnDialog({ order, ar, onClose, onSaved }: { order: PurchaseOrder; ar: boolean; onClose: () => void; onSaved: (order: PurchaseOrder) => void }) {
-  const available = order.items.filter((row) => row.acceptedQuantity > row.returnedQuantity);
-  const [reason, setReason] = useState(""); const [quantities, setQuantities] = useState<Record<string, string>>({});
-  const mutation = useMutation({ mutationFn: () => api.purchaseOrders.createReturn(order.id, { reason, items: available.filter((row) => Number(quantities[row.id] || 0) > 0).map((row) => ({ itemId: row.id, quantity: Number(quantities[row.id]) })) }), onSuccess: onSaved });
-  const valid = reason.trim() && available.some((row) => Number(quantities[row.id] || 0) > 0) && available.every((row) => Number(quantities[row.id] || 0) <= row.acceptedQuantity - row.returnedQuantity);
-  return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent><DialogHeader><DialogTitle>{ar ? "إرجاع للمورد" : "Supplier return"}</DialogTitle></DialogHeader>
-    <Field label={ar ? "سبب الإرجاع" : "Return reason"}><Textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-    <div className="space-y-2">{available.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 border p-3"><div><div className="font-medium">{item.productName}</div><div className="text-xs text-muted-foreground num">{formatNumber(item.acceptedQuantity - item.returnedQuantity, "en")} {ar ? "متاح" : "available"}</div></div><Numeric className="w-28" value={quantities[item.id] ?? ""} onChange={(value) => setQuantities({ ...quantities, [item.id]: value })} /></div>)}</div>
-    <DialogFooter><Button variant="outline" onClick={onClose}>{ar ? "إلغاء" : "Cancel"}</Button><Button disabled={!valid || mutation.isPending} onClick={() => mutation.mutate()}>{ar ? "ترحيل المرتجع" : "Post return"}</Button></DialogFooter>
-  </DialogContent></Dialog>;
-}
-
-function Numeric({ value, onChange, placeholder, className = "" }: { value: string; onChange: (value: string) => void; placeholder?: string; className?: string }) {
-  return <Input className={`num text-end ${className}`} dir="ltr" inputMode="decimal" value={value} placeholder={placeholder} onChange={(e) => onChange(normalizeNumericInput(e.target.value))} />;
-}
-function Field({ label, children }: { label: string; children: React.ReactNode }) { return <div className="space-y-1.5"><Label>{label}</Label>{children}</div>; }
-function N({ value, locale, strong }: { value: number; locale: "ar" | "en"; strong?: boolean }) { return <td className={`p-3 text-end num ${strong ? "font-bold text-primary" : ""}`}>{formatNumber(value, locale)}</td>; }
-function Summary({ label, value }: { label: string; value: string }) { return <div><div className="text-xs text-muted-foreground">{label}</div><div className="font-bold num">{value}</div></div>; }
-function totalDisposition(row: ReceiveLine) { return Number(row.accepted || 0) + Number(row.damaged || 0) + Number(row.rejected || 0) + Number(row.backordered || 0); }
-function statusLabel(status: PurchaseOrder["status"], ar: boolean) {
-  return ({ draft: ar ? "مسودة" : "Draft", sent: ar ? "مرسل" : "Sent", partial: ar ? "استلام جزئي" : "Partially received", received: ar ? "مستلم" : "Received", cancelled: ar ? "ملغي" : "Cancelled" })[status];
+function PurchaseDetail({ order, onCancel, onSaved, refresh }: PurchaseEdit & { refresh: () => void }) {
+  const { t, locale } = useI18n();
+  const [task, setTask] = useState<Task>();
+  const [reason, setReason] = useState("");
+  const done = () => { setTask(undefined); setReason(""); };
+  const edit = { order, onCancel: done, onSaved: (updated: PurchaseOrder) => { done(); onSaved(updated); } };
+  const post = useMutation({
+    mutationFn: (action: "send" | "cancel" | "close") => action === "send"
+      ? api.purchaseOrders.send(order.id, order.revision)
+      : api.purchaseOrders[action](order.id, order.revision, reason.trim()),
+    onSuccess: edit.onSaved,
+  });
+  if (task === "draft") return <DraftPurchase {...edit} />;
+  if (task === "receive") return <ReceivePurchase {...edit} />;
+  if (typeof task === "object") {
+    if (task.action === "return") return <ReturnPurchase {...edit} receipt={task.receipt} />;
+    if (task.action === "bill") return <MatchBill {...edit} receipt={task.receipt} />;
+  }
+  const draft = order.status === "draft";
+  const open = order.status === "sent" || order.status === "partial";
+  const closing = task === "close";
+  return <>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <Button variant="ghost" size="sm" onClick={onCancel} disabled={post.isPending}><ArrowRight className="ltr:rotate-180" />{t("purchase.back")}</Button>
+      <div className="flex items-center gap-1"><Status value={order.status} />
+        <Button size="icon" variant="ghost" disabled={post.isPending} onClick={refresh} aria-label={t("drawer.refresh")}><RefreshCw /></Button></div>
+    </div>
+    <PageHeader title={order.supplierName} subtitle={order.orderNumber + (order.expectedDate ? " · " + t("purchase.expect") + " " + formatDate(order.expectedDate, locale) : "")}
+      actions={<>
+        {draft && <Button disabled={post.isPending} onClick={() => post.mutate("send")}>{t("purchase.send")}</Button>}
+        {draft && <Button variant="outline" disabled={post.isPending} onClick={() => setTask("draft")}>{t("common.edit")}</Button>}
+        {open && <Button onClick={() => setTask("receive")}><PackageCheck />{t("purchase.receive")}</Button>}
+        {(draft || open) && <Button variant="ghost" disabled={post.isPending}
+          onClick={() => { post.reset(); setTask(order.status === "partial" ? "close" : "cancel"); }}>
+          {t(order.status === "partial" ? "purchase.close" : "purchase.cancel")}</Button>}
+      </>} />
+    {post.error && !task && <p role="alert" className="text-destructive">{t(purchaseError(post.error))}</p>}
+    <OrderHistory order={order} onReturn={receipt => setTask({ action: "return", receipt })}
+      onPay={receipt => setTask({ action: "pay", receipt })} onLink={receipt => setTask({ action: "bill", receipt })} />
+    {typeof task === "object" && task.action === "pay" && task.receipt.bill && <BillPayment
+      bill={{ ...task.receipt.bill, supplierName: order.supplierName, invoiceNumber: task.receipt.supplierInvoiceNumber }} onClose={done} />}
+    {(task === "close" || task === "cancel") && <Dialog open onOpenChange={open => !open && !post.isPending && done()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>{t(closing ? "purchase.close" : "purchase.cancel")}</DialogTitle>
+          <DialogDescription>{order.supplierName} · {order.orderNumber}<br />{t(closing ? "purchase.closeNote" : "purchase.cancelNote")}</DialogDescription>
+        </DialogHeader>
+        <label>{t("products.adjust.reason")}<Input required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} /></label>
+        {post.error && <p role="alert" className="text-destructive">{t(purchaseError(post.error))}</p>}
+        <DialogFooter>
+          <Button variant="outline" onClick={done} disabled={post.isPending}>{t("common.cancel")}</Button>
+          <Button variant="destructive" onClick={() => post.mutate(task)} disabled={post.isPending || !reason.trim()}>{t("common.confirm")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>}
+  </>;
 }

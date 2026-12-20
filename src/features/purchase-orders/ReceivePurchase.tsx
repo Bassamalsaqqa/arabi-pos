@@ -1,0 +1,104 @@
+import { useDocumentSave } from "@/hooks/useDocumentSave";
+import { useState } from "react";
+import { AmountInput } from "@/components/AmountInput";
+import { DocumentBar } from "@/components/DocumentBar";
+import { PageHeader } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useMoney } from "@/hooks/useMoney";
+import { useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import type { PurchaseOrderItem, PurchaseReceiptRow } from "@/types";
+import { formatQuantity, readMoney } from "@/utils/numbers";
+import { outstanding, qtyUnits, receiptAmounts } from "@/utils/purchases";
+import { countOf, productName, purchaseError, type PurchaseEdit } from "./purchase";
+
+const other = ["damaged", "rejected", "backordered"] as const;
+type Draft = { item: PurchaseOrderItem; accepted: string; unitCost: string; damaged: string; rejected: string; backordered: string };
+
+function calculate(row: Draft): PurchaseReceiptRow | null {
+  const { unit, id } = row.item;
+  const [accepted, damaged, rejected, backordered] = [row.accepted, row.damaged, row.rejected, row.backordered].map(q => countOf(q, unit));
+  if (accepted == null || damaged == null || rejected == null || backordered == null) return null;
+  const total = [accepted, damaged, rejected, backordered].reduce((sum, n) => sum + qtyUnits(n), 0);
+  const cost = readMoney(row.unitCost);
+  if (total > qtyUnits(outstanding(row.item)) || (accepted > 0 && cost == null)) return null;
+  return { itemId: id, acceptedQuantity: accepted, unitCost: cost ?? 0, damagedQuantity: damaged,
+    rejectedQuantity: rejected, backorderedQuantity: backordered };
+}
+
+export function ReceivePurchase({ order, onCancel, onSaved }: PurchaseEdit) {
+  const { t, locale } = useI18n();
+  const money = useMoney();
+  const [rows, setRows] = useState<Draft[]>(() => order.items.filter(item => outstanding(item) > 0).map(item => ({
+    item, accepted: "", damaged: "", rejected: "", backordered: "", unitCost: item.estimatedUnitCost.toFixed(2),
+  })));
+  const [invoice, setInvoice] = useState("");
+  const [discount, setDiscount] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [createBill, setCreateBill] = useState(false);
+  const [note, setNote] = useState("");
+  const calculated = rows.map(calculate);
+  const items = calculated.flatMap(line => line && (line.acceptedQuantity || line.damagedQuantity || line.rejectedQuantity || line.backorderedQuantity) ? [line] : []);
+  const reduction = readMoney(discount || "0");
+  const amount = reduction != null && calculated.every(Boolean) ? receiptAmounts(items, reduction) : null;
+  const valid = items.length > 0 && !!amount && (!createBill || (!!invoice.trim() && amount.total > 0));
+  const save = useDocumentSave(() => api.purchaseOrders.receive(order.id, { items, createBill, expectedRevision: order.revision,
+      discountAmount: reduction ?? 0, billTotal: amount?.total, supplierInvoiceNumber: invoice.trim() || undefined,
+      billDueDate: createBill && dueDate ? dueDate : undefined, note: note.trim() || undefined }), onSaved);
+  const update = (item: Draft, patch: Partial<Draft>) => setRows(current => current.map(row => row === item ? { ...row, ...patch } : row));
+  return <>
+    <PageHeader title={t("purchase.receive")} subtitle={order.supplierName + " · " + order.orderNumber} divider={false} />
+    <fieldset disabled={save.isPending} className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="max-w-prose text-sm text-muted-foreground">{t("purchase.partialHint")}</p>
+        <Button variant="outline" onClick={() => setRows(rows.map(row => {
+          const taken = other.reduce((n, key) => n + qtyUnits(countOf(row[key], row.item.unit) ?? 0), 0);
+          return { ...row, accepted: String(Math.max(0, qtyUnits(outstanding(row.item)) - taken) / 1000) };
+        }))}>{t("purchase.fill")}</Button>
+      </div>
+      <ul className="surface-panel divide-y">{rows.map((row, i) => {
+        const { item } = row;
+        const name = productName(item, locale);
+        return <li key={item.id} className="grid min-w-0 gap-x-4 gap-y-2 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="min-w-0 self-center [overflow-wrap:anywhere]">
+            <bdi className="block font-semibold">{name}</bdi>
+            <span className="text-sm text-muted-foreground">{t("purchase.left")} <bdi>{formatQuantity(outstanding(item), item.unit, locale)}</bdi> · {t(`products.unit.${item.unit}`)}</span>
+          </div>
+          <div className="grid grid-cols-2 items-start gap-2 text-sm">
+            <label>{t("purchase.accepted")}<AmountInput quantity value={row.accepted} aria-label={t("purchase.accepted") + " " + name}
+              onValueChange={accepted => update(row, { accepted })} placeholder="0" aria-invalid={!calculated[i]} /></label>
+            <label>{t("purchase.cost")}<AmountInput value={row.unitCost} aria-label={t("purchase.cost") + " " + name}
+              onValueChange={unitCost => update(row, { unitCost })} /></label>
+          </div>
+          <details className="min-w-0 lg:col-span-2">
+            <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">
+              {other.some(key => row[key]) ? other.filter(key => row[key]).map(key => t(`purchase.${key}`) + " " + row[key]).join(" · ") : t("purchase.differences")}
+            </summary>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2 text-sm">
+              {other.map(key => <label key={key}>{t(`purchase.${key}`)}
+                <AmountInput quantity aria-label={t(`purchase.${key}`) + " " + name} value={row[key]} onValueChange={value => update(row, { [key]: value })} placeholder="0" />
+              </label>)}
+            </div>
+          </details>
+          {!calculated[i] && <p role="alert" className="text-sm text-destructive lg:col-span-2">{t("purchase.invalid")}</p>}
+        </li>;
+      })}</ul>
+      <div className="surface-panel grid min-w-0 items-start gap-3 p-3 text-sm sm:grid-cols-2 sm:p-4">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold sm:col-span-2">
+          <input type="checkbox" className="size-5 accent-primary" checked={createBill} onChange={e => setCreateBill(e.target.checked)} />
+          {t("purchase.recordBill")}
+        </label>
+        <label>{t("purchase.invoice")}<Input dir="auto" value={invoice} maxLength={120} required={createBill} onChange={e => setInvoice(e.target.value)} /></label>
+        <label>{t("purchase.discount")}<AmountInput value={discount} onValueChange={setDiscount} placeholder="0.00" /></label>
+        {createBill && <label className="min-w-0">{t("bills.dueDate")}<Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>}
+        <label>{t("common.note")}<Input value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
+      </div>
+    </fieldset>
+    <DocumentBar label={t("purchase.receiving")} disabled={!valid} onConfirm={() => save.mutate()} busy={save.isPending} onCancel={onCancel}
+      error={save.error ? t(purchaseError(save.error)) : !amount && calculated.every(Boolean) ? t("purchase.amountCheck") : undefined}>
+      <span className="text-sm">{t(createBill ? "bills.remaining" : "purchase.net")}</span>
+      <bdi className="num text-xl font-bold">{amount ? money(amount.total) : "—"}</bdi>
+    </DocumentBar>
+  </>;
+}

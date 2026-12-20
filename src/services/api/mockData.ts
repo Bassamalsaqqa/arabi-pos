@@ -385,6 +385,7 @@ export const suppliers: Supplier[] = [
   { id: "sp_dc_1", storeId: "s_dc_cafe", name: "Bean Importer", phone: "022770000" },
 ];
 
+export const supplierCredits: Array<import("@/types").SupplierCredit & { storeId: string }> = [];
 export const supplierBills: SupplierBill[] = [
   {
     id: "sb_ak_1", storeId: "store_1", supplierId: "sp_ak_1", supplierName: "مورد رام الله للمواد الغذائية",

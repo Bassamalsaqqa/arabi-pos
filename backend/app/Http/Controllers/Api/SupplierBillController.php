@@ -46,9 +46,12 @@ class SupplierBillController extends Controller
     {
         abort_unless($request->user()->tokenCan('bills.pay'), 403);
         $data = $request->validate(['name' => ['required', 'string', 'max:160'], 'phone' => ['nullable', 'string', 'max:40'], 'note' => ['nullable', 'string', 'max:2000']]);
-        $supplier = $store->suppliers()->create($data);
+        $log = CatalogAction::record($request, $store, 'supplier.created', 'supplier', function () use ($store, $data) {
+            return [$store->suppliers()->create($data)->id, []];
+        });
+        $supplier = $store->suppliers()->whereKey($log->target_id)->firstOrFail();
 
-        return response()->json(['data' => $this->supplierPayload($supplier)], 201);
+        return response()->json(['data' => $this->supplierPayload($supplier)], $log->wasRecentlyCreated ? 201 : 200);
     }
 
     public function updateSupplier(Request $request, Store $store, string $supplierId): JsonResponse

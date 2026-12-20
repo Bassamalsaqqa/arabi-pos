@@ -1,0 +1,70 @@
+import { useDocumentSave } from "@/hooks/useDocumentSave";
+import { useState } from "react";
+import { AmountInput } from "@/components/AmountInput";
+import { DocumentBar } from "@/components/DocumentBar";
+import { PageHeader } from "@/components/PageHeader";
+import { Input } from "@/components/ui/input";
+import { useMoney } from "@/hooks/useMoney";
+import { useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import type { PurchaseReceipt } from "@/types";
+import { formatQuantity } from "@/utils/numbers";
+import { minor, returnCents } from "@/utils/purchases";
+import { countOf, productName, purchaseError, type PurchaseEdit } from "./purchase";
+
+export function ReturnPurchase({ order, receipt, onCancel, onSaved }: PurchaseEdit & { receipt: PurchaseReceipt }) {
+  const { t, locale } = useI18n();
+  const money = useMoney();
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState("");
+  const byId = new Map(order.items.map(item => [item.id, item]));
+  const rows = receipt.items.filter(item => (item.returnableQuantity ?? 0) > 0).map(source => {
+    const item = byId.get(source.itemId)!;
+    const draft = drafts[source.id] ?? "";
+    const quantity = countOf(draft, item.unit);
+    const cents = quantity === 0 ? 0 : quantity != null ? returnCents(source, quantity) : null;
+    return { source, item, draft, quantity, cents };
+  });
+  const items = rows.flatMap(({ item, source, quantity }) => quantity ? [{ itemId: item.id, receiptItemId: source.id, quantity }] : []);
+  const total = rows.reduce((n, row) => n + (row.cents ?? 0), 0);
+  const invalid = rows.some(row => row.cents == null);
+  const due = minor(receipt.bill?.remainingAmount ?? 0);
+  const applied = Math.min(total, due);
+  const save = useDocumentSave(() => api.purchaseOrders.createReturn(order.id, { items, reason: reason.trim(), expectedAmount: total / 100, expectedRevision: order.revision }), onSaved);
+  return <>
+    <PageHeader title={t("purchase.return")} subtitle={order.supplierName + " · " + (receipt.supplierInvoiceNumber || order.orderNumber)} divider={false} />
+    <fieldset className="min-w-0 space-y-4" disabled={save.isPending}>
+      <ul className="surface-panel divide-y">{rows.map(({ source, item, draft, cents }) => {
+        const name = productName(item, locale);
+        return <li key={source.id} className="grid min-w-0 items-center gap-2 p-3 sm:grid-cols-[1fr_10rem_9rem] sm:gap-4 sm:p-4">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <bdi className="block font-semibold">{name}</bdi>
+            <p className="text-sm text-muted-foreground">{t("purchase.returnable")} <bdi>{formatQuantity(source.returnableQuantity!, item.unit, locale)}</bdi> · {t(`products.unit.${item.unit}`)}</p>
+          </div>
+          <label className="text-sm">{t("purchase.returnQty")}<AmountInput quantity value={draft} placeholder="0" aria-invalid={cents == null}
+            aria-label={t("purchase.returnQty") + " " + name} onValueChange={value => setDrafts({ ...drafts, [source.id]: value })} /></label>
+          {cents == null ? <p role="alert" className="text-sm text-destructive">{t("purchase.invalid")}</p>
+            : <bdi className="num text-end font-semibold">{money(cents / 100)}</bdi>}
+        </li>;
+      })}</ul>
+      <label className="grid gap-1 text-sm font-medium">{t("purchase.returnReason")}
+        <Input value={reason} required maxLength={300} onChange={e => setReason(e.target.value)} />
+      </label>
+      {receipt.bill ? <><dl className="space-y-2 text-sm">
+        <div className="flex flex-wrap justify-between gap-2"><dt>{t("purchase.creditApplied")}</dt><dd><bdi className="num">{invalid ? "—" : money(applied / 100)}</bdi></dd></div>
+        {total > applied && <div className="flex flex-wrap justify-between gap-2"><dt>{t("purchase.excess")}</dt><dd><bdi>{money((total - applied) / 100)}</bdi></dd></div>}
+      </dl><p className="text-sm text-muted-foreground">{t("supplier.applyNote")}</p></> : <p className="rounded-lg bg-muted p-3 text-sm">{t("purchase.stockOnly")}</p>}
+    </fieldset>
+    <DocumentBar label={t("purchase.returning")} onConfirm={() => save.mutate()} disabled={invalid || !items.length || !reason.trim()}
+      busy={save.isPending} onCancel={onCancel} error={save.error ? t(purchaseError(save.error)) : undefined}>
+      <div className="grid min-w-0 flex-1 gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-1 text-sm">{t("purchase.credit")}
+          <bdi className="num font-semibold">{invalid ? "—" : money(total / 100)}</bdi>
+        </div>
+        {receipt.bill && <div className="flex flex-wrap items-center justify-between gap-1 text-sm font-semibold">{t("purchase.afterCredit")}
+          <bdi className="num text-xl font-bold">{invalid ? "—" : money((due - applied) / 100)}</bdi>
+        </div>}
+      </div>
+    </DocumentBar>
+  </>;
+}

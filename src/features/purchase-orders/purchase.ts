@@ -1,0 +1,27 @@
+import type { PurchaseOrder, PurchaseOrderItem, ProductUnit } from "@/types";
+import { ApiError } from "@/services/http";
+import { fitsUnit, readQuantity } from "@/utils/numbers";
+import type { Locale, TranslationKey } from "@/i18n/dictionaries";
+
+export type PurchaseEdit = { order: PurchaseOrder; onCancel: () => void; onSaved: (value: PurchaseOrder) => void };
+export const productName = (item: PurchaseOrderItem, locale: Locale) =>
+  locale === "ar" && item.productNameAr ? item.productNameAr : item.productName;
+
+export function countOf(text: string, unit: ProductUnit) {
+  if (!text) return 0;
+  const value = readQuantity(text);
+  return value !== null && fitsUnit(value, unit) ? value : null;
+}
+
+export function purchaseError(error: unknown): TranslationKey {
+  if (error instanceof ApiError) {
+    const fields = error.fields ?? {};
+    if (error.status === 409 || fields.idempotencyKey) return "purchase.changed";
+    if (fields.reconcile) return "purchase.review";
+    if (fields.billId) return "purchase.linkExisting";
+    if (fields.supplierInvoiceNumber || fields.invoiceNumber) return "ledger.duplicate";
+    if (fields.billTotal || fields.expectedAmount) return "purchase.amountCheck";
+    if (error.status === 422) return "purchase.changedProduct";
+  }
+  return "ledger.retry";
+}
