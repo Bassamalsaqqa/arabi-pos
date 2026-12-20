@@ -157,6 +157,8 @@ export const platformText = {
   "periodFrom": ["بداية الخدمة", "Service start"],
   "periodUntil": ["نهاية الخدمة", "Service end"],
   "validTo": ["ينتهي في", "Expires"],
+  "noConfirmedEnd": ["موعد الانتهاء غير مؤكّد", "Expiry unconfirmed"],
+  "manualStop": ["سيوقف هذا التعديل البيع فورًا لأن الفترة المسجّلة انتهت. لاستمرار البيع، اختر «تجديد الاشتراك».", "This change will stop sales immediately because the recorded period has ended. Choose Renew subscription to keep selling."],
   "graceUntil": ["نهاية المهلة", "Grace ends"],
   "billingStatus": ["حالة الدفع", "Payment status"],
   "internalNote": ["ملاحظة داخلية", "Internal note"],

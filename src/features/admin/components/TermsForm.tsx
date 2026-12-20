@@ -49,7 +49,10 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
   const unchanged = planId === sub?.planId && sub?.billingInterval === interval && sub?.rate === rate && sub?.currency === "ILS";
   const earlyChange = operation === "renew" && dates.early && !unchanged;
   const incorrectGrace = operation === "edit" && !!grace && grace !== sub?.graceDate && (!validDay(grace) || grace < min);
-  const destructive = operation === "pause" || operation === "cancel";
+  const manual = sub?.access.mode === "review" && !sub.access.endsAt;
+  const stopsTrading = manual && Date.parse(sub.currentPeriodEndsAt) <= Date.parse(sub.access.serverTime)
+    && (operation === "change-plan" || (operation === "edit" && billing !== "ok" && !grace));
+  const destructive = operation === "pause" || operation === "cancel" || stopsTrading;
   const common = { reason: reason.trim(), revision: sub?.revision ?? 0 };
   function proposed(): SubscriptionChange | undefined {
     if (operation === "renew" || operation === "change-plan") {
@@ -111,7 +114,7 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
         {sub && <>
           <Pair label={text("rate")}>{sub.billingInterval && sub.currency === "ILS" && sub.rate != null
             ? amount(sub.rate) + " · " + text(sub.billingInterval) : text("unconfirmedPrice")}</Pair>
-          <Pair label={text("validTo")}>{time(sub.access.endsAt)}</Pair>
+          <Pair label={text("validTo")}>{manual ? text("noConfirmedEnd") : time(sub.access.endsAt)}</Pair>
           <Pair label={text("billingStatus")}>{text(sub.billingStatus === "overdue" ? "late" : sub.billingStatus)}</Pair>
           {sub.graceDate && <Pair label={text("graceUntil")}>{day(sub.graceDate)}</Pair>}
         </>}
@@ -144,6 +147,7 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
       <div className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
         {choosing && plan && existing?.capabilities.onlineMenu && !plan.capabilities.onlineMenu &&
           <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
+        {stopsTrading && <p role="alert" className="text-sm font-medium text-destructive">{text("manualStop")}</p>}
         <Field id="termsReason" label={text("manualConfirm")} maxLength={500} required value={reason}
           disabled={blocked} onChange={e => setReason(e.target.value)} />
         <SaveError error={save.error} labels={{ expectedPeriodStart: "renewalChanged", status: "changed", currentPeriodEndsAt: "noReductions", graceEndsAt: "noReductions" }}

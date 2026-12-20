@@ -81,7 +81,9 @@ export default function AdminSubscriptionsPage() {
             </div>
             <div className="text-end text-sm">
               <bdi className="num font-medium">{confirmed ? amount(sub?.rate) : "—"}</bdi>
-              <div className="text-muted-foreground">{day(sub?.periodEnd)}</div>
+              <div className="text-muted-foreground">
+                {sub?.access.mode === "review" && !sub.access.endsAt ? text("noConfirmedEnd") : day(sub?.periodEnd)}
+              </div>
             </div>
             <ChevronRight className="hidden size-4 text-muted-foreground rtl:rotate-180 md:block" aria-hidden />
           </Link>

@@ -49,7 +49,7 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
           <Pair label={text("termsStatus")}>{text(sub.status === "suspended" ? "paused" : sub.status)}</Pair>
           <Pair label={text("plan")}>{name(plan)} {plan && !plan.active && text("planRetired")}</Pair>
           <Pair label={text("rate")}>{confirmed && sub.billingInterval ? amount(sub.rate) + " · " + text(sub.billingInterval) : text("unconfirmedPrice")}</Pair>
-          <Pair label={text("validTo")}>{time(sub.access.endsAt)}</Pair>
+          <Pair label={text("validTo")}>{sub.access.mode === "review" && !sub.access.endsAt ? text("noConfirmedEnd") : time(sub.access.endsAt)}</Pair>
           <Pair label={text("billingStatus")}>{text(sub.billingStatus === "overdue" ? "late" : sub.billingStatus)}</Pair>
           {sub.graceDate && <Pair label={text("graceUntil")}>{time(sub.access.graceEndsAt)}</Pair>}
           <Pair label={text("onlineMenu")}>{plan ? text(menu && sub.access.mode !== "restricted" ? "available" : "unavailable") : "—"}</Pair>
