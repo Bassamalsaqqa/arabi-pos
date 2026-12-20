@@ -78,7 +78,8 @@ class CheckoutService
             $sequence->increment('next_number');
 
             $order = $store->orders()->create([
-                'seller_snapshot' => self::seller($store), 'held_order_id' => $held?->id,
+                'seller_snapshot' => self::seller($store) + ($customer ? ['customerLabel' => PosPayload::customerLabel($customer)] : []),
+                'held_order_id' => $held?->id,
                 'register_id' => $user->currentAccessToken()?->register_id,
                 'receipt_number' => $receipt, 'idempotency_key' => $idempotencyKey, 'request_hash' => $hash,
                 'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'cashier_name' => $user->name, 'customer_id' => $customer?->id,

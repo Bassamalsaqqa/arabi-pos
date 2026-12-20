@@ -97,7 +97,12 @@ final class RefundQuote
             }
             $units = (int) round($original[$id]->quantity * 1000);
             $selected = (int) round($line['quantity'] * 1000);
-            StockQuantity::check("lines.$index.quantity", $original[$id]->unit ?? 'piece', $selected);
+            // An old fractional line proves it was sold by measure. A whole
+            // quantity alone cannot tell us its unit. Never guess kg or litres.
+            $unit = $original[$id]->unit;
+            if ($unit !== null || $units % 1000 === 0) {
+                StockQuantity::check("lines.$index.quantity", $unit ?? 'piece', $selected);
+            }
             $cumulative = ($returned[$id] ?? 0) + $selected;
             if ($selected <= 0 || $cumulative > $units) {
                 $this->reject("lines.$index.quantity", 'Refund quantity exceeds the remaining quantity.');
@@ -134,6 +139,9 @@ final class RefundQuote
             'exchangeOrderId' => $replacement?->id, 'replacementReceiptNumber' => $replacement?->receipt_number,
             'exchangeDifferenceCents' => $replacement ? Money::cents($replacement->total) - $amount : null,
         ];
+        if ($customer) {
+            $quote['customerLabel'] = PosPayload::customerLabel($customer);
+        }
         $quote['quoteId'] = hash('sha256', json_encode([
             $store->id, $sale->id, $input['cashSessionId'], $input['refundMethod'], $history->modelKeys(), $quote,
         ], JSON_THROW_ON_ERROR));

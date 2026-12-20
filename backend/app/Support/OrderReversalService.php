@@ -67,6 +67,7 @@ class OrderReversalService
             $refund = $store->orders()->create([
                 'seller_snapshot' => [
                     ...($original->seller_snapshot ?? CheckoutService::seller($store)),
+                    'customerLabel' => $quote['customerLabel'] ?? null,
                     'originalReceiptNumber' => $original->receipt_number,
                     'replacementReceiptNumber' => $quote['replacementReceiptNumber'],
                 ],

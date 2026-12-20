@@ -27,6 +27,17 @@ class PosPayload
         ];
     }
 
+    public static function customerLabel(Customer $customer): array
+    {
+        $digits = preg_replace('/[^0-9]/', '', ProductCode::digits((string) $customer->phone));
+
+        return [
+            'name' => $customer->name,
+            'phoneEnding' => strlen($digits) >= 7 ? substr($digits, -4) : null,
+            'code' => strtoupper(substr($customer->id, -6)),
+        ];
+    }
+
     public static function customer(Customer $customer): array
     {
         $aging = $customer->getAttribute('aging');
@@ -85,10 +96,13 @@ class PosPayload
     public static function order(Order $order): array
     {
         $order->loadMissing(['items.modifiers', 'payments']);
+        $seller = $order->seller_snapshot;
+        $customer = $seller['customerLabel'] ?? null;
+        unset($seller['customerLabel']);
 
         return [
             'id' => $order->id, 'storeId' => $order->store_id, 'receiptNumber' => $order->receipt_number,
-            'cashierName' => $order->cashier_name, 'seller' => $order->seller_snapshot,
+            'cashierName' => $order->cashier_name, 'seller' => $seller, 'customerLabel' => $customer,
             'originalReceiptNumber' => $order->seller_snapshot['originalReceiptNumber'] ?? null,
             'replacementReceiptNumber' => $order->seller_snapshot['replacementReceiptNumber'] ?? null,
             'registerId' => $order->register_id, 'heldOrderId' => $order->held_order_id,
