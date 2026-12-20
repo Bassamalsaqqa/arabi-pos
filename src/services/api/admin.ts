@@ -1,5 +1,7 @@
 import type { Store, Tenant, TenantBillingStatus, TenantPlan, TenantStatus, User, StoreBranchType } from "@/types";
 import { categories, makeStore, openingMovements, orders, products, stockMovements, stores, tenants, users } from "./mockData";
+import { mockOverview } from "./platformBilling";
+import type { PlatformPolicy } from "@/types/platform";
 import { ok, uid } from "./_utils";
 import { buildPresetSeed, type StarterPreset } from "./_starterPresets";
 import {
@@ -92,12 +94,16 @@ function recountTenant(tenantId: string) {
   t.usersCount = users.filter((u) => u.tenantId === tenantId).length;
 }
 
+let policyVersion = 1;
 export const adminApi = {
-  getSecuritySettings: () => ok({ minimumPasswordLength: mockMinimumPasswordLength, trialDurationDays: mockTrialDurationDays }),
-  updateSecuritySettings: (settings: { minimumPasswordLength: number; trialDurationDays: number }) => {
+  overview: mockOverview,
+  getSecuritySettings: () => ok({ minimumPasswordLength: mockMinimumPasswordLength, trialDurationDays: mockTrialDurationDays, revision: String(policyVersion) }),
+  updateSecuritySettings: async (settings: PlatformPolicy) => {
+    if (settings.revision !== String(policyVersion)) throw new ValidationError("revision");
+    policyVersion++;
     mockMinimumPasswordLength = Math.min(64, Math.max(6, Math.trunc(settings.minimumPasswordLength)));
     mockTrialDurationDays = Math.min(90, Math.max(1, Math.trunc(settings.trialDurationDays)));
-    return ok({ minimumPasswordLength: mockMinimumPasswordLength, trialDurationDays: mockTrialDurationDays });
+    return ok({ minimumPasswordLength: mockMinimumPasswordLength, trialDurationDays: mockTrialDurationDays, revision: String(policyVersion) });
   },
   login: async (_email: string, _password: string) => {
     const u: AdminUser = { id: "admin_1", name: "Platform Admin", email: "admin@cashier.app" };
@@ -165,7 +171,7 @@ export const adminApi = {
       billingMode: "manual",
       billingStatus: payload.billingStatus ?? "ok",
       createdAt: new Date().toISOString(),
-      monthlyRevenue: 0,
+
       storesCount: 1,
       usersCount: 1,
     };

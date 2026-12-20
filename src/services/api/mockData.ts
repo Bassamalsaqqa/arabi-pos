@@ -48,7 +48,7 @@ export const tenants: Tenant[] = [
     billingMode: "manual",
     billingStatus: "ok",
     createdAt: new Date(Date.now() - 86400000 * 200).toISOString(),
-    monthlyRevenue: 99,
+
     storesCount: 2,
     usersCount: 3,
   },
@@ -65,7 +65,7 @@ export const tenants: Tenant[] = [
     billingMode: "manual",
     billingStatus: "due",
     createdAt: new Date(Date.now() - 86400000 * 14).toISOString(),
-    monthlyRevenue: 0,
+
     storesCount: 1,
     usersCount: 2,
   },
@@ -82,7 +82,7 @@ export const tenants: Tenant[] = [
     billingMode: "manual",
     billingStatus: "paused",
     createdAt: new Date(Date.now() - 86400000 * 120).toISOString(),
-    monthlyRevenue: 0,
+
     storesCount: 1,
     usersCount: 1,
   },

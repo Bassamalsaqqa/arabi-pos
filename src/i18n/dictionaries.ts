@@ -3020,7 +3020,7 @@ const en: Record<TranslationKey, string> = {
   "reports.export.mock": "PDF and print export are not available yet",
 
   "admin.nav.overview": "Overview",
-  "admin.nav.tenants": "Tenants",
+  "admin.nav.tenants": "Companies",
   "admin.nav.plans": "Plans",
   "admin.nav.subscriptions": "Subscriptions",
   "admin.nav.invoices": "Invoices",

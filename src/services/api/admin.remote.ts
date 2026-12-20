@@ -1,4 +1,6 @@
 import type { Store, Tenant, User } from "@/types";
+import type { PlatformOverview, PlatformPolicy } from "@/types/platform";
+import { clearAdminRequests, platformRead, platformWrite } from "./platformRequest";
 import { authTokens } from "@/services/authTokens";
 import { ApiError, apiRequest } from "@/services/http";
 import {
@@ -33,13 +35,15 @@ async function details(tenantId: string): Promise<TenantDetails> {
 }
 
 export const remoteAdminApi = {
-  getSecuritySettings: () => apiRequest<{ minimumPasswordLength: number; trialDurationDays: number }>("admin/settings/security", { auth: "admin" }),
-  updateSecuritySettings: (settings: { minimumPasswordLength: number; trialDurationDays: number }) =>
-    apiRequest<{ minimumPasswordLength: number; trialDurationDays: number }>("admin/settings/security", { method: "PATCH", body: settings, auth: "admin" }),
+  overview: () => platformRead<PlatformOverview>("overview"),
+  getSecuritySettings: () => platformRead<PlatformPolicy>("settings/security"),
+  updateSecuritySettings: (settings: PlatformPolicy) => platformWrite<PlatformPolicy>("settings/security", settings, "PATCH"),
   login: async (email: string, password: string) => {
     const result = await apiRequest<AdminLoginResponse>("admin/auth/login", {
       method: "POST", body: { email, password }, auth: false,
     });
+    if (!result.token || !result.admin?.id) throw new Error("Invalid admin response");
+    clearAdminRequests();
     authTokens.set("admin", result.token);
     return result.admin;
   },
@@ -48,6 +52,7 @@ export const remoteAdminApi = {
       if (authTokens.get("admin")) await apiRequest<void>("admin/auth/logout", { method: "POST", auth: "admin" });
     } finally {
       authTokens.clear("admin");
+      clearAdminRequests();
       tenantCache.clear();
     }
     return { ok: true };

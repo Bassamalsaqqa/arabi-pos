@@ -1,183 +1,102 @@
-import { useMemo } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { Building2, RefreshCw, FileText, ScrollText, TrendingUp, AlertTriangle, Layers, ArrowRight } from "lucide-react";
-import { api } from "@/services/api";
-import { useI18n, formatDate, formatDateTime, formatMoney } from "@/i18n/I18nProvider";
-import type { TranslationKey } from "@/i18n/dictionaries";
-import { AdminShell } from "./AdminShell";
-import { StatTile } from "@/components/PageHeader";
+import { Link, useNavigate } from "react-router-dom";
+import { AlertCircle, ChevronRight, Plus, RefreshCw } from "lucide-react";
+import { AccountSummary } from "@/components/AccountSummary";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
-import { AdminPageHeader, MicroStat, TenantAvatar, ActionGlyph } from "./components/AdminBits";
+import { api } from "@/services/api";
+import type { FollowUp, PlatformOverview } from "@/types/platform";
+import { AdminShell } from "./AdminShell";
+import { usePlatform } from "./usePlatform";
 
 export default function AdminOverviewPage() {
-  const { t, locale } = useI18n();
-  const { data: tenants = [] } = useQuery({ queryKey: ["admin", "tenants"], queryFn: () => api.admin.listTenants() });
-  const { data: subs = [] } = useQuery({ queryKey: ["admin", "subscriptions"], queryFn: () => api.platform.listSubscriptions() });
-  const { data: plans = [] } = useQuery({ queryKey: ["admin", "plans"], queryFn: () => api.platform.listPlans() });
-  const { data: invoices = [] } = useQuery({ queryKey: ["admin", "invoices"], queryFn: () => api.platform.listInvoices() });
-  const { data: audit = [] } = useQuery({ queryKey: ["admin", "audit", 8], queryFn: () => api.platform.listAuditLogs({ limit: 8 }) });
+  const { text, day } = usePlatform();
+  const summary = useQuery({ queryKey: ["admin", "overview"], queryFn: api.admin.overview, staleTime: 0, retry: false });
+  const overview = summary.data;
+  return <AdminShell>
+    <PageHeader title={text("recent")} divider={false} subtitle={overview && day(overview.asOf)}
+      actions={<>
+        <Button size="icon" variant="outline" aria-label={text("refresh")} disabled={summary.isFetching} onClick={() => void summary.refetch()}>
+          <RefreshCw className={summary.isFetching ? "motion-safe:animate-spin" : ""} />
+        </Button>
+        <Button asChild><Link to="/admin/tenants?new=1"><Plus />{text("newShop")}</Link></Button>
+      </>} />
+    {!summary.isSuccess ? <QueryState query={summary} /> : <div className="space-y-6">
+      <Attention rows={summary.data.attention} />
+      <Totals data={summary.data} />
+    </div>}
+  </AdminShell>;
+}
 
-  const stats = useMemo(() => {
-    const active = subs.filter((s) => s.status === "active").length;
-    const trialing = subs.filter((s) => s.status === "trialing").length;
-    const pastDue = subs.filter((s) => s.status === "past_due" || s.status === "suspended").length;
-    const planById = Object.fromEntries(plans.map((p) => [p.id, p]));
-    const mrr = subs
-      .filter((s) => s.status === "active")
-      .reduce((sum, s) => sum + (planById[s.planId]?.monthlyPrice ?? 0), 0);
-    const invoicesDue = invoices.filter((i) => i.status === "issued" || i.status === "overdue").length;
-    const overdueAmount = invoices.filter((i) => i.status === "overdue").reduce((sum, invoice) => sum + invoice.amount, 0);
-    const attentionCutoff = Date.now() + 7 * 24 * 60 * 60 * 1000;
-    const trialsEndingSoon = subs.filter((subscription) => subscription.status === "trialing" && subscription.trialEndsAt && new Date(subscription.trialEndsAt).getTime() <= attentionCutoff).length;
-    const planCounts = plans.map((p) => ({ plan: p, count: tenants.filter((tn) => tn.plan === p.code).length }));
-    const planTotal = Math.max(1, planCounts.reduce((s, x) => s + x.count, 0));
-    return { active, trialing, pastDue, mrr, invoicesDue, overdueAmount, trialsEndingSoon, planCounts, planTotal };
-  }, [subs, plans, invoices, tenants]);
-
-  const recentTenants = [...tenants].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 5);
-
-  const QUICK = [
-    { to: "/admin/tenants", label: t("admin.nav.tenants"), icon: <Building2 className="h-5 w-5" />, hint: `${tenants.length}` },
-    { to: "/admin/plans", label: t("admin.nav.plans"), icon: <Layers className="h-5 w-5" />, hint: `${plans.length}` },
-    { to: "/admin/subscriptions", label: t("admin.nav.subscriptions"), icon: <RefreshCw className="h-5 w-5" />, hint: `${subs.length}` },
-    { to: "/admin/invoices", label: t("admin.nav.invoices"), icon: <FileText className="h-5 w-5" />, hint: `${invoices.length}` },
-    { to: "/admin/audit", label: t("admin.nav.audit"), icon: <ScrollText className="h-5 w-5" />, hint: `${audit.length}` },
-  ];
-
-  return (
-    <AdminShell>
-      <AdminPageHeader
-
-        title={t("admin.overview.title")}
-        subtitle={t("admin.overview.subtitle")}
-        stats={
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <MicroStat tone="default" label={t("admin.overview.totalTenants")} value={String(tenants.length)} />
-            <MicroStat tone="success" label={t("admin.overview.activeSubs")} value={String(stats.active)} />
-            <MicroStat tone="warning" label={t("admin.overview.trialingSubs")} value={String(stats.trialing)} />
-            <MicroStat tone="danger" label={t("admin.overview.pastDue")} value={String(stats.pastDue)} />
-          </div>
-        }
-      />
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatTile label={t("admin.overview.mrr")} value={formatMoney(stats.mrr, "ILS", locale)} icon={<TrendingUp className="h-5 w-5" />} tone="primary" hint={t("admin.plans.monthly")} />
-        <StatTile label={t("admin.overview.invoicesDue")} value={String(stats.invoicesDue)} icon={<FileText className="h-5 w-5" />} tone="info" />
-        <StatTile label={t("admin.overview.activeSubs")} value={String(stats.active)} icon={<RefreshCw className="h-5 w-5" />} tone="success" />
-        <StatTile label={t("admin.overview.pastDue")} value={String(stats.pastDue)} icon={<AlertTriangle className="h-5 w-5" />} tone="destructive" />
-      </div>
-
-      {(stats.pastDue > 0 || stats.overdueAmount > 0 || stats.trialsEndingSoon > 0) && (
-        <div className="mb-6 border-s-4 border-[hsl(var(--warning))] bg-[hsl(var(--warning-soft))] px-4 py-3">
-          <div className="mb-2 flex items-center gap-2 font-semibold text-warning"><AlertTriangle className="h-4 w-4" />{t("admin.overview.attention")}</div>
-          <div className="grid gap-2 text-sm sm:grid-cols-3">
-            <Link to="/admin/subscriptions" className="hover:underline">{t("admin.overview.problemSubscriptions")}: <span className="num font-semibold">{stats.pastDue}</span></Link>
-            <Link to="/admin/invoices" className="hover:underline">{t("admin.overview.overdueAmount")}: <span className="num font-semibold">{formatMoney(stats.overdueAmount, "ILS", locale)}</span></Link>
-            <Link to="/admin/subscriptions" className="hover:underline">{t("admin.overview.trialsEndingSoon")}: <span className="num font-semibold">{stats.trialsEndingSoon}</span></Link>
-          </div>
-        </div>
-      )}
-
-      {/* Quick links */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 mb-6">
-        {QUICK.map((q) => (
-          <Link
-            key={q.to}
-            to={q.to}
-            className="card-surface p-4 flex items-center gap-3 hover-scale transition-shadow hover:shadow-md group"
-          >
-            <span className="h-10 w-10 rounded-xl bg-primary-soft text-primary flex items-center justify-center">
-              {q.icon}
+function Attention({ rows }: { rows: FollowUp[] }) {
+  const { text, name, amount, day } = usePlatform();
+  const [limit, setLimit] = useState(6);
+  return <section aria-labelledby="follow-up" data-testid="follow-up" className="rounded-xl border bg-card">
+    <header className="flex items-baseline justify-between gap-2 border-b px-4 py-3 sm:px-5">
+      <h2 id="follow-up" className="text-lg font-semibold">{text("follow")} <span className="num ms-2 text-sm text-muted-foreground">{rows.length}</span></h2>
+      <Link className="text-sm font-medium text-primary underline-offset-4 hover:underline" to="/admin/tenants">{text("shops")}</Link>
+    </header>
+    {rows.length === 0 ? <p className="p-5 text-sm text-muted-foreground">{text("noAlerts")}</p> : <ul className="divide-y">
+      {rows.slice(0, limit).map(row => {
+        const invoice = !!row.oldestDue || row.reasons.includes("invoice_review");
+        const tab = invoice ? "invoices" : row.reasons.includes("account_locked") ? "access" : "subscription";
+        const due = row.oldestDue || row.deadline;
+        return <li key={row.tenantId}>
+          <Link to={`/admin/tenants?tenant=${row.tenantId}&tab=${tab}`}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 hover:bg-muted/70 sm:grid-cols-[minmax(11rem,1fr)_minmax(9rem,1.2fr)_auto_auto] sm:px-5">
+            <span className="grid min-w-0 gap-0.5">
+              <bdi className="font-semibold">{name(row)}</bdi>
+              <span className="text-sm text-muted-foreground"><bdi dir="ltr">{row.companyCode}</bdi></span>
             </span>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold truncate">{q.label}</div>
-              <div className="text-xs text-muted-foreground num">{q.hint}</div>
-            </div>
-            <ArrowRight className="h-4 w-4 ms-auto text-muted-foreground rtl:rotate-180 group-hover:text-primary transition-colors" />
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              {row.reasons.map(reason => <span key={reason}
+                className={row.access === "restricted" || reason === "overdue" ? "font-medium text-destructive" : "text-foreground"}>
+                {text(reason === "overdue" ? "helpDue" : reason)}
+              </span>)}
+            </span>
+            <span className="col-span-2 flex flex-wrap justify-between gap-x-3 text-sm text-muted-foreground sm:col-auto sm:grid sm:min-w-28 sm:text-end">
+              {row.overdue > 0 && <bdi className="num font-bold text-foreground">{amount(row.overdue)}</bdi>}
+              {due && <span>{text("followDate")} <bdi>{day(due)}</bdi></span>}
+            </span>
+            <ChevronRight aria-hidden className="hidden size-4 text-muted-foreground rtl:rotate-180 sm:block" />
           </Link>
-        ))}
-      </div>
+        </li>;
+      })}
+    </ul>}
+    {rows.length > limit && <Button className="w-full border-t" variant="ghost" onClick={() => setLimit(n => n + 25)}>{text("more")}</Button>}
+  </section>;
+}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
-        {/* Plan distribution */}
-        <div className="card-surface p-5 lg:col-span-1">
-          <div className="flex items-center gap-2 mb-4">
-            <Layers className="h-4 w-4 text-primary" />
-            <span className="font-semibold text-sm">{t("admin.nav.plans")}</span>
-          </div>
-          <div className="space-y-3">
-            {stats.planCounts.map(({ plan, count }) => {
-              const pct = Math.round((count / stats.planTotal) * 100);
-              return (
-                <div key={plan.id}>
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-medium">{locale === "ar" ? plan.nameAr : plan.name}</span>
-                    <span className="text-muted-foreground num">{count} · {pct}%</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{ width: `${pct}%`, background: "var(--gradient-primary)" }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Recent tenants */}
-        <div className="surface-panel overflow-hidden lg:col-span-2">
-          <div className="px-4 py-3 border-b font-semibold text-sm flex items-center justify-between">
-            <span className="flex items-center gap-2"><Building2 className="h-4 w-4 text-primary" />{t("admin.overview.recentTenants")}</span>
-            <Link to="/admin/tenants" className="text-xs text-primary hover:underline inline-flex items-center gap-1">
-              {t("dashboard.viewAll")} <ArrowRight className="h-3 w-3 rtl:rotate-180" />
-            </Link>
-          </div>
-          <ul className="divide-y">
-            {recentTenants.map((tn) => (
-              <li key={tn.id} className="px-4 py-3 flex items-center gap-3">
-                <TenantAvatar name={tn.name} />
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium truncate">{tn.name}</div>
-                  <div className="text-xs text-muted-foreground" dir="ltr">{tn.companyCode}</div>
-                </div>
-                <div className="text-end">
-                  <div className="text-xs text-primary/80 font-semibold">{t(`admin.plan.${tn.plan}` as TranslationKey)}</div>
-                  <div className="text-[11px] text-muted-foreground num">{formatDate(tn.createdAt, locale)}</div>
-                </div>
-              </li>
-            ))}
-            {recentTenants.length === 0 && (
-              <li className="p-8 text-center text-muted-foreground text-sm">{t("common.empty")}</li>
-            )}
-          </ul>
+function Totals({ data }: { data: PlatformOverview }) {
+  const { text, day, amount } = usePlatform();
+  const navigate = useNavigate();
+  const totals = [
+    ["collected", "collectedHint", undefined],
+    ["issued", "issuedHint", "/admin/invoices?view=month"],
+    ["overdue", "overdueHint", "/admin/invoices?status=overdue"],
+    ["monthlyEstimate", "estimateHint", "/admin/subscriptions?view=estimated"],
+  ] as const;
+  return <section className="space-y-3" data-testid="billing-totals" aria-labelledby="month-totals">
+    <div className="flex flex-wrap items-baseline justify-between gap-1">
+      <h2 id="month-totals" className="text-lg font-semibold">{text("billing")}</h2>
+      <span className="text-sm text-muted-foreground"><bdi>{day(data.periodStart)}</bdi> – <bdi>{day(data.asOf)}</bdi></span>
+    </div>
+    {data.incomplete && <div className="flex items-start gap-3 rounded-lg border border-amber-600/60 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100" role="status">
+      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <div className="space-y-1">
+        <strong>{text("incomplete")}</strong>
+        <div className="flex flex-wrap gap-x-4">
+          {data.unconfirmedSubscriptions > 0 && <Link to="/admin/subscriptions?view=review" className="underline underline-offset-4">{text("unconfirmed")} · {data.unconfirmedSubscriptions}</Link>}
+          {data.invoiceConflicts > 0 && <Link to="/admin/invoices?view=review" className="underline underline-offset-4">{text("conflicts")} · {data.invoiceConflicts}</Link>}
+          {data.unknownInvoices > 0 && <Link to="/admin/invoices?view=review" className="underline underline-offset-4">{text("unknown")} · {data.unknownInvoices}</Link>}
         </div>
       </div>
-
-      {/* Recent audit timeline */}
-      <div className="surface-panel overflow-hidden">
-        <div className="px-4 py-3 border-b font-semibold text-sm flex items-center justify-between">
-          <span className="flex items-center gap-2"><ScrollText className="h-4 w-4 text-primary" />{t("admin.overview.recentAudit")}</span>
-          <Link to="/admin/audit" className="text-xs text-primary hover:underline inline-flex items-center gap-1">
-            {t("dashboard.viewAll")} <ArrowRight className="h-3 w-3 rtl:rotate-180" />
-          </Link>
-        </div>
-        <ul className="divide-y">
-          {audit.map((log) => (
-            <li key={log.id} className="px-4 py-3 flex items-start gap-3">
-              <ActionGlyph action={log.action} />
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium">{t(`admin.audit.action.${log.action}` as TranslationKey)}</div>
-                {locale === "en" && <div className="text-xs text-muted-foreground truncate">{log.message}</div>}
-              </div>
-              <div className="text-[11px] text-muted-foreground num shrink-0">{formatDateTime(log.createdAt, locale)}</div>
-            </li>
-          ))}
-          {audit.length === 0 && <li className="p-8 text-center text-muted-foreground text-sm">{t("common.empty")}</li>}
-        </ul>
-      </div>
-    </AdminShell>
-  );
+    </div>}
+    <AccountSummary className="grid-cols-2 xl:grid-cols-4" items={totals.map(([key, hint, target]) => ({
+      label: text(key), value: <span data-testid={key}>{amount(data[key], data.currency)}</span>, detail: text(hint),
+      onSelect: target ? () => navigate(target) : undefined,
+    }))} />
+  </section>;
 }

@@ -1,9 +1,9 @@
 import { defineConfig } from "vite";
 import path from "path";
-import { componentTagger } from "lovable-tagger";
+import { readFileSync } from "node:fs";
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
   server: {
     host: "::",
     port: 8080,
@@ -14,7 +14,15 @@ export default defineConfig(({ mode }) => ({
       "/api": process.env.VITE_DEV_API_PROXY || "http://127.0.0.1:8000",
     },
   },
-  plugins: [mode === "development" && componentTagger()].filter(Boolean),
+  plugins: [{
+    name: "alexandria-license",
+    generateBundle() {
+      this.emitFile({
+        type: "asset", fileName: "alexandria-OFL.txt",
+        source: readFileSync(path.resolve(__dirname, "node_modules/@fontsource-variable/alexandria/LICENSE")),
+      });
+    },
+  }],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -37,4 +45,4 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-}));
+});

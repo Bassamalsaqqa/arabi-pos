@@ -1,3 +1,4 @@
+import { storeDay } from "@/utils/storeTime";
 import type {
   PlanDefinition,
   PlatformAuditAction,
@@ -382,3 +383,34 @@ export const platformBillingApi = {
 };
 
 export type PlatformBillingApi = typeof platformBillingApi;
+
+export async function mockOverview(): Promise<import("@/types/platform").PlatformOverview> {
+  const today = storeDay();
+  const periodStart = today.slice(0, 8) + "01";
+  const issued = platformInvoices.filter(row => !["void", "draft"].includes(row.status) && storeDay(undefined,row.issuedAt) >= periodStart);
+  const overdue = platformInvoices.filter(row => ["issued","overdue"].includes(row.status) && row.dueDate.slice(0,10) < today);
+  const sum = (rows: PlatformInvoice[]) => rows.reduce((acc,row) => acc + Math.round(row.amount * 100), 0) / 100;
+  const active = subscriptions.filter(s => s.status === "active");
+  const attention: import("@/types/platform").FollowUp[] = tenants.flatMap(tenant => {
+    const sub = subscriptions.find(s => s.tenantId === tenant.id);
+    const due = overdue.filter(row => row.tenantId === tenant.id);
+    const reasons: import("@/types/platform").FollowUpReason[] = [];
+    if (due.length) reasons.push("overdue");
+    if (tenant.status === "suspended") reasons.push("account_locked");
+    if (!sub) reasons.push("missing_subscription");
+    else if (sub.status === "cancelled") reasons.push("cancelled");
+    else if (sub.status === "suspended") reasons.push("paused");
+    else if (sub.billingStatus !== "ok") reasons.push("due");
+    else if (sub.trialEndsAt && Date.parse(sub.trialEndsAt) - Date.now() <= 604800000) reasons.push("trial_ending");
+    return reasons.length ? [{ tenantId: tenant.id, name: tenant.name, nameAr: tenant.nameAr, companyCode: tenant.companyCode || "",
+      reasons, deadline: sub?.trialEndsAt ?? sub?.currentPeriodEndsAt, overdue: sum(due), oldestDue: due[0]?.dueDate,
+      access: tenant.status === "suspended" ? "restricted" as const : "warning" as const }] : [];
+  });
+  const missing = tenants.filter(t => !subscriptions.some(s => s.tenantId === t.id)).length;
+  return { asOf: today, periodStart, timezone: "Asia/Hebron", currency: "ILS",
+    companies: tenants.length, activeSubscriptions: active.length,
+    monthlyEstimate: active.reduce((acc,sub) => acc + Math.round((planDefinitions.find(p => p.id === sub.planId)?.monthlyPrice ?? 0) * 100), 0) / 100,
+    issued: sum(issued), issuedCount: issued.length, overdue: sum(overdue), overdueCount: overdue.length,
+    collected: sum(platformInvoices.filter(row => row.status === "paid" && row.paidAt && storeDay(undefined,row.paidAt) >= periodStart)),
+    incomplete: !!missing, unconfirmedSubscriptions: missing, invoiceConflicts: 0, unknownInvoices: 0, attention };
+}

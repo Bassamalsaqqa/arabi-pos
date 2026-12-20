@@ -1110,7 +1110,9 @@ export interface Tenant {
   billingMode?: TenantBillingMode;
   billingStatus?: TenantBillingStatus;
   createdAt: ISODate;
-  monthlyRevenue: number;
+  activeUsersCount?: number;
+  productsCount?: number;
+  openShiftsCount?: number;
   storesCount: number;
   usersCount: number;
 }

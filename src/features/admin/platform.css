@@ -1,0 +1,42 @@
+@import "@fontsource-variable/alexandria/wght.css";
+
+.platform,
+body:has(.platform) [role="dialog"],
+body:has(.platform) [role="menu"],
+body:has(.platform) [role="listbox"] {
+  font-family: "Alexandria Variable", Tahoma, system-ui, sans-serif;
+  line-height: 1.65;
+  --primary: 161 70% 26%;
+  --primary-text: 161 73% 22%;
+  --primary-soft: 157 43% 94%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 161 70% 26%;
+}
+.dark .platform,
+.dark body:has(.platform) :is([role="dialog"], [role="menu"], [role="listbox"]) {
+  --primary: 157 53% 62%;
+  --primary-text: 157 59% 71%;
+  --primary-soft: 157 42% 18%;
+  --primary-foreground: 220 28% 8%;
+  --ring: 157 53% 62%;
+}
+.platform :is(h1,h2,h3,button,a,label),
+body:has(.platform) [role="dialog"] :is(h2,button,label) {
+  letter-spacing: normal;
+  line-height: 1.6;
+}
+.platform :is(h1,h2,h3), .platform main, body:has(.platform) [role="dialog"] {
+  overflow-wrap: anywhere;
+}
+.platform :is(input,textarea,select), body:has(.platform) [role="dialog"] :is(input,textarea,select) {
+  min-width: 0;
+  max-width: 100%;
+}
+.platform .num, body:has(.platform) [role="dialog"] .num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+.platform :is(a,button,summary):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
