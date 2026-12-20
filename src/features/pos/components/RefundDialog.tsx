@@ -15,7 +15,7 @@ import { api } from "@/services/api";
 import type { CreateRefundInput } from "@/services/api/orders";
 import type { Customer, Order, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { catalogName } from "@/utils/catalog";
-import { formatQuantity, readQuantity } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, readQuantity } from "@/utils/numbers";
 import { unconfirmed } from "../types";
 import { TerminalConfirmation } from "./TerminalConfirmation";
 import { CustomerPicker } from "./CustomerPicker";
@@ -69,7 +69,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting
     const remaining = Math.round((item.quantity - already) * 1000) / 1000;
     const draft = drafts[item.id] ?? "";
     const quantity = draft ? readQuantity(draft) : 0;
-    return { item, already, remaining, quantity, draft, invalid: quantity == null || quantity > remaining };
+    return { item, already, remaining, quantity, draft, invalid: quantity == null || !fitsUnit(quantity, item.unit) || quantity > remaining };
   }), [order, returned.data, drafts]);
   const detail = useDebouncedValue(reason.trim());
   const needsCustomer = method === "store_credit" && !order.customerId;
@@ -149,7 +149,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting
                         <SelectItem key={key} value={key}>{t(`orders.return.disposition.${key}`)}</SelectItem>)}</SelectContent>
                     </Select>}
                   </div>}
-                  {quantity != null && invalid && <p role="alert" className="text-sm text-destructive">{t("orders.quantityExceeded")}</p>}
+                  {quantity != null && invalid && <p role="alert" className="text-sm text-destructive">{t(!fitsUnit(quantity, item.unit) ? "pos.wholeUnits" : "orders.quantityExceeded")}</p>}
                 </div>;
               })}
             </div>}

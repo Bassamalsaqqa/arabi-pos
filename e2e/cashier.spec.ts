@@ -177,7 +177,9 @@ test("a lost hold acknowledgement cannot leave an editable second copy", async (
     keys.add(route.request().headers()["idempotency-key"]);
     const response = await route.fetch();
     expect(response.ok()).toBeTruthy();
-    heldId = (await response.json()).data.id;
+    const held = (await response.json()).data;
+    expect(held.items[0].scannedCodes).toEqual(["000003"]);
+    heldId = held.id;
     return route.abort("failed");
   });
   await scan(page);
@@ -194,7 +196,9 @@ test("a lost hold acknowledgement cannot leave an editable second copy", async (
   await page.getByRole("button", { name: /Resume/ }).first().click();
   await page.getByRole("dialog").getByRole("button", { name: /Resume/ }).first().click();
   await page.getByRole("button", { name: "Exact amount" }).click();
+  const issued = page.waitForRequest(request => request.url().endsWith("/api/v1/orders") && request.method() === "POST");
   await page.locator(".pos-action-primary").click();
+  expect((await issued).postDataJSON().items[0].scannedCodes).toEqual(["000003"]);
   await expect(page.locator("[data-receipt]")).toBeVisible();
   const after = await request.get(base + "/held-orders", { headers });
   expect((await after.json()).data.map((h: { id: string }) => h.id)).not.toContain(heldId);

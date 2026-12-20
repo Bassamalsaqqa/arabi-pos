@@ -128,8 +128,13 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const busy = !ready || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval || !claims.exclusive;
   const changes = cart.lines.flatMap(line => {
     const product = catalog.byId.get(line.product.id);
-    const problem = reviewLine(line, product, cart.lines);
-    if (!product) return [{ line, next: line, unavailable: true }];
+    const staleScan = line.scannedCodes?.some(code => {
+      const matches = catalog.codes.get(code);
+      return matches?.length !== 1 || matches[0].id !== line.product.id;
+    });
+    const rescan = !!staleScan || (!!line.product.unit && line.product.unit !== product?.unit);
+    const problem = rescan ? "unavailable" : reviewLine(line, product, cart.lines);
+    if (!product) return [{ line, next: line, unavailable: true, rescan }];
     let missing = false;
     const updated = line.modifiers.map(mod => {
       const option = modifiers.data?.find(g => g.id === mod.groupId)?.options.find(o => o.id === mod.optionId);
@@ -138,7 +143,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     });
     const next = { ...line, product, modifiers: updated };
     return problem || missing || updated.some((m, i) => m.priceDelta !== line.modifiers[i].priceDelta)
-      ? [{ line, next, unavailable: missing || problem === "unavailable" }] : [];
+      ? [{ line, next, rescan, unavailable: missing || problem === "unavailable" }] : [];
   });
   const blocked = busy || !claims.valid || scans > 0 || !productQuery.isSuccess || checkout.reviewPrice || changes.length > 0
     || cart.sessionChanged || cart.storageFailed || network.status === "offline"
@@ -146,7 +151,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const canComplete = cart.canComplete && !blocked;
 
   // The scanner can read another label while a required choice is on screen.
-  const options = useRef<{ done: Promise<void>; resolve: () => void }>();
+  const options = useRef<{ done: Promise<void>; resolve: () => void; code?: string }>();
   const closeOptions = () => {
     setModifierProduct(null);
     requestAnimationFrame(() => {
@@ -155,7 +160,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       searchInputRef.current?.focus({ preventScroll: true });
     });
   };
-  const onProductClick = (product: Product) => {
+  const onProductClick = (product: Product, code?: string) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
     if (!lineAvailable(product, cart.lines, measuredUnit(product.unit) ? 0.001 : 1)) { toast.error(t("pos.stock.out")); return; }
@@ -163,11 +168,11 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       if (product.modifierGroupIds.length && !modifiers.data) { void modifiers.refetch(); toast.error(t("common.loading")); return; }
       let resolve!: () => void;
       const done = new Promise<void>(finish => { resolve = finish; });
-      options.current = { done, resolve };
+      options.current = { done, resolve, code };
       setModifierProduct(product);
       return done;
     }
-    cart.addProduct(product);
+    cart.addProduct(product, [], 1, code);
   };
   const scanQueue = useRef(Promise.resolve());
   const active = useRef(true);
@@ -199,7 +204,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
         setBarcodeChoice({ code, items: candidates });
       });
       if (options.current) await options.current.done;
-      if (active.current && item) await choose.current(item);
+      if (active.current && item) await choose.current(item, candidates.length === 1 ? code : undefined);
     }).catch(() => { if (active.current) toast.error(t("common.loadError")); })
       .finally(() => { if (active.current) setScans(n => n - 1); });
   };
@@ -268,7 +273,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
         <Button variant="outline" disabled={cart.locked || cart.paidCash} onClick={cart.acceptSession}>{t("pos.resumeShift")}</Button>
       </div>}
       {productQuery.isSuccess && (changes.length > 0 || checkout.reviewPrice) && <div role="alert" className="max-h-32 overflow-y-auto bg-muted p-2 text-sm">
-        <strong>{t("pos.changedPrice")}</strong>
+        <strong>{t(changes.some(c => c.rescan) ? "pos.rescan" : "pos.changedPrice")}</strong>
         {changes.map(({ line, next, unavailable }) => <div key={line.key}>
           {catalogName(line.product, locale)} · {unavailable ? t("pos.held.unavailable") : <>{money(lineUnitPrice(line))} ← {money(lineUnitPrice(next))}</>}
         </div>)}
@@ -316,7 +321,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       {modifierProduct && <ModifierDialog product={modifierProduct} groups={modifiers.data ?? []} onClose={closeOptions}
         available={modifierProduct.trackStock ? (Math.round((modifierProduct.stockQty ?? 0) * 1000)
           - cart.lines.reduce((n, line) => line.product.id === modifierProduct.id ? n + Math.round(line.quantity * 1000) : n, 0)) / 1000 : undefined}
-        onConfirm={(choices, quantity) => { cart.addProduct(modifierProduct, choices, quantity); closeOptions(); }} />}
+        onConfirm={(choices, quantity) => { cart.addProduct(modifierProduct, choices, quantity, options.current?.code); closeOptions(); }} />}
       {claims.open && <HeldCartsDialog claims={claims} />}
       {approval && <ManagerApprovalDialog action="pos.discount" summary={[t("pos.discount"), money(discount)].join(" · ")} onClose={() => setApproval(null)}
         onApproved={grant => {

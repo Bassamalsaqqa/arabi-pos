@@ -395,6 +395,7 @@ const ar = {
   "count.discard": "مسح المسودات",
   "count.stale": "تغيّرت حالة الجرد. راجع آخر تحديث.",
   "count.accepted": "تم حفظ الكميات",
+  "pos.rescan": "تغيّر الرمز أو وحدة البيع. احذف الصنف وامسح الرمز من جديد.",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -1590,6 +1591,7 @@ const en: Record<TranslationKey, string> = {
   "count.discard": "Clear drafts",
   "count.stale": "This count changed. Review the latest version.",
   "count.accepted": "Counts saved",
+  "pos.rescan": "The code or unit changed. Remove the item and scan it again.",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

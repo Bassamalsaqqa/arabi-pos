@@ -1,7 +1,7 @@
 import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { prorate } from "@/features/pos/utils/refundPreview";
 import { selectedOptions } from "./modifiers";
-import { recordStock } from "./stock.mock";
+import { recordStock, scanStillMatches } from "./stock.mock";
 import { fitsUnit } from "@/utils/numbers";
 import { verifyHeldClaim } from "./heldOrders";
 import { mockQuote } from "./refunds.mock";
@@ -121,7 +121,7 @@ export const ordersApi = {
     if (held) verifyHeldClaim(held, input.heldClaimKey, input.expectedRegisterId ?? null);
     const items: OrderItem[] = input.items.map(it => {
       const product = products.find(p => p.storeId === getCurrentStoreId() && p.id === it.productId);
-      if (!product?.active || product.soldOut || cents(product.price) !== cents(it.unitPrice) ||
+      if (!product?.active || product.soldOut || !scanStillMatches(product, it.scannedCodes) || (it.unit && it.unit !== product.unit) || cents(product.price) !== cents(it.unitPrice) ||
           !fitsUnit(it.quantity, product.unit) || it.quantity <= 0) throw new Error("Review the item, quantity and price");
       const modifiers = selectedOptions(product, it.modifiers);
       const price = modifiers.reduce((sum, mod) => sum + cents(mod.priceDelta), cents(it.unitPrice));

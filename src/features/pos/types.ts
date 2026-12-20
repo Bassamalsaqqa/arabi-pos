@@ -2,6 +2,7 @@ import type { DiscountInput, OrderItemModifier, Product } from "@/types";
 import type { PaymentMethod } from "@/types";
 
 export interface CartLine {
+  scannedCodes?: string[];
   key: string;
   product: Product;
   quantity: number;

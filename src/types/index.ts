@@ -490,6 +490,7 @@ export interface DiscountInput {
 }
 
 export interface OrderItem {
+  scannedCodes?: string[];
   stockTracked?: boolean;
   unitCostSnapshot?: number | null;
   categoryIdSnapshot?: ID;

@@ -67,8 +67,8 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
       if (!saved && (!cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length)) return;
       const input: CreateHeldOrderInput = saved ?? {
         idempotencyKey: cart.commandId, expectedRegisterId: register?.id ?? null,
-        items: cart.lines.map(({ product, quantity, modifiers, discount }) => ({
-          productId: product.id, expectedUnitPrice: product.price, quantity, discount,
+        items: cart.lines.map(({ product, quantity, modifiers, discount, scannedCodes }) => ({
+          productId: product.id, expectedUnitPrice: product.price, expectedUnit: product.unit, scannedCodes, quantity, discount,
           modifiers: modifiers.map(m => ({ groupId: m.groupId, optionId: m.optionId, expectedDelta: m.priceDelta })),
         })),
         orderDiscount: cart.orderDiscount, note: cart.note || undefined,

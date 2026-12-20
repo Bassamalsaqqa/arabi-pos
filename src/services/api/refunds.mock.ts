@@ -1,3 +1,4 @@
+import { fitsUnit } from "@/utils/numbers";
 import type { Order, PaymentMethod, RefundQuote } from "@/types";
 import { cents } from "@/features/pos/utils/cart";
 import { prorate, refundPreviewCents } from "@/features/pos/utils/refundPreview";
@@ -54,7 +55,7 @@ export function mockQuote(input: CreateRefundInput): RefundQuote {
     const item = sale.items.find(i => i.id === id);
     const selectedUnits = units(line.quantity);
     const count = (returned.get(id) ?? 0) + selectedUnits;
-    if (!item || count > units(item.quantity) || selectedUnits < 1 || selectedUnits / 1000 !== line.quantity) throw new Error("nothing to refund");
+    if (!item || !fitsUnit(line.quantity, item.unit) || count > units(item.quantity) || selectedUnits < 1 || selectedUnits / 1000 !== line.quantity) throw new Error("nothing to refund");
     const creditedCents = credited.get(id) ?? 0;
     const amountCents = Math.max(0, prorate(net(item), count, units(item.quantity)) - creditedCents);
     returned.set(id, count);

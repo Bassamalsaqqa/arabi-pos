@@ -1,7 +1,15 @@
 import type { Product, StockMovement, StockMovementReason } from "@/types";
-import { fitsUnit } from "@/utils/numbers";
+import { fitsUnit, toWesternDigits } from "@/utils/numbers";
 import { getCurrentUserId, uid } from "./_utils";
-import { stockMovements } from "./mockData";
+import { products, stockMovements } from "./mockData";
+
+export function scanStillMatches(product: Product, codes?: string[]) {
+  return !codes?.length || codes.every(code => {
+    const matches = products.filter(p => p.storeId === product.storeId && p.active &&
+      [p.sku, p.barcode].some(value => value && toWesternDigits(value).trim().toLowerCase() === code));
+    return matches.length === 1 && matches[0].id === product.id;
+  });
+}
 
 type Change = {
   product: Product;

@@ -135,7 +135,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     changeDue, canComplete, stale, snapshot, enabled, customer, policy, locked, paidCash, cashText, sessionChanged,
     note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
     setNote: (note: string) => mutate(() => ({ note })),
-    addProduct: (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1) => editLines(current => addProductLine(current, product, modifiers, quantity)),
+    addProduct: (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, code?: string) => editLines(current => addProductLine(current, product, modifiers, quantity, code)),
     updateQuantity: (key: string, delta: number) => editLines(current => updateLineQuantity(current, key, delta)),
     setQuantity: (key: string, quantity: number) => editLines(current => current.map(line => line.key === key ? { ...line, quantity } : line)),
     removeLine, clearCart: reset, restoreSnapshot,

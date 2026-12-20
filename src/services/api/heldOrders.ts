@@ -1,4 +1,5 @@
 import { selectedOptions } from "./modifiers";
+import { scanStillMatches } from "./stock.mock";
 import { fitsUnit } from "@/utils/numbers";
 import type { DiscountInput, HeldOrder, OrderItem, PageResult, PaymentMethod } from "@/types";
 import { heldOrders, products } from "./mockData";
@@ -20,6 +21,8 @@ export interface CreateHeldOrderInput {
   items: Array<{
     productId: string;
     expectedUnitPrice?: number;
+    expectedUnit?: string;
+    scannedCodes?: string[];
     quantity: number;
     modifiers: Array<{ groupId: string; optionId: string; expectedDelta?: number }>;
     discount?: DiscountInput;
@@ -102,13 +105,14 @@ export const heldOrdersApi = {
         candidate.active,
       );
       if (!product || product.soldOut || (line.expectedUnitPrice != null && product.price !== line.expectedUnitPrice)) throw new Error("Product is unavailable");
+      if (!scanStillMatches(product, line.scannedCodes) || (line.expectedUnit && product.unit !== line.expectedUnit)) throw new Error("Scan again");
       if (line.quantity <= 0 || !fitsUnit(line.quantity, product.unit)) throw new Error("Check quantity");
       const modifiers = selectedOptions(product, line.modifiers);
       const lineTotal = extendedPrice(modifiers.reduce((sum, m) => sum + cents(m.priceDelta), cents(product.price)) / 100, line.quantity);
       const lineDiscount = discountAmount(lineTotal, line.discount);
       return {
         id: uid("hoi"),
-        productId: product.id,
+        productId: product.id, scannedCodes: line.scannedCodes,
         name: product.name, nameAr: product.nameAr, unit: product.unit,
         unitPrice: product.price,
         quantity: line.quantity,
