@@ -81,17 +81,26 @@ function Editor({ initial, onDirty, storeId }: TrackChanges & { initial: StoreOn
   });
   const reload = useMutation({
     mutationFn: api.store.getOnlineMenu,
-    onSuccess: value => { changed(value); save.reset(); },
+    onSuccess: value => {
+      if (!value.available) {
+        if (!dirty) changed(value);
+        return;
+      }
+      if (dirty && value.revision === saved.revision) setSaved(value);
+      else changed(value);
+      save.reset();
+    },
   });
   const busy = save.isPending || reload.isPending;
   const issue = errorText(save.error);
-  const stale = issue === "menu.stale" || issue === "menu.unavailable";
+  const unavailable = issue === "menu.unavailable" || reload.data?.available === false;
+  const stale = issue === "menu.stale" || unavailable;
   const number = phoneDigits(draft.whatsappNumber ?? "");
   const phoneOK = validMenuPhone(number);
   const draftIssue = !validMenuSlug(draft.slug) ? "menu.needSlug"
     : number && !phoneOK ? "menu.needPhone" : !validHours(draft.schedule) ? "menu.overlap" : null;
   const publishIssue = draftIssue ?? (!phoneOK ? "menu.needPhone" : !draft.serviceModes.length ? "menu.needMode" : null);
-  const error = reload.isError ? "menu.error" : issue ?? (dirty && draft.slug ? draftIssue : null);
+  const error = reload.isError ? "menu.error" : unavailable ? "menu.unavailable" : issue ?? (dirty && draft.slug ? draftIssue : null);
   const publishHint = !error && draft.slug && publishIssue;
   const patch: PatchMenu = value => {
     if (busy) return;
@@ -110,9 +119,9 @@ function Editor({ initial, onDirty, storeId }: TrackChanges & { initial: StoreOn
   const pausing = confirm === "pause";
   return <div className="min-w-0 space-y-4">
     <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
-      <fieldset disabled={busy} className="min-w-0 space-y-4">
+      <fieldset disabled={busy || unavailable} className="min-w-0 space-y-4">
         <SettingsSection title={t("settings.menu")} description={t("menu.about")}
-          actions={<span className="text-sm font-medium">{t(saved.enabled ? "menu.statusLive" :
+          actions={!stale && <span className="text-sm font-medium">{t(saved.enabled ? "menu.statusLive" :
             saved.publishedAt ? "menu.statusPaused" : "menu.statusDraft")}</span>}>
           <div className="grid min-w-0 gap-5 sm:grid-cols-2">
             <Field label={t("menu.slug")} hint={t(saved.publishedAt ? "menu.fixed" : "menu.slugHint")}>{id =>
@@ -141,7 +150,7 @@ function Editor({ initial, onDirty, storeId }: TrackChanges & { initial: StoreOn
         <MenuDesign draft={draft} patch={patch} />
       </fieldset>
       <div className="min-w-0 space-y-5">
-        {saved.enabled ? <MenuShare saved={saved} focus={save.isSuccess && save.variables === "publish"} /> : <p className="text-sm text-muted-foreground">{t("menu.shareHint")}</p>}
+        {!stale && (saved.enabled ? <MenuShare saved={saved} focus={save.isSuccess && save.variables === "publish"} /> : <p className="text-sm text-muted-foreground">{t("menu.shareHint")}</p>)}
         <MenuPreview draft={draft} />
       </div>
     </div>
