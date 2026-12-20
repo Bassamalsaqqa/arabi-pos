@@ -5,12 +5,11 @@ import { api } from "@/services/api";
 import type { PlanDefinition, TenantPlan } from "@/types";
 import { AdminShell } from "./AdminShell";
 import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Info, Pencil, Check, Layers, Sparkles, Crown, Leaf, QrCode } from "lucide-react";
+import { Info, Pencil, Check, Sparkles, Crown, Leaf, QrCode } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { AdminPageHeader } from "./components/AdminBits";
@@ -33,10 +32,9 @@ export default function AdminPlansPage() {
   return (
     <AdminShell>
       <AdminPageHeader
-        eyebrow={t("admin.nav.plans")}
+
         title={t("admin.plans.title")}
         subtitle={t("admin.plans.subtitle")}
-        icon={<Layers className="h-6 w-6" />}
       />
 
       {runtimeConfig.isDemo && (
@@ -238,7 +236,7 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
               <Switch checked={form.capabilities?.onlineMenu ?? false} onCheckedChange={(onlineMenu) => setForm((f) => ({ ...f, capabilities: { onlineMenu } }))} />
             </div>
             <div className="flex gap-2 pt-2">
-              <AnimatedButton variant="sweep" type="submit" disabled={monthlyPrice === null || yearlyPrice === null} className="flex-1">{t("admin.save")}</AnimatedButton>
+              <Button type="submit" disabled={monthlyPrice === null || yearlyPrice === null} className="flex-1">{t("admin.save")}</Button>
               <Button type="button" variant="outline" onClick={() => { setForm({}); onClose(); }}>{t("admin.cancel")}</Button>
             </div>
           </form>

@@ -9,13 +9,12 @@ import { AdminShell } from "./AdminShell";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
 import { FilterBar } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "sonner";
-import { FileText, CheckCircle2, Ban } from "lucide-react";
+import { CheckCircle2, Ban } from "lucide-react";
 import { AdminPageHeader, MicroStat, TenantAvatar } from "./components/AdminBits";
 
 const STATUS_TONE: Record<PlatformInvoiceStatus, StatusPillTone> = {
@@ -55,14 +54,13 @@ export default function AdminInvoicesPage() {
   return (
     <AdminShell>
       <AdminPageHeader
-        eyebrow={t("admin.nav.invoices")}
+
         title={t("admin.invoices.title")}
         subtitle={t("admin.invoices.subtitle")}
-        icon={<FileText className="h-6 w-6" />}
         actions={
-          <AnimatedButton variant="shine" onClick={() => setCreateOpen(true)}>
+          <Button onClick={() => setCreateOpen(true)}>
             {t("admin.invoices.create")}
-          </AnimatedButton>
+          </Button>
         }
         stats={
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">

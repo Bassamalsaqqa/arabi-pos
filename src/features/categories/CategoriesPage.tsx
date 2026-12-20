@@ -4,7 +4,6 @@ import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
 import { PageContainer, PageHeader, EmptyState } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -39,7 +38,7 @@ export default function CategoriesPage() {
     <PageContainer>
       <PageHeader
         title={t("categories.title")}
-        actions={<AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("categories.add")}</AnimatedButton>}
+        actions={<Button onClick={() => setOpenAdd(true)}>{t("categories.add")}</Button>}
       />
 
       {categories.length === 0 ? (
@@ -124,7 +123,7 @@ function CategoryDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton variant="sweep" disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), nameAr: nameAr.trim() || undefined, color, menuVisible, menuSortOrder }); setName(""); }}>{t("common.save")}</AnimatedButton>
+          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), nameAr: nameAr.trim() || undefined, color, menuVisible, menuSortOrder }); setName(""); }}>{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

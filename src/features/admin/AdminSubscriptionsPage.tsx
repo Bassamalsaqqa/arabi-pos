@@ -8,13 +8,12 @@ import { AdminShell } from "./AdminShell";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
 import { FilterBar } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { RefreshCw, CalendarPlus, Pause, Play, X } from "lucide-react";
+import { CalendarPlus, Pause, Play, X } from "lucide-react";
 import { AdminPageHeader, MicroStat, TenantAvatar } from "./components/AdminBits";
 
 const STATUS_TONE: Record<SubscriptionStatus, StatusPillTone> = {
@@ -76,10 +75,9 @@ export default function AdminSubscriptionsPage() {
   return (
     <AdminShell>
       <AdminPageHeader
-        eyebrow={t("admin.nav.subscriptions")}
+
         title={t("admin.subscriptions.title")}
         subtitle={t("admin.subscriptions.subtitle")}
-        icon={<RefreshCw className="h-6 w-6" />}
         stats={
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <MicroStat tone="warning" label={t("admin.subscription.status.trialing")} value={String(summary.trialing)} />
@@ -200,7 +198,7 @@ function ExtendSheet({ sub, onClose, onConfirm }: { sub: Subscription | null; on
           <Label className="text-xs">{t("admin.subscriptions.extendUntil")}</Label>
           <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           <div className="flex gap-2 pt-2">
-            <AnimatedButton variant="sweep" type="submit" className="flex-1">{t("admin.save")}</AnimatedButton>
+            <Button type="submit" className="flex-1">{t("admin.save")}</Button>
             <Button type="button" variant="outline" onClick={onClose}>{t("admin.cancel")}</Button>
           </div>
         </form>

@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/PageHeader";
 import type { ReactNode } from "react";
 import {
   Building2,
@@ -17,7 +18,6 @@ import {
 import { cn } from "@/lib/utils";
 import type { PlatformAuditAction } from "@/types";
 
-/** Round avatar with brand gradient, initials computed from a name. */
 export function TenantAvatar({
   name,
   size = "md",
@@ -37,11 +37,10 @@ export function TenantAvatar({
   return (
     <span
       className={cn(
-        "inline-flex items-center justify-center rounded-xl font-bold text-primary-foreground shrink-0 shadow-sm",
+        "inline-flex items-center justify-center rounded-lg bg-muted font-bold text-foreground shrink-0",
         dim,
         className,
       )}
-      style={{ background: "var(--gradient-primary)" }}
       aria-hidden
     >
       {initials}
@@ -49,54 +48,20 @@ export function TenantAvatar({
   );
 }
 
-/** Branded page hero used at the top of each admin page. */
-export function AdminPageHeader({
-  eyebrow,
-  title,
-  subtitle,
-  icon,
-  actions,
-  stats,
-}: {
-  eyebrow?: string;
+export function AdminPageHeader({ stats, ...props }: {
   title: string;
   subtitle?: string;
-  icon?: ReactNode;
   actions?: ReactNode;
   stats?: ReactNode;
 }) {
   return (
-    <div
-      className="relative overflow-hidden rounded-2xl border bg-card shadow-sm mb-6"
-      style={{ backgroundImage: "var(--gradient-canvas)" }}
-    >
-      <div className="absolute inset-y-0 end-0 w-1/3 pointer-events-none opacity-60" style={{ background: "radial-gradient(closest-side, hsl(var(--primary) / 0.18), transparent 70%)" }} />
-      <div className="relative p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-4 min-w-0">
-          {icon ? (
-            <div
-              className="h-12 w-12 rounded-2xl flex items-center justify-center text-primary-foreground shrink-0 shadow"
-              style={{ background: "var(--gradient-primary)" }}
-            >
-              {icon}
-            </div>
-          ) : null}
-          <div className="min-w-0">
-            {eyebrow ? (
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-primary/80">{eyebrow}</div>
-            ) : null}
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{title}</h1>
-            {subtitle ? <p className="text-sm text-muted-foreground mt-1">{subtitle}</p> : null}
-          </div>
-        </div>
-        {actions ? <div className="flex items-center gap-2 flex-wrap">{actions}</div> : null}
-      </div>
-      {stats ? <div className="relative border-t bg-background/50 px-5 sm:px-6 py-3">{stats}</div> : null}
-    </div>
+    <>
+      <PageHeader {...props} divider={!stats} />
+      {stats && <div className="mb-5 border-b pb-4">{stats}</div>}
+    </>
   );
 }
 
-/** Compact KPI used inside the AdminPageHeader stats slot or as a row. */
 export function MicroStat({
   label,
   value,

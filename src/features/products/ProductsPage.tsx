@@ -10,7 +10,6 @@ import { PageContainer, PageHeader, EmptyState, FilterBar } from "@/components/P
 import { StatusPill } from "@/components/StatusPill";
 import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -127,9 +126,9 @@ export default function ProductsPage() {
   return (
     <PageContainer>
       <PageHeader
-        eyebrow={t("nav.group.catalog")}
+
         title={t("products.title")}
-        actions={<AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("products.add")}</AnimatedButton>}
+        actions={<Button onClick={() => setOpenAdd(true)}>{t("products.add")}</Button>}
       />
 
       {itemId && <Button variant="outline" onClick={() => focusItem()}>{t("history.clear")}</Button>}
@@ -168,7 +167,7 @@ export default function ProductsPage() {
           title={t("branch.empty.title")}
           hint={t("branch.empty.hint")}
           icon={<Boxes className="h-5 w-5" />}
-          action={<AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("products.add")}</AnimatedButton>}
+          action={<Button onClick={() => setOpenAdd(true)}>{t("products.add")}</Button>}
         />
       ) : (
         <div className="surface-panel overflow-hidden">
@@ -453,7 +452,7 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
         </div>
         <DialogFooter className="px-6 py-4 border-t bg-muted/30">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton variant="sweep" disabled={!name.trim() || !categoryId || price === null || (costDraft !== "" && cost === undefined) || (trackStock && (stockQty === null || lowStockThreshold === null))}
+          <Button disabled={!name.trim() || !categoryId || price === null || (costDraft !== "" && cost === undefined) || (trackStock && (stockQty === null || lowStockThreshold === null))}
             onClick={() => onSubmit({
               name: name.trim(), nameAr: nameAr.trim() || undefined, description: description.trim() || undefined, descriptionAr: descriptionAr.trim() || undefined, price: price!, cost, categoryId, modifierGroupIds,
               imageUrl: imageUrl.trim() || undefined,
@@ -465,7 +464,7 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
               active, soldOut, menuVisible, menuSortOrder,
             })}>
             {t("common.save")}
-          </AnimatedButton>
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -535,9 +534,9 @@ function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | 
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton variant="sweep" disabled={delta === 0 || invalid} onClick={() => onSubmit(delta, reason, note.trim() || undefined)}>
+          <Button disabled={delta === 0 || invalid} onClick={() => onSubmit(delta, reason, note.trim() || undefined)}>
             {t("common.save")}
-          </AnimatedButton>
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

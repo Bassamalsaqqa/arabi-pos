@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Building2, RefreshCw, FileText, ScrollText, TrendingUp, AlertTriangle, Layers, ArrowRight, LayoutDashboard } from "lucide-react";
+import { Building2, RefreshCw, FileText, ScrollText, TrendingUp, AlertTriangle, Layers, ArrowRight } from "lucide-react";
 import { api } from "@/services/api";
 import { useI18n, formatDate, formatDateTime, formatMoney } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
@@ -48,10 +48,9 @@ export default function AdminOverviewPage() {
   return (
     <AdminShell>
       <AdminPageHeader
-        eyebrow={t("admin.subtitle")}
+
         title={t("admin.overview.title")}
         subtitle={t("admin.overview.subtitle")}
-        icon={<LayoutDashboard className="h-6 w-6" />}
         stats={
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <MicroStat tone="default" label={t("admin.overview.totalTenants")} value={String(tenants.length)} />

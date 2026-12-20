@@ -7,7 +7,7 @@ import type { PlatformAuditAction } from "@/types";
 import { AdminShell } from "./AdminShell";
 import { FilterBar } from "@/components/PageHeader";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { ScrollText } from "lucide-react";
+
 import { AdminPageHeader, ActionGlyph, TenantAvatar } from "./components/AdminBits";
 
 const ACTIONS: PlatformAuditAction[] = [
@@ -29,10 +29,9 @@ export default function AdminAuditPage() {
   return (
     <AdminShell>
       <AdminPageHeader
-        eyebrow={t("admin.nav.audit")}
+
         title={t("admin.audit.title")}
         subtitle={t("admin.audit.subtitle")}
-        icon={<ScrollText className="h-6 w-6" />}
       />
 
       <FilterBar>

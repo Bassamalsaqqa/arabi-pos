@@ -4,12 +4,11 @@ import { cn } from "@/lib/utils";
 interface PageHeaderProps {
   title: string;
   subtitle?: string;
-  eyebrow?: string;
   actions?: ReactNode;
   divider?: boolean;
 }
 
-export function PageHeader({ title, subtitle, eyebrow, actions, divider = true }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, actions, divider = true }: PageHeaderProps) {
   return (
     <div
       className={cn(
@@ -18,7 +17,6 @@ export function PageHeader({ title, subtitle, eyebrow, actions, divider = true }
       )}
     >
       <div className="min-w-0">
-        {eyebrow ? <div className="section-label mb-1">{eyebrow}</div> : null}
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{title}</h1>
         {subtitle ? <p className="text-sm text-muted-foreground mt-1">{subtitle}</p> : null}
       </div>
@@ -28,7 +26,7 @@ export function PageHeader({ title, subtitle, eyebrow, actions, divider = true }
 }
 
 export function PageContainer({ children }: { children: ReactNode }) {
-  return <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full animate-fade-in">{children}</div>;
+  return <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full min-w-0">{children}</div>;
 }
 
 interface StatTileProps {
@@ -72,7 +70,7 @@ export function EmptyState({
   icon?: ReactNode;
 }) {
   return (
-    <div className="surface-panel p-10 text-center">
+    <div className="surface-panel px-4 py-8 text-center sm:p-10">
       {icon ? (
         <div className="mx-auto h-12 w-12 rounded-2xl surface-soft flex items-center justify-center mb-3 text-muted-foreground">
           {icon}

@@ -4,12 +4,10 @@ import { api } from "@/services/api";
 import { useI18n, formatDate, formatDateTime, formatMoney } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Search, Store as StoreIcon, Users, TrendingUp, Info, ExternalLink, Plus, Pencil, AlertTriangle } from "lucide-react";
-import { toast } from "sonner";
+import { Info, Search, Plus, Pencil, AlertTriangle } from "lucide-react";
 import type { Tenant } from "@/types";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
 import { FilterBar } from "@/components/PageHeader";
@@ -132,13 +130,12 @@ export default function AdminDashboardPage() {
   return (
     <AdminShell>
       <AdminPageHeader
-        eyebrow={t("admin.nav.tenants")}
+
         title={t("admin.tenants")}
-        icon={<StoreIcon className="h-6 w-6" />}
         actions={
-          <AnimatedButton variant="shine" onClick={() => setCreateOpen(true)}>
+          <Button onClick={() => setCreateOpen(true)}>
             {t("admin.createCompany")}
-          </AnimatedButton>
+          </Button>
         }
         stats={
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -365,14 +362,6 @@ export default function AdminDashboardPage() {
                 {tenantAudit.length === 0 && <div className="text-xs text-muted-foreground">{t("common.empty")}</div>}
               </div>
 
-              <div className="rounded-md border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-xs text-warning flex items-start gap-2">
-                <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[hsl(var(--warning))]" />
-                <span>{t("admin.demoOnly")}</span>
-              </div>
-              <AnimatedButton variant="shine" block onClick={() => toast(t("admin.openImpersonate"), { description: t("admin.demoOnly") })}>
-                <ExternalLink className="h-4 w-4 inline-block me-2 align-[-3px]" />
-                {t("admin.openImpersonate")}
-              </AnimatedButton>
             </div>
           )}
         </SheetContent>
