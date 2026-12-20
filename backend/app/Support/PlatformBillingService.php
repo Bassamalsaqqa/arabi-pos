@@ -2,13 +2,11 @@
 
 namespace App\Support;
 
-use App\Models\PlatformAdmin;
-use App\Models\PlatformAuditLog;
 use App\Models\PlatformPlan;
 use App\Models\PlatformSetting;
 use App\Models\PlatformSubscription;
 use App\Models\Tenant;
-use Illuminate\Http\Request;
+use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
 
 class PlatformBillingService
@@ -52,29 +50,144 @@ class PlatformBillingService
         ]);
     }
 
-    public function syncTenant(Tenant $tenant): PlatformSubscription
+    /** The caller holds the tenant then subscription locks for the full action and audit. */
+    public function transition(Tenant $tenant, ?PlatformSubscription $sub, string $operation, array $data): PlatformSubscription
     {
-        $subscription = $this->initialSubscription($tenant);
-        $status = match ($tenant->status) {
-            'trial' => 'trialing', 'suspended' => 'suspended', default => 'active',
+        if (($sub?->revision ?? 0) !== (int) $data['revision']) {
+            $this->invalid('revision', 'This subscription changed. Review the current terms.');
+        }
+        if ((! $sub || $sub->cancelled_at || $sub->status === 'cancelled') && $operation !== 'renew') {
+            $this->invalid('status', 'Confirm a renewal before making any more changes.');
+        }
+        if ($tenant->status === 'suspended') {
+            $this->invalid('status', 'Resolve the company account lock first.');
+        }
+        if (in_array($operation, ['change-plan', 'renew'], true)) {
+            return $this->acceptTerms($tenant, $sub, $operation === 'renew', $data);
+        }
+        if (! $sub) {
+            $this->invalid('status', 'Subscription required.');
+        }
+        if ($sub->status === 'suspended' && ! in_array($operation, ['resume', 'cancel'], true)) {
+            $this->invalid('status', 'Resume the subscription first.');
+        }
+        $values = match ($operation) {
+            'pause' => [
+                'paused_from' => ['status' => $sub->status, 'billing_status' => $sub->billing_status],
+                'status' => 'suspended', 'billing_status' => 'paused',
+            ],
+            'cancel' => [
+                'status' => 'cancelled', 'billing_status' => 'paused', 'cancelled_at' => now(), 'paused_from' => null,
+                'renews_at' => null, 'grace_ends_at' => null,
+            ],
+            'resume' => $this->resume($tenant, $sub),
+            'extend' => $this->extension($sub, $data['currentPeriodEndsAt']),
+            'edit' => $this->collectionState($sub, $data),
         };
-        $subscription->update([
-            'plan_id' => 'plan_'.$tenant->plan, 'status' => $status,
-            'billing_status' => $tenant->status === 'suspended' ? 'paused' : ($subscription->billing_status === 'paused' ? 'ok' : $subscription->billing_status),
-        ]);
+        $sub->update($values + ['revision' => $sub->revision + 1]);
 
-        return $subscription->refresh();
+        return $sub->refresh();
     }
 
-    public function audit(Request $request, string $action, string $type, string $id, string $message, ?array $before = null, ?array $after = null): void
+    private function acceptTerms(Tenant $tenant, ?PlatformSubscription $sub, bool $renew, array $data): PlatformSubscription
     {
-        /** @var PlatformAdmin $admin */
-        $admin = $request->user();
-        PlatformAuditLog::create([
-            'platform_admin_id' => $admin->id, 'action' => $action, 'target_type' => $type, 'target_id' => $id,
-            'before_json' => $before, 'after_json' => [...($after ?? []), 'message' => $message],
-            'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
-        ]);
+        $plan = PlatformPlan::whereKey($data['planId'])->lockForUpdate()->first();
+        if (! $plan?->active || $plan->currency !== 'ILS') {
+            $this->invalid('planId', 'Choose an available ILS plan.');
+        }
+        $interval = $data['billingInterval'];
+        $rate = $interval === 'yearly' ? $plan->yearly_price : $plan->monthly_price;
+        if ($rate === null || Money::cents($data['rate']) !== Money::cents($rate)) {
+            $this->invalid('rate', 'The plan price changed. Confirm the current rate.');
+        }
+        $changes = [
+            'plan_id' => $plan->id, 'billing_interval' => $interval, 'rate' => $rate,
+            'currency' => $plan->currency, 'revision' => ($sub?->revision ?? 0) + 1,
+        ];
+        $tenant->plan = $plan->code;
+        $tenant->billing_managed = true;
+        if ($renew) {
+            $now = CarbonImmutable::now()->startOfSecond();
+            $early = $sub && in_array($sub->status, ['active', 'past_due'], true)
+                && ! $sub->cancelled_at && $sub->current_period_ends_at->gt($now);
+            $start = ($early ? $sub->current_period_ends_at->toImmutable() : $now)->setTimezone(StoreTime::DEFAULT_TIMEZONE);
+            $anchor = ($early ? $sub->anchor_date : null) ?? $start->toDateString();
+            $until = BillingCalendar::next($start, $interval, $anchor)->setTimeFrom($start)->utc();
+            $changes += [
+                'status' => 'active', 'billing_status' => 'ok', 'anchor_date' => $anchor,
+                'current_period_starts_at' => $start->utc(), 'current_period_ends_at' => $until, 'renews_at' => $until,
+                'trial_ends_at' => null, 'cancelled_at' => null, 'grace_ends_at' => null, 'paused_from' => null,
+            ];
+            $tenant->status = 'active';
+        } elseif ($sub) {
+            // A plan switch takes effect now, with no automated proration, restart or payment.
+            $changes['anchor_date'] = $sub->anchor_date ?? BillingCalendar::date($sub->current_period_starts_at);
+        }
+        $tenant->save();
+        if ($sub) {
+            $sub->update($changes);
+
+            return $sub->refresh();
+        }
+
+        return PlatformSubscription::create($changes + ['tenant_id' => $tenant->id, 'starts_at' => now()]);
+    }
+
+    private function resume(Tenant $tenant, PlatformSubscription $sub): array
+    {
+        if ($sub->status !== 'suspended') {
+            $this->invalid('status', 'Only a paused subscription may resume.');
+        }
+
+        return [
+            'status' => $sub->paused_from['status'] ?? ($tenant->status === 'trial' ? 'trialing' : 'active'),
+            'billing_status' => $sub->paused_from['billing_status'] ?? 'ok', 'paused_from' => null,
+        ];
+    }
+
+    private function extension(PlatformSubscription $sub, string $date): array
+    {
+        $end = BillingCalendar::day($date)->utc();
+        $trial = $sub->status === 'trialing';
+        $previous = $trial ? $sub->trial_ends_at : $sub->current_period_ends_at;
+        if (! $previous || ! $end->isFuture() || $end->lte($previous)) {
+            $this->invalid('currentPeriodEndsAt', 'An extension must move the end to a later future date.');
+        }
+
+        return [
+            'current_period_ends_at' => $end, 'renews_at' => $end, 'grace_ends_at' => null,
+            'trial_ends_at' => $trial ? $end : $sub->trial_ends_at,
+            'status' => $sub->status === 'expired' ? 'active' : $sub->status,
+        ];
+    }
+
+    private function collectionState(PlatformSubscription $sub, array $data): array
+    {
+        $fields = [];
+        if (isset($data['billingStatus'])) {
+            $fields['billing_status'] = $data['billingStatus'];
+        }
+        if (array_key_exists('manualNote', $data)) {
+            $fields['manual_note'] = $data['manualNote'];
+        }
+        if (array_key_exists('graceEndsAt', $data)) {
+            $end = $data['graceEndsAt'] ? BillingCalendar::day($data['graceEndsAt'])->utc() : null;
+            $renewal = $sub->status === 'trialing' ? $sub->trial_ends_at : $sub->current_period_ends_at;
+            if ($end && (! $end->isFuture() || ! $renewal || $end->lte($renewal))) {
+                $this->invalid('graceEndsAt', 'Grace must end after the subscription deadline.');
+            }
+            $fields['grace_ends_at'] = $end;
+        }
+        if (! $fields) {
+            $this->invalid('billingStatus', 'Choose a billing status or grace deadline.');
+        }
+
+        return $fields;
+    }
+
+    private function invalid(string $field, string $message): never
+    {
+        throw ValidationException::withMessages([$field => [$message]]);
     }
 
     private function defaults(): array

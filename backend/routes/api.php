@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\Admin\PlatformActivityController;
 use App\Http\Controllers\Api\Admin\PlatformBillingController;
 use App\Http\Controllers\Api\Admin\PlatformInvoiceController;
 use App\Http\Controllers\Api\Admin\PlatformOverviewController;
+use App\Http\Controllers\Api\Admin\PlatformPlanController;
 use App\Http\Controllers\Api\Admin\PlatformSettingsController;
 use App\Http\Controllers\Api\Admin\TenantController;
 use App\Http\Controllers\Api\AuthController;
@@ -74,17 +75,16 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::patch('/tenants/{tenantId}', [TenantController::class, 'update']);
         Route::post('/tenants/{tenantId}/owners/{userId}/reset', OwnerAccessController::class);
         Route::post('/tenants/{tenantId}/stores', [TenantController::class, 'createStore']);
-        Route::get('/plans', [PlatformBillingController::class, 'plans']);
-        Route::get('/plans/{planId}', [PlatformBillingController::class, 'plan']);
-        Route::patch('/plans/{planId}', [PlatformBillingController::class, 'updatePlan']);
+        Route::get('/plans', [PlatformPlanController::class, 'index']);
+        Route::get('/plans/{planId}', [PlatformPlanController::class, 'show']);
+        Route::patch('/plans/{planId}', [PlatformPlanController::class, 'update']);
         Route::get('/subscriptions', [PlatformBillingController::class, 'subscriptions']);
         Route::get('/tenants/{tenantId}/subscription', [PlatformBillingController::class, 'tenantSubscription']);
-        Route::patch('/subscriptions/{subscriptionId}', [PlatformBillingController::class, 'updateSubscription']);
-        Route::post('/tenants/{tenantId}/change-plan', [PlatformBillingController::class, 'changePlan']);
-        Route::post('/subscriptions/{subscriptionId}/extend', [PlatformBillingController::class, 'extend']);
-        Route::post('/subscriptions/{subscriptionId}/pause', [PlatformBillingController::class, 'pause']);
-        Route::post('/subscriptions/{subscriptionId}/resume', [PlatformBillingController::class, 'resume']);
-        Route::post('/subscriptions/{subscriptionId}/cancel', [PlatformBillingController::class, 'cancel']);
+        Route::patch('/subscriptions/{subscriptionId}', [PlatformBillingController::class, 'change']);
+        Route::post('/tenants/{tenantId}/{operation}', [PlatformBillingController::class, 'terms'])
+            ->whereIn('operation', ['change-plan', 'renew']);
+        Route::post('/subscriptions/{subscriptionId}/{operation}', [PlatformBillingController::class, 'change'])
+            ->whereIn('operation', ['extend', 'pause', 'resume', 'cancel']);
         Route::get('/invoices', [PlatformInvoiceController::class, 'index']);
         Route::get('/invoices/{invoiceId}', [PlatformInvoiceController::class, 'show']);
         Route::post('/invoices', [PlatformInvoiceController::class, 'store']);

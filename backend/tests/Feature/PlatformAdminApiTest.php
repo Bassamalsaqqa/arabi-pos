@@ -51,10 +51,11 @@ class PlatformAdminApiTest extends TestCase
     public function test_admin_updates_bilingual_plan_content(): void
     {
         $response = $this->withToken($this->adminToken())->patchJson('/api/v1/admin/plans/plan_basic', [
+            'revision' => 1, 'reason' => 'Bilingual plan details',
             'name' => 'Essential', 'nameAr' => 'أساسية',
             'description' => 'Daily operations', 'descriptionAr' => 'العمليات اليومية',
             'features' => ['POS', 'Inventory'], 'featuresAr' => ['نقطة البيع', 'المخزون'],
-        ]);
+        ], ['Idempotency-Key' => 'rename-basic']);
 
         $response->assertOk()
             ->assertJsonPath('data.descriptionAr', 'العمليات اليومية')
@@ -219,7 +220,7 @@ class PlatformAdminApiTest extends TestCase
         $this->merchant();
         $this->withToken($token)->getJson('/api/v1/admin/subscriptions')->assertOk()->assertJsonCount(0, 'data');
         $this->assertDatabaseCount('platform_subscriptions', 0);
-        $this->withToken($token)->patchJson('/api/v1/admin/plans/plan_trial', ['active' => false, 'reason' => 'Retired'])->assertOk();
+        $this->withToken($token)->patchJson('/api/v1/admin/plans/plan_trial', ['revision' => 1, 'active' => false, 'reason' => 'Retired'], ['Idempotency-Key' => 'retire-plan'])->assertOk();
         $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertUnprocessable();
         $this->assertDatabaseCount('tenants', 1);
     }

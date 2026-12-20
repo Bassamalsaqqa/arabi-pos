@@ -17,23 +17,25 @@ class PlatformBillingApiTest extends TestCase
         $token = $this->adminToken();
         $tenant = $this->createTenant($token);
         $this->withToken($token)->getJson('/api/v1/admin/plans')->assertOk()->assertJsonCount(3, 'data');
-        $this->withToken($token)->patchJson('/api/v1/admin/plans/plan_basic', ['capabilities' => ['onlineMenu' => true]])
+        $this->withToken($token)->patchJson('/api/v1/admin/plans/plan_basic', ['capabilities' => ['onlineMenu' => true]])->assertUnprocessable();
+        $this->withToken($token)->patchJson('/api/v1/admin/plans/plan_basic',
+            ['capabilities' => ['onlineMenu' => true], 'reason' => 'Include menu', 'revision' => 1], ['Idempotency-Key' => 'capability'])
             ->assertOk()->assertJsonPath('data.capabilities.onlineMenu', true);
         $this->assertDatabaseHas('platform_audit_logs', ['action' => 'plan.changed', 'target_id' => 'plan_basic']);
         $subscription = $this->withToken($token)->getJson('/api/v1/admin/tenants/'.$tenant['id'].'/subscription')
             ->assertOk()->assertJsonPath('data.planId', 'plan_trial')->assertJsonPath('data.status', 'trialing')->json('data');
 
-        $this->withToken($token)->postJson('/api/v1/admin/tenants/'.$tenant['id'].'/change-plan', ['planId' => 'plan_pro'])
+        $this->withToken($token)->postJson('/api/v1/admin/tenants/'.$tenant['id'].'/change-plan', ['planId' => 'plan_pro', 'rate' => 99, 'billingInterval' => 'monthly', 'reason' => 'Owner upgrade', 'revision' => 1], ['Idempotency-Key' => 'upgrade'])
             ->assertOk()->assertJsonPath('data.planId', 'plan_pro');
         $this->assertDatabaseHas('tenants', ['id' => $tenant['id'], 'plan' => 'pro']);
-        $this->withToken($token)->postJson('/api/v1/admin/subscriptions/'.$subscription['id'].'/pause')
+        $this->withToken($token)->postJson('/api/v1/admin/subscriptions/'.$subscription['id'].'/pause', ['revision' => 2, 'reason' => 'Store closure'], ['Idempotency-Key' => 'pause'])
             ->assertOk()->assertJsonPath('data.status', 'suspended')->assertJsonPath('data.billingStatus', 'paused');
-        $this->withToken($token)->postJson('/api/v1/admin/subscriptions/'.$subscription['id'].'/resume')
+        $this->withToken($token)->postJson('/api/v1/admin/subscriptions/'.$subscription['id'].'/resume', ['revision' => 3, 'reason' => 'Reopen'], ['Idempotency-Key' => 'resume'])
             ->assertOk()->assertJsonPath('data.status', 'trialing')->assertJsonPath('data.billingStatus', 'ok');
-        $until = now()->addMonths(2)->startOfSecond()->toISOString();
-        $this->withToken($token)->postJson('/api/v1/admin/subscriptions/'.$subscription['id'].'/extend', ['currentPeriodEndsAt' => $until])
-            ->assertOk()->assertJsonPath('data.currentPeriodEndsAt', $until);
-        $this->withToken($token)->postJson('/api/v1/admin/subscriptions/'.$subscription['id'].'/cancel')
+        $until = BillingCalendar::today()->addMonthsNoOverflow(2);
+        $this->withToken($token)->postJson('/api/v1/admin/subscriptions/'.$subscription['id'].'/extend', ['currentPeriodEndsAt' => $until->toDateString(), 'revision' => 4, 'reason' => 'Owner agreed date'], ['Idempotency-Key' => 'extend'])
+            ->assertOk()->assertJsonPath('data.currentPeriodEndsAt', $until->utc()->toISOString());
+        $this->withToken($token)->postJson('/api/v1/admin/subscriptions/'.$subscription['id'].'/cancel', ['revision' => 5, 'reason' => 'Closed shop'], ['Idempotency-Key' => 'cancel'])
             ->assertOk()->assertJsonPath('data.status', 'cancelled')->assertJsonPath('data.renewsAt', null);
     }
 

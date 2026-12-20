@@ -3,159 +3,112 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\PlatformPlan;
 use App\Models\PlatformSubscription;
 use App\Models\Tenant;
+use App\Support\BillingCalendar;
 use App\Support\Money;
+use App\Support\PlatformAction;
 use App\Support\PlatformBillingService;
+use App\Support\SubscriptionAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PlatformBillingController extends Controller
 {
-    public function plans(PlatformBillingService $billing): JsonResponse
+    public function __construct(private readonly PlatformBillingService $billing) {}
+
+    public function subscriptions(Request $request): JsonResponse
     {
-
-        return response()->json(['data' => PlatformPlan::query()->orderBy('sort_order')->get()->map($this->planPayload(...))->values()]);
-    }
-
-    public function plan(string $planId, PlatformBillingService $billing): JsonResponse
-    {
-
-        return response()->json(['data' => $this->planPayload(PlatformPlan::query()->findOrFail($planId))]);
-    }
-
-    public function updatePlan(Request $request, string $planId, PlatformBillingService $billing): JsonResponse
-    {
-        $plan = PlatformPlan::query()->findOrFail($planId);
-        $data = $request->validate([
-            'name' => ['sometimes', 'string', 'max:80'], 'nameAr' => ['sometimes', 'string', 'max:80'],
-            'description' => ['sometimes', 'string', 'max:240'], 'descriptionAr' => ['sometimes', 'string', 'max:240'],
-            'monthlyPrice' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'yearlyPrice' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
-            'currency' => ['sometimes', 'string', 'size:3'], 'maxBranches' => ['sometimes', 'integer', 'min:1'],
-            'maxUsers' => ['sometimes', 'integer', 'min:1'], 'maxProducts' => ['sometimes', 'nullable', 'integer', 'min:1'],
-            'features' => ['sometimes', 'array'], 'features.*' => ['string', 'max:120'],
-            'featuresAr' => ['sometimes', 'array'], 'featuresAr.*' => ['string', 'max:120'],
-            'capabilities' => ['sometimes', 'array:onlineMenu'], 'capabilities.onlineMenu' => ['required_with:capabilities', 'boolean'],
-            'active' => ['sometimes', 'boolean'], 'sortOrder' => ['sometimes', 'integer', 'min:0'],
-        ]);
-        $before = $this->planPayload($plan);
-        $plan->update($this->snake($data));
-        $billing->audit($request, 'plan.changed', 'plan', $plan->id, 'Plan settings updated', $before, $this->planPayload($plan));
-
-        return response()->json(['data' => $this->planPayload($plan)]);
-    }
-
-    public function subscriptions(Request $request, PlatformBillingService $billing): JsonResponse
-    {
-        $query = PlatformSubscription::query()->latest();
-        if (($status = $request->query('status')) && $status !== 'all') {
-            $query->where('status', $status);
-        }
-        if (($planId = $request->query('planId')) && $planId !== 'all') {
-            $query->where('plan_id', $planId);
-        }
-        if ($tenantId = $request->query('tenantId')) {
-            $query->where('tenant_id', $tenantId);
+        $query = PlatformSubscription::with('tenant')->whereHas('tenant')->latest();
+        foreach (['status' => 'status', 'planId' => 'plan_id', 'tenantId' => 'tenant_id'] as $param => $field) {
+            $value = $request->query($param);
+            if ($value && $value !== 'all') {
+                $query->where($field, $value);
+            }
         }
 
-        return response()->json(['data' => $query->get()->map($this->subscriptionPayload(...))->values()]);
+        return response()->json(['data' => $query->get()->map($this->payload(...))->values()]);
     }
 
-    public function tenantSubscription(string $tenantId, PlatformBillingService $billing): JsonResponse
+    public function tenantSubscription(string $tenantId): JsonResponse
     {
-        $tenant = Tenant::query()->findOrFail($tenantId);
+        $sub = PlatformSubscription::with('tenant')->whereHas('tenant')->where('tenant_id', $tenantId)->firstOrFail();
 
-        return response()->json(['data' => $this->subscriptionPayload(PlatformSubscription::where('tenant_id', $tenant->id)->firstOrFail())]);
+        return response()->json(['data' => $this->payload($sub)]);
     }
 
-    public function updateSubscription(Request $request, string $subscriptionId): JsonResponse
+    public function terms(Request $request, string $tenantId, string $operation): JsonResponse
     {
-        $subscription = PlatformSubscription::query()->findOrFail($subscriptionId);
-        $data = $request->validate([
-            'status' => ['sometimes', Rule::in(['trialing', 'active', 'past_due', 'suspended', 'cancelled', 'expired'])],
-            'currentPeriodEndsAt' => ['sometimes', 'date'], 'renewsAt' => ['sometimes', 'nullable', 'date'],
-            'graceEndsAt' => ['sometimes', 'nullable', 'date'], 'billingStatus' => ['sometimes', Rule::in(['ok', 'due', 'overdue', 'paused'])],
-            'manualNote' => ['sometimes', 'nullable', 'string', 'max:2000'],
-        ]);
-        $subscription->update($this->snake($data));
-
-        return response()->json(['data' => $this->subscriptionPayload($subscription)]);
+        return $this->apply($request, $tenantId, null, $operation);
     }
 
-    public function changePlan(Request $request, string $tenantId, PlatformBillingService $billing): JsonResponse
+    public function change(Request $request, string $subscriptionId, string $operation = 'edit'): JsonResponse
     {
-        $data = $request->validate(['planId' => ['required', 'string', 'exists:platform_plans,id']]);
-        $subscription = DB::transaction(function () use ($request, $tenantId, $data, $billing): PlatformSubscription {
-            $tenant = Tenant::query()->whereKey($tenantId)->lockForUpdate()->firstOrFail();
-            $plan = PlatformPlan::query()->findOrFail($data['planId']);
-            $before = $tenant->plan;
-            $tenant->update(['plan' => $plan->code]);
-            $subscription = $billing->syncTenant($tenant);
-            $billing->audit($request, 'plan.changed', 'tenant', $tenant->id, "Plan changed: {$before} -> {$plan->code}");
+        $sub = PlatformSubscription::findOrFail($subscriptionId, ['tenant_id']);
 
-            return $subscription;
-        });
-
-        return response()->json(['data' => $this->subscriptionPayload($subscription)]);
+        return $this->apply($request, $sub->tenant_id, $subscriptionId, $operation);
     }
 
-    public function extend(Request $request, string $subscriptionId, PlatformBillingService $billing): JsonResponse
+    private function apply(Request $request, string $tenantId, ?string $expectedId, string $operation): JsonResponse
     {
-        $data = $request->validate(['currentPeriodEndsAt' => ['required', 'date']]);
-        $subscription = PlatformSubscription::query()->findOrFail($subscriptionId);
-        $subscription->update(['current_period_ends_at' => $data['currentPeriodEndsAt'], 'renews_at' => $data['currentPeriodEndsAt'], 'status' => in_array($subscription->status, ['expired', 'past_due'], true) ? 'active' : $subscription->status]);
-        $billing->audit($request, 'subscription.extended', 'subscription', $subscription->id, 'Subscription period extended');
+        abort_unless($request->user()->tokenCan('admin.billing.manage'), 403);
+        $event = match ($operation) {
+            'change-plan' => 'plan.changed', 'renew' => 'subscription.renewed', 'pause' => 'subscription.paused',
+            'cancel' => 'subscription.cancelled', 'resume' => 'subscription.resumed', 'extend' => 'subscription.extended',
+            'edit' => 'subscription.updated',
+        };
+        $action = PlatformAction::record($request, $event, 'subscription', function () use ($request, $operation, $tenantId, $expectedId) {
+            $rules = match ($operation) {
+                'change-plan', 'renew' => [
+                    'planId' => ['required', 'string', 'max:40'], 'rate' => ['required', 'numeric', Money::AMOUNT, 'min:0'],
+                    'billingInterval' => ['required', 'in:monthly,yearly'],
+                ],
+                'extend' => ['currentPeriodEndsAt' => ['required', 'date_format:Y-m-d']],
+                'edit' => [
+                    'status' => ['prohibited'], 'currentPeriodEndsAt' => ['prohibited'], 'renewsAt' => ['prohibited'],
+                    'graceEndsAt' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+                    'billingStatus' => ['sometimes', 'in:ok,due,overdue'], 'manualNote' => ['nullable', 'string', 'max:2000'],
+                ],
+                default => [],
+            };
+            $data = $request->validate($rules + [
+                'revision' => ['required', 'integer', 'min:0'], 'reason' => ['required', 'string', 'max:500'],
+            ]);
+            $tenant = Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
+            $sub = PlatformSubscription::where('tenant_id', $tenantId)->lockForUpdate()->first();
+            if ($expectedId && $sub?->id !== $expectedId) {
+                throw ValidationException::withMessages(['revision' => ['Subscription changed.']]);
+            }
+            $before = $sub ? $this->payload($sub->setRelation('tenant', $tenant)) : null;
+            $saved = $this->billing->transition($tenant, $sub, $operation, $data);
 
-        return response()->json(['data' => $this->subscriptionPayload($subscription)]);
+            return ['target' => $saved->id, 'tenant' => $tenantId, 'reason' => $data['reason'],
+                'before' => $before, 'after' => $this->payload($saved->setRelation('tenant', $tenant))];
+        }, requireKey: true);
+
+        return response()->json(['data' => $this->payload(PlatformSubscription::with('tenant')->findOrFail($action->target_id))]);
     }
 
-    public function pause(Request $request, string $subscriptionId, PlatformBillingService $billing): JsonResponse
+    private function payload(PlatformSubscription $sub): array
     {
-        return $this->setSubscriptionState($request, $subscriptionId, $billing, 'suspended', 'paused', 'subscription.paused');
-    }
+        $shop = $sub->tenant;
+        $shop->setRelation('subscription', $sub);
+        $access = SubscriptionAccess::for($shop);
+        $start = BillingCalendar::date($sub->current_period_starts_at);
+        $end = BillingCalendar::date($sub->status === 'trialing' ? $sub->trial_ends_at : $sub->current_period_ends_at);
 
-    public function resume(Request $request, string $subscriptionId, PlatformBillingService $billing): JsonResponse
-    {
-        $subscription = PlatformSubscription::query()->findOrFail($subscriptionId);
-        $status = $subscription->trial_ends_at?->isFuture() ? 'trialing' : 'active';
-
-        return $this->setSubscriptionState($request, $subscriptionId, $billing, $status, 'ok', 'subscription.resumed');
-    }
-
-    public function cancel(Request $request, string $subscriptionId, PlatformBillingService $billing): JsonResponse
-    {
-        $subscription = PlatformSubscription::query()->findOrFail($subscriptionId);
-        $subscription->update(['status' => 'cancelled', 'billing_status' => 'paused', 'cancelled_at' => now(), 'renews_at' => null]);
-        $billing->audit($request, 'subscription.cancelled', 'subscription', $subscription->id, 'Subscription cancelled');
-
-        return response()->json(['data' => $this->subscriptionPayload($subscription)]);
-    }
-
-    private function setSubscriptionState(Request $request, string $id, PlatformBillingService $billing, string $status, string $billingStatus, string $action): JsonResponse
-    {
-        $subscription = PlatformSubscription::query()->findOrFail($id);
-        $subscription->update(['status' => $status, 'billing_status' => $billingStatus]);
-        $billing->audit($request, $action, 'subscription', $id, str_replace('.', ' ', ucfirst($action)));
-
-        return response()->json(['data' => $this->subscriptionPayload($subscription)]);
-    }
-
-    private function planPayload(PlatformPlan $plan): array
-    {
-        return ['id' => $plan->id, 'code' => $plan->code, 'name' => $plan->name, 'nameAr' => $plan->name_ar, 'description' => $plan->description ?? '', 'descriptionAr' => $plan->description_ar ?? '', 'monthlyPrice' => $plan->monthly_price, 'yearlyPrice' => $plan->yearly_price, 'currency' => $plan->currency, 'maxBranches' => $plan->max_branches, 'maxUsers' => $plan->max_users, 'maxProducts' => $plan->max_products, 'features' => $plan->features, 'featuresAr' => $plan->features_ar ?? [], 'capabilities' => $plan->capabilities ?? ['onlineMenu' => false], 'active' => $plan->active, 'sortOrder' => $plan->sort_order];
-    }
-
-    private function subscriptionPayload(PlatformSubscription $subscription): array
-    {
-        return ['id' => $subscription->id, 'tenantId' => $subscription->tenant_id, 'planId' => $subscription->plan_id, 'status' => $subscription->status, 'startsAt' => $subscription->starts_at->toISOString(), 'trialEndsAt' => $subscription->trial_ends_at?->toISOString(), 'currentPeriodStartsAt' => $subscription->current_period_starts_at->toISOString(), 'currentPeriodEndsAt' => $subscription->current_period_ends_at->toISOString(), 'renewsAt' => $subscription->renews_at?->toISOString(), 'cancelledAt' => $subscription->cancelled_at?->toISOString(), 'graceEndsAt' => $subscription->grace_ends_at?->toISOString(), 'billingStatus' => $subscription->billing_status, 'manualNote' => $subscription->manual_note];
-    }
-
-    private function snake(array $data): array
-    {
-        return collect($data)->mapWithKeys(fn ($value, $key) => [Str::snake($key) => $value])->all();
+        return [
+            'id' => $sub->id, 'tenantId' => $sub->tenant_id, 'planId' => $sub->plan_id, 'revision' => $sub->revision,
+            'status' => $sub->status, 'startsAt' => $sub->starts_at->toISOString(),
+            'trialEndsAt' => $sub->trial_ends_at?->toISOString(), 'currentPeriodStartsAt' => $sub->current_period_starts_at->toISOString(),
+            'currentPeriodEndsAt' => $sub->current_period_ends_at->toISOString(), 'renewsAt' => $sub->renews_at?->toISOString(),
+            'cancelledAt' => $sub->cancelled_at?->toISOString(), 'graceEndsAt' => $sub->grace_ends_at?->toISOString(),
+            'billingStatus' => $sub->billing_status, 'manualNote' => $sub->manual_note,
+            'rate' => $sub->rate === null ? null : (float) $sub->rate, 'currency' => $sub->currency,
+            'billingInterval' => $sub->billing_interval, 'periodStart' => $start, 'periodEnd' => $end,
+            'graceDate' => BillingCalendar::date($sub->grace_ends_at), 'anchorDate' => $sub->anchor_date,
+            'access' => $access,
+        ];
     }
 }

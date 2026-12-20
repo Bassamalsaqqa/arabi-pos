@@ -60,7 +60,7 @@ class SeedDevelopmentAccounts extends Command
             );
             $owner->stores()->syncWithoutDetaching([$store->id => ['role' => 'owner']]);
             $owner->tokens()->delete();
-            $billing->syncTenant($tenant);
+            $billing->initialSubscription($tenant);
         });
 
         $this->info('Development accounts are ready. See docs/LOCAL_DEVELOPMENT.md.');
