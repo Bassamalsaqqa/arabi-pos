@@ -373,6 +373,40 @@ class PlatformAdminApiTest extends TestCase
         $this->assertSame('Nablus', Tenant::firstOrFail()->city);
     }
 
+    public function test_an_owner_contact_change_is_recognizable_without_copying_personal_data_to_the_log(): void
+    {
+        $token = $this->adminToken();
+        $id = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated()->json('data.tenant.id');
+        $contact = ['ownerEmail' => 'billingcontact@example.test', 'ownerName' => 'Updated contact'];
+        $this->withToken($token)->patchJson('/api/v1/admin/tenants/'.$id, $contact)->assertOk();
+        $this->withToken($token)->patchJson('/api/v1/admin/tenants/'.$id, $contact + ['city' => 'Jenin'])->assertOk();
+        $logs = $this->withToken($token)->getJson('/api/v1/admin/audit-logs?tenantId='.$id.'&action=tenant.updated')
+            ->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.1.after.contactChanged', true)
+            ->assertJsonMissingPath('data.0.after.contactChanged')->json('data');
+        foreach ($contact as $value) {
+            $this->assertStringNotContainsString($value, json_encode($logs));
+            $this->assertStringNotContainsString($value, PlatformAuditLog::all()->toJson());
+        }
+    }
+
+    public function test_lock_and_unlock_filters_describe_the_actual_access_change(): void
+    {
+        $token = $this->adminToken();
+        $id = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated()->json('data.tenant.id');
+        $status = fn ($value) => $this->withToken($token)->patchJson('/api/v1/admin/tenants/'.$id, [
+            'status' => $value, 'reason' => 'Owner requested '.$value,
+        ], ['Idempotency-Key' => 'status-'.$value])->assertOk();
+        $status('suspended');
+        $status('suspended');
+        $status('active');
+        $path = '/api/v1/admin/audit-logs?tenantId='.$id.'&action=tenant.';
+        foreach (['suspended', 'activated'] as $change) {
+            $this->withToken($token)->getJson($path.$change)->assertOk()->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.action', 'tenant.'.$change);
+        }
+        $this->withToken($token)->getJson($path.'updated')->assertOk()->assertJsonCount(0, 'data');
+    }
+
     public function test_activity_cursor_is_stable_across_inserts_with_the_same_time(): void
     {
         $this->freezeTime();

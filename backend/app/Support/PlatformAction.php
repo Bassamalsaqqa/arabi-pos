@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 /** Each successful platform write and its retry identity share a transaction. */
 final class PlatformAction
 {
-    /** @param Closure():array{target:string,tenant?:string,before?:array,after?:array,reason?:string|null} $write */
+    /** @param Closure():array{target:string,action?:string,tenant?:string,before?:array,after?:array,reason?:string|null} $write */
     public static function record(Request $request, string $action, string $type, Closure $write, bool $requireKey = false): PlatformAuditLog
     {
         $key = $requireKey || $request->hasHeader('Idempotency-Key') ? hash('sha256', TicketInput::key($request)) : null;
@@ -36,7 +36,7 @@ final class PlatformAction
             $change = $write();
 
             return PlatformAuditLog::create([
-                'platform_admin_id' => $actor, 'action' => $action,
+                'platform_admin_id' => $actor, 'action' => $change['action'] ?? $action,
                 'target_type' => $type, 'target_id' => $change['target'], 'tenant_id' => $change['tenant'] ?? null,
                 'before_json' => self::visible($change['before'] ?? null),
                 'after_json' => self::visible($change['after'] ?? null),
@@ -54,7 +54,7 @@ final class PlatformAction
             return null;
         }
         $fields = Arr::only($snapshot, [
-            'name', 'nameAr', 'companyCode', 'city', 'storeId', 'ownerId', 'role', 'active', 'businessType',
+            'name', 'nameAr', 'companyCode', 'city', 'contactChanged', 'storeId', 'ownerId', 'role', 'active', 'businessType',
             'minimumPasswordLength', 'trialDurationDays', 'status', 'billingStatus', 'billingInterval',
             'plan', 'planId', 'rate', 'trialEndsAt', 'currentPeriodStartsAt', 'currentPeriodEndsAt', 'renewsAt', 'graceEndsAt',
             'cancelledAt', 'amount', 'currency', 'invoiceNumber', 'periodStart', 'periodEnd', 'dueDate', 'paidAt',

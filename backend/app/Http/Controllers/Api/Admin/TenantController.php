@@ -151,8 +151,16 @@ class TenantController extends Controller
             $tenant->status = $status;
             $tenant->save();
 
-            return ['target' => $tenantId, 'tenant' => $tenantId, 'before' => $before,
-                'after' => $this->tenantData($tenant), 'reason' => $data['reason'] ?? null];
+            $after = $this->tenantData($tenant);
+            if ($before['ownerName'] !== $after['ownerName'] || $before['ownerEmail'] !== $after['ownerEmail']) {
+                $after['contactChanged'] = true;
+            }
+
+            $event = $before['status'] === $status ? 'tenant.updated'
+                : ($status === 'suspended' ? 'tenant.suspended' : 'tenant.activated');
+
+            return ['target' => $tenantId, 'tenant' => $tenantId, 'action' => $event, 'before' => $before,
+                'after' => $after, 'reason' => $data['reason'] ?? null];
         });
 
         return response()->json(['data' => $this->tenantData(Tenant::withCount($this->counts())->findOrFail($tenantId))]);
