@@ -26,12 +26,17 @@ final class PlatformInvoiceController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $today = BillingCalendar::today()->toDateString();
         $query = PlatformInvoice::withExists(['events as recorded_payment' => fn ($q) => $q->where('kind', 'payment')])->orderByDesc('issued_at')->orderByDesc('id');
         $conflicts = InvoiceLedger::conflicts();
         $status = $request->query('status');
         if (in_array($status, InvoiceLedger::RECEIVABLES, true)) {
-            $query->whereIn('status', InvoiceLedger::RECEIVABLES)
-                ->where('due_on', $status === 'overdue' ? '<' : '>=', BillingCalendar::today()->toDateString());
+            $query->whereIn('status', InvoiceLedger::RECEIVABLES);
+            if ($status === 'overdue') {
+                $query->where('due_on', '<', $today);
+            } else {
+                $query->where(fn ($q) => $q->whereNull('due_on')->orWhere('due_on', '>=', $today));
+            }
         } elseif ($status && $status !== 'all') {
             $query->where('status', $status);
         }
@@ -41,7 +46,7 @@ final class PlatformInvoiceController extends Controller
         }
         $flagged = $conflicts->pluck('id')->flip();
 
-        return response()->json(['data' => $query->get()->map(fn ($row) => $this->summary($row) + ['conflict' => $flagged->has($row->id)])->values()]);
+        return response()->json(['data' => $query->get()->map(fn ($row) => $this->summary($row, $today) + ['conflict' => $flagged->has($row->id)])->values()]);
     }
 
     public function show(string $invoiceId): JsonResponse
@@ -103,11 +108,12 @@ final class PlatformInvoiceController extends Controller
         return $this->detail($action->target_id);
     }
 
-    private function summary(PlatformInvoice $invoice): array
+    private function summary(PlatformInvoice $invoice, ?string $today = null): array
     {
+        $today ??= BillingCalendar::today()->toDateString();
         $status = $invoice->status;
         if (in_array($status, InvoiceLedger::RECEIVABLES, true)) {
-            $status = $invoice->due_on < BillingCalendar::today()->toDateString() ? 'overdue' : 'issued';
+            $status = $invoice->due_on && $invoice->due_on < $today ? 'overdue' : 'issued';
         }
 
         return [
@@ -115,6 +121,7 @@ final class PlatformInvoiceController extends Controller
             'invoiceNumber' => $invoice->invoice_number, 'revision' => $invoice->revision,
             'amount' => (float) $invoice->amount, 'currency' => $invoice->currency, 'status' => $status,
             'periodStart' => $invoice->service_from, 'periodEnd' => $invoice->service_until, 'dueDate' => $invoice->due_on,
+            'asOf' => $today, 'issueDate' => BillingCalendar::date($invoice->issued_at),
             'issuedAt' => $invoice->issued_at->toISOString(), 'paidAt' => BillingCalendar::date($invoice->paid_at),
             'collectionReview' => $status === 'paid' && ! ($invoice->recorded_payment ?? $invoice->events->contains('kind', 'payment')),
             'paymentMethod' => $invoice->payment_method, 'planId' => $invoice->plan_id, 'planName' => $invoice->plan_name,

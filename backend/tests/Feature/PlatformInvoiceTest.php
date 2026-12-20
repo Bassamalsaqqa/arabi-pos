@@ -221,6 +221,20 @@ class PlatformInvoiceTest extends TestCase
             ->assertJsonPath('data.unconfirmedSubscriptions', 1)->assertJsonPath('data.monthlyEstimate', 99);
     }
 
+    public function test_missing_due_day_is_flagged_for_review_without_aging_as_an_overdue_bill(): void
+    {
+        $id = $this->invoice()->assertCreated()->json('data.id');
+        PlatformInvoice::whereKey($id)->update(['due_on' => null]);
+        $this->withToken($this->token)->getJson(self::API.'invoices/'.$id)->assertOk()
+            ->assertJsonPath('data.status', 'issued')->assertJsonPath('data.dueDate', null)
+            ->assertJsonPath('data.asOf', '2028-01-31')->assertJsonPath('data.issueDate', '2028-01-31');
+        $this->withToken($this->token)->getJson(self::API.'invoices')->assertOk()->assertJsonPath('data.0.status', 'issued');
+        $this->withToken($this->token)->getJson(self::API.'invoices?status=overdue')->assertOk()->assertJsonCount(0, 'data');
+        $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()
+            ->assertJsonPath('data.unknownInvoices', 1)->assertJsonPath('data.overdue', 0);
+        $this->pay($id)->assertUnprocessable();
+    }
+
     public function test_financial_authorization_and_retry_key_are_required(): void
     {
         $this->withToken($this->token)->postJson(self::API.'invoices', [])->assertUnprocessable();
