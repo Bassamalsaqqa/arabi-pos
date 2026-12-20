@@ -112,6 +112,8 @@ test("stock or connection problems block new tenders and allow corrections to ex
   await dialog.getByRole("checkbox").check();
   await context.setOffline(true);
   await expect(dialog.getByRole("button", { name: /Record payment/ })).toBeDisabled();
+  await expect(dialog).toContainText("Card approval is saved on this device");
+  await expect(dialog.getByRole("button", { name: "Review ticket" })).toBeEnabled();
   await context.setOffline(false);
   await expect(dialog.getByRole("button", { name: /Record payment/ })).toBeEnabled();
   await dialog.getByRole("button", { name: /Record payment/ }).click();
@@ -119,6 +121,7 @@ test("stock or connection problems block new tenders and allow corrections to ex
   await methods.click();
   await expect(dialog.getByRole("button", { name: /Remove.*Card/ })).toBeEnabled();
   await expect(dialog.getByRole("button", { name: /Record payment/ })).toBeDisabled();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
   await context.setOffline(false);
 });
 
@@ -354,4 +357,85 @@ test("a held ticket created before item units were saved uses the current sellab
   expect((await posted).postDataJSON().items[0].expectedUnit).toBe("piece");
   await expect(page.locator("[data-receipt]")).toContainText("3.00");
   expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
+});
+
+for (const locale of ["ar", "en"] as const) {
+  test(`two tills compete for the last unit and the other cashier can return the cash · ${locale}`,
+    async ({ page, browser, baseURL, request }) => {
+      const { product, owner, post, stats, headers } = await prepare(request, page);
+      const other = await browser.newContext({ baseURL });
+      try {
+        const second = await other.newPage();
+        const stations = [page, second];
+        const next = pause();
+        let ready = 0;
+        for (const [i, station] of stations.entries()) {
+          const username = "seller" + i;
+          const employee = { username, password: "cashier-example-975" };
+          await post("/users", { ...employee, name: "بائع " + i, role: "cashier" });
+          const register = await post("/registers", { name: "Till " + i, code: "T" + i });
+          const session = await post("/auth/login", { ...employee, companyCode: owner.companyCode });
+          const selected = await request.post(base + "/registers/select", { headers: bearer(session.token), data: { registerId: register.id } });
+          expect(selected.ok(), await selected.text()).toBeTruthy();
+          await visit(station, session.token, "/pos", locale);
+          await station.getByRole("button", { name: /^Still water/ }).click();
+          await station.locator("#cash-received").fill("10.00");
+          await station.route("**/api/v1/orders", async route => {
+            if (++ready === 2) next.release();
+            await next.gate;
+            await route.continue();
+          }, { times: 1 });
+        }
+        const responses = await Promise.all(stations.map(async station => {
+          const reply = station.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
+          await station.locator(".pos-action-primary").click();
+          return (await reply).status();
+        }));
+        expect([...responses].sort()).toEqual([201, 422]);
+        await expect(stations[responses.indexOf(201)].locator("[data-receipt]")).toBeVisible();
+        const loser = stations[responses.indexOf(422)];
+        const message = loser.getByRole("main").getByRole("alert").filter({ hasText: "Still water" });
+        await expect(message).toContainText(locale === "ar" ? "نفد المخزون" : "Out of stock");
+        await expect(message).toContainText(locale === "ar" ? "أعد النقد" : "Return the cash");
+        await expect(loser.locator("#cash-received")).toHaveValue("10.00");
+        await expect(loser.locator(".pos-action-primary")).toBeDisabled();
+        if (process.env.POS_EVIDENCE_DIR) await loser.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/last-unit-" + locale + ".png", animations: "disabled" });
+        await loser.getByRole("button", { name: locale === "ar" ? "أعد النقد للزبون وامسح المبلغ" : "Return cash and clear the amount" }).click();
+        const confirm = loser.getByRole("alertdialog");
+        await expect(confirm).toContainText("10.00");
+        await confirm.getByRole("button", { name: locale === "ar" ? "أعدتُ النقد" : "Cash returned" }).click();
+        await loser.getByRole("button", { name: locale === "ar" ? /حذف Still water/ : /Delete Still water/ }).click();
+        await expect(loser.locator(".till-lines article")).toHaveCount(0);
+        await expect(loser.getByRole("main")).not.toContainText(locale === "ar" ? "اعتماد الأسعار الحالية" : "Accept current prices");
+        expect(await stats()).toMatchObject({ orders: 1, totalSales: 3, expectedCash: 3 });
+        const lookup = await request.get(base + "/products/find-by-code?code=003300", { headers });
+        expect((await lookup.json()).data).toMatchObject({ id: product.id, stockQty: 0 });
+      } finally {
+        await other.close();
+      }
+    });
+}
+
+test("an approved card can return to the ticket offline without a second terminal action or a sale", async ({ page, context, request }) => {
+  const { stats } = await prepare(request, page);
+  const methods = page.getByRole("button", { name: "Other methods" });
+  await methods.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(/Terminal reference/).fill("OFF-31");
+  await dialog.getByRole("checkbox").check();
+  await context.setOffline(true);
+  await dialog.getByRole("button", { name: "Review ticket" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".pos-action-primary")).toBeDisabled();
+  await methods.click();
+  await expect(dialog).toContainText("OFF-31");
+  await expect(dialog.getByRole("button", { name: /^Remove Card/ })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  expect(await stats()).toMatchObject({ orders: 0 });
+  await context.setOffline(false);
+  await expect(page.locator(".pos-action-primary")).toBeEnabled();
+  await page.reload();
+  await page.locator(".pos-action-primary").click();
+  await expect(page.locator("[data-receipt]")).toContainText("OFF-31");
+  expect(await stats()).toMatchObject({ orders: 1, cardSales: 3, expectedCash: 0 });
 });

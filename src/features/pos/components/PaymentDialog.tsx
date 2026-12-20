@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
+import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { readMoney } from "@/utils/numbers";
@@ -23,6 +24,7 @@ const icons = { cash: Banknote, card: CreditCard, debt: UserRound, store_credit:
 export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { cardApproval?: CardApproval; cart: PosCart; close: () => void; acceptTender: boolean }) {
   const { t } = useI18n();
   const money = useMoney();
+  const offline = useNetworkStatus().status === "offline";
   const [selectedId, setSelectedId] = useState<string>();
   const [linking, setLinking] = useState(false);
   const accountId = cart.customerId ?? selectedId;
@@ -52,7 +54,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
     && cart.payments.length < 10 && (cart.payments.length < 9 || amount === cart.remainingDue);
   // A payment already approved on the terminal must remain recordable even if a
   // background account refresh later blocks collecting any further funds.
-  const valid = confirmed ? exclusive : eligible && method !== "card";
+  const valid = !offline && (confirmed ? exclusive : eligible && method !== "card");
   const savePayment = (proof = terminal, checkpoint = false) => {
     if ((!eligible && !(exclusive && confirmed && !checkpoint)) || (method === "card" && !proof.terminalConfirmed)) return;
     const accepted = cart.addSplitPayment({
@@ -101,8 +103,8 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
           </div>}
           {access === undefined ? <p role="status">{t("pos.savingTerminal")}</p>
             : access && cart.accountBlocked ? <TicketAccountWarning cart={cart} />
-            : (!access || !acceptTender) && <p role="alert" className="text-sm font-medium text-warning">{t(!access || cart.otherPayment ? "pos.finishOtherTab" : "pos.blockedPayment")}</p>}
-          {confirmed && !failed && <p role="status" className="text-sm font-medium">{t("pos.cardPending")} <bdi>{terminal.terminalReference}</bdi></p>}
+            : (!access || (!acceptTender && !(offline && confirmed))) && <p role="alert" className="text-sm font-medium text-warning">{t(!access || cart.otherPayment ? "pos.finishOtherTab" : "pos.blockedPayment")}</p>}
+          {confirmed && !failed && <p role="status" className="text-sm font-medium">{t(offline ? "pos.cardHeldOffline" : "pos.cardPending")} <bdi>{terminal.terminalReference}</bdi></p>}
           {failed && <p role="alert" className="text-sm text-destructive">{t(failed === "storage" ? "pos.storageFailed" : "pos.checkPayment")}</p>}
           {cart.remainingDue > 0 && <fieldset disabled={!acceptTender || !exclusive || confirmed} className="space-y-4">
             <div role="group" aria-label={t("pos.split.method")} className="grid grid-cols-2 gap-2">
@@ -141,6 +143,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
         </div>
         <DialogFooter>
           {!confirmed && <Button variant="outline" onClick={close}>{t("common.close")}</Button>}
+          {offline && confirmed && <Button variant="outline" disabled={!exclusive} onClick={() => savePayment()}>{t("pos.reviewTicket")}</Button>}
           {linking ? <Button disabled={!selected || !exclusive || !acceptTender} onClick={() => {
             if (!selected) return;
             cart.setCustomerId(selected.id);

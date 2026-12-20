@@ -16,8 +16,8 @@ async function fixture(request: APIRequestContext) {
   };
   const drawer = await post("/cash-sessions", { openingFloat: 100 });
   const category = await post("/categories", { name: "Dairy" });
-  const product = (price: number, name: string, unit = "piece") => post("/products", {
-    name, price, cost: 0.25, unit, productType: "retail_item", modifierGroupIds: [], active: true,
+  const product = (price: number, name: string, unit = "piece", cost: number | null = 0.25) => post("/products", {
+    name, price, cost, unit, productType: "retail_item", modifierGroupIds: [], active: true,
     trackStock: true, lowStockThreshold: 1, categoryId: category.id, stockQty: 400,
   });
   const sell = (id: string, amount: number, extra: object = {}) => post("/orders", {
@@ -201,3 +201,91 @@ test("a cashier finds an older sale and the owner credits exactly three discount
   await expect(page.locator("main li").filter({ hasText: target.receiptNumber }).getByRole("button", { name: "إرجاع" })).toHaveCount(0);
   expect((await stats()).expectedCash).toBe(351);
 });
+
+for (const locale of ["ar", "en"] as const) for (const destination of ["cash", "store_credit"] as const) {
+  test(`return a partly collected debt via ${destination} · ${locale}`, async ({ page, request }) => {
+    const { get, post, product, sell, session, stats } = await fixture(request);
+    const arabic = locale === "ar";
+    const cash = destination === "cash";
+    const buyer = await post("/customers", { name: "رنا", paymentTermsDays: 14 });
+    const milk = await product(20, "لبن");
+    const sale = await sell(milk.id, 20, {
+      customerId: buyer.id, payments: [{ method: "debt", amount: 20, customerId: buyer.id }],
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await visit(page, session.token, "/customer-debts?customer=" + buyer.id, locale);
+    await page.getByRole("button", { name: arabic ? "تسجيل سداد" : "Record payment", exact: true }).click();
+    const payment = page.getByRole("dialog");
+    await payment.locator("#account-amount").fill(arabic ? "٨٫٠٠" : "8.00");
+    await expect(payment).toContainText("12.00");
+    await payment.getByRole("button", { name: arabic ? "تأكيد" : "Confirm", exact: true }).click();
+    await expect(payment.locator("[data-receipt]")).toContainText("CP-");
+    expect((await stats()).expectedCash).toBe(108);
+    await page.goto("/orders");
+    const form = await returnForm(page, sale.receiptNumber);
+    await form.getByRole("button", { name: /كلّ المتبقي|All remaining/ }).click();
+    const submit = form.getByRole("button", { name: arabic ? "تأكيد المرتجع" : "Confirm refund" });
+    await expect(form.getByRole("alert")).toContainText(arabic ? "للجزء المدفوع" : "Part of the debt was paid");
+    await expect(submit).toBeDisabled();
+    await form.locator("#return-method").click();
+    await page.getByRole("option", { name: cash ? (arabic ? "نقداً" : "Cash") : (arabic ? "رصيد المتجر" : "Store credit"), exact: true }).click();
+    await expect(form.getByRole("alert")).toContainText(arabic ? "اشرح سبب" : "Explain why");
+    await expect(submit).toBeDisabled();
+    await form.locator("#refund-note").fill(arabic ? "اختيار الزبون للجزء المدفوع" : "Customer choice for the paid portion");
+    await expect(submit).toBeEnabled();
+    await expect(form.locator("[aria-live=polite]").last()).toContainText("12.00");
+    await expect(form.locator("[aria-live=polite]").last()).toContainText("8.00");
+    await capture(page, "part-paid-" + destination + "-" + locale);
+    const response = page.waitForResponse(r => r.url().endsWith("/orders/refunds") && r.request().method() === "POST");
+    await submit.click();
+    const refund = (await (await response).json()).data;
+    expect(refund).toMatchObject({ total: -20, refundOfOrderId: sale.id });
+    expect(refund.payments).toHaveLength(2);
+    expect(refund.payments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ method: "debt", amount: -12 }),
+      expect.objectContaining({ method: destination, amount: -8 }),
+    ]));
+    await expect(page.locator("[data-receipt]")).toContainText(sale.receiptNumber);
+    const ledger = await get("/customers/" + buyer.id);
+    expect(ledger.customer).toMatchObject({ totalDebt: 0, storeCreditBalance: cash ? 0 : 8 });
+    expect(ledger.movements).toHaveLength(3);
+    const stock = await get("/products?active=all");
+    expect(stock.find((row: { id: string }) => row.id === milk.id)?.stockQty).toBe(400);
+    expect((await stats()).expectedCash).toBe(cash ? 100 : 108);
+  });
+}
+
+for (const locale of ["ar", "en"] as const) for (const kind of ["restock", "damaged", "unknown cost"] as const) {
+  test(`stock and report after a ${kind} return · ${locale}`, async ({ page, request }) => {
+    const { product, sell, session, get, stats } = await fixture(request);
+    const arabic = locale === "ar";
+    const restock = kind === "restock";
+    const missing = kind === "unknown cost";
+    const item = await product(1, arabic ? "لبن" : "Milk", "piece", missing ? null : 0.40);
+    const sale = await sell(item.id, 1);
+    await page.setViewportSize({ width: arabic ? 360 : 1024, height: 740 });
+    await visit(page, session.token, "/orders", locale);
+    const form = await returnForm(page, sale.receiptNumber);
+    await form.getByRole("button", { name: /كلّ المتبقي|All remaining/ }).click();
+    if (!restock) {
+      await form.getByRole("combobox", { name: /حالة الصنف|Item disposition/ }).click();
+      await page.getByRole("option", { name: arabic ? "تالف" : "Damaged", exact: true }).click();
+    }
+    await form.getByRole("button", { name: arabic ? "تأكيد المرتجع" : "Confirm refund" }).click();
+    await expect(page.locator("[data-receipt]")).toContainText(sale.receiptNumber);
+    const products = await get("/products?active=all");
+    expect(products.find((row: { id: string }) => row.id === item.id)?.stockQty).toBe(restock ? 400 : 399);
+    expect(await stats()).toMatchObject({ totalSales: 0, expectedCash: 100, orders: 1, refunds: 1 });
+    const report = await get("/reports/range");
+    expect(report.summary).toMatchObject({ grossSales: 1, refundAmount: 1, netSales: 0, grossMargin: missing ? null : restock ? 0 : -0.40 });
+    await page.goto("/reports");
+    await expect(page.getByRole("button", { name: /صافي المبيعات|Net sales/ }).first()).toContainText("0.00");
+    const margin = page.getByRole("listitem").filter({ has: page.getByText(arabic ? "مجمل الربح التقديري" : "Estimated gross profit", { exact: true }) });
+    if (missing) {
+      await expect(page.getByRole("main")).toContainText(arabic ? "لا يمكن تقدير الربح" : "Profit unavailable");
+      await expect(margin).toHaveCount(0);
+    } else {
+      await expect(margin).toContainText(restock ? "0.00" : /[-−].*0\.40/);
+    }
+  });
+}

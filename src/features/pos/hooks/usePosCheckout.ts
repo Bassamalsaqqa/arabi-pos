@@ -106,8 +106,11 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         finishCheckout(scope, command.idempotencyKey, false);
         setState({ pending: null, corrupt: false });
         const stale = Object.keys(fields ?? {}).some(k => k.startsWith("items.") || k === "delta");
-        setReviewPrice(stale);
-        if (stale) {
+        setReviewPrice(stale && !fields?.delta);
+        if (fields?.delta) {
+          // Keep payment blocked until the competing sale's stock is visible.
+          await qc.invalidateQueries({ queryKey: ["products", "pos"] });
+        } else if (stale) {
           void qc.invalidateQueries({ queryKey: ["products"] });
           void qc.invalidateQueries({ queryKey: ["modifierGroups"] });
         }

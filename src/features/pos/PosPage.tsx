@@ -32,7 +32,7 @@ import { usePosCart } from "./hooks/usePosCart";
 import { usePosCheckout } from "./hooks/usePosCheckout";
 import { usePosShortcuts } from "./hooks/usePosShortcuts";
 import { useDiscountApproval } from "./hooks/useDiscountApproval";
-import { lineUnitPrice } from "./utils/cart";
+import { TicketChanges } from "./components/TicketChanges";
 import { buildCatalog, lineAvailable, normalizeSearch, reviewLine } from "./utils/catalog";
 import "./till.css";
 
@@ -147,7 +147,8 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     });
     const next = { ...line, product, modifiers: updated };
     return problem || missing || updated.some((m, i) => m.priceDelta !== line.modifiers[i].priceDelta)
-      ? [{ line, next, rescan, unavailable: missing || problem === "unavailable" }] : [];
+      ? [{ line, next, rescan, unavailable: missing || problem === "unavailable",
+        available: !rescan && !missing && product.active && product.trackStock ? (product.soldOut ? 0 : product.stockQty ?? undefined) : undefined }] : [];
   });
   const blocked = busy || cart.otherPayment || !claims.valid || scans > 0 || !productQuery.isSuccess || checkout.reviewPrice || changes.length > 0
     || cart.sessionChanged || cart.storageFailed || network.status === "offline"
@@ -302,16 +303,11 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
         {t("pos.sessionChanged")}
         <Button variant="outline" disabled={cart.locked || cart.paidCash} onClick={cart.acceptSession}>{t("pos.resumeShift")}</Button>
       </div>}
-      {productQuery.isSuccess && (changes.length > 0 || checkout.reviewPrice) && <div role="alert" className="max-h-32 overflow-y-auto bg-muted p-2 text-sm">
-        <strong>{t(changes.some(c => c.rescan) ? "pos.rescan" : "pos.changedPrice")}</strong>
-        {changes.map(({ line, next, unavailable }) => <div key={line.key}>
-          {catalogName(line.product, locale)} · {unavailable ? t("pos.held.unavailable") : <>{money(lineUnitPrice(line))} ← {money(lineUnitPrice(next))}</>}
-        </div>)}
-        <Button variant="outline" disabled={cart.locked || cart.paidCash || changes.some(c => c.unavailable)} onClick={() => {
+      {productQuery.isSuccess && (changes.length > 0 || checkout.reviewPrice) &&
+        <TicketChanges cart={cart} changes={changes} onAccept={() => {
           cart.acceptPrices(cart.lines.map(l => changes.find(c => c.line.key === l.key)?.next ?? l));
           checkout.dismissReview();
-        }}>{t("pos.usePrices")}</Button>
-      </div>}
+        }} />}
       <div className="till-switch" role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
         <button type="button" aria-pressed={!ticketOpen} onClick={focusSearch}>{t("nav.products")}</button>
         <button type="button" ref={ticketButton} aria-pressed={ticketOpen} onClick={() => setTicketOpen(true)} data-testid="show-ticket">
