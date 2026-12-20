@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { base, bearer, visit } from "./shop";
 import { prepare } from "./till";
 
-for (const state of ["posted", "unposted", "part", "reactivated"] as const) {
+for (const state of ["posted", "unposted", "part", "reactivated", "cash before checkout"] as const) {
   test("supervisor reconciles a disabled cashier on this browser without a new sale · " + state, async ({ page, context, request }) => {
     const { owner, headers, session, post, stats } = await prepare(request, page);
     const employee = { username: "till", password: "staff-test-87654" };
@@ -48,7 +48,7 @@ for (const state of ["posted", "unposted", "part", "reactivated"] as const) {
       await expect(dialog).toContainText("R-000001");
       await expect(dialog).toContainText("3.00");
       await expect(dialog).toContainText("7.00");
-    } else if (state === "unposted" || state === "reactivated") {
+    } else if (state === "unposted" || state === "reactivated" || state === "cash before checkout") {
       await expect(dialog).toContainText("No sale recorded");
       await expect(dialog).toContainText("10.00");
     } else {
@@ -61,7 +61,7 @@ for (const state of ["posted", "unposted", "part", "reactivated"] as const) {
     await expect(submit).toBeDisabled();
     await dialog.getByRole("checkbox").check();
     if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/supervisor-" + state + ".png" });
-    if (state === "unposted" || state === "reactivated") {
+    if (state === "unposted" || state === "reactivated" || state === "cash before checkout") {
       await page.route("**/cash-sessions/recoveries", async route => {
         expect((await route.fetch()).status()).toBe(200);
         await route.abort("failed");
@@ -71,7 +71,7 @@ for (const state of ["posted", "unposted", "part", "reactivated"] as const) {
       expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith(".accepted")))).toHaveLength(1);
       await page.keyboard.press("Escape");
       await expect(close).toBeDisabled();
-      if (state === "reactivated") {
+      if (state === "reactivated" || state === "cash before checkout") {
         expect((await request.patch(base + "/users/" + cashier.id, { headers, data: { active: true } })).ok()).toBeTruthy();
         const renewed = await post("/auth/login", { ...employee, companyCode: owner.companyCode });
         const recovered = await context.newPage();

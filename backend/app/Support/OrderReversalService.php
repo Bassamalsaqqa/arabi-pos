@@ -136,6 +136,29 @@ class OrderReversalService
         }, 3);
     }
 
+    /** The terminal preview and locked posting must agree, including linked exchanges and paid debt. */
+    public function voidContext(Store $store, Order $order, bool $lock = false): array
+    {
+        if ($order->status !== 'completed' || $order->refund_of_order_id || $store->orders()->where('exchange_order_id', $order->id)->exists()) {
+            throw ValidationException::withMessages(['orderId' => ['This order cannot be voided.']]);
+        }
+        $session = CashSession::query()->where('store_id', $store->id)->whereKey($order->cash_session_id)->when($lock, fn ($q) => $q->lockForUpdate())->first();
+        if (! $session || $session->status !== 'open') {
+            throw ValidationException::withMessages(['orderId' => ['Orders from a closed cash session cannot be voided. Use a refund.']]);
+        }
+
+        $customer = null;
+        $debtCents = $order->payments->where('method', 'debt')->sum(fn ($payment) => Money::cents($payment->amount));
+        if ($debtCents > 0) {
+            $customer = Customer::query()->where('store_id', $store->id)->whereKey($order->customer_id)->when($lock, fn ($q) => $q->lockForUpdate())->firstOrFail();
+            if ($this->accounts->outstandingFor($customer, $order->id, $debtCents) < $debtCents) {
+                throw ValidationException::withMessages(['orderId' => ['Part of the debt was collected. Use a refund.']]);
+            }
+        }
+
+        return [$session, $debtCents, $customer];
+    }
+
     public function void(Store $store, User $user, Order $order, array $input, array $requestMeta): Order
     {
         return DB::transaction(function () use ($store, $user, $order, $input, $requestMeta): Order {
@@ -144,14 +167,7 @@ class OrderReversalService
             if ($order->status === 'voided') {
                 return $order;
             }
-            if ($order->status !== 'completed' || $order->refund_of_order_id || $store->orders()->where('exchange_order_id', $order->id)->exists()) {
-                throw ValidationException::withMessages(['orderId' => ['This order cannot be voided.']]);
-            }
-            $session = CashSession::query()->where('store_id', $store->id)->whereKey($order->cash_session_id)->lockForUpdate()->first();
-            if (! $session || $session->status !== 'open') {
-                throw ValidationException::withMessages(['orderId' => ['Orders from a closed cash session cannot be voided. Use a refund.']]);
-            }
-
+            [$session, $debtCents, $customer] = $this->voidContext($store, $order, lock: true);
             $card = $order->payments->contains('method', 'card');
             if ($card && ($input['terminalConfirmed'] ?? false) !== true) {
                 throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm reversal on the card terminal first.']]);
@@ -159,12 +175,7 @@ class OrderReversalService
             foreach ($order->items as $item) {
                 $this->restoreStock($store, $user, $item, $item->quantity, 'order_void', $order->id, 'Void '.$order->receipt_number);
             }
-            $debtCents = $order->payments->where('method', 'debt')->sum(fn ($payment) => Money::cents($payment->amount));
-            if ($debtCents > 0) {
-                $customer = Customer::query()->where('store_id', $store->id)->whereKey($order->customer_id)->lockForUpdate()->firstOrFail();
-                if ($this->accounts->outstandingFor($customer, $order->id, $debtCents) < $debtCents) {
-                    throw ValidationException::withMessages(['orderId' => ['Part of the debt was collected. Use a refund.']]);
-                }
+            if ($customer) {
                 $this->reduceDebt($store, $customer, $order, $user, $debtCents, 'Void '.$order->receipt_number);
             }
             $creditCents = $order->payments->where('method', 'store_credit')->sum(fn ($payment) => Money::cents($payment->amount));

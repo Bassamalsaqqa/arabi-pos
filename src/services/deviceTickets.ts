@@ -1,7 +1,7 @@
 import type { TicketIdentity } from "@/types";
 import {
   acceptedKey, assignmentKey, branchTickets, completionKey, deviceId, finishHold, holdKey, pendingCheckout, pendingHold,
-  pendingKey, readDraft, ticketScope,
+  pendingKey, readDraft, reviewKey, ticketScope, terminalKey,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
 import type { PendingPayment } from "@/features/pos/types";
@@ -26,6 +26,16 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   };
   return {
     identity, ensureCurrent,
+    // An accepted tender has no immutable pending checkout yet. Fence edits before
+    // sending the decision so a lost response cannot turn returned money into a new sale.
+    beginReview() {
+      ensureCurrent();
+      if (localStorage.getItem(terminalKey(scope))) throw new Error("Payment in progress");
+      if (draft && !pending) {
+        localStorage.setItem(reviewKey(scope), key);
+        window.dispatchEvent(new Event("pos:payment-access"));
+      }
+    },
     tenders(): PendingPayment[] {
       ensureCurrent();
       if (pending) return pending.payments;
@@ -42,6 +52,7 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
       keys.forEach((item, index) => {
         if (original[index] && localStorage.getItem(item) === original[index]) localStorage.removeItem(item);
       });
+      if (localStorage.getItem(reviewKey(scope)) === key) localStorage.removeItem(reviewKey(scope));
       window.dispatchEvent(new Event(reviewEvent));
     },
   };

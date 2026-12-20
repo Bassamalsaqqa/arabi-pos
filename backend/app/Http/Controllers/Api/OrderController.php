@@ -41,11 +41,16 @@ class OrderController extends Controller
         return DB::transaction(fn () => ReceiptSearch::csv(ReceiptSearch::query($store, $request), $store, $request));
     }
 
-    public function show(Store $store, string $orderId): JsonResponse
+    public function show(Request $request, Store $store, string $orderId, OrderReversalService $reversal): JsonResponse
     {
         $order = $store->orders()->with(['items.modifiers', 'payments'])->whereKey($orderId)->firstOrFail();
+        if ($request->boolean('forVoid')) {
+            abort_unless($request->user()->tokenCan('pos.sell'), 403);
+            RegisterContext::requireIfConfigured($request, $store);
+            $reversal->voidContext($store, $order);
+        }
 
-        return response()->json(['data' => PosPayload::order($order)]);
+        return response()->json(['data' => PosPayload::order($order)])->header('Cache-Control', 'private, no-store');
     }
 
     public function checkoutResult(Request $request, Store $store): JsonResponse

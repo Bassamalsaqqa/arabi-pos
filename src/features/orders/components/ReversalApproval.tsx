@@ -25,7 +25,7 @@ async function unchanged(command: Reversal, order: Order) {
       && current.payments.every((payment, i) => payment.method === command.quote.payments[i].method
         && payment.amountCents === command.quote.payments[i].amountCents);
   }
-  const [current, drawer] = await Promise.all([api.orders.getById(order.id), api.cashSessions.current()]);
+  const [current, drawer] = await Promise.all([api.orders.getById(order.id, true), api.cashSessions.current()]);
   return !!current && !!drawer && current.id === order.id && current.storeId === order.storeId && current.status === "completed"
     && current.cashSessionId === order.cashSessionId && drawer.id === order.cashSessionId && current.total === order.total
     && current.payments.length === order.payments.length && current.payments.every((part, i) =>

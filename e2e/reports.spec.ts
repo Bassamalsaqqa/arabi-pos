@@ -299,10 +299,10 @@ test("cashier requests one-use approval to hold a discounted sale, then add cash
   const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
   expect((await stats.json()).data.expectedCash).toBe(108.05);
 });
-for (const at of ["refund", "renewal", "void", "interrupted"] as const) {
+for (const at of ["refund", "renewal", "void", "interrupted", "exchange"] as const) {
   test("manager approval checks the receipt again before offering the terminal · " + at, async ({ page, request }) => {
     const { post, sale, drawer, headers } = await reviewDay(request, page, "/orders");
-    const reversing = at === "void";
+    const reversing = at === "void" || at === "exchange";
     await page.getByRole("button", { name: reversing ? "Void" : "Return", exact: true }).click();
     const dialog = page.getByRole("dialog");
     if (reversing) await dialog.getByLabel("Void reason").fill("Wrong order");
@@ -329,7 +329,14 @@ for (const at of ["refund", "renewal", "void", "interrupted"] as const) {
       await dialog.getByRole("button", { name: "Request approval" }).click();
     }
     await expect(auth).toBeVisible();
-    if (reversing) {
+    if (at === "exchange") {
+      const original = await post("/orders", { cashSessionId: drawer.id, items: [{ productId: sale.items[0].productId, quantity: 1 }],
+        payments: [{ method: "cash", amount: 10, tenderedAmount: 10 }] });
+      const input = { originalOrderId: original.id, exchangeOrderId: sale.id, mode: "exchange", cashSessionId: drawer.id,
+        lines: [{ orderItemId: original.items[0].id, quantity: 1, disposition: "damaged" }], refundMethod: "cash", reasonCode: "defective" };
+      const quote = await post("/orders/refunds/quote", input);
+      await post("/orders/refunds", { ...input, quoteId: quote.quoteId });
+    } else if (reversing) {
       await post("/orders/" + sale.id + "/void", { reason: "Voided at original register", terminalConfirmed: true });
     } else if (at === "interrupted") {
       await page.route("**/orders/refunds/quote", route => route.abort("failed"), { times: 1 });
@@ -355,6 +362,30 @@ for (const at of ["refund", "renewal", "void", "interrupted"] as const) {
     }
     expect(writes).toBe(0);
     const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
-    expect((await stats.json()).data.expectedCash).toBe(at === "interrupted" ? 107 : 100);
+    expect((await stats.json()).data.expectedCash).toBe(at === "interrupted" || at === "exchange" ? 107 : 100);
   });
 }
+
+test("an approved card refund blocks another employee from closing the browser drawer", async ({ page, context, request }) => {
+  const { session, headers, drawer } = await reviewDay(request, page, "/orders");
+  const owner = await context.newPage();
+  await visit(owner, session.token, "/cash-sessions");
+  const close = owner.getByRole("button", { name: "Close session", exact: true });
+  await expect(close).toBeEnabled();
+  await page.getByRole("button", { name: "Return", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /All remaining/ }).click();
+  await dialog.getByRole("button", { name: "Request approval" }).click();
+  const auth = page.getByRole("dialog", { name: "Manager approval" });
+  await auth.locator("#approval-pin").fill("4848");
+  await auth.getByRole("button", { name: "Approve this action" }).click();
+  await dialog.getByRole("checkbox", { name: /verified the refund/ }).check();
+  await expect(close).toBeDisabled({ timeout: 2000 });
+  await owner.reload();
+  await expect(close).toBeDisabled();
+  await dialog.getByRole("button", { name: "Confirm refund" }).click();
+  await expect(page.getByRole("dialog").filter({ hasText: "RF-" })).toBeVisible();
+  await expect(close).toBeEnabled();
+  const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
+  expect((await stats.json()).data.expectedCash).toBe(100);
+});

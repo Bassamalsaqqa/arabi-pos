@@ -7,7 +7,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
 import { api } from "@/services/api";
-import { acceptedCommand, finishCheckout, pendingCheckout, pendingKey, startCheckout, type PendingCheckout } from "@/services/ticketStorage";
+import { acceptedCommand, clearReviewedCash, finishCheckout, reviewedCash, pendingCheckout, pendingKey, startCheckout, type PendingCheckout } from "@/services/ticketStorage";
 import type { Order, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { buildPosOrderInput } from "../utils/checkout";
@@ -33,6 +33,29 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   completed.current = onCompleted;
   const settled = useRef(onSettled);
   settled.current = onSettled;
+  useEffect(() => {
+    let active = true;
+    const verify = async () => {
+      const review = reviewedCash(scope);
+      if (!review) return;
+      try {
+        await api.orders.checkoutResult(review.key, review.cashSessionId);
+      } catch (cause) {
+        if (!active) return;
+        if (cause instanceof ApiError && cause.status === 422 && cause.fields?.reconciled) {
+          if (clearReviewedCash(scope, review.key)) settled.current();
+          toast.info(t("pos.reconciled"));
+          return;
+        }
+        throw cause;
+      }
+      if (active) toast.error(t("drawer.resolveLocal"));
+    };
+    const check = () => void verify().catch(() => { if (active) toast.error(t("pos.lookupFailed")); });
+    check();
+    window.addEventListener("online", check);
+    return () => { active = false; window.removeEventListener("online", check); };
+  }, [scope, t]);
   const reviewed = useCallback((command: PendingCheckout, error: unknown) => {
     if (!(error instanceof ApiError && error.status === 422 && error.fields?.reconciled)) return false;
     if (pendingCheckout(scope)?.idempotencyKey !== command.idempotencyKey) {

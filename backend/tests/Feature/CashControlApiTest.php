@@ -86,6 +86,8 @@ class CashControlApiTest extends TestCase
         $original = $this->sale($token, $session['id'], $product, 'cash', 1);
         $replacement = $this->sale($token, $session['id'], $product, 'card', 1);
 
+        $preview = '/api/v1/orders/'.$replacement['id'].'?forVoid=1';
+        $this->withToken($token)->getJson($preview)->assertOk()->assertJsonPath('data.status', 'completed');
         $refund = $this->withToken($token)->withHeader('Idempotency-Key', 'exchange-damaged-one')
             ->postJson('/api/v1/orders/refunds', $this->quotedRefund([
                 'originalOrderId' => $original['id'],
@@ -108,6 +110,9 @@ class CashControlApiTest extends TestCase
 
         $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 8]);
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'order.exchanged', 'target_id' => $refund['id']]);
+
+        $this->getJson($preview)->assertUnprocessable()->assertJsonValidationErrors('orderId', 'error.fields');
+        $this->getJson('/api/v1/orders/'.$replacement['id'])->assertOk()->assertJsonPath('data.status', 'completed');
 
         $this->withToken($token)->withHeader('Idempotency-Key', 'exchange-reuse')
             ->postJson('/api/v1/orders/refunds/quote', [

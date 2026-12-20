@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -17,6 +17,8 @@ import { useLedger } from "@/hooks/useLedger";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
+import { openTender } from "@/services/tenderLock";
+import { branchTickets } from "@/services/ticketStorage";
 import { ApiError } from "@/services/http";
 import type { Order } from "@/types";
 import type { ReceiptAction } from "./ReceiptList";
@@ -41,8 +43,20 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const [reason, setReason] = useState("");
   const [terminal, setTerminal] = useState(unconfirmed);
   const [error, setError] = useState("");
-  const receipt = useQuery({ queryKey: ["receipt", selection.id], queryFn: () => api.orders.getById(selection.id), staleTime: 0 });
+  const forVoid = selection.kind === "void";
+  const receipt = useQuery({
+    queryKey: ["receipt", selection.id, forVoid], queryFn: () => api.orders.getById(selection.id, forVoid),
+    staleTime: 0, retry: false, refetchOnWindowFocus: false,
+  });
   const order = receipt.data;
+  const reversal = order && !refund && selection.kind !== "copy" && order.payments.some(p => p.method === "card")
+    ? branchTickets(order.storeId) + "reversal." + order.id : undefined;
+  const [access, setAccess] = useState<boolean>();
+  useEffect(() => {
+    if (!reversal) return;
+    setAccess(undefined);
+    return openTender(reversal, selection.id, setAccess);
+  }, [reversal, selection.id]);
   const original = useQuery({
     queryKey: ["receipt", order?.refundOfOrderId],
     queryFn: () => api.orders.getById(order!.refundOfOrderId!),
@@ -98,7 +112,17 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       </DialogContent>
     </Dialog>;
   }
-  if (!order || (!approval && (receipt.isFetching || receipt.isError))) {
+  const ineligible = forVoid && (receipt.data === null || (receipt.error instanceof ApiError && receipt.error.status === 422));
+  if (ineligible || (reversal && access === false)) {
+    return <Dialog open onOpenChange={open => !open && close()}>
+      <DialogContent><DialogHeader>
+        <DialogTitle>{t("history.detail")}</DialogTitle>
+        <DialogDescription role="alert">{t(ineligible ? "approval.changedReceipt" : "pos.finishOtherTab")}</DialogDescription>
+      </DialogHeader>
+      <Button onClick={close}>{t("common.close")}</Button></DialogContent>
+    </Dialog>;
+  }
+  if (!order || (reversal && !access) || (!approval && (receipt.isFetching || receipt.isError))) {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent><DialogHeader><DialogTitle>{t("history.detail")}</DialogTitle></DialogHeader>
         <QueryState query={{ isError: receipt.isError || receipt.data === null, refetch: receipt.refetch }} />

@@ -86,8 +86,9 @@ export const ordersApi = {
     ["receiptNumber", "postedAt", "status", "total", "matchedAmount"],
     ...receiptPage({ ...filters, limit: orders.length }).rows.map(o => [o.receiptNumber, o.postedAt, o.status, o.total.toFixed(2), o.matchedAmount.toFixed(2)]),
   ])),
-  getById: (id: string) => {
+  getById: (id: string, forVoid = false) => {
     const order = orders.find((o) => o.id === id && o.storeId === getCurrentStoreId());
+    if (forVoid && order && (order.status !== "completed" || order.refundOfOrderId || orders.some(x => x.storeId === order.storeId && x.exchangeOrderId === id))) return ok(null);
     return ok(order ? { ...order } : null);
   },
   /** Returns refunded quantity per original order item id for the given order. */
@@ -317,6 +318,7 @@ export const ordersApi = {
   voidCompleted: (input: VoidOrderInput) => {
     const o = orders.find((x) => x.id === input.orderId && x.storeId === getCurrentStoreId());
     if (!o) throw new Error("order not found");
+    if (orders.some(x => x.storeId === o.storeId && x.exchangeOrderId === o.id)) throw new Error("Cannot void an exchange replacement");
     if (o.refundOfOrderId) throw new Error("cannot void a refund order");
     if (o.status === "voided") return ok({ ...o });
     if (o.status === "refunded" || o.status === "partially_refunded") {

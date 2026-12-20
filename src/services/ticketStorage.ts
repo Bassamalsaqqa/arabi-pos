@@ -21,6 +21,7 @@ export const pendingKey = (scope: string) => scope + ".pending";
 export const holdKey = (scope: string) => scope + ".hold";
 export const draftKey = (scope: string) => scope + ".draft";
 export const assignmentKey = (scope: string) => scope + ".assign";
+export const reviewKey = (scope: string) => scope + ".review";
 export const terminalKey = (scope: string) => scope + ".taking";
 export const tenderTab = createClientId();
 
@@ -46,8 +47,8 @@ export const acceptedKey = (scope: string) => scope + ".accepted";
 export const completionKey = (scope: string) => scope + ".completed";
 export const hasTender = (draft: TicketDraft) => !!(draft.payments.length || draft.cashText || draft.terminal?.terminalConfirmed);
 
-// A recovering tab cannot clear the original tab's sessionStorage. Only cross-tab
-// recoveries need a durable marker after a later sale replaces the latest receipt.
+// A duplicate tab inherits the original sessionStorage. Remember every held command
+// independently of the most recent receipt, even if the duplicate is away from Sell.
 const recoveredHold = (scope: string, id: string) => scope + ".held." + id;
 export function completed(scope: string, commandId: string) {
   return localStorage.getItem(completionKey(scope))?.endsWith("." + commandId)
@@ -57,7 +58,7 @@ export function completed(scope: string, commandId: string) {
 export function finishHold(scope: string, commandId: string) {
   const owns = readDraft(sessionStorage.getItem(draftKey(scope)))?.commandId === commandId;
   if (pendingHold(scope)?.idempotencyKey === commandId) {
-    if (!owns) localStorage.setItem(recoveredHold(scope, commandId), "1");
+    localStorage.setItem(recoveredHold(scope, commandId), "1");
     localStorage.setItem(completionKey(scope), "hold." + commandId);
     localStorage.removeItem(holdKey(scope));
   }
@@ -92,7 +93,7 @@ export function loadDraft(scope: string) {
 
 export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: string) {
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
-  const frozen = localStorage.getItem(assignmentKey(scope)) || otherTerminal(scope);
+  const frozen = localStorage.getItem(reviewKey(scope)) || localStorage.getItem(assignmentKey(scope)) || otherTerminal(scope);
   if (frozen && (hasTender(draft) || previousAccepted)) {
     if (draft.commandId === accepted?.commandId && hasTender(draft)) return;
     throw new Error("Another tab is updating this ticket");
@@ -136,7 +137,7 @@ export function pendingCheckout(scope: string): PendingCheckout | null {
 }
 
 export function startCheckout(scope: string, input: CreateOrderInput): PendingCheckout {
-  if (otherTerminal(scope) || localStorage.getItem(assignmentKey(scope)) || pendingCheckout(scope) || pendingHold(scope)) {
+  if (otherTerminal(scope) || localStorage.getItem(reviewKey(scope)) || localStorage.getItem(assignmentKey(scope)) || pendingCheckout(scope) || pendingHold(scope)) {
     throw new Error("Ticket is being updated");
   }
   if (input.idempotencyKey && completed(scope, input.idempotencyKey)) throw new Error("Checkout already completed");
@@ -173,6 +174,23 @@ export function unsettledTicket(scope: string) {
     || !!draft?.payments.length || !!draft?.terminal?.terminalConfirmed || !!draft?.cashText;
 }
 
+export function reviewedCash(scope: string) {
+  const key = localStorage.getItem(reviewKey(scope));
+  if (!key) return null;
+  const record = readDraft(localStorage.getItem(acceptedKey(scope)));
+  if (!record?.cashSessionId || key !== deviceId() + "." + record.commandId) throw new Error("Review identity changed");
+  return { key, cashSessionId: record.cashSessionId };
+}
+
+export function clearReviewedCash(scope: string, key: string) {
+  if (reviewedCash(scope)?.key !== key) return false;
+  const own = readDraft(sessionStorage.getItem(draftKey(scope)));
+  localStorage.setItem(completionKey(scope), key);
+  localStorage.removeItem(acceptedKey(scope));
+  localStorage.removeItem(reviewKey(scope));
+  return !own || key.endsWith("." + own.commandId);
+}
+
 /** Store-wide drawer, local browser only. Count keys, never open a colleague's journal. */
 export function unresolvedCount(storeId: string): number | null {
   const prefix = branchTickets(storeId);
@@ -204,7 +222,7 @@ export function clearSelectionIntent(storeId: string, userId: string, expected: 
 }
 
 function moveCandidate(from: string, to: string, commandId: string) {
-  if (pendingCheckout(from) || pendingHold(from) || pendingCheckout(to) || pendingHold(to)
+  if (localStorage.getItem(reviewKey(from)) || localStorage.getItem(reviewKey(to)) || pendingCheckout(from) || pendingHold(from) || pendingCheckout(to) || pendingHold(to)
     || localStorage.getItem(terminalKey(from)) || localStorage.getItem(terminalKey(to))) throw new Error("Ticket is posting");
   const draft = loadDraft(from);
   const other = loadDraft(to);

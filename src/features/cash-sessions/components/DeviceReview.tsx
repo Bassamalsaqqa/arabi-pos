@@ -41,7 +41,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
       if (!review || review.match.status === "active") throw new Error("No review available");
       const { ticket, match, tenders } = review;
       if (network.status === "offline") await network.retry();
-      ticket.ensureCurrent();
+      ticket.beginReview();
       const id = match.resolutionId ?? (await api.cashSessions.resolveTicket({
         ...ticket.identity, status: review.match.status, verified: true, reason: reason.trim(),
         observed: tenders.map(p => ({ method: p.method, amount: p.tenderedAmount ?? p.amount })),

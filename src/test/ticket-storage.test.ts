@@ -99,13 +99,26 @@ describe("register checkout journal", () => {
     saveDraft(from, { ...draft, cashText: "" });
     const own = sessionStorage.getItem(draftKey(from))!;
     localStorage.setItem(holdKey(from), JSON.stringify({ ...input, paymentMethod: "cash", idempotencyKey: "first" }));
-    sessionStorage.clear();
-    finishHold(from, "first");
+    finishHold(from, "first"); // The duplicated tab inherited the same session draft.
     localStorage.setItem(completionKey(from), "local.second");
     sessionStorage.setItem(draftKey(from), own);
     expect(loadDraft(from)).toBeNull();
     expect(() => prepareAssignment("store", "cashier", "one", "first")).toThrow();
     expect(() => startCheckout(from, input)).toThrow();
+  });
+
+  it("does not let a confirmed supervisor review become a new note or first assignment", () => {
+    const from = ticketScope("store", "cashier");
+    saveDraft(from, draft);
+    const [review] = deviceTickets("store");
+    review.beginReview();
+    expect(() => saveDraft(from, { ...draft, note: "edit", commandId: "second", previousCommandId: "first" }, "first")).toThrow();
+    expect(() => prepareAssignment("store", "cashier", "one", "first")).toThrow();
+    expect(() => startCheckout(from, input)).toThrow();
+    expect(loadDraft(from)?.cashText).toBe("1.05");
+    review.finish("decision");
+    expect(loadDraft(from)).toBeNull();
+    expect(unresolvedCount("store")).toBe(0);
   });
 
   it("retains the original payment identity across a review and a reload before first checkout", () => {
