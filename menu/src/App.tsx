@@ -5,6 +5,7 @@ import { menuApi, MenuUnavailable } from "./menuApi";
 import { localizedName, safeTableCode, setMenuDocumentMetadata, type MenuLocale } from "./menuUtils";
 import { Picker } from "./Picker";
 import { RequestSheet } from "./RequestSheet";
+import { ProductThumbnail } from "../../src/components/ProductThumbnail";
 import { searchKey } from "../../src/utils/searchKey";
 import { menuTheme } from "../../src/utils/menuTheme";
 
@@ -39,10 +40,10 @@ function savedRequest(): Line[] {
   return [];
 }
 
-function Photo({ url, logo }: { url?: string; logo?: string }) {
+function Logo({ url, initials }: { url?: string; initials: string }) {
   const [failed, setFailed] = useState("");
-  if (!url || failed === url || !/^https:\/\//i.test(url)) return logo ? <span className="monogram">{logo}</span> : null;
-  return <img src={url} width={logo ? 58 : 80} height={logo ? 58 : 80} decoding="async" loading={logo ? "eager" : "lazy"}
+  if (!url || failed === url || !/^https:\/\//i.test(url)) return <span className="monogram">{initials}</span>;
+  return <img src={url} width={58} height={58} decoding="async" loading="eager"
     referrerPolicy="no-referrer" alt="" onError={() => setFailed(url)} />;
 }
 
@@ -158,7 +159,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
           {actions}
         </div>
         <div className="identity">
-          <Photo url={menu.store.logoUrl} logo={title.slice(0, 2)} />
+          <Logo url={menu.store.logoUrl} initials={title.slice(0, 2)} />
           <div>
             <h1 dir="auto">{title}</h1>
             {note && <p>{note}</p>}
@@ -195,7 +196,8 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
               if (lines.length >= lineLimit) { show(true); return; }
               select(item);
             }}>
-              <Photo url={item.imageUrl} />
+              {item.imageUrl && /^https:\/\//i.test(item.imageUrl) &&
+                <ProductThumbnail key={item.imageUrl} src={item.imageUrl} thumbnailUrl={item.thumbnailUrl} size={80} />}
               <span className="item-text">
                 <strong>{localizedName(item, locale)}</strong>
                 {description && <span className="description">{description}</span>}

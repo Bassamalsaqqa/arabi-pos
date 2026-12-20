@@ -55,6 +55,31 @@ class OnlineMenuApiTest extends TestCase
         $this->assertNotEmpty($response->headers->get('ETag'));
     }
 
+    public function test_menu_offers_pos_thumbnails_only_for_bundled_product_photos(): void
+    {
+        config(['app.url' => 'https://pos.test/']);
+        [$store, $token] = $this->merchant();
+        $store->update(['logo_url' => '/showcase/falafel-sandwich.png']);
+        $category = Category::create(['store_id' => $store->id, 'name' => 'Food']);
+        $item = ['store_id' => $store->id, 'category_id' => $category->id, 'price' => 8];
+        $falafel = Product::create([...$item, 'name' => 'Falafel', 'image_url' => '/showcase/falafel-sandwich.png']);
+        Product::create([...$item, 'name' => 'Musakhan', 'image_url' => '/showcase/musakhan-roll.png']);
+        $external = 'https://merchant.test/showcase/musakhan-roll.png';
+        Product::create([...$item, 'name' => 'Other', 'image_url' => $external]);
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', $this->menuPayload())->assertOk();
+
+        $this->getJson('/api/v1/public/menu/test-store')->assertOk()
+            ->assertJsonPath('data.store.logoUrl', 'https://pos.test/showcase/falafel-sandwich.png')
+            ->assertJsonPath('data.categories.0.products.0.imageUrl', 'https://pos.test/showcase/falafel-sandwich.png')
+            ->assertJsonPath('data.categories.0.products.0.thumbnailUrl', 'https://pos.test/showcase/falafel-sandwich.webp')
+            ->assertJsonPath('data.categories.0.products.1.thumbnailUrl', 'https://pos.test/showcase/musakhan-roll.webp')
+            ->assertJsonPath('data.categories.0.products.2.imageUrl', $external)
+            ->assertJsonMissingPath('data.categories.0.products.2.thumbnailUrl');
+        $this->postJson('/api/v1/public/menu/test-store/check', ['lines' => [['key' => $falafel->id, 'quantity' => 1]]])
+            ->assertOk()->assertJsonPath('data.categories.0.products.0.thumbnailUrl', 'https://pos.test/showcase/falafel-sandwich.webp');
+        $this->assertSame('/showcase/falafel-sandwich.png', $falafel->refresh()->image_url);
+    }
+
     public function test_billing_pause_hides_menu_and_basket_check_but_keeps_publication_for_renewal(): void
     {
         [$store, $token] = $this->merchant();

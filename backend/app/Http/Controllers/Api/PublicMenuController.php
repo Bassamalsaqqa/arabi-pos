@@ -93,10 +93,17 @@ class PublicMenuController extends Controller
 
     private function product(Product $product): array
     {
+        $thumbnail = match ($product->image_url) {
+            '/showcase/falafel-sandwich.png' => '/showcase/falafel-sandwich.webp',
+            '/showcase/musakhan-roll.png' => '/showcase/musakhan-roll.webp',
+            default => null,
+        };
+
         return [
             'key' => $product->id, 'categoryKey' => $product->category_id, 'name' => $product->name, 'nameAr' => $product->name_ar,
             'description' => $product->description, 'descriptionAr' => $product->description_ar,
             'price' => (float) $product->price, 'unit' => $product->unit, 'imageUrl' => $this->publicAssetUrl($product->image_url),
+            ...($thumbnail ? ['thumbnailUrl' => $this->publicAssetUrl($thumbnail)] : []),
             'modifierGroups' => $product->modifierGroups->map(fn ($group) => [
                 'key' => $group->id, 'name' => $group->name, 'nameAr' => $group->name_ar,
                 'selectionType' => $group->selection_type, 'required' => $group->required,

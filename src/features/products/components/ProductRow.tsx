@@ -1,5 +1,6 @@
 import { Archive, ArchiveRestore, Boxes, Copy, Ellipsis, History, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ProductThumbnail } from "@/components/ProductThumbnail";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Money } from "@/components/Money";
@@ -40,8 +41,7 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
     </label> : <span />}
     <button className="col-span-2 flex min-h-12 min-w-0 items-center gap-3 rounded-lg text-start hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:col-span-1"
       onClick={() => act("edit")}>
-      {photo && <img key={photo} loading="lazy" decoding="async" alt="" className="size-11 shrink-0 rounded-lg object-cover"
-        referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} src={photo} />}
+      {photo && <ProductThumbnail key={photo} src={photo} className="size-11 shrink-0 rounded-lg object-cover" />}
       <span className="grid min-w-0 gap-1">
         <span className="flex flex-wrap items-center gap-2">
           <bdi className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</bdi>

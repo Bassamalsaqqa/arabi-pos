@@ -27,6 +27,7 @@ export type Product = Named & {
   price: number;
   unit: string;
   imageUrl?: string;
+  thumbnailUrl?: string;
   modifierGroups: Group[];
 };
 export type Service = OnlineMenuServiceMode;

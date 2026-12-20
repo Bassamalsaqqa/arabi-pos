@@ -3,6 +3,7 @@ import { Barcode, Clock3, LayoutGrid, Rows3, ScanLine, Search, Star } from "luci
 import { formatQuantity } from "@/utils/numbers";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { ProductThumbnail } from "@/components/ProductThumbnail";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types";
@@ -196,7 +197,7 @@ export function ProductGrid({ unavailable, products, categoryId, search, onSearc
                   className={cn("flex h-full w-full rounded-xl border bg-card text-start enabled:hover:border-primary enabled:hover:bg-primary/[0.035]",
                     list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-36 flex-col items-stretch gap-2 p-3")}
                 >
-                  {image && <img alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" src={image} key={image} onError={event => { event.currentTarget.hidden = true; }}
+                  {image && <ProductThumbnail src={image} key={image}
                     className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</div>
