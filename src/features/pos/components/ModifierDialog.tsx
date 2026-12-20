@@ -45,7 +45,7 @@ export function ModifierDialog({ product, groups, onClose, onConfirm }: Modifier
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="grid-rows-[auto_minmax(5rem,1fr)_auto]">
+      <DialogContent data-modifier-options="" className="grid-rows-[auto_minmax(5rem,1fr)_auto]">
         <DialogHeader><DialogTitle>{catalogName(product, locale)}</DialogTitle></DialogHeader>
         <div className="scroll-soft space-y-5 overflow-y-auto p-1">
           {missing && <p role="alert" className="text-destructive">{t("pos.optionsUnavailable")}</p>}

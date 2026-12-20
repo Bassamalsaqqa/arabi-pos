@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AuthSession, Register, Store, Tenant, User } from "@/types";
 import { api } from "@/services/api";
+import { authTokens } from "@/services/authTokens";
 import { toast } from "sonner";
 import { useI18n } from "@/i18n/I18nProvider";
 import { ticketScope, unsettledTicket } from "@/services/ticketStorage";
@@ -55,8 +56,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refreshSession().catch(() => undefined).finally(() => setLoading(false));
     const expire = () => { setSignedOut(true); apply(null); };
+    const refresh = () => {
+      if (authTokens.get("merchant") && navigator.onLine) void refreshSession().catch(() => undefined);
+    };
+    const stop = authTokens.listen("merchant", refresh);
     window.addEventListener("pos:merchant-expired", expire);
-    return () => window.removeEventListener("pos:merchant-expired", expire);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    return () => {
+      stop();
+      window.removeEventListener("pos:merchant-expired", expire);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+    };
   }, [apply, refreshSession]);
 
   const protectPayments = useCallback(() => {
@@ -92,9 +104,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const selectRegister = useCallback(async (registerId: string) => {
     if (!session) throw new Error(t("auth.switchFailure"));
     protectPayments();
-    const register = await api.staffAccess.selectRegister(registerId);
-    if (register.storeId !== session.selectedStore?.id || !register.active) throw new Error(t("pos.checkRegister"));
-    apply({ ...session, register });
+    const previous = authTokens.get("merchant");
+    try {
+      const register = await api.staffAccess.selectRegister(registerId);
+      if (register.storeId !== session.selectedStore?.id || !register.active || previous !== authTokens.get("merchant")) {
+        throw new Error(t("pos.checkRegister"));
+      }
+      apply({ ...session, register });
+    } catch (error) {
+      if (previous !== authTokens.get("merchant")) throw error;
+      const confirmed = await api.auth.current().catch(() => {
+        setUnavailable(true);
+        throw error;
+      });
+      if (previous !== authTokens.get("merchant")) throw error;
+      apply(confirmed);
+      if (!confirmed?.register?.active || confirmed.register.id !== registerId) throw error;
+    } finally {
+      if (previous === authTokens.get("merchant")) authTokens.refreshPeers("merchant");
+    }
   }, [session, t, protectPayments, apply]);
 
   const switchStaff = useCallback(async (userId: string, pin: string) => {

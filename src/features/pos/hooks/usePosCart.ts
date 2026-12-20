@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DiscountInput, OrderItemModifier, PaymentMethod, Product, StoreSettings } from "@/types";
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
-import { acceptedKey, loadDraft, saveDraft, type TicketDraft } from "@/services/ticketStorage";
+import { acceptedKey, completionKey, hasTender, loadDraft, pendingCheckout, pendingHold, saveDraft, type TicketDraft } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
   addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
@@ -32,7 +32,7 @@ function paymentOptions(settings?: StoreSettings["payments"]) {
 export function usePosCart(scope: string, sessionId?: string, settings?: StoreSettings["payments"]) {
   const [initial] = useState(() => restore(scope));
   const [draft, setDraft] = useState(initial.draft);
-  const paidVersion = useRef(initial.draft.payments.length ? initial.draft.commandId : undefined);
+  const paidVersion = useRef(hasTender(initial.draft) ? initial.draft.commandId : undefined);
   const [stale, setStale] = useState(false);
   const [storageFailed, setStorageFailed] = useState(initial.invalid);
   const [previous, setPrevious] = useState<TicketDraft>();
@@ -46,7 +46,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const cashReceived = readMoney(cashText) ?? 0;
   const changeDue = cashChangeDue(remainingDue, cashReceived);
   const locked = payments.length > 0;
-  const paidCash = cashReceived > 0;
+  const paidCash = !!cashText;
   const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
   const snapshot: PosCartSnapshot = { ...draft, paymentMethod: "cash", cashReceived, changeDue };
   const policy = {
@@ -59,7 +59,14 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
 
   useLayoutEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.key === acceptedKey(scope) && paidVersion.current) setStale(true);
+      if (event.key === completionKey(scope) && paidVersion.current && event.newValue?.endsWith("." + paidVersion.current)) {
+        paidVersion.current = undefined;
+        setDraft(emptyTicket());
+        setStale(false);
+        setPrevious(undefined);
+      } else if (event.key === acceptedKey(scope) && paidVersion.current) {
+        setStale(true);
+      }
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
@@ -69,12 +76,21 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     if (initial.invalid || stale) return;
     try {
       saveDraft(scope, draft, paidVersion.current);
-      paidVersion.current = payments.length ? draft.commandId : undefined;
+      paidVersion.current = hasTender(draft) ? draft.commandId : undefined;
       setStorageFailed(false);
     } catch { setStorageFailed(true); }
   }, [scope, draft, payments.length, initial.invalid, stale]);
 
+  const canEdit = () => {
+    try {
+      return !stale && !pendingCheckout(scope) && !pendingHold(scope);
+    } catch {
+      setStorageFailed(true);
+      return false;
+    }
+  };
   const mutate = (change: (d: TicketDraft) => Partial<TicketDraft>) => {
+    if (!canEdit()) return;
     const commandId = createClientId();
     setDraft(current => ({ ...current, cashSessionId: current.cashSessionId ?? sessionId, ...change(current), previousCommandId: current.commandId, commandId }));
   };
@@ -96,7 +112,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     setPrevious(draft);
   };
   const addSplitPayment = (payment: PendingPayment) => {
-    if (!enabled.includes(payment.method) || paidCash || payment.amount <= 0 || payment.amount > remainingDue
+    if (!canEdit() || !enabled.includes(payment.method) || paidCash || payment.amount <= 0 || payment.amount > remainingDue
       || !Number.isFinite(payment.amount) || cents(payment.amount) / 100 !== payment.amount
       || (payment.method === "card" && !payment.terminalConfirmed)
       || (payments.length >= 9 && payment.amount < remainingDue) || payments.length >= 10) return false;
@@ -124,7 +140,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     setQuantity: (key: string, quantity: number) => editLines(current => current.map(line => line.key === key ? { ...line, quantity } : line)),
     removeLine, clearCart: reset, restoreSnapshot,
     acceptPrices: (reviewed: CartLine[]) => editLines(() => reviewed),
-    undo: previous && !locked && !paidCash ? () => { setDraft(previous); setPrevious(undefined); } : undefined,
+    undo: previous && !locked && !paidCash ? () => { if (canEdit()) { setDraft(previous); setPrevious(undefined); } } : undefined,
     applyOrderDiscount: (value?: DiscountInput) => {
       if (!locked && !paidCash) mutate(() => ({ orderDiscount: value }));
     },

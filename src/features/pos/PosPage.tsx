@@ -159,18 +159,32 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     return problem || missing || updated.some((m, i) => m.priceDelta !== line.modifiers[i].priceDelta)
       ? [{ line, next, unavailable: missing || problem === "unavailable" }] : [];
   });
-  const blocked = busy || scans > 0 || productQuery.isError || checkout.reviewPrice || changes.length > 0
-    || cart.sessionChanged || cart.storageFailed || network.status === "offline";
+  const blocked = busy || scans > 0 || !productQuery.isSuccess || checkout.reviewPrice || changes.length > 0
+    || cart.sessionChanged || cart.storageFailed || network.status === "offline"
+    || cart.lines.some(line => line.product.modifierGroupIds.length) && !modifiers.isSuccess;
   const canComplete = cart.canComplete && !blocked;
 
+  // The scanner can read another label while a required choice is on screen.
+  const options = useRef<{ done: Promise<void>; resolve: () => void }>();
+  const closeOptions = () => {
+    setModifierProduct(null);
+    requestAnimationFrame(() => {
+      options.current?.resolve();
+      options.current = undefined;
+      searchInputRef.current?.focus({ preventScroll: true });
+    });
+  };
   const onProductClick = (product: Product) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
     if (!lineAvailable(product, cart.lines, 1)) { toast.error(t("pos.stock.out")); return; }
     if (product.modifierGroupIds.length) {
       if (!modifiers.data) { void modifiers.refetch(); toast.error(t("common.loading")); return; }
+      let resolve!: () => void;
+      const done = new Promise<void>(finish => { resolve = finish; });
+      options.current = { done, resolve };
       setModifierProduct(product);
-      return;
+      return done;
     }
     cart.addProduct(product);
   };
@@ -178,7 +192,10 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const active = useRef(true);
   const choose = useRef(onProductClick);
   choose.current = onProductClick;
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; options.current?.resolve(); };
+  }, []);
   const handleScanCode = (text: string) => {
     const code = toWesternDigits(text).trim();
     if (!code || !session || busy) return;
@@ -186,11 +203,14 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     const match = catalog.codes.get(code.toLowerCase());
     setSearch("");
     scanQueue.current = scanQueue.current.then(async () => {
+      if (options.current) await options.current.done;
+      if (!active.current) return;
       const item = match === undefined ? await api.products.findByCode(code) : match;
       if (!active.current) return;
       if (item && item.storeId === storeId) {
         if (!catalog.byId.has(item.id)) void productQuery.refetch();
-        choose.current(item);
+        if (options.current) await options.current.done;
+        if (active.current) await choose.current(item);
       } else {
         setSearch(code);
         if (match === null) toast.warning(t("pos.scan.multiple"));
@@ -278,7 +298,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
         <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
         <ProductGrid categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
           onScanCode={handleScanCode} searchInputRef={searchInputRef} money={money} />
-        <CartPanel cart={{ ...cart, canComplete }} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete}
+        <CartPanel cart={{ ...cart, canComplete }} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
             if (needsApproval) setApproval("hold");
@@ -286,8 +306,8 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
           }}
           onClear={() => { cart.clearCart(); checkout.dismissReview(); focusSearch(); toast.success(t("pos.cartVoided")); }} />
       </div>
-      {modifierProduct && <ModifierDialog product={modifierProduct} groups={modifiers.data ?? []} onClose={() => setModifierProduct(null)}
-        onConfirm={options => { cart.addProduct(modifierProduct, options); setModifierProduct(null); searchInputRef.current?.focus(); }} />}
+      {modifierProduct && <ModifierDialog product={modifierProduct} groups={modifiers.data ?? []} onClose={closeOptions}
+        onConfirm={choices => { cart.addProduct(modifierProduct, choices); closeOptions(); }} />}
       {heldOpen && !held.isSuccess && <Dialog open onOpenChange={setHeldOpen}>
         <DialogContent>
           <DialogTitle>{t("pos.heldCarts")}</DialogTitle>
@@ -305,7 +325,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       {needsRegister && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")} />}
       {shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         submitting={openSession.isPending} onSubmit={(openingFloat, note) => openSession.mutate({ openingFloat, note })} />}
-      {lastReceipt && <ReceiptDialog key={lastReceipt.id} order={lastReceipt} autoPrint={store?.settings?.receipt.autoPrint ?? false}
+      {lastReceipt && store && <ReceiptDialog key={lastReceipt.id} order={lastReceipt} autoPrint={store?.settings?.receipt.autoPrint ?? false}
         onClose={() => { setLastReceipt(null); focusSearch(); }} />}
     </div>
   );

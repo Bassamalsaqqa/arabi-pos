@@ -32,6 +32,12 @@ export function acceptedCommand(scope: string) {
 
 // Unpaid drafts stay in their tab. Recorded tenders must survive the tab closing.
 export const acceptedKey = (scope: string) => scope + ".accepted";
+export const completionKey = (scope: string) => scope + ".completed";
+export const hasTender = (draft: TicketDraft) => !!(draft.payments.length || draft.cashText || draft.terminal?.terminalConfirmed);
+
+function completed(scope: string, commandId: string) {
+  return localStorage.getItem(completionKey(scope))?.endsWith("." + commandId) ?? false;
+}
 
 function readDraft(raw: string | null): TicketDraft | null {
   if (!raw) return null;
@@ -41,7 +47,10 @@ function readDraft(raw: string | null): TicketDraft | null {
 }
 
 export function loadDraft(scope: string) {
-  return readDraft(sessionStorage.getItem(draftKey(scope))) ?? readDraft(localStorage.getItem(acceptedKey(scope)));
+  const own = readDraft(sessionStorage.getItem(draftKey(scope)));
+  if (own && !completed(scope, own.commandId)) return own;
+  const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
+  return accepted && !completed(scope, accepted.commandId) ? accepted : null;
 }
 
 export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: string) {
@@ -50,9 +59,12 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   const owns = accepted && [draft.commandId, draft.previousCommandId].includes(accepted.commandId);
   if (!draft.lines.length) {
     sessionStorage.removeItem(draftKey(scope));
+    if (previousAccepted && accepted?.commandId === previousAccepted) localStorage.removeItem(acceptedKey(scope));
     return;
   }
-  if (draft.payments.length && accepted && !owns) throw new Error("A recorded tender changed in another tab");
+  if (completed(scope, draft.commandId)) throw new Error("Checkout already completed");
+  const protectedTender = hasTender(draft);
+  if (protectedTender && accepted && !owns) throw new Error("A recorded tender changed in another tab");
   const lines = draft.lines.map(({ product, ...line }) => ({
     ...line, product: {
       id: product.id, storeId: product.storeId, categoryId: product.categoryId,
@@ -61,7 +73,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
     },
   }));
   const raw = JSON.stringify({ ...draft, lines });
-  if (draft.payments.length) {
+  if (protectedTender) {
     localStorage.setItem(acceptedKey(scope), raw);
     sessionStorage.removeItem(draftKey(scope));
   } else {
@@ -82,6 +94,7 @@ export function pendingCheckout(scope: string): PendingCheckout | null {
 
 export function startCheckout(scope: string, input: CreateOrderInput): PendingCheckout {
   if (pendingCheckout(scope)) throw new Error("Pending checkout");
+  if (input.idempotencyKey && completed(scope, input.idempotencyKey)) throw new Error("Checkout already completed");
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   if (accepted && accepted.commandId !== input.idempotencyKey) throw new Error("Reconcile the recorded tender first");
   const { approvalToken: _approval, idempotencyKey, ...command } = input;
@@ -99,12 +112,15 @@ export function finishCheckout(scope: string, key: string, posted: boolean) {
   const ownDraft = readDraft(sessionStorage.getItem(draftKey(scope)));
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   const match = (draft: TicketDraft | null) => !!draft && key.endsWith("." + draft.commandId);
+  const original = posted && pending?.idempotencyKey === key && localStorage.getItem(completionKey(scope)) !== key;
   if (posted) {
+    // Publish before clearing. The posting tab may have lost the response while a peer recovered it.
+    if (original) localStorage.setItem(completionKey(scope), key);
     if (match(ownDraft)) sessionStorage.removeItem(draftKey(scope));
     if (match(accepted)) localStorage.removeItem(acceptedKey(scope));
   }
   if (pending?.idempotencyKey === key) localStorage.removeItem(pendingKey(scope));
-  return !ownDraft || match(ownDraft);
+  return { clear: ownDraft ? match(ownDraft) : !accepted || match(accepted), original };
 }
 
 export function unsettledTicket(scope: string) {

@@ -8,6 +8,7 @@ use App\Models\Register;
 use App\Models\Store;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class RegisterController extends Controller
@@ -65,10 +66,18 @@ class RegisterController extends Controller
     public function select(Request $request, Store $store): JsonResponse
     {
         $data = $request->validate(['registerId' => ['required', 'string', 'ulid']]);
-        $register = $store->registers()->whereKey($data['registerId'])->where('active', true)->firstOrFail();
-        $request->user()->currentAccessToken()->forceFill(['register_id' => $register->id])->save();
-        $register->update(['last_seen_at' => now()]);
-        $this->audit($request, $store, 'register.selected', $register);
+        $register = DB::transaction(function () use ($store, $request, $data) {
+            $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $token = $request->user()->tokens()->whereKey($request->user()->currentAccessToken()->id)->lockForUpdate()->first();
+            abort_unless($token, 401);
+            $register = $store->registers()->whereKey($data['registerId'])->where('active', true)->lockForUpdate()->firstOrFail();
+            $token->forceFill(['register_id' => $register->id])->save();
+            $request->user()->withAccessToken($token);
+            $register->update(['last_seen_at' => now()]);
+            $this->audit($request, $store, 'register.selected', $register);
+
+            return $register;
+        }, 3);
 
         return response()->json(['data' => $this->data($register)]);
     }

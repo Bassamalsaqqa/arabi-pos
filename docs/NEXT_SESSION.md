@@ -8,6 +8,7 @@ Three local migrations link drawer documents, backfill attributable cash entries
 The drawer, supplier bills, expenses and customer accounts now share scoped retry handling. Collection copies use the saved receipt and reversals retain their source.
 Owner reports share the store day and signed entries with receipt search and the accountant CSV. Check frozen receipt details, separate matching amounts for split payments and prior-day voids. New posting snapshots require migrations before deploying the UI.
 Switching branch replaces the access token and clears the old branch’s data. Test inactive staff, lost access and expired approval before opening another till.
+A payment survives a closed tab. Resolving a pending checkout clears the original ticket across tabs. Confirm that a lost register response refreshes the device before accepting money.
 The print audit records a request. The browser cannot confirm paper delivery. Check the 58 mm and 80 mm templates on the shop printers.
 Use `npm run test:e2e` with the private SQLite fixture, then the release checklist. Hardware, fiscal documents, offline sales and provider activation remain outside this local review.
 

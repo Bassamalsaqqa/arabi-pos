@@ -19,6 +19,7 @@ import { PaymentDialog } from "./PaymentDialog";
 interface CartPanelProps {
   cart: PosCart;
   busy: boolean;
+  acceptTender: boolean;
   heldCount?: number;
   onHold: () => void;
   onResume: () => void;
@@ -26,7 +27,7 @@ interface CartPanelProps {
   onComplete: () => void;
 }
 
-export function CartPanel({ cart, busy, heldCount, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ cart, busy, acceptTender, heldCount, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "payment" | "note" | "quantity" | "discount">();
@@ -42,7 +43,7 @@ export function CartPanel({ cart, busy, heldCount, onHold, onResume, onClear, on
   const hasCash = cart.enabled.includes("cash");
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
-  const canClear = !cart.locked && count > 0 && !busy;
+  const canClear = !locked && count > 0;
   const canHold = count > 0 && !locked && !cart.heldLabel;
   const key = target?.key;
 
@@ -111,7 +112,7 @@ export function CartPanel({ cart, busy, heldCount, onHold, onResume, onClear, on
             </article>
           );
         })}
-        {cart.undo && <Button variant="outline" className="sticky bottom-1 mx-auto flex min-h-11" onClick={cart.undo}><Undo2 />{t("pos.undoRemove")}</Button>}
+        {cart.undo && <Button disabled={busy} variant="outline" className="sticky bottom-1 mx-auto flex min-h-11" onClick={cart.undo}><Undo2 />{t("pos.undoRemove")}</Button>}
         {cart.note && <p className="px-3 py-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{cart.note}</p>}
         {cart.locked && <p className="px-3 py-2 text-sm">{t("pos.split.paid")} <bdi>{money(cart.paidSoFar)}</bdi> · {t("common.total")} <bdi>{money(cart.total)}</bdi></p>}
       </div>
@@ -133,13 +134,15 @@ export function CartPanel({ cart, busy, heldCount, onHold, onResume, onClear, on
               <Banknote className="size-5" />{t("pos.cashTender")}
             </label>
             <AmountInput id="cash-received" className="h-12 text-xl font-semibold" value={cart.cashText} placeholder="0.00"
-              disabled={busy} onValueChange={cart.setCashReceived} onFocus={event => event.target.select()}
+              disabled={!acceptTender} onValueChange={cart.setCashReceived} onFocus={event => event.target.select()}
               onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
-            <NumericKeypad value={cart.cashText} onChange={cart.setCashReceived} triggerClassName="size-11" />
+            <NumericKeypad disabled={!acceptTender} value={cart.cashText} onChange={cart.setCashReceived} triggerClassName="size-11" />
           </div>
+          {!acceptTender && !busy && cart.paidCash &&
+            <Button variant="outline" className="whitespace-normal" onClick={() => cart.setCashReceived("")}>{t("pos.clearTender")}</Button>}
           <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
-              <button key={amount} type="button" className="cash-chip" disabled={busy}
+              <button key={amount} type="button" className="cash-chip" disabled={!acceptTender}
                 aria-pressed={cart.cashReceived === amount} onClick={() => cart.setCashReceived(amount)}>
                 {index === 0 ? (locale === "ar" ? "بالضبط" : "Exact amount") : <bdi className="num">{money(amount)}</bdi>}
               </button>)}
@@ -153,7 +156,7 @@ export function CartPanel({ cart, busy, heldCount, onHold, onResume, onClear, on
           <button type="button" className="pos-action-secondary" disabled={!canHold} onClick={onHold}>
             <CirclePause />{t("pos.holdCart")}
           </button>
-          <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.paidCash || !cart.enabled.length}
+          <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.paidCash || (!cart.locked && (!acceptTender || !cart.enabled.length))}
             onClick={() => setDialog("payment")}><Wallet />{t("pos.otherMethods")}{cart.locked && <bdi>({cart.payments.length})</bdi>}</button>
           <button type="button" className="pos-action-secondary" disabled={!canClear} onClick={() => setDialog("clear")}>
             <Trash2 />{t(cart.heldLabel ? "pos.returnHeld" : "pos.clearCart")}
@@ -161,7 +164,7 @@ export function CartPanel({ cart, busy, heldCount, onHold, onResume, onClear, on
         </div>
       </div>
 
-      {dialog === "payment" && <PaymentDialog cart={cart} close={close} />}
+      {dialog === "payment" && <PaymentDialog cart={cart} acceptTender={acceptTender && !busy} close={close} />}
       {dialog === "discount" && <DiscountDialog open title={key ? t("pos.discount") + " · " + catalogName(target!.product, locale) : t("pos.discount")}
         current={key ? target?.discount : cart.orderDiscount} maximumFixed={target ? lineTotal(target) : cart.lines.reduce((sum, line) => sum + cents(lineNetTotal(line)), 0) / 100}
         onClose={close} onApply={value => {

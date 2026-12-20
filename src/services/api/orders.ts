@@ -7,6 +7,7 @@ import { orders, products, categories, heldOrders, customers, customerDebts, cus
 import { getCurrentStore, getCurrentUser, getCurrentStoreId, ok, uid } from "./_utils";
 
 export interface CreateOrderInput {
+  expectedRegisterId?: string | null;
   heldOrderId?: string;
   idempotencyKey?: string;
   approvalToken?: string;

@@ -82,6 +82,27 @@ class RegisterStaffAccessApiTest extends TestCase
         $this->assertDatabaseCount('cash_sessions', 0);
     }
 
+    public function test_checkout_and_hold_refuse_an_earlier_selected_register_after_a_lost_selection_response(): void
+    {
+        [$store, , $token, , , $product] = $this->fixture();
+        $first = $this->registerAndSelect($token);
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())
+            ->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data.id');
+        $second = $store->registers()->create(['name' => 'Side counter', 'code' => 'POS-2', 'active' => true]);
+        $this->postJson('/api/v1/registers/select', ['registerId' => $second->id])->assertOk();
+        $ticket = ['items' => [['productId' => $product->id, 'quantity' => 1]], 'expectedRegisterId' => $first];
+        $sale = $ticket + ['cashSessionId' => $session, 'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]]];
+        $this->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/orders', $sale)
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
+        $this->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/held-orders', $ticket + ['paymentMethod' => 'cash'])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
+        $this->assertDatabaseCount('held_orders', 0);
+        $this->assertDatabaseCount('orders', 0);
+        $sale['expectedRegisterId'] = $second->id;
+        $this->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/orders', $sale)
+            ->assertCreated()->assertJsonPath('data.registerId', $second->id);
+    }
+
     public function test_pin_switch_rotates_token_and_rebinds_register_and_role(): void
     {
         [$store, , $ownerToken, , $cashier] = $this->fixture();

@@ -273,6 +273,8 @@ const ar = {
   "receipt.printFromApp": "لطباعة هذا الإيصال، استخدم زر الطباعة داخل التطبيق.",
   "pos.optionsUnavailable": "بعض الخيارات المطلوبة غير متاحة. راجع إعدادات الصنف.",
   "pos.optionRange": "من {min} إلى {max}",
+  "pos.clearTender": "أعد النقد للزبون وامسح المبلغ",
+  "pos.blockedPayment": "راجع الفاتورة والاتصال قبل استلام دفعة أخرى.",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -1357,6 +1359,8 @@ const en: Record<TranslationKey, string> = {
   "receipt.printFromApp": "Use the print button in the app to print this receipt.",
   "pos.optionsUnavailable": "Some required options are unavailable. Check the product settings.",
   "pos.optionRange": "{min} to {max}",
+  "pos.clearTender": "Return cash and clear the amount",
+  "pos.blockedPayment": "Check the ticket and connection before taking another payment.",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

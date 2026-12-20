@@ -4,6 +4,7 @@ import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart"
 import { getCurrentStoreId, getCurrentUserId, ok, uid } from "./_utils";
 
 export interface CreateHeldOrderInput {
+  expectedRegisterId?: string | null;
   approvalToken?: string;
   idempotencyKey: string;
   items: Array<{

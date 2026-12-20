@@ -42,7 +42,7 @@ class CheckoutService
                 return [$existing->load(['items.modifiers', 'payments']), false];
             }
 
-            RegisterContext::forUser($user, $store, true);
+            RegisterContext::forTicket($user, $store, $input);
             $session = CashSession::query()->where('store_id', $store->id)->whereKey($input['cashSessionId'])
                 ->where('status', 'open')->lockForUpdate()->first();
             if (! $session) {

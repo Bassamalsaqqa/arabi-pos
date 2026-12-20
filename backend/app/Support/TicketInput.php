@@ -11,6 +11,7 @@ final class TicketInput
     public static function rules(): array
     {
         return [
+            'expectedRegisterId' => ['sometimes', 'nullable', 'string', 'ulid'],
             'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.expectedUnitPrice' => ['sometimes', 'numeric', Money::AMOUNT],
             'items.*.productId' => ['required', 'string'], 'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],

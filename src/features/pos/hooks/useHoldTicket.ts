@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { CreateHeldOrderInput } from "@/services/api/heldOrders";
@@ -17,6 +18,7 @@ function restore(scope: string) {
 export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
   const { t } = useI18n();
   const qc = useQueryClient();
+  const { register, refreshSession } = useAuth();
   const [state, setState] = useState(() => restore(scope));
   const attempted = useRef(false);
   const lock = useRef(false);
@@ -42,6 +44,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
         if (pendingHold(scope)?.idempotencyKey === input.idempotencyKey) localStorage.removeItem(holdKey(scope));
         void qc.invalidateQueries({ queryKey: ["products"] });
         void qc.invalidateQueries({ queryKey: ["registers"] });
+        if (error instanceof ApiError && error.fields?.register) void refreshSession().catch(() => undefined);
         toast.error(t(error instanceof ApiError && error.fields?.approval ? "pos.checkApproval" : "pos.changedPrice"));
       }
       setState(restore(scope));
@@ -63,7 +66,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
       const saved = pendingHold(scope);
       if (!saved && (!cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length)) return;
       const input: CreateHeldOrderInput = saved ?? {
-        idempotencyKey: cart.commandId,
+        idempotencyKey: cart.commandId, expectedRegisterId: register?.id ?? null,
         items: cart.lines.map(({ product, quantity, modifiers, discount }) => ({
           productId: product.id, expectedUnitPrice: product.price, quantity, discount,
           modifiers: modifiers.map(m => ({ groupId: m.groupId, optionId: m.optionId, expectedDelta: m.priceDelta })),

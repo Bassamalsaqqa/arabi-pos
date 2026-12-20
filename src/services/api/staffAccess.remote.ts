@@ -12,9 +12,11 @@ export const remoteStaffAccessApi = {
     apiRequest<Register>("registers/select", { method: "POST", body: { registerId }, auth: "merchant" }),
   listPinUsers: () => apiRequest<PinUser[]>("staff/pin-users", { auth: "merchant" }),
   switchUser: async (userId: string, pin: string) => {
+    const previous = authTokens.get("merchant");
     const session = await apiRequest<AuthSession & { token: string }>("staff/switch", {
       method: "POST", body: { userId, pin }, auth: "merchant",
     });
+    if (!session.token || authTokens.get("merchant") !== previous || session.user.id !== userId) throw new Error("Staff session changed");
     authTokens.set("merchant", session.token);
     const { token: _token, ...result } = session;
     return result;

@@ -46,7 +46,7 @@ export function useScannerGuard() {
         const burst = capture;
         reset();
         if (!burst || (!burst.prefixed && (burst.target !== target || time - burst.time > 55 ||
-          burst.keys.length < 4 || !/^[\p{L}\p{N}_-]+$/u.test(burst.keys)))) return;
+          !burst.keys || (input(target) && burst.keys.length < 4)))) return;
         consume();
         const modal = document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"]');
         if (!burst.prefixed && input(target)) {
@@ -54,7 +54,8 @@ export function useScannerGuard() {
           Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(target, burst.original);
           target.dispatchEvent(new Event("input", { bubbles: true }));
         }
-        if (burst.keys && !modal && (burst.prefixed || !input(target)) && document.querySelector(".pos-canvas")) {
+        const canScan = !modal || modal.hasAttribute("data-modifier-options");
+        if (burst.keys && canScan && (burst.prefixed || !input(target)) && document.querySelector(".pos-canvas")) {
           window.dispatchEvent(new CustomEvent(scanEvent, { detail: burst.keys }));
         } else {
           toast.warning(t("pos.scan.wrongField"));

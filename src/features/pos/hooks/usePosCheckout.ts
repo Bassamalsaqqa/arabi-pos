@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
@@ -17,6 +18,7 @@ function initialState(scope: string) {
 
 export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined, onCompleted: (order: Order, clear: boolean) => void) {
   const qc = useQueryClient();
+  const { register, refreshSession } = useAuth();
   const { t } = useI18n();
   const [state, setState] = useState(() => initialState(scope));
   const { pending, corrupt } = state;
@@ -28,14 +30,17 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const completed = useRef(onCompleted);
   completed.current = onCompleted;
 
-  const finish = useCallback((command: PendingCheckout, order: Order, recovered: boolean) => {
-    const clear = finishCheckout(scope, command.idempotencyKey, true);
+  const finish = useCallback(async (command: PendingCheckout, order: Order, recovered: boolean) => {
+    const claim = () => finishCheckout(scope, command.idempotencyKey, true);
+    const { clear, original } = navigator.locks
+      ? await navigator.locks.request(pendingKey(scope) + ".receipt", claim)
+      : claim();
     setState({ pending: null, corrupt: false });
     setUnposted(false);
     setReviewPrice(false);
-    completed.current(order, clear);
+    if (original) completed.current(order, clear);
     // Do not pull the entire catalogue again on each sale.
-    if (!recovered) {
+    if (!recovered && original) {
       const sold = new Map<string, number>();
       for (const line of order.items) sold.set(line.productId, (sold.get(line.productId) ?? 0) + Math.round(line.quantity * 1000));
       qc.setQueriesData<Product[]>({ queryKey: ["products", "pos"] }, products => products?.map(product => {
@@ -44,7 +49,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       }));
     }
     for (const key of ["orders", "report", "reports", "dashboard", "inventory", "customers", "debts", "customer-account", "customer-balances", "session", "products"]) {
-      void qc.invalidateQueries({ queryKey: [key], refetchType: recovered && key === "products" ? "active" : "none" });
+      void qc.invalidateQueries({ queryKey: [key], refetchType: (recovered || !original) && key === "products" ? "active" : "none" });
     }
     if (order.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
   }, [scope, qc]);
@@ -52,7 +57,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const send = async (command: PendingCheckout, approvalToken?: string) => {
     try {
       const order = await api.orders.create({ ...command, approvalToken });
-      finish(command, order, false);
+      await finish(command, order, false);
     } catch (error) {
       const { fields, status } = error as { status?: number; fields?: Record<string, string[]> };
       if (runtimeConfig.apiMode === "mock" || (error instanceof ApiError && status === 422 && fields && !fields.idempotencyKey)) {
@@ -65,7 +70,10 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
           void qc.invalidateQueries({ queryKey: ["products"] });
           void qc.invalidateQueries({ queryKey: ["modifierGroups"] });
         }
-        if (fields?.register) void qc.invalidateQueries({ queryKey: ["registers"] });
+        if (fields?.register) {
+          void qc.invalidateQueries({ queryKey: ["registers"] });
+          void refreshSession().catch(() => undefined);
+        }
         if (fields?.cashSessionId) void qc.invalidateQueries({ queryKey: ["session"] });
         if (fields?.customerId || fields?.payments) void qc.invalidateQueries({ queryKey: ["customers"] });
         if (fields?.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
@@ -87,7 +95,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     checked.current = command.idempotencyKey;
     try {
       const order = await api.orders.checkoutResult(command.idempotencyKey, command.cashSessionId);
-      if (order) finish(command, order, true);
+      if (order) await finish(command, order, true);
       else setUnposted(true);
     } catch {
       toast.error(t("pos.lookupFailed"));
@@ -115,13 +123,15 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     try {
       const execute = async () => {
         const saved = pendingCheckout(scope);
-        if (cart?.payments.length && acceptedCommand(scope) !== cart.commandId) throw new Error("Recorded payment changed");
+        if (cart && (cart.payments.length || cart.cashReceived > 0) && acceptedCommand(scope) !== cart.commandId) throw new Error("Recorded payment changed");
         if (saved && cart) {
           setState({ pending: saved, corrupt: false });
           return;
         }
         if (!cart && (!saved || !unposted || saved.idempotencyKey !== pending?.idempotencyKey)) return;
-        const command = saved ?? startCheckout(scope, buildPosOrderInput(cart!, userId, sessionId!, cart?.commandId));
+        const command = saved ?? startCheckout(scope, {
+          ...buildPosOrderInput(cart!, userId, sessionId!, cart?.commandId), expectedRegisterId: register?.id ?? null,
+        });
         checked.current = "";
         await send(command, approvalToken);
       };

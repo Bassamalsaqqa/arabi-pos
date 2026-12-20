@@ -14,6 +14,7 @@ interface NumericKeypadProps {
   triggerLabel?: string;
   /** Visual size of the trigger. Defaults to "icon". */
   triggerClassName?: string;
+  disabled?: boolean;
 }
 
 /**
@@ -26,6 +27,7 @@ export function NumericKeypad({
   allowDecimal = true,
   triggerLabel,
   triggerClassName,
+  disabled,
 }: NumericKeypadProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -57,12 +59,13 @@ export function NumericKeypad({
   ];
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open && !disabled} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
           variant="outline"
           size="icon"
+          disabled={disabled}
           aria-label={triggerLabel ?? t("pos.keypad.open")}
           className={cn("h-10 w-10 shrink-0", triggerClassName)}
         >

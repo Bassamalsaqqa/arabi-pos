@@ -1,0 +1,232 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { base, shop, visit } from "./shop";
+
+async function prepare(request: APIRequestContext, page: Page, autoPrint = false) {
+  const { headers, session } = await shop(request);
+  const post = async (path: string, data: object) => {
+    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).data;
+  };
+  const drawer = await post("/cash-sessions", { openingFloat: 0 });
+  const category = await post("/categories", { name: "Beverages" });
+  const product = await post("/products", { name: "Still water", price: 3, cost: 1, unit: "piece", barcode: "003300",
+    productType: "retail_item", modifierGroupIds: [], active: true, trackStock: true, stockQty: 1,
+    lowStockThreshold: 1, categoryId: category.id });
+  if (autoPrint) {
+    const settings = (await (await request.get(base + "/store/settings", { headers })).json()).data;
+    settings.receipt.autoPrint = true;
+    const saved = await request.patch(base + "/store/settings", { data: { settings }, headers });
+    expect(saved.ok()).toBeTruthy();
+  }
+  await visit(page, session.token, "/pos");
+  await expect(page.locator(".pos-canvas > [role=status]")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Still water/ }).click();
+  await expect(page.locator(".till-lines article")).toHaveCount(1);
+  const stats = async () => (await (await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers })).json()).data;
+  return { session, headers, product, stats, post };
+}
+
+function pause() {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  return { gate, release };
+}
+
+test("cash entry is immutable while the post is in flight, including the on-screen keypad", async ({ request, page }) => {
+  const { stats } = await prepare(request, page);
+  const sale = pause();
+  const posted = pause();
+  await page.route("**/api/v1/orders", async route => {
+    const response = await route.fetch();
+    posted.release();
+    await sale.gate;
+    await route.fulfill({ response });
+  });
+  await page.locator("#cash-received").fill("10.00");
+  await page.locator(".pos-action-primary").click();
+  await posted.gate;
+  try {
+    await expect(page.getByRole("button", { name: "Open numeric keypad" })).toBeDisabled({ timeout: 1000 });
+    await expect(page.locator("#cash-received")).toBeDisabled();
+    await page.keyboard.press("F8");
+  } finally {
+    sale.release();
+  }
+  await expect(page.locator("[data-receipt]")).toContainText("7.00");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".till-lines article")).toHaveCount(0);
+  await expect(page.locator(".pos-action-primary")).toBeDisabled();
+  expect(await stats()).toMatchObject({ orders: 1, totalSales: 3 });
+});
+
+for (const lost of [true, false]) {
+  test(`a second tab recovers a posted cash ticket once, original response ${lost ? "dropped" : "delivered"}`, async ({ page, request, context }) => {
+    await context.addInitScript(() => {
+      window.print = () => {
+        localStorage.setItem("test.prints", String(Number(localStorage.getItem("test.prints")) + 1));
+        window.dispatchEvent(new Event("afterprint"));
+      };
+    });
+    const { stats, session } = await prepare(request, page, true);
+    const sale = pause();
+    const posted = pause();
+    await page.route("**/api/v1/orders", async route => {
+      const response = await route.fetch();
+      posted.release();
+      await sale.gate;
+      if (lost) return route.abort("failed");
+      await route.fulfill({ response });
+    });
+    await page.locator("#cash-received").fill("10.00");
+    await page.locator(".pos-action-primary").click();
+    await posted.gate;
+    const other = await context.newPage();
+    const settings = pause();
+    if (lost) await other.route("**/api/v1/store", async route => {
+      await settings.gate;
+      await route.continue();
+    });
+    try {
+      await visit(other, session.token, "/pos");
+      await expect.poll(() => other.evaluate(() => Object.keys(localStorage).some(key => key.endsWith(".pending")))).toBe(false);
+      settings.release();
+      await expect(other.locator("[data-receipt]")).toContainText("7.00");
+    } finally {
+      settings.release();
+      sale.release();
+    }
+    await expect.poll(() => other.evaluate(() => localStorage.getItem("test.prints"))).toBe("1");
+    await expect(page.locator(".till-lines article")).toHaveCount(0);
+    await expect(page.locator(".pos-action-primary")).toBeDisabled();
+    await page.keyboard.press("F8");
+    await page.reload();
+    await expect(page.locator(".till-products")).toBeVisible();
+    await expect(page.locator(".till-lines article")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("test.prints"))).toBe("1");
+    expect(await stats()).toMatchObject({ orders: 1, totalSales: 3 });
+    await other.close();
+  });
+}
+
+test("a fresh tab keeps counted cash if the first post never arrived and the saved retry is rejected", async ({ page, request, context }) => {
+  const { session, headers, product, stats } = await prepare(request, page);
+  await page.route("**/api/v1/orders", route => route.abort("failed"));
+  await page.locator("#cash-received").fill("10.00");
+  await page.locator(".pos-action-primary").click();
+  await expect(page.getByRole("dialog")).toContainText("Sale awaiting confirmation");
+  await page.close();
+  const changed = await request.patch(base + "/products/" + product.id, { headers, data: { price: 3.2 } });
+  expect(changed.ok(), await changed.text()).toBeTruthy();
+  const fresh = await context.newPage();
+  await visit(fresh, session.token, "/pos");
+  await fresh.getByRole("button", { name: "Retry the same sale" }).click();
+  await expect(fresh.getByRole("dialog")).toBeHidden();
+  await expect(fresh.locator(".till-lines")).toContainText("Still water");
+  await expect(fresh.locator("#cash-received")).toHaveValue("10.00");
+  await expect(fresh.locator(".pos-action-primary")).toBeDisabled();
+  await expect(fresh.getByRole("main")).toContainText("3.20");
+  expect(await stats()).toMatchObject({ orders: 0 });
+});
+
+test("stock or connection problems block new tenders and allow corrections to existing ones", async ({ page, request, context }) => {
+  await prepare(request, page);
+  const methods = page.getByRole("button", { name: "Other methods" });
+  await page.getByRole("button", { name: /Increase quantity Still water/ }).click();
+  await expect(page.getByRole("main")).toContainText("availability changed");
+  await expect(methods).toBeDisabled();
+  await expect(page.locator("#cash-received")).toBeDisabled();
+  await page.getByRole("button", { name: /Decrease quantity Still water/ }).click();
+  await methods.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("#split-amount").fill("1.00");
+  await dialog.getByRole("checkbox").check();
+  await context.setOffline(true);
+  await expect(dialog.getByRole("button", { name: /Record payment/ })).toBeDisabled();
+  await context.setOffline(false);
+  await expect(dialog.getByRole("button", { name: /Record payment/ })).toBeEnabled();
+  await dialog.getByRole("button", { name: /Record payment/ }).click();
+  await context.setOffline(true);
+  await methods.click();
+  await expect(dialog.getByRole("button", { name: /Remove.*Card/ })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: /Record payment/ })).toBeDisabled();
+  await context.setOffline(false);
+});
+
+test("short and punctuated keyboard scans do not activate the focused sale button", async ({ page, request }) => {
+  const { stats } = await prepare(request, page);
+  await page.getByRole("button", { name: "Exact amount" }).click();
+  for (const code of ["123", "AB.12", "A/B1"]) {
+    await page.locator(".pos-action-primary").focus();
+    await page.keyboard.type(code, { delay: 10 });
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".pos-action-primary")).toBeEnabled();
+    await expect(page.locator(".till-products input").first()).toHaveValue(code);
+  }
+  expect(await stats()).toMatchObject({ orders: 0 });
+});
+
+test("a scanner burst pauses at the required option and adds the next product in order", async ({ page, request }) => {
+  const { product, post } = await prepare(request, page);
+  const group = await post("/modifier-groups", { name: "Milk", selectionType: "single", required: true,
+    minSelect: 1, maxSelect: 1, options: [{ name: "Oat milk", priceDelta: 0.25 }] });
+  await post("/products", { name: "Fresh coffee", price: 8, cost: 4, unit: "piece", barcode: "005507",
+    productType: "retail_item", modifierGroupIds: [group.id], active: true, trackStock: true, stockQty: 4,
+    lowStockThreshold: 1, categoryId: product.categoryId });
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^Fresh coffee/ })).toBeVisible();
+  const input = page.locator(".till-products input").first();
+  await input.fill("005507");
+  await input.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Oat milk");
+  await page.keyboard.press("F9");
+  await page.keyboard.type("005507");
+  await page.keyboard.press("Enter");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog.getByText("Oat milk")).toBeVisible({ timeout: 1500 });
+  await dialog.getByRole("button", { name: /Oat milk/ }).click();
+  await dialog.getByRole("button", { name: /Add to ticket/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".till-lines article")).toHaveCount(2);
+  await expect(page.locator(".till-lines article").last()).toContainText("Fresh coffee");
+  await expect(page.locator(".till-amounts")).toContainText("11.25");
+  await expect(input).toBeFocused();
+});
+
+test("sign-out invalidates a matching tab even when the network is disconnected", async ({ page, request, context }) => {
+  const { session } = await prepare(request, page);
+  const peer = await context.newPage();
+  await visit(peer, session.token, "/pos");
+  await expect(peer.locator(".till-products")).toBeVisible();
+  await context.setOffline(true);
+  await page.getByRole("button", { name: /Sign out|Log out/ }).click();
+  await expect(page).toHaveURL(/login/);
+  await expect(peer).toHaveURL(/login/);
+  expect(await peer.evaluate(() => sessionStorage.getItem("pos.remote.merchant-token"))).toBeNull();
+  expect(await peer.evaluate(() => JSON.stringify(localStorage))).not.toContain(session.token);
+  await context.setOffline(false);
+});
+
+test("register selection lost after commit refreshes the displayed device and every matching tab", async ({ page, request, context }) => {
+  const { session, headers, post } = await prepare(request, page);
+  const first = await post("/registers", { name: "Counter A", code: "A" });
+  await post("/registers", { name: "Counter B", code: "B" });
+  const selection = await request.post(base + "/registers/select", { headers, data: { registerId: first.id } });
+  expect(selection.ok()).toBeTruthy();
+  await page.reload();
+  const peer = await context.newPage();
+  await visit(peer, session.token, "/pos");
+  for (const tab of [page, peer]) await expect(tab.getByRole("banner")).toContainText("Counter A");
+  await page.route("**/registers/select", async route => {
+    expect((await route.fetch()).ok()).toBeTruthy();
+    return route.abort("failed");
+  });
+  await page.getByTitle("Register and staff").click();
+  await page.locator("#register-choice").click();
+  await page.getByRole("option", { name: /Counter B/ }).click();
+  await page.getByRole("button", { name: "Use register" }).click();
+  await expect(page.getByRole("banner", { includeHidden: true })).toContainText("Counter B");
+  await peer.bringToFront();
+  await expect(peer.getByRole("banner")).toContainText("Counter B");
+});

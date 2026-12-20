@@ -54,7 +54,7 @@ class HeldOrderController extends Controller
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
         [$order, $created] = DB::transaction(function () use ($request, $store, $checkout, $discounts, $approvals, $data, $key, $hash): array {
             $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $register = RegisterContext::forUser($request->user(), $store, true)?->id;
+            $register = RegisterContext::forTicket($request->user(), $store, $data)?->id;
             if ($existing = $store->heldOrders()->where('idempotency_key', $key)->lockForUpdate()->first()) {
                 if ($existing->held_by_user_id !== $request->user()->id || $existing->register_id !== $register
                     || ! hash_equals($existing->request_hash, $hash)) {

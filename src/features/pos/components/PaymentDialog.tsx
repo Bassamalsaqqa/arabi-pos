@@ -17,7 +17,7 @@ import { TerminalConfirmation } from "./TerminalConfirmation";
 
 const icons = { cash: Banknote, card: CreditCard, debt: UserRound, store_credit: Wallet };
 
-export function PaymentDialog({ cart, close }: { cart: PosCart; close: () => void }) {
+export function PaymentDialog({ cart, close, acceptTender }: { cart: PosCart; close: () => void; acceptTender: boolean }) {
   const { t } = useI18n();
   const money = useMoney();
   const [method, setMethod] = useState<PaymentMethod>(cart.enabled.find(m => m !== "cash") ?? "cash");
@@ -30,7 +30,7 @@ export function PaymentDialog({ cart, close }: { cart: PosCart; close: () => voi
   const applied = cart.payments.filter(p => p.method === method).reduce((sum, p) => sum + cents(p.amount), 0);
   const exceeds = customerMethod && !!cart.customer.data
     && applied + cents(amount) > cents(method === "debt" ? cart.policy.debtCapacity : cart.policy.availableCredit);
-  const valid = amount > 0 && amount <= cart.remainingDue && !exceeds && (!customerMethod || !!cart.customer.data)
+  const valid = acceptTender && amount > 0 && amount <= cart.remainingDue && !exceeds && (!customerMethod || !!cart.customer.data)
     && (method !== "card" || terminal.terminalConfirmed) && cart.enabled.includes(method)
     && cart.payments.length < 10 && (cart.payments.length < 9 || amount === cart.remainingDue);
   const record = () => {
@@ -63,7 +63,8 @@ export function PaymentDialog({ cart, close }: { cart: PosCart; close: () => voi
                 aria-label={t("pos.split.remove") + " " + t(`receipt.method.${p.method}`) + " " + money(p.amount)}><Trash2 /></Button>
             </div>)}
           </div>}
-          {cart.remainingDue > 0 && <>
+          {!acceptTender && <p role="alert" className="text-sm font-medium text-warning">{t("pos.blockedPayment")}</p>}
+          {cart.remainingDue > 0 && <fieldset disabled={!acceptTender} className="space-y-4">
             <div role="group" aria-label={t("pos.split.method")} className="grid grid-cols-2 gap-2">
               {cart.enabled.map(key => {
                 const Icon = icons[key];
@@ -85,7 +86,7 @@ export function PaymentDialog({ cart, close }: { cart: PosCart; close: () => voi
             </div>
             {method === "card" && <TerminalConfirmation value={terminal} onChange={setTerminal} />}
             {(amount > cart.remainingDue || exceeds || failed) && <p className="text-sm text-destructive" role="alert">{t(exceeds ? "pos.checkCredit" : "pos.checkPayment")}</p>}
-          </>}
+          </fieldset>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={close}>{t("common.close")}</Button>

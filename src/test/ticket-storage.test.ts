@@ -33,7 +33,7 @@ describe("register checkout journal", () => {
   });
 
   it("leaves an unrelated basket intact when another tab resolves its pending sale", () => {
-    saveDraft(scope, { ...draft, commandId: "another" });
+    saveDraft(scope, { ...draft, commandId: "another", cashText: "", cashReceived: 0 });
     const saved = startCheckout(scope, input);
     finishCheckout(scope, saved.idempotencyKey, true);
     expect(loadDraft(scope)?.commandId).toBe("another");
@@ -48,6 +48,25 @@ describe("register checkout journal", () => {
     expect(loadDraft(scope)?.payments).toEqual([payment]);
     expect(() => saveDraft(scope, { ...draft, commandId: "separate", payments: [payment] })).toThrow();
     expect(unsettledTicket(scope)).toBe(true);
+  });
+
+  it("preserves counted cash when a new tab retries and the server rejects the sale", () => {
+    saveDraft(scope, draft);
+    const saved = startCheckout(scope, input);
+    sessionStorage.clear();
+    finishCheckout(scope, saved.idempotencyKey, false);
+    expect(loadDraft(scope)).toMatchObject({ commandId: "first", cashText: "1.05" });
+    expect(unsettledTicket(scope)).toBe(true);
+    expect(() => saveDraft(scope, { ...draft, commandId: "other" })).toThrow();
+  });
+
+  it("grants one original receipt and refuses to reopen a resolved command", () => {
+    saveDraft(scope, draft);
+    const saved = startCheckout(scope, input);
+    expect(finishCheckout(scope, saved.idempotencyKey, true)).toEqual({ clear: true, original: true });
+    expect(finishCheckout(scope, saved.idempotencyKey, true)).toEqual({ clear: true, original: false });
+    expect(() => saveDraft(scope, draft)).toThrow();
+    expect(() => startCheckout(scope, input)).toThrow();
   });
 
   it("holds a counted cash draft on its drawer and isolates it from other people", () => {

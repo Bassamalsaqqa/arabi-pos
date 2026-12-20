@@ -120,6 +120,8 @@ Endpoints:
 - `POST /api/v1/staff/approvals` with
   `{ approverUserId, pin, action }` -> `ApprovalGrant`
 
+Sales and holds include the displayed `expectedRegisterId` (null for an unconfigured counter). A mismatch with the token-bound register returns a validation error before posting.
+
 Protected mutations submit an approval token through `X-Approval-Token`.
 
 Invariants:
