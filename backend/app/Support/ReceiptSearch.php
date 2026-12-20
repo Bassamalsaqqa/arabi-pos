@@ -6,11 +6,11 @@ use App\Models\Order;
 use App\Models\Store;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 
 final class ReceiptSearch
 {
@@ -30,15 +30,16 @@ final class ReceiptSearch
             'from' => ['required_with:to', 'string'], 'to' => ['required_with:from', 'string'],
         ]);
         $query = $store->orders()->getQuery()->select('orders.*');
+        $bounds = null;
         if (isset($data['from'])) {
             $from = StoreTime::date($store, $data['from'], 'from');
             $to = StoreTime::date($store, $data['to'], 'to');
             if ($from->greaterThan($to)) {
                 throw ValidationException::withMessages(['from' => ['Start must be on or before end.']]);
             }
-            $query->whereBetween('created_at', StoreTime::rangeBoundsUtc($store, $from, $to));
+            $bounds = StoreTime::rangeBoundsUtc($store, $from, $to);
         } elseif ($request->boolean('today')) {
-            $query->whereBetween('created_at', StoreTime::todayBoundsUtc($store));
+            $bounds = StoreTime::todayBoundsUtc($store);
         }
         foreach (['id' => 'id', 'status' => 'status', 'customerId' => 'customer_id', 'cashierId' => 'cashier_id', 'sessionId' => 'cash_session_id'] as $input => $column) {
             if (isset($data[$input])) {
@@ -46,8 +47,22 @@ final class ReceiptSearch
             }
         }
         $kind = $data['kind'] ?? null;
+        if ($bounds && $kind) {
+            $postings = (new PeriodLedger($store, $bounds))->orders()->selectRaw('o.id AS posting_id, o.entry_sign');
+            $query->joinSub($postings, 'period', 'period.posting_id', '=', 'orders.id')->addSelect('period.entry_sign');
+            if ($kind !== 'posted') {
+                $query->where('period.entry_sign', 1);
+            }
+        } else {
+            if ($bounds) {
+                $query->whereBetween(($data['status'] ?? null) === 'voided' ? 'voided_at' : 'created_at', $bounds);
+            }
+            if ($kind) {
+                $query->whereIn('status', ['completed', 'partially_refunded', 'refunded']);
+            }
+            $query->selectRaw("CASE WHEN status = 'voided' THEN 0 ELSE 1 END AS entry_sign");
+        }
         if ($kind) {
-            $query->whereIn('status', ['completed', 'partially_refunded', 'refunded']);
             if ($kind === 'return') {
                 $query->whereNotNull('refund_of_order_id');
             } elseif ($kind !== 'posted') {
@@ -101,22 +116,22 @@ final class ReceiptSearch
             'id' => $order->id, 'receiptNumber' => $order->receipt_number, 'createdAt' => $order->created_at->toISOString(),
             'cashierName' => $order->cashier_name, 'customerName' => $order->customer_name, 'status' => $order->status,
             'cashSessionId' => $order->cash_session_id, 'refundOfOrderId' => $order->refund_of_order_id, 'total' => $order->total,
-            'refundedAmount' => $order->refunded_amount, 'matchedAmount' => round((float) $order->matched_amount, 2),
+            'refundedAmount' => $order->refunded_amount, 'matchedAmount' => round((float) $order->matched_amount * $order->entry_sign, 2),
             'methods' => $order->payments->pluck('method')->unique()->values(),
         ])->values(), 'control' => $control, 'nextCursor' => $page->nextCursor()?->encode()];
     }
 
-    public static function csv(Builder $query, Store $store, Request $request): JsonResponse
+    public static function csv(Builder $query, Store $store, Request $request): Response
     {
         abort_unless($request->user()->tokenCan('reports.read'), 403);
         $zone = StoreTime::timezone($store);
         $control = self::control($query);
         $csv = new CsvDocument;
         $csv->row(['receiptNumber', 'postedAt', 'cashier', 'customer', 'status', 'kind', 'total', 'matchedAmount', 'currency']);
-        foreach ($query->latest()->orderByDesc('id')->cursor() as $order) {
+        foreach ($query->lazyByIdDesc(1000, 'orders.id', 'id') as $order) {
             $csv->row([$order->receipt_number, CarbonImmutable::instance($order->created_at)->setTimezone($zone)->toIso8601String(),
                 $order->cashier_name, $order->customer_name, $order->status, $order->refund_of_order_id ? 'return' : 'sale',
-                $order->total, (float) $order->matched_amount, $store->currency]);
+                $order->total, (float) $order->matched_amount * $order->entry_sign, $order->seller_snapshot['currency'] ?? 'UNKNOWN']);
         }
 
         return $csv->response('receipts-'.StoreTime::today($store).'.csv', ['control' => $control]);
@@ -124,9 +139,9 @@ final class ReceiptSearch
 
     private static function control(Builder $query): array
     {
-        $total = DB::query()->fromSub($query, 'receipts')->selectRaw("COUNT(*) AS receipts,
-            SUM(CASE WHEN status <> 'voided' THEN total ELSE 0 END) AS sales,
-            SUM(CASE WHEN status <> 'voided' THEN matched_amount ELSE 0 END) AS amount")->first();
+        $total = DB::query()->fromSub($query, 'receipts')->selectRaw('COUNT(*) AS receipts,
+            SUM(entry_sign * total) AS sales,
+            SUM(entry_sign * matched_amount) AS amount')->first();
 
         return ['receipts' => (int) $total->receipts, 'netSales' => round((float) $total->sales, 2), 'matchedAmount' => round((float) $total->amount, 2)];
     }

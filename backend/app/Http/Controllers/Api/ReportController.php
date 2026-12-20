@@ -12,6 +12,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 
 class ReportController extends Controller
 {
@@ -31,7 +32,7 @@ class ReportController extends Controller
         return response()->json(['data' => $this->reports->report($store, $from, $to)]);
     }
 
-    public function dailyCsv(Request $request, Store $store): JsonResponse
+    public function dailyCsv(Request $request, Store $store): Response
     {
         $date = $this->date($request, $store);
         $daily = $this->reports->daily($store, $date, true);
@@ -54,7 +55,7 @@ class ReportController extends Controller
         return $csv->response('daily-report-'.$date->toDateString().'.csv');
     }
 
-    public function rangeCsv(Request $request, Store $store): JsonResponse
+    public function rangeCsv(Request $request, Store $store): Response
     {
         [$from, $to] = $this->rangeDates($request, $store);
         $report = $this->reports->report($store, $from, $to, true);
@@ -82,11 +83,11 @@ class ReportController extends Controller
         return $csv->response('sales-report-'.$from->toDateString().'-'.$to->toDateString().'.csv');
     }
 
-    public function accountantCsv(Request $request, Store $store): JsonResponse
+    public function accountantCsv(Request $request, Store $store): Response
     {
         [$from, $to] = $this->rangeDates($request, $store);
 
-        return AccountantExport::for($store, $from, $to);
+        return AccountantExport::for($store, $from, $to, $request->boolean('controls'));
     }
 
     private function rangeDates(Request $request, Store $store): array

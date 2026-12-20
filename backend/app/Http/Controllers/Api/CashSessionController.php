@@ -128,7 +128,7 @@ class CashSessionController extends Controller
                 'manual', (string) str()->ulid(), $request->user(),
                 $data['reasonCode'], $data['reasonNote'] ?? null, $key,
                 $approval?->approved_by_user_id, $register?->id,
-                $hash,
+                $hash, $store->currency,
             );
             $this->audit($request, $store, 'cash_drawer.event_created', $event->id, [
                 'type' => $event->type, 'amount' => $event->amount, 'reasonCode' => $event->reason_code,

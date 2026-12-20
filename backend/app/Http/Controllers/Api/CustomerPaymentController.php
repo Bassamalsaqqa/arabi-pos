@@ -123,6 +123,7 @@ final class CustomerPaymentController extends Controller
             $customer->update(['total_debt' => Money::decimal($balance)]);
             $opening = $source === 'opening';
             $entry = $customer->debtMovements()->create([
+                'currency' => $original ? $original->currency : $store->currency,
                 'store_id' => $store->id, 'created_by_user_id' => $user->id,
                 'idempotency_key' => $key, 'request_hash' => $hash,
                 'receipt_snapshot' => $receipt, 'reference_number' => $this->nextReference($store, $source),

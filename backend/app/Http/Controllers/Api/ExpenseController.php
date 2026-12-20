@@ -58,6 +58,7 @@ class ExpenseController extends Controller
             }
             $session = $data['paymentMethod'] === 'cash' ? $this->ledger->active($store, $request->user(), $data['cashSessionId']) : null;
             $expense = $store->expenses()->create([
+                'currency' => $store->currency,
                 'cash_session_id' => $session?->id,
                 'idempotency_key' => $key, 'request_hash' => $hash, 'reference' => $data['reference'] ?? null,
                 'created_by_user_id' => $request->user()->id,

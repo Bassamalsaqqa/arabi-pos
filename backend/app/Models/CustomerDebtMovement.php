@@ -10,7 +10,7 @@ class CustomerDebtMovement extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['receipt_snapshot', 'source', 'method', 'cash_session_id', 'reversal_of_id', 'effective_date', 'terminal_reference',
+    protected $fillable = ['currency', 'receipt_snapshot', 'source', 'method', 'cash_session_id', 'reversal_of_id', 'effective_date', 'terminal_reference',
         'store_id', 'customer_id', 'order_id', 'created_by_user_id',
         'idempotency_key', 'request_hash', 'reference_number', 'type',
         'amount', 'balance_after', 'due_at', 'note',

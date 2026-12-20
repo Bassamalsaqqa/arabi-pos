@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\IntegrationIncident;
 use App\Models\Product;
+use App\Models\StockMovement;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\SupplierBill;
@@ -159,6 +160,106 @@ class ReportApiTest extends TestCase
         $csv = $this->getJson('/api/v1/reports/daily.csv')->assertOk()->json('data.content');
         $this->assertStringContainsString("'\t @sum", $csv);
         $this->assertStringContainsString('Water 6', $csv);
+    }
+
+    public function test_a_later_void_is_posted_on_its_own_day_without_rewriting_the_original_export(): void
+    {
+        [$token,$product] = $this->fixture();
+        $store = $product->store;
+        $start = CarbonImmutable::parse('2026-01-03 23:55:00', 'Asia/Hebron')->utc();
+        $this->travelTo($start);
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 50])->assertCreated()->json('data.id');
+        $sale = $this->withHeader('Idempotency-Key', 'late')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+        ])->assertCreated()->json('data');
+        $exports = '/api/v1/reports/accountant.csv?';
+        $before = 'from=2026-01-03&to=2026-01-03';
+        $after = 'from=2026-01-04&to=2026-01-04';
+        $first = $this->getJson($exports.$before)->assertOk()->json('data.content');
+        $this->travelTo($start->addMinutes(10));
+        $this->postJson('/api/v1/orders/'.$sale['id'].'/void', ['reason' => 'Wrong ticket'])->assertOk();
+        $this->assertSame($first, $this->getJson($exports.$before)->assertOk()->json('data.content'));
+        $last = $this->getJson($exports.$after)->assertOk()->json('data.content');
+        $this->assertSame($last, $this->getJson($exports.$after)->assertOk()->json('data.content'));
+        $this->assertStringContainsString('void-'.$sale['payments'][0]['id'], $last);
+        $this->assertStringContainsString('ILS,-10.00', $last);
+        $this->getJson('/api/v1/reports/range?'.$before)->assertOk()->assertJsonPath('data.summary.netSales', 10)->assertJsonPath('data.summary.voidAmount', 0);
+        $this->getJson('/api/v1/reports/range?'.$after)->assertOk()->assertJsonPath('data.summary.netSales', -10)
+            ->assertJsonPath('data.summary.voidAmount', 10)->assertJsonPath('data.summary.refundCount', 0)
+            ->assertJsonPath('data.summary.orderCount', 0)->assertJsonPath('data.summary.grossMargin', -6)
+            ->assertJsonPath('data.payments.0.amount', -10)->assertJsonPath('data.products.0.sales', -10);
+        $this->getJson('/api/v1/reports/range?from=2026-01-03&to=2026-01-04')->assertOk()->assertJsonPath('data.summary.netSales', 0)
+            ->assertJsonPath('data.summary.voidAmount', 10)->assertJsonPath('data.summary.refundCount', 0);
+        $this->getJson('/api/v1/orders?page=true&kind=posted&'.$after)->assertJsonPath('data.control.matchedAmount', -10);
+        $this->getJson('/api/v1/orders?page=true&kind=sale&'.$before)->assertJsonPath('data.control.matchedAmount', 10);
+        $this->getJson('/api/v1/cash-sessions/'.$session.'/stats')->assertJsonPath('data.expectedCash', 50);
+        $this->travelBack();
+    }
+
+    public function test_legacy_restocks_discounts_and_unknown_tender_are_reconciled_only_with_evidence(): void
+    {
+        [$token,$product] = $this->fixture();
+        $store = $product->store;
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data.id');
+        $sale = $this->withHeader('Idempotency-Key', 'old')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'orderDiscount' => ['type' => 'fixed', 'value' => 2, 'reasonCode' => 'promotion'],
+            'payments' => [['method' => 'cash', 'amount' => 8, 'tenderedAmount' => 8, 'changeAmount' => 0]],
+        ])->assertCreated()->json('data');
+        $refund = $this->withHeader('Idempotency-Key', 'old-return')->postJson('/api/v1/orders/refunds', $this->quotedRefund([
+            'originalOrderId' => $sale['id'], 'cashSessionId' => $session,
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+            'refundMethod' => 'cash', 'reasonCode' => 'changed_mind', 'mode' => 'refund',
+        ]))->assertCreated()->json('data');
+        $store->orders()->findOrFail($refund['id'])->items()->update(['return_disposition' => null]);
+        $store->orders()->findOrFail($sale['id'])->items()->update(['order_discount_share' => 0]);
+        $customer = $store->customers()->create(['name' => 'Customer', 'total_debt' => 0, 'active' => true]);
+        foreach ([null, $refund['id']] as $orderId) {
+            $customer->debtMovements()->create(['store_id' => $store->id, 'type' => 'payment', 'amount' => 4, 'balance_after' => 0, 'order_id' => $orderId]);
+        }
+        $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.summary.grossMargin', 0)->assertJsonPath('data.products.0.margin', 0)
+            ->assertJsonPath('data.discounts.0.reasonCode', 'unclassified')->assertJsonPath('data.discounts.0.amount', 2)
+            ->assertJsonPath('data.summary.collections', 4)->assertJsonPath('data.summary.unclassifiedCollected', 4)
+            ->assertJsonPath('data.summary.cashCollected', 0);
+        $csv = $this->getJson('/api/v1/reports/accountant.csv')->assertOk()->json('data.content');
+        $this->assertSame(1, substr_count($csv, ',collection,'));
+        $this->assertStringContainsString(',unknown,UNKNOWN,4.00', $csv);
+        StockMovement::where('store_id', $store->id)->where('reference_id', $refund['id'])->update(['delta' => 0.5]);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', null);
+    }
+
+    public function test_existing_receipt_values_cannot_be_relabelled_with_another_currency(): void
+    {
+        [$token,$product] = $this->fixture();
+        $store = $product->store;
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data.id');
+        $this->withHeader('Idempotency-Key', 'sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+        ])->assertCreated();
+        $this->withHeader('Idempotency-Key', 'expense')->postJson('/api/v1/expenses', [
+            'category' => 'Rent', 'paymentMethod' => 'cash', 'cashSessionId' => $session, 'amount' => 2,
+        ])->assertCreated();
+        $settings = $this->getJson('/api/v1/store/settings')->assertOk()->json('data');
+        $settings['currency']['code'] = 'USD';
+        $this->patchJson('/api/v1/store/settings', ['settings' => $settings])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['settings.currency.code']]]);
+        $store->update(['currency' => 'USD']);
+        $csv = $this->getJson('/api/v1/reports/accountant.csv')->assertOk()->json('data.content');
+        $this->assertStringContainsString(',ILS,10.00', $csv);
+        $this->assertStringContainsString(',ILS,-2.00', $csv);
+        $this->assertStringNotContainsString(',USD,', $csv);
+        $this->assertStringContainsString(',ILS', $this->getJson('/api/v1/orders.csv')->assertOk()->json('data.content'));
+    }
+
+    public function test_explicit_csv_download_is_a_real_file_with_the_same_rows(): void
+    {
+        [$token] = $this->fixture();
+        foreach (['reports/daily.csv', 'reports/range.csv', 'reports/accountant.csv', 'orders.csv'] as $path) {
+            $content = $this->withToken($token)->getJson('/api/v1/'.$path)->assertOk()->json('data.content');
+            $download = $this->get('/api/v1/'.$path.'?download=1')->assertOk()->assertDownload();
+            $this->assertSame($content, $download->streamedContent());
+        }
     }
 
     public function test_daily_report_rejects_invalid_date(): void

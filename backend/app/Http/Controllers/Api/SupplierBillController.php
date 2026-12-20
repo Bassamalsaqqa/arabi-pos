@@ -149,6 +149,7 @@ class SupplierBillController extends Controller
             }
             $session = $data['method'] === 'cash' ? $this->ledger->active($store, $request->user(), $data['cashSessionId']) : null;
             $payment = SupplierBillPayment::create([
+                'currency' => $store->currency,
                 'supplier_bill_id' => $bill->id, 'cash_session_id' => $session?->id,
                 'created_by_user_id' => $request->user()->id, 'idempotency_key' => $key,
                 'request_hash' => $hash, 'amount' => $amount, 'method' => $data['method'],

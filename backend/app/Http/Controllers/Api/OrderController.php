@@ -19,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 
 class OrderController extends Controller
 {
@@ -34,7 +35,7 @@ class OrderController extends Controller
         return response()->json(['data' => $orders->map(PosPayload::order(...))->values()]);
     }
 
-    public function csv(Request $request, Store $store): JsonResponse
+    public function csv(Request $request, Store $store): Response
     {
         return DB::transaction(fn () => ReceiptSearch::csv(ReceiptSearch::query($store, $request), $store, $request));
     }

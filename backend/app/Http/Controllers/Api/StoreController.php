@@ -8,6 +8,8 @@ use App\Support\Money;
 use App\Support\StoreDefaults;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StoreController extends Controller
 {
@@ -129,18 +131,32 @@ class StoreController extends Controller
             'settings.cashControl.varianceApprovalThreshold' => ['required', 'numeric', Money::AMOUNT, 'min:0', 'max:999999999.99'],
             'settings.cashControl.blockCloseWithHeldOrders' => ['required', 'boolean'],
         ]);
-        $store = $request->attributes->get('store');
-        $settings = array_replace_recursive(StoreDefaults::settings($store), $validated['settings']);
-        unset($settings['operations']['managerPin']);
-        $profile = $settings['profile'];
-        $store->update([
-            'settings' => $settings,
-            'name' => $profile['storeName'], 'business_type' => $profile['businessType'],
-            'phone' => $profile['phone'], 'tax_number' => $profile['taxNumber'], 'address' => $profile['address'],
-            'currency' => $settings['currency']['code'], 'logo_url' => $settings['sidebar']['logoUrl'] ?: null,
-        ]);
 
-        return response()->json(['data' => $settings]);
+        return DB::transaction(function () use ($request, $validated) {
+            $store = Store::whereKey($request->attributes->get('store')->id)->lockForUpdate()->firstOrFail();
+            $settings = array_replace_recursive(StoreDefaults::settings($store), $validated['settings']);
+            unset($settings['operations']['managerPin']);
+            if ($settings['currency']['code'] !== $store->currency && $this->hasPostings($store)) {
+                throw ValidationException::withMessages(['settings.currency.code' => ['Currency is fixed after the first posting.']]);
+            }
+            $profile = $settings['profile'];
+            $store->update([
+                'settings' => $settings,
+                'name' => $profile['storeName'], 'business_type' => $profile['businessType'],
+                'phone' => $profile['phone'], 'tax_number' => $profile['taxNumber'], 'address' => $profile['address'],
+                'currency' => $settings['currency']['code'], 'logo_url' => $settings['sidebar']['logoUrl'] ?: null,
+            ]);
+
+            return response()->json(['data' => $settings]);
+        });
+    }
+
+    private function hasPostings(Store $store): bool
+    {
+        return $store->cashSessions()->exists() || $store->orders()->exists()
+            || $store->expenses()->withTrashed()->exists() || $store->supplierBills()->exists()
+            || $store->purchaseOrders()->exists()
+            || DB::table('customer_debt_movements')->where('store_id', $store->id)->exists();
     }
 
     private function data(Store $store): array

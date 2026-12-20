@@ -34,6 +34,7 @@ class CashDrawerLedger
         ?string $approvedByUserId = null,
         ?string $registerId = null,
         ?string $requestHash = null,
+        ?string $currency = null,
     ): CashDrawerEvent {
         return CashDrawerEvent::query()->firstOrCreate(
             [
@@ -42,7 +43,7 @@ class CashDrawerLedger
                 'source_id' => $sourceId,
             ],
             [
-                'store_id' => $session->store_id,
+                'store_id' => $session->store_id, 'currency' => $currency,
                 'register_id' => $registerId,
                 'created_by_user_id' => $user?->id,
                 'approved_by_user_id' => $approvedByUserId,

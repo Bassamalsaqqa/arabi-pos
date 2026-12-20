@@ -14,9 +14,15 @@ final class ReportingService
     // Sales and costs are summed as cents and thousandths of cents, respectively.
     // Damaged or discarded returns give the buyer money but restore no asset.
     private const ITEM_TOTALS = "COUNT(*) AS line_count, COUNT(i.unit_cost_snapshot) AS known_lines,
-        SUM(ROUND(i.line_total * 100) - ROUND(i.discount_share * 100)) AS sales_cents,
-        SUM(CASE WHEN o.refund_of_order_id IS NULL OR i.return_disposition = 'restock'
-            THEN ROUND(i.unit_cost_snapshot * 100) * ROUND(i.quantity * 1000) ELSE 0 END) AS cost_milli";
+        SUM(o.entry_sign * (ROUND(i.line_total * 100) - ROUND(i.discount_share * 100))) AS sales_cents,
+        SUM(CASE WHEN o.refund_of_order_id IS NULL OR i.return_disposition = 'restock' OR i.return_disposition IS NULL
+            THEN o.entry_sign * ROUND(i.unit_cost_snapshot * 100) * ROUND(i.quantity * 1000) ELSE 0 END) AS cost_milli,
+        SUM(CASE WHEN o.refund_of_order_id IS NOT NULL AND i.return_disposition IS NULL AND (i.product_id IS NULL OR
+            (SELECT COALESCE(SUM(ROUND(s.delta * 1000)),0) FROM stock_movements s WHERE s.store_id=o.store_id AND s.product_id=i.product_id
+               AND s.reference_id=o.id AND s.reference_type='order' AND s.reason='return') <>
+            (SELECT SUM(-ROUND(old.quantity * 1000)) FROM order_items old WHERE old.order_id=o.id
+               AND old.product_id=i.product_id AND (old.return_disposition IS NULL OR old.return_disposition='restock')))
+            THEN 1 ELSE 0 END) AS uncertain_returns";
 
     public function daily(Store $store, CarbonImmutable $date, bool $allProducts = false): array
     {
@@ -27,6 +33,7 @@ final class ReportingService
             $net = $period['payments']->pluck('amount', 'method');
 
             return [
+                'current' => $date->toDateString() === StoreTime::today($store) ? $this->current($store) : null,
                 'date' => $date->toDateString(), 'asOf' => now()->toISOString(), 'summary' => $summary,
                 'totalSales' => $summary['netSales'], 'totalOrders' => $summary['orderCount'],
                 'totalCash' => $net['cash'], 'totalCard' => $net['card'], 'totalDebt' => $net['debt'], 'totalCredit' => $net['store_credit'],
@@ -36,7 +43,7 @@ final class ReportingService
                     'productId' => $row['id'], 'name' => $row['name'], 'nameAr' => $row['nameAr'],
                     'quantity' => $row['quantity'], 'total' => $row['sales'],
                 ]),
-                'discountBreakdown' => $this->discounts($ledger),
+                'discountBreakdown' => $this->discounts($ledger, $summary['discountAmount']),
             ];
         });
     }
@@ -64,16 +71,24 @@ final class ReportingService
                 'comparison' => ['range' => $this->range($previousFrom, $previousTo), 'summary' => $prior, 'changes' => $changes],
                 'products' => $this->items($ledger), 'categories' => $this->items($ledger, true),
                 'hours' => $this->hours($ledger), 'cashiers' => $this->cashiers($ledger),
-                'discounts' => $this->discounts($ledger),
+                'discounts' => $this->discounts($ledger, $period['summary']['discountAmount']),
                 'exceptions' => ReportExceptions::for($ledger, $live, $export),
-                'current' => $live ? [
-                    'outstandingBills' => round((float) $store->supplierBills()->sum('remaining_amount'), 2),
-                    'customerDebt' => round((float) $store->customers()->sum('total_debt'), 2),
-                    'lowStock' => $store->products()->where('active', true)->where('track_stock', true)
-                        ->whereColumn('stock_qty', '<=', 'low_stock_threshold')->count(),
-                ] : null,
+                'current' => $live ? $this->current($store) : null,
             ];
         });
+    }
+
+    private function current(Store $store): array
+    {
+        $stock = $store->products()->where('active', true)
+            ->selectRaw('COUNT(*) AS products, SUM(CASE WHEN track_stock = 1 AND stock_qty <= low_stock_threshold THEN 1 ELSE 0 END) AS low_stock')
+            ->toBase()->first();
+
+        return [
+            'outstandingBills' => round((float) $store->supplierBills()->sum('remaining_amount'), 2),
+            'customerDebt' => round((float) $store->customers()->sum('total_debt'), 2),
+            'lowStock' => (int) $stock->low_stock, 'activeProducts' => (int) $stock->products,
+        ];
     }
 
     public function period(PeriodLedger $ledger): array
@@ -82,11 +97,12 @@ final class ReportingService
         $activity = $ledger->amounts();
         $items = $this->lines($ledger)->selectRaw(self::ITEM_TOTALS.', COUNT(DISTINCT o.id) AS documents')->first();
         $margin = (int) $items->documents === $sales['orders'] + $sales['refunds']
-            && (int) $items->sales_cents === Money::cents($sales['totalSales']) ? $this->margin($items) : null;
+            + $sales['priorVoidCount'] && (int) $items->sales_cents === Money::cents($sales['totalSales']) ? $this->margin($items) : null;
         $summary = [
             'netSales' => $sales['totalSales'], 'grossSales' => $sales['grossSales'],
             'orderCount' => $sales['orders'], 'averageOrderValue' => $sales['averageSale'],
             'discountAmount' => $sales['discounts'], 'refundAmount' => $sales['returns'], 'refundCount' => $sales['refunds'],
+            'priorVoidAmount' => $sales['priorVoidAmount'],
             'cashReceived' => $sales['cashReceived'], 'cashReturned' => $sales['cashReturned'],
             'creditRedeemed' => $sales['creditRedeemed'], 'creditIssued' => $sales['creditIssued'],
             'debtAdded' => $sales['debtAdded'], 'debtReturned' => $sales['debtReturned'],
@@ -113,7 +129,7 @@ final class ReportingService
 
     private function margin(object $row): ?float
     {
-        return (int) $row->line_count === (int) $row->known_lines
+        return (int) $row->line_count === (int) $row->known_lines && ! $row->uncertain_returns
             ? Money::decimal((int) $row->sales_cents - (int) round($row->cost_milli / 1000)) : null;
     }
 
@@ -124,7 +140,7 @@ final class ReportingService
         $arabic = $categories ? 'NULL' : 'MAX(i.name_ar)';
         $query = $this->lines($ledger)
             ->selectRaw("$key AS entity_id, MAX($name) AS display_name, $arabic AS arabic_name,
-                SUM(ROUND(i.quantity * 1000)) AS units, ".self::ITEM_TOTALS)
+                SUM(o.entry_sign * ROUND(i.quantity * 1000)) AS units, ".self::ITEM_TOTALS)
             ->groupBy($key)->groupByRaw("CASE WHEN $key IS NULL THEN $name END")
             ->orderByDesc('sales_cents')->orderBy('display_name')->orderBy('entity_id');
         if ($limit !== null) {
@@ -147,7 +163,7 @@ final class ReportingService
         // The hosting database need not have timezone tables installed. Fold UTC
         // buckets only after conversion so both occurrences of a local hour count.
         $buckets = $ledger->orders()->selectRaw("SUBSTR(o.created_at, 1, $width) AS bucket,
-            SUM(o.total) AS sales, COUNT(*) - COUNT(o.refund_of_order_id) AS orders")
+            SUM(o.total) AS sales, SUM(CASE WHEN o.entry_sign=1 AND o.refund_of_order_id IS NULL THEN 1 ELSE 0 END) AS orders")
             ->groupBy('bucket')->get();
         $hours = [];
         foreach ($buckets as $bucket) {
@@ -163,7 +179,7 @@ final class ReportingService
     private function cashiers(PeriodLedger $ledger): Collection
     {
         return $ledger->orders()->selectRaw('o.cashier_id, MAX(o.cashier_name) AS name, SUM(o.total) AS sales,
-            COUNT(*) - COUNT(o.refund_of_order_id) AS sales_count, COUNT(o.refund_of_order_id) AS refunds,
+            SUM(CASE WHEN o.entry_sign=1 AND o.refund_of_order_id IS NULL THEN 1 ELSE 0 END) AS sales_count, COUNT(o.refund_of_order_id) AS refunds,
             SUM(CASE WHEN o.refund_of_order_id IS NULL THEN o.discount ELSE 0 END) AS discount_amount')
             ->groupBy('o.cashier_id')->orderByDesc('sales')->orderBy('o.cashier_id')->get()->map(fn ($row) => [
                 'cashierId' => $row->cashier_id, 'name' => $row->name, 'sales' => round((float) $row->sales, 2),
@@ -172,16 +188,25 @@ final class ReportingService
             ]);
     }
 
-    private function discounts(PeriodLedger $ledger): Collection
+    private function discounts(PeriodLedger $ledger, float $amount): Collection
     {
+        if ($amount == 0) {
+            return collect();
+        }
         $sales = $this->lines($ledger)->whereNull('o.refund_of_order_id')->where('o.discount', '>', 0);
         $ticket = (clone $sales)->where('i.order_discount_share', '>', 0)->groupBy('o.discount_reason_code')
             ->selectRaw('o.discount_reason_code AS reason, SUM(i.order_discount_share) AS amount, COUNT(DISTINCT o.id) AS occurrences');
         $line = $sales->where('i.line_discount', '>', 0)->groupBy('i.discount_reason_code')
             ->selectRaw('i.discount_reason_code AS reason, SUM(i.line_discount) AS amount, COUNT(*) AS occurrences');
 
-        return $ticket->unionAll($line)->get()->groupBy('reason')->sortKeys()
+        $rows = $ticket->unionAll($line)->get()->groupBy('reason')->sortKeys()
             ->map(fn ($rows, $key) => ['reasonCode' => $key ?: 'other', 'amount' => round((float) $rows->sum('amount'), 2),
                 'count' => (int) $rows->sum('occurrences')])->values();
+        $residual = Money::cents($amount) - Money::cents($rows->sum('amount'));
+        if ($residual !== 0) {
+            $rows->push(['reasonCode' => 'unclassified', 'amount' => Money::decimal($residual), 'count' => null]);
+        }
+
+        return $rows;
     }
 }

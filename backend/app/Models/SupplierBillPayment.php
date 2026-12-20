@@ -9,7 +9,7 @@ class SupplierBillPayment extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['supplier_bill_id', 'cash_session_id', 'created_by_user_id', 'idempotency_key', 'request_hash', 'amount', 'method', 'note', 'paid_at'];
+    protected $fillable = ['currency', 'supplier_bill_id', 'cash_session_id', 'created_by_user_id', 'idempotency_key', 'request_hash', 'amount', 'method', 'note', 'paid_at'];
 
     protected function casts(): array
     {

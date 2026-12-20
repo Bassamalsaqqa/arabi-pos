@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-use Illuminate\Http\JsonResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 final class CsvDocument
 {
@@ -10,7 +10,8 @@ final class CsvDocument
 
     public function __construct()
     {
-        $this->stream = fopen('php://temp', 'w+');
+        $this->stream = fopen('php://temp/maxmemory:1048576', 'w+');
+        fwrite($this->stream, "\xEF\xBB\xBF");
     }
 
     public function row(array $cells = [], array $quantities = []): void
@@ -25,7 +26,9 @@ final class CsvDocument
 
             return is_float($value) ? number_format($value, 2, '.', '') : $value;
         }, $cells, array_keys($cells));
-        fputcsv($this->stream, $values, ',', '"', '', "\r\n");
+        if (fputcsv($this->stream, $values, ',', '"', '', "\r\n") === false) {
+            throw new \RuntimeException('Unable to write the export.');
+        }
     }
 
     public function rows(array $columns, iterable $records): void
@@ -37,13 +40,23 @@ final class CsvDocument
         }
     }
 
-    public function response(string $filename, array $additional = []): JsonResponse
+    public function response(string $filename, array $additional = []): Response
     {
+        $bytes = ftell($this->stream);
         rewind($this->stream);
+        if (request()->boolean('download') || $bytes > 1048576) {
+            return response()->streamDownload(function () {
+                try {
+                    fpassthru($this->stream);
+                } finally {
+                    fclose($this->stream);
+                }
+            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Length' => (string) $bytes, 'Cache-Control' => 'private, no-store']);
+        }
         $content = stream_get_contents($this->stream);
         fclose($this->stream);
 
-        return response()->json(['data' => [...$additional, 'filename' => $filename, 'content' => "\xEF\xBB\xBF".$content]])
+        return response()->json(['data' => [...$additional, 'filename' => $filename, 'content' => $content]])
             ->header('Cache-Control', 'private, no-store');
     }
 }

@@ -84,7 +84,7 @@ class DrawerAccountingTest extends TestCase
         $this->assertSame(10, $result['current']['outstandingBills']);
         $this->assertSame(0, $result['current']['customerDebt']);
         $this->getJson('/api/v1/reports/daily?date='.$day)->assertOk()->assertJsonPath('data.totalSales', 90)
-            ->assertJsonPath('data.totalCredit', 15)->assertJsonPath('data.summary', $summary);
+            ->assertJsonPath('data.current.outstandingBills', 10)->assertJsonPath('data.totalCredit', 15)->assertJsonPath('data.summary', $summary);
         $csv = $this->getJson('/api/v1/reports/range.csv?'.$range)->assertOk()->json('data.content');
         foreach (['store_credit,15.00', 'netSales,90.00,', 'supplierPayments,10.00,', 'expenseAmount,7.00,', 'cashCollected,20.00,'] as $row) {
             $this->assertStringContainsString($row, $csv);
@@ -92,11 +92,15 @@ class DrawerAccountingTest extends TestCase
         $this->assertStringContainsString('totalCredit,15.00', $this->getJson('/api/v1/reports/daily.csv?date='.$day)->assertOk()->json('data.content'));
         $export = '/api/v1/reports/accountant.csv?'.$range;
         $file = $this->getJson($export)->assertOk()
-            ->assertJsonPath("data.controlTotalsCents.$day.sale.cash", 4000)
-            ->assertJsonPath("data.controlTotalsCents.$day.return.card", -1000)
-            ->assertJsonPath("data.controlTotalsCents.$day.collection.cash", 2000)
+            ->assertJsonPath("data.controlTotalsCents.ILS.$day.sale.cash", 4000)
+            ->assertJsonPath("data.controlTotalsCents.ILS.$day.return.card", -1000)
+            ->assertJsonPath("data.controlTotalsCents.ILS.$day.collection.cash", 2000)
             ->json('data.content');
         $this->assertSame($file, $this->getJson($export)->assertOk()->json('data.content'));
+        $checks = $this->getJson($export.'&controls=1')->assertOk()->json('data.content');
+        $this->assertStringContainsString("$day,ILS,sale,cash,40.00", $checks);
+        $this->assertStringContainsString("$day,ILS,return,card,-10.00", $checks);
+        $this->assertStringNotContainsString($sale['id'], $checks);
         $rows = collect(explode("\r\n", trim(substr($file, 3))))->map(fn ($line) => str_getcsv($line, ',', '"', ''));
         $keys = $rows->shift();
         $entries = $rows->map(fn ($row) => array_combine($keys, $row));

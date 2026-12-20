@@ -12,7 +12,7 @@ class CashDrawerEvent extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = [
+    protected $fillable = ['currency',
         'store_id', 'cash_session_id', 'register_id', 'created_by_user_id',
         'approved_by_user_id', 'type', 'amount', 'reason_code', 'reason_note',
         'source_type', 'source_id', 'idempotency_key',
