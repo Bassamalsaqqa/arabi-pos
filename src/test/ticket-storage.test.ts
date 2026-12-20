@@ -35,6 +35,18 @@ describe("register checkout journal", () => {
     expect(unresolvedCount("store")).toBe(1);
   });
 
+  it("freezes counted cash while its register assignment is underway", () => {
+    const from = ticketScope("store", "cashier");
+    saveDraft(from, draft);
+    prepareAssignment("store", "cashier", "one", "first");
+    const correction = { ...draft, commandId: "second", previousCommandId: draft.commandId, cashText: "5.00" };
+    expect(() => saveDraft(from, correction, "first")).toThrow();
+    expect(() => startCheckout(from, input)).toThrow();
+    finishAssignment("store", "cashier", "one");
+    expect(loadDraft(scope)).toMatchObject({ cashText: "1.05" });
+    expect(loadDraft(from)).toBeNull();
+  });
+
   it("will not overwrite another sale or transfer an unconfirmed checkout", () => {
     const from = ticketScope("store", "cashier");
     saveDraft(from, draft);

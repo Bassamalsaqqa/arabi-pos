@@ -5,7 +5,7 @@ import { ApiError } from "@/services/http";
 import { authTokens } from "@/services/authTokens";
 import { toast } from "sonner";
 import { useI18n } from "@/i18n/I18nProvider";
-import { finishAssignment, prepareAssignment, ticketScope, unsettledTicket } from "@/services/ticketStorage";
+import { cancelAssignment, finishAssignment, prepareAssignment, ticketScope, unsettledTicket } from "@/services/ticketStorage";
 import { setPreferenceScope } from "@/services/preferences";
 
 interface AuthContextValue {
@@ -127,6 +127,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw error;
       });
       if (previous !== authTokens.get("merchant")) throw error;
+      if (commandId && !confirmed?.register) {
+        cancelAssignment(session.selectedStore.id, session.user.id, registerId, commandId);
+      }
       apply(confirmed);
       if (!confirmed?.register?.active || confirmed.register.id !== registerId) throw error;
     } finally {

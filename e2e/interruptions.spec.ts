@@ -461,3 +461,132 @@ for (const failure of ["drop", "offline", "throttle"] as const) {
     }
   });
 }
+
+test("a different unpaid basket cannot accept a second tender on the same counter", async ({ page, context, request }) => {
+  const { session, stats } = await prepare(request, page);
+  const other = await context.newPage();
+  await visit(other, session.token, "/pos");
+  await other.getByRole("button", { name: /^Still water/ }).click();
+  await expect(other.locator("#cash-received")).toBeEnabled();
+  await page.locator("#cash-received").fill("10.00");
+  await expect(other.locator("#cash-received")).toBeDisabled();
+  const methods = other.getByRole("button", { name: "Other methods" });
+  await expect(methods).toBeDisabled();
+  await expect(other.getByRole("main")).toContainText("Finish payment in the other tab");
+  await other.reload();
+  await expect(methods).toBeDisabled();
+  await page.locator("#cash-received").clear();
+  await expect(methods).toBeEnabled();
+  await methods.click();
+  const dialog = other.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox")).toBeEnabled();
+  await expect(page.locator("#cash-received")).toBeDisabled();
+  await dialog.getByLabel(/Terminal reference/).fill("card-107");
+  await dialog.getByRole("checkbox").check();
+  await dialog.getByRole("button", { name: /Record payment/ }).click();
+  await expect(dialog).toHaveCount(0);
+  await other.reload();
+  await methods.click();
+  await expect(dialog).toContainText("card-107");
+  await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
+  await other.locator(".pos-action-primary").click();
+  await expect(other.locator("[data-receipt]")).toBeVisible();
+  await expect(page.locator(".till-lines article")).toHaveCount(1);
+  expect(await stats()).toMatchObject({ orders: 1, expectedCash: 0 });
+});
+
+test("no missing card reference when browser persistence runs out of space", async ({ page, request }) => {
+  await prepare(request, page);
+  await page.getByRole("button", { name: "Other methods" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(/Terminal reference/).fill("reference-128");
+  await dialog.getByRole("checkbox").check();
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.endsWith(".accepted")) throw new DOMException("Storage full", "QuotaExceededError");
+      return write.call(this, key, value);
+    };
+  });
+  await dialog.getByRole("button", { name: /Record payment/ }).click();
+  await expect(dialog.getByLabel(/Terminal reference/)).toHaveValue("reference-128");
+  await expect(dialog.getByRole("alert")).toContainText("Check browser storage");
+  await expect(dialog.getByRole("checkbox")).toBeChecked();
+});
+
+test("a hold posted before the first register is added leaves one recoverable copy", async ({ page, request }) => {
+  const { post, stats } = await prepare(request, page);
+  await page.route("**/held-orders", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    expect((await route.fetch()).status()).toBe(201);
+    return route.abort("failed");
+  });
+  await page.getByRole("button", { name: "Hold", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await page.unroute("**/held-orders");
+  await post("/registers", { name: "Front", code: "R1" });
+  await page.reload();
+  await expect(dialog).toContainText("Front");
+  await expect(dialog).not.toContainText("Keep this ticket");
+  await dialog.getByRole("button", { name: "Use register" }).click();
+  await expect(page.locator(".till-lines article")).toHaveCount(0);
+  await page.getByRole("button", { name: /Resume.*1/ }).click();
+  await dialog.getByRole("button", { name: "Resume" }).click();
+  await page.locator("#cash-received").fill("3");
+  await page.locator(".pos-action-primary").click();
+  await expect(page.locator("[data-receipt]")).toBeVisible();
+  expect(await stats()).toMatchObject({ orders: 1, totalSales: 3 });
+});
+
+test("assigning the first register locks edits in another tab until the transfer is confirmed", async ({ page, context, request }) => {
+  const { session, post } = await prepare(request, page);
+  await page.locator("#cash-received").fill("10.00");
+  const other = await context.newPage();
+  await visit(other, session.token, "/pos");
+  await expect(other.locator("#cash-received")).toHaveValue("10.00");
+  await post("/registers", { name: "Front", code: "R1" });
+  const pending = pause();
+  const selecting = pause();
+  await page.route("**/registers/select", async route => {
+    selecting.release();
+    await pending.gate;
+    return route.continue();
+  });
+  await page.reload();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Use register" }).click();
+  await selecting.gate;
+  try {
+    await expect(other.locator("#cash-received")).toBeDisabled({ timeout: 2000 });
+  } finally {
+    pending.release();
+  }
+  await expect(dialog).toBeHidden();
+  await Promise.all([page.reload(), other.reload()]);
+  for (const tab of [page, other]) await expect(tab.locator("#cash-received")).toHaveValue("10.00");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith(".counter.accepted") || key.endsWith(".assign")))).toEqual([]);
+});
+
+test("a released claim can be reconciled before selecting the first register", async ({ page, request }) => {
+  const { post, headers, stats } = await prepare(request, page);
+  await page.getByRole("button", { name: "Hold", exact: true }).click();
+  await page.getByRole("button", { name: /Resume.*1/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Resume" }).click();
+  await page.locator("#cash-received").fill("10.00");
+  const held = (await (await request.get(base + "/held-orders", { headers })).json()).data[0];
+  await post("/held-orders/" + held.id + "/release", { claimId: held.claim.id, expectedRegisterId: null,
+    reason: "Cash physically returned, no sale recorded", confirmedUnpaid: true });
+  await post("/registers", { name: "Front", code: "R1" });
+  await page.reload();
+  await expect(page.getByText(/no longer open here/)).toBeVisible();
+  await page.getByRole("button", { name: "Return cash and clear the amount" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cash returned" }).click();
+  await page.getByRole("button", { name: "Clear this copy" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Clear this copy" }).click();
+  await dialog.getByRole("button", { name: "Use register" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await stats()).toMatchObject({ orders: 0, totalSales: 0 });
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith(".accepted") || key.endsWith(".pending")))).toEqual([]);
+});

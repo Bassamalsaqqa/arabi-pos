@@ -1,0 +1,48 @@
+import { acceptedCommand, assignmentKey, pendingKey, holdKey, otherTerminal, terminalKey as signal, tenderTab as tab } from "./ticketStorage";
+
+// The storage signal disables controls in other tabs. Web Locks serialize admission and
+// let the next tab distinguish a crashed terminal dialog from an active one.
+export function canTakeTender(scope: string, command: string) {
+  const paid = acceptedCommand(scope);
+  return (!paid || paid === command) && !otherTerminal(scope) && !localStorage.getItem(assignmentKey(scope))
+    && !localStorage.getItem(pendingKey(scope)) && !localStorage.getItem(holdKey(scope));
+}
+
+export async function checkClosedTerminal(scope: string) {
+  const key = signal(scope);
+  const before = localStorage.getItem(key);
+  if (!before || before === tab || !navigator.locks) return;
+  await navigator.locks.request(key, { ifAvailable: true }, lock => {
+    if (lock && localStorage.getItem(key) === before) {
+      localStorage.removeItem(key);
+      window.dispatchEvent(new Event("pos:payment-access"));
+    }
+  });
+}
+
+export function openTender(scope: string, command: string, ready: (result: boolean) => void) {
+  const key = signal(scope);
+  let closed = false;
+  let finish: (() => void) | undefined;
+  const enter = async () => {
+    if (closed) return;
+    if (!navigator.locks && otherTerminal(scope)) return ready(false);
+    localStorage.setItem(key, tab);
+    try {
+      if (!canTakeTender(scope, command)) return ready(false);
+      await new Promise<void>(resolve => { finish = resolve; ready(true); });
+    } finally {
+      if (localStorage.getItem(key) === tab) localStorage.removeItem(key);
+    }
+  };
+  const acquire = navigator.locks
+    ? navigator.locks.request(key, { ifAvailable: true }, lock => lock ? enter() : ready(false))
+    : enter();
+  void acquire.catch(() => { if (!closed) ready(false); });
+  const release = () => {
+    closed = true;
+    finish?.();
+  };
+  window.addEventListener("pagehide", release);
+  return () => { window.removeEventListener("pagehide", release); release(); };
+}

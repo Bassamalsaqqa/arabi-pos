@@ -1,5 +1,6 @@
 import type { CardApproval } from "../hooks/useDiscountApproval";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { openTender } from "@/services/tenderLock";
 import { Banknote, CreditCard, Trash2, UserRound, Wallet } from "lucide-react";
 import { AmountInput } from "@/components/AmountInput";
 import { Button } from "@/components/ui/button";
@@ -25,14 +26,17 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
   const [terminal, setTerminal] = useState(unconfirmed);
   const [draft, setDraft] = useState(cart.remainingDue.toFixed(2));
   const [remove, setRemove] = useState<number>();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | "storage" | "payment">(false);
+  const [access, setAccess] = useState<boolean>();
+  const [initial] = useState(cart.commandId);
+  useEffect(() => openTender(cart.scope, initial, setAccess), [cart.scope, initial]);
   const amount = readMoney(draft) ?? 0;
   const customerMethod = method === "debt" || method === "store_credit";
   const applied = cart.payments.filter(p => p.method === method).reduce((sum, p) => sum + cents(p.amount), 0);
   const exceeds = customerMethod && !!cart.customer.data
     && applied + cents(amount) > cents(method === "debt" ? cart.policy.debtCapacity : cart.policy.availableCredit);
   const needsApproval = method === "card" && cardApproval && !terminal.terminalConfirmed && !cardApproval.allows(amount);
-  const eligible = acceptTender && amount > 0 && amount <= cart.remainingDue && !exceeds && (!customerMethod || !!cart.customer.data)
+  const eligible = access && acceptTender && amount > 0 && amount <= cart.remainingDue && !exceeds && (!customerMethod || !!cart.customer.data)
     && cart.enabled.includes(method)
     && cart.payments.length < 10 && (cart.payments.length < 9 || amount === cart.remainingDue);
   const valid = eligible && (method !== "card" || terminal.terminalConfirmed);
@@ -44,8 +48,8 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
       ...(method === "cash" ? { tenderedAmount: amount, changeAmount: 0 } : {}),
       ...(method === "card" ? { ...terminal, terminalReference: terminal.terminalReference.trim() || undefined } : {}),
     });
-    if (accepted) close();
-    else setFailed(true);
+    if (accepted === true) close();
+    else setFailed(accepted === "storage" ? "storage" : "payment");
   };
   return (
     <Dialog open onOpenChange={next => { if (!next) close(); }}>
@@ -66,8 +70,9 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
                 aria-label={t("pos.split.remove") + " " + t(`receipt.method.${p.method}`) + " " + money(p.amount)}><Trash2 /></Button>
             </div>)}
           </div>}
-          {!acceptTender && <p role="alert" className="text-sm font-medium text-warning">{t("pos.blockedPayment")}</p>}
-          {cart.remainingDue > 0 && <fieldset disabled={!acceptTender} className="space-y-4">
+          {access === undefined ? <p role="status">{t("pos.savingTerminal")}</p>
+            : (!access || !acceptTender) && <p role="alert" className="text-sm font-medium text-warning">{t(!access || cart.otherPayment ? "pos.finishOtherTab" : "pos.blockedPayment")}</p>}
+          {cart.remainingDue > 0 && <fieldset disabled={!acceptTender || !access} className="space-y-4">
             <div role="group" aria-label={t("pos.split.method")} className="grid grid-cols-2 gap-2">
               {cart.enabled.map(key => {
                 const Icon = icons[key];
@@ -87,8 +92,8 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
                 onFocus={e => e.target.select()} onValueChange={next => { setDraft(next); setTerminal(unconfirmed); setFailed(false); }} />
               <p className="text-sm text-muted-foreground">{t("pos.partsExact")}</p>
             </div>
-            {method === "card" && !needsApproval && <TerminalConfirmation value={terminal} onChange={setTerminal} />}
-            {(amount > cart.remainingDue || exceeds || failed) && <p className="text-sm text-destructive" role="alert">{t(exceeds ? "pos.checkCredit" : "pos.checkPayment")}</p>}
+            {method === "card" && access && (acceptTender || terminal.terminalConfirmed) && !needsApproval && <TerminalConfirmation value={terminal} onChange={setTerminal} />}
+            {(amount > cart.remainingDue || exceeds || failed) && <p className="text-sm text-destructive" role="alert">{t(failed === "storage" ? "pos.storageFailed" : exceeds ? "pos.checkCredit" : "pos.checkPayment")}</p>}
           </fieldset>}
         </div>
         <DialogFooter>

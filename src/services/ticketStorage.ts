@@ -19,6 +19,14 @@ export const ticketScope = (storeId: string, userId: string, registerId?: string
 export const pendingKey = (scope: string) => scope + ".pending";
 export const holdKey = (scope: string) => scope + ".hold";
 export const draftKey = (scope: string) => scope + ".draft";
+export const assignmentKey = (scope: string) => scope + ".assign";
+export const terminalKey = (scope: string) => scope + ".taking";
+export const tenderTab = createClientId();
+
+export function otherTerminal(scope: string) {
+  const owner = localStorage.getItem(terminalKey(scope));
+  return !!owner && owner !== tenderTab;
+}
 
 export function pendingHold(scope: string): CreateHeldOrderInput | null {
   const raw = localStorage.getItem(holdKey(scope));
@@ -57,6 +65,11 @@ export function loadDraft(scope: string) {
 
 export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: string) {
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
+  const frozen = localStorage.getItem(assignmentKey(scope)) || otherTerminal(scope);
+  if (frozen && (hasTender(draft) || previousAccepted)) {
+    if (draft.commandId === accepted?.commandId && hasTender(draft)) return;
+    throw new Error("Another tab is updating this ticket");
+  }
   if (draft.lines.length && previousAccepted && previousAccepted !== accepted?.commandId) throw new Error("Payment changed in another tab");
   const owns = accepted && [draft.commandId, draft.previousCommandId].includes(accepted.commandId);
   if (!draft.lines.length) {
@@ -95,7 +108,9 @@ export function pendingCheckout(scope: string): PendingCheckout | null {
 }
 
 export function startCheckout(scope: string, input: CreateOrderInput): PendingCheckout {
-  if (pendingCheckout(scope)) throw new Error("Pending checkout");
+  if (otherTerminal(scope) || localStorage.getItem(assignmentKey(scope)) || pendingCheckout(scope) || pendingHold(scope)) {
+    throw new Error("Ticket is being updated");
+  }
   if (input.idempotencyKey && completed(scope, input.idempotencyKey)) throw new Error("Checkout already completed");
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   if (accepted && accepted.commandId !== input.idempotencyKey) throw new Error("Reconcile the recorded tender first");
@@ -128,7 +143,7 @@ export function finishCheckout(scope: string, key: string, posted: boolean) {
 
 export function unsettledTicket(scope: string) {
   const draft = loadDraft(scope);
-  return !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(acceptedKey(scope))
+  return !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(terminalKey(scope)) || !!localStorage.getItem(acceptedKey(scope))
     || !!draft?.payments.length || !!draft?.terminal?.terminalConfirmed || !!draft?.cashText;
 }
 
@@ -149,7 +164,8 @@ export function unresolvedCount(storeId: string): number | null {
 type Assignment = { registerId: string; commandId: string };
 
 function moveCandidate(from: string, to: string, commandId: string) {
-  if (pendingCheckout(from) || pendingHold(from) || pendingCheckout(to) || pendingHold(to)) throw new Error("Ticket is posting");
+  if (pendingCheckout(from) || pendingHold(from) || pendingCheckout(to) || pendingHold(to)
+    || localStorage.getItem(terminalKey(from)) || localStorage.getItem(terminalKey(to))) throw new Error("Ticket is posting");
   const draft = loadDraft(from);
   const other = loadDraft(to);
   const sourceTender = acceptedCommand(from);
@@ -166,7 +182,10 @@ export function prepareAssignment(storeId: string, userId: string, registerId: s
   const to = ticketScope(storeId, userId, registerId);
   const draft = moveCandidate(from, to, commandId);
   const storage = hasTender(draft) ? localStorage : sessionStorage;
-  storage.setItem(from + ".assign", JSON.stringify({ registerId, commandId }));
+  const prior = storage.getItem(assignmentKey(from));
+  const intent = JSON.stringify({ registerId, commandId });
+  if (prior && prior !== intent) throw new Error("Register assignment in progress");
+  storage.setItem(assignmentKey(from), intent);
   return draft.heldOrderId ? { heldOrderId: draft.heldOrderId, heldClaimKey: draft.heldClaimKey } : undefined;
 }
 
@@ -175,14 +194,15 @@ export function finishAssignment(storeId: string, userId: string, registerId: st
   const from = ticketScope(storeId, userId);
   const to = ticketScope(storeId, userId, registerId);
   for (const storage of [localStorage, sessionStorage]) {
-    const key = from + ".assign";
+    const key = assignmentKey(from);
     const raw = storage.getItem(key);
     if (!raw) continue;
     const assignment: Assignment = JSON.parse(raw);
     if (assignment.registerId !== registerId) continue;
     const { commandId } = assignment;
     const source = readDraft(storage.getItem(storage === localStorage ? acceptedKey(from) : draftKey(from)));
-    if (source?.commandId === commandId) {
+    if (source && source.commandId !== commandId) throw new Error("Unresolved register assignment");
+    if (source) {
       const draft = moveCandidate(from, to, commandId);
       saveDraft(to, draft);
       if (draft.heldOrderId && draft.heldClaimKey && !hasTender(draft)) {
@@ -193,5 +213,14 @@ export function finishAssignment(storeId: string, userId: string, registerId: st
       else sessionStorage.removeItem(draftKey(from));
     }
     storage.removeItem(key);
+  }
+}
+
+
+export function cancelAssignment(storeId: string, userId: string, registerId: string, commandId: string) {
+  const key = assignmentKey(ticketScope(storeId, userId));
+  const expected = JSON.stringify({ registerId, commandId });
+  for (const storage of [localStorage, sessionStorage]) {
+    if (storage.getItem(key) === expected) storage.removeItem(key);
   }
 }

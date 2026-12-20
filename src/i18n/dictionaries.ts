@@ -564,6 +564,8 @@ const ar = {
   "approval.expired": "انتهت صلاحية الموافقة. اطلب موافقة جديدة دون تكرار العملية على جهاز البطاقة.",
   "approval.detailsChanged": "تحقّق من تفاصيل العملية واطلب موافقة جديدة.",
   "approval.verified": "سبق تأكيد العملية على جهاز البطاقة. لا تكرّرها.",
+  "pos.finishOtherTab": "أكمل الدفع في التبويب الآخر أولًا. السلة هنا محفوظة.",
+  "pos.savingTerminal": "جارٍ التحقّق من الصندوق…",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -1928,6 +1930,8 @@ const en: Record<TranslationKey, string> = {
   "approval.expired": "Approval expired. Request another approval without repeating the terminal operation.",
   "approval.detailsChanged": "Review the transaction details and request approval again.",
   "approval.verified": "The terminal operation was already verified. Do not repeat it.",
+  "pos.finishOtherTab": "Finish payment in the other tab first. This basket is saved.",
+  "pos.savingTerminal": "Checking this counter…",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

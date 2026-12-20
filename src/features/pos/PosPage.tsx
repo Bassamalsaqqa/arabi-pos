@@ -127,7 +127,8 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     if (term) return products.filter(p => catalog.search.get(p.id)?.includes(term));
     return activeCategoryId ? products.filter(p => p.categoryId === activeCategoryId) : products;
   }, [products, catalog, activeCategoryId, search]);
-  const busy = !ready || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
+  const reconcileClaim = needsRegister && claims.ended && !!cart.snapshot.heldOrderId;
+  const busy = (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
   const changes = cart.lines.flatMap(line => {
     const product = catalog.byId.get(line.product.id);
     const staleScan = line.scannedCodes?.some(code => {
@@ -147,7 +148,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     return problem || missing || updated.some((m, i) => m.priceDelta !== line.modifiers[i].priceDelta)
       ? [{ line, next, rescan, unavailable: missing || problem === "unavailable" }] : [];
   });
-  const blocked = busy || !claims.valid || scans > 0 || !productQuery.isSuccess || checkout.reviewPrice || changes.length > 0
+  const blocked = busy || cart.otherPayment || !claims.valid || scans > 0 || !productQuery.isSuccess || checkout.reviewPrice || changes.length > 0
     || cart.sessionChanged || cart.storageFailed || network.status === "offline"
     || cart.lines.some(line => line.product.modifierGroupIds.length) && !modifiers.isSuccess;
   const canComplete = cart.canComplete && !blocked;
@@ -259,6 +260,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
           </DialogFooter>
         </DialogContent>
       </Dialog>}
+      {cart.otherPayment && !cart.stale && !needsRegister && <p role="status" className="p-2 text-center text-sm">{t("pos.finishOtherTab")}</p>}
       {cart.stale && <div role="alert" className="flex items-center justify-center gap-3 p-2">
         {t("pos.otherTab")} <Button onClick={() => window.location.reload()}>{t("pos.reload")}</Button>
       </div>}
@@ -290,7 +292,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       </div>
       <div className="till-workspace" data-pane={ticketOpen ? "ticket" : "products"}>
         <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
-        <ProductGrid unavailable={busy} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
+        <ProductGrid unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
           onScanCode={handleScanCode} searchInputRef={searchInputRef} money={money} />
         <CartPanel cart={{ ...cart, canComplete }} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
@@ -330,7 +332,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
           else if (approval.review?.kind === "hold") hold.submit(grant.token);
           else if (cart.canComplete && claims.valid && !changes.length && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
         }} />}
-      {needsRegister && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
+      {needsRegister && !reconcileClaim && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         assign={!register && cart.lines.length ? cart.snapshot : undefined} />}
       {shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         submitting={openSession.isPending} onSubmit={(openingFloat, note) => openSession.mutate({ openingFloat, note })} />}
