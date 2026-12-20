@@ -30,7 +30,7 @@ final class ApprovalOperation
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $session = $store->cashSessions()->whereKey(explode('/', $path)[1])
                 ->where('status', 'open')->lockForUpdate()->firstOrFail();
-            $amounts = DrawerSummary::approvalAmounts(DrawerSummary::for($store, $session, closing: true));
+            $amounts = DrawerSummary::approvalAmounts(DrawerSummary::reviewed($store, $session, $operation['body']['review'] ?? null));
         }
 
         return self::digest($path, $operation['body'], $amounts);

@@ -17,6 +17,32 @@ class DrawerAccountingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_close_must_match_the_reviewed_cash_and_policy_even_below_threshold(): void
+    {
+        [$store, , $token] = $this->fixture();
+        $id = $this->openSession($token)['id'];
+        $path = "/api/v1/cash-sessions/$id";
+        $count = ['denominations' => [['value' => 50, 'count' => 2]]];
+        $review = $this->getJson($path.'/stats')->assertOk()->json('data.review');
+        $customer = $store->customers()->create(['name' => 'Sameh', 'active' => true, 'total_debt' => 3]);
+        $this->withHeader('Idempotency-Key', 'later-collection')->postJson("/api/v1/customers/{$customer->id}/payments", [
+            'amount' => 3, 'method' => 'cash', 'cashSessionId' => $id,
+        ])->assertCreated();
+        $this->postJson($path.'/close', $count + ['review' => $review])->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['review']]]);
+        $this->assertSame('open', $store->cashSessions()->sole()->status);
+        $this->postJson($path.'/close', $count)->assertUnprocessable();
+        $after = $this->getJson($path.'/stats')->assertOk()->assertJsonPath('data.expectedCash', 103)->json('data.review');
+        $this->assertNotSame($review, $after);
+        $store->update(['settings' => ['cashControl' => ['blindClose' => true]]]);
+        $this->postJson($path.'/close', $count + ['review' => $after])->assertUnprocessable();
+        $blind = $this->getJson($path.'/stats')->assertOk()->assertJsonPath('data.expectedCash', null)
+            ->assertJsonPath('data.movementCount', null)->json('data.review');
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $blind);
+        $this->postJson($path.'/close', $count + ['review' => $blind])->assertOk()->assertJsonPath('data.difference', -3);
+        $this->getJson($path.'/report')->assertOk()->assertJsonMissingPath('data.stats.review');
+    }
+
     public function test_mixed_day_reconciles_each_tender_once_and_closes_at_zero_next_shift(): void
     {
         [$store, $owner, $token, $product] = $this->fixture();
@@ -121,16 +147,17 @@ class DrawerAccountingTest extends TestCase
         $this->assertSame(35.0, (float) $entries->where('method', 'cash')->sum('amount'));
         $this->assertSame(90.0, (float) $entries->whereIn('type', ['sale', 'return'])->sum('amount'));
         $this->assertStringNotContainsString('Sam', $file);
-        $close = ['closingAmount' => 134.50, 'varianceReason' => 'Counted twice'];
+        $close = ['review' => $stats['review'], 'closingAmount' => 134.50, 'varianceReason' => 'Counted twice'];
         $this->withHeader('Idempotency-Key', 'count')->postJson($path.'/close', $close)
             ->assertOk()->assertJsonPath('data.difference', -0.5)->assertJsonPath('data.expectedCash', 135);
         $this->postJson($path.'/close', $close)->assertOk()->assertJsonPath('data.difference', -0.5);
-        $this->postJson($path.'/close', ['closingAmount' => 135])->assertUnprocessable();
+        $this->postJson($path.'/close', ['review' => $stats['review'], 'closingAmount' => 135])->assertUnprocessable();
         $this->assertDatabaseCount('cash_drawer_events', 6);
         $this->assertSame(1, $store->cashSessions()->where('status', 'closed')->count());
         $zero = $this->withHeader('Idempotency-Key', 'zero-shift')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data.id');
-        $this->postJson("/api/v1/cash-sessions/$zero/close", ['closingAmount' => null])->assertUnprocessable();
-        $this->postJson("/api/v1/cash-sessions/$zero/close", ['closingAmount' => 0])->assertOk()->assertJsonPath('data.difference', 0);
+        $this->postJson("/api/v1/cash-sessions/$zero/close", ['review' => $this->drawerReview($zero), 'closingAmount' => null])->assertUnprocessable();
+        $this->postJson("/api/v1/cash-sessions/$zero/close", ['review' => $this->drawerReview($zero), 'closingAmount' => 0])->assertOk()->assertJsonPath('data.difference', 0);
+        unset($stats['review']);
         $this->getJson($path.'/report')->assertOk()->assertJsonPath('data.stats', $stats);
     }
 
@@ -146,7 +173,7 @@ class DrawerAccountingTest extends TestCase
         $this->getJson($path.'/report')->assertForbidden();
         $this->getJson($path.'/events')->assertForbidden();
         $this->getJson('/api/v1/reports/accountant.csv')->assertForbidden();
-        $this->postJson($path.'/close', ['closingAmount' => 108])->assertOk();
+        $this->postJson($path.'/close', ['review' => $this->drawerReview($session['id']), 'closingAmount' => 108])->assertOk();
         $this->getJson($path.'/report')->assertOk()->assertJsonPath('data.stats.expectedCash', 108);
     }
 
@@ -221,11 +248,12 @@ class DrawerAccountingTest extends TestCase
         $id = $this->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data.id');
         $this->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertOk()->assertJsonPath('data.id', $id);
         $path = "/api/v1/cash-sessions/$id/close";
-        $this->postJson($path, ['closingAmount' => 0, 'denominations' => [['value' => 1, 'count' => 0]]])->assertUnprocessable();
-        $this->postJson($path, ['denominations' => [['value' => '1.123', 'count' => 1]]])->assertUnprocessable();
-        $this->postJson($path, ['denominations' => [['value' => 1, 'count' => 1], ['value' => '1.00', 'count' => 2]]])->assertUnprocessable();
-        $this->postJson($path, ['denominations' => [['value' => 100000, 'count' => 1000000]]])->assertUnprocessable();
-        $this->postJson($path, ['denominations' => [['value' => 1, 'count' => 0]]])->assertOk()->assertJsonPath('data.difference', 0);
+        $review = $this->drawerReview($id);
+        $this->postJson($path, ['review' => $review, 'closingAmount' => 0, 'denominations' => [['value' => 1, 'count' => 0]]])->assertUnprocessable();
+        $this->postJson($path, ['review' => $review, 'denominations' => [['value' => '1.123', 'count' => 1]]])->assertUnprocessable();
+        $this->postJson($path, ['review' => $review, 'denominations' => [['value' => 1, 'count' => 1], ['value' => '1.00', 'count' => 2]]])->assertUnprocessable();
+        $this->postJson($path, ['review' => $review, 'denominations' => [['value' => 100000, 'count' => 1000000]]])->assertUnprocessable();
+        $this->postJson($path, ['review' => $review, 'denominations' => [['value' => 1, 'count' => 0]]])->assertOk()->assertJsonPath('data.difference', 0);
     }
 
     public function test_a_collection_cannot_be_paid_back_twice_after_a_cash_or_credit_return(): void
@@ -285,7 +313,7 @@ class DrawerAccountingTest extends TestCase
         $path = '/api/v1/cash-sessions';
         $this->withToken($token)->postJson($path, ['openingFloat' => 0])->assertUnprocessable();
         $id = $this->withHeader('Idempotency-Key', 'single-opening')->postJson($path, ['openingFloat' => 0])->assertCreated()->json('data.id');
-        $this->postJson($path.'/'.$id.'/close', ['closingAmount' => 0])->assertOk();
+        $this->postJson($path.'/'.$id.'/close', ['review' => $this->drawerReview($id), 'closingAmount' => 0])->assertOk();
         $this->postJson($path, ['openingFloat' => 0])->assertOk()->assertJsonPath('data.status', 'closed');
         $this->assertDatabaseCount('cash_sessions', 1);
     }

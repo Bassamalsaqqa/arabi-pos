@@ -136,23 +136,30 @@ class RegisterStaffAccessApiTest extends TestCase
         Auth::forgetGuards();
         $this->flushHeaders();
         $this->withToken($signedIn);
-        $body = ['closingAmount' => 90, 'varianceReason' => 'Recounted by manager'];
+        $body = ['review' => $this->drawerReview($session), 'closingAmount' => 90, 'varianceReason' => 'Recounted by manager'];
         $path = 'cash-sessions/'.$session.'/close';
-        $approve = fn () => $this->postJson('/api/v1/staff/approvals', [
+        $approve = fn (array $body) => $this->postJson('/api/v1/staff/approvals', [
             'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'cash.adjust',
             'operation' => ['path' => $path, 'body' => $body],
         ])->assertCreated()->assertJsonMissingPath('data.expectedCash')->assertJsonMissingPath('data.difference')->json('data.token');
-        $grant = $approve();
+        $grant = $approve($body);
         $this->withHeader('Idempotency-Key', 'movement')->postJson('/api/v1/orders', [
             'items' => [['productId' => $product->id, 'quantity' => 5]], 'cashSessionId' => $session,
             'payments' => [['method' => 'cash', 'amount' => 50, 'tenderedAmount' => 50]],
         ])->assertCreated();
         $this->withHeader('X-Approval-Token', $grant)->postJson('/api/v1/'.$path, $body)
-            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['review']]]);
         $this->getJson('/api/v1/cash-sessions/'.$session.'/stats')->assertOk()->assertJsonPath('data.expectedCash', null);
         $this->assertSame('open', $store->cashSessions()->sole()->status);
         $this->assertSame(0, BusinessAuditLog::where('action', 'approval.used')->count());
-        $this->withHeader('X-Approval-Token', $approve())->postJson('/api/v1/'.$path, $body)->assertOk()
+        $this->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'cash.adjust',
+            'operation' => ['path' => $path, 'body' => $body],
+        ])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['review']]]);
+        $body['review'] = $this->drawerReview($session);
+        $this->withHeader('X-Approval-Token', $grant)->postJson('/api/v1/'.$path, $body)
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $this->withHeader('X-Approval-Token', $approve($body))->postJson('/api/v1/'.$path, $body)->assertOk()
             ->assertJsonPath('data.expectedCash', 150)->assertJsonPath('data.difference', -60);
         $this->assertSame(1, BusinessAuditLog::where('action', 'approval.used')->count());
     }

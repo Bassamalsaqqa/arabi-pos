@@ -12,6 +12,16 @@ const sum = (values: number[]) => values.reduce((total, value) => total + cents(
 const blind = (s: CashSession) => s.status === "open" && !!getCurrentStore()?.settings?.cashControl?.blindClose;
 const visible = (s: CashSession) => blind(s) ? { ...s, openingFloat: null, notes: undefined } : { ...s };
 
+const reviews = new Map<string, { state: string; id: string }>();
+function drawerReview(id: string, stats: CashSessionStats) {
+  const state = JSON.stringify([stats, getCurrentStore()?.settings?.cashControl]);
+  const current = reviews.get(id);
+  if (current?.state === state) return current.id;
+  const review = uid("drawer");
+  reviews.set(id, { state, id: review });
+  return review;
+}
+
 function sessionFor(id: string) {
   const session = cashSessions.find(s => s.id === id && s.storeId === getCurrentStoreId());
   if (!session) throw new Error("session/not-found");
@@ -102,6 +112,7 @@ export const cashSessionsApi = {
     const count = data.denominations?.length ? sum(data.denominations.map(row => row.value * row.count)) : data.closingAmount;
     if (s.status !== "open" || count === undefined || count < 0 || !Number.isFinite(count)) throw new Error("session/invalid");
     const snapshot = report(s);
+    if (data.review !== drawerReview(id, snapshot.stats)) throw new Error("session/changed");
     const expected = snapshot.stats.expectedCash!;
     const difference = (cents(count) - cents(expected)) / 100;
     if (Math.abs(difference) > (getCurrentStore()?.settings?.cashControl?.varianceApprovalThreshold ?? 5) && !data.varianceReason?.trim())
@@ -112,15 +123,18 @@ export const cashSessionsApi = {
       closingMethod: data.denominations ? "denominations" : "amount", varianceReason: data.varianceReason,
       notes: [s.notes, data.notes].filter(Boolean).join("\n"),
     });
+    reviews.delete(id);
     closed.set(id, { ...snapshot, session: { ...s } });
     return ok({ ...s });
   },
   stats: (id: string) => {
     const s = sessionFor(id);
     const { stats } = report(s);
-    if (!blind(s)) return ok<CashSessionStats>(stats);
+    if (s.status !== "open") return ok<CashSessionStats>(stats);
+    const review = drawerReview(id, stats);
+    if (!blind(s)) return ok<CashSessionStats>({ ...stats, review });
     const hidden = Object.fromEntries(Object.keys(stats).map(k => [k, null])) as { [K in keyof DrawerAmounts]: null };
-    return ok<CashSessionStats>({ ...hidden, blindClose: true });
+    return ok<CashSessionStats>({ ...hidden, blindClose: true, review });
   },
   events: (id: string) => {
     const s = sessionFor(id);

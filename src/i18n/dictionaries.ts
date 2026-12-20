@@ -790,6 +790,7 @@ const ar = {
   "orders.voidShort": "إلغاء",
   "orders.exchangeEqual": "لا فرق في السعر",
   "orders.replacementRecorded": "بيع البديل مسجّل",
+  "drawer.changed": "تغيّرت حركة الصندوق. راجع العدّ قبل الإغلاق.",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -2186,6 +2187,7 @@ const en: Record<TranslationKey, string> = {
   "orders.voidShort": "Void",
   "orders.exchangeEqual": "Same price",
   "orders.replacementRecorded": "Replacement sale recorded",
+  "drawer.changed": "Drawer activity changed. Check the count before closing.",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

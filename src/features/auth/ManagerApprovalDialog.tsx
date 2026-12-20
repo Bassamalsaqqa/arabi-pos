@@ -23,6 +23,7 @@ type ApprovalProps = {
   action: ApprovalAction;
   operation: ApprovalOperation;
   onApproved: (grant: ApprovalGrant) => void;
+  onReviewChanged?: () => void;
 } | {
   action: "settle";
   operation: SettlementOperation;
@@ -65,6 +66,10 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
         props.onApproved(grant);
       }
     } catch (cause) {
+      if (props.action !== "settle" && cause instanceof ApiError && cause.fields?.review && props.onReviewChanged) {
+        props.onReviewChanged();
+        return;
+      }
       setError(cause instanceof ApiError && cause.status === 429 ? t("login.attempts")
         : cause instanceof ApiError && cause.status === 422 ? (cause.fields?.pin || cause.fields?.password ? t(password ? "access.ownerWrong" : "staff.wrongPin") : t("approval.detailsChanged"))
           : t(settlement ? "access.notPosted" : "login.offline"));

@@ -91,7 +91,7 @@ final class SubscriptionContinuityTest extends TestCase
         $this->getJson(self::API.'reports/daily')->assertOk();
         $this->getJson(self::API.'cash-sessions/current')->assertOk()->assertJsonPath('data.id', $this->id);
         $this->getJson(self::API.'orders/checkout-result?cashSessionId='.$this->id, ['Idempotency-Key' => 'one'])->assertOk()->assertJsonPath('data.total', 10);
-        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['closingAmount' => 10])->assertOk();
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['review' => $this->drawerReview($this->id), 'closingAmount' => 10])->assertOk();
         $this->assertDatabaseCount('orders', 1);
         $this->assertSame(3.0, (float) $this->store->products()->sole()->stock_qty);
         $this->sub->update(['trial_ends_at' => now()->addMonth()]);
@@ -120,7 +120,7 @@ final class SubscriptionContinuityTest extends TestCase
         $post('held-orders/'.$ticket.'/release', ['claimId' => $claim, 'claimKey' => 'claim', 'confirmedUnpaid' => true], 'release')->assertOk();
         $post($claimPath, [], 'claim-fresh')->assertConflict();
         $post('held-orders/'.$ticket.'/cancel', [], 'cancel')->assertOk();
-        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['closingAmount' => 10])->assertOk();
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['review' => $this->drawerReview($this->id), 'closingAmount' => 10])->assertOk();
         $this->assertDatabaseCount('orders', 1);
         $this->assertDatabaseCount('held_orders', 1);
         $this->assertDatabaseCount('categories', 2);
@@ -160,7 +160,7 @@ final class SubscriptionContinuityTest extends TestCase
         $ticket['review'] = $review;
         $this->postJson($path, $ticket + ['status' => 'unposted', 'verified' => true, 'reason' => 'Returned to customer',
             'observed' => [['method' => 'cash', 'amount' => 10]]], ['Idempotency-Key' => 'fence'])->assertOk();
-        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['closingAmount' => 0])->assertOk();
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['review' => $this->drawerReview($this->id), 'closingAmount' => 0])->assertOk();
         $this->sub->update(['status' => 'trialing', 'billing_status' => 'ok']);
         $this->signIn('cashier');
         $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'unposted'])->assertUnprocessable()
@@ -179,7 +179,7 @@ final class SubscriptionContinuityTest extends TestCase
         $this->patchJson($path, ['active' => true, 'name' => 'Other'])->assertConflict();
         $this->patchJson($path, ['active' => true])->assertOk();
         $this->postJson(self::API.'registers/select', ['registerId' => $register->id])->assertOk();
-        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['closingAmount' => 0])->assertOk();
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['review' => $this->drawerReview($this->id), 'closingAmount' => 0])->assertOk();
         $this->patchJson($path, ['active' => false])->assertConflict();
     }
 
@@ -216,7 +216,7 @@ final class SubscriptionContinuityTest extends TestCase
         $pay = ['amount' => 20, 'method' => 'cash', 'cashSessionId' => $this->id];
         $this->verify($path.'/payments', $pay, 'saved')->assertCreated()->assertJsonPath('data.balanceAfter', 12);
         $this->verify($path.'/payments', $pay, 'saved')->assertOk();
-        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['closingAmount' => 20])->assertOk()->assertJsonPath('data.difference', 0);
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['review' => $this->drawerReview($this->id), 'closingAmount' => 20])->assertOk()->assertJsonPath('data.difference', 0);
         $this->verify($path.'/payments', ['amount' => 10] + $pay, 'other')->assertUnprocessable();
         $this->assertSame(1, BusinessAuditLog::where('action', 'settlement.recorded')->count());
     }
@@ -271,7 +271,7 @@ final class SubscriptionContinuityTest extends TestCase
         $this->pause();
         $this->signIn('cashier');
         $path = 'cash-sessions/'.$this->id.'/close';
-        $input = ['closingAmount' => 3, 'varianceReason' => 'Overage'];
+        $input = ['review' => $this->drawerReview($this->id), 'closingAmount' => 3, 'varianceReason' => 'Overage'];
         $this->getJson(self::API.'cash-sessions/'.$this->id.'/stats')->assertOk()->assertJsonPath('data.expectedCash', null);
         $this->postJson(self::API.$path, $input)->assertUnprocessable();
         $grant = $this->postJson(self::API.'staff/approvals', [

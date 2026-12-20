@@ -369,6 +369,7 @@ export interface ModifierOption {
 }
 
 export interface CloseCashSessionInput {
+  review: string;
   closingAmount?: number;
   denominations?: Array<{ value: number; count: number }>;
   varianceReason?: string;
@@ -541,8 +542,8 @@ export interface DrawerAmounts {
   movementCount: number;
 }
 
-export type CashSessionStats = (DrawerAmounts & { blindClose: false }) |
-  ({ [Field in keyof DrawerAmounts]: null } & { blindClose: true });
+export type CashSessionStats = { review?: string } & ((DrawerAmounts & { blindClose: false }) |
+  ({ [Field in keyof DrawerAmounts]: null } & { blindClose: true }));
 
 export interface CashSessionReport {
   session: CashSession;

@@ -428,7 +428,8 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $customer = $store->customers()->create(['name' => 'Shopper', 'total_debt' => 20, 'active' => true]);
         $token = $user->createToken('desk', ['pos.sell', 'expenses.write', 'store:'.$store->id])->plainTextToken;
         $payment = ['/api/v1/customers/'.$customer->id.'/payments', ['method' => 'cash', 'amount' => 6.05, 'expectedRegisterId' => null, 'cashSessionId' => $session->id]];
-        $close = ['/api/v1/cash-sessions/'.$session->id.'/close', ['closingAmount' => $collectFirst ? 6.05 : 0]];
+        $this->withToken($token);
+        $close = ['/api/v1/cash-sessions/'.$session->id.'/close', ['review' => $this->drawerReview($session->id), 'closingAmount' => $collectFirst ? 6.05 : 0]];
         [$first,$second] = $collectFirst ? [$payment, $close] : [$close, $payment];
         $other = function () use ($token, $first) {
             $request = Request::create($first[0], 'POST', $first[1], [], [], [
@@ -445,7 +446,13 @@ class MysqlConcurrentCheckoutTest extends TestCase
         });
         $result = $this->withToken($token)->postJson($second[0], $second[1], ['Idempotency-Key' => 'take-money']);
         $this->assertSame($collectFirst ? 201 : 200, $status);
-        $result->assertStatus($collectFirst ? 200 : 422);
+        $result->assertUnprocessable();
+        if ($collectFirst) {
+            $result->assertJsonStructure(['error' => ['fields' => ['review']]]);
+            $this->assertSame('open', $session->fresh()->status);
+            $close[1]['review'] = $this->drawerReview($session->id);
+            $this->postJson($close[0], $close[1])->assertOk();
+        }
         $session->refresh();
         $this->assertSame('closed', $session->status);
         $this->assertEquals($collectFirst ? 6.05 : 0, $session->expected_cash);

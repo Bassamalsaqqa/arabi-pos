@@ -135,7 +135,7 @@ class PosCheckoutApiTest extends TestCase
         $this->withToken($token)->withHeader('Idempotency-Key', 'cash-stat')->postJson('/api/v1/orders', $this->orderPayload($session['id'], $product, 'cash'))->assertCreated();
         $this->withToken($token)->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')
             ->assertOk()->assertJsonPath('data.cashSales', 20)->assertJsonPath('data.expectedCash', 120);
-        $this->withToken($token)->postJson('/api/v1/cash-sessions/'.$session['id'].'/close', ['closingAmount' => 125])
+        $this->withToken($token)->postJson('/api/v1/cash-sessions/'.$session['id'].'/close', ['review' => $this->drawerReview($session['id']), 'closingAmount' => 125])
             ->assertOk()->assertJsonPath('data.expectedCash', 120)->assertJsonPath('data.difference', 5);
         $this->withToken($token)->withHeader('Idempotency-Key', 'after-close')->postJson('/api/v1/orders', $this->orderPayload($session['id'], $product, 'card'))->assertUnprocessable();
     }

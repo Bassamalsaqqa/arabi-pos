@@ -22,7 +22,7 @@ import { reviewEvent } from "@/services/deviceTickets";
 import { SavedTenderReview } from "./components/SavedTenderReview";
 import { DeviceReview } from "./components/DeviceReview";
 import { ticketScope, unsettledTicket, unresolvedCount } from "@/services/ticketStorage";
-import type { CloseCashSessionInput } from "@/types";
+import type { CashSessionStats, CloseCashSessionInput } from "@/types";
 import { CloseDialog } from "./components/CloseDialog";
 import { DrawerBreakdown } from "./components/DrawerBreakdown";
 import { DrawerEventDialog, type DrawerEventDraft } from "./components/DrawerEventDialog";
@@ -77,6 +77,15 @@ export default function CashSessionsPage() {
   const choose = !!devices.data?.length && !devices.data.some(r => r.id === register?.id && r.active);
   const [dialog, setDialog] = useState<"open" | "close" | "movement" | "register" | "review" | null>(null);
   const [approval, setApproval] = useState<(Action & { id: string }) | null>(null);
+  // Keep the count bound to the figures shown when it began, even on a background refresh.
+  const [count, setCount] = useState<{ id: string; stats: CashSessionStats; changed?: boolean }>();
+  const reviewAgain = async () => {
+    setApproval(null);
+    post.reset();
+    const latest = await stats.refetch();
+    if (latest.data?.review && latest.isSuccess && current) setCount({ id: current.id, stats: latest.data, changed: true });
+    else await refresh();
+  };
   const [report, setReport] = useRecordParam("session");
   const opening = useMutation({
     mutationFn: (data: { openingFloat: number; notes?: string }) => api.cashSessions.open({ ...data, openedByUserId: user!.id }),
@@ -99,7 +108,10 @@ export default function CashSessionsPage() {
       if (action.type === "close") setReport(action.id);
       else toast.success(t("ledger.confirmed"));
     },
-    onError: (error, input) => {
+    onError: async (error, input) => {
+      if (input.type === "close" && ((error instanceof ApiError && error.fields?.review) || error.message === "session/changed")) {
+        return reviewAgain();
+      }
       if (error instanceof ApiError && error.fields?.approval) {
         setApproval({ id: input.id, type: input.type, draft: input.draft } as Action & { id: string });
       } else if (input.type === "movement") toast.error(explain(error));
@@ -112,7 +124,11 @@ export default function CashSessionsPage() {
     if (action.type === "movement" && user?.role === "cashier") setApproval(input);
     else post.mutate(input);
   };
-  const open = (type: typeof dialog) => { post.reset(); setDialog(type); };
+  const open = (type: typeof dialog) => {
+    post.reset();
+    setCount(type === "close" && current && stats.data ? { id: current.id, stats: stats.data } : undefined);
+    setDialog(type);
+  };
   const displayDate = (date: string) => formatDateTime(date, locale, store?.settings?.localization.timezone);
   const past = history.data?.filter(s => s.status === "closed") ?? [];
   const figures = stats.data;
@@ -121,14 +137,20 @@ export default function CashSessionsPage() {
     if (approval.type === "close") {
       const { closingAmount, denominations, varianceReason } = approval.draft;
       const amount = closingAmount ?? (denominations ?? []).reduce((n, d) => n + Math.round(d.value * 100) * d.count, 0) / 100;
-      return [t("session.close"), money(amount), varianceReason].filter(Boolean).join(" · ");
+      const expected = count?.stats.expectedCash;
+      const delta = expected == null ? null : (Math.round(amount * 100) - Math.round(expected * 100)) / 100;
+      return [t("session.close"), t("session.closingAmount") + " " + money(amount),
+        expected != null && t("session.expectedCash") + " " + money(expected),
+        delta != null && t(delta < 0 ? "session.diffShort" : delta > 0 ? "session.diffOver" : "session.diffMatch") + " " + money(Math.abs(delta)),
+        varianceReason].filter(Boolean).join("\n");
     }
     const { type, direction, amount, reasonCode, reasonNote } = approval.draft;
     const label = ({ pay_in: "ledger.payIn", pay_out: "ledger.payOut", correction: "ledger.correction", safe_drop: "ledger.drop" }) as const;
-    return [t(label[type]), money(type === "correction" && direction === "out" ? -amount : amount), reasonCode, reasonNote].filter(Boolean).join(" · ");
+    const debit = type === "pay_out" || type === "safe_drop" || (type === "correction" && direction === "out");
+    return [t(label[type]), money(debit ? -amount : amount), reasonCode, reasonNote].filter(Boolean).join(" · ");
   };
   const busy = post.isPending || !!approval;
-  const ready = figures && !stats.isError && !devices.isError && devices.isSuccess && !choose;
+  const ready = !!figures?.review && !stats.isError && !devices.isError && devices.isSuccess && !choose;
   return (
     <PageContainer>
       <PageHeader title={t("nav.cashSessions")} subtitle={t("drawer.shared")} actions={
@@ -195,8 +217,10 @@ export default function CashSessionsPage() {
       {!restricted && dialog === "open" && !current && <OpenSessionDialog open onClose={() => open(null)}
         onSubmit={(openingFloat, notes) => opening.mutate({ openingFloat, notes })} submitting={opening.isPending} />}
       {dialog === "register" && choose && <OpenSessionDialog open onClose={() => open(null)} />}
-      {dialog === "close" && current && figures && <CloseDialog key={current.id} stats={figures} busy={busy} onCancel={() => open(null)}
-        blocked={!!warning} error={warning ?? (post.error ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error) : undefined)}
+      {dialog === "close" && current && count?.id === current.id && <CloseDialog key={current.id} stats={count.stats} busy={busy || stats.isFetching} onCancel={() => open(null)}
+        blocked={!!warning || !ready} error={warning ?? (stats.isError ? t("ledger.retry") : post.error
+          ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error)
+          : count.changed ? t("drawer.changed") : undefined)}
         onSubmit={draft => submit({ type: "close", draft })} />}
       {!restricted && dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}
@@ -204,7 +228,7 @@ export default function CashSessionsPage() {
         open(null);
         void refresh();
       }} />}
-      {approval && <ManagerApprovalDialog summary={approvalText()} action="cash.adjust"
+      {approval && <ManagerApprovalDialog summary={approvalText()} action="cash.adjust" onReviewChanged={reviewAgain}
         operation={{ path: "cash-sessions/" + approval.id + (approval.type === "close" ? "/close" : "/events"), body: approval.draft }}
         onClose={() => setApproval(null)} onApproved={grant => {
         if (approval && current?.id === approval.id) post.mutate({ ...approval, approvalToken: grant.token });

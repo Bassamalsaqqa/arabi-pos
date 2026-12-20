@@ -5,12 +5,32 @@ namespace App\Support;
 use App\Models\CashSession;
 use App\Models\Store;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class DrawerSummary
 {
     public static function blind(Store $store, CashSession $session): bool
     {
         return $session->status === 'open' && (bool) data_get($store->settings, 'cashControl.blindClose', false);
+    }
+
+    /** Blind drawers must not expose a predictable checksum of the cash on hand. */
+    private static function review(Store $store, CashSession $session, array $totals): string
+    {
+        $state = [$store->id, $session->id, $store->settings['cashControl'] ?? [], $totals];
+
+        return hash_hmac('sha256', json_encode($state, JSON_THROW_ON_ERROR), config('app.key'));
+    }
+
+    /** Called with the branch and open session locked, both when granting approval and posting. */
+    public static function reviewed(Store $store, CashSession $session, mixed $review): array
+    {
+        $snapshot = self::for($store, $session, closing: true);
+        if (! is_string($review) || ! hash_equals(self::review($store, $session, $snapshot), $review)) {
+            throw ValidationException::withMessages(['review' => ['Drawer activity changed. Check the count again.']]);
+        }
+
+        return $snapshot;
     }
 
     /** Keep both the expected balance and the event count server-side during a blind count. */
@@ -42,11 +62,15 @@ final class DrawerSummary
             'corrections' => $amount('correction'), 'expectedCash' => Money::decimal($expected),
             'movementCount' => (int) $events->sum('movements'), 'blindClose' => false,
         ];
-        if (! $closing && self::blind($store, $session)) {
+        if ($closing || $session->status !== 'open') {
+            return $totals;
+        }
+        $review = self::review($store, $session, $totals);
+        if (self::blind($store, $session)) {
             $totals = array_fill_keys(array_keys($totals), null);
             $totals['blindClose'] = true;
         }
 
-        return $totals;
+        return [...$totals, 'review' => $review];
     }
 }

@@ -8,8 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
-import type { CashSessionStats } from "@/types";
-import type { CloseCashSessionInput } from "@/types";
+import type { CashSessionStats, CloseCashSessionInput } from "@/types";
 import { moneyText, readMoney } from "@/utils/numbers";
 import { DrawerBreakdown } from "./DrawerBreakdown";
 
@@ -44,7 +43,7 @@ export function CloseDialog({ stats, busy, blocked, error, onCancel, onSubmit }:
   const canCount = store?.currency === "ILS" && store.settings?.cashControl?.denominationCountEnabled !== false;
   return (
     <Dialog open onOpenChange={next => !next && !busy && onCancel()}>
-      <DialogContent>
+      <DialogContent className="gap-3">
         <DialogHeader>
           <DialogTitle>{t("session.close")}</DialogTitle>
           <DialogDescription>{t(stats.blindClose ? "drawer.blind" : "drawer.newCount")}</DialogDescription>
@@ -65,10 +64,10 @@ export function CloseDialog({ stats, busy, blocked, error, onCancel, onSubmit }:
           <Label htmlFor="closing-amount">{t("session.closingAmount")}</Label>
           <AmountInput id="closing-amount" autoFocus required value={draft} onValueChange={setDraft}
             placeholder="0.00" className="h-14 text-2xl font-bold" />
-        </div> : <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+        </div> : <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
           {ils.map(value => <label key={value} className="flex min-w-0 flex-wrap items-center justify-between gap-1 text-sm">
             <bdi className="num">{money(value)}</bdi>
-            <Input id={`denomination-${value}`} inputMode="numeric" dir="ltr" placeholder="0" className="num h-11 w-20 flex-1 text-center"
+            <Input id={`denomination-${value}`} inputMode="numeric" dir="ltr" placeholder="0" className="num h-11 min-w-12 flex-1 px-1 text-center"
               value={counts[value] ?? ""} onChange={event => {
                 const next = moneyText(event.target.value);
                 setCounts(prev => ({ ...prev, [value]: next }));
@@ -90,11 +89,12 @@ export function CloseDialog({ stats, busy, blocked, error, onCancel, onSubmit }:
           <summary className="cursor-pointer py-2 text-sm text-muted-foreground">{t("session.closeNote")} ({t("common.optional")})</summary>
           <Textarea aria-label={t("session.closeNote")} rows={2} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
         </details>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <DialogFooter className="sticky bottom-0 bg-card pt-2">
+        <DialogFooter className="sticky -bottom-4 flex-row flex-wrap items-center justify-end border-t bg-card py-3 sm:-bottom-6 [&>button]:w-auto">
+          {error && <p role="alert" className="w-full text-sm font-medium text-destructive">{error}</p>}
           <Button variant="outline" onClick={onCancel} disabled={busy}>{t("common.cancel")}</Button>
-          <Button size="lg" disabled={busy || blocked || amount === null || (needsReason && !reason.trim())}
-            onClick={() => onSubmit({
+          <Button size="lg" disabled={busy || blocked || !stats.review || amount === null || (needsReason && !reason.trim())}
+            onClick={() => stats.review && onSubmit({
+              review: stats.review,
               closingAmount: denominations ? undefined : amount ?? undefined,
               denominations: denominations ? rows : undefined,
               varianceReason: reasonVisible ? reason.trim() || undefined : undefined,

@@ -254,7 +254,7 @@ class CashControlApiTest extends TestCase
 
         $this->withToken($token)->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')
             ->assertOk()->assertJsonPath('data.expenses', 5)->assertJsonPath('data.expectedCash', 95);
-        $this->withToken($token)->postJson('/api/v1/cash-sessions/'.$session['id'].'/close', ['closingAmount' => 95])
+        $this->withToken($token)->postJson('/api/v1/cash-sessions/'.$session['id'].'/close', ['review' => $this->drawerReview($session['id']), 'closingAmount' => 95])
             ->assertOk()->assertJsonPath('data.expectedCash', 95)->assertJsonPath('data.difference', 0);
         $this->withToken($token)->deleteJson('/api/v1/expenses/'.$cashExpense['id'], ['reason' => 'Entered twice'])->assertUnprocessable();
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'cash_session.closed', 'target_id' => $session['id']]);
@@ -288,7 +288,7 @@ class CashControlApiTest extends TestCase
         [, , $token] = $this->fixture();
         $session = $this->openSession($token);
         $closed = $this->withToken($token)->postJson('/api/v1/cash-sessions/'.$session['id'].'/close', [
-            'denominations' => [['value' => 50, 'count' => 2]],
+            'review' => $this->drawerReview($session['id']), 'denominations' => [['value' => 50, 'count' => 2]],
         ])->assertOk()->assertJsonPath('data.closingAmount', 100)
             ->assertJsonPath('data.closingMethod', 'denominations')->json('data');
 

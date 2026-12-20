@@ -12,8 +12,9 @@ export function useLedger() {
   const explain = (error: unknown) => {
     if (error instanceof ApiError && error.code === "subscription_restricted") return t("access.paused");
     const fields = error instanceof ApiError ? error.fields : undefined;
+    if (fields?.review || (error instanceof Error && error.message === "session/changed")) return t("drawer.changed");
     if (fields?.approval) return t("ledger.approval");
-    if (fields?.varianceReason) return t("drawer.reasonRequired");
+    if (fields?.varianceReason || (error instanceof Error && error.message === "session/reason")) return t("drawer.reasonRequired");
     if (fields?.register || fields?.cashSessionId) return t("ledger.closed");
     if (fields?.session) return t("drawer.sessionChanged");
     if (fields?.reconcile) return t("purchase.review");

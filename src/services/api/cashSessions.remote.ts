@@ -13,7 +13,7 @@ export const remoteCashSessionsApi = {
     postDocument<CashSession>("cash-sessions", { openingFloat: data.openingFloat, notes: data.notes }),
   close: (id: string, { approvalToken, ...body }: CloseCashSessionInput & { approvalToken?: string }) =>
     postDocument<CashSession>(`cash-sessions/${id}/close`, body, approvalToken),
-  stats: (id: string) => apiRequest<CashSessionStats | null>(`cash-sessions/${id}/stats`, { auth: "merchant" }),
+  stats: (id: string) => apiRequest<CashSessionStats | null>(`cash-sessions/${id}/stats`, { auth: "merchant", cache: "no-store" }),
   events: (id: string) => apiRequest<CashDrawerEvent[]>(`cash-sessions/${id}/events`, { auth: "merchant" }),
   addEvent: (id: string, { approvalToken, ...body }: CreateCashDrawerEventInput) =>
     postDocument<CashDrawerEvent>(`cash-sessions/${id}/events`, body, approvalToken),

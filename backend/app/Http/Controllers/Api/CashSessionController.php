@@ -144,6 +144,7 @@ class CashSessionController extends Controller
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $data = $request->validate([
+            'review' => ['required', 'string', 'size:64'],
             'closingAmount' => ['nullable', 'numeric', Money::AMOUNT, 'min:0', 'required_without:denominations', 'prohibits:denominations'],
             'denominations' => ['nullable', 'array', 'min:1', 'max:32', 'required_without:closingAmount'],
             'denominations.*.value' => ['required', 'numeric', Money::AMOUNT, 'distinct', 'gt:0', 'max:100000'],
@@ -174,7 +175,7 @@ class CashSessionController extends Controller
             if ($settings['blockCloseWithHeldOrders'] && $store->heldOrders()->where('status', 'active')->exists()) {
                 throw ValidationException::withMessages(['session' => ['Resolve active held tickets before closing this cash session.']]);
             }
-            $snapshot = DrawerSummary::for($store, $session, closing: true);
+            $snapshot = DrawerSummary::reviewed($store, $session, $data['review']);
             $expected = Money::cents($snapshot['expectedCash']);
             $difference = $counted - $expected;
             if (max(abs($difference), abs($expected)) > Money::MAX_CENTS) {
