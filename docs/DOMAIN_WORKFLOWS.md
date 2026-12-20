@@ -12,6 +12,8 @@
 
 - `RefundQuote` checks unique original lines, units and remaining quantities. Round the cumulative returned fraction of each discounted line, then deduct prior credits. Thirds of 10.00 return 3.33, 3.34, 3.33. Quantities determine completion even on zero-cent returns.
 - Deduct previous **sources** from original tenders. Use a specific tender within its remaining balance. For `original` or alternate allocation, prorate remaining sources cumulatively by sorted method. Cancel only that sale’s unpaid debt. Return collected debt by cash or store credit. Non-debt sources may convert to credit. Credit requires an active customer and enabled tender. Explain alternate payouts and record actual **payments** separately. Stop on ambiguous history.
+- For a sale with multiple cards, allocate card sources by ascending payment ID after earlier returns. Skip exhausted cards. Store credit can consume a card source without a terminal payout. Stop if the history cannot identify the remaining amounts.
+- Before paying out a card refund or void, reserve it on the server. While pending, it blocks competing returns on the sale or linked replacement and collections on the affected account. It moves no money. Match each original payment to its own terminal result and amount. Post once with the reservation key. If a reply is lost, check the receipt and terminal before replaying the same request.
 - Post a signed return with reason against an open session. Only `restock` restores tracked inventory and recovers cost. Use `damaged`, `waste` or `no_restock` otherwise. Exchange links an unused completed replacement sale in the branch with compatible customer. Its quoted difference posts nothing.
 - Void only completed sales in their original open session. Exclude returned sales, linked replacements and collected debt. Reverse cash, stock and debt and restore redeemed credit.
 
@@ -19,6 +21,7 @@
 
 - Opening debt must come first. Collections reduce oldest charges first. Snapshot due dates at sale. Missing due dates age as current. Debt, credit or pending returns block archival.
 - Reverse only the latest eligible collection with unchanged balance and invoice returns. Cash requires the original open drawer. Claims never expire. Stop the originating till and verify funds before supervisor resolution.
+- A pending card claim blocks session close, even for a card-only payout. Stop the original till before supervisor review. Record a verified full payout once or cancel only after verifying zero cash and zero card payouts. Partial or uncertain results stay pending. Cancellation blocks late posting.
 - Sum signed drawer events once, including float, cash sales, collections, reversals, expenses, supplier payments, pay-ins, payouts, drops and corrections. Blind close hides open totals and events. Variance equals counted minus expected. Above the absolute threshold require reason and authority.
 
 ## Inventory and payables
@@ -26,6 +29,7 @@
 - Post movements without negative stock. Count every line explicitly, including zero. Approval applies physical minus stock **at observation** once, preserving subsequent movements.
 - Transfer active tracked SKU/barcode matches with identical units between accessible branches. Dispatch deducts source stock. Receipt adds destination stock. Only physical return restores source stock.
 - Accepted, damaged and rejected units consume purchase orders. Backorders remain open. Only accepted units increase stock. Allocate discounts cumulatively by accepted gross value and update last net cost.
+- If a supplier payment is unconfirmed, reopen that bill in the same browser as the same operator on the same register and branch. Retry the locked details with the saved key. Never pay the supplier twice. If the saved request is missing, reconcile the bill and payment records first.
 - Return up to remaining accepted units from one delivery at cumulative rounded net value. Unbilled returns create no credit. Match any invoice to receipt net before returning. Credit the linked bill first. Apply excess only within branch, supplier and currency. **Outstanding = total − payments − applied credits.** Credits move no cash.
 
 ## Reports
