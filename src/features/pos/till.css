@@ -1,0 +1,196 @@
+/* One live ticket survives layout and orientation changes. */
+.pos-canvas {
+  container: till / size;
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: hsl(var(--background));
+  font-size: 1.0625rem;
+}
+.pos-canvas button:focus-visible {
+  outline: 3px solid hsl(var(--ring));
+  outline-offset: -3px;
+}
+.pos-canvas button:disabled { cursor: not-allowed; opacity: .5; }
+.till-workspace {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  grid-template-columns: minmax(0, 1fr) clamp(386px, 38%, 490px);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "categories ticket" "products ticket";
+}
+.till-categories {
+  grid-area: categories;
+  min-width: 0;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px;
+}
+.till-products { grid-area: products; }
+.till-grid { grid-template-columns: repeat(auto-fill, minmax(min(144px, 100%), 1fr)); }
+.till-switch { display: none; }
+.till-ticket {
+  grid-area: ticket;
+  display: grid;
+  container: ticket / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(88px, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  border-radius: 16px;
+  box-shadow: var(--shadow-xs);
+}
+.till-head {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid hsl(var(--border));
+  padding: 8px 12px;
+}
+.till-lines {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+  min-height: 0;
+  overflow-anchor: none;
+}
+.till-line { padding: 12px; border-bottom: 1px solid hsl(var(--border)); }
+.till-payment {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-top: 1px solid hsl(var(--border));
+  min-width: 0;
+}
+.till-amounts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 6px;
+}
+.till-amounts > div { min-width: 0; }
+.till-amounts > div + div { text-align: end; }
+.till-amounts span { font-size: 1rem; font-weight: 550; }
+.till-amounts > div > bdi {
+  display: block;
+  font-size: clamp(1.5rem, 7.2cqi, 2rem);
+  font-weight: 750;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.till-cash #cash-received { font-size: 1.375rem; }
+.till-cash {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+}
+.till-notes, .till-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  align-items: stretch;
+}
+.till-notes { grid-template-columns: repeat(auto-fit, minmax(min(88px, 30%), 1fr)); }
+.till-actions > button, .cash-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 46px;
+  border-radius: 10px;
+  border: 1px solid hsl(var(--border));
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 3px;
+}
+.till-actions > button svg { width: 18px; height: 18px; flex-shrink: 0; }
+.till-actions .pos-action-primary {
+  grid-column: 1 / -1;
+  min-height: 54px;
+  border-color: transparent;
+  color: hsl(var(--primary-foreground));
+  background: hsl(var(--primary));
+  font-size: 1.125rem;
+  gap: 12px;
+}
+.till-actions .pos-action-primary:disabled { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); opacity: 1; }
+.till-actions .pos-action-primary:enabled:hover { background: hsl(var(--primary) / .93); }
+.till-actions .pos-action-secondary { font-size: .9375rem; }
+.till-actions .pos-action-secondary:enabled:hover, .cash-chip:hover, .cash-chip[aria-pressed=true] {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary) / .08);
+}
+.cash-chip { background: hsl(var(--muted) / .55); }
+.cash-chip:first-child { color: hsl(var(--primary)); background: hsl(var(--primary) / .08); }
+@container ticket (max-width: 440px) {
+  .till-head h2 { display: none; }
+  .till-head { justify-content: space-between; }
+  .till-actions .pos-action-secondary svg { display: none; }
+}
+@container ticket (max-width: 360px) {
+  .till-head { padding-inline: 4px; }
+  .till-payment { padding-inline: 8px; }
+  .till-line { padding-inline: 8px; }
+}
+@container till (max-width: 885px) {
+  .till-switch {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    gap: 4px;
+    background: hsl(var(--muted));
+    padding: 4px;
+    margin: 6px 6px 0;
+    border-radius: 12px;
+  }
+  .till-switch button {
+    min-height: 44px;
+    border-radius: 9px;
+    font-size: 1rem;
+    font-weight: 650;
+  }
+  .till-switch button[aria-pressed=true] {
+    background: hsl(var(--card));
+    box-shadow: var(--shadow-xs);
+    color: hsl(var(--primary));
+  }
+  .till-workspace {
+    gap: 8px;
+    padding: 6px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "categories" "products";
+  }
+  .till-workspace[data-pane=products] .till-ticket { display: none; }
+  .till-workspace[data-pane=ticket] {
+    grid-template-areas: "ticket";
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .till-workspace[data-pane=ticket] :is(.till-products,.till-categories) { display: none; }
+  .till-ticket { width: min(100%, 680px); justify-self: center; }
+}
+@container till (max-height: 620px) {
+  .till-workspace { padding-block: 4px; }
+  .till-head { padding-block: 3px; }
+  .till-switch { padding: 2px; margin-top: 2px; }
+  .till-line { padding-block: 6px; }
+  .till-payment { padding-block: 6px; gap: 5px; }
+  .till-actions .pos-action-primary { min-height: 48px; }
+  .till-actions .pos-action-secondary, .cash-chip { min-height: 44px; }
+  .till-amounts > div > bdi { font-size: 1.5rem; }
+}
+@container till (max-height: 465px) {
+  /* A zoomed window or an open soft keyboard may need normal page reflow. */
+  .till-workspace[data-pane=ticket], .till-ticket { overflow-y: auto; }
+  .till-ticket { grid-template-rows: auto minmax(98px, 1fr) auto; }
+}

@@ -76,7 +76,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new ApiError(0, "API_UNAVAILABLE", "The API could not be reached. Changes remain blocked.");
   }
   const payload = await parseResponse(response);
-
+  const reason = (payload as ApiErrorBody | null)?.error?.code;
+  const revoked = response.status === 403 && ["tenant_suspended", "account_inactive", "role_changed"].includes(reason ?? "");
+  if ((response.status === 401 || revoked) && options.auth && headers.get("Authorization") === "Bearer " + authTokens.get(options.auth)) {
+    authTokens.clear(options.auth);
+    window.dispatchEvent(new Event("pos:" + options.auth + "-expired"));
+  }
   if (!response.ok) {
     const body = (payload || {}) as ApiErrorBody;
     throw new ApiError(

@@ -1,6 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AuthSession, Register, Store, Tenant, User } from "@/types";
 import { api } from "@/services/api";
+import { toast } from "sonner";
+import { useI18n } from "@/i18n/I18nProvider";
+import { ticketScope, unsettledTicket } from "@/services/ticketStorage";
 import { setPreferenceScope } from "@/services/preferences";
 
 interface AuthContextValue {
@@ -17,8 +20,6 @@ interface AuthContextValue {
   refreshSession: () => Promise<void>;
   selectRegister: (registerId: string) => Promise<void>;
   switchStaff: (userId: string, pin: string) => Promise<void>;
-  /** Hook AppShell uses to clear React Query / held carts when branch changes. */
-  setOnStoreChange: (cb: ((storeId: string) => void) | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -26,52 +27,69 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [loading, setLoading] = useState(true);
-  const [onStoreChange, setOnStoreChange] = useState<((id: string) => void) | null>(null);
+  const { t } = useI18n();
+  const generation = useRef(0);
+  const apply = useCallback((value: AuthSession | null) => {
+    generation.current++;
+    setPreferenceScope(value);
+    setSession(value);
+  }, []);
 
   const refreshSession = useCallback(async () => {
-    const s = await api.auth.current();
-    setPreferenceScope(s);
-    setSession(s);
-  }, []);
+    const id = ++generation.current;
+    const value = await api.auth.current();
+    if (generation.current === id) apply(value);
+  }, [apply]);
 
   useEffect(() => {
-    api.auth.current()
-      .then((s) => { setPreferenceScope(s); setSession(s); })
-      .catch(() => { setPreferenceScope(null); setSession(null); })
-      .finally(() => setLoading(false));
-  }, []);
+    void refreshSession().catch(() => undefined).finally(() => setLoading(false));
+    const expire = () => apply(null);
+    window.addEventListener("pos:merchant-expired", expire);
+    return () => window.removeEventListener("pos:merchant-expired", expire);
+  }, [apply, refreshSession]);
+
+  const protectPayments = useCallback(() => {
+    if (!session?.selectedStore) return;
+    const scope = ticketScope(session.selectedStore.id, session.user.id, session.register?.id);
+    try {
+      if (!unsettledTicket(scope)) return;
+    } catch {
+      throw new Error(t("pos.storageFailed"));
+    }
+    throw new Error(t("auth.counted"));
+  }, [session, t]);
 
   const login = useCallback(async (companyCode: string, username: string, password: string, rememberCompany?: boolean) => {
-    const s = await api.auth.login(companyCode, username, password, rememberCompany);
-    setPreferenceScope(s);
-    setSession(s);
-    return s;
-  }, []);
+    const value = await api.auth.login(companyCode, username, password, rememberCompany);
+    apply(value);
+    return value;
+  }, [apply]);
 
   const logout = useCallback(async () => {
-    await api.auth.logout();
-    setPreferenceScope(null);
-    setSession(null);
-  }, []);
+    try { await api.auth.logout(); }
+    catch { toast.error(t("auth.localLogout")); }
+    finally { apply(null); }
+  }, [apply, t]);
 
   const selectStore = useCallback(async (storeId: string) => {
-    const s = await api.auth.selectStore(storeId);
-    setPreferenceScope(s);
-    setSession(s);
-    if (onStoreChange) onStoreChange(storeId);
-    return s;
-  }, [onStoreChange]);
+    protectPayments();
+    const value = await api.auth.selectStore(storeId);
+    apply(value);
+    return value;
+  }, [apply, protectPayments]);
 
   const selectRegister = useCallback(async (registerId: string) => {
-    await api.staffAccess.selectRegister(registerId);
-    await refreshSession();
-  }, [refreshSession]);
+    if (!session) throw new Error(t("auth.switchFailure"));
+    protectPayments();
+    const register = await api.staffAccess.selectRegister(registerId);
+    if (register.storeId !== session.selectedStore?.id || !register.active) throw new Error(t("pos.checkRegister"));
+    apply({ ...session, register });
+  }, [session, t, protectPayments, apply]);
 
   const switchStaff = useCallback(async (userId: string, pin: string) => {
-    const next = await api.staffAccess.switchUser(userId, pin);
-    setPreferenceScope(next);
-    setSession(next);
-  }, []);
+    protectPayments();
+    apply(await api.staffAccess.switchUser(userId, pin));
+  }, [protectPayments, apply]);
 
   const value = useMemo<AuthContextValue>(() => ({
     user: session?.user ?? null,
@@ -87,7 +105,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshSession,
     selectRegister,
     switchStaff,
-    setOnStoreChange: (cb) => setOnStoreChange(() => cb),
   }), [session, loading, login, logout, selectStore, refreshSession, selectRegister, switchStaff]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

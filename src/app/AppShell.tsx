@@ -1,181 +1,164 @@
-import { useState, type ComponentType, type ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, ListOrdered, LogOut, Package, PackageCheck, Receipt, Settings, ShoppingCart, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, Wallet, BarChart3, Repeat2, ClipboardList, ArrowLeftRight } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  ArrowLeftRight, BarChart3, ClipboardList, LayoutDashboard, ListOrdered, LogOut, Menu, Package,
+  PackageCheck, Receipt, Repeat2, Settings, ShoppingCart, SlidersHorizontal, Tag, Truck, Users, Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import { SidebarVisibilityProvider, useSidebarVisibility } from "@/app/SidebarVisibility";
 import { TopBarSlotProvider } from "@/app/TopBarSlot";
 import { AppTopBar } from "@/components/layout/AppTopBar";
+import { HeaderBranchSwitcher } from "@/components/layout/HeaderBranchSwitcher";
 import { NavLink } from "@/components/NavLink";
+import { LangSwitch } from "@/components/LangSwitch";
+import { SunMoonSwitch } from "@/components/SunMoonSwitch";
 import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
-import { hasAbility, routeAbilities, type AppAbility } from "@/app/abilities";
+import { hasAbility, routeAbilities } from "@/app/abilities";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
+import { useScannerGuard } from "@/hooks/useScannerGuard";
 import { StaffSwitchDialog } from "@/features/auth/StaffSwitchDialog";
 
-interface NavItem {
-  to: string;
-  labelKey: Parameters<ReturnType<typeof useI18n>["t"]>[0];
-  icon: ComponentType<{ className?: string }>;
-  ability?: AppAbility;
-}
+type Destination = "/" | keyof typeof routeAbilities;
+type Item = [Destination, TranslationKey, LucideIcon];
+type Group = [TranslationKey, Item[]];
 
-interface NavGroup {
-  labelKey: NavItem["labelKey"];
-  items: NavItem[];
-}
-
-const groups: NavGroup[] = [
-  {
-    labelKey: "nav.group.workspace",
-    items: [
-      { to: "/", labelKey: "nav.dashboard", icon: LayoutDashboard },
-      { to: "/pos", labelKey: "nav.pos", icon: ShoppingCart, ability: routeAbilities["/pos"] },
-      { to: "/orders", labelKey: "nav.orders", icon: ListOrdered, ability: routeAbilities["/orders"] },
-    ],
-  },
-  {
-    labelKey: "nav.group.catalog",
-    items: [
-      { to: "/categories", labelKey: "nav.categories", icon: Tag, ability: routeAbilities["/categories"] },
-      { to: "/products", labelKey: "nav.products", icon: Package, ability: routeAbilities["/products"] },
-      { to: "/modifiers", labelKey: "nav.modifiers", icon: SlidersHorizontal, ability: routeAbilities["/modifiers"] },
-    ],
-  },
-  {
-    labelKey: "nav.group.operations",
-    items: [
-      { to: "/cash-sessions", labelKey: "nav.cashSessions", icon: Wallet, ability: routeAbilities["/cash-sessions"] },
-      { to: "/expenses", labelKey: "nav.expenses", icon: Receipt, ability: routeAbilities["/expenses"] },
-      { to: "/supplier-bills", labelKey: "nav.supplierBills", icon: Truck, ability: routeAbilities["/supplier-bills"] },
-      { to: "/purchase-orders", labelKey: "nav.purchaseOrders", icon: PackageCheck, ability: routeAbilities["/purchase-orders"] },
-      { to: "/inventory-transfers", labelKey: "nav.inventoryTransfers", icon: ArrowLeftRight, ability: routeAbilities["/inventory-transfers"] },
-      { to: "/customer-debts", labelKey: "nav.customerDebts", icon: Users, ability: routeAbilities["/customer-debts"] },
-    ],
-  },
-  {
-    labelKey: "nav.group.insights",
-    items: [
-      { to: "/reports", labelKey: "nav.reports", icon: BarChart3, ability: routeAbilities["/reports"] },
-    ],
-  },
-  {
-    labelKey: "nav.group.admin",
-    items: [
-      { to: "/stock-counts", labelKey: "nav.stockCounts", icon: ClipboardList, ability: routeAbilities["/stock-counts"] },
-      { to: "/settings", labelKey: "nav.settings", icon: Settings, ability: routeAbilities["/settings"] },
-      { to: "/users", labelKey: "nav.users", icon: Users, ability: routeAbilities["/users"] },
-    ],
-  },
+const counter: Item[] = [
+  ["/pos", "nav.sales", ShoppingCart],
+  ["/orders", "nav.receipts", ListOrdered],
+  ["/cash-sessions", "nav.drawer", Wallet],
+];
+const groups: Group[] = [
+  ["nav.group.workspace", [
+    ["/", "nav.dashboard", LayoutDashboard], ...counter,
+  ]],
+  ["nav.money", [
+    ["/reports", "nav.reports", BarChart3], ["/customer-debts", "nav.customerDebts", Users],
+    ["/expenses", "nav.expenses", Receipt], ["/supplier-bills", "nav.supplierBills", Truck],
+  ]],
+  ["nav.group.catalog", [
+    ["/products", "nav.products", Package], ["/categories", "nav.categories", Tag],
+    ["/modifiers", "nav.modifiers", SlidersHorizontal],
+  ]],
+  ["nav.stock", [
+    ["/stock-counts", "nav.stockCounts", ClipboardList], ["/purchase-orders", "nav.purchaseOrders", PackageCheck],
+    ["/inventory-transfers", "nav.inventoryTransfers", ArrowLeftRight],
+  ]],
+  ["nav.team", [
+    ["/users", "nav.users", Users], ["/settings", "nav.settings", Settings],
+  ]],
 ];
 
-export function AppSidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t, dir } = useI18n();
-  const { logout, user, abilities } = useAuth();
+function ShopLinks({ onClose }: { onClose?: () => void }) {
+  const { t } = useI18n();
   const { store } = useStore();
-  const { visible: desktopVisible } = useSidebarVisibility();
-  const navigate = useNavigate();
-  const [staffOpen, setStaffOpen] = useState(false);
-  const sidebarSettings = store?.settings?.sidebar ?? store?.sidebar;
-  const sidebarName = sidebarSettings?.displayName || store?.name || t("app.name");
-  const sidebarTagline = sidebarSettings?.tagline || store?.businessType || t("app.tagline");
-  const logoUrl = sidebarSettings?.logoUrl || store?.logoUrl;
-  const logoPlaceholder = sidebarSettings?.logoPlaceholder || sidebarSettings?.logoInitials || sidebarName.slice(0, 2).toUpperCase();
-
-  const handleLogout = async () => {
-    await logout();
-    navigate("/login");
-  };
-
+  const { abilities, user, register } = useAuth();
+  const sidebar = store?.settings?.sidebar ?? store?.sidebar;
+  const name = sidebar?.displayName || store?.name || t("app.name");
+  const tagline = sidebar?.tagline || store?.businessType;
+  const logo = sidebar?.logoUrl || store?.logoUrl;
+  const initials = sidebar?.logoPlaceholder || sidebar?.logoInitials || name.slice(0, 2).toUpperCase();
+  const permitted = ([to]: Item) => to === "/" ? hasAbility(abilities, "reports.read") : hasAbility(abilities, routeAbilities[to]);
   return (
     <>
-      {open && (
-        <div
-          className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden"
-          onClick={onClose}
-          aria-hidden
-        />
-      )}
-      <aside
-        className={[
-          "fixed start-0 top-0 z-40 h-screen w-60 shrink-0 lg:sticky",
-          "bg-sidebar text-sidebar-foreground border-sidebar-border",
-          "border-s lg:border-s-0 lg:border-e",
-          "flex flex-col transition-transform duration-300",
-          // mobile open vs closed
-          open ? "translate-x-0" : dir === "rtl" ? "translate-x-full lg:translate-x-0" : "-translate-x-full lg:translate-x-0",
-          // desktop hidden state
-          desktopVisible ? "" : "lg:hidden",
-        ].join(" ")}
-        aria-label="Sidebar"
-      >
-        <div className="px-5 py-5 flex items-center gap-3 border-b border-sidebar-border">
-          <div className="h-11 w-11 rounded-xl bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden font-bold shrink-0 ring-1 ring-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">
-            {logoUrl ? (
-              <img src={logoUrl} alt="" className="h-full w-full object-cover" />
-            ) : logoPlaceholder ? (
-              <span className="text-sm">{logoPlaceholder}</span>
-            ) : (
-              <StoreIcon className="h-6 w-6" />
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="font-bold text-base truncate">{sidebarName}</div>
-            <div className="text-[11px] uppercase tracking-wider text-sidebar-muted truncate">{sidebarTagline}</div>
+      <div className="flex shrink-0 items-center gap-3 border-b border-sidebar-border p-4 pe-10 xl:pe-4">
+        <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-sidebar-primary font-semibold text-sidebar-primary-foreground">
+          {logo ? <img src={logo} alt="" className="size-full object-contain" /> : initials}
+        </div>
+        <div className="min-w-0">
+          <div className="truncate text-base font-bold">{name}</div>
+          {tagline && <div className="truncate text-xs text-sidebar-muted">{tagline}</div>}
+        </div>
+      </div>
+      <nav aria-label={t("nav.sidebar")} className="scroll-soft min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
+        {onClose && <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-card px-2 text-foreground">
+          <HeaderBranchSwitcher />
+          <LangSwitch />
+          <SunMoonSwitch />
+        </div>}
+        {groups.map(([label, items]) => {
+          const visible = items.filter(permitted);
+          if (!visible.length) return null;
+          return <div key={label}>
+            <div className="px-3 pb-1 text-xs font-semibold text-sidebar-muted">{t(label)}</div>
+            {visible.map(([to, text, Icon]) =>
+              <NavLink key={to} to={to} end={to === "/"} onClick={onClose}
+                className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium hover:bg-sidebar-accent"
+                activeClassName="bg-sidebar-active font-bold text-sidebar-active-foreground hover:bg-sidebar-active">
+                <Icon aria-hidden className="size-[18px] shrink-0" />
+                {t(text)}
+              </NavLink>)}
+          </div>;
+        })}
+      </nav>
+      <div className="flex items-center gap-2 border-t border-sidebar-border p-4">
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-semibold">{user?.name}</div>
+          <div className="truncate text-sm text-sidebar-muted">
+            {t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}{register && " · " + register.name}
           </div>
         </div>
-
-        
-
-        <nav className="flex-1 overflow-y-auto scroll-soft px-3 py-4 space-y-5">
-          {groups.map((group) => ({ ...group, items: group.items.filter((item) => hasAbility(abilities, item.ability)) }))
-            .filter((group) => group.items.length > 0)
-            .map((group) => (
-            <div key={group.labelKey} className="space-y-1">
-              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-muted/80">
-                {t(group.labelKey)}
-              </div>
-              {group.items.map((it) => (
-                <NavLink
-                  key={it.to}
-                  to={it.to}
-                  end={it.to === "/"}
-                  onClick={onClose}
-                  className="group relative flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-active-foreground transition-colors before:absolute before:inset-y-1.5 before:start-0 before:w-[3px] before:rounded-full before:bg-transparent"
-                  activeClassName="!bg-sidebar-active !text-sidebar-active-foreground shadow-[var(--shadow-xs)] before:!bg-sidebar-primary"
-                >
-                  <span className="h-7 w-7 rounded-lg bg-sidebar-accent/40 group-hover:bg-sidebar-accent flex items-center justify-center shrink-0 transition-colors">
-                    <it.icon className="h-4 w-4 opacity-90 group-hover:opacity-100" />
-                  </span>
-                  <span className="truncate">{t(it.labelKey)}</span>
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </nav>
-
-        <div className="px-3 py-3 border-t border-sidebar-border space-y-2">
-          <div className="px-2 py-2 flex items-center gap-3 rounded-xl bg-sidebar-accent/40">
-            <div className="h-9 w-9 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center font-semibold">
-              {user?.name?.[0] ?? "?"}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-medium truncate">{user?.name}</div>
-              <div className="text-[10px] uppercase tracking-wider text-sidebar-muted">{t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}</div>
-            </div>
-            <Button size="icon" variant="ghost" onClick={handleLogout} title={t("nav.logout")} className="text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent">
-              <LogOut className="h-4 w-4" />
-            </Button>
-            <Button size="icon" variant="ghost" onClick={() => setStaffOpen(true)} title={t("staff.title")} className="text-sidebar-muted hover:text-sidebar-active-foreground hover:bg-sidebar-accent">
-              <Repeat2 className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      </aside>
-      <StaffSwitchDialog open={staffOpen} onClose={() => setStaffOpen(false)} />
+      </div>
     </>
+  );
+}
+
+function Workspace({ children }: { children: ReactNode }) {
+  useScannerGuard();
+  const { visible } = useSidebarVisibility();
+  const { t, dir } = useI18n();
+  const { logout, abilities } = useAuth();
+  const { failed, refresh } = useStore();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [staff, setStaff] = useState(false);
+  const sell = hasAbility(abilities, "pos.sell");
+  const signOut = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
+  return (
+    <div className="flex h-dvh w-full bg-background">
+      {visible && <aside className="hidden w-56 shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground xl:flex" aria-label={t("nav.sidebar")}>
+        <ShopLinks />
+      </aside>}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <NetworkStatusBanner />
+        <AppTopBar onStaff={() => setStaff(true)} onLogout={signOut} />
+        <Sheet open={open} onOpenChange={setOpen}>
+          <nav aria-label={t("nav.group.workspace")} className="flex shrink-0 gap-1 border-b bg-card px-1 py-1 xl:hidden">
+            {sell && counter.map(([to, key, Icon]) =>
+              <NavLink key={to} to={to} className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg font-semibold hover:bg-muted"
+                activeClassName="bg-primary/10 text-primary">
+                <Icon aria-hidden className="hidden size-5 min-[430px]:block" />{t(key)}
+              </NavLink>)}
+            <SheetTrigger asChild>
+              <Button variant="ghost" className="min-w-0 flex-1 gap-1 px-1 text-base"><Menu />{t("nav.more")}</Button>
+            </SheetTrigger>
+          </nav>
+          <SheetContent side={dir === "rtl" ? "right" : "left"} aria-describedby={undefined}
+            className="flex h-dvh w-[min(90vw,360px)] flex-col gap-0 border-none bg-sidebar p-0 text-sidebar-foreground">
+            <SheetTitle className="sr-only">{t("nav.sidebar")}</SheetTitle>
+            <ShopLinks onClose={() => setOpen(false)} />
+            <div className="flex flex-wrap justify-between gap-1 bg-card p-2 text-foreground">
+              {sell && <Button variant="ghost" onClick={() => setStaff(true)}><Repeat2 />{t("staff.title")}</Button>}
+              <Button variant="ghost" onClick={signOut}><LogOut />{t("nav.logout")}</Button>
+            </div>
+          </SheetContent>
+        </Sheet>
+        <main className="min-h-0 min-w-0 flex-1 overflow-auto">
+          {failed ? <div role="alert" className="grid h-full place-content-center justify-items-center gap-3 p-5 text-center">
+            {t("auth.unavailable")}
+            <Button onClick={() => void refresh().catch(() => undefined)}>{t("common.retry")}</Button>
+          </div> : children}
+        </main>
+      </div>
+      {staff && <StaffSwitchDialog open onClose={() => setStaff(false)} />}
+    </div>
   );
 }
 
@@ -183,41 +166,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <SidebarVisibilityProvider>
       <TopBarSlotProvider>
-        <AppShellInner>{children}</AppShellInner>
+        <Workspace>{children}</Workspace>
       </TopBarSlotProvider>
     </SidebarVisibilityProvider>
   );
 }
-
-function AppShellInner({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const { t } = useI18n();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const { abilities } = useAuth();
-  const onPos = location.pathname.startsWith("/pos");
-  const canSell = hasAbility(abilities, "pos.sell");
-  return (
-    <div className="min-h-screen flex w-full bg-background">
-      <AppSidebar open={open} onClose={() => setOpen(false)} />
-      <div className="flex-1 min-w-0 flex flex-col h-screen">
-        <NetworkStatusBanner />
-        <AppTopBar onOpenMobileSidebar={() => setOpen(true)} />
-        <main className="flex-1 min-w-0 min-h-0 overflow-auto">{children}</main>
-      </div>
-      {!onPos && canSell && (
-        <AnimatedButton
-          variant="shine"
-          size="lg"
-          onClick={() => navigate("/pos")}
-          title={t("pos.quickAccess")}
-          className="fixed bottom-6 end-6 z-40 !rounded-full !px-6 shadow-glow gap-2"
-        >
-          <ShoppingCart className="h-5 w-5 inline-block me-2 align-[-3px]" aria-hidden="true" />
-          <span className="hidden sm:inline">{t("pos.quickAccess")}</span>
-        </AnimatedButton>
-      )}
-    </div>
-  );
-}
-

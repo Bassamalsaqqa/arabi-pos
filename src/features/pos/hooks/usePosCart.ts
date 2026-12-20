@@ -1,145 +1,148 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { DiscountInput, OrderItemModifier, PaymentMethod, Product, StoreSettings } from "@/types";
 import { moneyText, readMoney } from "@/utils/numbers";
-import { useMemo, useState } from "react";
-import type { DiscountInput, OrderItemModifier, PaymentMethod, Product } from "@/types";
+import { createClientId } from "@/utils/runtime";
+import { acceptedKey, loadDraft, saveDraft, type TicketDraft } from "@/services/ticketStorage";
+import { useTicketCustomer } from "./useTicketCustomer";
 import {
-  addProductLine,
-  cashChangeDue,
-  cashRemaining,
-  paymentTotal,
-  canCompleteCart,
-  cartSubtotal,
-  cartTotal,
-  removeCartLine,
-  updateLineQuantity,
+  addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
+  cartSubtotal, cartTotal, removeCartLine, updateLineQuantity,
 } from "../utils/cart";
 import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
 
-export function usePosCart(hasOpenSession: boolean) {
-  const [lines, setLines] = useState<CartLine[]>([]);
-  const [orderDiscount, setOrderDiscount] = useState<DiscountInput | undefined>();
-  const [paymentMethod, setPaymentMethodState] = useState<PaymentMethod>("cash");
-  const [cashText, setCashText] = useState("");
-  const cashReceived = readMoney(cashText) ?? 0;
-  const [customerId, setCustomerId] = useState<string | undefined>();
-  const [payments, setPayments] = useState<PendingPayment[]>([]);
+function emptyTicket(): TicketDraft {
+  return { lines: [], paymentMethod: "cash", payments: [], cashText: "", changeDue: 0, cashReceived: 0, commandId: createClientId() };
+}
 
+function restore(scope: string) {
+  try { return { draft: loadDraft(scope) ?? emptyTicket(), invalid: false }; }
+  catch { return { draft: emptyTicket(), invalid: true }; }
+}
+
+function paymentOptions(settings?: StoreSettings["payments"]) {
+  const methods: PaymentMethod[] = [];
+  if (!settings) return methods;
+  if (settings.cashEnabled) methods.push("cash");
+  if (settings.cardEnabled) methods.push("card");
+  if (settings.debtEnabled) methods.push("debt");
+  if (settings.storeCreditEnabled) methods.push("store_credit");
+  return methods;
+}
+
+export function usePosCart(scope: string, sessionId?: string, settings?: StoreSettings["payments"]) {
+  const [initial] = useState(() => restore(scope));
+  const [draft, setDraft] = useState(initial.draft);
+  const paidVersion = useRef(initial.draft.payments.length ? initial.draft.commandId : undefined);
+  const [stale, setStale] = useState(false);
+  const [storageFailed, setStorageFailed] = useState(initial.invalid);
+  const [previous, setPrevious] = useState<TicketDraft>();
+  const { lines, orderDiscount, customerId, payments, cashText } = draft;
+  const enabled = useMemo(() => paymentOptions(settings), [settings]);
+  const customer = useTicketCustomer(customerId);
   const subtotal = useMemo(() => cartSubtotal(lines), [lines]);
   const total = useMemo(() => cartTotal(lines, orderDiscount), [lines, orderDiscount]);
-  const paidSoFar = useMemo(() => paymentTotal(payments), [payments]);
+  const paidSoFar = paymentTotal(payments);
   const remainingDue = cashRemaining(total, paidSoFar);
-
-  // Cash received specifically against the *current* unpaid balance via the cash tab.
-  const effectiveCashReceived = paymentMethod === "cash" ? cashReceived : 0;
-  const changeDue = paymentMethod === "cash" ? cashChangeDue(remainingDue, effectiveCashReceived) : 0;
-
-  const snapshot: PosCartSnapshot = useMemo(
-    () => ({
-      lines,
-      orderDiscount,
-      paymentMethod,
-      cashReceived: effectiveCashReceived,
-      changeDue,
-      customerId,
-      payments,
-    }),
-    [lines, orderDiscount, paymentMethod, effectiveCashReceived, changeDue, customerId, payments],
-  );
-
-  const canComplete = canCompleteCart(snapshot, hasOpenSession);
-
-  const resetCart = () => {
-    setLines([]);
-    setOrderDiscount(undefined);
-    setPaymentMethodState("cash");
-    setCashText("");
-    setCustomerId(undefined);
-    setPayments([]);
+  const cashReceived = readMoney(cashText) ?? 0;
+  const changeDue = cashChangeDue(remainingDue, cashReceived);
+  const locked = payments.length > 0;
+  const paidCash = cashReceived > 0;
+  const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
+  const snapshot: PosCartSnapshot = { ...draft, paymentMethod: "cash", cashReceived, changeDue };
+  const policy = {
+    enabled, availableCredit: customer.data?.storeCreditBalance ?? 0,
+    debtCapacity: !customer.data ? 0 : customer.data.creditLimit == null ? Number.MAX_SAFE_INTEGER
+      : Math.max(0, cents(customer.data.creditLimit) - cents(customer.data.totalDebt)) / 100,
   };
+  const canComplete = !stale && !sessionChanged && !storageFailed && (!customerId || !!customer.data)
+    && canCompleteCart(snapshot, !!sessionId, policy);
 
-  const applyOrderDiscount = (value?: DiscountInput) => {
-    setOrderDiscount(value);
-    setPayments([]); // recalculate
-    setCashText("");
+  useLayoutEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === acceptedKey(scope) && paidVersion.current) setStale(true);
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [scope]);
+
+  useLayoutEffect(() => {
+    if (initial.invalid || stale) return;
+    try {
+      saveDraft(scope, draft, paidVersion.current);
+      paidVersion.current = payments.length ? draft.commandId : undefined;
+      setStorageFailed(false);
+    } catch { setStorageFailed(true); }
+  }, [scope, draft, payments.length, initial.invalid, stale]);
+
+  const mutate = (change: (d: TicketDraft) => Partial<TicketDraft>) => {
+    const commandId = createClientId();
+    setDraft(current => ({ ...current, cashSessionId: current.cashSessionId ?? sessionId, ...change(current), previousCommandId: current.commandId, commandId }));
   };
-  const applyLineDiscount = (key: string, value?: DiscountInput) => {
-    setLines((previous) => previous.map((line) => line.key === key ? { ...line, discount: value } : line));
-    setPayments([]);
-    setCashText("");
+  const editLines = (edit: (current: CartLine[]) => CartLine[]) => {
+    if (locked || paidCash) return;
+    setPrevious(undefined);
+    mutate(current => {
+      const next = edit(current.lines);
+      return next.length ? { lines: next } : emptyTicket();
+    });
   };
-  const addProduct = (product: Product, modifiers: OrderItemModifier[] = []) => {
-    setLines((prev) => addProductLine(prev, product, modifiers));
-    setPayments([]);
-    setCashText("");
-  };
-  const updateQuantity = (key: string, delta: number) => {
-    setLines((prev) => updateLineQuantity(prev, key, delta));
-    setPayments([]);
-    setCashText("");
+  const reset = () => {
+    setDraft(emptyTicket());
+    setPrevious(undefined);
   };
   const removeLine = (key: string) => {
-    setLines((prev) => removeCartLine(prev, key));
-    setPayments([]);
-    setCashText("");
+    if (locked || paidCash) return;
+    editLines(current => removeCartLine(current, key));
+    setPrevious(draft);
   };
-  const clearCart = resetCart;
-  const voidCart = resetCart;
-
+  const addSplitPayment = (payment: PendingPayment) => {
+    if (!enabled.includes(payment.method) || paidCash || payment.amount <= 0 || payment.amount > remainingDue
+      || !Number.isFinite(payment.amount) || cents(payment.amount) / 100 !== payment.amount
+      || (payment.method === "card" && !payment.terminalConfirmed)
+      || (payments.length >= 9 && payment.amount < remainingDue) || payments.length >= 10) return false;
+    const applied = payments.filter(p => p.method === payment.method).reduce((sum, p) => sum + cents(p.amount), 0) + cents(payment.amount);
+    if ((payment.method === "debt" || payment.method === "store_credit")
+      && (!customer.data || payment.customerId !== customer.data.id
+        || applied > cents(payment.method === "debt" ? policy.debtCapacity : policy.availableCredit))) return false;
+    setPrevious(undefined);
+    mutate(d => ({ payments: [...d.payments, payment], cashText: "" }));
+    return true;
+  };
   const restoreSnapshot = (next: PosCartSnapshot) => {
-    setLines(next.lines);
-    setOrderDiscount(next.orderDiscount);
-    setPaymentMethodState(next.paymentMethod);
-    setCashText("");
-    setCustomerId(next.customerId);
-    setPayments([]);
-  };
-
-  const setPaymentMethod = (method: PaymentMethod) => {
-    setPaymentMethodState(method);
-    setCashText("");
-  };
-
-  /** Add a partial payment toward the remaining balance (split tender). */
-  const addSplitPayment = (method: PaymentMethod, amount: number, opts?: { customerId?: string; tenderedAmount?: number; changeAmount?: number }) => {
-    const safe = Math.max(0, Math.min(amount, remainingDue));
-    if (safe <= 0) return;
-    setPayments((prev) => [...prev, { method, amount: safe, ...opts }]);
-    setCashText("");
-  };
-
-  const removeSplitPayment = (index: number) => {
-    setPayments((prev) => prev.filter((_, i) => i !== index));
+    if (lines.length) return;
+    setPrevious(undefined);
+    setDraft({ ...emptyTicket(), ...next, cashSessionId: sessionId });
   };
 
   return {
-    lines,
-    orderDiscount,
-    paymentMethod,
-    customerId,
-    payments,
-    paidSoFar,
-    remainingDue,
-    subtotal,
-    total,
-    cashReceived: effectiveCashReceived,
-    changeDue,
-    canComplete,
-    snapshot,
-    addProduct,
-    updateQuantity,
-    removeLine,
-    clearCart,
-    voidCart,
-    applyOrderDiscount,
-    applyLineDiscount,
-    setPaymentMethod,
-    cashText,
-    setCashReceived: (value: number | string) => setCashText(typeof value === "string" ? moneyText(value) : value.toFixed(2)),
-    setCustomerId: (nextCustomerId?: string) => {
-      setCustomerId(nextCustomerId);
-      setPayments((current) => current.filter((payment) => payment.method !== "debt" && payment.method !== "store_credit"));
+    lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
+    changeDue, canComplete, stale, snapshot, enabled, customer, policy, locked, paidCash, cashText, sessionChanged,
+    note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
+    setNote: (note: string) => mutate(() => ({ note })),
+    addProduct: (product: Product, modifiers: OrderItemModifier[] = []) => editLines(current => addProductLine(current, product, modifiers)),
+    updateQuantity: (key: string, delta: number) => editLines(current => updateLineQuantity(current, key, delta)),
+    setQuantity: (key: string, quantity: number) => editLines(current => current.map(line => line.key === key ? { ...line, quantity } : line)),
+    removeLine, clearCart: reset, restoreSnapshot,
+    acceptPrices: (reviewed: CartLine[]) => editLines(() => reviewed),
+    undo: previous && !locked && !paidCash ? () => { setDraft(previous); setPrevious(undefined); } : undefined,
+    applyOrderDiscount: (value?: DiscountInput) => {
+      if (!locked && !paidCash) mutate(() => ({ orderDiscount: value }));
+    },
+    applyLineDiscount: (key: string, value?: DiscountInput) => editLines(current => current.map(line =>
+      line.key === key ? { ...line, discount: value } : line)),
+    setCashReceived: (value: number | string) => {
+      setPrevious(undefined);
+      mutate(() => ({ cashText: typeof value === "string" ? moneyText(value) : value.toFixed(2) }));
+    },
+    setCustomerId: (id?: string) => {
+      if (!payments.some(p => p.customerId)) mutate(() => ({ customerId: id }));
     },
     addSplitPayment,
-    removeSplitPayment,
-    restoreSnapshot,
+    removeSplitPayment: (index: number) => mutate(d => ({ payments: d.payments.filter((_, i) => i !== index) })),
+    acceptSession: () => {
+      if (!locked && !paidCash) mutate(() => ({ cashSessionId: sessionId }));
+    },
   };
 }
+
+export type PosCart = ReturnType<typeof usePosCart>;

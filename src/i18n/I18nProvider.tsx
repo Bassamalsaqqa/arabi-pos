@@ -16,7 +16,7 @@ const LS_KEY = "pos.locale";
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(() => {
     if (typeof window === "undefined") return "ar";
-    return (localStorage.getItem(LS_KEY) as Locale) || "ar";
+    return localStorage.getItem(LS_KEY) === "en" ? "en" : "ar";
   });
 
   const dir: "rtl" | "ltr" = locale === "ar" ? "rtl" : "ltr";
@@ -47,7 +47,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ locale, dir, setLocale, t }), [locale, dir, setLocale, t]);
   return (
     <I18nContext.Provider value={value}>
-      <div dir={dir} data-locale={locale} className="min-h-screen">
+      <div dir={dir} data-locale={locale} className="min-h-dvh">
         {children}
       </div>
     </I18nContext.Provider>

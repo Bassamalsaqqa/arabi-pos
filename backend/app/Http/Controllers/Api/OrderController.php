@@ -67,7 +67,6 @@ class OrderController extends Controller
         ApprovalService $approvals,
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        RegisterContext::requireIfConfigured($request, $store);
         $idempotencyKey = TicketInput::key($request);
         $data = $request->validate([
             ...TicketInput::rules(),
@@ -140,7 +139,6 @@ class OrderController extends Controller
         OrderReversalService $reversal,
         ApprovalService $approvals,
     ): JsonResponse {
-        RegisterContext::requireIfConfigured($request, $store);
         $key = TicketInput::key($request);
         $data = $this->refundInput($request, true);
         [$order, $created] = DB::transaction(function () use (
@@ -152,6 +150,7 @@ class OrderController extends Controller
             $key,
         ): array {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            RegisterContext::forUser($request->user(), $store, true);
             if (! $request->user()->tokenCan('pos.refund')
                 && ! $store->orders()->where('idempotency_key', $key)->exists()) {
                 $approvals->authorize($request, $store, 'pos.refund');
@@ -172,7 +171,6 @@ class OrderController extends Controller
         OrderReversalService $reversal,
         ApprovalService $approvals,
     ): JsonResponse {
-        RegisterContext::requireIfConfigured($request, $store);
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
         $order = DB::transaction(function () use (
             $request,
@@ -183,6 +181,7 @@ class OrderController extends Controller
             $data,
         ) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            RegisterContext::forUser($request->user(), $store, true);
             $approvals->authorize($request, $store, 'pos.void');
             $order = $store->orders()->whereKey($orderId)->firstOrFail();
 

@@ -1,0 +1,36 @@
+import type { Product } from "@/types";
+import { toWesternDigits } from "@/utils/numbers";
+import type { CartLine } from "../types";
+import { cents } from "./cart";
+
+export function normalizeSearch(value: string) {
+  return toWesternDigits(value).trim().toLowerCase().replace(/\u0640|[\u064b-\u065f]/g, "").replace(/[إأآ]/g, "ا");
+}
+
+export function buildCatalog(products: Product[]) {
+  const codes = new Map<string, Product | null>();
+  const byId = new Map<string, Product>();
+  const search = new Map<string, string>();
+  for (const product of products) {
+    byId.set(product.id, product);
+    search.set(product.id, normalizeSearch([product.name, product.nameAr, product.barcode, product.sku].join(" ")));
+    for (const code of [product.sku, product.barcode]) {
+      if (!code?.trim()) continue;
+      const key = toWesternDigits(code).trim().toLowerCase();
+      codes.set(key, !codes.has(key) || codes.get(key)?.id === product.id ? product : null);
+    }
+  }
+  return { codes, byId, search };
+}
+
+export function lineAvailable(product: Product | undefined, lines: CartLine[], adding = 0) {
+  if (!product?.active || product.soldOut) return false;
+  const units = lines.reduce((sum, line) => line.product.id === product.id ? sum + Math.round(line.quantity * 1000) : sum, 0);
+  return !product.trackStock || (product.stockQty != null && Math.round(product.stockQty * 1000) >= units + Math.round(adding * 1000));
+}
+
+export function reviewLine(line: CartLine, product: Product | undefined, lines: CartLine[]) {
+  if (!product || !lineAvailable(product, lines)) return "unavailable";
+  if (cents(line.product.price) !== cents(product.price)) return "price";
+  return null;
+}

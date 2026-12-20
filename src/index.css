@@ -187,7 +187,6 @@
 
   html {
     font-family: Tahoma, Arial, "Segoe UI", system-ui, sans-serif;
-    scrollbar-gutter: stable;
   }
 
   html[dir="ltr"] {
@@ -196,25 +195,7 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    background: var(--gradient-canvas);
-    background-attachment: fixed;
     font-feature-settings: "kern", "liga", "ss01";
-    /* Prevents Radix portal/scroll-lock scrollbar compensation from shifting the app when menus open. */
-    overflow-x: clip;
-  }
-
-  /* Neutralize Radix (react-remove-scroll) scroll-lock compensation.
-     `scrollbar-gutter: stable` on <html> already reserves the scrollbar
-     gutter, so no body padding/margin compensation is needed. We zero the
-     CSS variable Radix uses to compute the gap, and force the body to keep
-     its scrollbar reserved while locked — this prevents the right-side
-     swivel/glitch when a Select or DropdownMenu opens (RTL or LTR).
-     Higher specificity (html body) wins over Radix's injected styles. */
-  html body[data-scroll-locked] {
-    --removed-body-scroll-bar-size: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow-y: scroll !important;
   }
 
   .num,
@@ -315,94 +296,6 @@
   }
 
   /* ---------- POS-specific ---------- */
-  .pos-canvas {
-    background:
-      radial-gradient(900px 500px at 100% 0%, hsl(234 90% 95% / 0.7), transparent 55%),
-      radial-gradient(700px 400px at 0% 100%, hsl(262 80% 96% / 0.6), transparent 55%),
-      hsl(var(--background));
-  }
-  .dark .pos-canvas {
-    background:
-      radial-gradient(900px 500px at 100% 0%, hsl(158 50% 22% / 0.35), transparent 55%),
-      radial-gradient(700px 400px at 0% 100%, hsl(32 50% 18% / 0.30), transparent 55%),
-      hsl(var(--background));
-  }
-
-  .pos-status-strip {
-    background: linear-gradient(180deg, hsl(220 30% 13%), hsl(220 32% 11%));
-    color: hsl(36 18% 92%);
-    border-bottom: 1px solid hsl(220 24% 18%);
-  }
-
-  .pos-total-panel {
-    background: linear-gradient(160deg, hsl(222 30% 14%), hsl(234 60% 30%));
-    color: hsl(36 40% 98%);
-    @apply rounded-2xl p-4 shadow-[var(--shadow-md)];
-  }
-
-  .pos-receipt-card {
-    @apply rounded-2xl border shadow-[var(--shadow-xs)];
-    background-image: linear-gradient(180deg, hsl(var(--card)), hsl(var(--surface-soft)));
-  }
-
-  .pos-action-primary {
-    @apply inline-flex items-center justify-center gap-2 w-full h-14 rounded-xl
-           font-bold text-base text-primary-foreground
-           transition-all duration-150 disabled:cursor-not-allowed;
-    background: var(--gradient-primary);
-    box-shadow: var(--shadow-glow), var(--shadow-inset);
-  }
-  .pos-action-primary:hover:not(:disabled) {
-    transform: translateY(-1px);
-    filter: brightness(1.05);
-  }
-  .pos-action-primary:active:not(:disabled) { transform: translateY(0); }
-  .pos-action-primary:disabled {
-    background: hsl(var(--muted));
-    color: hsl(var(--muted-foreground));
-    box-shadow: none;
-  }
-
-  .pos-action-secondary {
-    @apply inline-flex items-center justify-center gap-2 h-11 rounded-xl px-4
-           font-semibold text-sm border bg-card text-foreground
-           transition-colors hover:bg-muted;
-  }
-
-  /* Banknote-style cash chip */
-  .cash-chip {
-    @apply inline-flex items-center justify-center min-w-[72px] h-10 px-3 rounded-lg
-           border font-semibold num text-sm transition-all bg-card text-foreground;
-    box-shadow: var(--shadow-xs);
-  }
-  .cash-chip:hover {
-    border-color: hsl(var(--primary) / 0.6);
-    color: hsl(var(--primary));
-  }
-  .cash-chip-strong {
-    background: var(--gradient-primary);
-    color: hsl(var(--primary-foreground));
-    border-color: transparent;
-  }
-  .cash-chip-strong:hover { color: hsl(var(--primary-foreground)); }
-
-  /* Payment method tile */
-  .pay-tile {
-    @apply relative inline-flex flex-col items-center justify-center gap-1 h-16 rounded-xl
-           border bg-card text-foreground transition-all;
-  }
-  .pay-tile:hover { border-color: hsl(var(--border-strong)); background-color: hsl(var(--muted)); }
-  .pay-tile-active {
-    border-color: hsl(var(--primary));
-    background: linear-gradient(180deg, hsl(var(--primary-soft)), hsl(var(--primary-soft) / 0.6));
-    color: hsl(var(--primary));
-    box-shadow: 0 0 0 2px hsl(var(--primary) / 0.18), var(--shadow-xs);
-  }
-  .dark .pay-tile-active {
-    color: hsl(var(--primary-foreground));
-    background: linear-gradient(180deg, hsl(var(--primary) / 0.35), hsl(var(--primary) / 0.18));
-  }
-
   /* Opt-in table polish */
   .data-table { @apply w-full text-sm; }
   .data-table thead tr { background-color: hsl(var(--surface-soft)); }
@@ -680,73 +573,4 @@
   [data-sonner-toast],
   .app-toast { animation: none !important; transition: none !important; }
   [data-sonner-toast][data-styled="true"]::after { display: none !important; }
-}
-
-
-/* One ticket instance. Compact screens switch panes without unmounting either. */
-.till-workspace {
-  display:grid;
-  flex:1;
-  min-height:0;
-  min-width:0;
-  gap:10px;
-  padding:10px;
-  grid-template-columns:minmax(0,1fr) clamp(356px,34%,460px);
-  grid-template-rows:auto minmax(0,1fr);
-  grid-template-areas:"categories ticket" "products ticket";
-}
-.till-categories {
-  grid-area:categories;
-  min-width:0;
-  display:flex;
-  gap:4px;
-  overflow-x:auto;
-  padding:4px;
-}
-.till-products {grid-area:products}
-.till-grid {grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr))}
-.till-ticket {grid-area:ticket;min-width:0}
-.till-head > div:first-child {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.till-head > div:last-child {flex-shrink:0}
-.till-payment {max-height:48%}
-.till-notes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
-.till-notes .cash-chip {min-width:0;padding-inline:2px;height:44px}
-.till-ticket .pos-action-secondary {min-width:0;padding-inline:3px;gap:4px;line-height:1.15}
-.till-switch {display:none}
-@media (max-width: 1179px), (max-height: 650px) {
-  .till-switch {
-    display:grid;
-    grid-template-columns: 2fr 3fr;
-    gap:6px;
-    padding:6px 6px 0;
-  }
-  .till-switch button {min-height:46px;border-radius:10px;background:hsl(var(--card));font-weight:700}
-  .till-switch button[aria-pressed=true] {background:hsl(var(--primary));color:hsl(var(--primary-foreground))}
-  .till-workspace {
-    gap:6px;
-    padding:6px;
-    grid-template-columns:minmax(0,1fr);
-    grid-template-areas:"categories" "products";
-  }
-  .till-workspace[data-pane=products] .till-ticket {display:none}
-  .till-workspace[data-pane=ticket] {
-    grid-template-areas:"ticket";
-    grid-template-rows:minmax(0,1fr);
-  }
-  .till-workspace[data-pane=ticket] :is(.till-products,.till-categories) {display:none}
-  .till-ticket {width:min(100%,720px);justify-self:center}
-  .till-head {padding:4px}
-  .till-head > div:first-child {font-size:14px}
-  .till-actions .pos-action-primary {height:48px}
-  .till-payment {max-height:min(48%,calc(100% - 274px))}
-}
-@media (max-height:550px) {
-  /* Safety fallback for extreme zoom or the software keyboard. */
-  .till-workspace .till-ticket {overflow-y:auto}
-  .till-ticket [data-testid=ticket-lines] {min-height:102px}
-  .till-payment {min-height:128px;max-height:none}
-}
-@media (max-width: 389px) {
-  .till-ticket .pos-action-secondary svg {display:none}
-  .till-notes .cash-chip {font-size:13px}
 }

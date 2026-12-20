@@ -1,38 +1,146 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { useI18n } from "@/i18n/I18nProvider";
+import { ApiError } from "@/services/http";
+import { runtimeConfig } from "@/config/env";
 import { api } from "@/services/api";
-import type { Order, User } from "@/types";
+import { acceptedCommand, finishCheckout, pendingCheckout, pendingKey, startCheckout, type PendingCheckout } from "@/services/ticketStorage";
+import type { Order, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { buildPosOrderInput } from "../utils/checkout";
 
-export function usePosCheckout(
-  user: User | null | undefined,
-  cashSessionId: string | undefined,
-  onCompleted: (order: Order) => void,
-) {
-  const queryClient = useQueryClient();
-  const pending = useRef<{ fingerprint: string; key: string } | null>(null);
+function initialState(scope: string) {
+  try { return { pending: pendingCheckout(scope), corrupt: false }; }
+  catch { return { pending: null, corrupt: true }; }
+}
 
-  return useMutation({
-    mutationFn: async ({ cart, approvalToken }: { cart: PosCartSnapshot; approvalToken?: string }) => {
-      if (!user) throw new Error("no user");
-      if (!cashSessionId) throw new Error("cashSessionId is required to complete a POS sale");
-      const fingerprint = JSON.stringify(cart);
-      if (!pending.current || pending.current.fingerprint !== fingerprint) {
-        pending.current = {
-          fingerprint,
-          key: globalThis.crypto?.randomUUID?.() ?? `checkout-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        };
+export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined, onCompleted: (order: Order, clear: boolean) => void) {
+  const qc = useQueryClient();
+  const { t } = useI18n();
+  const [state, setState] = useState(() => initialState(scope));
+  const { pending, corrupt } = state;
+  const [busy, setBusy] = useState(false);
+  const [unposted, setUnposted] = useState(false);
+  const [reviewPrice, setReviewPrice] = useState(false);
+  const lock = useRef(false);
+  const checked = useRef("");
+  const completed = useRef(onCompleted);
+  completed.current = onCompleted;
+
+  const finish = useCallback((command: PendingCheckout, order: Order, recovered: boolean) => {
+    const clear = finishCheckout(scope, command.idempotencyKey, true);
+    setState({ pending: null, corrupt: false });
+    setUnposted(false);
+    setReviewPrice(false);
+    completed.current(order, clear);
+    // Do not pull the entire catalogue again on each sale.
+    if (!recovered) {
+      const sold = new Map<string, number>();
+      for (const line of order.items) sold.set(line.productId, (sold.get(line.productId) ?? 0) + Math.round(line.quantity * 1000));
+      qc.setQueriesData<Product[]>({ queryKey: ["products", "pos"] }, products => products?.map(product => {
+        if (!product.trackStock || !sold.has(product.id) || product.stockQty == null) return product;
+        return { ...product, stockQty: (Math.round(product.stockQty * 1000) - sold.get(product.id)!) / 1000 };
+      }));
+    }
+    for (const key of ["orders", "report", "reports", "dashboard", "inventory", "customers", "debts", "customer-account", "session", "products"]) {
+      void qc.invalidateQueries({ queryKey: [key], refetchType: recovered && key === "products" ? "active" : "none" });
+    }
+    if (order.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
+  }, [scope, qc]);
+
+  const send = async (command: PendingCheckout, approvalToken?: string) => {
+    try {
+      const order = await api.orders.create({ ...command, approvalToken });
+      finish(command, order, false);
+    } catch (error) {
+      const { fields, status } = error as { status?: number; fields?: Record<string, string[]> };
+      if (runtimeConfig.apiMode === "mock" || (error instanceof ApiError && status === 422 && fields && !fields.idempotencyKey)) {
+        // A validation response is a definite rejection. An interrupted response is not.
+        finishCheckout(scope, command.idempotencyKey, false);
+        setState({ pending: null, corrupt: false });
+        const stale = Object.keys(fields ?? {}).some(k => k.startsWith("items.") || k === "delta");
+        setReviewPrice(stale);
+        if (stale) {
+          void qc.invalidateQueries({ queryKey: ["products"] });
+          void qc.invalidateQueries({ queryKey: ["modifierGroups"] });
+        }
+        if (fields?.register) void qc.invalidateQueries({ queryKey: ["registers"] });
+        if (fields?.cashSessionId) void qc.invalidateQueries({ queryKey: ["session"] });
+        if (fields?.customerId || fields?.payments) void qc.invalidateQueries({ queryKey: ["customers"] });
+        if (fields?.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
+        toast.error(t(stale ? "pos.changedPrice" : fields?.heldOrderId ? "pos.held.unavailable"
+          : fields?.register ? "pos.checkRegister" : fields?.cashSessionId ? "orders.refundDialog.requireSession"
+          : fields?.customerId ? "pos.checkCredit" : fields?.approval ? "pos.checkApproval" : "pos.checkPayment"));
+        return;
       }
-      return api.orders.create({
-        ...buildPosOrderInput(cart, user.id, cashSessionId, pending.current.key),
-        approvalToken,
-      });
-    },
-    onSuccess: (order) => {
-      pending.current = null;
-      onCompleted(order);
-      queryClient.invalidateQueries();
-    },
-  });
+      setUnposted(false);
+      setState(initialState(scope));
+    }
+  };
+
+  const lookup = useCallback(async (command: PendingCheckout) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setUnposted(false);
+    checked.current = command.idempotencyKey;
+    try {
+      const order = await api.orders.checkoutResult(command.idempotencyKey, command.cashSessionId);
+      if (order) finish(command, order, true);
+      else setUnposted(true);
+    } catch {
+      toast.error(t("pos.lookupFailed"));
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }, [finish, t]);
+
+  useEffect(() => {
+    if (pending && !busy && pending.idempotencyKey !== checked.current) void lookup(pending);
+  }, [busy, pending, lookup]);
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key === pendingKey(scope) && !lock.current) setState(initialState(scope));
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [scope]);
+
+  async function run(cart?: PosCartSnapshot, approvalToken?: string) {
+    if (lock.current || corrupt || (cart && (!sessionId || !userId || pending))) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      const execute = async () => {
+        const saved = pendingCheckout(scope);
+        if (cart?.payments.length && acceptedCommand(scope) !== cart.commandId) throw new Error("Recorded payment changed");
+        if (saved && cart) {
+          setState({ pending: saved, corrupt: false });
+          return;
+        }
+        if (!cart && (!saved || !unposted || saved.idempotencyKey !== pending?.idempotencyKey)) return;
+        const command = saved ?? startCheckout(scope, buildPosOrderInput(cart!, userId, sessionId!, cart?.commandId));
+        checked.current = "";
+        await send(command, approvalToken);
+      };
+      if (navigator.locks) await navigator.locks.request(pendingKey(scope), execute);
+      else await execute();
+    } catch {
+      setState(initialState(scope));
+      toast.error(t("pos.storageFailed"));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return {
+    busy, pending, unposted, corrupt, reviewPrice,
+    dismissReview: () => setReviewPrice(false),
+    submit: (cart: PosCartSnapshot, token?: string) => void run(cart, token),
+    check: () => pending && void lookup(pending),
+    retry: () => void run(),
+  };
 }

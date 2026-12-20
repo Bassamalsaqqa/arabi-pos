@@ -1,8 +1,12 @@
 # Next Session
 
-Updated: 2026-08-16.
+## Local owner review · 20 December 2026
 
-## Current State
+Isolated branch `review/first-shop` starts at `ca5dc4c`. Keep this candidate local until owner review.
+The first pass covers exact amounts, cumulative refund quotes, bilingual receipt snapshots, scoped checkout recovery, held tickets, register access and the responsive till.
+Use `npm run test:e2e` with the private SQLite fixture, then the release checklist. Hardware, fiscal documents, offline sales and provider activation remain outside this local review.
+
+## Last documented production state · 16 August 2026
 
 - Source checkpoint `9ed1947` is deployed to Hostinger shared hosting. The
   backend `REVISION` marker matches this checkpoint.

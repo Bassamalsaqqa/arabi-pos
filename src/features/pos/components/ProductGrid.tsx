@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState, type RefObject } from "react";
-import { Camera, Clock3, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
-import { toast } from "sonner";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Barcode, Clock3, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
+import { formatQuantity } from "@/utils/numbers";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { pickDefaultImage } from "@/assets/products";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types";
@@ -13,6 +12,7 @@ import { catalogName } from "@/utils/catalog";
 
 interface ProductGridProps {
   products: Product[];
+  categoryId?: string | null;
   search: string;
   onSearchChange: (value: string) => void;
   onProductClick: (product: Product) => void;
@@ -22,7 +22,7 @@ interface ProductGridProps {
   searchInputRef?: RefObject<HTMLInputElement>;
 }
 
-type LayoutMode = "grid" | "masonry";
+type LayoutMode = "grid" | "list";
 
 const FAV_KEY = "pos.favorites.v1";
 const RECENT_KEY = "pos.recent-products.v1";
@@ -56,11 +56,6 @@ function loadRecent(): string[] {
   }
 }
 
-/**
- * Stock info is read defensively from optional fields. The Product data shape
- * is unchanged; if a backend later adds `stockQty` / `inStock` / `lowStockThreshold`,
- * this component will start showing badges automatically.
- */
 type StockState = "out" | "low" | "in" | "unknown";
 function getStockState(product: Product): { state: StockState; qty?: number } {
   if (product.soldOut) return { state: "out", qty: product.stockQty };
@@ -75,7 +70,7 @@ function getStockState(product: Product): { state: StockState; qty?: number } {
   return { state: "in", qty };
 }
 
-export function ProductGrid({ products, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
+export function ProductGrid({ products, categoryId, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [view, setView] = useState<"all" | "favorites" | "recent">("all");
@@ -83,7 +78,7 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
   const [layout, setLayout] = useState<LayoutMode>(() => {
     try {
       const raw = localStorage.getItem(scopedPreferenceKey(LAYOUT_KEY));
-      return raw === "masonry" ? "masonry" : "grid";
+      return raw === "list" || raw === "masonry" ? "list" : "grid";
     } catch {
       return "grid";
     }
@@ -108,16 +103,32 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
   };
 
   const orderedProducts = useMemo(() => {
-    const filtered = view === "favorites" ? products.filter((p) => favorites.has(p.id))
-      : view === "recent" ? products.filter((p) => recent.includes(p.id)) : products;
-    if (view === "recent") return [...filtered].sort((a, b) => recent.indexOf(a.id) - recent.indexOf(b.id));
-    // Pinned (favorites) first, preserving relative order otherwise.
-    return [...filtered].sort((a, b) => {
-      const af = favorites.has(a.id) ? 0 : 1;
-      const bf = favorites.has(b.id) ? 0 : 1;
-      return af - bf;
-    });
-  }, [products, favorites, recent, view]);
+    if (search) return products;
+    if (view === "favorites") return products.filter(p => favorites.has(p.id));
+    if (view === "recent") {
+      const byId = new Map(products.map(p => [p.id, p]));
+      return recent.flatMap(id => byId.get(id) ?? []);
+    }
+    if (!favorites.size) return products;
+    return [...products.filter(p => favorites.has(p.id)), ...products.filter(p => !favorites.has(p.id))];
+  }, [products, favorites, recent, view, search]);
+
+  const pane = useRef<HTMLDivElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  const [limit, setLimit] = useState(48);
+  useEffect(() => {
+    setLimit(48);
+    if (pane.current) pane.current.scrollTop = 0;
+  }, [view, search, categoryId, layout]);
+  const hasMore = limit < orderedProducts.length;
+  useEffect(() => {
+    if (!next.current || !hasMore || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries[0]?.isIntersecting) setLimit(n => n + 48);
+    }, { root: pane.current, rootMargin: "240px" });
+    observer.observe(next.current);
+    return () => observer.disconnect();
+  }, [limit, hasMore]);
 
   const chooseProduct = (product: Product) => {
     const next = [product.id, ...recent.filter((id) => id !== product.id)].slice(0, 24);
@@ -130,245 +141,88 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
     onProductClick(product);
   };
 
-  const isMasonry = layout === "masonry";
+  const list = layout === "list";
   const [scanOpen, setScanOpen] = useState(false);
 
   return (
     <section className="till-products flex flex-col min-w-0 min-h-0 gap-2">
-      <div className="flex flex-col gap-2">
-        <div className="relative flex-1">
-          <ScanLine className="absolute top-1/2 -translate-y-1/2 start-3 h-5 w-5 text-primary pointer-events-none" />
-          <Input
-            ref={searchInputRef}
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && onScanCode && search.trim()) {
-                event.preventDefault();
-                onScanCode(search.trim());
-              }
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 basis-60">
+          <ScanLine className="pointer-events-none absolute start-3 top-3.5 size-5 text-primary" />
+          <Input data-barcode="" ref={searchInputRef} value={search} onChange={e => onSearchChange(e.target.value)}
+            onKeyDown={event => {
+              if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;
+              const code = event.currentTarget.value.trim();
+              event.preventDefault();
+              if (code) onScanCode(code);
             }}
-            placeholder={t("pos.searchPlaceholder")}
-            aria-label={t("pos.searchPlaceholder")}
-            autoFocus
-            className="ps-10 pe-16 h-14 bg-card text-lg font-medium border-2 rounded-xl shadow-[var(--shadow-xs)] focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30"
-          />
-          <button
-            type="button"
-            onClick={() => setScanOpen(true)}
-            aria-label={t("pos.scan.open")}
-            className="absolute top-1/2 -translate-y-1/2 end-2 h-10 px-3 inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:brightness-110 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Camera className="h-4 w-4" />
-            <span className="hidden 2xl:inline text-xs font-semibold uppercase tracking-wide">{t("pos.scan.open")}</span>
-          </button>
+            autoComplete="off" spellCheck={false} placeholder={t("pos.searchPlaceholder")} aria-label={t("pos.searchPlaceholder")}
+            aria-keyshortcuts="F2" className="h-12 rounded-xl bg-card pe-12 ps-10 text-base" />
+          <Button type="button" variant="ghost" size="icon" className="absolute end-0.5 top-0.5 size-11"
+            onClick={() => setScanOpen(true)} aria-label={t("pos.scan.open")}><Barcode /></Button>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant={view === "favorites" ? "default" : "outline"}
-            onClick={() => setView((current) => current === "favorites" ? "all" : "favorites")}
-            aria-pressed={view === "favorites"}
-            aria-label={t("pos.favoritesOnly")}
-            className="h-14 gap-2"
-          >
-            <Star className={cn("h-5 w-5", view === "favorites" && "fill-current")} />
-            <span className="hidden 2xl:inline">{t("pos.favorites")}</span>
+        <div className="flex flex-1 items-center gap-1 sm:flex-none">
+          <Button variant="ghost" className="h-11 min-w-11 gap-1.5 px-2 aria-pressed:bg-primary/10" aria-pressed={view === "favorites"}
+            onClick={() => setView(view === "favorites" ? "all" : "favorites")} aria-label={t("pos.favoritesOnly")}>
+            <Star className={view === "favorites" ? "fill-current" : ""} /><span className="sm:hidden 2xl:inline">{t("pos.favorites")}</span>
           </Button>
-          <Button type="button" variant={view === "recent" ? "default" : "outline"} onClick={() => setView((current) => current === "recent" ? "all" : "recent")} aria-pressed={view === "recent"} aria-label={t("pos.recent")} className="h-14 gap-2">
-            <Clock3 className="h-5 w-5" />
-            <span className="hidden 2xl:inline">{t("pos.recent")}</span>
+          <Button variant="ghost" className="h-11 min-w-11 gap-1.5 px-2 aria-pressed:bg-primary/10" aria-pressed={view === "recent"}
+            onClick={() => setView(view === "recent" ? "all" : "recent")} aria-label={t("pos.recent")}>
+            <Clock3 /><span className="sm:hidden 2xl:inline">{t("pos.recent")}</span>
           </Button>
-          <div className="inline-flex h-14 rounded-md border bg-card overflow-hidden" role="group" aria-label="layout">
-            <button
-              type="button"
-              onClick={() => setLayout("grid")}
-              aria-pressed={layout === "grid"}
-              aria-label={t("pos.layout.grid")}
-              className={cn(
-                "px-3 flex items-center justify-center transition-colors",
-                layout === "grid" ? "bg-primary text-primary-foreground" : "hover:bg-muted",
-              )}
-            >
-              <LayoutGrid className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayout("masonry")}
-              aria-pressed={layout === "masonry"}
-              aria-label={t("pos.layout.masonry")}
-              className={cn(
-                "px-3 flex items-center justify-center border-s transition-colors",
-                layout === "masonry" ? "bg-primary text-primary-foreground" : "hover:bg-muted",
-              )}
-            >
-              <Rows3 className="h-5 w-5" />
-            </button>
-          </div>
+          <Button variant="outline" size="icon" className="ms-auto size-11" aria-label={list ? t("pos.layout.grid") : t("pos.layout.masonry")}
+            onClick={() => setLayout(list ? "grid" : "list")}>{list ? <LayoutGrid /> : <Rows3 />}</Button>
         </div>
       </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-soft">
-        {orderedProducts.length === 0 ? (
-          <div className="card-surface p-10 text-center">
-            <Search className="h-8 w-8 text-muted-foreground/60 mx-auto mb-3" />
-            <div className="text-sm font-medium">{t("branch.empty.title")}</div>
-            <div className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">{t("branch.empty.hint")}</div>
-          </div>
-        ) : isMasonry ? (
-          <div className="columns-2 sm:columns-3 xl:columns-4 gap-4 pb-2 [column-fill:_balance]">
-            {orderedProducts.map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                pinned={favorites.has(product.id)}
-                onPinToggle={togglePin}
-                onClick={chooseProduct}
-                money={money}
-                locale={locale}
-                t={t}
-                masonry
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="till-grid grid gap-2 pb-2">
-            {orderedProducts.map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                pinned={favorites.has(product.id)}
-                onPinToggle={togglePin}
-                onClick={chooseProduct}
-                money={money}
-                locale={locale}
-                t={t}
-              />
-            ))}
-          </div>
-        )}
+      <div ref={pane} className="scroll-soft min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {!orderedProducts.length && <div className="flex flex-col items-center gap-3 rounded-xl border bg-card p-8 text-center">
+          <Search className="size-6 text-muted-foreground" />
+          <p>{t("common.empty")}</p>
+          {(view !== "all" || search) && <Button variant="outline" onClick={() => { setView("all"); onSearchChange(""); }}>{t("common.all")}</Button>}
+        </div>}
+        <div className={cn("grid gap-2 pb-2", !list && "till-grid")}>
+          {orderedProducts.slice(0, limit).map(product => {
+            const name = catalogName(product, locale);
+            const stock = getStockState(product);
+            const out = stock.state === "out";
+            const low = stock.state === "low";
+            const pinned = favorites.has(product.id);
+            const stockLabel = out ? t("pos.stock.out") : low ? t("pos.stock.low") + " · " + formatQuantity(stock.qty!, product.unit, locale) : "";
+            return (
+              <div key={product.id} className="relative min-w-0">
+                <button type="button" disabled={out} onClick={() => chooseProduct(product)}
+                  className={cn("flex h-full w-full rounded-xl border bg-card text-start enabled:hover:border-primary enabled:hover:bg-primary/[0.035]",
+                    list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-36 flex-col items-stretch gap-2 p-3")}
+                  aria-label={[name, product.sku, money(product.price), stockLabel].filter(Boolean).join(" · ")}>
+                  {product.imageUrl && <img alt="" loading="lazy" decoding="async" src={product.imageUrl} onError={event => { event.currentTarget.hidden = true; }}
+                    className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
+                  {!list && !product.imageUrl && <div className="flex min-h-7 items-center gap-1 pe-9 text-sm text-muted-foreground">
+                    <bdi className="truncate">{product.sku || product.barcode}</bdi>
+                    {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
+                  </div>}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</div>
+                    {(list || product.imageUrl) && <bdi className="block truncate text-sm text-muted-foreground">{product.sku || product.barcode}</bdi>}
+                    {stockLabel && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockLabel}</span>}
+                  </div>
+                  <bdi className="num text-lg font-bold text-primary">{money(product.price)}</bdi>
+                </button>
+                <button type="button" aria-pressed={pinned} aria-label={t(pinned ? "pos.unpin" : "pos.pin") + " " + name}
+                  onClick={() => togglePin(product.id)}
+                  className={cn("absolute end-0.5 grid size-11 place-items-center rounded-lg text-muted-foreground hover:text-primary",
+                    list ? "top-1/2 -translate-y-1/2" : "top-0.5")}>
+                  <span className={cn("rounded-md p-1.5", !list && product.imageUrl && "bg-card/95")}>
+                    <Star className={cn("size-[18px]", pinned && "fill-current text-primary")} />
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        {hasMore && <Button ref={next} className="w-full" variant="outline" onClick={() => setLimit(limit + 48)}>{locale === "ar" ? "عرض المزيد" : "Show more"}</Button>}
       </div>
-      <BarcodeScanDialog
-        open={scanOpen}
-        onClose={() => setScanOpen(false)}
-        onSubmit={(code) => {
-          if (onScanCode) onScanCode(code);
-          else onSearchChange(code);
-        }}
-      />
+      {scanOpen && <BarcodeScanDialog open onClose={() => setScanOpen(false)}
+        onSubmit={code => onScanCode ? onScanCode(code) : onSearchChange(code)} />}
     </section>
-  );
-}
-
-interface ProductCardProps {
-  product: Product;
-  pinned: boolean;
-  masonry?: boolean;
-  onPinToggle: (id: string) => void;
-  onClick: (product: Product) => void;
-  money: (amount: number) => string;
-  locale: string;
-  t: ReturnType<typeof useI18n>["t"];
-}
-
-function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, locale, t }: ProductCardProps) {
-  const image = product.imageUrl || pickDefaultImage(product.id);
-  const displayName = catalogName(product, locale === "ar" ? "ar" : "en");
-  const stock = getStockState(product);
-  const isOut = stock.state === "out";
-
-  return (
-    <div
-      className={cn(
-        "group interactive-card overflow-hidden",
-        masonry && "mb-4 break-inside-avoid",
-        isOut && "opacity-60",
-      )}
-    >
-      <button
-        type="button"
-        onClick={() => {
-          if (product.soldOut) {
-            toast(t("products.soldOut"));
-            return;
-          }
-          if (isOut) {
-            toast(t("pos.stock.overrideTitle"), {
-              description: t("pos.stock.overrideHint"),
-              action: { label: t("pos.stock.override"), onClick: () => onClick(product) },
-            });
-            return;
-          }
-          onClick(product);
-        }}
-        aria-label={`${displayName} — ${money(product.price)}`}
-        aria-disabled={isOut || product.soldOut}
-        className="block w-full text-start p-3 active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-2xl"
-      >
-        <div
-          className={cn(
-            "rounded-xl mb-3 overflow-hidden relative ring-1 ring-black/5",
-            "bg-[hsl(var(--surface-sunken))]",
-            masonry ? "w-full" : "aspect-square",
-          )}
-        >
-          <img
-            src={image}
-            alt={displayName}
-            loading="lazy"
-            className={cn(
-              "w-full object-cover group-hover:scale-105 transition-transform duration-300",
-              masonry ? "h-auto" : "absolute inset-0 h-full",
-            )}
-          />
-          {/* subtle top sheen for depth */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-1/3 bg-gradient-to-b from-black/10 to-transparent" />
-          {product.modifierGroupIds.length > 0 && (
-            <span className="absolute top-2 end-2 status-pill status-pill-info shadow-sm">
-              {locale === "ar" ? "خيارات" : "OPT"}
-            </span>
-          )}
-          {stock.state === "out" && (
-            <span className="absolute bottom-2 start-2 status-pill status-pill-danger shadow-sm">
-              {t("pos.stock.out")}
-            </span>
-          )}
-          {stock.state === "low" && (
-            <span className="absolute bottom-2 start-2 status-pill status-pill-warning shadow-sm">
-              {t("pos.stock.low")}
-              {typeof stock.qty === "number" ? ` · ${stock.qty}` : ""}
-            </span>
-          )}
-        </div>
-        <div className="font-semibold text-sm leading-tight line-clamp-2 min-h-[2.5rem]">
-          {displayName}
-        </div>
-        <div className="mt-2 flex flex-wrap gap-1 items-center justify-between">
-          <span className="max-w-full truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            {product.sku || ""}
-          </span>
-          <span className="money-pill text-primary border border-primary/15">
-            {money(product.price)}
-          </span>
-        </div>
-      </button>
-
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onPinToggle(product.id);
-        }}
-        aria-label={pinned ? t("pos.unpin") : t("pos.pin")}
-        aria-pressed={pinned}
-        className={cn(
-          "absolute top-2 start-2 h-8 w-8 inline-flex items-center justify-center rounded-full border bg-card/95 backdrop-blur-sm shadow-sm transition-colors",
-          "hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-          pinned ? "text-amber-500 border-amber-400/60 bg-amber-50 dark:bg-amber-500/15 dark:border-amber-400/40 dark:text-amber-300" : "text-muted-foreground",
-        )}
-      >
-        <Star className={cn("h-4 w-4", pinned && "fill-current")} />
-      </button>
-    </div>
   );
 }

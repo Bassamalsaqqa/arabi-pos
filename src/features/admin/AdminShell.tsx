@@ -34,8 +34,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
 
   const handleLogout = async () => {
-    await api.admin.logout();
-    toast.success(t("nav.logout"));
+    try { await api.admin.logout(); }
+    catch { toast.error(t("auth.localLogout")); }
     navigate("/admin/login", { replace: true });
   };
 

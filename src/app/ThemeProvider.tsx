@@ -216,7 +216,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const next = store?.settings?.appearance ?? store?.theme;
-    if (next) setThemeState(sanitizeThemeSettings(next, DEFAULT_THEME));
+    setThemeState(next ? sanitizeThemeSettings(next, DEFAULT_THEME) : DEFAULT_THEME);
   }, [store?.settings?.appearance, store?.theme]);
 
   useEffect(() => {

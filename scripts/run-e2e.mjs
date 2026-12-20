@@ -12,6 +12,7 @@ const api = spawn(
       ...process.env,
       APP_ENV: "testing",
       DB_CONNECTION: "sqlite",
+      DB_URL: "",
       DB_DATABASE: database,
       CACHE_STORE: "array",
       SESSION_DRIVER: "array",
@@ -22,7 +23,7 @@ const api = spawn(
 );
 const frontend = spawn(
   process.execPath,
-  [resolve(root, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", "4173"],
+  [resolve(root, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", "4173", "--strictPort"],
   {
     cwd: root,
     env: {
@@ -75,7 +76,7 @@ let exitCode = 1;
 try {
   await Promise.all([waitForApi(), waitForFrontend()]);
   const cli = resolve(root, "node_modules", "@playwright", "test", "cli.js");
-  const result = spawnSync(process.execPath, [cli, "test"], {
+  const result = spawnSync(process.execPath, [cli, "test", ...process.argv.slice(2)], {
     cwd: root,
     env: process.env,
     stdio: "inherit",

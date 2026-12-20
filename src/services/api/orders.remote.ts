@@ -27,9 +27,13 @@ export const remoteOrdersApi = {
     apiRequest<Order[]>(`orders${queryString(params)}`, { auth: "merchant" }),
   getById: (id: string) => apiRequest<Order | null>(`orders/${id}`, { auth: "merchant" }),
   refundedByItem: (id: string) => apiRequest<Record<string, number>>(`orders/${id}/refunded-by-item`, { auth: "merchant" }),
+  checkoutResult: (key: string, cashSessionId: string) =>
+    apiRequest<Order | null>("orders/checkout-result?" + new URLSearchParams({ cashSessionId }), {
+      headers: { "Idempotency-Key": key }, cache: "no-store", auth: "merchant",
+    }),
   create: (input: CreateOrderInput) => {
     if (!input.idempotencyKey) throw new Error("Checkout idempotency key is required");
-    const { idempotencyKey, approvalToken, ...body } = input;
+    const { idempotencyKey, approvalToken, cashierId: _cashierId, ...body } = input;
     return apiRequest<Order>("orders", {
       method: "POST", auth: "merchant",
       body: {

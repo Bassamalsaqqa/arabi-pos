@@ -1,13 +1,16 @@
 import type { DiscountInput, HeldOrder, OrderItem, PaymentMethod } from "@/types";
 import { heldOrders, modifierGroups, products } from "./mockData";
-import { getCurrentStoreId, ok, uid } from "./_utils";
+import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
+import { getCurrentStoreId, getCurrentUserId, ok, uid } from "./_utils";
 
 export interface CreateHeldOrderInput {
   approvalToken?: string;
+  idempotencyKey: string;
   items: Array<{
     productId: string;
+    expectedUnitPrice?: number;
     quantity: number;
-    modifiers: Array<{ groupId: string; optionId: string }>;
+    modifiers: Array<{ groupId: string; optionId: string; expectedDelta?: number }>;
     discount?: DiscountInput;
   }>;
   orderDiscount?: DiscountInput;
@@ -26,19 +29,30 @@ function clone(order: HeldOrder): HeldOrder {
   };
 }
 
+const heldKeys = new Map<string, { id: string; payload: string }>();
+
 export const heldOrdersApi = {
+  count: () => ok(heldOrders.filter(order => order.storeId === getCurrentStoreId() && order.status === "active").length),
   list: () => ok(heldOrders.filter((order) =>
     order.storeId === getCurrentStoreId() && order.status === "active",
   ).map(clone)),
 
   create: (input: CreateHeldOrderInput) => {
+    const key = getCurrentStoreId() + "/" + input.idempotencyKey;
+    const payload = JSON.stringify({ ...input, approvalToken: undefined });
+    const prior = heldKeys.get(key);
+    if (prior) {
+      const held = heldOrders.find(h => h.storeId === getCurrentStoreId() && h.id === prior.id);
+      if (!held || prior.payload !== payload) throw new Error("This key is in use");
+      return ok(clone(held));
+    }
     const items: OrderItem[] = input.items.map((line) => {
       const product = products.find((candidate) =>
         candidate.id === line.productId &&
         candidate.storeId === getCurrentStoreId() &&
         candidate.active,
       );
-      if (!product) throw new Error("Product is unavailable");
+      if (!product || product.soldOut || (line.expectedUnitPrice != null && product.price !== line.expectedUnitPrice)) throw new Error("Product is unavailable");
       const modifiers = line.modifiers.map((selection) => {
         const group = modifierGroups.find((candidate) =>
           candidate.id === selection.groupId && product.modifierGroupIds.includes(candidate.id),
@@ -48,16 +62,16 @@ export const heldOrdersApi = {
         return {
           groupId: group.id,
           optionId: option.id,
-          name: option.name,
+          name: option.name, nameAr: option.nameAr,
           priceDelta: option.priceDelta,
         };
       });
-      const lineTotal = (product.price + modifiers.reduce((sum, modifier) => sum + modifier.priceDelta, 0)) * line.quantity;
+      const lineTotal = extendedPrice(modifiers.reduce((sum, m) => sum + cents(m.priceDelta), cents(product.price)) / 100, line.quantity);
       const lineDiscount = discountAmount(lineTotal, line.discount);
       return {
         id: uid("hoi"),
         productId: product.id,
-        name: product.name,
+        name: product.name, nameAr: product.nameAr, unit: product.unit,
         unitPrice: product.price,
         quantity: line.quantity,
         modifiers,
@@ -66,36 +80,35 @@ export const heldOrdersApi = {
         discount: line.discount,
       };
     });
-    const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
-    const lineDiscounts = items.reduce((sum, item) => sum + (item.lineDiscount || 0), 0);
-    const discount = lineDiscounts + discountAmount(subtotal - lineDiscounts, input.orderDiscount);
+    const subtotal = items.reduce((sum, item) => sum + cents(item.lineTotal), 0) / 100;
+    const lines = items.reduce((sum, item) => sum + cents(item.lineDiscount ?? 0), 0);
+    const discount = (lines + cents(discountAmount((cents(subtotal) - lines) / 100, input.orderDiscount))) / 100;
     const order: HeldOrder = {
       id: uid("ho"),
       storeId: getCurrentStoreId(),
       ticketLabel: `H-${String(heldOrders.length + 1).padStart(6, "0")}`,
-      heldByUserId: "mock-user",
+      heldByUserId: getCurrentUserId() ?? "",
       customerId: input.customerId,
       paymentMethod: input.paymentMethod,
       items,
       subtotal,
       discount,
       orderDiscount: input.orderDiscount,
-      total: subtotal - discount,
+      total: (cents(subtotal) - cents(discount)) / 100,
       status: "active",
       note: input.note,
       heldAt: new Date().toISOString(),
     };
+    heldKeys.set(key, { id: order.id, payload });
     heldOrders.unshift(order);
     return ok(clone(order));
   },
 
-  consume: (id: string) => {
+  getById: (id: string) => {
     const order = heldOrders.find((candidate) =>
       candidate.id === id && candidate.storeId === getCurrentStoreId(),
     );
     if (!order || order.status !== "active") throw new Error("This held order is no longer available");
-    order.status = "consumed";
-    order.consumedAt = new Date().toISOString();
     return ok(clone(order));
   },
 
@@ -109,9 +122,3 @@ export const heldOrdersApi = {
     return ok(clone(order));
   },
 };
-
-function discountAmount(base: number, discount?: DiscountInput) {
-  if (!discount) return 0;
-  const amount = discount.type === "percentage" ? base * discount.value / 100 : discount.value;
-  return Math.min(Math.max(0, amount), base);
-}

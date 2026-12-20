@@ -2,7 +2,12 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
+import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
+
+function CloseLabel() {
+  return <span className="sr-only">{useI18n().t("common.close")}</span>;
+}
 
 const Dialog = DialogPrimitive.Root;
 
@@ -19,7 +24,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm data-[state=open]:animate-overlay-in data-[state=closed]:animate-overlay-out motion-reduce:animate-none",
+      "fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-overlay-in data-[state=closed]:animate-overlay-out motion-reduce:animate-none",
       className,
     )}
     {...props}
@@ -35,10 +40,10 @@ const DialogContent = React.forwardRef<
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
-      data-popup-stagger=""
+      aria-describedby={undefined}
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-border/70 bg-card text-card-foreground p-6 shadow-[var(--shadow-lg)] origin-center rounded-2xl",
-        "data-[state=open]:animate-dialog-pop-in data-[state=closed]:animate-dialog-pop-out motion-reduce:animate-none",
+        "fixed left-[50%] top-[50%] z-50 grid w-[calc(100%-1rem)] max-w-lg max-h-[calc(100dvh-1rem)] min-w-0 grid-cols-1 overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 border border-border/70 bg-card text-card-foreground p-4 sm:p-6 shadow-[var(--shadow-lg)] origin-center rounded-2xl",
+        "motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 duration-100",
         className,
       )}
       {...props}
@@ -46,10 +51,10 @@ const DialogContent = React.forwardRef<
       {children}
       <DialogPrimitive.Close
         data-popup-close=""
-        className="absolute end-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground opacity-80 ring-offset-background transition-[opacity,background-color,color] hover:opacity-100 hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none"
+        className="absolute end-1 top-1 inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground opacity-80 ring-offset-background transition-[opacity,background-color,color] hover:opacity-100 hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none"
       >
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
+        <X className="size-5" />
+        <CloseLabel />
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
@@ -57,7 +62,7 @@ const DialogContent = React.forwardRef<
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col gap-1.5 text-center sm:text-start", className)} {...props} />
+  <div className={cn("flex flex-col gap-1.5 pe-8 text-start", className)} {...props} />
 );
 DialogHeader.displayName = "DialogHeader";
 

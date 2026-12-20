@@ -44,7 +44,7 @@ export function DiscountDialog({ open, title, current, maximumFixed, onClose, on
   }, [current, open]);
 
   const amount = readMoney(value) ?? 0;
-  const invalid = amount <= 0
+  const invalid = amount <= 0 || amount >= 1e9
     || (type === "percentage" ? amount > 100 : amount > maximumFixed)
     || (reasonCode === "other" && !reasonNote.trim());
 
@@ -72,9 +72,9 @@ export function DiscountDialog({ open, title, current, maximumFixed, onClose, on
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>{labels.type}</Label>
+            <Label htmlFor="discount-type">{labels.type}</Label>
             <Select value={type} onValueChange={(next) => setType(next as DiscountType)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="discount-type"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="fixed">{labels.fixed}</SelectItem>
                 <SelectItem value="percentage">{labels.percentage}</SelectItem>
@@ -92,9 +92,9 @@ export function DiscountDialog({ open, title, current, maximumFixed, onClose, on
             />
           </div>
           <div className="space-y-2">
-            <Label>{labels.reason}</Label>
+            <Label htmlFor="discount-reason">{labels.reason}</Label>
             <Select value={reasonCode} onValueChange={(next) => setReasonCode(next as DiscountReasonCode)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="discount-reason"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {reasons.map((reason) => <SelectItem key={reason} value={reason}>{labels[reason]}</SelectItem>)}
               </SelectContent>

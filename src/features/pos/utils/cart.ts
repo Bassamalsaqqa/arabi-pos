@@ -89,7 +89,7 @@ export function addProductLine(lines: CartLine[], product: Product, modifiers: O
   const existing = lines.find((line) => line.key === key);
 
   if (existing) {
-    return lines.map((line) => (line.key === key ? { ...line, quantity: line.quantity + 1 } : line));
+    return lines.map((line) => (line.key === key ? { ...line, quantity: (Math.round(line.quantity * 1000) + 1000) / 1000 } : line));
   }
 
   return [...lines, { key, product, quantity: 1, modifiers }];
@@ -97,7 +97,7 @@ export function addProductLine(lines: CartLine[], product: Product, modifiers: O
 
 export function updateLineQuantity(lines: CartLine[], key: string, delta: number) {
   return lines
-    .map((line) => (line.key === key ? { ...line, quantity: Math.max(0, line.quantity + delta) } : line))
+    .map((line) => (line.key === key ? { ...line, quantity: Math.max(0, Math.round((line.quantity + delta) * 1000) / 1000) } : line))
     .filter((line) => line.quantity > 0);
 }
 
@@ -126,6 +126,11 @@ export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boole
   if (lines.some(({ quantity, product }) => quantity <= 0 || quantity >= 1e9 ||
     Math.round(quantity * 1000) / 1000 !== quantity || !validAmount(product.price) ||
     product.active === false || product.soldOut)) return false;
+  const discountValid = (base: number, discount?: DiscountInput) => !discount || (validAmount(discount.value)
+    && discount.value > 0 && discount.value < 1e9 && discount.value <= (discount.type === "percentage" ? 100 : base)
+    && (discount.reasonCode !== "other" || !!discount.reasonNote?.trim()));
+  if (lines.some(line => !discountValid(lineTotal(line), line.discount))
+    || !discountValid(cartTotal(lines), snapshot.orderDiscount)) return false;
   const total = cartTotal(lines, snapshot.orderDiscount);
   if (!validAmount(total) || !total) return false;
   const paid = paymentTotal(payments);
@@ -135,13 +140,17 @@ export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boole
   if (remainder > 0) {
     if (payments.length >= 10 || (paymentMethod === "cash" && (!validAmount(cashReceived) || cashReceived < remainder))) return false;
     if (paymentMethod === "card" && policy && !policy.cardConfirmed) return false;
-    tenders.push({ method: paymentMethod, amount: remainder, customerId });
+    tenders.push({ method: paymentMethod, amount: remainder, customerId, terminalConfirmed: policy?.cardConfirmed });
   }
   const customers = new Set(customerId ? [customerId] : []);
   let credit = 0;
   let debt = 0;
   for (const tender of tenders) {
     if (policy && !policy.enabled.includes(tender.method)) return false;
+    if (policy && tender.method === "card" && !tender.terminalConfirmed) return false;
+    if (tender.method === "cash" && tender.tenderedAmount != null
+      && (!validAmount(tender.tenderedAmount) || !validAmount(tender.changeAmount ?? 0)
+        || cents(tender.tenderedAmount) - cents(tender.amount) !== cents(tender.changeAmount ?? 0))) return false;
     if (!validAmount(tender.amount) || !tender.amount || hasDebtCustomerRequirement(tender.method, tender.customerId ?? customerId)) return false;
     if (tender.customerId) customers.add(tender.customerId);
     if (tender.method === "store_credit") credit += cents(tender.amount);

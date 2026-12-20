@@ -90,6 +90,12 @@ class CatalogInventoryApiTest extends TestCase
         $product = $this->withToken($token)->postJson('/api/v1/products', $payload)
             ->assertCreated()->assertJsonPath('data.modifierGroupIds.0', $group['id'])->json('data');
 
+        $this->withToken($token)->getJson('/api/v1/products?till=1&active=active')
+            ->assertOk()->assertJsonPath('data.0.id', $product['id'])
+            ->assertJsonPath('data.0.modifierGroupIds.0', $group['id'])
+            ->assertJsonPath('data.0.price', 10)->assertJsonMissingPath('data.0.cost')
+            ->assertJsonMissingPath('data.0.recipe');
+
         $this->withToken($token)->deleteJson('/api/v1/modifier-groups/'.$group['id'])
             ->assertUnprocessable();
         $this->withToken($token)->patchJson('/api/v1/products/'.$product['id'], ['modifierGroupIds' => []])->assertOk();

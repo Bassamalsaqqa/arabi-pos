@@ -20,7 +20,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useMoney } from "@/hooks/useMoney";
-import { formatNumber, useI18n } from "@/i18n/I18nProvider";
+import { catalogName } from "@/utils/catalog";
+import { formatDateTime, formatNumber, useI18n } from "@/i18n/I18nProvider";
 import type { HeldOrder } from "@/types";
 
 interface HeldCartsDialogProps {
@@ -82,7 +83,7 @@ export function HeldCartsDialog({ open, heldCarts, onClose, onResume, onCancel }
             </div>
           ) : (
             heldCarts.map((cart) => {
-              const itemCount = cart.items.reduce((sum, line) => sum + line.quantity, 0);
+              const itemCount = cart.items.length;
               const age = formatHeldAge(t as never, locale, cart.heldAt);
               return (
                 <div
@@ -94,6 +95,7 @@ export function HeldCartsDialog({ open, heldCarts, onClose, onResume, onCancel }
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-base">{t("pos.heldCart")} <span className="num">{cart.ticketLabel}</span></span>
                         <span className="text-xs text-muted-foreground num">· {age}</span>
+                        <time className="text-sm text-muted-foreground" dateTime={cart.heldAt}>{formatDateTime(cart.heldAt, locale)}</time>
                       </div>
                       <div className="text-xs text-muted-foreground mt-1 flex items-center gap-3 flex-wrap">
                         <span>
@@ -111,6 +113,8 @@ export function HeldCartsDialog({ open, heldCarts, onClose, onResume, onCancel }
                       <div className="font-bold text-primary num text-base">{money(cart.total)}</div>
                     </div>
                   </div>
+                  <p className="mt-1 line-clamp-2 text-sm">{cart.items.map(i => catalogName(i, locale)).join(" · ")}</p>
+                  {cart.note && <p className="text-sm text-muted-foreground">{cart.note}</p>}
                   <div className="mt-3 flex items-center gap-2">
                     <Button
                       type="button"
@@ -126,7 +130,7 @@ export function HeldCartsDialog({ open, heldCarts, onClose, onResume, onCancel }
                         variant="ghost"
                         size="sm"
                         className="text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5"
-                        onClick={() => setConfirmCancelId(cart.id)}
+                        aria-label={t("pos.held.cancel") + " " + cart.ticketLabel} onClick={() => setConfirmCancelId(cart.id)}
                       >
                         <Trash2 className="h-4 w-4" />
                         <span className="hidden sm:inline">{t("pos.held.cancel")}</span>

@@ -61,6 +61,27 @@ class RegisterStaffAccessApiTest extends TestCase
         ]);
     }
 
+    public function test_demotion_takes_effect_on_the_next_store_request(): void
+    {
+        [$store, $owner, $token] = $this->fixture();
+        $store->users()->updateExistingPivot($owner->id, ['role' => 'cashier']);
+        $this->withToken($token)->postJson('/api/v1/registers', ['name' => 'Front', 'code' => 'TILL'])->assertForbidden();
+        $this->assertDatabaseCount('registers', 0);
+    }
+
+    public function test_register_check_rejects_a_stale_device_and_a_fresh_token_does_not_bypass_disabled_registers(): void
+    {
+        [$store, , $token] = $this->fixture();
+        $register = $this->registerAndSelect($token);
+        $this->withToken($token)->patchJson("/api/v1/registers/$register", ['active' => false])->assertOk();
+        $this->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
+        $this->flushHeaders();
+        Auth::forgetGuards();
+        $fresh = $this->postJson('/api/v1/auth/login', ['companyCode' => 'register-shop', 'username' => 'owner', 'password' => 'password123'])->json('data.token');
+        $this->withToken($fresh)->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
+        $this->assertDatabaseCount('cash_sessions', 0);
+    }
+
     public function test_pin_switch_rotates_token_and_rebinds_register_and_role(): void
     {
         [$store, , $ownerToken, , $cashier] = $this->fixture();
@@ -86,6 +107,31 @@ class RegisterStaffAccessApiTest extends TestCase
             'store_id' => $store->id, 'user_id' => $cashier->id,
             'action' => 'staff.switched',
         ]);
+    }
+
+    public function test_grant_cannot_outlive_a_managers_permission_or_move_to_another_register(): void
+    {
+        [$store, , $token, $manager, $cashier, $product] = $this->fixture();
+        $cashierToken = $this->withToken($token)->postJson('/api/v1/staff/switch', [
+            'userId' => $cashier->id, 'pin' => '2468',
+        ])->assertOk()->json('data.token');
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $grant = $this->withToken($cashierToken)->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'pos.discount',
+        ])->assertCreated()->json('data.token');
+        $payload = [
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'orderDiscount' => ['type' => 'fixed', 'value' => 2, 'reasonCode' => 'promotion'], 'paymentMethod' => 'cash',
+        ];
+        $this->withHeader('X-Approval-Token', $grant)->withHeader('Idempotency-Key', 'stale-grant');
+        $manager->update(['active' => false]);
+        $this->postJson('/api/v1/held-orders', $payload)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $manager->update(['active' => true]);
+        $register = $store->registers()->create(['name' => 'Front', 'code' => 'FR1', 'active' => true]);
+        $this->postJson('/api/v1/registers/select', ['registerId' => $register->id])->assertOk();
+        $this->postJson('/api/v1/held-orders', $payload)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $this->assertDatabaseCount('held_orders', 0);
     }
 
     public function test_manager_approval_is_bound_single_use_and_audited(): void

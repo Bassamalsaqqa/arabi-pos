@@ -1,19 +1,12 @@
-import { AmountInput } from "@/components/AmountInput";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Monitor, Wallet } from "lucide-react";
 import { useAuth } from "@/app/AuthProvider";
 import { api } from "@/services/api";
-import { useState } from "react";
-import { Wallet } from "lucide-react";
+import { ticketScope, unsettledTicket } from "@/services/ticketStorage";
+import { AmountInput } from "@/components/AmountInput";
 import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -22,123 +15,96 @@ import { readMoney } from "@/utils/numbers";
 interface OpenSessionDialogProps {
   open: boolean;
   onClose: () => void;
-  onSubmit: (openingFloat: number, note?: string) => void;
+  /** An already open, shared shift only needs an active register. */
+  onSubmit?: (openingFloat: number, note?: string) => void;
   submitting?: boolean;
-  /** When true, dialog cannot be dismissed without a session (POS context). */
-  required?: boolean;
 }
 
-export function OpenSessionDialog({ open, onClose, onSubmit, submitting, required }: OpenSessionDialogProps) {
-  const { t, locale } = useI18n();
-  const { register, selectedStore, selectRegister } = useAuth();
+export function OpenSessionDialog({ open, onClose, onSubmit, submitting }: OpenSessionDialogProps) {
+  const { t } = useI18n();
+  const { register, user, selectedStore, selectRegister } = useAuth();
   const devices = useQuery({
-    queryKey: ["registers", selectedStore?.id, "opening"],
-    queryFn: () => api.staffAccess.listRegisters(),
+    queryKey: ["registers"],
+    queryFn: api.staffAccess.listRegisters,
     enabled: open,
     retry: 1,
   });
   const active = (devices.data ?? []).filter(r => r.active);
+  const inactive = !!devices.data?.length && !active.length;
+  const recover = (id: string) => {
+    try { return !!user && !!selectedStore && unsettledTicket(ticketScope(selectedStore.id, user.id, id)); }
+    catch { return true; }
+  };
   const [chosen, setChosen] = useState(register?.id ?? "");
   const selected = active.length === 1 ? active[0] : active.find(r => r.id === chosen);
   const [selecting, setSelecting] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const busy = selecting || submitting;
-  const ready = devices.isSuccess && !devices.isFetching && (!active.length || !!selected);
-  const retry = locale === "ar" ? "تعذّر تحديد جهاز الكاشير. حاول مجدداً" : "Could not select a register. Try again";
+  const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
-  const v = readMoney(draft);
   const [note, setNote] = useState("");
-
+  const value = onSubmit ? readMoney(draft) : 0;
+  const busy = selecting || submitting;
+  const ready = devices.isSuccess && !devices.isFetching && (!devices.data.length || !!selected);
   const start = async () => {
-    if (busy || !ready || v === null) return;
+    if (busy || !ready || value === null) return;
     if (selected && selected.id !== register?.id) {
       setSelecting(true);
-      setFailed(false);
+      setError("");
       try {
         await selectRegister(selected.id);
-      } catch {
-        setFailed(true);
+      } catch (cause) {
+        setError(cause instanceof Error && cause.message === t("auth.counted") ? cause.message : t("auth.switchFailure"));
+        void devices.refetch();
         return;
       } finally {
         setSelecting(false);
       }
     }
-    onSubmit(v, note.trim() || undefined);
+    onSubmit?.(value, note.trim() || undefined);
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && !required && !busy) onClose(); }}>
-      <DialogContent
-        className="max-w-md max-h-[92dvh] overflow-y-auto"
-        onPointerDownOutside={(e) => required && e.preventDefault()}
-        onEscapeKeyDown={(e) => required && e.preventDefault()}
-      >
+    <Dialog open={open} onOpenChange={next => { if (!next && !busy) onClose(); }}>
+      <DialogContent className="max-w-md">
         <DialogHeader>
-          <div className="h-12 w-12 rounded-xl bg-primary-soft text-primary flex items-center justify-center mb-2">
-            <Wallet className="h-6 w-6" />
-          </div>
-          <DialogTitle>{t("pos.openSessionInline")}</DialogTitle>
-          <DialogDescription>{t("pos.openSessionInlineHint")}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2">
+            {onSubmit ? <Wallet /> : <Monitor />}
+            {t(onSubmit ? "pos.openSessionInline" : "staff.selectRegister")}
+          </DialogTitle>
+          <DialogDescription>{t(onSubmit ? "pos.openSessionInlineHint" : "pos.registerHint")}</DialogDescription>
         </DialogHeader>
-
-        <div className="space-y-4">
-          {devices.isPending && <p role="status">{locale === "ar" ? "جارٍ تحميل الأجهزة…" : "Loading registers…"}</p>}
-          {(devices.isError || failed) && (
-            <Button type="button" variant="outline" onClick={() => { setFailed(false); void devices.refetch(); }}>{retry}</Button>
-          )}
-          {active.length === 1 && <p>{t("staff.register")} · <bdi>{active[0].name}</bdi></p>}
-          {active.length > 1 && (
-            <label className="block">{t("staff.register")}
-              <select className="mt-1 block w-full min-h-12 rounded-lg border bg-background px-3"
-                value={selected?.id ?? ""} disabled={busy} onChange={e => { setChosen(e.target.value); setFailed(false); }}>
-                <option value="">{t("staff.selectRegister")}</option>
-                {active.map(r => <option key={r.id} value={r.id}>{r.name} · {r.code}</option>)}
-              </select>
-            </label>
-          )}
+        {devices.isPending && <p role="status">{t("common.loading")}</p>}
+        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {(devices.isError || inactive) && <div role="alert" className="space-y-2">
+          <p>{t(inactive ? "pos.inactiveRegister" : "common.loadError")}</p>
+          <Button variant="outline" onClick={() => void devices.refetch()}>{t("common.retry")}</Button>
+        </div>}
+        {active.length === 1 && <p>{t("staff.register")} · <bdi>{active[0].name}</bdi></p>}
+        {active.length > 1 && <label className="block">{t("staff.register")}
+          <select className="mt-1 block min-h-12 w-full rounded-lg border bg-background px-3"
+            value={selected?.id ?? ""} disabled={busy} onChange={e => { setChosen(e.target.value); setError(""); }}>
+            <option value="">{t("staff.selectRegister")}</option>
+            {active.map(r => <option key={r.id} value={r.id}>{r.name} · {r.code}{recover(r.id) && " · " + t("pos.recoverRegister")}</option>)}
+          </select>
+        </label>}
+        {selected && recover(selected.id) && <p role="status">{t("pos.recoverRegister")}</p>}
+        {onSubmit && <>
           <div className="space-y-2">
-            <Label htmlFor="opening-float" className="text-sm font-semibold">
-              {t("session.openingFloat")} <span className="text-destructive">*</span>
-            </Label>
-            <AmountInput
-              id="opening-float"
-              autoFocus value={draft}
-              onValueChange={setDraft}
-              placeholder="0"
-              className="h-14 text-end text-2xl font-bold num"
-            />
+            <Label htmlFor="opening-float">{t("session.openingFloat")}</Label>
+            <AmountInput id="opening-float" autoFocus value={draft} onValueChange={setDraft} required
+              placeholder="0.00" className="h-14 text-2xl font-bold" />
           </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="opening-note" className="text-sm">
-              {t("session.openNote")}{" "}
-              <span className="text-xs text-muted-foreground font-normal">({t("common.optional")})</span>
-            </Label>
-            <Textarea
-              id="opening-note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={t("session.notePlaceholder")}
-              rows={2}
-              className="resize-none"
-            />
-          </div>
-        </div>
-
+          <details>
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm text-muted-foreground">
+              {t("session.openNote")} ({t("common.optional")})
+            </summary>
+            <Textarea aria-label={t("session.openNote")} value={note} maxLength={2000} onChange={event => setNote(event.target.value)} rows={2} />
+          </details>
+        </>}
         <DialogFooter>
-          {!required && (
-            <Button variant="outline" disabled={busy} onClick={onClose}>
-              {t("common.cancel")}
-            </Button>
-          )}
-          <AnimatedButton
-            variant="flip"
-            onClick={() => void start()}
-            disabled={busy || !ready || v === null}
-            doneLabel={t("session.open")}
-          >
-            {t("session.open")}
-          </AnimatedButton>
+          <Button variant="outline" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button>
+          <Button size="lg" onClick={start} disabled={busy || !ready || value === null}>
+            {t(busy ? "common.loading" : onSubmit ? "session.open" : "staff.useRegister")}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

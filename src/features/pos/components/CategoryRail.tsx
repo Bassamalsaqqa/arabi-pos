@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { countByCategory } from "../utils/categoryCounts";
 import type { Category, Product } from "@/types";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -13,12 +13,12 @@ interface CategoryRailProps {
   onSelect: (categoryId: string | null) => void;
 }
 
-export function CategoryRail({ categories, products, activeCategoryId, onSelect }: CategoryRailProps) {
+export const CategoryRail = memo(function CategoryRail({ categories, products, activeCategoryId, onSelect }: CategoryRailProps) {
   const { t, locale } = useI18n();
   const counts = useMemo(() => countByCategory(products), [products]);
 
   return (
-    <aside className="till-categories surface-panel scroll-soft">
+    <div role="group" aria-label={t("nav.categories")} className="till-categories surface-panel scroll-soft">
       <RailButton
         active={activeCategoryId === null}
         onClick={() => onSelect(null)}
@@ -45,9 +45,9 @@ export function CategoryRail({ categories, products, activeCategoryId, onSelect 
           />
         );
       })}
-    </aside>
+    </div>
   );
-}
+});
 
 interface RailButtonProps {
   active: boolean;
@@ -63,16 +63,13 @@ function RailButton({ active, onClick, label, count, leading }: RailButtonProps)
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "relative shrink-0 text-start px-3 py-2 rounded-xl min-h-11 font-medium transition-all duration-150",
+        "relative shrink-0 text-start px-3 py-2 rounded-xl min-h-11 font-medium",
         "flex items-center justify-between gap-2",
         active
-          ? "bg-primary text-primary-foreground shadow-[var(--shadow-md)]"
+          ? "bg-primary text-primary-foreground"
           : "hover:bg-[hsl(var(--surface-soft))] text-foreground",
       )}
     >
-      {active && (
-        <span className="absolute start-0 top-2 bottom-2 w-1 rounded-e-full bg-accent" aria-hidden />
-      )}
       <span className="flex items-center gap-2 min-w-0">
         {leading}
         <span className="truncate">{label}</span>

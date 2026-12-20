@@ -68,7 +68,7 @@ export function getCurrentStore(): Store | null {
 
 /** Wrap a synchronous result in a delayed promise so callers always await. */
 export async function ok<T>(value: T, ms = 180): Promise<T> {
-  await delay(ms);
+  if (!import.meta.env.TEST) await delay(ms);
   return value;
 }
 

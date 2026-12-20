@@ -24,7 +24,7 @@ export function usePosShortcuts(actions: PosShortcutActions): void {
         actions.focusSearch();
         return;
       }
-      if (isEditableShortcutTarget(event.target)) return;
+      if (isEditableShortcutTarget(event.target) && !(event.key === "F8" && event.target instanceof HTMLElement && event.target.id === "cash-received")) return;
       if (event.key === "F4") {
         event.preventDefault();
         actions.openHeldOrders();

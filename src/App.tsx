@@ -1,4 +1,3 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -55,10 +54,6 @@ const RouteFallback = () => (
   </div>
 );
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false } },
-});
-
 const Protected = ({ children, ability }: { children: React.ReactNode; ability?: AppAbility }) => (
   <ProtectedRoute ability={ability}>
     <AppShell>{children}</AppShell>
@@ -66,7 +61,6 @@ const Protected = ({ children, ability }: { children: React.ReactNode; ability?:
 );
 
 const App = () => (
-  <QueryClientProvider client={queryClient}>
     <I18nProvider>
       <ColorModeProvider>
       <NetworkStatusProvider>
@@ -89,7 +83,7 @@ const App = () => (
                   <Route path="/admin/invoices" element={<Admin><AdminInvoicesPage /></Admin>} />
                   <Route path="/admin/audit" element={<Admin><AdminAuditPage /></Admin>} />
                   <Route path="/admin/settings" element={<Admin><AdminSettingsPage /></Admin>} />
-                  <Route path="/" element={<Protected><DashboardPage /></Protected>} />
+                  <Route path="/" element={<Protected ability="reports.read"><DashboardPage /></Protected>} />
                   <Route path="/pos" element={<Protected ability="pos.sell"><PosPage /></Protected>} />
                   <Route path="/orders" element={<Protected ability="pos.sell"><OrdersPage /></Protected>} />
                   <Route path="/categories" element={<Protected ability="catalog.write"><CategoriesPage /></Protected>} />
@@ -116,7 +110,6 @@ const App = () => (
       </NetworkStatusProvider>
       </ColorModeProvider>
     </I18nProvider>
-  </QueryClientProvider>
 );
 
 export default App;

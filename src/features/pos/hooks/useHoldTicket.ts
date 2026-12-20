@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import type { CreateHeldOrderInput } from "@/services/api/heldOrders";
+import { ApiError } from "@/services/http";
+import { runtimeConfig } from "@/config/env";
+import { draftKey, holdKey, loadDraft, pendingHold } from "@/services/ticketStorage";
+import type { PosCart } from "./usePosCart";
+
+function restore(scope: string) {
+  try { return { input: pendingHold(scope), corrupt: false }; }
+  catch { return { input: null, corrupt: true }; }
+}
+
+export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const [state, setState] = useState(() => restore(scope));
+  const attempted = useRef(false);
+  const lock = useRef(false);
+
+  const { mutate, isPending } = useMutation({
+    networkMode: "always",
+    mutationFn: async ({ input, token }: { input: CreateHeldOrderInput; token?: string }) =>
+      api.heldOrders.create({ ...input, approvalToken: token }),
+    onSuccess: (order, { input }) => {
+      if (pendingHold(scope)?.idempotencyKey === input.idempotencyKey) localStorage.removeItem(holdKey(scope));
+      const draft = loadDraft(scope);
+      if (draft?.commandId === input.idempotencyKey) {
+        sessionStorage.removeItem(draftKey(scope));
+        cart.clearCart();
+      }
+      setState(restore(scope));
+      focus();
+      void qc.invalidateQueries({ queryKey: ["held-orders"] });
+      toast.success(t(order.status === "active" ? "pos.cartHeld" : "pos.held.unavailable"));
+    },
+    onError: (error, { input }) => {
+      if (runtimeConfig.apiMode === "mock" || (error instanceof ApiError && error.status === 422 && error.fields && !error.fields.idempotencyKey)) {
+        if (pendingHold(scope)?.idempotencyKey === input.idempotencyKey) localStorage.removeItem(holdKey(scope));
+        void qc.invalidateQueries({ queryKey: ["products"] });
+        void qc.invalidateQueries({ queryKey: ["registers"] });
+        toast.error(t(error instanceof ApiError && error.fields?.approval ? "pos.checkApproval" : "pos.changedPrice"));
+      }
+      setState(restore(scope));
+    },
+    onSettled: () => { lock.current = false; },
+  });
+
+  useEffect(() => {
+    if (!attempted.current && state.input) {
+      attempted.current = true;
+      lock.current = true;
+      mutate({ input: state.input });
+    }
+  }, [state.input, mutate]);
+
+  function submit(token?: string) {
+    if (lock.current || state.corrupt) return;
+    try {
+      const saved = pendingHold(scope);
+      if (!saved && (!cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length)) return;
+      const input: CreateHeldOrderInput = saved ?? {
+        idempotencyKey: cart.commandId,
+        items: cart.lines.map(({ product, quantity, modifiers, discount }) => ({
+          productId: product.id, expectedUnitPrice: product.price, quantity, discount,
+          modifiers: modifiers.map(m => ({ groupId: m.groupId, optionId: m.optionId, expectedDelta: m.priceDelta })),
+        })),
+        orderDiscount: cart.orderDiscount, note: cart.note || undefined,
+        paymentMethod: cart.enabled[0], customerId: cart.customerId,
+      };
+      if (!saved) localStorage.setItem(holdKey(scope), JSON.stringify(input));
+      attempted.current = true;
+      lock.current = true;
+      mutate({ input, token });
+    } catch {
+      setState(restore(scope));
+      toast.error(t("pos.storageFailed"));
+    }
+  }
+  return { submit, isPending, unresolved: !!state.input, corrupt: state.corrupt };
+}

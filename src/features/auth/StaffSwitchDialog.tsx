@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Monitor, UserRoundCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
@@ -14,23 +14,25 @@ import { normalizeNumericInput } from "@/utils/numbers";
 
 export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useI18n();
-  const queryClient = useQueryClient();
   const { user, register, selectRegister, switchStaff } = useAuth();
   const [registerId, setRegisterId] = useState(register?.id ?? "");
   const [userId, setUserId] = useState("");
   const [pin, setPin] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const { data: registers = [] } = useQuery({
+  const devices = useQuery({
     queryKey: ["registers"],
     queryFn: () => api.staffAccess.listRegisters(),
     enabled: open,
   });
-  const { data: staff = [] } = useQuery({
+  const members = useQuery({
     queryKey: ["staff", "pin-users"],
     queryFn: () => api.staffAccess.listPinUsers(),
     enabled: open,
   });
 
+  const registers = devices.data ?? [];
+  const staff = members.data ?? [];
+  const changingRegister = !!registerId && registerId !== register?.id;
   useEffect(() => {
     if (!open) return;
     setRegisterId(register?.id ?? "");
@@ -41,15 +43,16 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
   const submit = async () => {
     setSubmitting(true);
     try {
-      if (registerId && registerId !== register?.id) await selectRegister(registerId);
-      if (userId && userId !== user?.id) {
-        await switchStaff(userId, pin);
-        queryClient.clear();
-      }
+      if (changingRegister) await selectRegister(registerId);
+      else if (userId && userId !== user?.id) await switchStaff(userId, pin);
+      else return;
       toast.success(t("staff.ready"));
       onClose();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : "";
+      setPin("");
+      toast.error([t("auth.counted"), t("pos.storageFailed")].includes(message) ? message :
+        t(changingRegister ? "auth.switchFailure" : "staff.wrongPin"));
     } finally {
       setSubmitting(false);
     }
@@ -62,10 +65,15 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle>{t("staff.title")}</DialogTitle></DialogHeader>
         <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>{t("staff.register")}</Label>
+          {(devices.isError || members.isError) && <Button variant="outline" onClick={() => {
+            void devices.refetch();
+            void members.refetch();
+          }}>{t("common.retry")}</Button>}
+          {(devices.isPending || members.isPending) && <p role="status">{t("common.loading")}</p>}
+          {registers.some(r => r.active) && <div className="space-y-1.5">
+            <Label htmlFor="register-choice">{t("staff.register")}</Label>
             <Select value={registerId} onValueChange={setRegisterId}>
-              <SelectTrigger><SelectValue placeholder={t("staff.selectRegister")} /></SelectTrigger>
+              <SelectTrigger id="register-choice"><SelectValue placeholder={t("staff.selectRegister")} /></SelectTrigger>
               <SelectContent>
                 {registers.filter((item) => item.active).map((item) => (
                   <SelectItem key={item.id} value={item.id}>
@@ -74,11 +82,11 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </div>}
           <div className="space-y-1.5">
-            <Label>{t("staff.employee")}</Label>
-            <Select value={userId} onValueChange={(value) => { setUserId(value); setPin(""); }}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+            <Label htmlFor="staff-choice">{t("staff.changeEmployee")}</Label>
+            <Select disabled={changingRegister} value={userId} onValueChange={(value) => { setUserId(value); setPin(""); }}>
+              <SelectTrigger id="staff-choice"><SelectValue placeholder={t("staff.changeEmployee")} /></SelectTrigger>
               <SelectContent>
                 {staff.map((item) => (
                   <SelectItem key={item.id} value={item.id}>
@@ -90,7 +98,7 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
               </SelectContent>
             </Select>
           </div>
-          {switchingUser && (
+          {switchingUser && !changingRegister && (
             <div className="space-y-1.5">
               <Label htmlFor="staff-pin">{t("staff.pin")}</Label>
               <Input
@@ -105,8 +113,8 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
               />
             </div>
           )}
-          <Button className="w-full h-12" disabled={!registerId || (switchingUser && pin.length < 4) || submitting} onClick={submit}>
-            {t("staff.continue")}
+          <Button className="w-full h-12" disabled={(!changingRegister && (!switchingUser || pin.length < 4)) || submitting} onClick={submit}>
+            {t(changingRegister ? "staff.useRegister" : "staff.continue")}
           </Button>
         </div>
       </DialogContent>

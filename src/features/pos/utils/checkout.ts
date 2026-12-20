@@ -15,6 +15,10 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
     const finalPayment: Omit<Payment, "id"> = {
       method: cart.paymentMethod,
       amount: remaining,
+      ...(cart.paymentMethod === "card" && cart.terminal ? {
+        terminalConfirmed: cart.terminal.terminalConfirmed,
+        terminalReference: cart.terminal.terminalReference.trim() || undefined,
+      } : {}),
       ...(cart.paymentMethod === "cash"
         ? { tenderedAmount: cart.cashReceived, changeAmount: cart.changeDue }
         : {}),
@@ -27,9 +31,13 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
     idempotencyKey,
     cashierId,
     cashSessionId,
+    heldOrderId: cart.heldOrderId,
+    note: cart.note?.trim() || undefined,
     items: cart.lines.map((line) => ({
       productId: line.product.id,
       name: line.product.name,
+      nameAr: line.product.nameAr,
+      unit: line.product.unit,
       unitPrice: line.product.price,
       quantity: line.quantity,
       modifiers: line.modifiers.map((modifier) => ({ ...modifier })),
@@ -40,6 +48,6 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
     payments,
     customerId:
       payments.find((p) => p.method === "debt" || p.method === "store_credit")?.customerId ??
-      (cart.paymentMethod === "debt" || cart.paymentMethod === "store_credit" ? cart.customerId : undefined),
+      cart.customerId,
   };
 }

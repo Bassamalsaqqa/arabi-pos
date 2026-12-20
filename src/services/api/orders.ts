@@ -2,10 +2,11 @@ import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart"
 import { prorate } from "@/features/pos/utils/refundPreview";
 import { mockQuote } from "./refunds.mock";
 import type { DiscountInput, Order, OrderItem, Payment, RecordReceiptReprintInput, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
-import { orders, customers, customerDebts, customerStoreCreditMovements } from "./mockData";
+import { orders, heldOrders, customers, customerDebts, customerStoreCreditMovements } from "./mockData";
 import { getCurrentStore, getCurrentUser, getCurrentStoreId, isToday, ok, uid } from "./_utils";
 
 export interface CreateOrderInput {
+  heldOrderId?: string;
   idempotencyKey?: string;
   approvalToken?: string;
   cashierId: string;
@@ -62,7 +63,14 @@ function nextReceiptNumber(prefix = "R") {
   return `${prefix}-${String(maxReceipt + 1).padStart(6, "0")}`;
 }
 
+const completed = new Map<string, { payload: string; id: string }>();
+const receiptKey = (key: string) => getCurrentStoreId() + "/" + key;
+
 export const ordersApi = {
+  checkoutResult: (key: string, cashSessionId: string) => {
+    const result = completed.get(receiptKey(key));
+    return ok(orders.find(o => o.storeId === getCurrentStoreId() && o.id === result?.id && o.cashSessionId === cashSessionId) ?? null);
+  },
   list: (params?: { today?: boolean; limit?: number; search?: string }) => {
     let arr = orders.filter((o) => o.storeId === getCurrentStoreId());
     if (params?.today) arr = arr.filter((o) => isToday(o.createdAt));
@@ -101,6 +109,16 @@ export const ordersApi = {
       throw new Error("cashSessionId is required to create a completed POS order");
     }
 
+    const key = input.idempotencyKey && receiptKey(input.idempotencyKey);
+    const payload = JSON.stringify({ ...input, approvalToken: undefined });
+    const previous = key && completed.get(key);
+    if (previous) {
+      const sale = orders.find(o => o.id === previous.id && o.storeId === getCurrentStoreId());
+      if (!sale || payload !== previous.payload) throw new Error("This checkout key is in use");
+      return ok(sale);
+    }
+    const held = heldOrders.find(h => h.storeId === getCurrentStoreId() && h.id === input.heldOrderId && h.status === "active");
+    if (input.heldOrderId && !held) throw new Error("This held order is no longer available");
     const items: OrderItem[] = input.items.map(it => {
       const price = it.modifiers.reduce((sum, mod) => sum + cents(mod.priceDelta), cents(it.unitPrice));
       const lineTotal = extendedPrice(price / 100, it.quantity);
@@ -165,6 +183,7 @@ export const ordersApi = {
       id: uid("o"),
       storeId: getCurrentStoreId(),
       receiptNumber: nextReceiptNumber(),
+      heldOrderId: held?.id,
       cashSessionId: input.cashSessionId,
       cashierId: input.cashierId,
       items, subtotal, discount, orderDiscount: input.orderDiscount, total, payments,
@@ -174,6 +193,11 @@ export const ordersApi = {
       note: input.note,
       refundedAmount: 0,
     };
+    if (key) completed.set(key, { payload, id: order.id });
+    if (held) {
+      held.status = "consumed";
+      held.consumedAt = order.createdAt;
+    }
     orders.unshift(order);
 
     // Charge debt for any debt payments.

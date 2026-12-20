@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Store } from "@/types";
 import { api } from "@/services/api";
 import { useAuth } from "./AuthProvider";
 
 interface StoreContextValue {
   store: Store | null;
+  failed: boolean;
   refresh: () => Promise<void>;
   setStore: (s: Store) => void;
 }
@@ -12,25 +13,40 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [store, setStore] = useState<Store | null>(null);
-  const { selectedStore } = useAuth();
-  const selectedStoreId = selectedStore?.id;
+  const { selectedStore, user } = useAuth();
+  const id = selectedStore?.id;
+  const scope = id && user ? [user.tenantId, user.id, user.role, id].join(":") : null;
+  const [result, setResult] = useState<{ scope: string; value: Store | null }>();
+  const generation = useRef(0);
+  const activeScope = useRef(scope);
+  activeScope.current = scope;
+
+  const setStore = useCallback((value: Store) => {
+    if (scope && scope === activeScope.current && value.id === id) setResult({ scope, value });
+  }, [scope, id]);
 
   const refresh = useCallback(async () => {
-    const s = await api.store.getCurrentStore();
-    setStore(s);
-  }, []);
-
-  // Refresh whenever the auth-selected store id changes (login, branch switch, logout).
-  useEffect(() => {
-    if (!selectedStoreId) {
-      setStore(null);
-      return;
+    if (!scope || scope !== activeScope.current) return;
+    const request = ++generation.current;
+    try {
+      const store = await api.store.getCurrentStore();
+      if (store.id !== id) throw new Error("Store changed");
+      if (request === generation.current) setStore(store);
+    } catch (error) {
+      if (request === generation.current && scope === activeScope.current) setResult({ scope, value: null });
+      throw error;
     }
-    void refresh().catch(() => setStore(null));
-  }, [selectedStoreId, refresh]);
+  }, [scope, id, setStore]);
 
-  const value = useMemo(() => ({ store, refresh, setStore }), [store, refresh]);
+  useEffect(() => {
+    if (!scope) setResult(undefined);
+    else void refresh().catch(() => undefined);
+
+  }, [scope, refresh]);
+
+  const store = result?.scope === scope ? result.value : null;
+  const failed = result?.scope === scope && !store;
+  const value = useMemo(() => ({ store, failed, refresh, setStore }), [store, failed, refresh, setStore]);
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
@@ -40,8 +56,6 @@ export function useStore() {
   return ctx;
 }
 
-/** Currency code helper (defaults to ILS, the SaaS default). */
 export function useCurrency() {
-  const { store } = useStore();
-  return store?.currency ?? "ILS";
+  return useStore().store?.currency ?? "ILS";
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Store;
+use App\Support\RoleAbilities;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,16 @@ class RequireStoreContext
             return new JsonResponse([
                 'error' => ['code' => 'store_context_required', 'message' => 'Select an accessible store first.'],
             ], 409);
+        }
+
+        // A long-lived token may predate a branch-role change.
+        $allowed = [...RoleAbilities::for($store->pivot->role), 'store:'.$store->id];
+        if (array_diff($token->abilities, $allowed)) {
+            $token->delete();
+
+            return new JsonResponse([
+                'error' => ['code' => 'role_changed', 'message' => 'Your permissions changed. Sign in again.'],
+            ], 403);
         }
 
         app()->instance(Store::class, $store);

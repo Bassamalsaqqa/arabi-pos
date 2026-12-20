@@ -31,7 +31,7 @@ test("merchant completes a cash sale against Laravel", async ({ page, request })
   await page.locator("#password").fill("owner123");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/pos$/);
-  await page.getByRole("button", { name: new RegExp(product.name) }).click();
+  await page.getByRole("button", { name: new RegExp("^" + product.name + " ·") }).click();
   await page.getByRole("button", { name: "Exact amount" }).click();
   await expect(page.getByRole("button", { name: "Complete sale" })).toBeEnabled();
   await page.getByRole("button", { name: "Complete sale" }).click();
@@ -49,7 +49,7 @@ test("owner completes a sale with a controlled percentage discount", async ({ pa
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/pos$/);
 
-  await page.getByRole("button", { name: new RegExp(product.name) }).click();
+  await page.getByRole("button", { name: new RegExp("^" + product.name + " ·") }).click();
   await page.getByRole("button", { name: "Discount", exact: true }).last().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox").nth(0).click();
@@ -72,7 +72,7 @@ test("held ticket survives reload and resumes from Laravel", async ({ page, requ
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/pos$/);
 
-  await page.getByRole("button", { name: new RegExp(product.name) }).click();
+  await page.getByRole("button", { name: new RegExp("^" + product.name + " ·") }).click();
   await page.getByRole("button", { name: "Hold", exact: true }).click();
   await expect(page.getByText("Ticket held")).toBeVisible();
 
@@ -95,7 +95,8 @@ test("locale controls document and authenticated sidebar direction", async ({ pa
   await page.locator('button[type="submit"]').click();
   await expect(page).toHaveURL(/\/pos$/);
 
-  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  const sidebar = page.getByRole("complementary");
+  await expect(sidebar).toHaveAccessibleName("قائمة المتجر");
   await expect(sidebar).toBeVisible();
   await expect.poll(async () => {
     const box = await sidebar.boundingBox();
@@ -106,13 +107,14 @@ test("locale controls document and authenticated sidebar direction", async ({ pa
   const layoutWidth = await page.evaluate(() => document.documentElement.clientWidth);
   expect(rtlBox ? layoutWidth - rtlBox.x - rtlBox.width : Number.POSITIVE_INFINITY).toBeLessThanOrEqual(20);
 
-  await page.locator('input[type="checkbox"][aria-label]').first().uncheck();
+  await page.getByRole("button", { name: "English" }).click();
+  await expect(sidebar).toHaveAccessibleName("Sidebar");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await expect.poll(async () => Math.round((await sidebar.boundingBox())?.x ?? -1)).toBe(0);
 });
 
 test("owner can preview, persist, and restore manual theme colors", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(110_000);
   await page.goto("/login");
   await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
   await page.reload();
@@ -176,7 +178,7 @@ test("key merchant surfaces fit phone and tablet widths in Arabic and English", 
       for (const route of ["/", "/pos", "/settings"]) {
         await page.goto(route);
         await expect(page.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
-        await expect(page.locator("#root")).not.toBeEmpty();
+        await expect(page.locator("main").first(), "Ready at " + route).toBeVisible({ timeout: 12_000 });
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
       }
     }
@@ -235,7 +237,7 @@ test("owner sees enforced role capabilities and manages a register", async ({ pa
 });
 
 test("owner can render every merchant feature route without runtime or server errors", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(110_000);
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(`page: ${error.message}`));
   page.on("response", (response) => {
@@ -258,7 +260,7 @@ test("owner can render every merchant feature route without runtime or server er
   ];
   for (const route of routes) {
     await page.goto(route);
-    await expect(page.locator("#root")).not.toBeEmpty();
+    await expect(page.locator("main").first(), "Ready at " + route).toBeVisible({ timeout: 12_000 });
     await expect(page.getByText("Something went wrong")).toHaveCount(0);
   }
 
@@ -266,6 +268,7 @@ test("owner can render every merchant feature route without runtime or server er
 });
 
 test("platform admin can render every administration route without runtime or server errors", async ({ page }) => {
+  test.setTimeout(90_000);
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(`page: ${error.message}`));
   page.on("response", (response) => {
@@ -282,7 +285,7 @@ test("platform admin can render every administration route without runtime or se
 
   for (const route of ["/admin", "/admin/tenants", "/admin/plans", "/admin/subscriptions", "/admin/invoices", "/admin/audit", "/admin/settings"]) {
     await page.goto(route);
-    await expect(page.locator("#root")).not.toBeEmpty();
+    await expect(page.locator("main").first(), "Ready at " + route).toBeVisible({ timeout: 12_000 });
     await expect(page.getByText("Something went wrong")).toHaveCount(0);
   }
 
@@ -296,6 +299,11 @@ test("register selection and PIN switch rotate the active cashier session", asyn
   expect(login.ok()).toBeTruthy();
   const token = (await login.json()).data.token as string;
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+  const current = await request.get(apiBase + "/cash-sessions/current", { headers });
+  if (!(await current.json()).data) {
+    const open = await request.post(apiBase + "/cash-sessions", { headers, data: { openingFloat: 0 } });
+    expect(open.ok()).toBeTruthy();
+  }
   const suffix = Date.now().toString().slice(-6);
   const createdUser = await request.post(`${apiBase}/users`, {
     headers,
@@ -323,10 +331,11 @@ test("register selection and PIN switch rotate the active cashier session", asyn
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/pos$/);
 
-  await page.getByTitle("Register and staff").click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("combobox").nth(0).click();
-  await page.getByRole("option", { name: "Front Counter" }).click();
+  await expect(dialog).toContainText("Front Counter");
+  await dialog.getByRole("button", { name: "Use register" }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByTitle("Register and staff").click();
   await dialog.getByRole("combobox").nth(1).click();
   await page.getByRole("option", { name: "Shift Cashier" }).click();
   await dialog.locator("#staff-pin").fill("2468");

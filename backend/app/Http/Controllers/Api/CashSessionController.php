@@ -41,10 +41,10 @@ class CashSessionController extends Controller
     public function store(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        $register = RegisterContext::requireIfConfigured($request, $store);
         $data = $request->validate(['openingFloat' => ['required', 'numeric', Money::AMOUNT, 'min:0'], 'notes' => ['nullable', 'string', 'max:2000']]);
-        $session = DB::transaction(function () use ($store, $request, $data, $register): CashSession {
+        $session = DB::transaction(function () use ($store, $request, $data): CashSession {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $register = RegisterContext::forUser($request->user(), $store, true);
             if ($store->cashSessions()->where('status', 'open')->exists()) {
                 throw ValidationException::withMessages(['session' => ['This store already has an open cash session.']]);
             }
@@ -84,7 +84,6 @@ class CashSessionController extends Controller
     public function addEvent(Request $request, Store $store, string $sessionId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        $register = RegisterContext::requireIfConfigured($request, $store);
         $key = trim((string) $request->header('Idempotency-Key'));
         if ($key === '' || strlen($key) > 100) {
             throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
@@ -109,8 +108,9 @@ class CashSessionController extends Controller
         }
         $approval = $this->approvals->authorize($request, $store, 'cash.adjust');
 
-        $event = DB::transaction(function () use ($request, $store, $sessionId, $register, $key, $hash, $data, $approval): CashDrawerEvent {
+        $event = DB::transaction(function () use ($request, $store, $sessionId, $key, $hash, $data, $approval): CashDrawerEvent {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $register = RegisterContext::forUser($request->user(), $store, true);
             if ($existing = CashDrawerEvent::query()->where('store_id', $store->id)->where('idempotency_key', $key)->first()) {
                 if (! $existing->request_hash || ! hash_equals($existing->request_hash, $hash)) {
                     throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different cash movement.']]);
@@ -141,7 +141,6 @@ class CashSessionController extends Controller
     public function close(Request $request, Store $store, string $sessionId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        RegisterContext::requireIfConfigured($request, $store);
         $data = $request->validate([
             'closingAmount' => ['nullable', 'numeric', Money::AMOUNT, 'min:0', 'required_without:denominations'],
             'denominations' => ['nullable', 'array', 'min:1', 'required_without:closingAmount'],
@@ -155,6 +154,8 @@ class CashSessionController extends Controller
             : round((float) $data['closingAmount'], 2);
 
         $session = DB::transaction(function () use ($store, $sessionId, $request, $data, $counted): CashSession {
+            $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            RegisterContext::forUser($request->user(), $store, true);
             $session = $store->cashSessions()->whereKey($sessionId)->lockForUpdate()->firstOrFail();
             if ($session->status !== 'open') {
                 throw ValidationException::withMessages(['session' => ['Cash session is already closed.']]);

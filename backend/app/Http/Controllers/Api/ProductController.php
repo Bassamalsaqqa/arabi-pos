@@ -26,8 +26,36 @@ class ProductController extends Controller
     {
         $query = $store->products()->with('modifierGroups:id');
         $this->applyFilters($query, $request);
+        if ($request->boolean('till') || ! $request->user()->tokenCan('catalog.write')) {
+            return $this->tillProducts($store, $query);
+        }
 
         return response()->json(['data' => $query->orderBy('name')->get()->map(CatalogPayload::product(...))->values()]);
+    }
+
+    /** Avoid hydrating the complete editing model and its relationships for each button. */
+    private function tillProducts(Store $store, HasMany $query): JsonResponse
+    {
+        $groups = DB::table('product_modifier_group as pm')
+            ->join('modifier_groups as mg', 'mg.id', '=', 'pm.modifier_group_id')
+            ->join('products as p', 'p.id', '=', 'pm.product_id')
+            ->where('p.store_id', $store->id)->where('mg.store_id', $store->id)
+            ->whereNull('mg.deleted_at')->whereNull('p.deleted_at')
+            ->get(['pm.product_id', 'pm.modifier_group_id'])->groupBy('product_id');
+        $rows = $query->orderBy('name')->orderBy('id')->toBase()->get([
+            'id', 'store_id', 'category_id', 'name', 'name_ar', 'sku', 'barcode', 'price', 'image_url',
+            'active', 'sold_out', 'track_stock', 'stock_qty', 'low_stock_threshold', 'unit', 'product_type',
+        ]);
+
+        return response()->json(['data' => $rows->map(fn ($row) => [
+            'id' => $row->id, 'storeId' => $row->store_id, 'categoryId' => $row->category_id,
+            'name' => $row->name, 'nameAr' => $row->name_ar, 'sku' => $row->sku, 'barcode' => $row->barcode,
+            'price' => (float) $row->price, 'imageUrl' => $row->image_url, 'active' => (bool) $row->active,
+            'soldOut' => (bool) $row->sold_out, 'trackStock' => (bool) $row->track_stock,
+            'stockQty' => (float) $row->stock_qty, 'lowStockThreshold' => (float) $row->low_stock_threshold,
+            'unit' => $row->unit, 'productType' => $row->product_type,
+            'modifierGroupIds' => $groups->get($row->id)?->pluck('modifier_group_id')->all() ?? [],
+        ])]);
     }
 
     public function findByCode(Request $request, Store $store): JsonResponse
@@ -37,7 +65,12 @@ class ProductController extends Controller
             ->where(fn (Builder $query) => $query->whereRaw('LOWER(sku) = ?', [mb_strtolower($code)])
                 ->orWhereRaw('LOWER(barcode) = ?', [mb_strtolower($code)]))->first();
 
-        return response()->json(['data' => $product ? CatalogPayload::product($product) : null]);
+        $payload = $product ? CatalogPayload::product($product) : null;
+        if ($payload && ! $request->user()->tokenCan('catalog.write')) {
+            unset($payload['cost'], $payload['recipe']);
+        }
+
+        return response()->json(['data' => $payload]);
     }
 
     public function lowStock(Store $store): JsonResponse

@@ -24,8 +24,13 @@ use Illuminate\Validation\ValidationException;
 
 class HeldOrderController extends Controller
 {
-    public function index(Store $store): JsonResponse
+    public function index(Request $request, Store $store): JsonResponse
     {
+        abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        if ($request->boolean('count')) {
+            return response()->json(['data' => $store->heldOrders()->where('status', 'active')->count()]);
+        }
+
         $orders = $store->heldOrders()->with('items.modifiers')
             ->where('status', 'active')->latest()->limit(250)->get();
 
@@ -49,7 +54,7 @@ class HeldOrderController extends Controller
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
         [$order, $created] = DB::transaction(function () use ($request, $store, $checkout, $discounts, $approvals, $data, $key, $hash): array {
             $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $register = $request->user()->currentAccessToken()?->register_id;
+            $register = RegisterContext::forUser($request->user(), $store, true)?->id;
             if ($existing = $store->heldOrders()->where('idempotency_key', $key)->lockForUpdate()->first()) {
                 if ($existing->held_by_user_id !== $request->user()->id || $existing->register_id !== $register
                     || ! hash_equals($existing->request_hash, $hash)) {

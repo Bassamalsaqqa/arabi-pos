@@ -1,15 +1,22 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
+import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
-import { useFullscreen } from "@/hooks/useFullscreen";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useHoldTicket } from "./hooks/useHoldTicket";
 import { useMoney } from "@/hooks/useMoney";
-import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import type { HeldOrder, Order, Product } from "@/types";
+import { ticketScope } from "@/services/ticketStorage";
+import { scanEvent } from "@/hooks/useScannerGuard";
+import { toWesternDigits } from "@/utils/numbers";
+import { catalogName } from "@/utils/catalog";
+import type { Order, Product } from "@/types";
 import { CartPanel } from "./components/CartPanel";
 import { CategoryRail } from "./components/CategoryRail";
 import { HeldCartsDialog } from "./components/HeldCartsDialog";
@@ -18,335 +25,286 @@ import { OpenSessionDialog } from "./components/OpenSessionDialog";
 import { PosTopBarActions } from "./components/PosTopBarActions";
 import { ProductGrid } from "./components/ProductGrid";
 import { ReceiptDialog } from "./components/ReceiptDialog";
+import { RecoveryDialog } from "./components/RecoveryDialog";
 import { usePosCart } from "./hooks/usePosCart";
 import { usePosCheckout } from "./hooks/usePosCheckout";
 import { usePosShortcuts } from "./hooks/usePosShortcuts";
-import { cartDiscount } from "./utils/cart";
+import { cartDiscount, cents, lineUnitPrice } from "./utils/cart";
+import { buildCatalog, lineAvailable, normalizeSearch, reviewLine } from "./utils/catalog";
+import "./till.css";
 
 export default function PosPage() {
+  const { user, selectedStore, register } = useAuth();
+  if (!user || !selectedStore) return null;
+  const scope = ticketScope(selectedStore.id, user.id, register?.id);
+  return <Till key={scope} scope={scope} userId={user.id} storeId={selectedStore.id} />;
+}
+
+const emptyProducts: Product[] = [];
+
+function Till({ scope, storeId, userId }: { scope: string; storeId: string; userId: string }) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, register } = useAuth();
   const { store } = useStore();
+  const network = useNetworkStatus();
   const qc = useQueryClient();
-  const { isFullscreen, toggle: toggleFullscreen } = useFullscreen();
-
-  const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: () => api.categories.list() });
-  const { data: products = [] } = useQuery({ queryKey: ["products", "pos"], queryFn: () => api.products.list({ active: "active" }) });
-  const { data: modifierGroups = [] } = useQuery({ queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list() });
-  const { data: session, isLoading: sessionLoading } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
-  const { data: heldOrders = [] } = useQuery({ queryKey: ["held-orders"], queryFn: () => api.heldOrders.list() });
-  const { data: report } = useQuery({ queryKey: ["report", "today"], queryFn: () => api.reports.daily() });
-  const { data: stats } = useQuery({
-    queryKey: ["session", "stats", session?.id],
-    queryFn: () => (session ? api.cashSessions.stats(session.id) : Promise.resolve(null)),
-    enabled: !!session,
+  const categoryQuery = useQuery({ queryKey: ["categories"], queryFn: () => api.categories.list() });
+  const productQuery = useQuery({ queryKey: ["products", "pos", storeId], queryFn: () => api.products.list({ active: "active", till: true }) });
+  const products = productQuery.data ?? emptyProducts;
+  const catalog = useMemo(() => buildCatalog(products), [products]);
+  const modifiers = useQuery({
+    queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list(),
+    enabled: products.some(p => p.modifierGroupIds.length > 0),
   });
-
-  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
+  const shift = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current(), staleTime: 0, retry: 1 });
+  const session = shift.data;
+  const registers = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, staleTime: 0 });
+  const needsRegister = !!session && !!registers.data?.length && !registers.data.some(device => device.active && device.id === register?.id);
+  const ready = !!session && registers.isSuccess && !needsRegister && !!store && !shift.isError;
+  const heldCount = useQuery({ queryKey: ["held-orders", "count"], queryFn: api.heldOrders.count, staleTime: 0 });
+  const [activeCategoryId, setCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
-  const [heldCartsOpen, setHeldCartsOpen] = useState(false);
+  const [heldOpen, setHeldOpen] = useState(false);
+  const held = useQuery({ queryKey: ["held-orders", "list"], queryFn: api.heldOrders.list, enabled: heldOpen, staleTime: 0 });
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
-  const [approvalPurpose, setApprovalPurpose] = useState<"checkout" | "hold" | null>(null);
+  const [approval, setApproval] = useState<"checkout" | "hold" | null>(null);
+  const [scans, setScans] = useState(0);
   const [ticketOpen, setTicketOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const cart = usePosCart(!!session);
-  const { data: customers = [] } = useQuery({
-    queryKey: ["customers"],
-    queryFn: () => api.customerDebts.listCustomers(),
-    enabled: cart.paymentMethod === "debt" || cart.paymentMethod === "store_credit" || !!cart.customerId,
-  });
-
-  const completeMutation = usePosCheckout(user, session?.id, (order) => {
+  const ticketButton = useRef<HTMLButtonElement>(null);
+  const cart = usePosCart(scope, session?.id, store?.settings?.payments);
+  const focusSearch = () => {
+    setTicketOpen(false);
+    requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
+  };
+  const checkout = usePosCheckout(scope, userId, session?.id, (order, clear) => {
     toast.success(t("pos.saleCompleted"));
-    setLastReceipt(store?.settings?.receipt.enabled ? order : null);
-    cart.clearCart();
+    if (store?.settings?.receipt.enabled !== false) setLastReceipt(order);
+    else focusSearch();
+    if (clear) cart.clearCart();
     setTicketOpen(false);
   });
 
-  const holdMutation = useMutation({
-    mutationFn: (approvalToken?: string) => api.heldOrders.create({
-      approvalToken,
-      items: cart.lines.map((line) => ({
-        productId: line.product.id,
-        quantity: line.quantity,
-        modifiers: line.modifiers.map((modifier) => ({
-          groupId: modifier.groupId,
-          optionId: modifier.optionId,
-        })),
-        discount: line.discount,
-      })),
-      orderDiscount: cart.orderDiscount,
-      paymentMethod: cart.paymentMethod,
-      customerId: cart.customerId,
-    }),
-    onSuccess: () => {
-      cart.clearCart();
-      setTicketOpen(false);
-      qc.invalidateQueries({ queryKey: ["held-orders"] });
-      toast.success(t("pos.cartHeld"));
-    },
-    onError: (error: unknown) => toast.error(error instanceof Error ? error.message : String(error)),
-  });
+  const hold = useHoldTicket(scope, cart, focusSearch);
 
-  const snapshotFromHeldOrder = (heldOrder: HeldOrder) => ({
-    lines: heldOrder.items.map((item) => {
-      const product = products.find((candidate) => candidate.id === item.productId);
-      if (!product) throw new Error(t("pos.held.unavailable"));
-      return {
-        key: `${item.productId}_${item.id}`,
-        product,
-        quantity: item.quantity,
-        modifiers: item.modifiers,
-        discount: item.discount,
-      };
-    }),
-    orderDiscount: heldOrder.orderDiscount,
-    paymentMethod: heldOrder.paymentMethod,
-    cashReceived: 0,
-    changeDue: 0,
-    customerId: heldOrder.customerId,
-    payments: [],
-  });
-
-  const resumeHeldMutation = useMutation({
-    mutationFn: async (heldOrder: HeldOrder) => {
-      const snapshot = snapshotFromHeldOrder(heldOrder);
-      await api.heldOrders.consume(heldOrder.id);
-      return snapshot;
-    },
-    onSuccess: (snapshot) => {
-      cart.restoreSnapshot(snapshot);
+  const resume = useMutation({
+    networkMode: "always",
+    mutationFn: (id: string) => api.heldOrders.getById(id),
+    onSuccess: order => {
+      if (cart.lines.length) { toast.error(t("pos.existingDraft")); return; }
+      const lines = order.items.map(item => {
+        const product = catalog.byId.get(item.productId);
+        return {
+          key: item.id, quantity: item.quantity, discount: item.discount, modifiers: item.modifiers,
+          product: {
+            id: item.productId, storeId, categoryId: "", active: false, modifierGroupIds: [],
+            ...product, name: item.name, nameAr: item.nameAr, price: item.unitPrice, unit: item.unit,
+          },
+        };
+      });
+      cart.restoreSnapshot({
+        lines, heldOrderId: order.id, heldLabel: order.ticketLabel, note: order.note, customerId: order.customerId,
+        orderDiscount: order.orderDiscount, paymentMethod: order.paymentMethod, cashReceived: 0, changeDue: 0, payments: [],
+      });
       setTicketOpen(true);
-      qc.invalidateQueries({ queryKey: ["held-orders"] });
-      setHeldCartsOpen(false);
+      setHeldOpen(false);
       toast.success(t("pos.cartResumed"));
     },
-    onError: (error: unknown) => toast.error(error instanceof Error ? error.message : String(error)),
+    onError: () => { void held.refetch(); toast.error(t("pos.held.unavailable")); },
   });
-
-  const cancelHeldMutation = useMutation({
-    mutationFn: (id: string) => api.heldOrders.cancel(id),
+  const cancel = useMutation({
+    networkMode: "always",
+    mutationFn: api.heldOrders.cancel,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["held-orders"] }),
-    onError: (error: unknown) => toast.error(error instanceof Error ? error.message : String(error)),
+    onError: () => toast.error(t("common.error")),
   });
-
-  const openSessionMut = useMutation({
+  const openSession = useMutation({
+    networkMode: "always",
     mutationFn: ({ openingFloat, note }: { openingFloat: number; note?: string }) =>
-      api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2", notes: note }),
-    onSuccess: () => {
-      qc.invalidateQueries();
+      api.cashSessions.open({ openingFloat, openedByUserId: userId, notes: note }),
+    onSuccess: opened => {
+      qc.setQueryData(["session", "current"], opened);
+      void qc.invalidateQueries({ queryKey: ["session"] });
       toast.success(t("session.opened"));
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: ["session"] });
+      void qc.invalidateQueries({ queryKey: ["registers"] });
+      toast.error(t("pos.checkRegister"));
+    },
   });
 
   const filteredProducts = useMemo(() => {
-    let nextProducts = products;
-    if (activeCategoryId) nextProducts = nextProducts.filter((product) => product.categoryId === activeCategoryId);
-    if (search.trim()) {
-      const query = search.trim().toLowerCase();
-      nextProducts = nextProducts.filter((product) =>
-        product.name.toLowerCase().includes(query) ||
-        product.nameAr?.toLowerCase().includes(query) ||
-        product.sku?.toLowerCase().includes(query) ||
-        product.barcode?.toLowerCase().includes(query),
-      );
-    }
-    return nextProducts;
-  }, [products, activeCategoryId, search]);
+    const term = normalizeSearch(search);
+    if (term) return products.filter(p => catalog.search.get(p.id)?.includes(term));
+    return activeCategoryId ? products.filter(p => p.categoryId === activeCategoryId) : products;
+  }, [products, catalog, activeCategoryId, search]);
+  const busy = !ready || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || resume.isPending || !!approval;
+  const changes = cart.lines.flatMap(line => {
+    const product = catalog.byId.get(line.product.id);
+    const problem = reviewLine(line, product, cart.lines);
+    if (!product) return [{ line, next: line, unavailable: true }];
+    let missing = false;
+    const updated = line.modifiers.map(mod => {
+      const option = modifiers.data?.find(g => g.id === mod.groupId)?.options.find(o => o.id === mod.optionId);
+      if (!option) { missing = true; return mod; }
+      return { ...mod, priceDelta: option.priceDelta, name: option.name, nameAr: option.nameAr };
+    });
+    const next = { ...line, product, modifiers: updated };
+    return problem || missing || updated.some((m, i) => m.priceDelta !== line.modifiers[i].priceDelta)
+      ? [{ line, next, unavailable: missing || problem === "unavailable" }] : [];
+  });
+  const blocked = busy || scans > 0 || productQuery.isError || checkout.reviewPrice || changes.length > 0
+    || cart.sessionChanged || cart.storageFailed || network.status === "offline";
+  const canComplete = cart.canComplete && !blocked;
 
   const onProductClick = (product: Product) => {
-    if (product.modifierGroupIds.length > 0) {
+    if (busy || modifierProduct || !session) return;
+    if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
+    if (!lineAvailable(product, cart.lines, 1)) { toast.error(t("pos.stock.out")); return; }
+    if (product.modifierGroupIds.length) {
+      if (!modifiers.data) { void modifiers.refetch(); toast.error(t("common.loading")); return; }
       setModifierProduct(product);
       return;
     }
     cart.addProduct(product);
   };
-
-  const handleScanCode = async (code: string) => {
-    const trimmed = code.trim();
-    if (!trimmed) return;
-    const match = await api.products.findByCode(trimmed);
-    if (!match) {
-      toast.error(t("pos.scan.notFound"));
-      return;
-    }
-    onProductClick(match);
+  const scanQueue = useRef(Promise.resolve());
+  const active = useRef(true);
+  const choose = useRef(onProductClick);
+  choose.current = onProductClick;
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const handleScanCode = (text: string) => {
+    const code = toWesternDigits(text).trim();
+    if (!code || !session || busy) return;
+    setScans(n => n + 1);
+    const match = catalog.codes.get(code.toLowerCase());
     setSearch("");
-  };
-
-  const noSession = !sessionLoading && !session;
-  const discountNeedsApproval = () => {
-    const amount = cartDiscount(cart.lines, cart.orderDiscount);
-    if (amount <= 0 || user?.role !== "cashier") return false;
-    const limit = store?.settings?.discounts?.cashierMaxPercent ?? 10;
-    return amount * 100 > cart.subtotal * limit;
-  };
-  const requestComplete = () => {
-    if (!cart.canComplete || completeMutation.isPending) return;
-    if (cart.paymentMethod === "store_credit" && cart.remainingDue > 0) {
-      const customer = customers.find(c => c.id === cart.customerId);
-      const applied = cart.payments.filter(p => p.method === "store_credit").reduce((sum, p) => sum + Math.round(p.amount * 100), 0);
-      if (!customer || Math.round((customer.storeCreditBalance ?? 0) * 100) < applied + Math.round(cart.remainingDue * 100)) return;
-    }
-    if (discountNeedsApproval()) {
-      setApprovalPurpose("checkout");
-      return;
-    }
-    completeMutation.mutate({ cart: cart.snapshot }, {
-      onError: (error: unknown) => toast.error(String(error instanceof Error ? error.message : error)),
-    });
-  };
-  const ticketButton = useRef<HTMLButtonElement>(null);
-  usePosShortcuts({
-    focusSearch: () => {
-      setTicketOpen(false);
-      requestAnimationFrame(() => searchInputRef.current?.focus());
-    },
-    openHeldOrders: () => setHeldCartsOpen(true),
-    completeSale: () => {
-      if (ticketButton.current?.offsetWidth && !ticketOpen) {
-        setTicketOpen(true);
-        return;
+    scanQueue.current = scanQueue.current.then(async () => {
+      const item = match === undefined ? await api.products.findByCode(code) : match;
+      if (!active.current) return;
+      if (item && item.storeId === storeId) {
+        if (!catalog.byId.has(item.id)) void productQuery.refetch();
+        choose.current(item);
+      } else {
+        setSearch(code);
+        if (match === null) toast.warning(t("pos.scan.multiple"));
+        else toast.error(t("pos.scan.notFound"));
       }
-      requestComplete();
+    }).catch(() => { if (active.current) toast.error(t("common.loadError")); })
+      .finally(() => { if (active.current) setScans(n => n - 1); });
+  };
+  const scan = useRef(handleScanCode);
+  scan.current = handleScanCode;
+  useEffect(() => {
+    const receive = (event: Event) => scan.current((event as CustomEvent<string>).detail);
+    window.addEventListener(scanEvent, receive);
+    return () => window.removeEventListener(scanEvent, receive);
+  }, []);
+  const discount = cartDiscount(cart.lines, cart.orderDiscount);
+  const limit = store?.settings?.operations.permissionMode === "cashier_self_service" ? store.settings.discounts?.cashierMaxPercent ?? 10 : 0;
+  const needsApproval = user?.role === "cashier" && cents(discount) * 100 > cents(cart.subtotal) * limit;
+  const requestComplete = () => {
+    if (!canComplete) return;
+    if (needsApproval) setApproval("checkout");
+    else checkout.submit(cart.snapshot);
+  };
+  const openHeld = () => {
+    if (cart.lines.length) { toast.error(t("pos.existingDraft")); return; }
+    if (!busy) setHeldOpen(true);
+  };
+  usePosShortcuts({
+    focusSearch, openHeldOrders: openHeld, clearSearch: () => setSearch(""),
+    completeSale: () => {
+      if (ticketButton.current?.offsetWidth && !ticketOpen) setTicketOpen(true);
+      else requestComplete();
     },
-    clearSearch: () => setSearch(""),
   });
 
   return (
-    <div className="h-full min-h-0 overflow-hidden flex flex-col pos-canvas">
-      <PosTopBarActions
-        todaySales={report ? money(report.totalSales) : "—"}
-        sessionSales={stats ? money(stats.totalSales) : "—"}
-        sessionStatus={session ? `${t("dashboard.openSession")} · ${formatDateTime(session.openedAt, locale)}` : t("dashboard.noSession")}
-        isFullscreen={isFullscreen}
-        onToggleFullscreen={toggleFullscreen}
-      />
-
+    <div className="pos-canvas">
+      <PosTopBarActions open={!!session} />
+      <RecoveryDialog checkout={checkout} />
+      {scans > 0 && <div className="sr-only" role="status">{t("pos.scan.lookup")}</div>}
+      {shift.isError || registers.isError || productQuery.isError || categoryQuery.isError || modifiers.isError ? (
+        <div role="alert" className="flex flex-wrap items-center justify-center gap-2 p-2">
+          {t("common.loadError")}
+          <Button variant="outline" onClick={() => {
+            for (const query of [shift, registers, productQuery, categoryQuery, modifiers]) if (query.isError) void query.refetch();
+          }}>{t("common.retry")}</Button>
+        </div>
+      ) : (!store || shift.isPending || registers.isPending || productQuery.isPending) && <p className="p-2 text-center" role="status">{t("common.loading")}</p>}
+      {hold.unresolved && <Dialog open>
+        <DialogContent className="[&>[data-popup-close]]:hidden">
+          <DialogHeader>
+            <DialogTitle>{t("pos.pendingHold")}</DialogTitle>
+            <DialogDescription>{t("pos.pendingHoldHint")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button disabled={hold.isPending} onClick={async () => { await network.retry(); hold.submit(); }}>{t("common.retry")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>}
+      {cart.stale && <div role="alert" className="flex items-center justify-center gap-3 p-2">
+        {t("pos.otherTab")} <Button onClick={() => window.location.reload()}>{t("pos.reload")}</Button>
+      </div>}
+      {(cart.storageFailed || hold.corrupt) && <p role="alert">{t("pos.storageFailed")}</p>}
+      {cart.sessionChanged && <div role="alert" className="flex flex-wrap items-center justify-center gap-3 p-2">
+        {t("pos.sessionChanged")}
+        <Button variant="outline" disabled={cart.locked || cart.paidCash} onClick={cart.acceptSession}>{t("pos.resumeShift")}</Button>
+      </div>}
+      {productQuery.isSuccess && (changes.length > 0 || checkout.reviewPrice) && <div role="alert" className="max-h-32 overflow-y-auto bg-muted p-2 text-sm">
+        <strong>{t("pos.changedPrice")}</strong>
+        {changes.map(({ line, next, unavailable }) => <div key={line.key}>
+          {catalogName(line.product, locale)} · {unavailable ? t("pos.held.unavailable") : <>{money(lineUnitPrice(line))} ← {money(lineUnitPrice(next))}</>}
+        </div>)}
+        <Button variant="outline" disabled={cart.locked || cart.paidCash || changes.some(c => c.unavailable)} onClick={() => {
+          cart.acceptPrices(cart.lines.map(l => changes.find(c => c.line.key === l.key)?.next ?? l));
+          checkout.dismissReview();
+        }}>{t("pos.usePrices")}</Button>
+      </div>}
       <div className="till-switch" role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
-        <button type="button" aria-pressed={!ticketOpen} onClick={() => setTicketOpen(false)}>
-          {locale === "ar" ? "المنتجات" : "Products"}
-        </button>
+        <button type="button" aria-pressed={!ticketOpen} onClick={focusSearch}>{t("nav.products")}</button>
         <button type="button" ref={ticketButton} aria-pressed={ticketOpen} onClick={() => setTicketOpen(true)} data-testid="show-ticket">
-          {locale === "ar" ? "الفاتورة" : "Ticket"} · <bdi>{money(cart.total)}</bdi>
+          {locale === "ar" ? "الفاتورة" : "Ticket"} ({cart.lines.length}) · <bdi>{money(cart.total)}</bdi>
         </button>
       </div>
       <div className="till-workspace" data-pane={ticketOpen ? "ticket" : "products"}>
-        <CategoryRail
-          categories={categories}
-          products={products}
-          activeCategoryId={activeCategoryId}
-          onSelect={setActiveCategoryId}
-        />
-        <ProductGrid
-          products={filteredProducts}
-          search={search}
-          onSearchChange={setSearch}
-          onProductClick={onProductClick}
-          onScanCode={handleScanCode}
-          searchInputRef={searchInputRef}
-          money={money}
-        />
-        <CartPanel
-          cart={cart.lines}
-          customers={customers}
-          orderDiscount={cart.orderDiscount}
-          subtotal={cart.subtotal}
-          total={cart.total}
-          cashText={cart.cashText}
-          cashReceived={cart.cashReceived}
-          changeDue={cart.changeDue}
-          paymentMethod={cart.paymentMethod}
-          customerId={cart.customerId}
-          payments={cart.payments}
-          paidSoFar={cart.paidSoFar}
-          remainingDue={cart.remainingDue}
-          canComplete={cart.canComplete}
-          isCompleting={completeMutation.isPending}
-          heldCount={heldOrders.length}
-          money={money}
+        <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
+        <ProductGrid categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
+          onScanCode={handleScanCode} searchInputRef={searchInputRef} money={money} />
+        <CartPanel cart={{ ...cart, canComplete }} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete}
           onHold={() => {
-            if (cart.lines.length === 0 || holdMutation.isPending) return;
-            const managerApproval = discountNeedsApproval();
-            if (managerApproval) setApprovalPurpose("hold");
-            else holdMutation.mutate(undefined);
+            if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
+            if (needsApproval) setApproval("hold");
+            else hold.submit(undefined);
           }}
-          onOpenHeldCarts={() => setHeldCartsOpen(true)}
-          onVoid={() => {
-            cart.voidCart();
-            setTicketOpen(false);
-            toast.success(t("pos.cartVoided"));
-          }}
-          onUpdateQuantity={cart.updateQuantity}
-          onRemoveLine={cart.removeLine}
-          onOrderDiscountChange={cart.applyOrderDiscount}
-          onLineDiscountChange={cart.applyLineDiscount}
-          onCashReceivedChange={cart.setCashReceived}
-          onPaymentMethodChange={cart.setPaymentMethod}
-          onCustomerChange={cart.setCustomerId}
-          onAddSplitPayment={cart.addSplitPayment}
-          onRemoveSplitPayment={cart.removeSplitPayment}
-          onComplete={requestComplete}
-        />
+          onClear={() => { cart.clearCart(); checkout.dismissReview(); focusSearch(); toast.success(t("pos.cartVoided")); }} />
       </div>
-
-      <ModifierDialog
-        product={modifierProduct}
-        groups={modifierGroups}
-        onClose={() => setModifierProduct(null)}
-        onConfirm={(modifiers) => {
-          if (modifierProduct) cart.addProduct(modifierProduct, modifiers);
-          setModifierProduct(null);
-        }}
-      />
-
-      <HeldCartsDialog
-        open={heldCartsOpen}
-        heldCarts={heldOrders}
-        onClose={() => setHeldCartsOpen(false)}
-        onResume={(id) => {
-          const order = heldOrders.find((candidate) => candidate.id === id);
-          if (order && !resumeHeldMutation.isPending) resumeHeldMutation.mutate(order);
-        }}
-        onCancel={(id) => {
-          if (!cancelHeldMutation.isPending) cancelHeldMutation.mutate(id);
-        }}
-      />
-
-      <ManagerApprovalDialog
-        action="pos.discount"
-        open={approvalPurpose !== null}
-        onClose={() => setApprovalPurpose(null)}
-        onApproved={(grant) => {
-          const purpose = approvalPurpose;
-          setApprovalPurpose(null);
-          if (purpose === "hold") {
-            holdMutation.mutate(grant.token);
-          } else {
-            completeMutation.mutate({ cart: cart.snapshot, approvalToken: grant.token }, {
-              onError: (error: unknown) => toast.error(String(error instanceof Error ? error.message : error)),
-            });
-          }
-        }}
-      />
-
-      <OpenSessionDialog key={String(noSession)}
-        open={noSession}
-        onClose={() => navigate("/")}
-        submitting={openSessionMut.isPending}
-        onSubmit={(openingFloat, note) => openSessionMut.mutate({ openingFloat, note })}
-      />
-
-      <ReceiptDialog
-        order={lastReceipt}
-        open={!!lastReceipt}
-        autoPrint={store?.settings?.receipt.autoPrint ?? false}
-        onClose={() => setLastReceipt(null)}
-      />
+      {modifierProduct && <ModifierDialog product={modifierProduct} groups={modifiers.data ?? []} onClose={() => setModifierProduct(null)}
+        onConfirm={options => { cart.addProduct(modifierProduct, options); setModifierProduct(null); searchInputRef.current?.focus(); }} />}
+      {heldOpen && !held.isSuccess && <Dialog open onOpenChange={setHeldOpen}>
+        <DialogContent>
+          <DialogTitle>{t("pos.heldCarts")}</DialogTitle>
+          {held.isError ? <Button onClick={() => void held.refetch()}>{t("common.retry")}</Button> : <p role="status">{t("common.loading")}</p>}
+        </DialogContent>
+      </Dialog>}
+      {heldOpen && held.isSuccess && <HeldCartsDialog open heldCarts={held.data ?? []} onClose={() => setHeldOpen(false)}
+        onResume={id => { if (!resume.isPending) resume.mutate(id); }} onCancel={id => { if (!cancel.isPending) cancel.mutate(id); }} />}
+      {approval && <ManagerApprovalDialog action="pos.discount" open onClose={() => setApproval(null)}
+        onApproved={grant => {
+          setApproval(null);
+          if (approval === "hold") hold.submit(grant.token);
+          else if (cart.canComplete) checkout.submit(cart.snapshot, grant.token);
+        }} />}
+      {needsRegister && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")} />}
+      {shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
+        submitting={openSession.isPending} onSubmit={(openingFloat, note) => openSession.mutate({ openingFloat, note })} />}
+      {lastReceipt && <ReceiptDialog order={lastReceipt} open autoPrint={store?.settings?.receipt.autoPrint ?? false}
+        onClose={() => { setLastReceipt(null); focusSearch(); }} />}
     </div>
   );
 }

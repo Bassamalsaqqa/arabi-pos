@@ -11,6 +11,7 @@ use App\Support\ApprovalService;
 use App\Support\RoleAbilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -21,7 +22,7 @@ class StaffAccessController extends Controller
     public function users(Store $store): JsonResponse
     {
         return response()->json(['data' => $store->users()
-            ->where('users.active', true)->whereNotNull('store_user.pin')
+            ->where('users.tenant_id', $store->tenant_id)->where('users.active', true)->whereNotNull('store_user.pin')
             ->orderBy('users.name')->get()->map(fn (User $user) => [
                 'id' => $user->id, 'name' => $user->name,
                 'username' => $user->username, 'role' => $user->pivot->role,
@@ -34,36 +35,40 @@ class StaffAccessController extends Controller
             'userId' => ['required', 'string', 'ulid'],
             'pin' => ['required', 'string', 'regex:/^[0-9]{4,6}$/'],
         ]);
-        $target = $store->users()->whereKey($data['userId'])->where('users.active', true)->first();
-        if (! $target || ! $target->pivot->pin || ! Hash::check($data['pin'], $target->pivot->pin)) {
-            throw ValidationException::withMessages(['pin' => ['The staff PIN is invalid.']]);
-        }
 
-        $oldUser = $request->user();
-        $oldToken = $oldUser->currentAccessToken();
-        $registerId = $oldToken->register_id;
-        $newToken = $target->createToken(
-            'pos-register',
-            $auth->tokenAbilities($target->stores->firstWhere('id', $store->id)),
-        );
-        $newToken->accessToken->forceFill(['register_id' => $registerId])->save();
-        $token = $newToken->plainTextToken;
-        $oldToken->delete();
+        return DB::transaction(function () use ($store, $request, $auth, $data) {
+            $oldToken = $request->user()->currentAccessToken();
+            $oldToken = $oldToken->newQuery()->whereKey($oldToken->id)->lockForUpdate()->firstOrFail();
+            $target = $store->users()->lockForUpdate()->whereKey($data['userId'])->where('users.tenant_id', $store->tenant_id)->where('users.active', true)->first();
+            if (! $target || ! $target->pivot->pin || ! Hash::check($data['pin'], $target->pivot->pin)) {
+                throw ValidationException::withMessages(['pin' => ['The staff PIN is invalid.']]);
+            }
 
-        BusinessAuditLog::create([
-            'store_id' => $store->id, 'user_id' => $target->id,
-            'action' => 'staff.switched', 'target_type' => 'user', 'target_id' => $target->id,
-            'metadata' => ['previousUserId' => $oldUser->id, 'registerId' => $registerId],
-            'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
-        ]);
+            $oldUser = $request->user();
+            $registerId = $oldToken->register_id;
+            $newToken = $target->createToken(
+                'pos-register',
+                $auth->tokenAbilities($target->stores->firstWhere('id', $store->id)),
+            );
+            $newToken->accessToken->forceFill(['register_id' => $registerId])->save();
+            $token = $newToken->plainTextToken;
+            $oldToken->delete();
 
-        $stores = $target->stores()->where('stores.tenant_id', $target->tenant_id)->get();
-        $selected = $stores->firstWhere('id', $store->id);
-        $register = $registerId ? $store->registers()->whereKey($registerId)->where('active', true)->first() : null;
+            BusinessAuditLog::create([
+                'store_id' => $store->id, 'user_id' => $target->id,
+                'action' => 'staff.switched', 'target_type' => 'user', 'target_id' => $target->id,
+                'metadata' => ['previousUserId' => $oldUser->id, 'registerId' => $registerId],
+                'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
+            ]);
 
-        return response()->json(['data' => $auth->session(
-            $target, $target->tenant, $stores, $selected, $token, $register,
-        )]);
+            $stores = $target->stores()->where('stores.tenant_id', $target->tenant_id)->get();
+            $selected = $stores->firstWhere('id', $store->id);
+            $register = $registerId ? $store->registers()->whereKey($registerId)->where('active', true)->first() : null;
+
+            return response()->json(['data' => $auth->session(
+                $target, $target->tenant, $stores, $selected, $token, $register,
+            )]);
+        }, 3);
     }
 
     public function approve(Request $request, Store $store): JsonResponse
@@ -73,7 +78,7 @@ class StaffAccessController extends Controller
             'pin' => ['required', 'string', 'regex:/^[0-9]{4,6}$/'],
             'action' => ['required', Rule::in(array_keys(ApprovalService::ACTION_ABILITIES))],
         ]);
-        $approver = $store->users()->whereKey($data['approverUserId'])->where('users.active', true)->first();
+        $approver = $store->users()->whereKey($data['approverUserId'])->where('users.tenant_id', $store->tenant_id)->where('users.active', true)->first();
         $requiredAbility = ApprovalService::ACTION_ABILITIES[$data['action']];
         if (! $approver || ! in_array($requiredAbility, RoleAbilities::for($approver->pivot->role), true)
             || ! $approver->pivot->pin || ! Hash::check($data['pin'], $approver->pivot->pin)) {

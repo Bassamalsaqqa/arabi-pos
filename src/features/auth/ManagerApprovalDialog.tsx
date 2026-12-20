@@ -40,8 +40,9 @@ export function ManagerApprovalDialog({
       const grant = await api.staffAccess.approve(approverId, pin, action);
       setPin("");
       onApproved(grant);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+    } catch {
+      setPin("");
+      toast.error(t("staff.wrongPin"));
     } finally {
       setSubmitting(false);
     }
@@ -55,9 +56,9 @@ export function ManagerApprovalDialog({
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label>{t("approval.manager")}</Label>
+            <Label htmlFor="manager-choice">{t("approval.manager")}</Label>
             <Select value={approverId} onValueChange={setApproverId}>
-              <SelectTrigger><SelectValue placeholder={t("approval.selectManager")} /></SelectTrigger>
+              <SelectTrigger id="manager-choice"><SelectValue placeholder={t("approval.selectManager")} /></SelectTrigger>
               <SelectContent>
                 {approvers.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
               </SelectContent>

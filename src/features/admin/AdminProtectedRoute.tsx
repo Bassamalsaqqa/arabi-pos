@@ -1,3 +1,4 @@
+import { SessionQueries } from "@/app/SessionQueries";
 import { Navigate } from "react-router-dom";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/services/api";
@@ -7,7 +8,11 @@ export default function AdminProtectedRoute({ children }: { children: ReactNode 
   const [admin, setAdmin] = useState<AdminUser | null | undefined>(undefined);
 
   useEffect(() => {
-    api.admin.current().then(setAdmin).catch(() => setAdmin(null));
+    let active = true;
+    const expire = () => { active = false; setAdmin(null); };
+    window.addEventListener("pos:admin-expired", expire);
+    api.admin.current().then(value => { if (active) setAdmin(value); }).catch(expire);
+    return () => { active = false; window.removeEventListener("pos:admin-expired", expire); };
   }, []);
 
   if (admin === undefined) {
@@ -18,5 +23,5 @@ export default function AdminProtectedRoute({ children }: { children: ReactNode 
     );
   }
   if (!admin) return <Navigate to="/admin/login" replace />;
-  return <>{children}</>;
+  return <SessionQueries key={admin.id}>{children}</SessionQueries>;
 }

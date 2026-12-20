@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { heldOrdersApi } from "@/services/api/heldOrders";
-import { heldOrders, products } from "@/services/api/mockData";
+import { ordersApi } from "@/services/api/orders";
+import { heldOrders, products, orders } from "@/services/api/mockData";
 
 describe("held orders mock contract", () => {
   beforeEach(() => {
@@ -16,6 +17,7 @@ describe("held orders mock contract", () => {
     expect(product).toBeDefined();
 
     const created = await heldOrdersApi.create({
+      idempotencyKey: "hold-active",
       items: [{ productId: product!.id, quantity: 2, modifiers: [] }],
       orderDiscount: { type: "fixed", value: 1, reasonCode: "promotion" },
       paymentMethod: "cash",
@@ -31,10 +33,17 @@ describe("held orders mock contract", () => {
     expect(created.total).toBe(created.subtotal - 1);
     expect(await heldOrdersApi.list()).toHaveLength(1);
 
-    const consumed = await heldOrdersApi.consume(created.id);
-    expect(consumed.status).toBe("consumed");
+    const resumed = await heldOrdersApi.getById(created.id);
+    expect(resumed.status).toBe("active");
+    expect(await heldOrdersApi.list()).toHaveLength(1);
+    const sale = await ordersApi.create({
+      heldOrderId: created.id, items: created.items, orderDiscount: created.orderDiscount,
+      cashierId: "u_2", cashSessionId: "s", payments: [{ method: "cash", amount: created.total }],
+    });
+    expect(sale.heldOrderId).toBe(created.id);
     expect(await heldOrdersApi.list()).toHaveLength(0);
-    expect(() => heldOrdersApi.consume(created.id)).toThrow("no longer available");
+    expect(() => heldOrdersApi.getById(created.id)).toThrow("no longer available");
+    orders.splice(orders.indexOf(sale), 1);
   });
 
   it("cancels without deleting historical held-order data", async () => {
@@ -44,6 +53,7 @@ describe("held orders mock contract", () => {
       candidate.modifierGroupIds.length === 0,
     )!;
     const created = await heldOrdersApi.create({
+      idempotencyKey: "hold-cancel",
       items: [{ productId: product.id, quantity: 1, modifiers: [] }],
       paymentMethod: "card",
     });

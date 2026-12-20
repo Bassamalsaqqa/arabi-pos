@@ -1,4 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { Building2, Check, ChevronsUpDown } from "lucide-react";
 import {
@@ -16,7 +17,7 @@ export function HeaderBranchSwitcher() {
   const { tenant, stores, selectedStore, selectStore } = useAuth();
   const { t, locale } = useI18n();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const [switching, setSwitching] = useState(false);
 
   if (!tenant) return null;
 
@@ -29,7 +30,7 @@ export function HeaderBranchSwitcher() {
   if (stores.length <= 1) {
     return (
       <div
-        className="hidden md:inline-flex items-center gap-2 h-9 ps-1.5 pe-3 rounded-full border border-border bg-muted/40 text-foreground text-xs min-w-0"
+        className="inline-flex items-center gap-2 h-11 ps-1.5 pe-3 rounded-full border border-border bg-muted/40 text-foreground text-xs min-w-0"
         title={`${tenantName} · ${branchName}`}
       >
         <span className="h-6 w-6 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -41,10 +42,17 @@ export function HeaderBranchSwitcher() {
   }
 
   const handlePick = async (id: string) => {
-    if (id === selectedStore?.id) return;
-    await selectStore(id);
-    await queryClient.invalidateQueries();
-    navigate("/pos");
+    if (switching || id === selectedStore?.id) return;
+    setSwitching(true);
+    try {
+      await selectStore(id);
+      navigate("/pos");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      toast.error([t("auth.counted"), t("pos.storageFailed")].includes(message) ? message : t("auth.switchFailure"));
+    } finally {
+      setSwitching(false);
+    }
   };
 
   return (
@@ -52,8 +60,8 @@ export function HeaderBranchSwitcher() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          title={t("branch.switch")}
-          className="inline-flex items-center gap-2 h-9 ps-1.5 pe-2 rounded-full border border-border bg-muted/40 text-foreground hover:bg-muted hover:text-foreground transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={t("branch.switch")} disabled={switching}
+          className="inline-flex items-center gap-2 h-11 ps-1.5 pe-2 rounded-full border border-border bg-muted/40 text-foreground hover:bg-muted hover:text-foreground transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="h-6 w-6 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
             <Building2 className="h-3.5 w-3.5" />

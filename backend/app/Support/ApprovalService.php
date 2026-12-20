@@ -48,10 +48,17 @@ class ApprovalService
 
             $registerId = $request->user()->currentAccessToken()?->register_id;
             if ($grant->requested_by_user_id !== $request->user()->id
-                || ($grant->register_id && $grant->register_id !== $registerId)) {
+                || $grant->register_id !== $registerId) {
                 throw ValidationException::withMessages([
                     'approval' => ['Manager approval does not belong to this user and register.'],
                 ]);
+            }
+
+            $manager = $store->users()->whereKey($grant->approved_by_user_id)
+                ->where('users.tenant_id', $store->tenant_id)->where('users.active', true)
+                ->whereNotNull('store_user.pin')->lockForUpdate()->first();
+            if (! $manager || ! in_array(self::ACTION_ABILITIES[$action], RoleAbilities::for($manager->pivot->role), true)) {
+                throw ValidationException::withMessages(['approval' => ['Manager authorization has changed.']]);
             }
 
             $grant->update(['used_at' => now()]);

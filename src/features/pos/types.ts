@@ -10,6 +10,8 @@ export interface CartLine {
 }
 
 export interface PendingPayment {
+  terminalConfirmed?: boolean;
+  terminalReference?: string;
   method: PaymentMethod;
   amount: number;
   customerId?: string;
@@ -19,6 +21,11 @@ export interface PendingPayment {
 
 export interface PosCartSnapshot {
   lines: CartLine[];
+  commandId?: string;
+  note?: string;
+  heldOrderId?: string;
+  heldLabel?: string;
+  terminal?: TerminalState;
   orderDiscount?: DiscountInput;
   paymentMethod: PaymentMethod;
   cashReceived: number;

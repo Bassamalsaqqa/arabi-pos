@@ -48,7 +48,7 @@ export function ModifierDialog({ product, groups, onClose, onConfirm }: Modifier
       for (const optionId of selected[group.id] ?? []) {
         const option = group.options.find((item) => item.id === optionId);
         if (option) {
-          modifiers.push({ groupId: group.id, optionId: option.id, name: catalogName(option, locale), priceDelta: option.priceDelta });
+          modifiers.push({ groupId: group.id, optionId: option.id, name: option.name, nameAr: option.nameAr, priceDelta: option.priceDelta });
         }
       }
     }

@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { buildPosOrderInput } from "@/features/pos/utils/checkout";
+import {
+  finishCheckout, loadDraft, pendingCheckout, saveDraft, startCheckout, ticketScope, unsettledTicket,
+  type TicketDraft,
+} from "@/services/ticketStorage";
+
+const scope = ticketScope("store", "cashier", "one");
+const draft: TicketDraft = {
+  commandId: "first", cashSessionId: "morning", cashText: "1.05", paymentMethod: "cash",
+  cashReceived: 1.05, changeDue: 0.05, payments: [],
+  lines: [{
+    key: "line", quantity: 1, modifiers: [],
+    product: { id: "p", storeId: "store", categoryId: "c", name: "Water", active: true,
+      modifierGroupIds: [], price: 1, cost: 0.6, unit: "piece" },
+  }],
+};
+const input = buildPosOrderInput(draft, "cashier", "morning", draft.commandId);
+
+describe("register checkout journal", () => {
+  beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
+
+  it("keeps a pending identity until that exact sale is confirmed", () => {
+    saveDraft(scope, draft);
+    const saved = startCheckout(scope, { ...input, approvalToken: "never-persist" });
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toMatch(/never-persist|cost/);
+    expect(() => startCheckout(scope, input)).toThrow();
+    finishCheckout(scope, "another-key", true);
+    expect(pendingCheckout(scope)).toEqual(JSON.parse(JSON.stringify(saved)));
+    finishCheckout(scope, saved.idempotencyKey, true);
+    expect(pendingCheckout(scope)).toBeNull();
+    expect(loadDraft(scope)).toBeNull();
+  });
+
+  it("leaves an unrelated basket intact when another tab resolves its pending sale", () => {
+    saveDraft(scope, { ...draft, commandId: "another" });
+    const saved = startCheckout(scope, input);
+    finishCheckout(scope, saved.idempotencyKey, true);
+    expect(loadDraft(scope)?.commandId).toBe("another");
+  });
+
+  it("keeps accepted tender through a closed tab and a validation rejection", () => {
+    const payment = { method: "card" as const, amount: 0.50, terminalConfirmed: true };
+    saveDraft(scope, { ...draft, payments: [payment] });
+    const pending = startCheckout(scope, input);
+    sessionStorage.clear();
+    finishCheckout(scope, pending.idempotencyKey, false);
+    expect(loadDraft(scope)?.payments).toEqual([payment]);
+    expect(() => saveDraft(scope, { ...draft, commandId: "separate", payments: [payment] })).toThrow();
+    expect(unsettledTicket(scope)).toBe(true);
+  });
+
+  it("holds a counted cash draft on its drawer and isolates it from other people", () => {
+    saveDraft(scope, draft);
+    expect(unsettledTicket(scope)).toBe(true);
+    expect(loadDraft(ticketScope("store", "cashier", "two"))).toBeNull();
+    expect(loadDraft(ticketScope("store", "other", "one"))).toBeNull();
+    expect(loadDraft(ticketScope("branch", "cashier", "one"))).toBeNull();
+    saveDraft(scope, { ...draft, cashText: "", cashReceived: 0 });
+    expect(unsettledTicket(scope)).toBe(false);
+  });
+});

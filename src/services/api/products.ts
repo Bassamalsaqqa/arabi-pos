@@ -3,6 +3,7 @@ import { categories, products, stockMovements } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
 export interface ProductListParams {
+  till?: boolean;
   categoryId?: string;
   search?: string;
   active?: "all" | "active" | "inactive";

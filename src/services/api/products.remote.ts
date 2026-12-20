@@ -5,6 +5,7 @@ import type { CatalogImportPreview, CatalogImportRow, ProductBulkUpdate, Product
 
 function queryString(params?: ProductListParams): string {
   const query = new URLSearchParams();
+  if (params?.till) query.set("till", "1");
   if (params?.categoryId) query.set("categoryId", params.categoryId);
   if (params?.search) query.set("search", params.search);
   if (params?.active) query.set("active", params.active);
