@@ -187,6 +187,7 @@ export interface User {
   tenantId?: ID;
   /** Branches this user is allowed to access. */
   storeIds?: ID[];
+  rolesByStore?: Record<ID, UserRole>;
   name: string;
   username: string;
   role: UserRole;
@@ -1104,7 +1105,8 @@ export interface Tenant {
   nameAr?: string;
   ownerName: string;
   ownerEmail: string;
-  city: string;
+  city: string | null;
+  revision?: string;
   plan: TenantPlan;
   status: TenantStatus;
   billingMode?: TenantBillingMode;
@@ -1132,6 +1134,8 @@ export type SubscriptionStatus =
 export type PlatformInvoiceStatus = "draft" | "issued" | "paid" | "overdue" | "void";
 
 export interface PlanDefinition {
+  revision?: number;
+  limitsPolicy?: "advisory";
   id: ID;
   code: TenantPlan;
   name: string;
@@ -1185,6 +1189,7 @@ export interface PlatformInvoice {
 }
 
 export type PlatformAuditAction =
+  | "tenant.updated"
   | "tenant.created"
   | "branch.created"
   | "tenant.suspended"

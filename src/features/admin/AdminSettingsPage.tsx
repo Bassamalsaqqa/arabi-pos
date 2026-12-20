@@ -10,10 +10,9 @@ import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { api } from "@/services/api";
 import type { PlatformPolicy } from "@/types/platform";
 import { toWesternDigits } from "@/utils/numbers";
+import { policyQuery } from "./queries";
 import { AdminShell } from "./AdminShell";
 import { failedField, usePlatform } from "./usePlatform";
-
-export const policyQuery = { queryKey: ["admin", "policy"], queryFn: api.admin.getSecuritySettings, staleTime: 0, retry: false } as const;
 
 export default function AdminSettingsPage() {
   const { text } = usePlatform();

@@ -31,7 +31,8 @@ export default function ProductsPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState(itemId ? "all" : "active");
-  const [dialog, setDialog] = useState<Dialog>();
+  const [adding, setAdding] = useRecordParam("new");
+  const [chosen, setDialog] = useState<Dialog>();
   const [limit, setLimit] = useState(pageSize);
   const [selection, setSelection] = useState(new Set<string>());
   const products = useQuery({
@@ -65,7 +66,10 @@ export default function ProductsPage() {
     toast.dismiss("catalog-saved");
     setDialog(next);
   };
-  const onClose = () => setDialog(undefined);
+  const onClose = () => {
+    if (adding) setAdding();
+    setDialog(undefined);
+  };
   const onChanged = () => {
     for (const key of ["products", "categories", "stockMovements", "reports", "report"]) void qc.invalidateQueries({ queryKey: [key] });
     setSelection(new Set());
@@ -73,6 +77,7 @@ export default function ProductsPage() {
   };
   const details = { onChanged, onClose };
   const loaded = !!products.data && !!categories.data;
+  const dialog: Dialog | undefined = chosen ?? (loaded && adding === "1" ? { action: "add" } : undefined);
   return <PageContainer>
     <PageHeader title={t("products.title")} divider={false}
       actions={<Button size="lg" onClick={() => openDialog({ action: "add" })} disabled={!loaded}><Plus />{t("products.add")}</Button>} />

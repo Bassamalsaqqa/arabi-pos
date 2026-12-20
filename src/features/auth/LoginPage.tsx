@@ -30,14 +30,16 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const destination = location.state?.from;
-  const from = /^\/(?!\/|admin|login)/.test(destination?.pathname) ? destination.pathname + (destination.search ?? "") : "/pos";
+  const code = new URLSearchParams(location.search).get("setup") ?? "";
+  const setup = /^[a-z0-9_-]{1,80}$/.test(code) ? code : undefined;
+  const previous = /^\/(?!\/|admin|login)/.test(destination?.pathname) ? destination.pathname + (destination.search ?? "") : "/pos";
   const mock = runtimeConfig.apiMode === "mock";
   const [remembered] = useState(() => api.auth.rememberedCompanyCode());
-  const [companyCode, setCompanyCode] = useState(remembered ?? (mock ? "demo-cafe" : ""));
+  const [companyCode, setCompanyCode] = useState(setup ?? remembered ?? (mock ? "demo-cafe" : ""));
   const [username, setUsername] = useState(mock ? "owner" : "");
   const [password, setPassword] = useState(mock ? "owner123" : "");
   const [visible, show] = useState(false);
-  const [remember, setRemember] = useState(!!remembered);
+  const [remember, setRemember] = useState(!setup && !!remembered);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<TranslationKey>();
 
@@ -50,6 +52,7 @@ export default function LoginPage() {
     try {
       if (status === "offline") await retry();
       const session = await login(companyCode.trim(), username.trim(), password, remember);
+      const from = setup && session.tenant.companyCode === setup && session.user.role === "owner" ? "/products?new=1" : previous;
       if (session.selectedStore) navigate(from, { replace: true });
       else navigate("/select-store", { replace: true, state: { destination: from } });
     } catch (cause) {
@@ -67,13 +70,13 @@ export default function LoginPage() {
         <div className="grid gap-1.5">
           <Label htmlFor="companyCode">{t("login.companyCode")}</Label>
           <Input id="companyCode" name="companyCode" required dir="ltr" maxLength={80}
-            autoComplete="organization" autoCapitalize="none" spellCheck={false} autoFocus={!remembered}
+            autoComplete="organization" autoCapitalize="none" spellCheck={false} autoFocus={!setup && !remembered}
             value={companyCode} onChange={event => setCompanyCode(event.target.value)} className="h-12 text-base" />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="username">{t("login.username")}</Label>
           <Input id="username" name="username" required dir="auto" maxLength={80}
-            autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!!remembered}
+            autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!!(setup ?? remembered)}
             value={username} onChange={event => setUsername(event.target.value)} className="h-12 text-base" />
         </div>
         <div className="grid gap-1.5">

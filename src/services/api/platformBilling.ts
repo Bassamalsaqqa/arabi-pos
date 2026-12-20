@@ -1,4 +1,5 @@
-import { storeDay } from "@/utils/storeTime";
+import { anniversary } from "@/utils/billing";
+import { addDays, storeDay } from "@/utils/storeTime";
 import type {
   PlanDefinition,
   PlatformAuditAction,
@@ -327,12 +328,14 @@ export function createInitialSubscription(
   tenantId: string,
   plan: TenantPlan,
   status: TenantStatus,
+  trialDays = 14,
+  interval: "monthly" | "yearly" = "monthly",
 ): Subscription {
   const startsAt = nowIso();
   const periodStart = startsAt;
-  const periodEnd = new Date(Date.now() + 30 * 86400000).toISOString();
-  const trialEndsAt =
-    status === "trial" ? new Date(Date.now() + 14 * 86400000).toISOString() : undefined;
+  const due = status === "trial" ? addDays(storeDay(), trialDays) : anniversary(storeDay(), interval);
+  const periodEnd = due + "T00:00:00.000Z";
+  const trialEndsAt = status === "trial" ? periodEnd : undefined;
   const sub: Subscription = {
     id: `sub_${tenantId}`,
     tenantId,

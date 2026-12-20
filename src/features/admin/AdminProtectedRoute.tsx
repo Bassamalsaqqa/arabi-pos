@@ -21,14 +21,15 @@ export default function AdminProtectedRoute({ children }: { children: ReactNode 
     }
   }, []);
   useEffect(() => {
-    const expire = () => { sequence.current++; setFailed(false); setAdmin(null); };
+    const cancel = () => { sequence.current++; };
+    const expire = () => { cancel(); setFailed(false); setAdmin(null); };
     const stop = authTokens.listen("admin");
     window.addEventListener("pos:admin-expired", expire);
     window.addEventListener("focus", refresh);
     void refresh();
     return () => {
       stop();
-      sequence.current++;
+      cancel();
       window.removeEventListener("pos:admin-expired", expire);
       window.removeEventListener("focus", refresh);
     };

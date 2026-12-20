@@ -1,313 +1,158 @@
-import type { Store, Tenant, TenantBillingStatus, TenantPlan, TenantStatus, User, StoreBranchType } from "@/types";
-import { categories, makeStore, openingMovements, orders, products, stockMovements, stores, tenants, users } from "./mockData";
-import { mockOverview } from "./platformBilling";
-import type { PlatformPolicy } from "@/types/platform";
-import { ok, uid } from "./_utils";
-import { buildPresetSeed, type StarterPreset } from "./_starterPresets";
+import type { Store, Tenant, User } from "@/types";
+import type {
+  AdminUser, BranchInput, CompanyChanges, CompanyDetails, CompanyInput, CompanySetup, PlatformPolicy, ResetOwner,
+} from "@/types/platform";
 import {
-  appendAuditLog,
-  createInitialSubscription,
-  syncSubscriptionFromTenantStatus,
-} from "./platformBilling";
+  cashSessions, categories, makeStore, openingMovements, planDefinitions, products, stockMovements, stores,
+  subscriptions, tenants, users,
+} from "./mockData";
+import { appendAuditLog, createInitialSubscription, mockOverview } from "./platformBilling";
+import { ok, uid } from "./_utils";
+import { buildPresetSeed } from "./_starterPresets";
 
-export type { StarterPreset } from "./_starterPresets";
-export { STARTER_PRESETS, inferPreset } from "./_starterPresets";
+const adminKey = "pos.admin";
+let policy: PlatformPolicy = { minimumPasswordLength: 6, trialDurationDays: 14, revision: "1" };
 
-export interface AdminUser {
-  id: string;
-  name: string;
-  email: string;
-}
-
-const ADMIN_LS_KEY = "pos.admin";
-let mockMinimumPasswordLength = 6;
-let mockTrialDurationDays = 14;
-
-export class DuplicateCompanyCodeError extends Error {
-  constructor() { super("admin/duplicate-company-code"); this.name = "DuplicateCompanyCodeError"; }
-}
 export class ValidationError extends Error {
-  constructor(public field: string) { super(`admin/validation:${field}`); this.name = "ValidationError"; }
+  constructor(public field: string) { super("admin/validation/" + field); }
 }
 
-export interface PlanLimits { branches: number; users: number }
-export const PLAN_LIMITS: Record<TenantPlan, PlanLimits> = {
-  trial: { branches: 1, users: 3 },
-  basic: { branches: 1, users: 5 },
-  pro:   { branches: 3, users: 20 },
-};
-
-export interface TenantUsage { branches: number; users: number; exceedsBranches: boolean; exceedsUsers: boolean }
-
-export interface CreateTenantPayload {
-  name: string;
-  nameAr?: string;
-  companyCode: string;
-  ownerName: string;
-  ownerUsername: string;
-  ownerEmail?: string;
-  ownerPassword: string;
-  plan?: TenantPlan;
-  status?: TenantStatus;
-  billingStatus?: TenantBillingStatus;
-  branchName: string;
-  branchNameAr?: string;
-  branchType?: StoreBranchType;
-  businessType?: string;
-  city?: string;
-  address?: string;
-  phone?: string;
-  preset?: StarterPreset;
+function required(value: string | undefined, field: string) {
+  if (!value?.trim()) throw new ValidationError(field);
+  return value.trim();
 }
 
-export interface UpdateTenantPatch {
-  name?: string;
-  nameAr?: string;
-  plan?: TenantPlan;
-  status?: TenantStatus;
-  billingStatus?: TenantBillingStatus;
-  city?: string;
-  ownerName?: string;
-  ownerEmail?: string;
+function company(id: string): CompanyDetails {
+  const tenant = tenants.find(row => row.id === id);
+  if (!tenant) throw new ValidationError("tenantId");
+  const branches = stores.filter(row => row.tenantId === id);
+  const ids = new Set(branches.map(row => row.id));
+  const people = users.filter(row => row.tenantId === id).map(row => ({
+    ...row, rolesByStore: Object.fromEntries((row.storeIds ?? [row.storeId]).filter(s => ids.has(s)).map(s => [s, row.role])),
+  }));
+  return {
+    tenant: {
+      ...tenant, revision: tenant.revision ?? "1", storesCount: branches.length, usersCount: people.length,
+      activeUsersCount: people.filter(person => person.active).length,
+      productsCount: products.filter(product => ids.has(product.storeId)).length,
+      openShiftsCount: cashSessions.filter(session => ids.has(session.storeId) && session.status === "open").length,
+    },
+    stores: branches.map(row => ({ ...row })), users: people,
+  };
 }
 
-export interface CreateBranchPayload {
-  name: string;
-  nameAr?: string;
-  branchType?: StoreBranchType;
-  businessType?: string;
-  address?: string;
-  phone?: string;
-  preset?: StarterPreset;
+function newBranch(tenantId: string, input: BranchInput, first = false) {
+  const store = makeStore(uid("s"), tenantId, required(input.name, "name"), {
+    nameAr: input.nameAr, branchType: first ? "main" : "other", businessType: input.businessType ?? "",
+    address: input.address ?? "", phone: input.phone ?? "",
+  });
+  const seed = buildPresetSeed(input.preset ?? "blank", store.id);
+  stores.push(store);
+  categories.push(...seed.categories);
+  products.push(...seed.products);
+  stockMovements.unshift(...openingMovements(seed.products));
+  return store;
 }
 
-function requireField(value: string | undefined, field: string): string {
-  const v = (value ?? "").trim();
-  if (!v) throw new ValidationError(field);
-  return v;
+function email(value: string, except?: string) {
+  const normalized = required(value, "ownerEmail").toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized) ||
+    tenants.some(t => t.id !== except && t.ownerEmail.toLowerCase() === normalized)) throw new ValidationError("ownerEmail");
+  return normalized;
 }
 
-function recountTenant(tenantId: string) {
-  const t = tenants.find((x) => x.id === tenantId);
-  if (!t) return;
-  t.storesCount = stores.filter((s) => s.tenantId === tenantId).length;
-  t.usersCount = users.filter((u) => u.tenantId === tenantId).length;
-}
-
-let policyVersion = 1;
 export const adminApi = {
   overview: mockOverview,
-  getSecuritySettings: () => ok({ minimumPasswordLength: mockMinimumPasswordLength, trialDurationDays: mockTrialDurationDays, revision: String(policyVersion) }),
+  getSecuritySettings: () => ok({ ...policy }),
   updateSecuritySettings: async (settings: PlatformPolicy) => {
-    if (settings.revision !== String(policyVersion)) throw new ValidationError("revision");
-    policyVersion++;
-    mockMinimumPasswordLength = Math.min(64, Math.max(6, Math.trunc(settings.minimumPasswordLength)));
-    mockTrialDurationDays = Math.min(90, Math.max(1, Math.trunc(settings.trialDurationDays)));
-    return ok({ minimumPasswordLength: mockMinimumPasswordLength, trialDurationDays: mockTrialDurationDays, revision: String(policyVersion) });
+    if (settings.revision !== policy.revision) throw new ValidationError("revision");
+    if (!Number.isInteger(settings.minimumPasswordLength) || settings.minimumPasswordLength < 6 || settings.minimumPasswordLength > 64)
+      throw new ValidationError("minimumPasswordLength");
+    if (!Number.isInteger(settings.trialDurationDays) || settings.trialDurationDays < 1 || settings.trialDurationDays > 90)
+      throw new ValidationError("trialDurationDays");
+    policy = { ...settings, revision: String(+policy.revision + 1) };
+    return ok({ ...policy });
   },
   login: async (_email: string, _password: string) => {
-    const u: AdminUser = { id: "admin_1", name: "Platform Admin", email: "admin@cashier.app" };
-    localStorage.setItem(ADMIN_LS_KEY, JSON.stringify(u));
-    return ok(u);
+    const admin: AdminUser = { id: "admin_1", name: "Platform Admin", email: "admin@example.test" };
+    sessionStorage.setItem(adminKey, JSON.stringify(admin));
+    return ok(admin);
   },
   logout: async () => {
-    localStorage.removeItem(ADMIN_LS_KEY);
+    sessionStorage.removeItem(adminKey);
     return ok({ ok: true });
   },
   current: () => {
     try {
-      const raw = typeof window !== "undefined" ? localStorage.getItem(ADMIN_LS_KEY) : null;
-      return ok<AdminUser | null>(raw ? (JSON.parse(raw) as AdminUser) : null);
-    } catch {
-      return ok<AdminUser | null>(null);
-    }
+      const raw = sessionStorage.getItem(adminKey);
+      return ok<AdminUser | null>(raw ? JSON.parse(raw) : null);
+    } catch { return ok<AdminUser | null>(null); }
   },
-  listTenants: () => ok<Tenant[]>(tenants.map((t) => ({ ...t }))),
-  setTenantStatus: (id: string, status: Tenant["status"]) => {
-    const t = tenants.find((x) => x.id === id);
-    if (t) {
-      const previous = t.status;
-      t.status = status;
-      syncSubscriptionFromTenantStatus(id, status);
-      if (previous !== status) {
-        if (status === "suspended") {
-          appendAuditLog({ action: "tenant.suspended", targetType: "tenant", targetId: id, message: `Tenant ${t.name} suspended` });
-        } else if (status === "active" && previous === "suspended") {
-          appendAuditLog({ action: "tenant.activated", targetType: "tenant", targetId: id, message: `Tenant ${t.name} activated` });
-        }
-      }
-    }
-    return ok(t ? { ...t } : null);
-  },
-
-  createTenant: async (payload: CreateTenantPayload) => {
-    const name = requireField(payload.name, "name");
-    const companyCode = requireField(payload.companyCode, "companyCode").toLowerCase();
-    const ownerName = requireField(payload.ownerName, "ownerName");
-    const ownerUsername = requireField(payload.ownerUsername, "ownerUsername").toLowerCase();
-    const ownerPassword = requireField(payload.ownerPassword, "ownerPassword");
-    const branchName = requireField(payload.branchName, "branchName");
-    if (ownerPassword.length < mockMinimumPasswordLength) {
-      throw new ValidationError("ownerPassword");
-    }
-
-    if (tenants.some((t) => (t.companyCode ?? "").toLowerCase() === companyCode)) {
-      throw new DuplicateCompanyCodeError();
-    }
-
-    const tenantId = uid("t");
-    const storeId = uid("s");
-
+  listTenants: () => ok<Tenant[]>(tenants.map(t => company(t.id).tenant)),
+  company: async (id: string) => ok(company(id)),
+  createTenant: async (input: CompanyInput) => {
+    const code = required(input.companyCode, "companyCode").toLowerCase();
+    if (!/^[a-z0-9_-]{1,80}$/.test(code) || tenants.some(t => t.companyCode === code)) throw new ValidationError("companyCode");
+    if (!["trial", "active"].includes(input.status)) throw new ValidationError("status");
+    if (required(input.ownerPassword, "ownerPassword").length < policy.minimumPasswordLength) throw new ValidationError("ownerPassword");
+    if (input.status === "trial" && input.expectedTrialDurationDays != null && input.expectedTrialDurationDays !== policy.trialDurationDays)
+      throw new ValidationError("expectedTrialDurationDays");
+    const plan = planDefinitions.find(p => p.code === input.plan && p.active && p.currency === "ILS");
+    if (!plan) throw new ValidationError("plan");
+    const rate = input.billingInterval === "yearly" ? plan.yearlyPrice : plan.monthlyPrice;
+    if ((input.status === "active" && !input.billingInterval) || ((input.status === "active" || input.rate != null) && input.rate !== rate))
+      throw new ValidationError("rate");
     const tenant: Tenant = {
-      id: tenantId,
-      companyCode,
-      name,
-      nameAr: payload.nameAr,
-      ownerName,
-      ownerEmail: payload.ownerEmail ?? "",
-      city: payload.city ?? "",
-      plan: payload.plan ?? "trial",
-      status: payload.status ?? "trial",
-      billingMode: "manual",
-      billingStatus: payload.billingStatus ?? "ok",
-      createdAt: new Date().toISOString(),
-
-      storesCount: 1,
-      usersCount: 1,
+      id: uid("t"), companyCode: code, name: required(input.name, "name"), nameAr: input.nameAr,
+      ownerName: required(input.ownerName, "ownerName"), ownerEmail: email(input.ownerEmail),
+      city: input.city || null, plan: input.plan, status: input.status,
+      createdAt: new Date().toISOString(), storesCount: 1, usersCount: 1,
     };
-    tenants.push(tenant);
-
-    const store = makeStore(storeId, tenantId, branchName, {
-      nameAr: payload.branchNameAr,
-      branchType: payload.branchType ?? "main",
-      businessType: payload.businessType ?? "",
-      address: payload.address ?? payload.city ?? "",
-      phone: payload.phone ?? "",
-    });
-    stores.push(store);
-
-    const seed = buildPresetSeed(payload.preset ?? "blank", storeId);
-    categories.push(...seed.categories);
-    products.push(...seed.products);
-    stockMovements.unshift(...openingMovements(seed.products));
-
+    const username = required(input.ownerUsername, "ownerUsername").toLowerCase();
+    const store = newBranch(tenant.id, { ...input, name: input.branchName, nameAr: input.branchNameAr, address: input.address || input.city }, true);
     const owner: User = {
-      id: uid("u"),
-      tenantId,
-      storeId,
-      storeIds: [storeId],
-      name: ownerName,
-      username: ownerUsername,
-      role: "owner",
-      active: true,
-      createdAt: new Date().toISOString(),
+      id: uid("u"), tenantId: tenant.id, storeId: store.id, storeIds: [store.id],
+      name: tenant.ownerName, username, role: "owner", active: true, createdAt: tenant.createdAt,
     };
+    tenants.unshift(tenant);
     users.push(owner);
-
-    createInitialSubscription(tenantId, tenant.plan, tenant.status);
-    appendAuditLog({
-      action: "tenant.created",
-      targetType: "tenant",
-      targetId: tenantId,
-      message: `Tenant ${tenant.name} created (${tenant.plan})`,
-    });
-
-    return ok({ tenant: { ...tenant }, store: { ...store }, owner: { ...owner } });
+    createInitialSubscription(tenant.id, tenant.plan, tenant.status, policy.trialDurationDays, input.billingInterval);
+    appendAuditLog({ action: "tenant.created", targetType: "tenant", targetId: tenant.id, message: tenant.name });
+    return ok<CompanySetup>({ tenant: company(tenant.id).tenant, store: { ...store }, owner: { ...owner } });
   },
-
-  updateTenant: async (id: string, patch: UpdateTenantPatch) => {
-    const t = tenants.find((x) => x.id === id);
-    if (!t) return ok<Tenant | null>(null);
-    if (patch.name !== undefined) t.name = requireField(patch.name, "name");
-    if (patch.nameAr !== undefined) t.nameAr = patch.nameAr;
-    if (patch.plan !== undefined) t.plan = patch.plan;
-    if (patch.status !== undefined) t.status = patch.status;
-    if (patch.billingStatus !== undefined) t.billingStatus = patch.billingStatus;
-    if (patch.city !== undefined) t.city = patch.city;
-    if (patch.ownerName !== undefined) t.ownerName = patch.ownerName;
-    if (patch.ownerEmail !== undefined) t.ownerEmail = patch.ownerEmail;
-    return ok<Tenant>({ ...t });
+  updateTenant: async (id: string, patch: CompanyChanges) => {
+    const { tenant } = company(id);
+    if (patch.revision && patch.revision !== tenant.revision) throw new ValidationError("revision");
+    const target = tenants.find(t => t.id === id)!;
+    const next = { ...target, revision: String(Number(tenant.revision) + 1) };
+    if (patch.name !== undefined) next.name = required(patch.name, "name");
+    if (patch.nameAr !== undefined) next.nameAr = patch.nameAr;
+    if (patch.city !== undefined) next.city = patch.city;
+    if (patch.ownerName !== undefined) next.ownerName = required(patch.ownerName, "ownerName");
+    if (patch.ownerEmail !== undefined) next.ownerEmail = email(patch.ownerEmail, id);
+    if (patch.status && patch.status !== tenant.status) {
+      required(patch.reason, "reason");
+      if (patch.status === "suspended") {
+        if (tenant.openShiftsCount) throw new ValidationError("openShifts");
+        next.status = "suspended";
+      } else if (tenant.status === "suspended") {
+        next.status = subscriptions.find(s => s.tenantId === id)?.status === "trialing" ? "trial" : "active";
+      } else throw new ValidationError("status");
+    }
+    Object.assign(target, next);
+    appendAuditLog({ action: "tenant.updated", targetType: "tenant", targetId: id, message: tenant.name });
+    return ok(company(id).tenant);
   },
-
-  createTenantStore: async (tenantId: string, payload: CreateBranchPayload) => {
-    const tenant = tenants.find((t) => t.id === tenantId);
-    if (!tenant) throw new ValidationError("tenantId");
-    const name = requireField(payload.name, "name");
-    const storeId = uid("s");
-    const store = makeStore(storeId, tenantId, name, {
-      nameAr: payload.nameAr,
-      branchType: payload.branchType ?? "other",
-      businessType: payload.businessType ?? "",
-      address: payload.address ?? "",
-      phone: payload.phone ?? "",
-    });
-    stores.push(store);
-    const seed = buildPresetSeed(payload.preset ?? "blank", storeId);
-    categories.push(...seed.categories);
-    products.push(...seed.products);
-    stockMovements.unshift(...openingMovements(seed.products));
-    users.forEach((u) => {
-      if (u.tenantId === tenantId && (u.role === "owner" || u.role === "manager")) {
-        const ids = u.storeIds && u.storeIds.length > 0 ? u.storeIds : [u.storeId];
-        if (!ids.includes(storeId)) u.storeIds = [...ids, storeId];
-      }
-    });
-    recountTenant(tenantId);
-    appendAuditLog({
-      action: "branch.created",
-      targetType: "branch",
-      targetId: storeId,
-      message: `Branch ${name} added to ${tenant.name}`,
-    });
-    return ok<Store>({ ...store });
+  createTenantStore: async (id: string, input: BranchInput) => {
+    const owner = users.find(u => u.tenantId === id && u.active && u.role === "owner");
+    if (!owner) throw new ValidationError("owner");
+    const branch = newBranch(id, input);
+    owner.storeIds = [...(owner.storeIds ?? [owner.storeId]), branch.id];
+    appendAuditLog({ action: "branch.created", targetType: "branch", targetId: branch.id, message: branch.name });
+    return ok<Store>({ ...branch });
   },
-
-  listTenantStores: (tenantId: string) =>
-    ok<Store[]>(stores.filter((s) => s.tenantId === tenantId).map((s) => ({ ...s }))),
-
-  listTenantUsers: (tenantId: string) =>
-    ok<User[]>(users.filter((u) => u.tenantId === tenantId).map((u) => ({ ...u }))),
-
-  /** Lightweight per-branch stats for the admin tenant detail UI. */
-  listTenantBranchStats: (tenantId: string) =>
-    ok(
-      stores
-        .filter((s) => s.tenantId === tenantId)
-        .map((s) => ({
-          store: { ...s },
-          productsCount: products.filter((p) => p.storeId === s.id).length,
-          ordersCount: orders.filter((o) => o.storeId === s.id).length,
-          usersCount: users.filter(
-            (u) => u.tenantId === tenantId && (u.storeIds ?? [u.storeId]).includes(s.id),
-          ).length,
-        })),
-    ),
-
-  getTenantUsage: (tenantId: string): TenantUsage => {
-    const tenant = tenants.find((t) => t.id === tenantId);
-    const limits = tenant ? PLAN_LIMITS[tenant.plan] : PLAN_LIMITS.trial;
-    const branches = stores.filter((s) => s.tenantId === tenantId).length;
-    const userCount = users.filter((u) => u.tenantId === tenantId).length;
-    return {
-      branches,
-      users: userCount,
-      exceedsBranches: branches > limits.branches,
-      exceedsUsers: userCount > limits.users,
-    };
-  },
-
-  getPlanLimits: (plan: TenantPlan): PlanLimits => PLAN_LIMITS[plan],
-
-  getTenantDetails: (id: string) => {
-    const t = tenants.find((x) => x.id === id);
-    if (!t) return ok(null);
-    const branchList = stores.filter((s) => s.tenantId === id);
-    const userList = users.filter((u) => u.tenantId === id);
-    return ok({
-      tenant: { ...t },
-      branches: branchList.length,
-      users: userList.length,
-      limits: PLAN_LIMITS[t.plan],
-    });
+  // Demo sign-in accepts any non-empty password. It cannot change real credentials.
+  resetOwner: async (_id: string, _user: string, _input: ResetOwner): Promise<{ id: string }> => {
+    throw new ValidationError("demoAccess");
   },
 };

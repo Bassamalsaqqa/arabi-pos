@@ -5,7 +5,7 @@ async function makeTenant(suffix: string) {
   const res = await api.admin.createTenant({
     name: `Co ${suffix}`,
     companyCode: `co-${suffix}`,
-    ownerName: "Owner",
+    ownerName: "Owner", ownerEmail: suffix + "@example.test", billingInterval: "monthly", rate: 49,
     ownerUsername: `owner-${suffix}`,
     ownerPassword: "owner1",
     branchName: "Main",
@@ -38,12 +38,12 @@ describe("platform billing", () => {
     expect(logs.some((l) => l.action === "plan.changed")).toBe(true);
   });
 
-  it("suspending tenant updates subscription status", async () => {
-    const t = await makeTenant(`s3-${Date.now()}`);
-    await api.admin.setTenantStatus(t.id, "suspended");
-    const sub = (await api.platform.getSubscriptionByTenant(t.id))!;
-    expect(sub.status).toBe("suspended");
-    expect(sub.billingStatus).toBe("paused");
+  it("locking access does not rewrite the subscription", async () => {
+    const t = await makeTenant("lock-" + Date.now());
+    const before = await api.platform.getSubscriptionByTenant(t.id);
+    await api.admin.updateTenant(t.id, { status: "suspended", reason: "Shop closed" });
+    expect(await api.platform.getSubscriptionByTenant(t.id)).toEqual(before);
+    expect((await api.admin.company(t.id)).tenant.status).toBe("suspended");
   });
 
   it("create / mark paid / void invoice with audit", async () => {

@@ -57,8 +57,9 @@ export interface CompanyInput extends BranchInput {
   status: Exclude<TenantStatus, "suspended">;
   billingInterval?: BillingInterval;
   rate?: number;
+  expectedTrialDurationDays?: number;
 }
-export type CompanyChanges = Partial<Pick<Tenant, "name" | "nameAr" | "ownerName" | "ownerEmail" | "city" | "status">> & { reason?: string };
+export type CompanyChanges = Partial<Pick<Tenant, "name" | "nameAr" | "ownerName" | "ownerEmail" | "city" | "status">> & { reason?: string; revision?: string };
 export interface CompanyDetails { tenant: Tenant; stores: Store[]; users: User[] }
 export interface CompanySetup { tenant: Tenant; store: Store; owner: User }
 export interface ResetOwner { companyCode: string; password: string; reason: string }

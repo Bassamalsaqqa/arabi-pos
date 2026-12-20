@@ -98,6 +98,7 @@ export function MicroStat({
 }
 
 const ACTION_ICON: Record<PlatformAuditAction, LucideIcon> = {
+  "tenant.updated": Building2,
   "tenant.created": Building2,
   "branch.created": GitBranch,
   "tenant.suspended": PauseCircle,
@@ -114,6 +115,7 @@ const ACTION_ICON: Record<PlatformAuditAction, LucideIcon> = {
 };
 
 const ACTION_TONE: Record<PlatformAuditAction, string> = {
+  "tenant.updated": "bg-muted text-foreground",
   "tenant.created": "bg-[hsl(var(--success-soft))] text-[hsl(var(--success))]",
   "branch.created": "bg-[hsl(var(--info-soft))] text-[hsl(var(--info))]",
   "tenant.suspended": "bg-[hsl(var(--destructive-soft))] text-[hsl(var(--destructive))]",

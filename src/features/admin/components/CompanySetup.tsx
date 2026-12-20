@@ -1,0 +1,173 @@
+import { useState, type ChangeEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { Check, CheckCircle2, ChevronDown, Copy, ExternalLink } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { runtimeConfig } from "@/config/env";
+import { api } from "@/services/api";
+import type { PlanDefinition, TenantPlan } from "@/types";
+import type { BillingInterval, BranchInput, CompanyInput, CompanySetup, PlatformPolicy } from "@/types/platform";
+import { planRate } from "@/utils/billing";
+import { createClientId } from "@/utils/runtime";
+import { toWesternDigits } from "@/utils/numbers";
+import { plansQuery, policyQuery, useAdminWrite } from "../queries";
+import { failedField, usePlatform } from "../usePlatform";
+import { BranchFields } from "./BranchFields";
+import { Back, Choice, Field, Pair, Password, SaveError } from "./Fields";
+
+export function Setup() {
+  const { text } = usePlatform();
+  const policy = useQuery(policyQuery);
+  const plans = useQuery(plansQuery);
+  const [created, setCreated] = useState<CompanySetup>();
+  if (created) return <Handoff result={created} />;
+  return <>
+    <Back />
+    <PageHeader title={text("newShop")} divider={false} />
+    {!policy.isSuccess ? <QueryState query={policy} /> : !plans.isSuccess ? <QueryState query={plans} /> :
+      <SetupForm plans={plans.data} policy={policy.data} done={setCreated} reload={async () => {
+        await Promise.all([policy.refetch(), plans.refetch()]);
+      }} />}
+  </>;
+}
+
+function SetupForm({ plans, policy, done, reload }: {
+  plans: PlanDefinition[]; policy: PlatformPolicy; done: (result: CompanySetup) => void; reload: () => Promise<void>;
+}) {
+  const { text, t, name, amount } = usePlatform();
+  const [suffix] = useState(() => createClientId().slice(0, 6));
+  const [form, setForm] = useState({
+    name: "", nameAr: "", ownerName: "", ownerEmail: "", ownerUsername: "owner", ownerPassword: "", city: "",
+  });
+  const [branch, setBranch] = useState<BranchInput>({ name: "", preset: "blank" });
+  const [custom, setCustom] = useState<string>();
+  const [code, setCode] = useState<TenantPlan>("trial");
+  const [trial, setTrial] = useState(true);
+  const [interval, setCadence] = useState<BillingInterval>("monthly");
+  const slug = toWesternDigits(form.name.trim()).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "");
+  const companyCode = custom ?? ((slug || "shop") + "-" + suffix);
+  const plan = plans.find(p => p.code === code && p.active);
+  const rate = planRate(plan, interval);
+  const payload: CompanyInput = {
+    ...branch, ...form, companyCode, plan: code, rate, billingInterval: interval, status: trial ? "trial" : "active",
+    branchName: branch.name.trim() || "Main branch", branchNameAr: branch.name.trim() ? undefined : "الفرع الرئيسي",
+    expectedTrialDurationDays: trial ? policy.trialDurationDays : undefined,
+  };
+  const save = useAdminWrite(() => api.admin.createTenant(payload), done);
+  const field = failedField(save.error);
+  const stale = !!field && ["plan", "rate", "expectedTrialDurationDays", "ownerPassword"].includes(field);
+  const interrupted = save.isError && !field;
+  const valid = form.name.trim() && form.ownerName.trim() && form.ownerUsername.trim() && /^[a-z0-9_-]{1,80}$/.test(companyCode)
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.ownerEmail.trim()) && form.ownerPassword.trim().length >= policy.minimumPasswordLength
+    && rate != null && !stale;
+  const bind = (key: keyof typeof form) => ({
+    value: form[key], "aria-invalid": field === key,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: event.target.value }),
+  });
+  const select = (event: ChangeEvent<HTMLSelectElement>) => setCode(event.target.value as TenantPlan);
+  const trialLabel = text("trial") + " · " + policy.trialDurationDays + " " + text("days");
+  return <form className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(17rem,1fr)]"
+    onChange={() => { if (save.isError && !stale && !interrupted) save.reset(); }}
+    onSubmit={event => {
+      event.preventDefault();
+      if (valid && !save.isPending) save.mutate();
+    }}>
+    <fieldset className="min-w-0 divide-y rounded-xl border bg-card" disabled={save.isPending || interrupted}>
+      <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
+        <Field id="companyName" label={text("shopName")} autoComplete="organization" required maxLength={160} {...bind("name")} />
+        <Field id="companyCode" label={t("login.companyCode")} hint={text("codeHint")} required maxLength={80}
+          dir="ltr" autoCapitalize="none" spellCheck={false} aria-invalid={field === "companyCode" || !/^[a-z0-9_-]{1,80}$/.test(companyCode)}
+          value={companyCode} onChange={e => setCustom(toWesternDigits(e.target.value).toLowerCase().trim())} />
+      </div>
+      <section className="space-y-3 p-4 sm:p-5">
+        <h2 className="font-semibold">{text("ownerLogin")}</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="ownerName" required label={t("admin.ownerName")} maxLength={120} {...bind("ownerName")} />
+          <Field id="ownerEmail" required label={t("admin.ownerEmail")} type="email" dir="ltr" maxLength={190} {...bind("ownerEmail")} />
+          <Field id="ownerUsername" required label={t("login.username")} autoCapitalize="none" spellCheck={false} maxLength={80} {...bind("ownerUsername")} />
+          <Password minimum={policy.minimumPasswordLength} value={form.ownerPassword} update={ownerPassword => setForm({ ...form, ownerPassword })} />
+        </div>
+      </section>
+      <details className="group px-4 sm:px-5">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
+          {text("setupOptions")}<ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="grid gap-4 pb-5 sm:grid-cols-2">
+          <Choice id="startAs" label={text("startAs")} value={trial ? "trial" : "active"} onChange={e => setTrial(e.target.value === "trial")}>
+            <option value="trial">{trialLabel}</option>
+            <option value="active">{text("active")}</option>
+          </Choice>
+          <Choice id="startPlan" label={text("plan")} value={plan?.code ?? ""} onChange={select}>
+            {!plan && <option value="" disabled>{text("choosePlan")}</option>}
+            {plans.filter(p => p.active).map(p => <option key={p.id} value={p.code}>{name(p)}</option>)}
+          </Choice>
+          <Choice id="interval" label={text("interval")} value={interval} onChange={e => setCadence(e.target.value as BillingInterval)}>
+            <option value="monthly">{text("monthly")}</option><option value="yearly">{text("yearly")}</option>
+          </Choice>
+          <Field id="city" label={t("admin.city")} maxLength={80} {...bind("city")} />
+          <Field id="nameAr" label={text("shopAr")} maxLength={160} {...bind("nameAr")} />
+          <BranchFields initial value={branch} update={setBranch} />
+        </div>
+      </details>
+    </fieldset>
+    <section data-testid="setup-summary" className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5 xl:sticky xl:top-5">
+      <div>
+        <h2 className="text-lg font-semibold">{text("shopReview")}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{text("defaults")}</p>
+      </div>
+      <dl className="border-y py-2">
+        <Pair label={text("shopName")}>{name(form)}</Pair>
+        <Pair label={t("login.companyCode")}>{companyCode}</Pair>
+        <Pair label={text("branchName")}>{branch.name.trim() || text("mainBranch")}</Pair>
+        <Pair label={t("admin.owner")}>{form.ownerName}</Pair>
+        <Pair label={text("plan")}>{name(plan)} · {amount(rate)} / {text(interval)}</Pair>
+        <Pair label={text("startAs")}>{trial ? trialLabel : text("active")}</Pair>
+      </dl>
+      <p className="text-sm text-muted-foreground">{text(trial ? "trialNote" : "termsNote")}</p>
+      {rate == null && <p role="alert" className="text-sm text-destructive">{text("choosePlan")}</p>}
+      <SaveError error={save.error} reload={stale ? async () => { await reload(); save.reset(); } : undefined} />
+      <Button size="lg" className="w-full" type="submit" data-testid="create-company" disabled={!valid || save.isPending}>
+        {save.isPending ? t("common.loading") : interrupted ? t("common.retry") : text("create")}
+      </Button>
+    </section>
+  </form>;
+}
+
+function Handoff({ result: { tenant, owner } }: { result: CompanySetup }) {
+  const { t, name, text } = usePlatform();
+  const url = "/login?setup=" + encodeURIComponent(tenant.companyCode ?? "");
+  const link = new URL(url, location.origin).href;
+  const [copy, setCopy] = useState<"done" | "manual">();
+  return <div className="mx-auto max-w-lg space-y-4">
+    <Back />
+    <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-7">
+      <div className="flex items-center gap-3">
+        <CheckCircle2 aria-hidden className="size-7 shrink-0 text-primary" />
+        <h1 className="text-xl font-bold">{text("ready")}</h1>
+      </div>
+      <dl className="border-y py-2">
+        <Pair label={text("shopName")}>{name(tenant)}</Pair>
+        <Pair label={t("login.companyCode")}>{tenant.companyCode}</Pair>
+        <Pair label={t("login.username")}>{owner.username}</Pair>
+      </dl>
+      <p className="text-sm">{text("handoff")}</p>
+      <div className="grid gap-2">
+        <Button asChild size="lg">
+          <Link to={url} data-testid="owner-link" target={runtimeConfig.apiMode === "remote" ? "_blank" : undefined} rel="noopener noreferrer">
+            {text("firstProduct")}<ExternalLink />
+          </Link>
+        </Button>
+        <Button variant="outline" onClick={async () => {
+          try { await navigator.clipboard.writeText(link); setCopy("done"); } catch { setCopy("manual"); }
+        }}>{copy === "done" ? <Check /> : <Copy />}{text(copy === "done" ? "copied" : "copyLink")}</Button>
+        {copy === "manual" && <Input readOnly dir="ltr" aria-label={text("copyLink")} value={link} onFocus={e => e.currentTarget.select()} />}
+      </div>
+    </section>
+    <Button asChild variant="ghost" className="w-full">
+      <Link to={"/admin/tenants?tenant=" + tenant.id}>{text("companyRecord")}</Link>
+    </Button>
+  </div>;
+}
