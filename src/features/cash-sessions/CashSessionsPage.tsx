@@ -12,6 +12,7 @@ import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
 import { PendingCardReturns } from "./components/PendingCardReturns";
 import { PendingReturns } from "./components/PendingReturns";
+import { useDrawerRelease } from "./useDrawerRelease";
 import { usePendingReturns } from "@/hooks/usePendingReturns";
 import { useLedger } from "@/hooks/useLedger";
 import { useRecordParam } from "@/hooks/useRecordParam";
@@ -74,7 +75,7 @@ export default function CashSessionsPage() {
   });
   const cardBlocked = reviewCards && !!current && (!cardReturns.isSuccess || cardReturns.data.some(c => c.cashSessionId === current.id));
   const returnBlocked = cardBlocked || (canReview && !!current && (!returns.isSuccess || returns.data.some(c => c.cashSessionId === current.id)));
-  const storeId = current?.storeId ?? store?.id;
+  const storeId = current?.storeId ?? selectedStore?.id;
   const { record } = useSavedTender();
   const unresolved = useSyncExternalStore(watchDevice, () => storeId ? unresolvedCount(storeId) : 0);
   useEffect(() => {
@@ -95,6 +96,9 @@ export default function CashSessionsPage() {
   const stats = useQuery({
     queryKey: ["session", "stats", current?.id], queryFn: () => api.cashSessions.stats(current!.id), enabled: !!current, staleTime: 0,
   });
+  const released = useDrawerRelease(storeId, user?.id, current?.id, unresolved);
+  const checkingClose = released || stats.fetchStatus !== "idle" ||
+    (reviewCards && cardReturns.fetchStatus !== "idle") || (canReview && returns.fetchStatus !== "idle");
   const devices = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, enabled: !!current, staleTime: 0 });
   const choose = !!devices.data?.length && !devices.data.some(r => r.id === register?.id && r.active);
   const [dialog, setDialog] = useState<"open" | "close" | "movement" | "history" | "register" | "review" | null>(null);
@@ -129,6 +133,8 @@ export default function CashSessionsPage() {
           api.cashSessions.addEvent(input.id, { ...input.draft, idempotencyKey, approvalToken: input.approvalToken }));
       }
       if (cardBlocked) throw new Error("card-return/pending");
+      if (returnBlocked) throw new Error("return/pending");
+      if (checkingClose || !stats.isSuccess || !stats.data?.review) throw new Error(t("drawer.unsettled"));
       if (!current || unresolvedCount(current.storeId) !== 0 || unsettledTicket(ticketScope(current.storeId, user!.id, register?.id))) throw new Error(t("drawer.unsettled"));
       return api.cashSessions.close(input.id, { ...input.draft, approvalToken: input.approvalToken });
     },
@@ -241,7 +247,7 @@ export default function CashSessionsPage() {
             <div className="flex flex-wrap gap-2">
               {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
                 {!restricted && <Button variant="outline" data-testid="cash-movement" disabled={!ready || busy || !!pendingMove || unresolved == null} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>}
-                <Button size="lg" disabled={!ready || busy || !!warning || returnBlocked} onClick={() => open("close")}>{t("session.close")}</Button>
+                <Button size="lg" disabled={!ready || busy || checkingClose || !!warning || returnBlocked} onClick={() => open("close")}>{t("session.close")}</Button>
               </>}
             </div>
           </div>
@@ -280,7 +286,7 @@ export default function CashSessionsPage() {
         onSubmit={(openingFloat, notes) => opening.mutate({ openingFloat, notes })} submitting={opening.isPending} />}
       {dialog === "register" && choose && <OpenSessionDialog open onClose={() => open(null)} />}
       {dialog === "close" && current && count?.id === current.id && <CloseDialog key={current.id} stats={count.stats} busy={busy || stats.isFetching} onCancel={() => open(null)}
-        blocked={!!warning || !ready || returnBlocked} error={warning ?? (cardBlocked ? t("cardReturn.pending") : returnBlocked ? t("collection.pending") : stats.isError ? t("ledger.retry") : post.error
+        blocked={!!warning || !ready || checkingClose || returnBlocked} error={warning ?? (cardBlocked ? t("cardReturn.pending") : returnBlocked ? t("collection.pending") : stats.isError ? t("ledger.retry") : post.error
           ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error)
           : count.changed ? t("drawer.changed") : undefined)}
         onSubmit={draft => submit({ type: "close", draft })} />}
