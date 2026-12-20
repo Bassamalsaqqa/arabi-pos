@@ -54,11 +54,11 @@ const groups: Group[] = [
 ];
 
 function ShopLinks({ onClose }: { onClose?: () => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { store } = useStore();
   const { abilities, user, register } = useAuth();
   const sidebar = store?.settings?.sidebar ?? store?.sidebar;
-  const name = sidebar?.displayName || store?.name || t("app.name");
+  const name = (locale === "ar" && store?.nameAr && (!sidebar?.displayName || sidebar.displayName === store.name) ? store.nameAr : sidebar?.displayName || store?.name) || t("app.name");
   const tagline = sidebar?.tagline || store?.businessType;
   const logo = sidebar?.logoUrl || store?.logoUrl;
   const initials = sidebar?.logoPlaceholder || sidebar?.logoInitials || name.slice(0, 2).toUpperCase();

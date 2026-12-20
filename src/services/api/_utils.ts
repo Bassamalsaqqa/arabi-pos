@@ -1,3 +1,4 @@
+import { SESSION_KEYS } from "../session";
 // Tiny helpers shared by all mock api modules.
 // Simulates network latency and provides a uid generator.
 
@@ -9,17 +10,7 @@ export const delay = (ms = 180) => new Promise((r) => setTimeout(r, ms));
 export const uid = (prefix = "id") =>
   `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
-// ---------------------------------------------------------------------------
-// SaaS session helpers — replace the old hardcoded "store_1".
-// All values live in localStorage so a page reload preserves the session.
-// ---------------------------------------------------------------------------
-
-export const SESSION_KEYS = {
-  tenant: "pos.currentTenantId",
-  store: "pos.currentStoreId",
-  user: "pos.currentUserId",
-  rememberedCompany: "pos.rememberedCompanyCode",
-} as const;
+export { SESSION_KEYS } from "../session";
 
 function ls(): Storage | null {
   return typeof window !== "undefined" ? window.localStorage : null;

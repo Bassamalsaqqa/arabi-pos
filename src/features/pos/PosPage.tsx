@@ -294,7 +294,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       </Dialog>}
       {heldOpen && held.isSuccess && <HeldCartsDialog open heldCarts={held.data ?? []} onClose={() => setHeldOpen(false)}
         onResume={id => { if (!resume.isPending) resume.mutate(id); }} onCancel={id => { if (!cancel.isPending) cancel.mutate(id); }} />}
-      {approval && <ManagerApprovalDialog action="pos.discount" open onClose={() => setApproval(null)}
+      {approval && <ManagerApprovalDialog action="pos.discount" summary={[t("pos.discount"), money(discount)].join(" · ")} onClose={() => setApproval(null)}
         onApproved={grant => {
           setApproval(null);
           if (approval === "hold") hold.submit(grant.token);

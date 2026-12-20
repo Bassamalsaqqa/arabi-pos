@@ -1,120 +1,70 @@
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronRight, LogOut } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
-import { useI18n } from "@/i18n/I18nProvider";
+import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Store as StoreIcon, MapPin, ChevronRight, LogOut } from "lucide-react";
-import type { Store, Tenant } from "@/types";
-import type { TranslationKey } from "@/i18n/dictionaries";
-
-function branchTypeKey(b?: Store["branchType"]): TranslationKey {
-  switch (b) {
-    case "main": return "branch.main";
-    case "market": return "branch.market";
-    case "cafe": return "branch.cafe";
-    case "warehouse": return "branch.warehouse";
-    default: return "branch.other";
-  }
-}
-
-function TenantChips({ tenant, t }: { tenant: Tenant; t: (k: TranslationKey) => string }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Badge variant="secondary">{t(`tenant.plan.${tenant.plan}` as TranslationKey)}</Badge>
-      <Badge variant={tenant.status === "active" ? "default" : tenant.status === "suspended" ? "destructive" : "secondary"}>
-        {t(`tenant.status.${tenant.status}` as TranslationKey)}
-      </Badge>
-      {tenant.billingMode === "manual" && <Badge variant="outline">{t("tenant.billing.manual")}</Badge>}
-    </div>
-  );
-}
+import { useI18n } from "@/i18n/I18nProvider";
+import { catalogName } from "@/utils/catalog";
+import { AccessLayout } from "./AccessLayout";
 
 export default function SelectStorePage() {
-  const { user, tenant, stores, selectedStore, selectStore, logout, loading } = useAuth();
+  const { tenant, stores, selectedStore, selectStore, logout, refreshSession } = useAuth();
+  const { status, retry } = useNetworkStatus();
   const { t, locale } = useI18n();
   const navigate = useNavigate();
-
-  // Auto-select if exactly one branch
-  useEffect(() => {
-    if (loading) return;
-    if (!user) {
-      navigate("/login", { replace: true });
-      return;
+  const { state } = useLocation();
+  const [pending, setPending] = useState<string>();
+  const [error, setError] = useState("");
+  const tried = useRef(false);
+  const target = /^\/(?!\/|admin|login|select-store)/.test(state?.destination) ? state.destination : "/pos";
+  const pick = async (id: string) => {
+    if (pending) return;
+    setPending(id);
+    setError("");
+    try {
+      if (id !== selectedStore?.id) {
+        if (status === "offline") await retry();
+        await selectStore(id);
+      }
+      navigate(target, { replace: true });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "";
+      setError([t("auth.counted"), t("pos.storageFailed")].includes(message) ? message : t("auth.switchFailure"));
+    } finally {
+      setPending(undefined);
     }
-    if (stores.length === 1 && !selectedStore) {
-      selectStore(stores[0].id).then(() => navigate("/pos", { replace: true }));
-    } else if (selectedStore) {
-      navigate("/pos", { replace: true });
-    }
-  }, [user, stores, selectedStore, loading, selectStore, navigate]);
-
-  if (loading || !user || !tenant) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-muted border-t-primary" />
-      </div>
-    );
-  }
-
-  const handlePick = async (id: string) => {
-    await selectStore(id);
-    navigate("/pos", { replace: true });
   };
+  useEffect(() => {
+    if (tried.current || stores.length !== 1) return;
+    tried.current = true;
+    void pick(stores[0].id);
+  });
+  if (!tenant) return null;
 
-  const tenantName = locale === "ar" && tenant.nameAr ? tenant.nameAr : tenant.name;
-
-  return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-6">
-      <div className="w-full max-w-3xl">
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">
-              {t("login.businessAccount")}
-            </div>
-            <h1 className="text-2xl font-bold">{tenantName}</h1>
-            <div className="mt-2"><TenantChips tenant={tenant} t={t} /></div>
-          </div>
-          <Button variant="ghost" size="sm" onClick={async () => { await logout(); navigate("/login"); }} className="gap-2">
-            <LogOut className="h-4 w-4" /> {t("nav.logout")}
-          </Button>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-6 shadow-sm">
-          <div className="mb-4">
-            <h2 className="text-lg font-semibold">{t("branch.select")}</h2>
-            <p className="text-sm text-muted-foreground">{t("branch.choose")}</p>
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-3">
-            {stores.map((s) => {
-              const name = locale === "ar" && s.nameAr ? s.nameAr : s.name;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => handlePick(s.id)}
-                  className="group text-start rounded-xl border bg-background hover:border-primary hover:shadow-md transition-all p-4 flex items-start gap-3"
-                >
-                  <div className="h-11 w-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    <StoreIcon className="h-5 w-5" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="font-semibold truncate">{name}</div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <Badge variant="outline" className="text-[10px]">{t(branchTypeKey(s.branchType))}</Badge>
-                      {s.address && (
-                        <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" />{s.address}</span>
-                      )}
-                    </div>
-                  </div>
-                  <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-primary rtl:rotate-180 shrink-0 self-center" />
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  return <AccessLayout>
+    <h1 className="break-words text-2xl font-bold">{catalogName(tenant, locale)}</h1>
+    <h2 className="mb-3 mt-1 text-muted-foreground">{t("branch.choose")}</h2>
+    {error && <p role="alert" className="mb-3 font-medium text-destructive">{error}</p>}
+    {!stores.length ? <div className="grid gap-3">
+      <p role="alert">{t("login.noBranch")}</p>
+      <Button variant="outline" onClick={() => void refreshSession().catch(() => undefined)}>{t("common.retry")}</Button>
+    </div> : <div className="divide-y border-y">
+      {stores.map(branch => {
+        const active = branch.id === selectedStore?.id;
+        return <button key={branch.id} type="button" className="flex min-h-16 w-full items-center gap-3 py-3 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => pick(branch.id)} disabled={!!pending} aria-current={active ? "true" : undefined}>
+          <span className="min-w-0 flex-1 break-words">
+            <span className="block text-lg font-semibold">{catalogName(branch, locale)}</span>
+            {branch.address && <span className="block text-sm text-muted-foreground">{branch.address}</span>}
+          </span>
+          {pending === branch.id ? <span role="status">{t("common.loading")}</span>
+            : active ? <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
+              <Check aria-hidden className="size-5" />{t("login.current")}
+            </span> : <ChevronRight aria-hidden className="size-5 shrink-0 rtl:rotate-180" />}
+        </button>;
+      })}
+    </div>}
+    <Button className="mt-4" variant="ghost" disabled={!!pending} onClick={() => void logout()}><LogOut />{t("nav.logout")}</Button>
+  </AccessLayout>;
 }

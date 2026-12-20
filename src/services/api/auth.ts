@@ -2,19 +2,8 @@ import type { AuthSession, Store, Tenant, User } from "@/types";
 import { stores, tenants, users } from "./mockData";
 import { SESSION_KEYS, ok } from "./_utils";
 
-export class TenantSuspendedError extends Error {
-  constructor() {
-    super("auth/tenant-suspended");
-    this.name = "TenantSuspendedError";
-  }
-}
-
-export class InvalidCredentialsError extends Error {
-  constructor() {
-    super("auth/invalid-credentials");
-    this.name = "InvalidCredentialsError";
-  }
-}
+import { InvalidCredentialsError, TenantSuspendedError } from "../session";
+export { InvalidCredentialsError, TenantSuspendedError } from "../session";
 
 function ls(): Storage | null {
   return typeof window !== "undefined" ? window.localStorage : null;

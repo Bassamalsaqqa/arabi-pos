@@ -14,6 +14,8 @@ interface AuthContextValue {
   abilities: string[];
   register: Register | null;
   loading: boolean;
+  unavailable: boolean;
+  signedOut: boolean;
   login: (companyCode: string, username: string, password: string, rememberCompany?: boolean) => Promise<AuthSession>;
   logout: () => Promise<void>;
   selectStore: (storeId: string) => Promise<AuthSession>;
@@ -27,23 +29,32 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
   const { t } = useI18n();
   const generation = useRef(0);
   const apply = useCallback((value: AuthSession | null) => {
     generation.current++;
     setPreferenceScope(value);
     setSession(value);
+    if (value) setSignedOut(false);
+    setUnavailable(false);
   }, []);
 
   const refreshSession = useCallback(async () => {
     const id = ++generation.current;
-    const value = await api.auth.current();
-    if (generation.current === id) apply(value);
+    try {
+      const value = await api.auth.current();
+      if (generation.current === id) apply(value);
+    } catch (error) {
+      if (generation.current === id) setUnavailable(true);
+      throw error;
+    }
   }, [apply]);
 
   useEffect(() => {
     void refreshSession().catch(() => undefined).finally(() => setLoading(false));
-    const expire = () => apply(null);
+    const expire = () => { setSignedOut(true); apply(null); };
     window.addEventListener("pos:merchant-expired", expire);
     return () => window.removeEventListener("pos:merchant-expired", expire);
   }, [apply, refreshSession]);
@@ -68,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try { await api.auth.logout(); }
     catch { toast.error(t("auth.localLogout")); }
-    finally { apply(null); }
+    finally { setSignedOut(true); apply(null); }
   }, [apply, t]);
 
   const selectStore = useCallback(async (storeId: string) => {
@@ -99,13 +110,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     abilities: session?.abilities ?? [],
     register: session?.register ?? null,
     loading,
+    unavailable,
+    signedOut,
     login,
     logout,
     selectStore,
     refreshSession,
     selectRegister,
     switchStaff,
-  }), [session, loading, login, logout, selectStore, refreshSession, selectRegister, switchStaff]);
+  }), [session, loading, unavailable, signedOut, login, logout, selectStore, refreshSession, selectRegister, switchStaff]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

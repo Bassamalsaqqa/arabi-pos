@@ -11,6 +11,7 @@ use App\Support\RoleAbilities;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -53,7 +54,8 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user()->load(['tenant', 'stores']);
+        $user = $request->user();
+        $user->load(['tenant', 'stores' => fn ($query) => $query->where('stores.tenant_id', $user->tenant_id)]);
         $selected = $this->selectedStore($request, $user);
 
         return response()->json(['data' => $this->session($user, $user->tenant, $user->stores, $selected)]);
@@ -61,7 +63,10 @@ class AuthController extends Controller
 
     public function stores(Request $request): JsonResponse
     {
-        return response()->json(['data' => $request->user()->stores()->get()->map(fn (Store $store) => $this->storeData($store))->values()]);
+        $user = $request->user();
+        $stores = $user->stores()->where('stores.tenant_id', $user->tenant_id)->get();
+
+        return response()->json(['data' => $stores->map(fn (Store $store) => $this->storeData($store))->values()]);
     }
 
     public function selectStore(Request $request): JsonResponse
@@ -76,12 +81,18 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $user->currentAccessToken()->forceFill([
-            'abilities' => $this->tokenAbilities($store),
-            'register_id' => null,
-        ])->save();
+        // A slow request from the previous branch must never inherit the new branch.
+        return DB::transaction(function () use ($user, $store) {
+            $revoked = $user->tokens()->whereKey($user->currentAccessToken()->getKey())->delete();
+            abort_unless($revoked === 1, 401);
+            $stores = $user->stores()->where('stores.tenant_id', $user->tenant_id)->get();
+            $selected = $stores->firstWhere('id', $store->id);
+            abort_unless($selected, 403);
+            $issued = $user->createToken('pos-client', $this->tokenAbilities($selected));
+            $user->withAccessToken($issued->accessToken);
 
-        return $this->me($request);
+            return response()->json(['data' => $this->session($user, $user->tenant, $stores, $selected, $issued->plainTextToken)]);
+        }, 3);
     }
 
     public function logout(Request $request): JsonResponse

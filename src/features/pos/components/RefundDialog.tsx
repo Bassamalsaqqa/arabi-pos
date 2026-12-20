@@ -26,7 +26,7 @@ interface RefundDialogProps {
   onClose: () => void;
   sessionId?: string;
   cashierId?: string;
-  onSubmit: (input: CreateRefundInput) => void;
+  onSubmit: (input: CreateRefundInput, amount: number) => void;
   submitting?: boolean;
   failure?: string;
 }
@@ -106,7 +106,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting
     onSubmit({
       ...input, quoteId: result.quoteId,
       ...(card ? { terminalConfirmed: true, terminalReference: verified.terminalReference.trim() || undefined } : {}),
-    });
+    }, result.amountCents / 100);
   };
   return (
     <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>

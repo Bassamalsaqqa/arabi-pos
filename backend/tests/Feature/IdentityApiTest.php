@@ -7,6 +7,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Support\RoleAbilities;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -64,15 +65,32 @@ class IdentityApiTest extends TestCase
             ->assertJsonPath('error.code', 'store_not_allowed');
     }
 
+    public function test_a_mistaken_foreign_store_link_is_excluded_from_discovery_and_session_refresh(): void
+    {
+        [$tenant, $user, $store] = $this->identity('manager');
+        [, , $foreign] = $this->identity('owner', 'other-company');
+        $user->stores()->attach($foreign, ['role' => 'owner']);
+        $token = $this->login($tenant, $user);
+        $this->withToken($token)->getJson('/api/v1/auth/stores')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $store->id);
+        $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonCount(1, 'data.stores')
+            ->assertJsonPath('data.user.storeIds', [$store->id]);
+    }
+
     public function test_selected_store_context_scopes_reads_and_writes(): void
     {
         [$tenant, $user, $first, $second] = $this->identity('owner');
         $user->stores()->attach($second, ['role' => 'owner']);
         $token = $this->login($tenant, $user);
 
-        $this->withToken($token)->postJson('/api/v1/auth/select-store', ['storeId' => $second->id])
+        $prior = $token;
+        $token = $this->withToken($prior)->postJson('/api/v1/auth/select-store', ['storeId' => $second->id])
             ->assertOk()
-            ->assertJsonPath('data.selectedStore.id', $second->id);
+            ->assertJsonPath('data.selectedStore.id', $second->id)->assertJsonStructure(['data' => ['token']])->json('data.token');
+        $this->assertNotSame($prior, $token);
+        Auth::forgetGuards();
+        $this->withToken($prior)->patchJson('/api/v1/store', ['name' => 'Late write'])->assertUnauthorized();
+        Auth::forgetGuards();
 
         $this->withToken($token)->getJson('/api/v1/store')
             ->assertOk()

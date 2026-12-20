@@ -20,7 +20,7 @@ import { ApiError } from "@/services/http";
 import type { Order } from "@/types";
 import type { ReceiptAction } from "./ReceiptList";
 
-type Command = { action: "pos.refund"; input: CreateRefundInput } | { action: "pos.void"; input: VoidOrderInput };
+type Command = { action: "pos.refund"; input: CreateRefundInput; amount: number } | { action: "pos.void"; input: VoidOrderInput };
 
 export function ReceiptActions({ selection, sessionId, onClose }: {
   selection: ReceiptAction;
@@ -88,7 +88,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   return <>
     {selection.kind === "refund"
       ? <RefundDialog open order={order} sessionId={sessionId} cashierId={user?.id} onClose={close}
-        onSubmit={input => request({ action: "pos.refund", input })} submitting={submit.isPending} failure={error} />
+        onSubmit={(input, amount) => request({ action: "pos.refund", input, amount })} submitting={submit.isPending} failure={error} />
       : <Dialog open onOpenChange={open => !open && close()}>
         <DialogContent>
           <DialogHeader>
@@ -112,7 +112,9 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-    {approval && <ManagerApprovalDialog action={approval.action} open onClose={() => setApproval(undefined)}
+    {approval && <ManagerApprovalDialog action={approval.action}
+      summary={approval.action === "pos.refund" ? [t("orders.return.mode.refund"), order.receiptNumber, money(approval.amount)].join(" · ") :
+        [t("orders.void"), order.receiptNumber, money(order.total), approval.input.reason].join(" · ")} onClose={() => setApproval(undefined)}
       onApproved={grant => {
         if (approval.action === grant.action) submit.mutate({ ...approval, approvalToken: grant.token });
         setApproval(undefined);

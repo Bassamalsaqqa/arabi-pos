@@ -18,7 +18,7 @@ class InventoryTransferApiTest extends TestCase
     {
         [$source, $destination, $token] = $this->merchantWithTwoStores();
         [$sourceProduct, $destinationProduct] = $this->matchingProducts($source, $destination);
-        $this->selectStore($token, $source);
+        $token = $this->selectStore($token, $source);
 
         $transfer = $this->withToken($token)->postJson('/api/v1/inventory-transfers', [
             'destinationStoreId' => $destination->id,
@@ -39,7 +39,7 @@ class InventoryTransferApiTest extends TestCase
         $this->assertDatabaseHas('products', ['id' => $destinationProduct->id, 'stock_qty' => 2]);
         $this->assertDatabaseHas('stock_movements', ['product_id' => $sourceProduct->id, 'reason' => 'transfer_out', 'delta' => -6]);
 
-        $this->selectStore($token, $destination);
+        $token = $this->selectStore($token, $destination);
         $this->withToken($token)->getJson('/api/v1/inventory-transfers')
             ->assertOk()
             ->assertJsonCount(1, 'data')
@@ -84,7 +84,7 @@ class InventoryTransferApiTest extends TestCase
             'price' => 3, 'cost' => 1, 'active' => true, 'track_stock' => true,
             'stock_qty' => 5, 'low_stock_threshold' => 1, 'unit' => 'piece', 'product_type' => 'retail_item',
         ]);
-        $this->selectStore($token, $source);
+        $token = $this->selectStore($token, $source);
         $transfer = $this->withToken($token)->postJson('/api/v1/inventory-transfers', [
             'destinationStoreId' => $destination->id,
             'items' => [['productId' => $sourceProduct->id, 'quantity' => 2]],
@@ -96,11 +96,11 @@ class InventoryTransferApiTest extends TestCase
             ->assertJsonStructure(['error' => ['fields' => ['items']]]);
         $this->assertDatabaseHas('products', ['id' => $sourceProduct->id, 'stock_qty' => 5]);
 
-        $this->selectStore($foreignToken, $foreignSource);
+        $foreignToken = $this->selectStore($foreignToken, $foreignSource);
         $this->withToken($foreignToken)->getJson('/api/v1/inventory-transfers')->assertOk()->assertJsonCount(0, 'data');
         $this->withToken($foreignToken)->postJson("/api/v1/inventory-transfers/{$transfer['id']}/send")->assertNotFound();
 
-        $this->selectStore($token, $source);
+        $token = $this->selectStore($token, $source);
         $this->withToken($token)->postJson("/api/v1/inventory-transfers/{$transfer['id']}/cancel")
             ->assertOk()->assertJsonPath('data.status', 'cancelled');
     }
@@ -114,7 +114,7 @@ class InventoryTransferApiTest extends TestCase
             'price' => 2, 'cost' => 1, 'active' => true, 'track_stock' => true,
             'stock_qty' => 5, 'low_stock_threshold' => 1, 'unit' => 'piece', 'product_type' => 'retail_item',
         ]);
-        $this->selectStore($token, $source);
+        $token = $this->selectStore($token, $source);
 
         $this->withToken($token)->postJson('/api/v1/inventory-transfers', [
             'destinationStoreId' => $inaccessible->id,
@@ -158,9 +158,12 @@ class InventoryTransferApiTest extends TestCase
         ];
     }
 
-    private function selectStore(string $token, Store $store): void
+    private function selectStore(string $token, Store $store): string
     {
         Auth::forgetGuards();
-        $this->withToken($token)->postJson('/api/v1/auth/select-store', ['storeId' => $store->id])->assertOk();
+        $selected = $this->withToken($token)->postJson('/api/v1/auth/select-store', ['storeId' => $store->id])->assertOk()->json('data.token');
+        Auth::forgetGuards();
+
+        return $selected;
     }
 }

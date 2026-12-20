@@ -75,7 +75,7 @@ Invariants:
 - Reject inactive users.
 - Return JSON errors for invalid credentials.
 - Laravel returns a Sanctum bearer token. The frontend stores it in
-  `sessionStorage`; successful PIN switching rotates it.
+  `sessionStorage`; successful PIN and branch switches rotate it.
 
 ### POST `/api/v1/auth/logout`
 
@@ -96,6 +96,11 @@ AuthSession
 ```
 
 `AuthSession.register` is the active token-bound register or `null`.
+
+### Branch access
+
+- `GET /api/v1/auth/stores` lists active stores the current user can access in the same company.
+- `POST /api/v1/auth/select-store` with `{ storeId }` returns a fresh `AuthSession & { token }`. The old token is revoked on success.
 
 ## Registers, Staff PINs, And Approvals
 

@@ -80,6 +80,17 @@ export default function CashSessionsPage() {
   const displayDate = (date: string) => formatDateTime(date, locale, store?.settings?.localization.timezone);
   const past = history.data?.filter(s => s.status === "closed") ?? [];
   const figures = stats.data;
+  const approvalText = () => {
+    if (!approval) return "";
+    if (approval.type === "close") {
+      const { closingAmount, denominations, varianceReason } = approval.draft;
+      const amount = closingAmount ?? (denominations ?? []).reduce((n, d) => n + Math.round(d.value * 100) * d.count, 0) / 100;
+      return [t("session.close"), money(amount), varianceReason].filter(Boolean).join(" · ");
+    }
+    const { type, direction, amount, reasonCode } = approval.draft;
+    const label = ({ pay_in: "ledger.payIn", pay_out: "ledger.payOut", correction: "ledger.correction", safe_drop: "ledger.drop" }) as const;
+    return [t(label[type]), money(type === "correction" && direction === "out" ? -amount : amount), reasonCode].join(" · ");
+  };
   const busy = post.isPending || !!approval;
   const ready = figures && !stats.isError && !devices.isError && devices.isSuccess && !choose;
   return (
@@ -146,10 +157,10 @@ export default function CashSessionsPage() {
         onSubmit={draft => submit({ type: "close", draft })} />}
       {dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}
-      <ManagerApprovalDialog open={!!approval} action="cash.adjust" onClose={() => setApproval(null)} onApproved={grant => {
+      {approval && <ManagerApprovalDialog summary={approvalText()} action="cash.adjust" onClose={() => setApproval(null)} onApproved={grant => {
         if (approval && current?.id === approval.id) post.mutate({ ...approval, approvalToken: grant.token });
         setApproval(null);
-      }} />
+      }} />}
       {report && <ShiftReportDialog id={report} onClose={() => setReport(undefined)} />}
     </PageContainer>
   );

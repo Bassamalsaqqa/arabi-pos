@@ -7,6 +7,7 @@ The first pass covers exact amounts, cumulative refund quotes, bilingual receipt
 Three local migrations link drawer documents, backfill attributable cash entries and snapshot collection receipts. Openings require an idempotency key. Existing debt payments without tender evidence stay unclassified. The mixed-day API test balances at ₪135.00 and verifies the next shift at zero.
 The drawer, supplier bills, expenses and customer accounts now share scoped retry handling. Collection copies use the saved receipt and reversals retain their source.
 Owner reports share the store day and signed entries with receipt search and the accountant CSV. Check frozen receipt details, separate matching amounts for split payments and prior-day voids. New posting snapshots require migrations before deploying the UI.
+Switching branch replaces the access token and clears the old branch’s data. Test inactive staff, lost access and expired approval before opening another till.
 Use `npm run test:e2e` with the private SQLite fixture, then the release checklist. Hardware, fiscal documents, offline sales and provider activation remain outside this local review.
 
 ## Last documented production state · 16 August 2026

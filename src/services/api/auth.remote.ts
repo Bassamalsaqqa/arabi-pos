@@ -1,8 +1,7 @@
 import type { AuthSession } from "@/types";
 import { authTokens } from "@/services/authTokens";
 import { ApiError, apiRequest } from "@/services/http";
-import { InvalidCredentialsError, TenantSuspendedError } from "./auth";
-import { SESSION_KEYS } from "./_utils";
+import { InvalidCredentialsError, TenantSuspendedError, SESSION_KEYS } from "../session";
 
 type LoginResponse = AuthSession & { token: string };
 
@@ -41,20 +40,29 @@ export const remoteAuthApi = {
     return { ok: true };
   },
   current: async () => {
-    if (!authTokens.get("merchant")) return null;
+    const token = authTokens.get("merchant");
+    if (!token) return null;
     try {
       return await apiRequest<AuthSession>("auth/me", { auth: "merchant" });
     } catch (error) {
       if (error instanceof ApiError && [401, 403].includes(error.status)) {
-        authTokens.clear("merchant");
+        if (authTokens.get("merchant") === token) authTokens.clear("merchant");
         return null;
       }
       throw error;
     }
   },
-  selectStore: (storeId: string) => apiRequest<AuthSession>("auth/select-store", {
-    method: "POST", body: { storeId }, auth: "merchant",
-  }),
+  selectStore: async (storeId: string) => {
+    const previous = authTokens.get("merchant");
+    const { token, ...session } = await apiRequest<LoginResponse>("auth/select-store", {
+      method: "POST", body: { storeId }, auth: "merchant",
+    });
+    if (!token || authTokens.get("merchant") !== previous || session.selectedStore?.id !== storeId) {
+      throw new Error("Branch session changed");
+    }
+    authTokens.set("merchant", token);
+    return session;
+  },
   listMyStores: () => apiRequest<AuthSession["stores"]>("auth/stores", { auth: "merchant" }),
   rememberedCompanyCode: (): string | null => localStorageOrNull()?.getItem(SESSION_KEYS.rememberedCompany) ?? null,
 };
