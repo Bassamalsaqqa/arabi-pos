@@ -113,6 +113,7 @@ class DrawerAccountingTest extends TestCase
     public function test_expense_history_and_reversal_both_observe_the_same_closed_period(): void
     {
         [$store, , $token] = $this->fixture();
+        $this->freezeTime();
         $id = $this->openSession($token)['id'];
         $path = '/api/v1/expenses';
         $ids = [];
@@ -131,7 +132,7 @@ class DrawerAccountingTest extends TestCase
             $this->deleteJson($path.'/'.$expenseId, ['reason' => 'Recheck after close'])
                 ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expensePeriod']]]);
         }
-        $this->travel(2)->seconds();
+        // A new expense after closing may share the same second in MySQL.
         $after = $this->postJson($path, [
             'category' => 'New delivery', 'amount' => 2.75, 'paymentMethod' => 'card', 'reference' => 'E-2',
         ], ['Idempotency-Key' => 'after'])->assertCreated()->assertJsonPath('data.canReverse', true)->json('data.id');

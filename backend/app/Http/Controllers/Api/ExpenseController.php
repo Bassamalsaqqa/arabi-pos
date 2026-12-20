@@ -62,6 +62,8 @@ class ExpenseController extends Controller
             $expense = $store->expenses()->create([
                 'currency' => $store->currency,
                 'cash_session_id' => $session?->id,
+                // Timestamps have second precision. A later card expense can share the second of a close.
+                'closed_sessions_at_posting' => $session ? null : $store->cashSessions()->whereNotNull('closed_at')->count(),
                 'idempotency_key' => $key, 'request_hash' => $hash, 'reference' => $data['reference'] ?? null,
                 'created_by_user_id' => $request->user()->id,
                 'category' => trim($data['category']),
@@ -126,13 +128,15 @@ class ExpenseController extends Controller
     private function reversalWindow(Store $store): \Closure
     {
         $period = $store->cashSessions()->toBase()
-            ->selectRaw("MAX(CASE WHEN status = 'open' THEN id END) AS active_id, MAX(closed_at) AS closed_through")->first();
+            ->selectRaw("MAX(CASE WHEN status = 'open' THEN id END) AS active_id, MAX(closed_at) AS closed_through, COUNT(closed_at) AS closes")->first();
         [$start, $end] = StoreTime::todayBoundsUtc($store);
 
         return static fn (Expense $expense): bool => ! $expense->trashed() && ($expense->payment_method === 'cash'
             ? $period->active_id !== null && $expense->cash_session_id === $period->active_id
             : $expense->created_at->betweenIncluded($start, $end)
-                && ($period->closed_through === null || $expense->created_at->toDateTimeString() > $period->closed_through));
+                && ($expense->closed_sessions_at_posting !== null
+                    ? $expense->closed_sessions_at_posting === (int) $period->closes
+                    : $period->closed_through === null || $expense->created_at->toDateTimeString() > $period->closed_through));
     }
 
     private function payload(Expense $expense, bool $canReverse): array

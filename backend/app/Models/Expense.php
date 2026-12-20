@@ -10,10 +10,10 @@ class Expense extends Model
 {
     use HasUlids, SoftDeletes;
 
-    protected $fillable = ['currency', 'reference', 'reversal_reason', 'reversed_by_user_id', 'idempotency_key', 'request_hash', 'store_id', 'cash_session_id', 'created_by_user_id', 'category', 'amount', 'payment_method', 'note'];
+    protected $fillable = ['closed_sessions_at_posting', 'currency', 'reference', 'reversal_reason', 'reversed_by_user_id', 'idempotency_key', 'request_hash', 'store_id', 'cash_session_id', 'created_by_user_id', 'category', 'amount', 'payment_method', 'note'];
 
     protected function casts(): array
     {
-        return ['amount' => 'float'];
+        return ['amount' => 'float', 'closed_sessions_at_posting' => 'integer'];
     }
 }
