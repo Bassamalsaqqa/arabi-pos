@@ -41,7 +41,7 @@ export default function StockCountsPage() {
   const rows = history.data?.pages.flatMap(page => page.rows);
   if (id) return <PageContainer>
     {query.data ?
-      <CountSheet key={id} count={query.data} canAdjust={adjust} onSaved={saved} onClose={() => select()}
+      <CountSheet key={id + "." + query.data.status} count={query.data} canAdjust={adjust} onSaved={saved} onClose={() => select()}
         refresh={async () => { await query.refetch({ throwOnError: true }); }} /> :
       <>
         <Button variant="ghost" onClick={() => select()}>{t("count.back")}</Button>

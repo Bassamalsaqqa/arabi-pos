@@ -105,7 +105,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <Button size="sm" variant="ghost" onClick={onClose} disabled={busy}><ArrowRight className="ltr:rotate-180" />{t("count.back")}</Button>
       <div className="flex items-center gap-1">{status}
-        <Button size="icon" variant="ghost" disabled={busy} onClick={reload} aria-label={t("drawer.refresh")}><RefreshCw /></Button></div>
+        <Button size="icon" variant="ghost" disabled={busy} onClick={reload} aria-label={t("count.refresh")}><RefreshCw /></Button></div>
     </div>
     <PageHeader title={count.name} divider={false} subtitle={t("count.progress", { done: count.items.length - missing, all: count.totalLines }) +
       " · " + t("count.onlyChanged") + " " + changedCount} />
@@ -131,7 +131,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     </div>}
     {editing && <p className="mb-3 text-sm text-muted-foreground">{t("count.scanHint")}</p>}
     <ul className="surface-panel divide-y">
-      {rows.slice(0, limit).map(({ item }) => <CountRow key={item.id} row={item} draft={drafts[item.id]}
+      {rows.slice(0, limit).map(({ item }) => <CountRow key={item.id} row={item} draft={editing ? drafts[item.id] : undefined}
         busy={busy} status={count.status} onChange={value => edits.update(item, value)} onRecount={() => {
           edits.clear([item.id]);
           save.reset();

@@ -823,6 +823,7 @@ const ar = {
   "collection.unpaid": "تحقّقت من السجل ولم يستلم الزبون أي مبلغ.",
   "collection.recorded": "سُجّل الإرجاع وتحدّث حساب الزبون.",
   "collection.released": "أُغلقت المراجعة دون تغيير الرصيد.",
+  "count.refresh": "تحديث الجرد",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -2252,6 +2253,7 @@ const en: Record<TranslationKey, string> = {
   "collection.unpaid": "I checked the record and verified that the customer received no money.",
   "collection.recorded": "Return recorded and customer balance updated.",
   "collection.released": "Review closed. The balance is unchanged.",
+  "count.refresh": "Refresh count",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

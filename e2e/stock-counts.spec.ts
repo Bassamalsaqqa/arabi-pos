@@ -3,7 +3,7 @@ import { accessibilityFailures } from "./accessibility";
 import { base, shop, visit } from "./shop";
 
 async function stock(request: APIRequestContext) {
-  const { session, headers } = await shop(request, "blank");
+  const { session, headers, owner } = await shop(request, "blank");
   const post = async (path: string, data: object) => {
     const response = await request.post(base + path, { data, headers: { ...headers, "Idempotency-Key": crypto.randomUUID() } });
     expect(response.ok(), await response.text()).toBeTruthy();
@@ -15,7 +15,7 @@ async function stock(request: APIRequestContext) {
   const sell = (quantity: number) => post("/orders", { cashSessionId: cash.id,
     items: [{ productId: product.id, quantity, modifiers: [] }],
     payments: [{ method: "cash", amount: quantity * 3, tenderedAmount: quantity * 3, changeAmount: 0 }] });
-  return { session, sell, post, headers, product };
+  return { session, sell, post, headers, product, owner };
 }
 
 for (const locale of ["ar", "en"] as const) {
@@ -153,3 +153,51 @@ test("a returned item remains visible after tracking was disabled at zero", asyn
   const result = await request.get(base + "/products/find-by-code?code=000510", { headers });
   expect((await result.json()).data).toMatchObject({ stockQty: 1, trackStock: true });
 });
+
+for (const locale of ["ar", "en"] as const) {
+  test("a manager reviews only the cashier’s submitted count after a refresh · " + locale, async ({ request, page, browser }) => {
+    const ar = locale === "ar";
+    const { post, headers, product, owner } = await stock(request);
+    async function employee(username: string, role: "manager" | "cashier") {
+      const password = "staff-count-8828";
+      await post("/users", { name: username, username, role, password });
+      return post("/auth/login", { companyCode: owner.companyCode, username, password });
+    }
+    const manager = await employee("lead", "manager");
+    const cashier = await employee("counter", "cashier");
+    const count = await post("/stock-counts", { type: "cycle", name: "Milk audit", productIds: [product.id] });
+    const path = "/stock-counts?count=" + count.id;
+    const counter = await browser.newPage({ viewport: { width: 360, height: 740 } });
+    const quantity = { name: ar ? /الفعلي.*حليب/ : /Counted.*Milk/ };
+    const approve = { name: ar ? "اعتماد الجرد" : "Approve count", exact: true };
+    const cancel = { name: ar ? "إلغاء الجرد" : "Cancel count", exact: true };
+    try {
+      await page.setViewportSize(ar ? { width: 360, height: 740 } : { width: 1280, height: 720 });
+      await visit(page, manager.token, path, locale);
+      await page.getByRole("textbox", quantity).fill("5");
+      if (ar) await page.getByRole("main").getByRole("combobox").selectOption("pending");
+      await visit(counter, cashier.token, path, locale);
+      await expect(counter.getByRole("button", cancel)).toHaveCount(0);
+      await counter.getByRole("textbox", quantity).fill("٨");
+      await counter.getByRole("button", { name: ar ? "حفظ العد" : "Save counts" }).click();
+      await counter.getByRole("button", { name: ar ? "إرسال للمراجعة" : "Submit for review" }).click();
+      await expect(counter.getByRole("main")).toContainText(ar ? "للمراجعة" : "In review");
+      await expect(counter.getByRole("button", approve)).toHaveCount(0);
+      await page.getByRole("button", { name: ar ? "تحديث الجرد" : "Refresh count" }).click();
+      await expect(page.getByRole("button", approve)).toBeEnabled();
+      const line = page.getByRole("main").getByRole("listitem").filter({ hasText: "000510" });
+      await expect(line).toBeVisible();
+      await expect(line.getByText(ar ? "الفرق" : "Difference", { exact: true }).locator("..").locator("dd")).toHaveText("-2");
+      await expect(line.getByText(ar ? "الفعلي" : "Counted", { exact: true }).locator("..").locator("dd")).toHaveText("8");
+      await expect(page.getByRole("button", cancel)).toBeEnabled();
+      expect(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.includes("pos.count.")))).toEqual([]);
+      if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/manager-review-" + locale + ".png" });
+      await page.getByRole("button", approve).click();
+      await page.getByRole("dialog").getByRole("button", approve).click();
+      await expect(page.getByRole("main")).toContainText(ar ? "معتمد" : "Approved");
+      const movements = await request.get(base + "/products/" + product.id + "/stock-movements", { headers });
+      expect((await movements.json()).data.filter((m: { referenceType: string }) => m.referenceType === "stock_count"))
+        .toMatchObject([{ delta: -2, balanceAfter: 8 }]);
+    } finally { await counter.close(); }
+  });
+}

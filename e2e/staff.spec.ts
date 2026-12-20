@@ -130,3 +130,62 @@ for (const locale of ["ar", "en"] as const) {
     await expect(page.getByTestId("counter-identity")).toContainText("REG-2");
   });
 }
+
+for (const locale of ["ar", "en"] as const) {
+  test("permission changes refresh navigation and direct routes after sign-in · " + locale, async ({ page, request }) => {
+    test.setTimeout(100_000);
+    const ar = locale === "ar";
+    const { headers, owner } = await shop(request, "blank");
+    const post = async (path: string, data: object) => {
+      const result = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+      expect(result.ok(), await result.text()).toBeTruthy();
+      return (await result.json()).data;
+    };
+    await post("/cash-sessions", { openingFloat: 0 });
+    const credentials = { username: "ranasale", companyCode: owner.companyCode, password: "Newtestpass14" };
+    const member = await post("/users", { name: "رنا", username: credentials.username, password: credentials.password, role: "cashier" });
+    const login = await post("/auth/login", credentials);
+    await page.setViewportSize(ar ? { width: 360, height: 740 } : { width: 1366, height: 768 });
+    await visit(page, login.token, "/pos", locale);
+    const changeRole = async (role: "manager" | "cashier") => {
+      const result = await request.patch(base + "/users/" + member.id, {
+        headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { role },
+      });
+      expect(result.ok(), await result.text()).toBeTruthy();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page).toHaveURL(/\/login$/);
+      for (const key of ["companyCode", "username", "password"] as const) await page.locator("#" + key).fill(credentials[key]);
+      await page.locator('button[type="submit"]').click();
+      await expect(page.locator(".till-products")).toBeVisible();
+    };
+    const routes = async (manager: boolean) => {
+      await page.goto("/stock-counts");
+      const main = page.getByRole("main");
+      await expect(main.getByRole("heading", { name: ar ? "جرد المخزون" : "Stock Counts" })).toBeVisible();
+      await expect(main.getByRole("button", { name: ar ? "جرد جديد" : "New count" })).toHaveCount(manager ? 1 : 0);
+      if (ar) await page.getByRole("button", { name: "المزيد" }).click();
+      const sidebar = ar ? page.getByRole("dialog") : page.locator("aside").first();
+      await expect(sidebar.locator('a[href="/stock-counts"]')).toBeVisible();
+      await expect(sidebar.locator('a[href="/users"], a[href="/settings"]')).toHaveCount(0);
+      await expect(sidebar.locator('a[href="/reports"]')).toHaveCount(manager ? 1 : 0);
+      if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + (manager ? "manager" : "cashier") + "-menu-" + locale + ".png" });
+      for (const path of ["/users", "/settings", "/reports"]) {
+        await page.goto(path);
+        if (manager && path === "/reports") {
+          await expect(main.getByRole("heading", { name: ar ? "تقرير المبيعات" : /Sales report/i }).first()).toBeVisible();
+        } else {
+          await expect(page).toHaveURL(/\/pos$/);
+          await expect(page.locator(".till-products")).toBeVisible();
+        }
+      }
+    };
+    await expect(page.locator(".till-products")).toBeVisible();
+    await routes(false);
+    await changeRole("manager");
+    await routes(true);
+    await changeRole("cashier");
+    await page.goto("/reports");
+    await expect(page).toHaveURL(/\/pos$/);
+    await expect(page.locator(".till-products")).toBeVisible();
+  });
+}
