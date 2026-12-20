@@ -2,11 +2,13 @@
 
 namespace App\Support;
 
+use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\StockMovement;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class StockService
@@ -42,11 +44,7 @@ class StockService
                     StockQuantity::check('delta', $locked->unit, $units);
                 }
             }
-            $balance = (StockQuantity::units($locked->stock_qty) + $units) / 1000;
-            if ($units === 0 || $balance < 0 || $balance >= 1000000000) {
-                throw ValidationException::withMessages(['delta' => ['The stock movement would make inventory negative.']]);
-            }
-
+            $balance = $this->balance(StockQuantity::units($locked->stock_qty), $units) / 1000;
             $locked->forceFill(['stock_qty' => $balance, 'stock_version' => $locked->stock_version + 1])->save();
 
             return StockMovement::create([
@@ -56,5 +54,76 @@ class StockService
                 'reference_type' => $referenceType, 'reference_id' => $referenceId,
             ]);
         });
+    }
+
+    /** Checkout has already locked these products in ID order in the sale transaction. */
+    public function recordSale(Order $order, User $actor, array $snapshots): void
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new \LogicException('Inventory must post with the sale.');
+        }
+        $changes = $movements = [];
+        foreach ($snapshots as $line) {
+            $product = $line['product'];
+            if (! $product->track_stock) {
+                continue;
+            }
+            if (! $product->active || $product->store_id !== $order->store_id) {
+                throw ValidationException::withMessages(['productId' => ['Choose an active product in the current store.']]);
+            }
+            $delta = -StockQuantity::units($line['quantity']);
+            StockQuantity::check('delta', $product->unit, $delta);
+            $id = $product->id;
+            $changes[$id] ??= ['units' => StockQuantity::units($product->stock_qty), 'initial' => $product->stock_version, 'count' => 0];
+            $units = $this->balance($changes[$id]['units'], $delta);
+            $changes[$id]['units'] = $units;
+            $changes[$id]['count']++;
+            $movements[] = [
+                'id' => strtolower((string) Str::ulid()), 'store_id' => $order->store_id, 'product_id' => $id,
+                'created_by_user_id' => $actor->id, 'delta' => $delta / 1000, 'balance_after' => $units / 1000,
+                'unit_cost_snapshot' => $line['unit_cost_snapshot'], 'reason' => 'sale', 'note' => 'Sale '.$order->receipt_number,
+                'reference_type' => 'order', 'reference_id' => $order->id,
+                'created_at' => $order->created_at, 'updated_at' => $order->created_at,
+            ];
+        }
+
+        // A product may occur on several lines with different modifiers. Keep
+        // each movement, but write its final balance and version only once.
+        foreach (array_chunk($changes, 100, true) as $batch) {
+            $this->updateBalances($order, $batch);
+        }
+        foreach (array_chunk($movements, 75) as $batch) {
+            DB::table('stock_movements')->insert($batch);
+        }
+    }
+
+    private function balance(int $before, int $delta): int
+    {
+        $after = $before + $delta;
+        if ($delta === 0 || $after < 0 || $after >= 1_000_000_000_000) {
+            throw ValidationException::withMessages(['delta' => ['The stock movement would make inventory negative.']]);
+        }
+
+        return $after;
+    }
+
+    private function updateBalances(Order $order, array $batch): void
+    {
+        $quantities = $versions = $guards = [];
+        foreach ($batch as $id => $row) {
+            array_push($quantities, $id, $row['units'] / 1000);
+            array_push($versions, $id, $row['initial'] + $row['count']);
+            array_push($guards, $id, $row['initial']);
+        }
+        $cases = str_repeat(' WHEN ? THEN ?', count($batch));
+        $ids = implode(', ', array_fill(0, count($batch), '?'));
+        $updated = DB::update("UPDATE products SET stock_qty = CASE id $cases END,
+            stock_version = CASE id $cases END, updated_at = ?
+            WHERE store_id = ? AND active = 1 AND track_stock = 1 AND deleted_at IS NULL AND id IN ($ids)
+            AND stock_version = CASE id $cases END",
+            [...$quantities, ...$versions, $order->created_at, $order->store_id, ...array_keys($batch), ...$guards]);
+        if ($updated !== count($batch)) {
+            throw ValidationException::withMessages(['productId' => ['Inventory changed. Check the ticket before retrying.']]);
+        }
     }
 }

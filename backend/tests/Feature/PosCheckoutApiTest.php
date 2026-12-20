@@ -9,6 +9,8 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class PosCheckoutApiTest extends TestCase
@@ -192,6 +194,155 @@ class PosCheckoutApiTest extends TestCase
         $product->update(['barcode' => '1234']);
         $this->withHeader('Idempotency-Key', 'changed-choice')->postJson('/api/v1/orders', $payload)->assertUnprocessable();
         $this->assertDatabaseCount('orders', 1);
+    }
+
+    public function test_large_modified_ticket_uses_bounded_writes_and_preserves_item_order_and_discount_snapshots(): void
+    {
+        [$store, $actor, $token, $first] = $this->fixture();
+        $session = $this->openSession($token);
+        $group = $store->modifierGroups()->create(['name' => 'Size', 'selection_type' => 'single', 'required' => true]);
+        $option = $group->options()->create(['name' => 'Large', 'name_ar' => 'كبير', 'price_delta' => 2]);
+        $products = [$first];
+        for ($i = 1; $i < 50; $i++) {
+            $product = $first->replicate();
+            $product->name = 'Coffee '.$i;
+            $product->track_stock = $i !== 25;
+            $product->stock_qty = $i === 25 ? 0 : 10;
+            $product->save();
+            $products[] = $product;
+        }
+        $group->products()->attach(array_column($products, 'id'));
+        $items = array_map(fn (Product $p) => ['productId' => $p->id, 'quantity' => 1, 'modifiers' => [[
+            'groupId' => $group->id, 'optionId' => $option->id, 'expectedDelta' => 2,
+        ]]], array_reverse($products));
+        $items[42]['discount'] = ['type' => 'fixed', 'value' => 0.50, 'reasonCode' => 'loyalty', 'reasonNote' => 'Stamp card'];
+        $payload = [
+            'cashSessionId' => $session['id'], 'items' => $items,
+            'orderDiscount' => ['type' => 'fixed', 'value' => 1.05, 'reasonCode' => 'promotion'],
+            'payments' => [['method' => 'cash', 'amount' => 598.45, 'tenderedAmount' => 600, 'changeAmount' => 1.55]],
+        ];
+        $statements = 0;
+        DB::listen(function ($query) use (&$statements) {
+            if (preg_match('/^\s*(insert|update|select).*?(products|stock_movements|order_items|order_item_modifiers)\b/is', $query->sql)) {
+                $statements++;
+            }
+        });
+        $reply = $this->withHeader('Idempotency-Key', 'batch')->postJson('/api/v1/orders', $payload)->assertCreated()
+            ->assertJsonPath('data.total', 598.45)->assertJsonPath('data.discount', 1.55)
+            ->assertJsonPath('data.items.42.lineDiscount', 0.5)->assertJsonPath('data.items.42.discount.reasonNote', 'Stamp card')
+            ->assertJsonPath('data.items.49.modifiers.0.nameAr', 'كبير')->json('data');
+        $checkoutStatements = $statements;
+        $this->assertSame(array_column($items, 'productId'), array_column($reply['items'], 'productId'));
+        $this->assertSame(50, count(array_unique(array_column($reply['items'], 'id'))));
+        $this->assertSame(155, array_sum(array_map(fn ($item) => (int) round($item['discountShare'] * 100), $reply['items'])));
+        $this->assertSame(49, $store->products()->where('stock_qty', 9)->where('stock_version', 1)->count());
+        $this->assertDatabaseCount('order_item_modifiers', 50);
+        $this->assertDatabaseCount('stock_movements', 49);
+        $this->assertDatabaseHas('stock_movements', ['store_id' => $store->id, 'created_by_user_id' => $actor->id, 'product_id' => $first->id,
+            'reference_type' => 'order', 'reference_id' => $reply['id'], 'reason' => 'sale', 'delta' => -1, 'balance_after' => 9, 'unit_cost_snapshot' => 4]);
+        $this->postJson('/api/v1/orders', $payload)->assertOk()->assertJsonPath('data', $reply);
+        $this->assertDatabaseCount('stock_movements', 49);
+        $this->assertLessThanOrEqual(15, $checkoutStatements, 'Avoid one product, line, modifier or inventory write per line.');
+    }
+
+    public function test_repeated_weighted_lines_keep_intermediate_balances_and_last_line_failure_rolls_back(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $product->update(['unit' => 'kg', 'stock_qty' => 1.125]);
+        $body = [
+            'cashSessionId' => $session['id'],
+            'items' => array_map(fn ($quantity) => ['productId' => $product->id, 'quantity' => $quantity], [0.125, 0.375, 0.626]),
+            'payments' => [['method' => 'card', 'amount' => 11.26, 'terminalConfirmed' => true]],
+        ];
+        $this->withHeader('Idempotency-Key', 'three')->postJson('/api/v1/orders', $body)->assertUnprocessable();
+        $this->assertDatabaseCount('order_items', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('store_receipt_sequences', 0);
+        $this->assertEquals(1.125, $product->fresh()->stock_qty);
+        $body['items'][2]['quantity'] = 0.625;
+        $body['payments'][0]['amount'] = 11.25;
+        $this->postJson('/api/v1/orders', $body)->assertCreated()->assertJsonPath('data.receiptNumber', 'R-000001');
+        $this->postJson('/api/v1/orders', $body)->assertOk();
+        $this->assertEquals([1, 0.625, 0], $product->stockMovements()->orderBy('id')->pluck('balance_after')->all());
+        $this->assertDatabaseHas('products', ['store_id' => $store->id, 'id' => $product->id, 'stock_qty' => 0, 'stock_version' => 3]);
+    }
+
+    public function test_a_scanned_line_keeps_its_position_after_a_tapped_line_for_holds_and_sales(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $other = $product->replicate();
+        $other->name = 'Tea';
+        $other->barcode = '012300';
+        $other->save();
+        $lines = [
+            ['productId' => $product->id, 'quantity' => 1, 'expectedUnit' => 'piece', 'modifiers' => []],
+            ['productId' => $other->id, 'quantity' => 1, 'expectedUnit' => 'piece', 'scannedCodes' => ['012300'], 'modifiers' => []],
+        ];
+        $data = ['items' => $lines, 'orderDiscount' => ['type' => 'fixed', 'value' => 0.01, 'reasonCode' => 'promotion']];
+        foreach (['orders', 'held-orders'] as $endpoint) {
+            $payload = $data + ($endpoint === 'orders' ? [
+                'cashSessionId' => $session['id'], 'payments' => [['method' => 'cash', 'amount' => 19.99, 'tenderedAmount' => 20, 'changeAmount' => 0.01]],
+            ] : ['paymentMethod' => 'cash']);
+            $response = $this->withHeader('Idempotency-Key', 'mixed-'.$endpoint)->postJson('/api/v1/'.$endpoint, $payload)->assertCreated();
+            $this->assertSame(['Coffee', 'Tea'], array_column($response->json('data.items'), 'name'));
+            $response->assertJsonPath('data.items.0.orderDiscountShare', 0.01);
+            unset($payload['items'][1]['expectedUnit'], $payload['items'][0]['expectedUnit']);
+            $response = $this->withHeader('Idempotency-Key', 'legacy-mixed-'.$endpoint)->postJson('/api/v1/'.$endpoint, $payload)->assertCreated();
+            $this->assertSame(['Coffee', 'Tea'], array_column($response->json('data.items'), 'name'));
+            $response->assertJsonPath('data.items.0.orderDiscountShare', 0.01);
+        }
+    }
+
+    public function test_the_largest_ticket_reconciles_across_multiple_item_balance_and_movement_batches(): void
+    {
+        [$store, , $token, $first] = $this->fixture();
+        $session = $this->openSession($token);
+        $products = [$first];
+        for ($i = 1; $i < 101; $i++) {
+            $next = $first->replicate();
+            $next->save();
+            $products[] = $next;
+        }
+        $items = array_map(fn ($i) => ['productId' => $products[$i % 101]->id, 'quantity' => 1], range(0, 199));
+        $body = ['cashSessionId' => $session['id'], 'items' => $items, 'payments' => [['method' => 'card', 'amount' => 2000, 'terminalConfirmed' => true]]];
+        $this->withHeader('Idempotency-Key', 'maximal')->postJson('/api/v1/orders', ['items' => [...$items, $items[0]]] + $body)->assertUnprocessable();
+        $this->postJson('/api/v1/orders', $body)->assertCreated()->assertJsonCount(200, 'data.items')
+            ->assertJsonPath('data.receiptNumber', 'R-000001')->assertJsonPath('data.items.199.productId', $products[98]->id);
+        $this->assertSame(99, $store->products()->where('stock_qty', 8)->where('stock_version', 2)->count());
+        $this->assertSame(2, $store->products()->where('stock_qty', 9)->where('stock_version', 1)->count());
+        $this->assertDatabaseCount('stock_movements', 200);
+        $this->assertDatabaseCount('order_items', 200);
+    }
+
+    public function test_optional_fields_are_checked_even_on_the_last_line_and_do_not_leave_partial_tickets(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $base = ['productId' => $product->id, 'quantity' => 1];
+        $payload = $this->orderPayload($session['id'], $product, 'cash');
+        foreach ([
+            ['productId' => null], ['quantity' => 0], ['expectedUnit' => null], ['expectedUnitPrice' => '0.001'],
+            ['modifiers' => [null]], ['modifiers' => [[]]], ['modifiers' => [['optionId' => 'abc']]],
+            ['chosenCodes' => [null]], ['scannedCodes' => ['']], ['scannedCodes' => ['1', '2', '3']],
+            ['discount' => ['value' => 1]], ['discount' => ['type' => 'fixed', 'reasonCode' => 'promotion', 'value' => '0.001']],
+        ] as $invalid) {
+            $payload['items'] = [$base, $invalid + $base];
+            $this->withHeader('Idempotency-Key', 'incomplete')->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+    public function test_a_hold_needs_product_and_quantity_even_if_a_line_only_contains_an_attachment(): void
+    {
+        [, , $token] = $this->fixture();
+        $this->call('POST', '/api/v1/held-orders', ['paymentMethod' => 'cash'], [],
+            ['items' => [['attachment' => UploadedFile::fake()->create('note.txt')]]],
+            ['HTTP_AUTHORIZATION' => 'Bearer '.$token, 'HTTP_ACCEPT' => 'application/json', 'HTTP_IDEMPOTENCY_KEY' => 'no-line'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['items.0.productId', 'items.0.quantity'], 'error.fields');
+        $this->assertDatabaseCount('held_orders', 0);
     }
 
     private function openSession(string $token): array

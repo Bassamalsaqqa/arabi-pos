@@ -79,7 +79,7 @@ class OrderController extends Controller
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $idempotencyKey = TicketInput::key($request);
         $data = $request->validate([
-            ...TicketInput::rules(),
+            ...TicketInput::rules($request),
             'cashSessionId' => ['required', 'string'],
             'heldOrderId' => ['nullable', 'string'],
             'heldClaimKey' => ['nullable', 'string', 'max:100'],

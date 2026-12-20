@@ -64,7 +64,7 @@ class HeldOrderController extends Controller
         }
         $key = TicketInput::key($request);
         $data = $request->validate([
-            ...TicketInput::rules(),
+            ...TicketInput::rules($request),
             'paymentMethod' => ['required', Rule::in(['cash', 'card', 'debt', 'store_credit'])],
         ]);
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));

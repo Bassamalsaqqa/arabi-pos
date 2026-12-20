@@ -6,11 +6,13 @@ use App\Models\BusinessAuditLog;
 use App\Models\CashSession;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
+use App\Models\Order;
 use App\Models\Store;
 use App\Models\StoreReceiptSequence;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CheckoutService
@@ -90,16 +92,8 @@ class CheckoutService
                 'note' => $input['note'] ?? $held?->note, 'refunded_amount' => 0,
             ]);
 
-            foreach ($itemSnapshots as $snapshot) {
-                $product = $snapshot['product'];
-                $item = $order->items()->create(Arr::except($snapshot, ['product', 'modifiers']));
-                foreach ($snapshot['modifiers'] as $modifier) {
-                    $item->modifiers()->create($modifier);
-                }
-                if ($product->track_stock) {
-                    $this->stock->adjust($product, -$snapshot['quantity'], 'sale', 'Sale '.$receipt, $user, 'order', $order->id);
-                }
-            }
+            $this->saveItems($order, $itemSnapshots);
+            $this->stock->recordSale($order, $user, $itemSnapshots);
 
             foreach ($input['payments'] as $payment) {
                 $method = $payment['method'];
@@ -156,6 +150,28 @@ class CheckoutService
         }, 3);
     }
 
+    /** Only server-calculated fields reach these inserts. Preserve position across batches. */
+    private function saveItems(Order $order, array $snapshots): void
+    {
+        $posted = ['created_at' => $order->created_at, 'updated_at' => $order->created_at];
+        $items = $modifiers = [];
+        foreach ($snapshots as $snapshot) {
+            $id = strtolower((string) Str::ulid());
+            $items[] = ['id' => $id, 'order_id' => $order->id] + $posted + Arr::except($snapshot, ['product', 'modifiers']);
+            foreach ($snapshot['modifiers'] as $option) {
+                $modifiers[] = ['id' => strtolower((string) Str::ulid()), 'order_item_id' => $id] + $posted + $option;
+            }
+        }
+
+        // Keep each query below the 999-parameter limit on older SQLite builds.
+        foreach (array_chunk($items, 40) as $lines) {
+            DB::table('order_items')->insert($lines);
+        }
+        foreach (array_chunk($modifiers, 100) as $rows) {
+            DB::table('order_item_modifiers')->insert($rows);
+        }
+    }
+
     public static function seller(Store $store): array
     {
         return [
@@ -170,6 +186,9 @@ class CheckoutService
     {
         $snapshots = [];
         $subtotal = 0;
+        // Wildcard validation groups supplied fields by name, which can put a
+        // scanned line first. Restore ticket positions after hashing for retries.
+        ksort($items, SORT_NUMERIC);
         ProductCode::verifyScans($store, $items);
         $products = $store->products()->whereKey(array_unique(array_column($items, 'productId')))
             ->where('active', true)->where('sold_out', false)
