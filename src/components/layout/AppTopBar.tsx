@@ -26,7 +26,7 @@ export function AppTopBar({ onStaff, onLogout }: { onStaff: () => void; onLogout
       <LangSwitch />
       <SunMoonSwitch />
       {hasAbility(abilities, "pos.sell") && (
-        <Button variant="outline" onClick={onStaff} title={t("staff.title")} aria-label={t("staff.title")}>
+        <Button variant="outline" onClick={onStaff} title={t("staff.title")} aria-label={user?.name + " · " + t("staff.title")}>
           <Repeat2 /><span className="max-w-44 truncate">{user?.name}</span>
         </Button>
       )}

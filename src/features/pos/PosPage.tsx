@@ -81,9 +81,11 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
   };
   const checkout = usePosCheckout(scope, userId, session?.id, (order, clear) => {
-    toast.success(t("pos.saleCompleted"));
     if (store?.settings?.receipt.enabled !== false) setLastReceipt(order);
-    else focusSearch();
+    else {
+      toast.success(t("pos.saleCompleted"));
+      focusSearch();
+    }
     if (clear) cart.clearCart();
     setTicketOpen(false);
   });

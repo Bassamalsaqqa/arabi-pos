@@ -57,7 +57,21 @@ const DARK_TEXT = "220 25% 12%";
 
 export function ensureReadableThemeText(background: string, preferred: string, minimum = 4.5): string {
   if (parseThemeHsl(preferred) && themeContrastRatio(background, preferred) >= minimum) return preferred;
-  return themeContrastRatio(background, LIGHT_TEXT) >= themeContrastRatio(background, DARK_TEXT) ? LIGHT_TEXT : DARK_TEXT;
+  if (themeContrastRatio(background, DARK_TEXT) >= minimum) return DARK_TEXT;
+  const black = "0 0% 0%";
+  return themeContrastRatio(background, LIGHT_TEXT) >= themeContrastRatio(background, black) ? LIGHT_TEXT : black;
+}
+
+// Preserve the store hue on links and prices, including on a selected row or a tinted card.
+export function brandTextColor(primary: string, dark: boolean): string {
+  const color = parseThemeHsl(primary);
+  const surface = dark ? "220 22% 20%" : "220 24% 91%";
+  if (!color) return ensureReadableThemeText(surface, "");
+  for (let l = Math.round(color.l); l >= 0 && l <= 100; l += dark ? 1 : -1) {
+    const candidate = [color.h, color.s + "%", l + "%"].join(" ");
+    if (themeContrastRatio(surface, candidate) >= 4.7) return candidate;
+  }
+  return ensureReadableThemeText(surface, "");
 }
 
 export function themeContrastIssues(theme: StoreAppearanceSettings): string[] {
@@ -65,7 +79,7 @@ export function themeContrastIssues(theme: StoreAppearanceSettings): string[] {
     ["primary", theme.primary, LIGHT_TEXT, 4.5],
     ["accent", theme.accent, theme.accentForeground, 4.5],
     ["sidebar", theme.sidebarBackground, theme.sidebarForeground, 4.5],
-    ["sidebarMuted", theme.sidebarBackground, theme.sidebarMutedForeground, 3],
+    ["sidebarMuted", theme.sidebarBackground, theme.sidebarMutedForeground, 4.5],
     ["sidebarActive", theme.sidebarActiveBackground, theme.sidebarActiveForeground, 4.5],
   ];
   return checks.filter(([, background, foreground, minimum]) => themeContrastRatio(background, foreground) < minimum).map(([key]) => key);

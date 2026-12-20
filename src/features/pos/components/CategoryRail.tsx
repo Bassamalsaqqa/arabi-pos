@@ -78,7 +78,7 @@ function RailButton({ active, onClick, label, count, leading }: RailButtonProps)
         className={cn(
           "shrink-0 inline-flex items-center justify-center min-w-[1.5rem] h-5 px-1.5 rounded-full text-[11px] font-semibold num",
           active
-            ? "bg-white/20 text-primary-foreground"
+            ? "border border-current/40 text-primary-foreground"
             : "bg-[hsl(var(--surface-sunken))] text-muted-foreground",
         )}
       >

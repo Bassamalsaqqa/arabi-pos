@@ -193,18 +193,18 @@ export function ProductGrid({ products, categoryId, search, onSearchChange, onPr
                 <button type="button" disabled={out} onClick={() => chooseProduct(product)}
                   className={cn("flex h-full w-full rounded-xl border bg-card text-start enabled:hover:border-primary enabled:hover:bg-primary/[0.035]",
                     list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-36 flex-col items-stretch gap-2 p-3")}
-                  aria-label={[name, product.sku, money(product.price), stockLabel].filter(Boolean).join(" · ")}>
+                >
                   {product.imageUrl && <img alt="" loading="lazy" decoding="async" src={product.imageUrl} onError={event => { event.currentTarget.hidden = true; }}
                     className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
-                  {!list && !product.imageUrl && <div className="flex min-h-7 items-center gap-1 pe-9 text-sm text-muted-foreground">
-                    <bdi className="truncate">{product.sku || product.barcode}</bdi>
-                    {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
-                  </div>}
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</div>
                     {(list || product.imageUrl) && <bdi className="block truncate text-sm text-muted-foreground">{product.sku || product.barcode}</bdi>}
                     {stockLabel && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockLabel}</span>}
                   </div>
+                  {!list && !product.imageUrl && <div className="order-first flex min-h-7 items-center gap-1 pe-9 text-sm text-muted-foreground">
+                    <bdi className="truncate">{product.sku || product.barcode}</bdi>
+                    {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
+                  </div>}
                   <bdi className="num text-lg font-bold text-primary">{money(product.price)}</bdi>
                 </button>
                 <button type="button" aria-pressed={pinned} aria-label={t(pinned ? "pos.unpin" : "pos.pin") + " " + name}

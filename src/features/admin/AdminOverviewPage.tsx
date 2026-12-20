@@ -71,7 +71,7 @@ export default function AdminOverviewPage() {
 
       {(stats.pastDue > 0 || stats.overdueAmount > 0 || stats.trialsEndingSoon > 0) && (
         <div className="mb-6 border-s-4 border-[hsl(var(--warning))] bg-[hsl(var(--warning-soft))] px-4 py-3">
-          <div className="mb-2 flex items-center gap-2 font-semibold text-[hsl(var(--warning-foreground))]"><AlertTriangle className="h-4 w-4" />{t("admin.overview.attention")}</div>
+          <div className="mb-2 flex items-center gap-2 font-semibold text-warning"><AlertTriangle className="h-4 w-4" />{t("admin.overview.attention")}</div>
           <div className="grid gap-2 text-sm sm:grid-cols-3">
             <Link to="/admin/subscriptions" className="hover:underline">{t("admin.overview.problemSubscriptions")}: <span className="num font-semibold">{stats.pastDue}</span></Link>
             <Link to="/admin/invoices" className="hover:underline">{t("admin.overview.overdueAmount")}: <span className="num font-semibold">{formatMoney(stats.overdueAmount, "ILS", locale)}</span></Link>

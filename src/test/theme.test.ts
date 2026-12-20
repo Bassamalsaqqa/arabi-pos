@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StoreAppearanceSettings } from "@/types";
 import {
+  brandTextColor,
   ensureReadableThemeText,
   parseThemeHsl,
   sanitizeThemeSettings,
@@ -38,6 +39,25 @@ describe("store theme safety", () => {
   it("keeps preset text contrast readable", () => {
     expect(themeContrastIssues(theme)).toEqual([]);
     expect(themeContrastRatio(theme.primary, "0 0% 100%")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps custom action text legible even on mid-tone backgrounds", () => {
+    for (let step = 0; step <= 100; step++) {
+      for (const hue of [0, 60, 120, 180, 240, 300]) {
+        const surface = `${hue} 65% ${step}%`;
+        expect(themeContrastRatio(surface, ensureReadableThemeText(surface, surface))).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("preserves usable price and link colors on both light and dark surfaces", () => {
+    for (const hue of ["0 0% 0%", "0 0% 100%", theme.primary, theme.primaryGlow, "32 95% 50%", "243 75% 55%"]) {
+      for (const dark of [true, false]) {
+        for (const background of dark ? ["220 28% 8%", "220 22% 18%"] : ["0 0% 100%", "220 22% 94%"]) {
+          expect(themeContrastRatio(background, brandTextColor(hue, dark))).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
   });
 
   it("corrects unreadable custom text colors", () => {

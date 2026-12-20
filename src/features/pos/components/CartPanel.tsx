@@ -93,7 +93,7 @@ export function CartPanel({ cart, busy, heldCount, onHold, onResume, onClear, on
                     aria-label={(locale === "ar" ? "إنقاص الكمية " : "Decrease quantity ") + name}
                     onClick={() => line.quantity <= 1 ? remove() : cart.updateQuantity(line.key, -1)}><Minus /></Button>
                   <button type="button" className="num min-h-11 min-w-11 px-1 font-bold hover:bg-muted" disabled={locked}
-                    aria-label={t("pos.qtySet") + " " + name} onClick={() => { setTarget(line); setDraft(String(line.quantity)); setDialog("quantity"); }}>
+                    aria-label={t("pos.qtySet") + " " + name + " · " + formatQuantity(line.quantity, line.product.unit, locale)} onClick={() => { setTarget(line); setDraft(String(line.quantity)); setDialog("quantity"); }}>
                     {formatQuantity(line.quantity, line.product.unit, locale)}
                   </button>
                   <Button size="icon" variant="ghost" className="size-11" disabled={locked}
@@ -102,7 +102,7 @@ export function CartPanel({ cart, busy, heldCount, onHold, onResume, onClear, on
                 </div>
                 <span className="num flex-1 text-sm text-muted-foreground">{money(lineUnitPrice(line))}</span>
                 <Button variant="ghost" className="min-h-11 min-w-11 px-1" disabled={locked}
-                  aria-label={t("pos.discount") + " " + name} onClick={() => { setTarget(line); setDialog("discount"); }}>
+                  aria-label={t("pos.discount") + " " + name + (line.discount ? " · " + money(lineDiscountAmount(line)) : "")} onClick={() => { setTarget(line); setDialog("discount"); }}>
                   {line.discount ? <bdi className="num">{money(lineDiscountAmount(line))}</bdi> : <BadgePercent />}
                 </Button>
                 <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive" disabled={locked}

@@ -276,7 +276,7 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              <div className="rounded-md border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-xs text-[hsl(var(--warning-foreground))] flex items-start gap-2">
+              <div className="rounded-md border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-xs text-warning flex items-start gap-2">
                 <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[hsl(var(--warning))]" />
                 <span>{t("admin.manualBilling")}</span>
               </div>
@@ -365,7 +365,7 @@ export default function AdminDashboardPage() {
                 {tenantAudit.length === 0 && <div className="text-xs text-muted-foreground">{t("common.empty")}</div>}
               </div>
 
-              <div className="rounded-md border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-xs text-[hsl(var(--warning-foreground))] flex items-start gap-2">
+              <div className="rounded-md border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-xs text-warning flex items-start gap-2">
                 <Info className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[hsl(var(--warning))]" />
                 <span>{t("admin.demoOnly")}</span>
               </div>

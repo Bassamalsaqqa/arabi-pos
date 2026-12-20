@@ -12,7 +12,8 @@
   outline: 3px solid hsl(var(--ring));
   outline-offset: -3px;
 }
-.pos-canvas button:disabled { cursor: not-allowed; opacity: .5; }
+.pos-canvas button:disabled { cursor: not-allowed; opacity: .65; }
+.till-products button:disabled { opacity: 1; background-color: hsl(var(--muted)); }
 .till-workspace {
   min-height: 0;
   min-width: 0;
@@ -129,11 +130,11 @@
 .till-actions .pos-action-primary:enabled:hover { background: hsl(var(--primary) / .93); }
 .till-actions .pos-action-secondary { font-size: .9375rem; }
 .till-actions .pos-action-secondary:enabled:hover, .cash-chip:hover, .cash-chip[aria-pressed=true] {
-  border-color: hsl(var(--primary));
+  border-color: hsl(var(--primary-text));
   background: hsl(var(--primary) / .08);
 }
 .cash-chip { background: hsl(var(--muted) / .55); }
-.cash-chip:first-child { color: hsl(var(--primary)); background: hsl(var(--primary) / .08); }
+.cash-chip:first-child { color: hsl(var(--primary-text)); background: hsl(var(--primary) / .08); }
 @container ticket (max-width: 440px) {
   .till-head h2 { display: none; }
   .till-head { justify-content: space-between; }
@@ -163,7 +164,7 @@
   .till-switch button[aria-pressed=true] {
     background: hsl(var(--card));
     box-shadow: var(--shadow-xs);
-    color: hsl(var(--primary));
+    color: hsl(var(--primary-text));
   }
   .till-workspace {
     gap: 8px;

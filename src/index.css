@@ -42,35 +42,36 @@
     --surface-sunken: 220 22% 94%;
 
     /* ---------- Brand ---------- */
-    --primary: 234 70% 56%;
+    --primary: 158 64% 31%;
+    --primary-text: 158 64% 25%;
     --primary-foreground: 220 25% 99%;
-    --primary-soft: 234 90% 95%;
+    --primary-soft: 154 45% 94%;
     --primary-glow: 234 80% 66%;
 
     --secondary: 220 22% 94%;
     --secondary-foreground: 222 30% 18%;
 
     --muted: 220 22% 95%;
-    --muted-foreground: 220 12% 44%;
+    --muted-foreground: 220 12% 39%;
 
     --accent: 262 70% 60%;
     --accent-foreground: 0 0% 100%;
     --accent-soft: 262 80% 96%;
 
     /* ---------- Semantic ---------- */
-    --success: 160 60% 36%;
+    --success: 160 72% 25%;
     --success-foreground: 0 0% 100%;
     --success-soft: 160 50% 94%;
 
-    --warning: 36 92% 50%;
-    --warning-foreground: 28 60% 14%;
+    --warning: 30 92% 29%;
+    --warning-foreground: 0 0% 100%;
     --warning-soft: 36 90% 94%;
 
-    --info: 212 80% 50%;
+    --info: 212 80% 38%;
     --info-foreground: 0 0% 100%;
     --info-soft: 212 80% 95%;
 
-    --destructive: 358 72% 52%;
+    --destructive: 358 72% 43%;
     --destructive-foreground: 0 0% 100%;
     --destructive-soft: 358 80% 96%;
 
@@ -78,7 +79,7 @@
     --border: 220 18% 90%;
     --border-strong: 220 16% 82%;
     --input: 220 18% 90%;
-    --ring: 234 70% 56%;
+    --ring: 158 64% 25%;
 
     --radius: 0.85rem;
 
@@ -127,6 +128,7 @@
     --surface-sunken: 220 28% 9%;
 
     --primary: 158 50% 44%;
+    --primary-text: 158 50% 67%;
     --primary-foreground: 220 28% 8%;
     --primary-soft: 158 40% 18%;
     --primary-glow: 158 56% 54%;
@@ -135,26 +137,26 @@
     --secondary-foreground: 36 18% 94%;
 
     --muted: 220 22% 16%;
-    --muted-foreground: 220 8% 64%;
+    --muted-foreground: 220 12% 73%;
 
     --accent: 32 92% 56%;
     --accent-foreground: 28 60% 10%;
     --accent-soft: 32 50% 18%;
 
-    --success: 152 56% 44%;
-    --success-foreground: 0 0% 100%;
+    --success: 152 55% 66%;
+    --success-foreground: 220 28% 8%;
     --success-soft: 152 40% 18%;
 
-    --warning: 36 92% 56%;
+    --warning: 38 95% 70%;
     --warning-foreground: 28 60% 10%;
     --warning-soft: 36 50% 18%;
 
-    --info: 212 78% 56%;
-    --info-foreground: 0 0% 100%;
+    --info: 212 84% 74%;
+    --info-foreground: 220 28% 8%;
     --info-soft: 212 50% 18%;
 
-    --destructive: 358 70% 56%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 358 87% 76%;
+    --destructive-foreground: 220 28% 8%;
     --destructive-soft: 358 50% 20%;
 
     --border: 220 22% 20%;
@@ -211,7 +213,9 @@
     font-variant-numeric: tabular-nums;
   }
 
-  h1, h2, h3 { letter-spacing: -0.01em; }
+  h1, h2, h3 { overflow-wrap: anywhere; }
+  :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+  :lang(ar) { letter-spacing: normal; }
 }
 
 @layer components {
@@ -232,7 +236,7 @@
   .surface-selected {
     background-color: hsl(var(--primary-soft));
     border-color: hsl(var(--primary) / 0.35);
-    color: hsl(var(--primary));
+    color: hsl(var(--primary-text));
     @apply rounded-xl border;
   }
   .surface-warning {
@@ -250,21 +254,19 @@
   /* ---------- Stat tiles ---------- */
   .stat-tile {
     @apply card-surface p-5 flex flex-col gap-2;
-    background-image: linear-gradient(180deg, hsl(var(--card)), hsl(var(--surface-soft)));
   }
 
   /* ---------- Interactive cards ---------- */
   .interactive-card {
     @apply relative rounded-2xl border bg-card text-card-foreground shadow-[var(--shadow-xs)]
-           transition-all duration-150;
+           transition-colors duration-150;
   }
   .interactive-card:hover {
     border-color: hsl(var(--primary) / 0.4);
     box-shadow: var(--shadow-md);
-    transform: translateY(-1px);
   }
   .interactive-card-selected {
-    border-color: hsl(var(--primary));
+    border-color: hsl(var(--primary-text));
     box-shadow:
       0 0 0 2px hsl(var(--primary) / 0.18),
       var(--shadow-md);
@@ -273,15 +275,14 @@
   /* ---------- Status pills ---------- */
   .status-pill {
     @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full
-           text-[11px] font-semibold uppercase;
-    letter-spacing: 0.05em;
+           text-xs font-semibold;
   }
   .status-pill-success { background-color: hsl(var(--success-soft)); color: hsl(var(--success)); }
   .status-pill-warning { background-color: hsl(var(--warning-soft)); color: hsl(var(--warning)); }
   .status-pill-danger  { background-color: hsl(var(--destructive-soft)); color: hsl(var(--destructive)); }
   .status-pill-info    { background-color: hsl(var(--info-soft)); color: hsl(var(--info)); }
   .status-pill-neutral { background-color: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
-  .status-pill-primary { background-color: hsl(var(--primary-soft)); color: hsl(var(--primary)); }
+  .status-pill-primary { background-color: hsl(var(--primary-soft)); color: hsl(var(--primary-text)); }
 
   .money-pill {
     @apply inline-flex items-center px-2.5 py-1 rounded-lg num font-semibold;
@@ -291,8 +292,7 @@
   }
 
   .section-label {
-    @apply text-[11px] font-semibold uppercase text-muted-foreground;
-    letter-spacing: 0.08em;
+    @apply text-sm font-semibold text-muted-foreground;
   }
 
   /* ---------- POS-specific ---------- */
@@ -300,8 +300,7 @@
   .data-table { @apply w-full text-sm; }
   .data-table thead tr { background-color: hsl(var(--surface-soft)); }
   .data-table thead th {
-    @apply text-start font-semibold text-muted-foreground text-xs uppercase px-3 py-2.5;
-    letter-spacing: 0.06em;
+    @apply text-start font-semibold text-muted-foreground text-sm px-3 py-2.5;
   }
   .data-table tbody tr { @apply border-t transition-colors; }
   .data-table tbody tr:hover { background-color: hsl(var(--surface-soft) / 0.6); }
@@ -370,7 +369,12 @@
   border: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-sonner-toast] { animation: none !important; transition: none !important; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media screen { [data-receipt].screen-wide-report { width: 100%; } }

@@ -11,7 +11,7 @@ import { useStore } from "@/app/StoreProvider";
 import { useColorMode } from "@/app/ColorModeProvider";
 import type { StoreAppearanceSettings } from "@/types";
 import { scopedPreferenceKey } from "@/services/preferences";
-import { ensureReadableThemeText, sanitizeThemeSettings } from "@/utils/theme";
+import { brandTextColor, ensureReadableThemeText, sanitizeThemeSettings } from "@/utils/theme";
 
 export type ThemeSettings = StoreAppearanceSettings;
 
@@ -148,7 +148,9 @@ function applyToRoot(theme: ThemeSettings) {
   const r = document.documentElement;
   const isDark = r.classList.contains("dark");
 
+  const primaryText = brandTextColor(theme.primary, isDark);
   r.style.setProperty("--primary", theme.primary);
+  r.style.setProperty("--primary-text", primaryText);
   r.style.setProperty("--primary-foreground", ensureReadableThemeText(theme.primary, "0 0% 100%"));
   r.style.setProperty("--primary-glow", theme.primaryGlow);
   // In dark mode derive a dark "soft" so it stays a dark tinted surface
@@ -157,7 +159,7 @@ function applyToRoot(theme: ThemeSettings) {
     "--primary-soft",
     isDark ? softFromHsl(theme.primary, 18) : theme.primarySoft,
   );
-  r.style.setProperty("--ring", theme.primary);
+  r.style.setProperty("--ring", primaryText);
   r.style.setProperty("--accent", theme.accent);
   r.style.setProperty("--accent-foreground", ensureReadableThemeText(theme.accent, theme.accentForeground));
   r.style.setProperty(
@@ -168,14 +170,15 @@ function applyToRoot(theme: ThemeSettings) {
   // controls remain authoritative.
   r.style.setProperty("--sidebar-background", theme.sidebarBackground);
   r.style.setProperty("--sidebar-foreground", ensureReadableThemeText(theme.sidebarBackground, theme.sidebarForeground));
-  r.style.setProperty("--sidebar-muted-foreground", ensureReadableThemeText(theme.sidebarBackground, theme.sidebarMutedForeground, 3));
+  r.style.setProperty("--sidebar-muted-foreground", ensureReadableThemeText(theme.sidebarBackground, theme.sidebarMutedForeground));
   r.style.setProperty("--sidebar-active-background", theme.sidebarActiveBackground);
   const sidebarActiveForeground = ensureReadableThemeText(theme.sidebarActiveBackground, theme.sidebarActiveForeground);
   r.style.setProperty("--sidebar-active-foreground", sidebarActiveForeground);
   r.style.setProperty("--sidebar-accent", theme.sidebarActiveBackground);
   r.style.setProperty("--sidebar-accent-foreground", sidebarActiveForeground);
   r.style.setProperty("--sidebar-border", theme.sidebarActiveBackground);
-  r.style.setProperty("--sidebar-primary", theme.primaryGlow);
+  r.style.setProperty("--sidebar-primary", theme.primary);
+  r.style.setProperty("--sidebar-primary-foreground", ensureReadableThemeText(theme.primary, "0 0% 100%"));
   r.style.setProperty("--sidebar-ring", theme.primaryGlow);
   r.style.setProperty(
     "--gradient-primary",

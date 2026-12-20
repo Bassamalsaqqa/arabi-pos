@@ -31,7 +31,7 @@ test("merchant completes a cash sale against Laravel", async ({ page, request })
   await page.locator("#password").fill("owner123");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/pos$/);
-  await page.getByRole("button", { name: new RegExp("^" + product.name + " ·") }).click();
+  await page.getByRole("button", { name: new RegExp("^" + product.name + " ") }).click();
   await page.getByRole("button", { name: "Exact amount" }).click();
   await expect(page.getByRole("button", { name: "Complete sale" })).toBeEnabled();
   await page.getByRole("button", { name: "Complete sale" }).click();
@@ -49,7 +49,7 @@ test("owner completes a sale with a controlled percentage discount", async ({ pa
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/pos$/);
 
-  await page.getByRole("button", { name: new RegExp("^" + product.name + " ·") }).click();
+  await page.getByRole("button", { name: new RegExp("^" + product.name + " ") }).click();
   await page.getByRole("button", { name: "Discount", exact: true }).last().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox").nth(0).click();
@@ -72,7 +72,7 @@ test("held ticket survives reload and resumes from Laravel", async ({ page, requ
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/pos$/);
 
-  await page.getByRole("button", { name: new RegExp("^" + product.name + " ·") }).click();
+  await page.getByRole("button", { name: new RegExp("^" + product.name + " ") }).click();
   await page.getByRole("button", { name: "Hold", exact: true }).click();
   await expect(page.getByText("Ticket held")).toBeVisible();
 

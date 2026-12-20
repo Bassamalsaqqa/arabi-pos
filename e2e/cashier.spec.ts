@@ -35,7 +35,7 @@ async function till(request: APIRequestContext, page: Page, locale = "en") {
   }, { token, locale });
   await page.goto("/pos");
   await expect(page.locator(".till-products")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^(Mineral Water|مياه معدنية) ·/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Mineral Water|مياه معدنية) / })).toBeVisible();
   await expect(page.locator(".pos-canvas > [role=status]")).toHaveCount(0);
   return { water, headers };
 }

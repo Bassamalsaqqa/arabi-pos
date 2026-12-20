@@ -40,7 +40,7 @@ export default function AdminPlansPage() {
       />
 
       {runtimeConfig.isDemo && (
-        <div className="mb-4 flex items-start gap-2 rounded-xl border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-sm text-[hsl(var(--warning-foreground))]">
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning-soft))] p-3 text-sm text-warning">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--warning))]" />
           <span>{t("admin.plans.mockOnly")}</span>
         </div>

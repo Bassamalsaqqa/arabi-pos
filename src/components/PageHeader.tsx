@@ -44,7 +44,7 @@ export function StatTile({ label, value, hint, icon, tone = "default" }: StatTil
     default: "bg-primary-soft text-primary",
     primary: "bg-primary-soft text-primary",
     success: "bg-[hsl(var(--success-soft))] text-[hsl(var(--success))]",
-    warning: "bg-[hsl(var(--warning-soft))] text-[hsl(28_60%_30%)]",
+    warning: "bg-[hsl(var(--warning-soft))] text-warning",
     info: "bg-[hsl(var(--info-soft))] text-[hsl(var(--info))]",
     destructive: "bg-[hsl(var(--destructive-soft))] text-[hsl(var(--destructive))]",
   };

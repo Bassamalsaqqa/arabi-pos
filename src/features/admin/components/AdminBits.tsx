@@ -155,7 +155,7 @@ const ACTION_TONE: Record<PlatformAuditAction, string> = {
   "tenant.activated": "bg-[hsl(var(--success-soft))] text-[hsl(var(--success))]",
   "plan.changed": "bg-primary-soft text-primary",
   "subscription.extended": "bg-[hsl(var(--info-soft))] text-[hsl(var(--info))]",
-  "subscription.paused": "bg-[hsl(var(--warning-soft))] text-[hsl(28_60%_30%)]",
+  "subscription.paused": "bg-[hsl(var(--warning-soft))] text-warning",
   "subscription.resumed": "bg-[hsl(var(--success-soft))] text-[hsl(var(--success))]",
   "subscription.cancelled": "bg-[hsl(var(--destructive-soft))] text-[hsl(var(--destructive))]",
   "invoice.created": "bg-accent-soft text-accent",

@@ -17,6 +17,7 @@ export default {
         sans: ['Cairo', 'Inter', 'system-ui', 'sans-serif'],
         latin: ['Inter', 'Cairo', 'system-ui', 'sans-serif'],
       },
+      textColor: { primary: { DEFAULT: "hsl(var(--primary-text))" } },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
