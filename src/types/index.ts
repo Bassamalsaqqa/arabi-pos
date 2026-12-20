@@ -419,6 +419,7 @@ export interface CountInput {
 }
 
 export interface CountObservation {
+  scannedCodes?: string[];
   countedQuantity: number;
   revision: number;
   stockVersion: number;
@@ -504,6 +505,7 @@ export interface DiscountInput {
 
 export interface OrderItem {
   scannedCodes?: string[];
+  chosenCodes?: string[];
   stockTracked?: boolean;
   unitCostSnapshot?: number | null;
   categoryIdSnapshot?: ID;
@@ -736,7 +738,7 @@ export interface SupplierBill {
 
 export type PurchaseOrderStatus = "draft" | "sent" | "partial" | "received" | "closed" | "cancelled";
 export interface PurchaseOrderItem {
-  id: ID; productId: ID; productName: string; productNameAr?: string; sku?: string; unit: ProductUnit;
+  id: ID; productId: ID; productName: string; productNameAr?: string; sku?: string; barcode?: string; unit: ProductUnit;
   orderedQuantity: number; acceptedQuantity: number; damagedQuantity: number;
   rejectedQuantity: number; returnedQuantity: number; estimatedUnitCost: number;
 }

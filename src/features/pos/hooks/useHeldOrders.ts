@@ -74,7 +74,7 @@ export function useHeldOrders(scope: string, cart: PosCart, products: Map<string
       if (cart.lines.length || !order.claim) { toast.error(t("pos.existingDraft")); return; }
       qc.setQueryData(["held-orders", "claim", order.id], order);
       const lines = order.items.map(item => ({
-        key: item.id, scannedCodes: item.scannedCodes ?? undefined, quantity: item.quantity, discount: item.discount, modifiers: item.modifiers,
+        key: item.id, chosenCodes: item.chosenCodes ?? undefined, scannedCodes: item.scannedCodes ?? undefined, quantity: item.quantity, discount: item.discount, modifiers: item.modifiers,
         product: {
           id: item.productId, storeId: order.storeId, categoryId: "", active: false, modifierGroupIds: [],
           ...products.get(item.productId), name: item.name, nameAr: item.nameAr, price: item.unitPrice, unit: item.unit,

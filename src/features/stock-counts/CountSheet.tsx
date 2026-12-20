@@ -86,11 +86,12 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     setFirst(row.id);
     if (!row.available) return toast.error(t("count.unavailable"));
     if (measuredUnit(row.unit) || (!needsCount(row) && row.countedVersion !== row.stockVersion && !drafts[row.id])) {
+      edits.scan(row, key, true);
       toast.info(t(measuredUnit(row.unit) ? "count.weigh" : "count.changed"));
       requestAnimationFrame(() => document.getElementById("count-" + row.id)?.focus());
       return;
     }
-    edits.scan(row);
+    edits.scan(row, key);
   };
   useEffect(() => {
     const input = scanner.current;

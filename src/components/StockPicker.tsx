@@ -4,7 +4,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { scanEvent } from "@/hooks/useScannerGuard";
 import { normalizeSearch } from "@/features/pos/utils/catalog";
 import type { Product } from "@/types";
-import { catalogName } from "@/utils/catalog";
+import { catalogName, stockCodes } from "@/utils/catalog";
 import { formatQuantity, toWesternDigits } from "@/utils/numbers";
 import { Input } from "./ui/input";
 
@@ -52,7 +52,7 @@ export function StockPicker({ products, chosen, onPick }: {
         className="flex min-h-12 w-full items-center gap-2 p-2 text-start hover:bg-muted focus-visible:bg-muted" onClick={() => add(product)}>
         <Plus className="size-4 shrink-0 text-primary" />
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]"><bdi className="font-medium">{label}</bdi>
-          <bdi className="block text-sm text-muted-foreground">{product.sku || product.barcode}</bdi></span>
+          <bdi className="block text-sm text-muted-foreground">{stockCodes(product)}</bdi></span>
         <bdi className="text-sm">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi>
       </button>) : <p role="status" className="p-3 text-muted-foreground">{t("common.empty")}</p>}
     </div>}

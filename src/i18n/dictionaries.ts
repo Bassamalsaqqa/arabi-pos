@@ -520,6 +520,8 @@ const ar = {
   "drawer.local": "فواتير تحتاج مراجعة على هذا الجهاز",
   "drawer.resolveLocal": "قبل الإغلاق، راجع الدفعات مع المسؤول. افتح شاشة البيع بحساب الموظف ونقطة البيع الأصليين، وأعد تفعيل النقطة عند الحاجة.",
   "pos.reactivate": "توجد فاتورة معلّقة. أعد تفعيل نقطة البيع لمراجعتها.",
+  "count.codeChanged": "لم يعد الرمز يحدّد هذا الصنف وحده. تحقّق من الرمز وأعد العد.",
+  "catalog.trackingResume": "كمية بانتظار استئناف التتبّع",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -1840,6 +1842,8 @@ const en: Record<TranslationKey, string> = {
   "drawer.local": "Tickets to resolve on this device",
   "drawer.resolveLocal": "Review payments with a supervisor before closing. Open Sell with the original employee and register. Reactivate the register if needed.",
   "pos.reactivate": "Reactivate this register to resolve its saved ticket.",
+  "count.codeChanged": "Scan no longer identifies this item. Check the code and recount.",
+  "catalog.trackingResume": "Units awaiting tracking",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

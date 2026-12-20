@@ -11,6 +11,16 @@ export function catalogName(item: LocalizedCatalogText, locale: StoreLocale): st
   return locale === "ar" && item.nameAr?.trim() ? item.nameAr : item.name;
 }
 
+type Codes = { sku?: string; barcode?: string };
+
+export function stockCodes(item?: Codes) {
+  return [item?.sku, item?.barcode !== item?.sku && item?.barcode].filter(Boolean).join(" · ");
+}
+
+export function stockLabel(name: string, item?: Codes) {
+  return [name, stockCodes(item)].filter(Boolean).join(" · ");
+}
+
 export function catalogDescription(item: LocalizedCatalogText, locale: StoreLocale): string | undefined {
   const value = locale === "ar" ? item.descriptionAr || item.description : item.description || item.descriptionAr;
   return value?.trim() || undefined;

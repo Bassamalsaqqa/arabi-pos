@@ -4,8 +4,9 @@ import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { StockCountItem, StockCountStatus } from "@/types";
+import { stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
-import { blocked, changed, type Draft, itemName, needsCount, postedBalance, validCount } from "./counts";
+import { blocked, changed, type Draft, invalidScan, itemName, needsCount, postedBalance, validCount } from "./counts";
 
 export function CountStatus({ status }: { status: StockCountStatus }) {
   const { t } = useI18n();
@@ -47,7 +48,7 @@ export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
     </dl>
     {editing ? <div>
       <label className="mb-1 block text-sm font-medium" htmlFor={"count-" + row.id}>
-        {t("count.actual")} · {t(`products.unit.${row.unit}`)}<span className="sr-only"> {name}</span>
+        {t("count.actual")} · {t(`products.unit.${row.unit}`)}<span className="sr-only"> {stockLabel(name, row)}</span>
       </label>
       <AmountInput id={"count-" + row.id} quantity disabled={busy || !row.available || changedLine}
         value={entered} placeholder="—" onValueChange={onChange} aria-invalid={!!draft && !validCount(entered, row)} />
@@ -60,7 +61,7 @@ export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
     </dl>}
     {editing && !row.available && <p className="text-sm text-destructive lg:col-span-full">{t("count.unavailable")}</p>}
     {editing && changedLine && <div className="flex flex-wrap items-center gap-3 lg:col-span-full">
-      <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">{t("count.changed")}</p>
+      <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">{t(invalidScan(row, draft) ? "count.codeChanged" : "count.changed")}</p>
       <Button variant="outline" disabled={busy} onClick={onRecount}>{t("count.recount")}</Button></div>}
     {status === "review" && blocked(row) && <p className="text-sm text-destructive lg:col-span-full">{t(row.available ? "count.recheck" : "count.unavailable")}</p>}
   </li>;

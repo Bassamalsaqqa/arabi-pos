@@ -65,6 +65,8 @@ class StockCountController extends Controller
     {
         abort_unless($request->user()->tokenCan('inventory.read'), 403);
         $data = $request->validate([
+            'scannedCodes' => ['sometimes', 'array', 'max:2'],
+            'scannedCodes.*' => ['required', 'string', 'max:120'],
             'countedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'],
             'revision' => ['required', 'integer', 'min:0'], 'stockVersion' => ['required', 'integer', 'min:0'],
         ]);
@@ -76,7 +78,7 @@ class StockCountController extends Controller
 
             return [$item->id, [
                 'countId' => $count->id, 'revision' => $item->revision, 'atCount' => $item->stock_at_count,
-                'observed' => $item->counted_quantity, 'stockVersion' => $item->counted_version,
+                'scannedCodes' => $data['scannedCodes'] ?? [], 'observed' => $item->counted_quantity, 'stockVersion' => $item->counted_version,
             ]];
         });
         $count = $store->stockCounts()->whereKey($countId)->firstOrFail();

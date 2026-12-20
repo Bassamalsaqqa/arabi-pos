@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { TransferDecision } from "@/types";
 import { formatQuantity } from "@/utils/numbers";
+import { stockLabel } from "@/utils/catalog";
 import { branch, itemName, transferError, validateUnits, type EditTransfer } from "./transfer";
 
 export type Decision = "send" | "cancel" | "discrepancy" | "resolve";
@@ -45,9 +46,9 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
         {discrepancy && selected ? <>
           {choices.length > 1 ? <label className="block">{t("transfer.product")}
             <NativeSelect value={id} onChange={e => { setId(e.target.value); setText(""); }}>
-              {choices.map(item => <option value={item.id} key={item.id}>{itemName(item, locale)} · {item.barcode || item.sku}</option>)}
+              {choices.map(item => <option value={item.id} key={item.id}>{stockLabel(itemName(item, locale), item)}</option>)}
             </NativeSelect>
-          </label> : <bdi className="block font-semibold">{itemName(selected, locale)}</bdi>}
+          </label> : <bdi className="block font-semibold">{stockLabel(itemName(selected, locale), selected)}</bdi>}
           <label className="block">{t("transfer.decision")}
             <NativeSelect value={decision} onChange={e => setDecision(e.target.value as TransferDecision)}>
               {options.map(key => <option key={key} value={key}>{t(`transfer.${key}`)}</option>)}

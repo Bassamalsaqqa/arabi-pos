@@ -137,7 +137,7 @@ class PosPayload
             'customerId' => $order->customer_id, 'paymentMethod' => $order->payment_method,
             'items' => $order->items->map(fn ($item) => [
                 'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name, 'nameAr' => $item->name_ar, 'unit' => $item->unit,
-                'scannedCodes' => $item->scanned_codes, 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
+                'scannedCodes' => $item->scanned_codes, 'chosenCodes' => $item->chosen_codes, 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
                 'lineTotal' => $item->line_total,
                 'lineDiscount' => $item->line_discount,
                 'orderDiscountShare' => $item->order_discount_share,

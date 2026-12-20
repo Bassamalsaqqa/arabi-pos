@@ -5,6 +5,8 @@ import { fitsUnit, readQuantity, toWesternDigits } from "@/utils/numbers";
 
 export interface Draft {
   text: string;
+  scannedCodes?: string[];
+  scanInvalid?: boolean;
   stockVersion: number;
   revision: number;
 }
@@ -19,27 +21,32 @@ export const needsCount = (row: StockCountItem) => row.countedQuantity == null |
 export const postedBalance = (row: StockCountItem) => Math.round((row.currentQuantity + (row.variance ?? 0)) * 1000) / 1000;
 export const blocked = (row: StockCountItem) =>
   needsCount(row) || !row.available || postedBalance(row) < 0 || !fitsUnit(postedBalance(row), row.unit);
-export const changed = (row: StockCountItem, draft: Draft) => draft.revision !== row.revision || draft.stockVersion !== row.stockVersion;
+export const invalidScan = (row: StockCountItem, draft: Draft) =>
+  draft.scanInvalid || draft.scannedCodes?.some(key => key !== code(row.sku) && key !== code(row.barcode));
+export const changed = (row: StockCountItem, draft: Draft) => invalidScan(row, draft) || draft.revision !== row.revision || draft.stockVersion !== row.stockVersion;
 export function validCount(text: string, row: StockCountItem) {
   const value = readQuantity(text);
   return value != null && fitsUnit(value, row.unit);
 }
 
-export function setCount(drafts: Drafts, row: StockCountItem, text: string) {
+export function setCount(drafts: Drafts, row: StockCountItem, text: string, scanned?: string) {
   const original = drafts[row.id];
   return {
     ...drafts,
-    [row.id]: { revision: original?.revision ?? row.revision, stockVersion: original?.stockVersion ?? row.stockVersion, text },
+    [row.id]: {
+      ...original, revision: original?.revision ?? row.revision, stockVersion: original?.stockVersion ?? row.stockVersion, text,
+      scannedCodes: scanned ? [...new Set([...(original?.scannedCodes ?? []), scanned])] : original?.scannedCodes,
+    },
   };
 }
 
-export function scanUnit(drafts: Drafts, row: StockCountItem) {
+export function scanUnit(drafts: Drafts, row: StockCountItem, scanned: string) {
   const current = drafts[row.id]?.text ?? (needsCount(row) ? "0" : String(row.countedQuantity));
   if (row.countedVersion != null && row.countedVersion !== row.stockVersion && !drafts[row.id]) {
     // A saved observation followed by sales cannot be incremented as if it were new.
-    return setCount(drafts, row, "");
+    return setCount(drafts, row, "", scanned);
   }
-  return validCount(current, row) ? setCount(drafts, row, String(readQuantity(current)! + 1)) : drafts;
+  return validCount(current, row) ? setCount(drafts, row, String(readQuantity(current)! + 1), scanned) : drafts;
 }
 
 export function countError(error: unknown): TranslationKey {

@@ -1,7 +1,7 @@
 import type { CountInput, CountObservation, Product, StockCount, StockCountItem } from "@/types";
 import { fitsUnit } from "@/utils/numbers";
 import { products, stockCounts, stockMovements } from "./mockData";
-import { recordStock } from "./stock.mock";
+import { recordStock, scanStillMatches } from "./stock.mock";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
 const records = () => stockCounts.filter(row => row.storeId === getCurrentStoreId());
@@ -20,7 +20,9 @@ function show(count: StockCount) {
   const items = count.items.map(line => {
     const product = productOf(line);
     return {
-      ...line, currentQuantity: product?.stockQty ?? 0, stockVersion: product ? version(product) : 0,
+      ...line, ...(count.status === "counting" && product ? {
+        productName: product.name, productNameAr: product.nameAr, sku: product.sku, barcode: product.barcode,
+      } : {}), currentQuantity: product?.stockQty ?? 0, stockVersion: product ? version(product) : 0,
       available: !!product?.active && !!product.trackStock && product.unit === line.unit,
     };
   });
@@ -63,9 +65,10 @@ export const stockCountsApi = {
     const qty = entry.countedQuantity;
     if (count.status !== "counting" || !line || !p?.active || !p.trackStock || p.unit !== line.unit ||
         entry.revision !== line.revision || entry.stockVersion !== version(p) || !fitsUnit(qty, p.unit) || qty < 0) throw new Error("Recount");
+    if (!scanStillMatches(p, entry.scannedCodes)) throw new Error("Scan changed");
     const atCount = p.stockQty ?? 0;
     Object.assign(line, {
-      ...entry, atCount, currentQuantity: atCount, countedVersion: entry.stockVersion, countedAt: new Date().toISOString(),
+      ...entry, productName: p.name, productNameAr: p.nameAr, sku: p.sku, barcode: p.barcode, atCount, currentQuantity: atCount, countedVersion: entry.stockVersion, countedAt: new Date().toISOString(),
       variance: Math.round((qty - atCount) * 1000) / 1000, revision: line.revision + 1,
     });
     return ok({ ...line });

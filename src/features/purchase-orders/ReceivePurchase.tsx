@@ -9,6 +9,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { PurchaseOrderItem, PurchaseReceiptRow } from "@/types";
+import { stockCodes, stockLabel } from "@/utils/catalog";
 import { formatQuantity, readMoney } from "@/utils/numbers";
 import { outstanding, qtyUnits, receiptAmounts } from "@/utils/purchases";
 import { countOf, productName, purchaseError, type PurchaseEdit } from "./purchase";
@@ -63,12 +64,13 @@ export function ReceivePurchase({ order, onCancel, onSaved }: PurchaseEdit) {
         return <li key={item.id} className="grid min-w-0 gap-x-4 gap-y-2 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0 self-center [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
+            <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
             <span className="text-sm text-muted-foreground">{t("purchase.left")} <bdi>{formatQuantity(outstanding(item), item.unit, locale)}</bdi> · {t(`products.unit.${item.unit}`)}</span>
           </div>
           <div className="grid grid-cols-2 items-start gap-2 text-sm">
-            <label>{t("purchase.accepted")}<AmountInput quantity value={row.accepted} aria-label={t("purchase.accepted") + " " + name}
+            <label>{t("purchase.accepted")}<AmountInput quantity value={row.accepted} aria-label={t("purchase.accepted") + " " + stockLabel(name, item)}
               onValueChange={accepted => update(row, { accepted })} placeholder="0" aria-invalid={!calculated[i]} /></label>
-            <label>{t("purchase.cost")}<AmountInput value={row.unitCost} aria-label={t("purchase.cost") + " " + name}
+            <label>{t("purchase.cost")}<AmountInput value={row.unitCost} aria-label={t("purchase.cost") + " " + stockLabel(name, item)}
               onValueChange={unitCost => update(row, { unitCost })} /></label>
           </div>
           <details className="min-w-0 lg:col-span-2">
@@ -77,7 +79,7 @@ export function ReceivePurchase({ order, onCancel, onSaved }: PurchaseEdit) {
             </summary>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2 text-sm">
               {other.map(key => <label key={key}>{t(`purchase.${key}`)}
-                <AmountInput quantity aria-label={t(`purchase.${key}`) + " " + name} value={row[key]} onValueChange={value => update(row, { [key]: value })} placeholder="0" />
+                <AmountInput quantity aria-label={t(`purchase.${key}`) + " " + stockLabel(name, item)} value={row[key]} onValueChange={value => update(row, { [key]: value })} placeholder="0" />
               </label>)}
             </div>
           </details>

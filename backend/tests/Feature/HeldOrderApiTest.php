@@ -209,11 +209,17 @@ class HeldOrderApiTest extends TestCase
     public function test_duplicate_hold_reuses_ticket_and_conflicting_draft_is_rejected(): void
     {
         [, , $token, $product] = $this->fixture('retry-hold');
+        $product->update(['barcode' => '0004']);
         $input = ['items' => [['productId' => $product->id, 'quantity' => 1, 'expectedUnitPrice' => 10]],
             'paymentMethod' => 'cash', 'note' => 'Pickup at noon'];
+        $input['items'][0]['chosenCodes'] = ['0004'];
         $held = $this->withToken($token)->withHeader('Idempotency-Key', 'one-ticket')
             ->postJson('/api/v1/held-orders', $input)->assertCreated()->json('data');
+        $this->assertSame(['0004'], $held['items'][0]['chosenCodes']);
         $this->postJson('/api/v1/held-orders', $input)->assertOk()->assertJsonPath('data.id', $held['id']);
+        $product->update(['barcode' => '0005']);
+        $this->withHeader('Idempotency-Key', 'no-match')->postJson('/api/v1/held-orders', $input)->assertUnprocessable();
+        $this->withHeader('Idempotency-Key', 'one-ticket');
         $input['note'] = 'Different customer';
         $this->postJson('/api/v1/held-orders', $input)->assertUnprocessable();
         $this->assertDatabaseCount('held_orders', 1);

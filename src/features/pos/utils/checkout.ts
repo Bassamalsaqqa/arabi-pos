@@ -36,6 +36,7 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
     note: cart.note?.trim() || undefined,
     items: cart.lines.map((line) => ({
       productId: line.product.id,
+      ...(line.chosenCodes?.length ? { chosenCodes: line.chosenCodes } : {}),
       ...(line.scannedCodes?.length ? { scannedCodes: line.scannedCodes } : {}),
       name: line.product.name,
       nameAr: line.product.nameAr,

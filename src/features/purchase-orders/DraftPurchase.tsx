@@ -15,10 +15,10 @@ import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { Product, PurchaseOrder } from "@/types";
-import { catalogName } from "@/utils/catalog";
+import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { measuredUnit, readMoney } from "@/utils/numbers";
 import { lineAmount, qtyUnits } from "@/utils/purchases";
-import { countOf, purchaseError } from "./purchase";
+import { countOf, productName, purchaseError } from "./purchase";
 
 type Draft = { productId: string; quantity: string; unitCost: string };
 
@@ -89,24 +89,26 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
         <ul className="surface-panel divide-y">{lines.map((line, index) => {
           const product = byId.get(line.productId);
           const item = changes[index];
-          const name = product ? catalogName(product, locale) : order?.items.find(i => i.productId === line.productId)?.productName;
-          const unit = product?.unit ?? "piece";
+          const source = product ?? order?.items.find(i => i.productId === line.productId);
+          const name = source && ("productName" in source ? productName(source, locale) : catalogName(source, locale));
+          const label = stockLabel(name ?? "", source);
+          const unit = source?.unit ?? "piece";
           const invalid = !!line.quantity && !countOf(line.quantity, unit);
           return <li key={line.productId} className="grid min-w-0 items-center gap-2 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(0,1fr)_20rem_9rem]">
             <div className="flex min-w-0 items-center justify-between gap-2">
               <div className="min-w-0 [overflow-wrap:anywhere]">
                 <bdi className="block font-semibold">{name}</bdi>
-                <span className="text-sm text-muted-foreground">{t(`products.unit.${unit}`)} <bdi>{product?.sku || product?.barcode}</bdi></span>
+                <span className="text-sm text-muted-foreground">{t(`products.unit.${unit}`)} <bdi>{stockCodes(source)}</bdi></span>
               </div>
-              <Button size="icon" variant="ghost" aria-label={t("stock.remove") + " " + name} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
+              <Button size="icon" variant="ghost" aria-label={t("stock.remove") + " " + label} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
             </div>
             <div className="grid grid-cols-2 items-start gap-2 text-sm">
               <label>{t("common.quantity")}
                 <AmountInput quantity value={line.quantity} onValueChange={quantity => update(line, { quantity })}
-                  aria-label={t("common.quantity") + " " + name} aria-invalid={invalid} />
+                  aria-label={t("common.quantity") + " " + label} aria-invalid={invalid} />
               </label>
               <label>{t("purchase.cost")}
-                <AmountInput value={line.unitCost} onValueChange={unitCost => update(line, { unitCost })} aria-label={t("purchase.cost") + " " + name} />
+                <AmountInput value={line.unitCost} onValueChange={unitCost => update(line, { unitCost })} aria-label={t("purchase.cost") + " " + label} />
               </label>
             </div>
             {(!product?.trackStock && catalog.isSuccess) ? <p role="alert" className="text-sm text-destructive">{t("purchase.changedProduct")}</p> :

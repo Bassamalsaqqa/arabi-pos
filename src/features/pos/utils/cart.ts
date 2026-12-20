@@ -85,11 +85,12 @@ export function cashTenderOptions(total: number): number[] {
   return Array.from(new Set<number>([safeTotal, ...usable]));
 }
 
-export function addProductLine(lines: CartLine[], product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, scannedCode?: string) {
+export function addProductLine(lines: CartLine[], product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, scannedCode?: string, choseProduct = false) {
   const key = makeCartLineKey(product.id, modifiers);
   const existing = lines.find((line) => line.key === key);
 
-  const scans = scannedCode ? { scannedCodes: Array.from(new Set([...(existing?.scannedCodes ?? []), scannedCode.toLowerCase()])) } : {};
+  const field = choseProduct ? "chosenCodes" : "scannedCodes";
+  const scans = scannedCode ? { [field]: Array.from(new Set([...(existing?.[field] ?? []), scannedCode.toLowerCase()])) } : {};
   if (existing) {
     return lines.map((line) => (line.key === key ? { ...line, ...scans, quantity: (Math.round(line.quantity * 1000) + Math.round(quantity * 1000)) / 1000 } : line));
   }

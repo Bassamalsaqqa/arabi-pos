@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { PurchaseOrder, PurchaseReceipt } from "@/types";
+import { stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import { outstanding } from "@/utils/purchases";
 import { productName } from "./purchase";
@@ -17,7 +18,10 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
   const money = useMoney();
   const date = (stamp: string) => formatDateTime(stamp, locale, store?.settings?.localization.timezone);
   const byId = new Map(order.items.map(item => [item.id, item]));
-  const title = (id: string) => productName(byId.get(id)!, locale);
+  const title = (id: string) => {
+    const item = byId.get(id)!;
+    return stockLabel(productName(item, locale), item);
+  };
   const quantity = (id: string, value: number) => formatQuantity(value, byId.get(id)!.unit, locale);
   const needsReview = order.receipts.some(r => r.items.some(i => i.returnableQuantity == null));
   return <div className="space-y-5 [overflow-wrap:anywhere]">
@@ -88,7 +92,7 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
     <section>
       <h2 className="mb-2 font-semibold">{t("purchase.lines")}</h2>
       <ul className="surface-panel divide-y">{order.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm sm:p-4">
-        <div><bdi className="font-semibold">{productName(item, locale)}</bdi>
+        <div><bdi className="font-semibold">{title(item.id)}</bdi>
           <p className="text-muted-foreground"><bdi>{formatQuantity(item.orderedQuantity, item.unit, locale)} × {money(item.estimatedUnitCost)}</bdi></p></div>
         {!!order.receipts.length && <div className="flex flex-wrap gap-x-4 gap-y-1">
           <span>{t("purchase.accepted")} {quantity(item.id, item.acceptedQuantity)}</span>

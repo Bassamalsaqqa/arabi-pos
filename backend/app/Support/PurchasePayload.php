@@ -28,7 +28,7 @@ final class PurchasePayload
         return self::summary($order) + [
             'items' => $order->items->map(fn ($item) => [
                 'id' => $item->id, 'productId' => $item->product_id, 'productName' => $item->product_name,
-                'productNameAr' => $item->product_name_ar, 'sku' => $item->sku, 'unit' => $item->unit, 'orderedQuantity' => $item->ordered_quantity,
+                'productNameAr' => $item->product_name_ar, 'sku' => $item->sku, 'barcode' => $item->barcode, 'unit' => $item->unit, 'orderedQuantity' => $item->ordered_quantity,
                 'acceptedQuantity' => $item->accepted_quantity, 'damagedQuantity' => $item->damaged_quantity,
                 'rejectedQuantity' => $item->rejected_quantity, 'returnedQuantity' => $item->returned_quantity,
                 'estimatedUnitCost' => $item->estimated_unit_cost,

@@ -47,9 +47,9 @@ test("the till sells 125 g from a 250 g balance and preserves the next scan", as
 });
 
 test("ambiguous legacy identifiers require a choice before the next scan, with no network lookup", async ({ page, request }) => {
-  const { create, open } = await prepare(page, request);
+  const { create, open, headers } = await prepare(page, request);
   const first = await create("Green olives", { sku: "SKU-7" });
-  const second = await create("Black olives", { sku: "SKU-8" });
+  const second = await create("Black olives", { sku: "0007" });
   await create("Olive oil", { barcode: "007" });
   // Reproduce a shop with a legacy cross-column collision. Current writes prohibit creating one.
   await page.route("**/products?*", async route => {
@@ -80,6 +80,16 @@ test("ambiguous legacy identifiers require a choice before the next scan, with n
   await expect(page.locator(".till-lines article").first()).toContainText("Black olives");
   await expect(page.locator(".till-lines article").last()).toContainText("Olive oil");
   expect(remote).toEqual([]);
+  const changed = await request.patch(base + "/products/" + second.id, { headers, data: { sku: "0008" } });
+  expect(changed.ok()).toBeTruthy();
+  await page.locator("#cash-received").fill("20");
+  const sale = page.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
+  await page.locator(".pos-action-primary").click();
+  const response = await sale;
+  expect(response.status()).toBe(422);
+  expect(response.request().postDataJSON().items[0].chosenCodes).toEqual(["0007"]);
+  await expect(page.locator(".pos-action-primary")).toBeDisabled();
+  await expect(page.locator("#cash-received")).toHaveValue("20");
 });
 
 for (const locale of ["ar", "en"] as const) {

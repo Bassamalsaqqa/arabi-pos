@@ -8,6 +8,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { PurchaseReceipt } from "@/types";
+import { stockCodes, stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import { minor, returnCents } from "@/utils/purchases";
 import { countOf, productName, purchaseError, type PurchaseEdit } from "./purchase";
@@ -39,10 +40,11 @@ export function ReturnPurchase({ order, receipt, onCancel, onSaved }: PurchaseEd
         return <li key={source.id} className="grid min-w-0 items-center gap-2 p-3 sm:grid-cols-[1fr_10rem_9rem] sm:gap-4 sm:p-4">
           <div className="min-w-0 [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
+            <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
             <p className="text-sm text-muted-foreground">{t("purchase.returnable")} <bdi>{formatQuantity(source.returnableQuantity!, item.unit, locale)}</bdi> · {t(`products.unit.${item.unit}`)}</p>
           </div>
           <label className="text-sm">{t("purchase.returnQty")}<AmountInput quantity value={draft} placeholder="0" aria-invalid={cents == null}
-            aria-label={t("purchase.returnQty") + " " + name} onValueChange={value => setDrafts({ ...drafts, [source.id]: value })} /></label>
+            aria-label={t("purchase.returnQty") + " " + stockLabel(name, item)} onValueChange={value => setDrafts({ ...drafts, [source.id]: value })} /></label>
           {cents == null ? <p role="alert" className="text-sm text-destructive">{t("purchase.invalid")}</p>
             : <bdi className="num text-end font-semibold">{money(cents / 100)}</bdi>}
         </li>;

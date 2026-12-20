@@ -14,7 +14,7 @@ import { useDocumentSave } from "@/hooks/useDocumentSave";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { InventoryTransfer, Store } from "@/types";
-import { catalogName } from "@/utils/catalog";
+import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import { branch, itemName, transferError, validateUnits, type EditTransfer } from "./transfer";
 
@@ -29,7 +29,7 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
   const [destination, setDestination] = useState(transfer?.destinationStoreId ?? "");
   const [note, setNote] = useState(transfer?.note ?? "");
   const [lines, setLines] = useState(() => transfer?.items.map(item => ({
-    id: item.sourceProductId, label: itemName(item, locale), text: String(item.requestedQuantity),
+    id: item.sourceProductId, label: stockLabel(itemName(item, locale), item), text: String(item.requestedQuantity),
   })) ?? []);
   const lookup = new Map(products.data?.map(product => [product.id, product]));
   const rows = lines.map(line => {
@@ -64,13 +64,14 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
         <ul className="surface-panel divide-y">{rows.map(row => <li key={row.id} className="flex min-w-0 flex-wrap items-center gap-3 p-3">
           <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{row.name}</bdi>
+            <bdi className="block text-sm text-muted-foreground">{stockCodes(row.product)}</bdi>
             <span className="text-sm text-muted-foreground">{t("transfer.available")} <bdi>{formatQuantity(row.available, row.product?.unit, locale)}</bdi></span>
           </div>
           <label className="flex min-w-0 items-center gap-2 text-sm">{t("common.quantity")} · {t(`products.unit.${row.product?.unit ?? "piece"}`)}
-            <AmountInput quantity wrapperClassName="w-24" value={row.text} aria-label={t("common.quantity") + " " + row.name}
+            <AmountInput quantity wrapperClassName="w-24" value={row.text} aria-label={t("common.quantity") + " " + stockLabel(row.name, row.product)}
               onValueChange={text => setLines(list => list.map(line => line.id === row.id ? { ...line, text } : line))} aria-invalid={!row.quantity} />
           </label>
-          <Button size="icon" variant="ghost" aria-label={t("stock.remove") + " " + row.name}
+          <Button size="icon" variant="ghost" aria-label={t("stock.remove") + " " + stockLabel(row.name, row.product)}
             onClick={() => setLines(list => list.filter(line => line.id !== row.id))}><Trash2 /></Button>
           {!row.quantity && <p role="alert" className="w-full text-sm text-destructive">{t("transfer.invalid")}</p>}
         </li>)}</ul>
@@ -106,10 +107,11 @@ export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
         {rows.map(({ item, text, name, quantity }) => <li key={item.id} className="flex flex-wrap items-center gap-3 p-3">
           <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
+            <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
             <span className="text-sm text-muted-foreground">{t("transfer.remaining")} <bdi>{formatQuantity(item.receivableQuantity, item.unit, locale)}</bdi></span>
           </div>
           <label className="flex items-center gap-2 text-sm">{t("transfer.received")} · {t(`products.unit.${item.unit}`)}
-            <AmountInput quantity wrapperClassName="w-28" placeholder="0" value={text} aria-label={t("transfer.received") + " " + name}
+            <AmountInput quantity wrapperClassName="w-28" placeholder="0" value={text} aria-label={t("transfer.received") + " " + stockLabel(name, item)}
               onValueChange={value => setAmounts(current => ({ ...current, [item.id]: value }))} aria-invalid={quantity == null} />
           </label>
           {quantity == null && <p role="alert" className="w-full text-sm text-destructive">{t("transfer.invalid")}</p>}

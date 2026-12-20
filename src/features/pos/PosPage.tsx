@@ -131,7 +131,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     const staleScan = line.scannedCodes?.some(code => {
       const matches = catalog.codes.get(code);
       return matches?.length !== 1 || matches[0].id !== line.product.id;
-    });
+    }) || line.chosenCodes?.some(code => !catalog.codes.get(code)?.some(candidate => candidate.id === line.product.id));
     const rescan = !!staleScan || (!!line.product.unit && line.product.unit !== product?.unit);
     const problem = rescan ? "unavailable" : reviewLine(line, product, cart.lines);
     if (!product) return [{ line, next: line, unavailable: true, rescan }];
@@ -151,7 +151,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const canComplete = cart.canComplete && !blocked;
 
   // The scanner can read another label while a required choice is on screen.
-  const options = useRef<{ done: Promise<void>; resolve: () => void; code?: string }>();
+  const options = useRef<{ done: Promise<void>; resolve: () => void; code?: string; choseProduct?: boolean }>();
   const closeOptions = () => {
     setModifierProduct(null);
     requestAnimationFrame(() => {
@@ -160,7 +160,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       searchInputRef.current?.focus({ preventScroll: true });
     });
   };
-  const onProductClick = (product: Product, code?: string) => {
+  const onProductClick = (product: Product, code?: string, choseProduct = false) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
     if (!lineAvailable(product, cart.lines, measuredUnit(product.unit) ? 0.001 : 1)) { toast.error(t("pos.stock.out")); return; }
@@ -168,11 +168,11 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       if (product.modifierGroupIds.length && !modifiers.data) { void modifiers.refetch(); toast.error(t("common.loading")); return; }
       let resolve!: () => void;
       const done = new Promise<void>(finish => { resolve = finish; });
-      options.current = { done, resolve, code };
+      options.current = { done, resolve, code, choseProduct };
       setModifierProduct(product);
       return done;
     }
-    cart.addProduct(product, [], 1, code);
+    cart.addProduct(product, [], 1, code, choseProduct);
   };
   const scanQueue = useRef(Promise.resolve());
   const active = useRef(true);
@@ -204,7 +204,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
         setBarcodeChoice({ code, items: candidates });
       });
       if (options.current) await options.current.done;
-      if (active.current && item) await choose.current(item, candidates.length === 1 ? code : undefined);
+      if (active.current && item) await choose.current(item, code, candidates.length > 1);
     }).catch(() => { if (active.current) toast.error(t("common.loadError")); })
       .finally(() => { if (active.current) setScans(n => n - 1); });
   };
@@ -321,7 +321,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       {modifierProduct && <ModifierDialog product={modifierProduct} groups={modifiers.data ?? []} onClose={closeOptions}
         available={modifierProduct.trackStock ? (Math.round((modifierProduct.stockQty ?? 0) * 1000)
           - cart.lines.reduce((n, line) => line.product.id === modifierProduct.id ? n + Math.round(line.quantity * 1000) : n, 0)) / 1000 : undefined}
-        onConfirm={(choices, quantity) => { cart.addProduct(modifierProduct, choices, quantity, options.current?.code); closeOptions(); }} />}
+        onConfirm={(choices, quantity) => { cart.addProduct(modifierProduct, choices, quantity, options.current?.code, options.current?.choseProduct); closeOptions(); }} />}
       {claims.open && <HeldCartsDialog claims={claims} />}
       {approval && <ManagerApprovalDialog action="pos.discount" summary={[t("pos.discount"), money(discount)].join(" · ")} onClose={() => setApproval(null)}
         onApproved={grant => {

@@ -94,7 +94,7 @@ class PurchaseOrderController extends Controller
                 $total = PurchaseAmounts::bounded($total + PurchaseAmounts::gross($price, $quantity));
                 $order->items()->create([
                     'product_id' => $product->id, 'product_name' => $product->name, 'product_name_ar' => $product->name_ar,
-                    'sku' => $product->sku, 'unit' => $product->unit, 'ordered_quantity' => $quantity / 1000, 'estimated_unit_cost' => Money::decimal($price),
+                    'sku' => $product->sku, 'barcode' => $product->barcode, 'unit' => $product->unit, 'ordered_quantity' => $quantity / 1000, 'estimated_unit_cost' => Money::decimal($price),
                 ]);
             }
             $order->update(['estimated_total' => Money::decimal($total)]);

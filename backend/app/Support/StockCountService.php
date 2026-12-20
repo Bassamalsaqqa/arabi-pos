@@ -52,12 +52,14 @@ final class StockCountService
     {
         $p = $store->products()->whereKey($line->product_id)->lockForUpdate()->firstOrFail();
         $this->available($line, $p);
+        ProductCode::verifyScans($store, [['productId' => $p->id, 'scannedCodes' => $data['scannedCodes'] ?? []]]);
         if ((int) $data['revision'] !== $line->revision || (int) $data['stockVersion'] !== $p->stock_version) {
             throw ValidationException::withMessages(['recount' => ['This line or stock changed. Check the shelf again.']]);
         }
         $units = StockQuantity::units($data['countedQuantity']);
         StockQuantity::check('countedQuantity', $line->unit, $units);
         $line->update([
+            'product_name' => $p->name, 'product_name_ar' => $p->name_ar, 'sku' => $p->sku, 'barcode' => $p->barcode,
             'counted_quantity' => $units / 1000, 'counted_at' => now(), 'stock_at_count' => $p->stock_qty,
             'variance' => ($units - StockQuantity::units($p->stock_qty)) / 1000, 'revision' => $line->revision + 1,
             'counted_version' => $p->stock_version, 'counted_by_user_id' => $operator->id,

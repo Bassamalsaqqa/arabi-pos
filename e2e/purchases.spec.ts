@@ -186,3 +186,49 @@ for (const returning of [false, true]) {
     expect((await lookup.json()).data.stockQty).toBe(returning ? 4 : 2);
   });
 }
+
+for (const locale of ["ar", "en"] as const) {
+  test("same-name packs have distinct codes from receiving to supplier credit · " + locale, async ({ request, page }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize(ar ? { width: 320, height: 568 } : { width: 1280, height: 720 });
+    const { headers, session } = await shop(request, "blank");
+    const post = async (path: string, data: object) => {
+      const result = await request.post(base + path, { data, headers: { ...headers, "Idempotency-Key": crypto.randomUUID() } });
+      expect(result.ok(), await result.text()).toBeTruthy();
+      return (await result.json()).data;
+    };
+    const supplier = await post("/suppliers", { name: "Nablus" });
+    const make = (barcode: string, sku?: string) => post("/products", {
+      name: "Coffee", nameAr: "قهوة", barcode, sku, price: 9, unit: "piece", trackStock: true, stockQty: 0,
+    });
+    const first = await make("000041");
+    const second = await make("000042", "Large");
+    const order = await post("/purchase-orders", { supplierId: supplier.id, items: [first, second].map(p => ({ productId: p.id, quantity: 4, unitCost: 4 })) });
+    await post("/purchase-orders/" + order.id + "/send", {});
+    await visit(page, session.token, "/purchase-orders?purchase=" + order.id, locale);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const main = page.getByRole("main");
+    await button(ar ? "استلام شحنة" : "Receive delivery").click();
+    const accepted = (code: string) => main.getByRole("textbox", { name: new RegExp((ar ? "المقبول.*قهوة" : "Accepted.*Coffee") + ".*" + code) });
+    await expect(accepted("000042")).toBeVisible();
+    await expect(main).toContainText("Large");
+    await expect(main).toContainText("000041");
+    await accepted("000041").fill("٣");
+    await accepted("000042").fill("٢");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await button(ar ? "تأكيد الاستلام" : "Confirm delivery").click();
+    await button(ar ? "إرجاع للمورد" : "Return to supplier").click();
+    const returned = main.getByRole("textbox", { name: ar ? /كمية الإرجاع.*قهوة.*000042/ : /Return quantity.*Coffee.*000042/ });
+    await expect(returned).toBeVisible();
+    await returned.fill("١");
+    await main.getByLabel(ar ? "سبب الإرجاع" : "Reason for return").fill("Quality");
+    expect(await accessibilityFailures(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await button(ar ? "تأكيد الإرجاع" : "Confirm return").click();
+    await expect(main).toContainText("Quality");
+    for (const [code, stock] of [["000041", 3], ["000042", 1]]) {
+      const result = await request.get(base + "/products/find-by-code?code=" + code, { headers });
+      expect((await result.json()).data.stockQty).toBe(stock);
+    }
+  });
+}

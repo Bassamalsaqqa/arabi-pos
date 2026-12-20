@@ -178,6 +178,56 @@ class StockCountApiTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 1);
     }
 
+    public function test_count_scans_must_still_identify_the_same_product_across_the_whole_branch(): void
+    {
+        [$store, $token] = $this->merchant('owner');
+        $one = $this->product($store);
+        $one->update(['barcode' => '0007']);
+        $two = $this->product($store);
+        $count = $this->withToken($token)->withHeader('Idempotency-Key', 'start')->postJson('/api/v1/stock-counts', [
+            'type' => 'cycle', 'name' => 'Cycle', 'productIds' => [$one->id],
+        ])->assertCreated()->json('data');
+        $path = '/api/v1/stock-counts/'.$count['id'];
+        $line = $path.'/items/'.$count['items'][0]['id'];
+        $entry = ['countedQuantity' => 3, 'stockVersion' => 0, 'revision' => 0, 'scannedCodes' => ['٠٠٠٧']];
+        $one->update(['barcode' => null]);
+        $two->update(['sku' => '0007']);
+        $this->withHeader('Idempotency-Key', 'stale')->patchJson($line, $entry)->assertUnprocessable();
+        $one->update(['barcode' => '0007']);
+        $this->withHeader('Idempotency-Key', 'duplicate')->patchJson($line, $entry)->assertUnprocessable();
+        $this->getJson($path)->assertJsonPath('data.items.0.countedQuantity', null);
+        $two->update(['sku' => '0008']);
+        $this->withHeader('Idempotency-Key', 'same')->patchJson($line, $entry)->assertOk()->assertJsonPath('data.items.0.countedQuantity', 3);
+        $this->patchJson($line, $entry)->assertOk();
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+    public function test_only_an_approved_count_can_correct_a_fractional_legacy_piece_balance(): void
+    {
+        [$store, $token] = $this->merchant('owner');
+        $one = $this->product($store);
+        $one->update(['stock_qty' => 1.5]);
+        $two = $this->product($store);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'manual')->postJson('/api/v1/products/'.$one->id.'/stock-movements', [
+            'delta' => -0.5, 'reason' => 'correction',
+        ])->assertUnprocessable();
+        $count = $this->withHeader('Idempotency-Key', 'balance')->postJson('/api/v1/stock-counts', ['name' => 'Balance', 'type' => 'full'])->assertCreated()->json('data');
+        $path = '/api/v1/stock-counts/'.$count['id'];
+        foreach ($count['items'] as $item) {
+            $this->withHeader('Idempotency-Key', $item['id'])->patchJson($path.'/items/'.$item['id'], [
+                'countedQuantity' => $item['productId'] === $one->id ? 1 : 9, 'stockVersion' => 0, 'revision' => 0,
+            ])->assertOk();
+        }
+        $this->postJson($path.'/submit')->assertOk();
+        $this->postJson($path.'/approve')->assertOk();
+        $this->postJson($path.'/approve')->assertOk();
+        $this->assertEquals(1, $one->fresh()->stock_qty);
+        $this->assertEquals(9, $two->fresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertDatabaseHas('stock_movements', ['product_id' => $one->id, 'reference_type' => 'stock_count',
+            'reference_id' => $count['id'], 'reason' => 'correction', 'delta' => -0.5, 'balance_after' => 1]);
+    }
+
     private function product(Store $store): Product
     {
         return $store->products()->create(['name' => 'Milk', 'name_ar' => 'حليب', 'price' => 3, 'active' => true,

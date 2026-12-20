@@ -17,6 +17,7 @@ function restore(slot: string, count: StockCount): Drafts {
     const drafts: Drafts = {};
     for (const row of count.items) {
       const draft = stored[row.id];
+      if (draft?.scannedCodes && (!Array.isArray(draft.scannedCodes) || !draft.scannedCodes.every((key: unknown) => typeof key === "string"))) continue;
       if (typeof draft?.text === "string" && Number.isInteger(draft.revision) && Number.isInteger(draft.stockVersion)) drafts[row.id] = draft;
     }
     return drafts;
@@ -53,9 +54,17 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
       const updates = new Map<string, StockCountItem>();
       try {
         for (const item of edited) {
-          const { text, revision, stockVersion } = drafts[item.id];
-          const saved = await api.stockCounts.updateItem(count.id, item.id, { revision, stockVersion, countedQuantity: readQuantity(text)! });
-          updates.set(item.id, saved);
+          const { text, revision, stockVersion, scannedCodes } = drafts[item.id];
+          try {
+            const saved = await api.stockCounts.updateItem(count.id, item.id, { revision, stockVersion, scannedCodes, countedQuantity: readQuantity(text)! });
+            updates.set(item.id, saved);
+          } catch (error) {
+            if ((error instanceof ApiError && Object.keys(error.fields ?? {}).some(key => key.endsWith("scannedCodes"))) ||
+              (error instanceof Error && error.message === "Scan changed")) {
+              setDrafts(old => ({ ...old, [item.id]: { ...old[item.id], scanInvalid: true } }));
+            }
+            throw error;
+          }
         }
       } finally {
         // If a later line fails, keep its draft and the unsubmitted lines. Never retry acknowledged ones.
@@ -74,7 +83,8 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
   return {
     drafts, valid, save, dirty: edited.length > 0, clear,
     update: (row: StockCountItem, text: string) => setDrafts(old => setCount(old, row, text)),
-    scan: (row: StockCountItem) => setDrafts(old => scanUnit(old, row)),
+    scan: (row: StockCountItem, key: string, manual = false) => setDrafts(old =>
+      manual ? setCount(old, row, old[row.id]?.text ?? "", key) : scanUnit(old, row, key)),
     conflicts: edited.some(row => changed(row, drafts[row.id])),
   };
 }

@@ -176,6 +176,24 @@ class PosCheckoutApiTest extends TestCase
         $this->assertEquals(8, $product->fresh()->stock_qty);
     }
 
+    public function test_a_deliberate_barcode_choice_can_sell_a_legacy_collision_but_not_a_reassigned_code(): void
+    {
+        [$store,,$token,$product] = $this->fixture();
+        $session = $this->openSession($token);
+        $payload = $this->orderPayload($session['id'], $product, 'cash');
+        $payload['items'][0]['chosenCodes'] = ['0007'];
+        $other = $product->replicate();
+        $other->fill(['name' => 'Second', 'sku' => '0007', 'barcode' => null])->save();
+        $this->withToken($token)->withHeader('Idempotency-Key', 'stale-choice')->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+        $product->update(['barcode' => '0007']);
+        $this->postJson('/api/v1/orders', $payload)->assertCreated();
+        $this->assertEquals(8, $product->fresh()->stock_qty);
+        $this->assertEquals(10, $other->fresh()->stock_qty);
+        $product->update(['barcode' => '1234']);
+        $this->withHeader('Idempotency-Key', 'changed-choice')->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 1);
+    }
+
     private function openSession(string $token): array
     {
         return $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');

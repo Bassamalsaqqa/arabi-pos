@@ -35,7 +35,12 @@ class StockService
                 if (! $locked->active || ! $locked->track_stock) {
                     throw ValidationException::withMessages(['productId' => ['Choose an active, stock-tracked product.']]);
                 }
-                StockQuantity::check('delta', $locked->unit, $units);
+                $before = StockQuantity::units($locked->stock_qty);
+                $reconcileLegacy = $reason === 'correction' && $referenceType === 'stock_count' && $referenceId
+                    && ! StockQuantity::fits($locked->unit, $before) && StockQuantity::fits($locked->unit, $before + $units);
+                if (! $reconcileLegacy) {
+                    StockQuantity::check('delta', $locked->unit, $units);
+                }
             }
             $balance = (StockQuantity::units($locked->stock_qty) + $units) / 1000;
             if ($units === 0 || $balance < 0 || $balance >= 1000000000) {

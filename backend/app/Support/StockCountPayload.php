@@ -38,17 +38,24 @@ final class StockCountPayload
 
     private static function lines(StockCount $count): Builder
     {
-        return DB::table('stock_count_items as i')
+        $query = DB::table('stock_count_items as i')
             ->where('i.stock_count_id', $count->id)
             ->join('products as p', fn ($q) => $q->on('p.id', 'i.product_id')->where('p.store_id', $count->store_id))
             ->select('i.*', 'p.stock_qty', 'p.stock_version', 'p.unit as current_unit', 'p.active', 'p.track_stock', 'p.deleted_at');
+
+        return $count->status === 'counting'
+            ? $query->addSelect('p.sku as current_sku', 'p.barcode as current_barcode', 'p.name as current_name', 'p.name_ar as current_ar')
+            : $query;
     }
 
     private static function format(object $row): array
     {
+        $open = property_exists($row, 'current_sku');
+
         return [
-            'id' => $row->id, 'productId' => $row->product_id, 'productName' => $row->product_name,
-            'productNameAr' => $row->product_name_ar, 'sku' => $row->sku, 'barcode' => $row->barcode, 'unit' => $row->unit,
+            'id' => $row->id, 'productId' => $row->product_id, 'productName' => $open ? $row->current_name : $row->product_name,
+            'productNameAr' => $open ? $row->current_ar : $row->product_name_ar, 'sku' => $open ? $row->current_sku : $row->sku,
+            'barcode' => $open ? $row->current_barcode : $row->barcode, 'unit' => $row->unit,
             'expectedQuantity' => (float) $row->expected_quantity,
             'countedQuantity' => $row->counted_quantity === null ? null : (float) $row->counted_quantity,
             'approvedQuantity' => $row->approved_quantity === null ? null : (float) $row->approved_quantity,

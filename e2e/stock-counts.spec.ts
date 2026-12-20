@@ -104,3 +104,52 @@ test("empty means uncounted, a confirmed zero posts once, and cancellation leave
   await expect(quantity).toHaveCount(0);
   await expect(page.getByRole("main")).toContainText("Cancelled");
 });
+
+test("a scan cannot follow a reassigned code to the wrong count line", async ({ page, request }) => {
+  const { post, product, headers, session } = await stock(request);
+  const count = await post("/stock-counts", { type: "cycle", name: "Drinks", productIds: [product.id] });
+  await visit(page, session.token, "/stock-counts?count=" + count.id);
+  const scanner = page.locator("main [data-barcode]");
+  await scanner.fill("000510");
+  await scanner.press("Enter");
+  const entered = page.getByRole("textbox", { name: /Counted.*Milk/ });
+  await expect(entered).toHaveValue("1");
+  expect((await request.patch(base + "/products/" + product.id, { headers, data: { barcode: "000520" } })).ok()).toBeTruthy();
+  await post("/products", { name: "Other milk", barcode: "000510", price: 3, unit: "piece", trackStock: true, stockQty: 10 });
+  await page.getByRole("button", { name: "Save counts" }).click();
+  await expect(page.getByRole("main")).toContainText("Scan no longer identifies this item");
+  await expect(entered).toBeDisabled();
+  await page.getByRole("button", { name: "Recount" }).click();
+  await expect(entered).toHaveValue("");
+  await scanner.fill("000520");
+  await scanner.press("Enter");
+  await expect(entered).toHaveValue("1");
+  await page.getByRole("button", { name: "Save counts" }).click();
+  await expect(page.getByRole("button", { name: "Submit for review" })).toBeEnabled();
+});
+
+test("a returned item remains visible after tracking was disabled at zero", async ({ page, request }) => {
+  const { post, sell, headers, session, product } = await stock(request);
+  const sale = await sell(10);
+  const disabled = await request.patch(base + "/products/" + product.id, { headers, data: { trackStock: false } });
+  expect(disabled.ok()).toBeTruthy();
+  const input = { originalOrderId: sale.id, cashSessionId: sale.cashSessionId,
+    lines: [{ orderItemId: sale.items[0].id, quantity: 1, disposition: "restock" }],
+    refundMethod: "cash", reasonCode: "changed_mind", mode: "refund" };
+  const quote = await post("/orders/refunds/quote", input);
+  await post("/orders/refunds", { ...input, quoteId: quote.quoteId });
+  await visit(page, session.token, "/products");
+  const row = page.getByRole("main").getByRole("listitem").filter({ hasText: "Milk" });
+  await expect(row).toContainText("1");
+  await page.getByRole("button", { name: /^Milk/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Units awaiting tracking");
+  const toggle = dialog.getByRole("switch", { name: "Track stock" });
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: /Adjust stock.*Milk.*1/ })).toBeVisible();
+  const result = await request.get(base + "/products/find-by-code?code=000510", { headers });
+  expect((await result.json()).data).toMatchObject({ stockQty: 1, trackStock: true });
+});

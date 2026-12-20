@@ -32,8 +32,8 @@ export const remoteOrdersApi = {
       method: "POST", auth: "merchant",
       body: {
         ...body,
-        items: input.items.map(({ productId, unitPrice, unit, scannedCodes, quantity, modifiers, discount }) => ({
-          productId, expectedUnitPrice: unitPrice, expectedUnit: unit, scannedCodes, quantity, discount,
+        items: input.items.map(({ productId, unitPrice, unit, scannedCodes, chosenCodes, quantity, modifiers, discount }) => ({
+          productId, expectedUnitPrice: unitPrice, expectedUnit: unit, scannedCodes, chosenCodes, quantity, discount,
           modifiers: modifiers.map(({ optionId, groupId, priceDelta }) => ({ optionId, groupId, expectedDelta: priceDelta })),
         })),
       },

@@ -37,8 +37,10 @@ final class ProductCode
     {
         $keys = [];
         foreach ($items as $index => $line) {
-            foreach ($line['scannedCodes'] ?? [] as $code) {
-                $keys[self::key($code)][$index] = $line['productId'];
+            foreach (['scannedCodes', 'chosenCodes'] as $field) {
+                foreach ($line[$field] ?? [] as $code) {
+                    $keys[self::key($code)][] = [$index, $field, $line['productId']];
+                }
             }
         }
         if (! $keys) {
@@ -57,9 +59,10 @@ final class ProductCode
             }
         }
         foreach ($keys as $code => $lines) {
-            foreach ($lines as $index => $expected) {
-                if (array_keys($matches[$code] ?? []) !== [$expected]) {
-                    throw ValidationException::withMessages(["items.$index.scannedCodes" => ['The scanned identifier changed. Choose the item again.']]);
+            foreach ($lines as [$index, $field, $expected]) {
+                // A confirmed choice can disambiguate a legacy collision, but must still own that code.
+                if (! isset($matches[$code][$expected]) || ($field === 'scannedCodes' && count($matches[$code]) !== 1)) {
+                    throw ValidationException::withMessages(["items.$index.$field" => ['The scanned identifier changed. Choose the item again.']]);
                 }
             }
         }

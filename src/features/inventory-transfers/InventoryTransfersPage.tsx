@@ -14,6 +14,7 @@ import type { InventoryTransfer, InventoryTransferStatus, Store } from "@/types"
 import { formatQuantity } from "@/utils/numbers";
 import { TransferDecisionDialog, type Decision } from "./TransferDecisionDialog";
 import { DraftTransfer, ReceiveTransfer } from "./TransferForms";
+import { stockCodes, stockLabel } from "@/utils/catalog";
 import { branch, itemName, type EditTransfer } from "./transfer";
 
 function Status({ value }: { value: InventoryTransferStatus }) {
@@ -133,7 +134,7 @@ function TransferDetail({ transfer: latest, stores, onCancel, refresh, onSaved }
       return <li key={item.id} className="flex min-w-0 flex-wrap items-center gap-3 p-4">
         <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
           <bdi className="block font-semibold">{itemName(item, locale)}</bdi>
-          <bdi className="text-sm text-muted-foreground">{item.barcode || item.sku}</bdi>
+          <bdi className="text-sm text-muted-foreground">{stockCodes(item)}</bdi>
           {draft && !item.destinationMatched && <p className="max-w-prose text-sm text-destructive">{t("transfer.noMatch")}</p>}
         </div>
         <dl className="flex flex-wrap gap-4 sm:gap-6">{quantities.map(([label, value], index) => (index < 3 || value > 0) &&
@@ -166,7 +167,7 @@ function TransferHistory({ transfer, date }: { transfer: InventoryTransfer; date
       </div>
       {event.lines.map(line => {
         const item = items.get(line.itemId);
-        return item && <p key={item.id}><bdi>{itemName(item, locale)}</bdi> × <bdi>{formatQuantity(line.quantity, item.unit, locale)}</bdi></p>;
+        return item && <p key={item.id}><bdi>{stockLabel(itemName(item, locale), item)}</bdi> × <bdi>{formatQuantity(line.quantity, item.unit, locale)}</bdi></p>;
       })}
       {event.note && <bdi className="block text-muted-foreground">{event.note}</bdi>}
     </li>)}</ol>

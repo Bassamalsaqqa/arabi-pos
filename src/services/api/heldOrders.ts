@@ -23,6 +23,7 @@ export interface CreateHeldOrderInput {
     expectedUnitPrice?: number;
     expectedUnit?: string;
     scannedCodes?: string[];
+    chosenCodes?: string[];
     quantity: number;
     modifiers: Array<{ groupId: string; optionId: string; expectedDelta?: number }>;
     discount?: DiscountInput;
@@ -105,14 +106,14 @@ export const heldOrdersApi = {
         candidate.active,
       );
       if (!product || product.soldOut || (line.expectedUnitPrice != null && product.price !== line.expectedUnitPrice)) throw new Error("Product is unavailable");
-      if (!scanStillMatches(product, line.scannedCodes) || (line.expectedUnit && product.unit !== line.expectedUnit)) throw new Error("Scan again");
+      if (!scanStillMatches(product, line.scannedCodes, line.chosenCodes) || (line.expectedUnit && product.unit !== line.expectedUnit)) throw new Error("Scan again");
       if (line.quantity <= 0 || !fitsUnit(line.quantity, product.unit)) throw new Error("Check quantity");
       const modifiers = selectedOptions(product, line.modifiers);
       const lineTotal = extendedPrice(modifiers.reduce((sum, m) => sum + cents(m.priceDelta), cents(product.price)) / 100, line.quantity);
       const lineDiscount = discountAmount(lineTotal, line.discount);
       return {
         id: uid("hoi"),
-        productId: product.id, scannedCodes: line.scannedCodes,
+        productId: product.id, chosenCodes: line.chosenCodes, scannedCodes: line.scannedCodes,
         name: product.name, nameAr: product.nameAr, unit: product.unit,
         unitPrice: product.price,
         quantity: line.quantity,

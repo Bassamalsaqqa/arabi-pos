@@ -80,8 +80,9 @@ export function ProductDialog({ product, categories, onClose, onChanged }: Props
           </div>
           <div className="border-y py-1">
             <label className={toggle}>{t("products.trackStock")}
-              <Switch checked={draft.trackStock} disabled={!!product?.stockQty} onCheckedChange={v => change("trackStock", v)} /></label>
-            {!!product?.stockQty && <p className="pb-2 text-sm text-muted-foreground">{t("catalog.trackingLock")}</p>}
+              <Switch checked={draft.trackStock} disabled={!!product?.trackStock && !!product.stockQty} onCheckedChange={v => change("trackStock", v)} /></label>
+            {!!product?.stockQty && <p className="pb-2 text-sm text-muted-foreground">{product.trackStock ? t("catalog.trackingLock") :
+              <>{t("catalog.trackingResume")} · <bdi>{formatQuantity(product.stockQty, product.unit, locale)}</bdi></>}</p>}
             {draft.trackStock && <div className="space-y-2 pb-3 pt-1">
               <div className="grid grid-cols-2 gap-3">
                 {unit}

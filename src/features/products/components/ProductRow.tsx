@@ -30,7 +30,9 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
     <span className="flex min-w-0 flex-wrap items-center gap-1.5">
       <bdi className="font-semibold tabular-nums">{formatQuantity(qty, p.unit, locale)}</bdi>
       {low && <StatusPill tone={qty > 0 ? "warning" : "danger"}>{t(qty > 0 ? "products.stock.low" : "products.stock.out")}</StatusPill>}
-    </span> : <span className="text-sm text-muted-foreground">{t("products.stock.notTracked")}</span>;
+    </span> : qty ? <span className="grid text-sm text-muted-foreground">
+      <bdi className="font-semibold tabular-nums text-foreground">{formatQuantity(qty, p.unit, locale)}</bdi>
+      {t("catalog.trackingResume")}</span> : <span className="text-sm text-muted-foreground">{t("products.stock.notTracked")}</span>;
 
   return <li className="grid min-w-0 grid-cols-[44px_minmax(0,1fr)_auto_44px] items-center gap-y-1 py-2 pe-1 hover:bg-muted/40 has-[:checked]:bg-primary-soft sm:pe-3 lg:grid-cols-[44px_minmax(0,1.8fr)_minmax(9rem,1fr)_minmax(8rem,1fr)_44px] lg:gap-x-3">
     {p.active ? <label className="grid min-h-11 cursor-pointer place-items-center">

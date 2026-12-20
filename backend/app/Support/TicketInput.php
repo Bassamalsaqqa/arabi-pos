@@ -14,6 +14,8 @@ final class TicketInput
             'expectedRegisterId' => ['sometimes', 'nullable', 'string', 'ulid'],
             'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.expectedUnit' => ['sometimes', 'string', 'max:20'],
+            'items.*.chosenCodes' => ['sometimes', 'array', 'max:2'],
+            'items.*.chosenCodes.*' => ['required', 'string', 'max:120'],
             'items.*.scannedCodes' => ['sometimes', 'array', 'max:2'],
             'items.*.scannedCodes.*' => ['required', 'string', 'max:120'],
             'items.*.expectedUnitPrice' => ['sometimes', 'numeric', Money::AMOUNT],

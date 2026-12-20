@@ -43,7 +43,7 @@ function draft(data: PurchaseOrderDraftInput, existing?: PurchaseOrder): Purchas
   const items = data.items.map(row => {
     const product = productFor(row.productId);
     check(row.quantity > 0 && fitsUnit(row.quantity, product.unit) && readMoney(String(row.unitCost)) != null);
-    return { id: uid("poi"), productId: product.id, productName: product.name, productNameAr: product.nameAr, sku: product.sku,
+    return { id: uid("poi"), productId: product.id, productName: product.name, productNameAr: product.nameAr, sku: product.sku, barcode: product.barcode,
       unit: product.unit ?? "piece", orderedQuantity: row.quantity, acceptedQuantity: 0, damagedQuantity: 0,
       rejectedQuantity: 0, returnedQuantity: 0, estimatedUnitCost: row.unitCost };
   });

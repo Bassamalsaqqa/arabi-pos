@@ -3,6 +3,7 @@ import type { PaymentMethod } from "@/types";
 
 export interface CartLine {
   scannedCodes?: string[];
+  chosenCodes?: string[];
   key: string;
   product: Product;
   quantity: number;

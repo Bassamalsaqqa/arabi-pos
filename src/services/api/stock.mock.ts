@@ -3,7 +3,8 @@ import { fitsUnit, toWesternDigits } from "@/utils/numbers";
 import { getCurrentUserId, uid } from "./_utils";
 import { inventoryTransfers, orders, products, stockMovements } from "./mockData";
 
-export function scanStillMatches(product: Product, codes?: string[]) {
+export function scanStillMatches(product: Product, codes?: string[], chosen?: string[]) {
+  if (chosen?.some(code => ![product.sku, product.barcode].some(value => value && toWesternDigits(value).trim().toLowerCase() === code))) return false;
   return !codes?.length || codes.every(code => {
     const matches = products.filter(p => p.storeId === product.storeId && p.active &&
       [p.sku, p.barcode].some(value => value && toWesternDigits(value).trim().toLowerCase() === code));
@@ -22,11 +23,12 @@ type Change = {
 export function recordStock(changes: Change[], referenceType: string, referenceId: string) {
   const totals = new Map<Product, number>();
   const entries = changes.map<StockMovement>(({ product, delta, reason, note }) => {
-    if (!delta || !fitsUnit(delta, product.unit) || (reason !== "return" && (!product.active || !product.trackStock))) {
+    const reconcile = referenceType === "stock_count" && reason === "correction" && !fitsUnit(product.stockQty ?? 0, product.unit);
+    if (!delta || (!reconcile && !fitsUnit(delta, product.unit)) || (reason !== "return" && (!product.active || !product.trackStock))) {
       throw new Error("Invalid stock movement");
     }
     const units = (totals.get(product) ?? Math.round((product.stockQty ?? 0) * 1000)) + Math.round(delta * 1000);
-    if (units < 0 || units >= 1e12) throw new Error("Stock outside range");
+    if (units < 0 || units >= 1e12 || (reconcile && !fitsUnit(units / 1000, product.unit))) throw new Error("Stock outside range");
     totals.set(product, units);
     return {
       id: uid("sm"), storeId: product.storeId, productId: product.id, productName: product.name,
