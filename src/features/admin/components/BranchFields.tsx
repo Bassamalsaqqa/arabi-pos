@@ -3,13 +3,13 @@ import { toWesternDigits } from "@/utils/numbers";
 import { usePlatform } from "../usePlatform";
 import { Choice, Field } from "./Fields";
 
-export function BranchFields({ value, update, initial = false }: {
-  value: BranchInput; update: (input: BranchInput) => void; initial?: boolean;
+export function BranchFields({ value, update, initial }: {
+  value: BranchInput; update: (input: BranchInput) => void; initial?: string;
 }) {
   const { text, t } = usePlatform();
   return <>
     <Field id="branchName" label={text("branchName")} required={!initial} maxLength={160}
-      value={value.name} placeholder={initial ? text("mainBranch") : undefined} onChange={e => update({ ...value, name: e.target.value })} />
+      value={value.name} placeholder={initial} hint={initial ? text("receiptName") : undefined} onChange={e => update({ ...value, name: e.target.value })} />
     <Field id="businessType" label={text("type")} maxLength={80} value={value.businessType ?? ""}
       onChange={e => update({ ...value, businessType: e.target.value })} />
     <Field id="branchPhone" label={t("common.phone")} type="tel" dir="ltr" maxLength={40}

@@ -139,6 +139,8 @@ export const platformText = {
   "contactSaved": ["حُفظت بيانات التواصل", "Contact details saved"],
   "branchSaved": ["أُضيف الفرع", "Branch added"],
   "ownerOnly": ["صلاحيات الموظفين تُدار داخل المتجر.", "Manage staff permissions in the shop."],
+  "receiptName": ["يظهر على الإيصالات. اتركه فارغًا لاستخدام اسم المتجر.", "Printed on receipts. Leave blank to use the shop name."],
+  "recoverSetup": ["أعد المحاولة لاستعادة نتيجة الطلب الأصلي بالشروط التي راجعتها.", "Retry to recover the original setup with the terms you reviewed."],
 } as const;
 
 export type PlatformKey = keyof typeof platformText;

@@ -26,15 +26,17 @@ export function Company({ id }: { id: string }) {
     queryKey: ["admin", "company", id], queryFn: () => api.admin.company(id), staleTime: 0, retry: false,
   });
   const plans = useQuery(plansQuery);
-  const [edit, setEdit] = useState(false);
+  const [edit, setEdit] = useState<Tenant>();
+  const [contactKey, setContactKey] = useState(0);
   const [saved, setSaved] = useState(false);
-  if (!current.isSuccess) return <><Back /><QueryState query={current} /></>;
+  if (!current.data) return <><Back /><QueryState query={current} /></>;
   const { tenant } = current.data;
   const plan = plans.data?.find(p => p.code === tenant.plan);
   return <>
     <Back />
     <PageHeader title={name(tenant)} divider={false} actions={!edit && <Button variant="outline"
-      data-testid="edit-contact" onClick={() => { setSaved(false); setEdit(true); }}><Pencil />{text("contact")}</Button>} />
+      data-testid="edit-contact" onClick={() => { setSaved(false); setEdit(tenant); }}><Pencil />{text("contact")}</Button>} />
+    {current.isError && <QueryState query={current} />}
     <div className="space-y-3" data-testid="company-info">
       <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
         <strong dir="ltr">{tenant.companyCode}</strong>
@@ -45,8 +47,11 @@ export function Company({ id }: { id: string }) {
         {tenant.city && <bdi>{tenant.city}</bdi>}
       </div>
       {saved && <p role="status" className="text-sm font-medium text-primary">{text("contactSaved")}</p>}
-      {edit && <Contact key={current.dataUpdatedAt} tenant={tenant} reload={() => void current.refetch()}
-        close={success => { setEdit(false); setSaved(success); }} />}
+      {edit && <Contact key={contactKey} tenant={edit} reload={async () => {
+        const refreshed = await current.refetch();
+        if (refreshed.isSuccess) { setEdit(refreshed.data.tenant); setContactKey(key => key + 1); }
+      }}
+        close={success => { setEdit(undefined); setSaved(success); }} />}
     </div>
     <nav aria-label={text("companyRecord")} className="my-5 flex flex-wrap gap-1 border-y py-2">
       {tabs.map(key => <Link key={key} to={`?tenant=${id}&tab=${key}`} aria-current={key === tab ? "page" : undefined}
@@ -83,7 +88,7 @@ function Contact({ tenant, reload, close }: { tenant: Tenant; reload: () => void
     e.preventDefault();
     if (valid && !save.isPending) save.mutate();
   }}>
-    <fieldset disabled={save.isPending} className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <fieldset disabled={save.isPending || save.interrupted} className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {fields.map(([key, label, max]) => <Field key={key} id={key} label={label} maxLength={max} value={form[key]}
         type={key === "ownerEmail" ? "email" : "text"} onChange={e => setForm({ ...form, [key]: e.target.value })} />)}
       <div className="flex flex-wrap gap-2 self-end">
@@ -92,6 +97,7 @@ function Contact({ tenant, reload, close }: { tenant: Tenant; reload: () => void
       </div>
     </fieldset>
     <SaveError error={save.error} reload={stale ? reload : undefined} />
+    {save.interrupted && <Button type="submit">{t("common.retry")}</Button>}
   </form>;
 }
 
@@ -133,13 +139,13 @@ function Branches({ data: { stores, tenant, users }, plan }: { data: CompanyDeta
         if (branch.name.trim() && !save.isPending) save.mutate();
       }}>
         <p className="text-sm">{text("branchHint")}</p>
-        <fieldset disabled={save.isPending} className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <fieldset disabled={save.isPending || save.interrupted} className="grid min-w-0 gap-3 sm:grid-cols-2">
           <BranchFields value={branch} update={setBranch} />
         </fieldset>
         <SaveError error={save.error} />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!branch.name.trim() || save.isPending}>{text("saveBranch")}</Button>
-          <Button type="button" disabled={save.isPending} variant="outline" onClick={() => { setBranch({ name: "" }); setAdd(false); }}>{t("common.cancel")}</Button>
+          <Button type="submit" disabled={!branch.name.trim() || save.isPending}>{save.interrupted ? t("common.retry") : text("saveBranch")}</Button>
+          <Button type="button" disabled={save.isPending || save.interrupted} variant="outline" onClick={() => { setBranch({ name: "" }); setAdd(false); }}>{t("common.cancel")}</Button>
         </div>
       </form>}
       {save.isSuccess && <p role="status" className="text-sm text-primary">{text("branchSaved")}</p>}

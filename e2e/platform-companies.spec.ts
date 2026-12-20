@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capture, platform } from "./platform";
-import { base, shop } from "./shop";
+import { base, shop, visit } from "./shop";
 
 const password = "test-market-owner-2456";
 async function setup(page: Page, locale: string) {
@@ -209,4 +209,122 @@ test("lock is unavailable while an operator still needs to count a drawer", asyn
   await expect(lock.getByRole("button", { name: "قفل الشركة" })).toBeDisabled();
   await expect(lock).toContainText("إغلاق جميع الورديات");
   await capture(page, "company-locked-ar");
+});
+
+test("interrupted branch creation freezes its payload and never doubles a bakery opening", async ({ page, request }) => {
+  const { tenant, headers } = await shop(request);
+  const { get } = await platform(page, request, "/tenants?tenant=" + tenant.id + "&tab=branches");
+  const attempts: string[] = [];
+  await page.route("**/admin/tenants/*/stores", async route => {
+    attempts.push(route.request().headers()["idempotency-key"]);
+    if (attempts.length > 1) return route.continue();
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.fulfill({ status: 502, json: {} });
+  });
+  await page.getByRole("button", { name: "Add branch" }).click();
+  const name = page.locator("#branchName");
+  await name.fill("Bakery");
+  await page.locator("#preset").selectOption("bakery");
+  await page.getByRole("button", { name: "Save branch" }).click();
+  await expect(page.locator("main [role=alert]")).toBeVisible();
+  await expect(name).toBeDisabled({ timeout: 1600 });
+  await page.getByRole("main").getByRole("button", { name: /Retry|Try again/ }).click();
+  await expect(name).toHaveCount(0);
+  expect(attempts.length).toBe(2);
+  expect(attempts[0]).toBe(attempts[1]);
+  const after = await get("/tenants/" + tenant.id);
+  expect(after.stores).toHaveLength(2);
+  const branch = after.stores.find((s: { name: string }) => s.name === "Bakery");
+  const selected = await request.post(base + "/auth/select-store", { headers, data: { storeId: branch.id } });
+  expect(selected.ok()).toBe(true);
+  const access = { Authorization: "Bearer " + (await selected.json()).data.token };
+  const products = (await (await request.get(base + "/products", { headers: access })).json()).data;
+  expect(products.length).toBeGreaterThan(0);
+  for (const product of products.filter((p: { stockQty: number }) => p.stockQty > 0)) {
+    const movements = await request.get(base + "/products/" + product.id + "/stock-movements", { headers: access });
+    expect((await movements.json()).data).toHaveLength(1);
+  }
+});
+
+test("interrupted creation reuses the approved trial and password policy even after reconnect", async ({ page, request }) => {
+  const { get, change } = await platform(page, request, "/tenants?new=1");
+  const before = await get("/settings/security");
+  const attempts: string[] = [];
+  await page.route("**/admin/tenants", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    attempts.push(route.request().headers()["idempotency-key"]);
+    if (attempts.length > 1) return route.continue();
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.fulfill({ status: 502, json: {} });
+  });
+  const { code, save } = await setup(page, "en");
+  await save.click();
+  await expect(page.locator("main [role=alert]")).toBeVisible();
+  try {
+    await change("/settings/security", { ...before, minimumPasswordLength: 42, trialDurationDays: 27 }, "PATCH");
+    const loaded = page.waitForResponse(r => r.url().endsWith("/settings/security"), { timeout: 3000 });
+    await page.evaluate(() => { window.dispatchEvent(new Event("offline")); window.dispatchEvent(new Event("online")); });
+    await loaded;
+    await expect(save).toBeEnabled({ timeout: 1600 });
+    await save.click();
+    await expect(page.getByTestId("owner-link")).toHaveAttribute("href", "/login?setup=" + code, { timeout: 3000 });
+    expect(attempts.length).toBe(2);
+    expect(attempts[0]).toBe(attempts[1]);
+  } finally {
+    await change("/settings/security", { ...before, revision: (await get("/settings/security")).revision }, "PATCH");
+  }
+});
+
+test("an unrelated company refresh does not discard a contact draft", async ({ page, request }) => {
+  const { tenant } = await shop(request);
+  await platform(page, request, "/tenants?tenant=" + tenant.id + "&tab=branches");
+  await page.getByTestId("edit-contact").click();
+  await page.locator("#city").fill("Jenin");
+  await page.getByRole("button", { name: "Add branch" }).click();
+  await page.locator("#branchName").fill("Branch 2");
+  await page.getByRole("button", { name: "Save branch" }).click();
+  await expect(page.getByRole("main")).toContainText("Branch 2");
+  await expect(page.locator("#city")).toHaveValue("Jenin", { timeout: 1600 });
+});
+
+test("an unsuccessful policy reload keeps the in-progress setup", async ({ page, request }) => {
+  await platform(page, request, "/tenants?new=1");
+  const { code } = await setup(page, "en");
+  await page.route("**/admin/settings/security", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const failed = page.waitForResponse(r => r.url().endsWith("/settings/security") && r.status() === 503);
+  await page.evaluate(() => { window.dispatchEvent(new Event("offline")); window.dispatchEvent(new Event("online")); });
+  await failed;
+  await expect(page.locator("main [role=alert]")).toBeVisible();
+  await expect(page.locator("#companyCode")).toHaveValue(code, { timeout: 1500 });
+  await expect(page.getByTestId("create-company")).toBeDisabled();
+  await page.locator("main [role=alert] button").click();
+  await expect(page.getByTestId("create-company")).toBeEnabled();
+  await expect(page.locator("#ownerPassword")).toHaveValue(password);
+});
+
+test("the default first branch identifies the actual shop on the first receipt and bilingual reprints", async ({ page, request }) => {
+  await platform(page, request, "/tenants?new=1");
+  const { code, save } = await setup(page, "en");
+  await page.locator("main summary").click();
+  await page.locator("#nameAr").fill("مخبز الساحة");
+  await save.click();
+  await expect(page.getByTestId("owner-link")).toBeVisible();
+  const login = await request.post(base + "/auth/login", { data: { companyCode: code, username: "owner", password } });
+  const { token } = (await login.json()).data;
+  const post = async (path: string, data: object) => {
+    const result = await request.post(base + path, { headers: { Authorization: "Bearer " + token, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(result.ok(), await result.text()).toBeTruthy();
+    return (await result.json()).data;
+  };
+  const drawer = await post("/cash-sessions", { openingFloat: 0 });
+  const category = await post("/categories", { name: "Bakery" });
+  const item = await post("/products", { name: "Bread", categoryId: category.id, price: 3, active: true, trackStock: false, unit: "piece" });
+  const sale = await post("/orders", { cashSessionId: drawer.id, items: [{ productId: item.id, quantity: 1, modifiers: [] }],
+    payments: [{ method: "cash", amount: 3, tenderedAmount: 10, changeAmount: 7 }] });
+  expect(sale.seller).toMatchObject({ name: "Square Bakery", nameAr: "مخبز الساحة" });
+  for (const locale of ["en", "ar"] as const) {
+    await visit(page, token, "/orders", locale);
+    await page.getByRole("button", { name: new RegExp(sale.receiptNumber) }).first().click();
+    await expect(page.locator("[data-receipt]")).toContainText(locale === "en" ? "Square Bakery" : "مخبز الساحة");
+  }
 });

@@ -27,14 +27,17 @@ export function Setup() {
   return <>
     <Back />
     <PageHeader title={text("newShop")} divider={false} />
-    {!policy.isSuccess ? <QueryState query={policy} /> : !plans.isSuccess ? <QueryState query={plans} /> :
-      <SetupForm plans={plans.data} policy={policy.data} done={setCreated} reload={async () => {
+    {(!policy.data || policy.isError) && <QueryState query={policy} />}
+    {policy.data && (!plans.data || plans.isError) && <QueryState query={plans} />}
+    {plans.data && policy.data &&
+      <SetupForm unavailable={policy.isError || plans.isError} plans={plans.data} policy={policy.data} done={setCreated} reload={async () => {
         await Promise.all([policy.refetch(), plans.refetch()]);
       }} />}
   </>;
 }
 
-function SetupForm({ plans, policy, done, reload }: {
+function SetupForm({ plans, policy, done, reload, unavailable }: {
+  unavailable: boolean;
   plans: PlanDefinition[]; policy: PlatformPolicy; done: (result: CompanySetup) => void; reload: () => Promise<void>;
 }) {
   const { text, t, name, amount } = usePlatform();
@@ -53,16 +56,16 @@ function SetupForm({ plans, policy, done, reload }: {
   const rate = planRate(plan, interval);
   const payload: CompanyInput = {
     ...branch, ...form, companyCode, plan: code, rate, billingInterval: interval, status: trial ? "trial" : "active",
-    branchName: branch.name.trim() || "Main branch", branchNameAr: branch.name.trim() ? undefined : "الفرع الرئيسي",
+    branchName: branch.name.trim() || form.name.trim(), branchNameAr: branch.name.trim() ? undefined : form.nameAr.trim(),
     expectedTrialDurationDays: trial ? policy.trialDurationDays : undefined,
   };
   const save = useAdminWrite(() => api.admin.createTenant(payload), done);
   const field = failedField(save.error);
   const stale = !!field && ["plan", "rate", "expectedTrialDurationDays", "ownerPassword"].includes(field);
-  const interrupted = save.isError && !field;
-  const valid = form.name.trim() && form.ownerName.trim() && form.ownerUsername.trim() && /^[a-z0-9_-]{1,80}$/.test(companyCode)
+  const interrupted = save.interrupted;
+  const valid = interrupted || (!unavailable && form.name.trim() && form.ownerName.trim() && form.ownerUsername.trim() && /^[a-z0-9_-]{1,80}$/.test(companyCode)
     && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.ownerEmail.trim()) && form.ownerPassword.trim().length >= policy.minimumPasswordLength
-    && rate != null && !stale;
+    && rate != null && !stale);
   const bind = (key: keyof typeof form) => ({
     value: form[key], "aria-invalid": field === key,
     onChange: (event: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: event.target.value }),
@@ -109,7 +112,7 @@ function SetupForm({ plans, policy, done, reload }: {
           </Choice>
           <Field id="city" label={t("admin.city")} maxLength={80} {...bind("city")} />
           <Field id="nameAr" label={text("shopAr")} maxLength={160} {...bind("nameAr")} />
-          <BranchFields initial value={branch} update={setBranch} />
+          <BranchFields initial={name(form)} value={branch} update={setBranch} />
         </div>
       </details>
     </fieldset>
@@ -121,13 +124,13 @@ function SetupForm({ plans, policy, done, reload }: {
       <dl className="border-y py-2">
         <Pair label={text("shopName")}>{name(form)}</Pair>
         <Pair label={t("login.companyCode")}>{companyCode}</Pair>
-        <Pair label={text("branchName")}>{branch.name.trim() || text("mainBranch")}</Pair>
+        <Pair label={text("branchName")}>{branch.name.trim() || name(form)}</Pair>
         <Pair label={t("admin.owner")}>{form.ownerName}</Pair>
-        <Pair label={text("plan")}>{name(plan)} · {amount(rate)} / {text(interval)}</Pair>
-        <Pair label={text("startAs")}>{trial ? trialLabel : text("active")}</Pair>
+        {!interrupted && <Pair label={text("plan")}>{name(plan)} · {amount(rate)} / {text(interval)}</Pair>}
+        {!interrupted && <Pair label={text("startAs")}>{trial ? trialLabel : text("active")}</Pair>}
       </dl>
-      <p className="text-sm text-muted-foreground">{text(trial ? "trialNote" : "termsNote")}</p>
-      {rate == null && <p role="alert" className="text-sm text-destructive">{text("choosePlan")}</p>}
+      <p className="text-sm text-muted-foreground">{text(interrupted ? "recoverSetup" : trial ? "trialNote" : "termsNote")}</p>
+      {rate == null && !interrupted && <p role="alert" className="text-sm text-destructive">{text("choosePlan")}</p>}
       <SaveError error={save.error} reload={stale ? async () => { await reload(); save.reset(); } : undefined} />
       <Button size="lg" className="w-full" type="submit" data-testid="create-company" disabled={!valid || save.isPending}>
         {save.isPending ? t("common.loading") : interrupted ? t("common.retry") : text("create")}

@@ -17,10 +17,13 @@ import { failedField, usePlatform } from "./usePlatform";
 export default function AdminSettingsPage() {
   const { text } = usePlatform();
   const policy = useQuery(policyQuery);
+  const [revision, setRevision] = useState(0);
   return <AdminShell>
     <PageHeader title={text("policy")} subtitle={text("policyDetails")} />
-    {!policy.isSuccess ? <QueryState query={policy} /> :
-      <PolicyForm key={policy.dataUpdatedAt} policy={policy.data} reload={() => void policy.refetch()} />}
+    {(!policy.data || policy.isError) && <QueryState query={policy} />}
+    {policy.data && <PolicyForm key={revision} policy={policy.data} reload={async () => {
+      if ((await policy.refetch()).isSuccess) setRevision(n => n + 1);
+    }} />}
   </AdminShell>;
 }
 

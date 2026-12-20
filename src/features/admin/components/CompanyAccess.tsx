@@ -64,11 +64,11 @@ function Reset({ tenant, user, close }: { tenant: Tenant; user: User; close: (su
     && reason.trim() && companyCode && companyCode === tenant.companyCode;
   return <form className="space-y-3 border-t pt-4" onSubmit={e => {
     e.preventDefault();
-    if (valid && !save.isPending) save.mutate();
+    if ((save.interrupted || valid) && !save.isPending) save.mutate();
   }}>
     <h3 className="font-semibold">{text("reset")} · <bdi>{name(tenant)}</bdi></h3>
     <p className="text-sm">{text("resetHint")}</p>
-    {!policy.isSuccess ? <QueryState query={policy} /> : <fieldset disabled={save.isPending} className="grid min-w-0 gap-3">
+    {!policy.isSuccess ? <QueryState query={policy} /> : <fieldset disabled={save.isPending || save.interrupted} className="grid min-w-0 gap-3">
       <Password value={password} update={setPassword} minimum={policy.data.minimumPasswordLength} />
       <Field id="confirmCompany" label={text("confirmCode")} required dir="ltr" autoCapitalize="none" hint={tenant.companyCode}
         value={code} onChange={e => setCode(e.target.value)} maxLength={80} />
@@ -76,7 +76,7 @@ function Reset({ tenant, user, close }: { tenant: Tenant; user: User; close: (su
     </fieldset>}
     <SaveError error={save.error} reload={failedField(save.error) === "password" ? () => void policy.refetch() : undefined} />
     <div className="flex flex-wrap gap-2">
-      <Button type="submit" disabled={!valid || save.isPending} data-testid="confirm-reset">{text("resetButton")}</Button>
+      <Button type="submit" disabled={(!valid && !save.interrupted) || save.isPending} data-testid="confirm-reset">{save.interrupted ? t("common.retry") : text("resetButton")}</Button>
       <Button type="button" disabled={save.isPending} variant="outline" onClick={() => close(false)}>{t("common.cancel")}</Button>
     </div>
   </form>;
@@ -102,7 +102,7 @@ function LockAccount({ tenant, reload }: { tenant: Tenant; reload: () => void })
       e.preventDefault();
       if (reason.trim() && !blocked && !save.isPending && !stale) save.mutate();
     }}>
-      <Field id="lockReason" label={text("reason")} required disabled={save.isPending} value={reason} maxLength={500}
+      <Field id="lockReason" label={text("reason")} required disabled={save.isPending || save.interrupted} value={reason} maxLength={500}
         onChange={e => setReason(e.target.value)} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant={locked ? "default" : "destructive"} data-testid="confirm-lock"

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 
 export const policyQuery = { queryKey: ["admin", "policy"], queryFn: api.admin.getSecuritySettings, staleTime: 0, retry: false } as const;
 export const plansQuery = { queryKey: ["admin", "plans"], queryFn: api.platform.listPlans, staleTime: 0, retry: false } as const;
@@ -9,15 +10,24 @@ export const companiesQuery = { queryKey: ["admin", "tenants"], queryFn: api.adm
 export function useAdminWrite<T>(submit: () => Promise<T>, saved?: (result: T) => void) {
   const network = useNetworkStatus();
   const client = useQueryClient();
-  return useMutation({
+  const write = useMutation({
     gcTime: 0,
-    mutationFn: async () => {
+    mutationFn: async (attempt: () => Promise<T>) => {
       if (network.status === "offline") await network.retry();
-      return submit();
+      return attempt();
     },
     onSuccess: async data => {
       saved?.(data);
       await client.invalidateQueries({ queryKey: ["admin"] });
     },
   });
+  // The committed write might have lost its reply. Replay the exact reviewed snapshot,
+  // even if a background refresh has since changed rates, terms or form validation.
+  const interrupted = write.isError && (write.error instanceof ApiError
+    ? [0, 408].includes(write.error.status) || write.error.status >= 500
+    : !("field" in write.error));
+  const mutate = () => {
+    if (!write.isPending) write.mutate(interrupted && write.variables ? write.variables : submit);
+  };
+  return { ...write, interrupted, mutate };
 }
