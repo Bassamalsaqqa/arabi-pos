@@ -277,4 +277,73 @@ class PlatformInvoiceTest extends TestCase
         $this->pay($first, ['revision' => 2, 'paidAt' => '2028-02-07'])->assertOk();
         $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.unknownInvoices', 1)->assertJsonPath('data.collected', 99);
     }
+
+    public function test_an_unknown_legacy_period_also_prevents_collection_of_a_second_bill(): void
+    {
+        $id = $this->invoice()->assertCreated()->json('data.id');
+        $next = $this->invoice(['periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31'], 'feb')->assertCreated()->json('data.id');
+        $this->pay($id)->assertOk();
+        foreach ([[null, null], ['2027-01-10', '2027-01-01']] as [$from, $until]) {
+            PlatformInvoice::whereKey($id)->update(['terms_version' => null, 'service_from' => $from, 'service_until' => $until]);
+            $this->pay($next, ['paymentReference' => 'BANK-02'], 'another')->assertUnprocessable();
+            $this->getJson(self::API.'invoices/'.$next)->assertOk()->assertJsonPath('data.conflict', true);
+        }
+        $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.collected', 99);
+        $this->write('remove', "invoices/{$id}/reverse-payment", ['revision' => 2, 'reason' => 'Duplicate legacy bill'])->assertOk();
+        $this->write('void', "invoices/{$id}/void", ['revision' => 3, 'reason' => 'Duplicate legacy bill'])->assertOk();
+        $this->pay($next, ['paymentReference' => 'BANK-02'], 'another')->assertOk();
+    }
+
+    public function test_voiding_a_legacy_invoice_clears_the_alert_but_retains_the_history(): void
+    {
+        $id = $this->invoice()->assertCreated()->json('data.id');
+        PlatformInvoice::whereKey($id)->update(['service_from' => null, 'service_until' => null, 'due_on' => null]);
+        $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.unknownInvoices', 1);
+        $this->write('void', "invoices/{$id}/void", ['revision' => 1, 'reason' => 'Confirmed duplicate'])->assertOk();
+        $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.unknownInvoices', 0)
+            ->assertJsonPath('data.incomplete', false)->assertJsonCount(0, 'data.attention');
+        $this->getJson(self::API.'invoices/'.$id)->assertOk()->assertJsonPath('data.status', 'void')
+            ->assertJsonPath('data.events.1.reason', 'Confirmed duplicate');
+    }
+
+    public function test_repeated_bank_refund_reference_cannot_reduce_two_collections(): void
+    {
+        $id = $this->invoice()->assertCreated()->json('data.id');
+        $next = $this->invoice(['periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31'], 'feb')->assertCreated()->json('data.id');
+        $this->pay($id)->assertOk();
+        $this->pay($next, ['paymentReference' => 'BANK-02'], 'other')->assertOk();
+        $refund = fn ($id, $ref) => $this->write('refund-'.$id, "invoices/{$id}/refund", [
+            'paymentMethod' => 'bank', 'paymentReference' => $ref, 'refundedAt' => '2028-01-31',
+            'revision' => 2, 'reason' => 'Service cancelled', 'confirmed' => true, 'amount' => 99,
+        ]);
+        $refund($id, 'Credit-17')->assertOk();
+        $refund($id, 'Credit-17')->assertOk();
+        $refund($next, ' credit-17 ')->assertUnprocessable();
+        $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.collected', 99);
+        $refund($next, 'Credit-18')->assertOk();
+        $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.collected', 0);
+    }
+
+    public function test_a_linked_correction_can_restore_only_the_exact_verified_receipt_date(): void
+    {
+        $first = $this->invoice()->assertCreated()->json('data.id');
+        $this->pay($first)->assertOk();
+        $this->travelTo(CarbonImmutable::parse('2028-02-01 09:30 UTC'));
+        $reversal = $this->write('remove', "invoices/{$first}/reverse-payment", ['revision' => 2, 'reason' => 'Fix service period'])
+            ->assertOk()->json('data.events.2.id');
+        $replacement = $this->invoice(['replacesInvoiceId' => $first, 'replacesRevision' => 3,
+            'correctionReason' => 'Start at next month', 'periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31'], 'replace')
+            ->assertCreated()->assertJsonPath('data.priorPayment.reversalId', $reversal)
+            ->assertJsonPath('data.priorPayment.date', '2028-01-31')->json('data.id');
+        $this->pay($replacement, [], 'no-evidence')->assertUnprocessable();
+        foreach ([['reversalId' => $first], ['paidAt' => '2028-02-01'], ['paymentMethod' => 'cash'], ['paymentReference' => 'OTHER']] as $index => $bad) {
+            $this->pay($replacement, ['reversalId' => $reversal, ...$bad], 'mismatch-'.$index)->assertUnprocessable();
+        }
+        $this->pay($replacement, ['reversalId' => $reversal], 'restore')->assertOk()
+            ->assertJsonPath('data.paidAt', '2028-01-31')->assertJsonPath('data.events.1.relatedPaymentId', $reversal);
+        $this->pay($replacement, ['reversalId' => $reversal], 'restore')->assertOk();
+        $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.issued', 99)->assertJsonPath('data.collected', 0);
+        $this->assertSame(2, PlatformInvoiceEvent::where('kind', 'payment')->whereDate('effective_date', '2028-01-31')->count());
+        $this->assertSame(1, PlatformInvoiceEvent::where('kind', 'payment_reversed')->whereDate('effective_date', '2028-01-31')->count());
+    }
 }

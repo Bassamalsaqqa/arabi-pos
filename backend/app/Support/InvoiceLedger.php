@@ -20,13 +20,16 @@ final class InvoiceLedger
 
     public static function conflicts(): Builder
     {
-        return PlatformInvoice::whereIn('status', self::BILLED)->whereExists(fn ($q) => $q
-            ->selectRaw('1')->from('platform_invoices as other')
-            ->whereColumn('other.tenant_id', 'platform_invoices.tenant_id')
-            ->whereColumn('other.id', '!=', 'platform_invoices.id')
-            ->whereIn('other.status', self::BILLED)
-            ->whereColumn('other.service_from', '<', 'platform_invoices.service_until')
-            ->whereColumn('other.service_until', '>', 'platform_invoices.service_from'));
+        return PlatformInvoice::whereIn('status', self::BILLED)
+            ->whereColumn('service_from', '<', 'service_until')->whereExists(fn ($q) => $q
+                ->selectRaw('1')->from('platform_invoices as other')
+                ->whereColumn('other.tenant_id', 'platform_invoices.tenant_id')
+                ->whereColumn('other.id', '!=', 'platform_invoices.id')
+                ->whereIn('other.status', self::BILLED)
+                ->where(fn ($dates) => $dates->whereNull('other.service_from')->orWhereNull('other.service_until')
+                    ->orWhereColumn('other.service_from', '>=', 'other.service_until')
+                    ->orWhere(fn ($range) => $range->whereColumn('other.service_from', '<', 'platform_invoices.service_until')
+                        ->whereColumn('other.service_until', '>', 'platform_invoices.service_from'))));
     }
 
     public function issue(string $actor, array $data): PlatformInvoice
@@ -106,6 +109,42 @@ final class InvoiceLedger
         }
     }
 
+    /** A replacement may carry the actual receipt day across a month boundary.
+     * Only an exact full receipt linked to a reversal is eligible. */
+    public static function priorPayment(PlatformInvoice $invoice): ?array
+    {
+        if (! $invoice->replaces_invoice_id || ! in_array($invoice->status, self::RECEIVABLES, true)) {
+            return null;
+        }
+        $source = $invoice;
+        // Skip corrections which never received a payment. Stop at the most recent posting.
+        $seen = [];
+        while ($source->revision === ($source->status === 'void' ? 2 : 1)) {
+            $id = $source->replaces_invoice_id;
+            if (! $id || isset($seen[$id])) {
+                return null;
+            }
+            $seen[$id] = true;
+            $source = PlatformInvoice::where('tenant_id', $invoice->tenant_id)->where('status', 'void')->find($id);
+            if (! $source) {
+                return null;
+            }
+        }
+        $revision = $source->revision - ($source->status === 'void' ? 1 : 0);
+        $reversed = $source->events()->where('revision', $revision)->where('kind', 'payment_reversed')->first();
+        if (! $reversed?->related_payment_id) {
+            return null;
+        }
+        $payment = $source->events()->where('kind', 'payment')->find($reversed->related_payment_id);
+        if (! $payment || ! filled($payment->reference) || ! in_array($payment->payment_method, ['bank', 'cash', 'card', 'other'], true)
+            || $payment->currency !== $invoice->currency || Money::cents($payment->amount) !== Money::cents($invoice->amount)) {
+            return null;
+        }
+
+        return ['reversalId' => $reversed->id, 'date' => $payment->effective_date->toDateString(),
+            'method' => $payment->payment_method, 'reference' => $payment->reference];
+    }
+
     public function pay(string $actor, PlatformInvoice $invoice, array $input): void
     {
         if (! in_array($invoice->status, self::RECEIVABLES, true)) {
@@ -125,14 +164,20 @@ final class InvoiceLedger
             ->lockForUpdate()->first()) {
             $this->reject('paymentReference', 'This transfer was already recorded for this company.');
         }
+        $link = $input['reversalId'] ?? null;
+        if ($link && self::priorPayment($invoice) !== [
+            'reversalId' => $link, 'date' => $input['paidAt'], 'method' => $input['paymentMethod'], 'reference' => $input['paymentReference'],
+        ]) {
+            $this->reject('reversalId', 'The earlier receipt does not match this correction.');
+        }
         $paid = BillingCalendar::day($input['paidAt']);
-        if ($input['paidAt'] < BillingCalendar::date($invoice->issued_at) || $paid->gt(BillingCalendar::today())) {
+        if ((! $link && $input['paidAt'] < BillingCalendar::date($invoice->issued_at)) || $paid->gt(BillingCalendar::today())) {
             $this->reject('paidAt', 'Payment must fall between issue day and today.');
         }
         $invoice->update(['status' => 'paid', 'paid_at' => $paid->utc(), 'payment_method' => $input['paymentMethod'],
             'payment_reference' => $input['paymentReference'], 'revision' => $invoice->revision + 1]);
         $this->event($actor, $invoice, 'payment', $input['paidAt'], [
-            'payment_method' => $input['paymentMethod'], 'reference' => $input['paymentReference'],
+            'payment_method' => $input['paymentMethod'], 'reference' => $input['paymentReference'], 'related_payment_id' => $link,
         ]);
     }
 
@@ -162,6 +207,13 @@ final class InvoiceLedger
             }
             if (Money::cents($input['amount']) !== Money::cents($payment->amount)) {
                 $this->reject('amount', 'Record the full refund amount.');
+            }
+            if ($input['paymentMethod'] === 'bank' && PlatformInvoiceEvent::join('platform_invoices as bill', 'bill.id', 'platform_invoice_events.invoice_id')
+                ->where('bill.tenant_id', $invoice->tenant_id)->where('kind', 'refund')
+                ->where('platform_invoice_events.payment_method', 'bank')
+                ->whereRaw('LOWER(reference) = ?', [mb_strtolower($input['paymentReference'])])
+                ->lockForUpdate()->first(['platform_invoice_events.id'])) {
+                $this->reject('paymentReference', 'This refund was already recorded for this company.');
             }
             $effective = $input['refundedAt'];
             $details += ['reference' => $input['paymentReference'], 'payment_method' => $input['paymentMethod']];

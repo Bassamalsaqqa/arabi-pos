@@ -44,7 +44,7 @@ final class PlatformOverviewController extends Controller
             ->selectRaw("SUM(CASE WHEN kind = 'payment' THEN ROUND(amount*100) ELSE -ROUND(amount*100) END) as cents")
             ->value('cents');
         $conflicts = InvoiceLedger::conflicts()->pluck('tenant_id');
-        $unknown = PlatformInvoice::where(fn ($q) => $q->where('currency', '!=', 'ILS')->orWhereNull('due_on')
+        $unknown = PlatformInvoice::where('status', '!=', 'void')->where(fn ($q) => $q->where('currency', '!=', 'ILS')->orWhereNull('due_on')
             ->orWhereNull('service_from')->orWhereNull('service_until')->orWhereColumn('service_from', '>=', 'service_until')
             ->orWhere(fn ($query) => $query->where('status', 'paid')->whereDoesntHave('events', fn ($events) => $events->where('kind', 'payment'))))
             ->pluck('tenant_id');

@@ -87,5 +87,16 @@ class MysqlPlatformBillingTest extends TestCase
         sort($results);
         $this->assertSame([200, 422], $results);
         $this->assertSame(1, PlatformInvoice::where('payment_reference', 'TRANSFER')->count());
+
+        $unpaid = PlatformInvoice::whereIn('id', $ids)->where('status', 'issued')->sole();
+        $this->assertSame(200, $write($a, 'pay', ['paymentReference' => 'TRANSFER-2'] + $transfer, $unpaid->id));
+        $refund = ['refundedAt' => $today, 'amount' => 99, 'paymentMethod' => 'bank', 'paymentReference' => 'REFUND',
+            'revision' => 2, 'confirmed' => true, 'reason' => 'No service'];
+        $returnA = fn () => $write($a, 'refund', $refund, $ids[0]);
+        $returnB = fn () => $write($b, 'refund', $refund, $ids[1]);
+        $results = Concurrency::driver('process')->run([$returnA, $returnB]);
+        sort($results);
+        $this->assertSame([200, 422], $results);
+        $this->assertSame(1, PlatformInvoice::where('status', 'refunded')->count());
     }
 }

@@ -82,7 +82,7 @@ final class PlatformInvoiceController extends Controller
     {
         abort_unless($request->user()->tokenCan('admin.billing.manage'), 403);
         $rules = match ($operation) {
-            'pay' => [...self::PAYMENT, 'paidAt' => ['required', 'date_format:Y-m-d']],
+            'pay' => [...self::PAYMENT, 'paidAt' => ['required', 'date_format:Y-m-d'], 'reversalId' => ['sometimes', 'ulid']],
             'refund' => [...self::PAYMENT, 'reason' => self::REASON, 'confirmed' => ['required', 'accepted'],
                 'refundedAt' => ['required', 'date_format:Y-m-d']],
             'void', 'reverse-payment' => ['reason' => self::REASON],
@@ -143,7 +143,7 @@ final class PlatformInvoiceController extends Controller
 
         return response()->json(['data' => $this->summary($invoice) + [
             'note' => $invoice->note, 'paymentReference' => $invoice->payment_reference, 'overrideReason' => $invoice->override_reason,
-            'events' => $events, 'conflict' => InvoiceLedger::conflicts()->whereKey($id)->exists(),
+            'priorPayment' => InvoiceLedger::priorPayment($invoice), 'events' => $events, 'conflict' => InvoiceLedger::conflicts()->whereKey($id)->exists(),
             'replacedById' => PlatformInvoice::where('replaces_invoice_id', $id)->value('id'),
         ]], $status)->header('Cache-Control', 'private, no-store');
     }
