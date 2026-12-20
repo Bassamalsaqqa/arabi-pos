@@ -32,26 +32,51 @@ class StoreController extends Controller
             'logoUrl' => ['sometimes', 'nullable', 'url', 'max:500'],
         ]);
 
-        $store = $request->attributes->get('store');
-        $store->update(collect($validated)->mapWithKeys(
-            fn ($value, string $key): array => [match ($key) {
-                'nameAr' => 'name_ar', 'taxNumber' => 'tax_number',
-                'businessType' => 'business_type', 'logoUrl' => 'logo_url',
-                default => $key,
-            } => $value],
-        )->all());
+        return DB::transaction(function () use ($request, $validated) {
+            $store = Store::whereKey($request->attributes->get('store')->id)->lockForUpdate()->firstOrFail();
+            $store->fill(collect($validated)->mapWithKeys(
+                fn ($value, string $key): array => [match ($key) {
+                    'nameAr' => 'name_ar', 'taxNumber' => 'tax_number',
+                    'businessType' => 'business_type', 'logoUrl' => 'logo_url',
+                    default => $key,
+                } => $value],
+            )->all());
+            if ($store->settings !== null) {
+                $settings = StoreDefaults::resolved($store);
+                $settings['profile'] = StoreDefaults::settings($store)['profile'];
+                $settings['sidebar']['logoUrl'] = $store->logo_url ?? '';
+                $store->settings = $settings;
+            }
+            $store->save();
 
-        return response()->json(['data' => $this->data($store->refresh())]);
+            return response()->json(['data' => $this->data($store)]);
+        });
     }
 
     public function settings(Request $request): JsonResponse
     {
         $store = $request->attributes->get('store');
 
-        return response()->json(['data' => array_replace_recursive(
-            StoreDefaults::settings($store),
-            $store->settings ?? [],
-        )]);
+        return $this->settingsResponse($request, $store, StoreDefaults::resolved($store));
+    }
+
+    private function revision(array $settings): string
+    {
+        return hash('sha256', json_encode($settings, JSON_THROW_ON_ERROR));
+    }
+
+    private function settingsResponse(Request $request, Store $store, array $settings): JsonResponse
+    {
+        if (! $request->boolean('editor')) {
+            return response()->json(['data' => $settings]);
+        }
+        abort_unless($request->user()->tokenCan('settings.manage'), 403);
+
+        return response()->json(['data' => [
+            'settings' => $settings,
+            'currencyLocked' => $this->hasPostings($store),
+            'revision' => $this->revision($settings),
+        ]])->header('Cache-Control', 'private, no-store');
     }
 
     public function updateSettings(Request $request): JsonResponse
@@ -59,9 +84,11 @@ class StoreController extends Controller
         abort_unless($request->user()->tokenCan('settings.manage'), 403);
         $hsl = ['required', 'string', 'regex:/^(?:[0-9]|[1-9][0-9]|[12][0-9]{2}|3[0-5][0-9]|360) (?:[0-9]|[1-9][0-9]|100)% (?:[0-9]|[1-9][0-9]|100)%$/'];
         $validated = $request->validate([
+            'revision' => [$request->boolean('editor') ? 'required' : 'sometimes', 'string', 'size:64'],
             'settings' => ['required', 'array:profile,appearance,sidebar,currency,localization,payments,receipt,roles,presets,operations,discounts,cashControl'],
-            'settings.profile' => ['required', 'array:storeName,businessType,phone,taxNumber,address'],
+            'settings.profile' => ['required', 'array:storeName,storeNameAr,businessType,phone,taxNumber,address'],
             'settings.profile.storeName' => ['required', 'string', 'max:160'],
+            'settings.profile.storeNameAr' => ['sometimes', 'nullable', 'string', 'max:160'],
             'settings.profile.businessType' => ['present', 'nullable', 'string', 'max:80'],
             'settings.profile.phone' => ['present', 'nullable', 'string', 'max:40'],
             'settings.profile.taxNumber' => ['present', 'nullable', 'string', 'max:40'],
@@ -85,11 +112,11 @@ class StoreController extends Controller
             'settings.sidebar.tagline' => ['sometimes', 'nullable', 'string', 'max:160'],
             'settings.sidebar.logoPlaceholder' => ['sometimes', 'nullable', 'string', 'max:24'],
             'settings.currency' => ['required', 'array:code,available'],
-            'settings.currency.code' => ['required', 'string', 'regex:/^[A-Z]{3}$/'],
+            'settings.currency.code' => ['required', 'string', 'regex:/^[A-Z]{3}$/', 'in_array:settings.currency.available.*'],
             'settings.currency.available' => ['required', 'array', 'min:1', 'max:12'],
             'settings.currency.available.*' => ['required', 'string', 'distinct', 'regex:/^[A-Z]{3}$/'],
             'settings.localization' => ['required', 'array:defaultLocale,availableLocales,timezone'],
-            'settings.localization.defaultLocale' => ['required', 'in:ar,en'],
+            'settings.localization.defaultLocale' => ['required', 'in:ar,en', 'in_array:settings.localization.availableLocales.*'],
             'settings.localization.availableLocales' => ['required', 'array', 'min:1', 'max:2'],
             'settings.localization.availableLocales.*' => ['required', 'distinct', 'in:ar,en'],
             'settings.localization.timezone' => ['required', 'timezone'],
@@ -134,8 +161,16 @@ class StoreController extends Controller
 
         return DB::transaction(function () use ($request, $validated) {
             $store = Store::whereKey($request->attributes->get('store')->id)->lockForUpdate()->firstOrFail();
-            $settings = array_replace_recursive(StoreDefaults::settings($store), $validated['settings']);
-            unset($settings['operations']['managerPin']);
+            $settings = StoreDefaults::resolved($store, $validated['settings']);
+            if (isset($validated['revision'])) {
+                $current = StoreDefaults::resolved($store);
+                if ($this->revision($settings) === $this->revision($current)) {
+                    return $this->settingsResponse($request, $store, $current);
+                }
+                if ($validated['revision'] !== $this->revision($current)) {
+                    throw ValidationException::withMessages(['revision' => ['Settings changed since this form was loaded.']]);
+                }
+            }
             if (! array_filter($settings['payments'])) {
                 throw ValidationException::withMessages(['settings.payments' => ['Enable at least one payment method.']]);
             }
@@ -145,12 +180,12 @@ class StoreController extends Controller
             $profile = $settings['profile'];
             $store->update([
                 'settings' => $settings,
-                'name' => $profile['storeName'], 'business_type' => $profile['businessType'],
+                'name' => $profile['storeName'], 'name_ar' => $profile['storeNameAr'] ?: null, 'business_type' => $profile['businessType'],
                 'phone' => $profile['phone'], 'tax_number' => $profile['taxNumber'], 'address' => $profile['address'],
                 'currency' => $settings['currency']['code'], 'logo_url' => $settings['sidebar']['logoUrl'] ?: null,
             ]);
 
-            return response()->json(['data' => $settings]);
+            return $this->settingsResponse($request, $store, $settings);
         });
     }
 
@@ -158,7 +193,8 @@ class StoreController extends Controller
     {
         return $store->cashSessions()->exists() || $store->orders()->exists()
             || $store->expenses()->withTrashed()->exists() || $store->supplierBills()->exists()
-            || $store->purchaseOrders()->exists()
+            || $store->purchaseOrders()->exists() || $store->heldOrders()->exists()
+            || DB::table('customer_store_credit_movements')->where('store_id', $store->id)->exists()
             || DB::table('customer_debt_movements')->where('store_id', $store->id)->exists();
     }
 
@@ -170,7 +206,7 @@ class StoreController extends Controller
             'phone' => $store->phone, 'address' => $store->address,
             'taxNumber' => $store->tax_number, 'businessType' => $store->business_type,
             'logoUrl' => $store->logo_url,
-            'settings' => array_replace_recursive(StoreDefaults::settings($store), $store->settings ?? []),
+            'settings' => StoreDefaults::resolved($store),
         ];
     }
 }

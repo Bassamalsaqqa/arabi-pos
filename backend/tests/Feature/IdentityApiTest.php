@@ -239,6 +239,48 @@ class IdentityApiTest extends TestCase
         $this->assertDatabaseCount('personal_access_tokens', 0);
     }
 
+    public function test_settings_editor_detects_concurrent_saves_and_a_new_currency_lock(): void
+    {
+        [$tenant, $user, $store] = $this->identity('owner');
+        $path = '/api/v1/store/settings?editor=1';
+        $form = $this->withToken($this->login($tenant, $user))->getJson($path)->assertOk()->assertJsonPath('data.currencyLocked', false)->json('data');
+        $input = ['settings' => $form['settings'], 'revision' => $form['revision']];
+        $input['settings']['profile']['storeNameAr'] = 'بقالة السوق';
+        $input['settings']['cashControl']['varianceApprovalThreshold'] = 1.05;
+        $saved = $this->patchJson($path, $input)->assertOk()->assertJsonPath('data.settings.profile.storeNameAr', 'بقالة السوق')->json('data');
+        $this->assertNotSame($form['revision'], $saved['revision']);
+        $this->assertSame('بقالة السوق', $store->refresh()->name_ar);
+        $this->patchJson($path, $input)->assertOk()->assertJsonPath('data.revision', $saved['revision']);
+        $input['settings']['discounts']['cashierMaxPercent'] = 5;
+        $this->patchJson($path, $input)->assertUnprocessable()->assertJsonValidationErrors('revision', 'error.fields');
+        $this->patchJson($path, ['settings' => $input['settings']])->assertUnprocessable();
+        $this->getJson($path)->assertJsonPath('data.settings.discounts.cashierMaxPercent', 10)
+            ->assertJsonPath('data.settings.cashControl.varianceApprovalThreshold', 1.05);
+        $this->withHeader('Idempotency-Key', 'opening')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.currencyLocked', true);
+        $input['settings']['currency']['code'] = 'USD';
+        $this->patchJson($path, ['revision' => $saved['revision']] + $input)->assertUnprocessable()
+            ->assertJsonValidationErrors('settings.currency.code', 'error.fields');
+    }
+
+    public function test_settings_preserve_list_replacements_and_the_live_branch_profile(): void
+    {
+        [$tenant, $user] = $this->identity('owner');
+        $path = '/api/v1/store/settings';
+        $settings = $this->withToken($this->login($tenant, $user))->getJson($path)->json('data');
+        $settings['localization']['availableLocales'] = ['ar'];
+        $settings['currency']['available'] = ['ILS'];
+        $this->patchJson($path, compact('settings'))->assertOk()->assertJsonCount(1, 'data.localization.availableLocales')
+            ->assertJsonCount(1, 'data.currency.available');
+        $this->patchJson('/api/v1/store', ['name' => 'Market', 'nameAr' => 'السوق', 'address' => 'Ramallah'])->assertOk();
+        $this->getJson($path)->assertJsonPath('data.profile.storeName', 'Market')->assertJsonPath('data.profile.address', 'Ramallah')
+            ->assertJsonPath('data.profile.storeNameAr', 'السوق')->assertJsonPath('data.localization.availableLocales', ['ar']);
+        $settings['localization']['defaultLocale'] = 'en';
+        $settings['currency']['code'] = 'USD';
+        $this->patchJson($path, compact('settings'))->assertUnprocessable()
+            ->assertJsonValidationErrors(['settings.currency.code', 'settings.localization.defaultLocale'], 'error.fields');
+    }
+
     public function test_store_settings_have_complete_defaults_and_persist_updates(): void
     {
         [$tenant, $user, $store] = $this->identity('owner');

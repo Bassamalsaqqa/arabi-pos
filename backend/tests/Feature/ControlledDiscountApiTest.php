@@ -16,6 +16,23 @@ class ControlledDiscountApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_a_fractional_cashier_limit_allows_the_exact_cent_boundary_only(): void
+    {
+        [$store, , $token, $product] = $this->fixture('cashier');
+        $store->update(['settings' => ['discounts' => ['cashierMaxPercent' => 0.57]]]);
+        $product->update(['price' => 50]);
+        $input = $this->payload($this->openSession($token), $product);
+        $input['orderDiscount'] = ['type' => 'fixed', 'value' => 0.57, 'reasonCode' => 'promotion'];
+        $input['payments'][0]['amount'] = 99.43;
+        $this->withHeader('Idempotency-Key', 'exact-limit')->postJson('/api/v1/orders', $input)
+            ->assertCreated()->assertJsonPath('data.discount', 0.57);
+        $input['orderDiscount']['value'] = 0.58;
+        $input['payments'][0]['amount'] = 99.42;
+        $this->withHeader('Idempotency-Key', 'over-limit')->postJson('/api/v1/orders', $input)
+            ->assertUnprocessable()->assertJsonValidationErrors('approval', 'error.fields');
+        $this->assertDatabaseCount('orders', 1);
+    }
+
     public function test_line_and_order_discounts_are_recalculated_allocated_and_reported(): void
     {
         [$store, , $token, $product] = $this->fixture('owner');

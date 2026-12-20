@@ -76,7 +76,7 @@ final class ControlledDiscounts
             ? (float) ($settings['discounts']['cashierMaxPercent'] ?? 10)
             : 0.0;
 
-        return $discountCents * 100 > $subtotalCents * $limit;
+        return $discountCents * 10_000 > $subtotalCents * Money::cents($limit);
     }
 
     private function amount(int $baseCents, ?array $discount, string $path): int
