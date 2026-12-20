@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Api\CollectionReturnController;
+use App\Http\Controllers\Api\CustomerPaymentController;
 use App\Models\BusinessAuditLog;
 use App\Models\PlatformSubscription;
 use App\Models\Store;
@@ -9,9 +11,11 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Support\PlatformBillingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 final class SubscriptionContinuityTest extends TestCase
@@ -183,11 +187,12 @@ final class SubscriptionContinuityTest extends TestCase
         $this->patchJson($path, ['active' => false])->assertConflict();
     }
 
-    private function verify(string $path, array $body, string $key, ?string $password = null): TestResponse
+    private function verify(string $path, array $body, string $key, ?string $password = null, ?int $returned = null): TestResponse
     {
         return $this->postJson(self::API.'staff/settlements', [
             'approverUserId' => $this->owner->id, ...($password === null ? ['pin' => '1234'] : ['password' => $password]),
             'verified' => true, 'reason' => 'Checked against the drawer or terminal',
+            ...($returned === null ? [] : ['returnedCashCents' => $returned]),
             'operation' => ['path' => $path, 'idempotencyKey' => $key, 'body' => $body],
         ]);
     }
@@ -233,7 +238,7 @@ final class SubscriptionContinuityTest extends TestCase
         $this->cashier->stores()->updateExistingPivot($this->store->id, ['role' => 'manager']);
         $actor = $this->cashier;
         $actor->withAccessToken($actor->createToken('till', ['expenses.write', 'store:'.$this->store->id])->accessToken->refresh());
-        $request = \Illuminate\Http\Request::create(self::API."cash-sessions/collection-returns/$claim/resolve", 'POST', [
+        $request = Request::create(self::API."cash-sessions/collection-returns/$claim/resolve", 'POST', [
             'decision' => 'cancelled', 'reason' => 'No refund', 'verified' => true, 'stopped' => true,
         ]);
         $request->setUserResolver(fn () => $actor);
@@ -241,10 +246,10 @@ final class SubscriptionContinuityTest extends TestCase
         $actor->stores()->updateExistingPivot($this->store->id, ['role' => 'cashier']);
         $actor->tokens()->delete();
         try {
-            app(\App\Http\Controllers\Api\CollectionReturnController::class)->resolve(
-                $request, $this->store, $claim, app(\App\Http\Controllers\Api\CustomerPaymentController::class));
+            app(CollectionReturnController::class)->resolve(
+                $request, $this->store, $claim, app(CustomerPaymentController::class));
             $this->fail('A demoted supervisor cancelled a pending return.');
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+        } catch (HttpException $error) {
             $this->assertContains($error->getStatusCode(), [401, 403]);
         }
         $this->assertDatabaseHas('collection_return_claims', ['id' => $claim, 'active' => true]);
@@ -348,6 +353,55 @@ final class SubscriptionContinuityTest extends TestCase
         $this->assertDatabaseCount('customer_debt_movements', 3);
         $this->assertDatabaseCount('orders', 0);
         $this->assertSame(2, BusinessAuditLog::where('action', 'settlement.recorded')->count());
+    }
+
+    public function test_verified_cash_payouts_match_the_exact_receipt_amount_and_cannot_be_posted_twice(): void
+    {
+        $cases = [];
+        foreach (['void', 'refund'] as $kind) {
+            $sale = $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'sale-'.$kind])->assertCreated()->json('data');
+            if ($kind === 'void') {
+                $cases[$kind] = ['orders/'.$sale['id'].'/void', ['reason' => 'Incorrect ticket']];
+            } else {
+                $refund = ['originalOrderId' => $sale['id'], 'cashSessionId' => $this->id, 'mode' => 'refund', 'refundMethod' => 'original', 'reasonCode' => 'wrong_item',
+                    'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']]];
+                $refund['quoteId'] = $this->postJson(self::API.'orders/refunds/quote', $refund)->assertOk()->json('data.quoteId');
+                $cases[$kind] = ['orders/refunds', $refund];
+            }
+        }
+        $this->pause();
+        foreach ($cases as $key => [$path, $body]) {
+            $this->verify($path, $body, $key)->assertUnprocessable();
+            $this->verify($path, $body, $key, returned: 999)->assertUnprocessable();
+            $this->verify($path, ['terminalConfirmed' => true] + $body, $key, returned: 1000)->assertUnprocessable();
+            $this->travel(61)->seconds();
+            $document = $this->verify($path, $body, $key, returned: 1000)->assertSuccessful()->json('data.id');
+            $this->verify($path, $body, $key, returned: 1000)->assertOk()->assertJsonPath('data.id', $document);
+            $this->travel(61)->seconds();
+            $this->verify($path, $body, $key, returned: 1001)->assertUnprocessable();
+        }
+        $this->getJson(self::API.'cash-sessions/'.$this->id.'/stats')->assertOk()->assertJsonPath('data.expectedCash', 0);
+        $this->assertSame([1000, 1000], BusinessAuditLog::where('action', 'settlement.recorded')->get()->pluck('metadata.returnedCashCents')->all());
+        $this->assertDatabaseCount('orders', 3);
+        $this->assertSame(4.0, (float) $this->store->products()->sole()->stock_qty);
+    }
+
+    public function test_a_split_receipt_requires_both_terminal_confirmation_and_the_exact_cash_component(): void
+    {
+        $sale = ['payments' => [
+            ['method' => 'cash', 'amount' => 3.05, 'tenderedAmount' => 5, 'changeAmount' => 1.95],
+            ['method' => 'card', 'amount' => 6.95, 'terminalConfirmed' => true],
+        ]] + $this->sale;
+        $id = $this->postJson(self::API.'orders', $sale, ['Idempotency-Key' => 'split'])->assertCreated()->json('data.id');
+        $this->pause();
+        $path = 'orders/'.$id.'/void';
+        $proof = ['reason' => 'Incorrect ticket', 'terminalConfirmed' => true, 'terminalReference' => 'T1'];
+        $this->verify($path, $proof, 'payout')->assertUnprocessable();
+        $this->verify($path, $proof, 'payout', returned: 500)->assertUnprocessable();
+        $this->verify($path, ['reason' => 'Incorrect ticket'], 'payout', returned: 305)->assertUnprocessable();
+        $this->getJson(self::API.'cash-sessions/'.$this->id.'/stats')->assertOk()->assertJsonPath('data.expectedCash', 3.05);
+        $this->verify($path, $proof, 'payout', returned: 305)->assertOk()->assertJsonPath('data.status', 'voided');
+        $this->getJson(self::API.'cash-sessions/'.$this->id.'/stats')->assertOk()->assertJsonPath('data.expectedCash', 0);
     }
 
     public function test_a_verified_card_reversal_must_match_the_original_tender_and_document(): void

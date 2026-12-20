@@ -7,6 +7,7 @@ use App\Models\BusinessAuditLog;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CheckoutService;
+use App\Support\Money;
 use App\Support\OrderReversalService;
 use App\Support\Posting;
 use Illuminate\Http\JsonResponse;
@@ -21,6 +22,7 @@ final class SettlementController extends Controller
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $data = $request->validate([
+            'returnedCashCents' => ['sometimes', 'integer', 'min:1', 'max:'.Money::MAX_CENTS],
             'operation' => ['required', 'array:path,body,idempotencyKey'],
             'operation.path' => ['required', 'string', 'max:120'],
             'operation.body' => ['required', 'array', 'max:40'],
@@ -43,8 +45,13 @@ final class SettlementController extends Controller
 
         $operation = $data['operation'];
         $path = $operation['path'];
+        $cashCents = (int) ($data['returnedCashCents'] ?? 0);
+        if ($cashCents && $path !== 'orders/refunds' && ! str_ends_with($path, '/void')) {
+            throw ValidationException::withMessages(['returnedCashCents' => ['Only a receipt reversal can include returned cash.']]);
+        }
         $key = hash('sha256', 'settlement/'.$path.'/'.$operation['idempotencyKey']);
-        $hash = Posting::hash($request, 'settlement/'.$path, $operation['body']);
+        $hash = Posting::hash($request, 'settlement/'.$path, $cashCents
+            ? ['body' => $operation['body'], 'returnedCashCents' => $cashCents] : $operation['body']);
         $prior = BusinessAuditLog::where('store_id', $store->id)->where('idempotency_key', $key)->lockForUpdate()->first();
         if ($prior) {
             Posting::assertRetry($prior->request_hash, $hash);
@@ -55,6 +62,7 @@ final class SettlementController extends Controller
         $command->setUserResolver($request->getUserResolver());
         $command->headers->set('Idempotency-Key', $operation['idempotencyKey']);
         $command->attributes->set('settlement', $supervisor->id);
+        $command->attributes->set('returnedCashCents', $cashCents);
         $response = $this->post($store, $path, $command);
 
         if (! $prior) {
@@ -63,7 +71,7 @@ final class SettlementController extends Controller
                 'target_type' => str_starts_with($path, 'orders') ? 'order' : 'customer_debt_movement',
                 'target_id' => $response->getData()->data->id, 'idempotency_key' => $key, 'request_hash' => $hash,
                 'metadata' => ['approvedByUserId' => $supervisor->id, 'registerId' => $actor->currentAccessToken()->register_id,
-                    'operation' => $path, 'reason' => $data['reason']],
+                    'operation' => $path, 'reason' => $data['reason'], 'returnedCashCents' => $cashCents],
             ]);
         }
 

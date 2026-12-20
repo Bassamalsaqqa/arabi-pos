@@ -170,6 +170,7 @@ class OrderController extends Controller
             return $reversal->refund($store, $request->user(), $data, $key, [
                 'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
                 'settlement' => $request->attributes->has('settlement'),
+                'returnedCashCents' => $request->attributes->get('returnedCashCents', 0),
             ]);
         }, 3);
 
@@ -207,6 +208,7 @@ class OrderController extends Controller
                 'key' => $request->hasHeader('Idempotency-Key') || array_key_exists('expectedRegisterId', $data) ? TicketInput::key($request) : null,
                 'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
                 'settlement' => $request->attributes->has('settlement'),
+                'returnedCashCents' => $request->attributes->get('returnedCashCents', 0),
             ]);
         }, 3);
 

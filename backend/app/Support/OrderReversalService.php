@@ -38,6 +38,10 @@ class OrderReversalService
                     throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different request.']]);
                 }
 
+                if ($requestMeta['settlement'] ?? false) {
+                    $this->verifyRecordedPayout($existing, $requestMeta, $input);
+                }
+
                 return [$existing->load(['items.modifiers', 'payments']), false];
             }
             TicketRecovery::ensureOpen($store, 'refund', $user->id, $key);
@@ -56,8 +60,9 @@ class OrderReversalService
                 throw ValidationException::withMessages(['quoteId' => ['The return changed. Review the new total before confirming.']]);
             }
             $card = in_array('card', array_column($quote['payments'], 'method'), true);
-            if (! $card && ($requestMeta['settlement'] ?? false)) {
-                throw ValidationException::withMessages(['terminalConfirmed' => ['No terminal refund is due.']]);
+            if ($requestMeta['settlement'] ?? false) {
+                $cash = array_column($quote['payments'], 'amountCents', 'method')['cash'] ?? 0;
+                $this->verifyPayout($requestMeta, $input, $card, $cash);
             }
             if ($card && ($input['terminalConfirmed'] ?? false) !== true) {
                 throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm the return on the payment terminal first.']]);
@@ -187,6 +192,10 @@ class OrderReversalService
                     throw ValidationException::withMessages(['orderId' => ['This order was already voided with different details.']]);
                 }
 
+                if ($requestMeta['settlement'] ?? false) {
+                    $this->verifyRecordedPayout($order, $requestMeta, $input);
+                }
+
                 return $order;
             }
             if ($key !== null && TicketRecovery::resolution($store, 'void', $user->id, $key)) {
@@ -195,8 +204,8 @@ class OrderReversalService
             RegisterContext::forTicket($user, $store, $input);
             [$session, $debtCents, $customer] = $this->voidContext($store, $order, lock: true);
             $card = $order->payments->contains('method', 'card');
-            if (! $card && ($requestMeta['settlement'] ?? false)) {
-                throw ValidationException::withMessages(['terminalConfirmed' => ['This order has no terminal payment.']]);
+            if ($requestMeta['settlement'] ?? false) {
+                $this->verifyRecordedPayout($order, $requestMeta, $input);
             }
             if ($card && ($input['terminalConfirmed'] ?? false) !== true) {
                 throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm reversal on the card terminal first.']]);
@@ -229,6 +238,20 @@ class OrderReversalService
 
             return $order->refresh()->load(['items.modifiers', 'payments']);
         }, 3);
+    }
+
+    private function verifyRecordedPayout(Order $order, array $meta, array $input): void
+    {
+        $cash = $order->payments->where('method', 'cash')->sum(fn ($part) => abs(Money::cents($part->amount)));
+        $this->verifyPayout($meta, $input, $order->payments->contains('method', 'card'), $cash);
+    }
+
+    private function verifyPayout(array $meta, array $input, bool $card, int $cash): void
+    {
+        if ((! $card && (! $cash || ($input['terminalConfirmed'] ?? false) || isset($input['terminalReference'])))
+            || $cash !== ($meta['returnedCashCents'] ?? 0)) {
+            throw ValidationException::withMessages(['returnedCashCents' => ['Verify the exact cash and card amounts returned to the customer.']]);
+        }
     }
 
     private function restoreStock(Store $store, User $user, OrderItem $source, float $quantity, string $type, string $id, string $note): void
