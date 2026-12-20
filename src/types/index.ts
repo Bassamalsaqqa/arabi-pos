@@ -306,13 +306,33 @@ export interface ModifierOption {
   priceDelta: number;
 }
 
+export interface CloseCashSessionInput {
+  closingAmount?: number;
+  denominations?: Array<{ value: number; count: number }>;
+  varianceReason?: string;
+  notes?: string;
+}
+
+export interface CreateCashDrawerEventInput {
+  type: "pay_in" | "pay_out" | "safe_drop" | "correction";
+  amount: number;
+  direction?: "in" | "out";
+  reasonCode: string;
+  reasonNote?: string;
+  approvalToken?: string;
+}
+
 export interface CashSession {
   id: ID;
   storeId: ID;
   openedByUserId: ID;
   openedAt: ISODate;
   closedAt?: ISODate;
-  openingFloat: number;
+  openingFloat: number | null;
+  openedByName?: string;
+  closedByUserId?: ID;
+  closedByName?: string;
+  approvedByName?: string;
   closingAmount?: number;
   expectedCash?: number;
   difference?: number;
@@ -342,6 +362,8 @@ export type CashDrawerEventType =
   | "void"
   | "expense"
   | "supplier_payment"
+  | "collection"
+  | "collection_reversal"
   | "pay_in"
   | "pay_out"
   | "safe_drop"
@@ -362,17 +384,30 @@ export interface CashDrawerEvent {
   createdAt: ISODate;
 }
 
-export interface CashSessionStats {
+export interface DrawerAmounts {
   orders: number;
+  refunds: number;
+  grossSales: number;
+  returns: number;
   totalSales: number;
   cashSales: number;
   cardSales: number;
   debtSales: number;
+  storeCreditSales: number;
+  openingFloat: number;
+  collections: number;
   expenses: number;
-  expectedCash: number | null;
+  supplierPayments: number;
+  safeDrops: number;
+  payIns: number;
+  payOuts: number;
+  corrections: number;
+  expectedCash: number;
   movementCount: number;
-  blindClose: boolean;
 }
+
+export type CashSessionStats = (DrawerAmounts & { blindClose: false }) |
+  ({ [Field in keyof DrawerAmounts]: null } & { blindClose: true });
 
 export interface CashSessionReport {
   session: CashSession;
@@ -535,7 +570,11 @@ export interface Expense {
   id: ID;
   storeId: ID;
   cashSessionId?: ID;
-  category: string; // free-text label, configurable
+  category: string;
+  reference?: string;
+  reversalReason?: string;
+  reversedAt?: ISODate;
+  reversedByUserId?: ID;
   amount: number;
   paymentMethod: ExpensePaymentMethod;
   note?: string;
@@ -558,7 +597,6 @@ export interface SupplierBillPayment {
   paidAt: ISODate;
   method: "cash" | "card" | "transfer";
   note?: string;
-  /** Mock-only linkage to the cash session active when this payment was recorded. */
   cashSessionId?: ID;
 }
 
@@ -570,6 +608,7 @@ export interface SupplierBill {
   invoiceNumber?: string;
   totalAmount: number;
   paidAmount: number;
+  creditedAmount?: number;
   remainingAmount: number;
   dueDate?: ISODate;
   createdAt: ISODate;
@@ -698,7 +737,47 @@ export interface CustomerDebtAging {
   overdue: number;
 }
 
+export interface CustomerPaymentInput {
+  amount: number;
+  method: "cash" | "card" | "transfer";
+  cashSessionId?: ID;
+  terminalConfirmed?: boolean;
+  terminalReference?: string;
+  note?: string;
+}
+
+export interface CustomerOpeningInput {
+  amount: number;
+  effectiveDate: string;
+  note: string;
+}
+
+export interface CollectionReversalInput {
+  reason: string;
+  terminalConfirmed?: boolean;
+  terminalReference?: string;
+}
+
+export interface CustomerBalances {
+  debt: number;
+  credit: number;
+  overdue: number;
+  customers: number;
+  debtors: number;
+}
+
 export interface CustomerDebt {
+  operatorName?: string;
+  branchName?: string;
+  originalReference?: string;
+  historicalIdentity?: boolean;
+  method?: CustomerPaymentInput["method"];
+  source?: "opening" | "sale" | "order_reversal" | "collection" | "collection_reversal" | "legacy";
+  reversalOfId?: ID;
+  effectiveDate?: string;
+  terminalReference?: string;
+  createdByUserId?: ID;
+  cashSessionId?: ID;
   id: ID;
   storeId: ID;
   customerId: ID;
@@ -716,7 +795,13 @@ export interface CustomerDebt {
 export type CustomerInput = Pick<Customer, "name" | "paymentTermsDays"> &
   Partial<Pick<Customer, "phone" | "email" | "address" | "note" | "creditLimit">>;
 
+export interface PageResult<T> {
+  rows: T[];
+  nextCursor: string | null;
+}
+
 export interface CustomerAccount {
+  reversibleId?: string;
   customer: Customer;
   movements: CustomerDebt[];
   storeCreditMovements: CustomerStoreCreditMovement[];

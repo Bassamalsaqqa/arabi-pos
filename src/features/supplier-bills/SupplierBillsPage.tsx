@@ -1,418 +1,138 @@
-import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/services/api";
-import { useI18n, formatDate } from "@/i18n/I18nProvider";
-import { useMoney } from "@/hooks/useMoney";
-import { PageContainer, PageHeader, EmptyState, StatTile } from "@/components/PageHeader";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRight, Pencil, Plus, Search, Users } from "lucide-react";
+import { useStore } from "@/app/StoreProvider";
+import { AccountSummary } from "@/components/AccountSummary";
+import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
 import { StatusPill } from "@/components/StatusPill";
-import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Truck, AlertCircle, Pencil, Users } from "lucide-react";
-import { toast } from "sonner";
+import { formatDate, useI18n } from "@/i18n/I18nProvider";
+import { useMoney } from "@/hooks/useMoney";
+import { api } from "@/services/api";
 import type { Supplier, SupplierBill } from "@/types";
-import { AmountInput } from "@/components/AmountInput";
-import { readMoney } from "@/utils/numbers";
-
-type SupplierBillCreateInput = {
-  supplierId: string;
-  supplierName: string;
-  invoiceNumber?: string;
-  totalAmount: number;
-  dueDate?: string;
-};
-
-type SupplierBillPaymentMethod = "cash" | "card" | "transfer";
-type SupplierFormData = { name: string; phone?: string; note?: string };
+import { storeDay } from "@/utils/storeTime";
+import { BillDialog } from "./components/BillDialog";
+import { BillPayment } from "./components/BillPayment";
+import { SupplierEditor } from "./components/SupplierEditor";
 
 export default function SupplierBillsPage() {
   const { t, locale } = useI18n();
+  const { store } = useStore();
+  const zone = store?.settings?.localization.timezone;
+  const today = storeDay(zone);
   const money = useMoney();
-  const qc = useQueryClient();
-  const { data: bills = [] } = useQuery({ queryKey: ["bills"], queryFn: () => api.supplierBills.list() });
-  const { data: suppliers = [] } = useQuery({ queryKey: ["suppliers"], queryFn: () => api.supplierBills.listSuppliers() });
-  const { data: session } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
-  const [openAdd, setOpenAdd] = useState(false);
-  const [payBill, setPayBill] = useState<SupplierBill | null>(null);
-  const [supplierEdit, setSupplierEdit] = useState<Supplier | "new" | null>(null);
-  const [supplierDetail, setSupplierDetail] = useState<Supplier | null>(null);
-
-  const totalRemaining = bills.reduce((s, b) => s + b.remainingAmount, 0);
-  const unpaidCount = bills.filter((b) => b.status !== "paid").length;
-
-  const createMut = useMutation({
-    mutationFn: (d: SupplierBillCreateInput) => api.supplierBills.create(d),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["bills"] }); toast.success(t("common.save")); setOpenAdd(false); },
-  });
-  const payMut = useMutation({
-    mutationFn: ({ id, amount, method, cashSessionId }: { id: string; amount: number; method: SupplierBillPaymentMethod; cashSessionId?: string }) =>
-      api.supplierBills.pay(id, { amount, method, cashSessionId }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["bills"] }); toast.success(t("bills.payNow")); setPayBill(null); },
-  });
-  const supplierMut = useMutation({
-    mutationFn: (data: SupplierFormData & { id?: string }) =>
-      data.id ? api.supplierBills.updateSupplier(data.id, data) : api.supplierBills.createSupplier(data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["suppliers"] }); toast.success(t("common.save")); setSupplierEdit(null); },
-  });
+  const bills = useQuery({ queryKey: ["bills"], queryFn: api.supplierBills.list, staleTime: 0 });
+  const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
+  const totals = useQuery({ queryKey: ["bills", "totals"], queryFn: api.supplierBills.totals, staleTime: 0 });
+  const [search, setSearch] = useState("");
+  const [unpaid, setUnpaid] = useState(false);
+  const [selected, setSelected] = useState<Supplier>();
+  const [editor, edit] = useState<Supplier | "new">();
+  const [creating, setCreating] = useState(false);
+  const [paying, setPaying] = useState<SupplierBill>();
+  const needle = search.toLocaleLowerCase().trim();
+  const balances = useMemo(() => {
+    const sums = new Map<string, number>();
+    for (const b of bills.data ?? []) sums.set(b.supplierId, (sums.get(b.supplierId) ?? 0) + Math.round(b.remainingAmount * 100));
+    return sums;
+  }, [bills.data]);
+  const matches = (...parts: Array<string | undefined>) => parts.some(s => s?.toLocaleLowerCase().includes(needle));
+  const rows = bills.data?.filter(b => (!selected || selected.id === b.supplierId) &&
+    (!unpaid || b.remainingAmount > 0) && matches(b.invoiceNumber, b.supplierName));
+  const vendors = suppliers.data?.filter(s => matches(s.name, s.phone));
 
   return (
     <PageContainer>
-      <PageHeader
-        eyebrow={t("nav.group.operations")}
-        title={t("bills.title")}
-        actions={
-          <div className="flex gap-2">
-            <AnimatedButton variant="spark" onClick={() => setSupplierEdit("new")}>{t("suppliers.add")}</AnimatedButton>
-            <AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("bills.add")}</AnimatedButton>
-          </div>
-        }
-      />
-
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
-        <StatTile label={t("bills.remaining")} value={money(totalRemaining)} icon={<AlertCircle className="h-4 w-4" />} tone="warning" />
-        <StatTile label={t("dashboard.unpaidBills")} value={String(unpaidCount)} icon={<Truck className="h-4 w-4" />} />
-        <StatTile label={t("bills.title")} value={String(bills.length)} icon={<Truck className="h-4 w-4" />} />
+      <PageHeader title={t("bills.title")} actions={<>
+        <Button variant="outline" onClick={() => edit("new")}>{t("suppliers.add")}</Button>
+        <Button disabled={!suppliers.isSuccess} onClick={() => setCreating(true)}><Plus />{t("bills.add")}</Button>
+      </>} />
+      <div className="mb-5">
+        {totals.isError || !totals.data ? <QueryState query={totals} /> : <AccountSummary items={[
+          { label: t("suppliers.totalPayable"), value: money(totals.data.outstanding) },
+          { label: t("bills.paid"), value: money(totals.data.paid) },
+          { label: t("bills.credited"), value: money(totals.data.credited) },
+          { label: t("bills.open"), value: totals.data.unpaid },
+        ]} />}
       </div>
-
-      <div className="surface-panel overflow-hidden mb-6">
-        <div className="px-4 py-3 border-b font-semibold flex items-center gap-2"><Users className="h-4 w-4" />{t("suppliers.title")}</div>
-        {suppliers.length === 0 ? (
-          <div className="p-6 text-center text-sm text-muted-foreground">{t("common.empty")}</div>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t("common.name")}</th>
-                <th className="hidden sm:table-cell">{t("common.phone")}</th>
-                <th className="hidden md:table-cell">{t("common.note")}</th>
-                <th className="!text-end"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {suppliers.map((s) => (
-                <tr key={s.id} className="cursor-pointer" onClick={() => setSupplierDetail(s)}>
-                  <td className="font-medium">{s.name}</td>
-                  <td className="hidden sm:table-cell num text-muted-foreground" dir="ltr">{s.phone ?? "—"}</td>
-                  <td className="hidden md:table-cell text-muted-foreground truncate max-w-[20rem]">{s.note ?? "—"}</td>
-                  <td className="text-end" onClick={(e) => e.stopPropagation()}>
-                    <Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg hover:bg-muted" onClick={() => setSupplierEdit(s)} aria-label={t("suppliers.edit")}><Pencil className="h-4 w-4" /></Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="relative min-w-0 flex-1 basis-60">
+          <Search aria-hidden className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" aria-label={t("bills.search")} className="ps-9" placeholder={t("bills.search")} value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        <div className="flex max-w-full gap-1 rounded-xl bg-muted p-1">
+          {[false, true].map(only => <Button key={String(only)} variant={unpaid === only ? "outline" : "ghost"}
+            aria-pressed={unpaid === only} onClick={() => setUnpaid(only)}>{t(only ? "bills.open" : "common.all")}</Button>)}
+        </div>
       </div>
-
-      {bills.length === 0 ? <EmptyState title={t("common.empty")} icon={<Truck className="h-5 w-5" />} /> : (
-        <div className="surface-panel overflow-hidden">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t("bills.supplier")}</th>
-                <th className="hidden md:table-cell">{t("bills.invoiceNumber")}</th>
-                <th className="hidden lg:table-cell">{t("bills.dueDate")}</th>
-                <th className="!text-end">{t("common.total")}</th>
-                <th className="!text-end">{t("bills.paid")}</th>
-                <th className="!text-end">{t("bills.remaining")}</th>
-                <th className="!text-center">{t("common.status")}</th>
-                <th className="!text-end"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {bills.map((b) => {
-                const liveName = suppliers.find((s) => s.id === b.supplierId)?.name ?? b.supplierName;
-                return (
-                <tr key={b.id}>
-                  <td className="font-medium">{liveName}</td>
-                  <td className="hidden md:table-cell text-muted-foreground">{b.invoiceNumber ?? "—"}</td>
-                  <td className="hidden lg:table-cell num text-muted-foreground">{b.dueDate ? formatDate(b.dueDate, locale) : "—"}</td>
-                  <td className="text-end"><Money value={b.totalAmount} className="font-semibold" /></td>
-                  <td className="text-end"><Money value={b.paidAmount} className="text-[hsl(var(--success))]" /></td>
-                  <td className="text-end"><Money value={b.remainingAmount} variant="pill" /></td>
-                  <td className="text-center"><BillStatus status={b.status} dueDate={b.dueDate} /></td>
-                  <td className="text-end">
-                    {b.status !== "paid" && (
-                      <Button size="sm" onClick={() => setPayBill(b)}>{t("bills.payNow")}</Button>
-                    )}
-                  </td>
-                </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <BillDialog open={openAdd} onClose={() => setOpenAdd(false)} suppliers={suppliers} onSubmit={(d) => createMut.mutate(d)} />
-      <PayDialog
-        bill={payBill}
-        sessionOpen={!!session}
-        onClose={() => setPayBill(null)}
-        onSubmit={(amount, method) => payBill && payMut.mutate({ id: payBill.id, amount, method, cashSessionId: method === "cash" ? session?.id : undefined })}
-      />
-      <SupplierDialog
-        target={supplierEdit}
-        onClose={() => setSupplierEdit(null)}
-        onSubmit={(d) => supplierMut.mutate({ ...d, id: supplierEdit && supplierEdit !== "new" ? supplierEdit.id : undefined })}
-      />
-      <SupplierDetailDrawer supplier={supplierDetail} bills={bills} onClose={() => setSupplierDetail(null)} money={money} locale={locale} />
-    </PageContainer>
-  );
-}
-
-function SupplierDialog({ target, onClose, onSubmit }: { target: Supplier | "new" | null; onClose: () => void; onSubmit: (d: SupplierFormData) => void }) {
-  const { t } = useI18n();
-  const editing = target && target !== "new" ? target : null;
-  const open = target !== null;
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [note, setNote] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-    setName(editing?.name ?? "");
-    setPhone(editing?.phone ?? "");
-    setNote(editing?.note ?? "");
-  }, [open, editing]);
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>{editing ? t("suppliers.edit") : t("suppliers.add")}</DialogTitle></DialogHeader>
-        <div className="space-y-4">
-          <div><Label className="mb-1.5 block">{t("common.name")}</Label><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></div>
-          <div><Label className="mb-1.5 block">{t("common.phone")}</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} dir="ltr" /></div>
-          <div><Label className="mb-1.5 block">{t("common.note")}</Label><Input value={note} onChange={(e) => setNote(e.target.value)} /></div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()}
-            onClick={() => onSubmit({ name: name.trim(), phone: phone.trim() || undefined, note: note.trim() || undefined })}>
-            {t("common.save")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function SupplierDetailDrawer({ supplier, bills, onClose, money, locale }: { supplier: Supplier | null; bills: SupplierBill[]; onClose: () => void; money: (n: number) => string; locale: "ar" | "en" }) {
-  const { t } = useI18n();
-  const related = supplier ? bills.filter((b) => b.supplierId === supplier.id) : [];
-  const totals = related.reduce(
-    (acc, b) => ({ total: acc.total + b.totalAmount, paid: acc.paid + b.paidAmount, remaining: acc.remaining + b.remainingAmount }),
-    { total: 0, paid: 0, remaining: 0 },
-  );
-  return (
-    <Sheet open={!!supplier} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="w-full sm:max-w-md overflow-y-auto">
-        <SheetHeader><SheetTitle>{supplier?.name}</SheetTitle></SheetHeader>
-        {supplier && (
-          <div className="mt-6 space-y-4 text-sm">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <div className="text-xs text-muted-foreground">{t("common.phone")}</div>
-                <div className="num" dir="ltr">{supplier.phone ?? "—"}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t("common.note")}</div>
-                <div>{supplier.note ?? "—"}</div>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="surface-soft p-3 text-center">
-                <div className="text-[11px] text-muted-foreground">{t("common.total")}</div>
-                <div className="font-semibold num">{money(totals.total)}</div>
-              </div>
-              <div className="surface-soft p-3 text-center">
-                <div className="text-[11px] text-muted-foreground">{t("bills.paid")}</div>
-                <div className="font-semibold num text-[hsl(var(--success))]">{money(totals.paid)}</div>
-              </div>
-              <div className="surface-soft p-3 text-center">
-                <div className="text-[11px] text-muted-foreground">{t("bills.remaining")}</div>
-                <div className="font-semibold num text-[hsl(var(--warning))]">{money(totals.remaining)}</div>
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground mb-2">{t("suppliers.history")}</div>
-              {related.length === 0 ? (
-                <div className="text-center text-sm text-muted-foreground py-6">{t("common.empty")}</div>
-              ) : (
-                <div className="divide-y border rounded-md">
-                  {related.map((b) => (
-                    <div key={b.id} className="p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <div className="font-medium">{b.invoiceNumber ?? `#${b.id.slice(-5)}`}</div>
-                          <div className="text-xs text-muted-foreground num">{formatDate(b.createdAt, locale)}</div>
-                        </div>
-                        <div className="text-end">
-                          <div className="font-semibold num">{money(b.totalAmount)}</div>
-                          <div className="text-xs num text-accent">{money(b.remainingAmount)}</div>
-                        </div>
-                      </div>
-                      {b.payments.length > 0 && (
-                        <div className="text-xs space-y-1 ps-2 border-s">
-                          {b.payments.map((p) => (
-                            <div key={p.id} className="flex items-center justify-between gap-2">
-                              <span className="text-muted-foreground">
-                                {formatDate(p.paidAt, locale)} · {p.method === "cash" ? t("pos.cash") : p.method === "card" ? t("pos.card") : t("bills.method.transfer")}
-                              </span>
-                              <span className="flex items-center gap-1.5">
-                                {p.method === "cash" && p.cashSessionId && (
-                                  <span className="px-1.5 py-0.5 rounded bg-info/15 text-info text-[10px] font-semibold uppercase">
-                                    {t("bills.payment.session")}
-                                  </span>
-                                )}
-                                <span className="num font-medium">{money(p.amount)}</span>
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <section className="min-w-0">
+          {selected && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
+            <div><strong>{selected.name}</strong><p className="text-sm text-muted-foreground">{[selected.phone, selected.note].filter(Boolean).join(" · ")}</p></div>
+            <Button variant="outline" onClick={() => setSelected(undefined)}>{t("ledger.previous")}</Button>
+          </div>}
+          {bills.isError || bills.isPending ? <QueryState query={bills} /> : !rows?.length ? <EmptyState title={t("common.empty")} /> :
+            <ul className="surface-panel divide-y">
+              {rows.map(b => {
+                const overdue = b.remainingAmount > 0 && b.dueDate && b.dueDate < today;
+                return <li key={b.id} className="grid min-w-0 items-center gap-3 p-4 [overflow-wrap:anywhere] md:grid-cols-[1fr_auto]">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-semibold">{b.supplierName}</h2>
+                      <StatusPill tone={overdue ? "danger" : b.status === "paid" ? "success" : "neutral"}>
+                        {t(overdue ? "bills.statusOverdue" : b.status === "paid" ? "bills.statusPaid" : b.status === "partial" ? "bills.statusPartial" : "bills.statusUnpaid")}
+                      </StatusPill>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-function BillStatus({ status, dueDate }: { status: SupplierBill["status"]; dueDate?: string }) {
-  const { t } = useI18n();
-  const overdue = status !== "paid" && dueDate && new Date(dueDate) < new Date();
-  if (overdue) return <StatusPill tone="danger">{t("bills.statusOverdue")}</StatusPill>;
-  if (status === "paid") return <StatusPill tone="success">{t("bills.statusPaid")}</StatusPill>;
-  if (status === "partial") return <StatusPill tone="warning">{t("bills.statusPartial")}</StatusPill>;
-  return <StatusPill tone="danger">{t("bills.statusUnpaid")}</StatusPill>;
-}
-
-function BillDialog({
-  open,
-  onClose,
-  onSubmit,
-  suppliers,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSubmit: (data: SupplierBillCreateInput) => void;
-  suppliers: Supplier[];
-}) {
-  const { t } = useI18n();
-  const [supplierId, setSupplierId] = useState<string>("");
-  const [invoiceNumber, setInv] = useState("");
-  const [totalAmountDraft, setTotal] = useState("");
-  const totalAmount = readMoney(totalAmountDraft) ?? 0;
-  const [dueDate, setDue] = useState("");
-  const noSuppliers = suppliers.length === 0;
-
-  useEffect(() => {
-    if (!open) return;
-    setSupplierId((prev) => prev || suppliers[0]?.id || "");
-    setInv("");
-    setTotal("");
-    setDue("");
-  }, [open, suppliers]);
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>{t("bills.add")}</DialogTitle></DialogHeader>
-        <div className="space-y-4">
-          {noSuppliers && (
-            <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{t("bills.noSuppliers")}</span>
-            </div>
-          )}
-          <div>
-            <Label className="mb-1.5 block">{t("bills.supplier")}</Label>
-            <Select value={supplierId} onValueChange={setSupplierId} disabled={noSuppliers}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div><Label className="mb-1.5 block">{t("bills.invoiceNumber")}</Label><Input value={invoiceNumber} onChange={(e) => setInv(e.target.value)} /></div>
-            <div><Label className="mb-1.5 block">{t("common.total")}</Label><AmountInput aria-label={t("common.total")} value={totalAmountDraft} onValueChange={setTotal} className="text-end num" /></div>
-          </div>
-          <div><Label className="mb-1.5 block">{t("bills.dueDate")}</Label><Input type="date" value={dueDate} onChange={(e) => setDue(e.target.value)} /></div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={noSuppliers || !supplierId || totalAmount <= 0}
-            onClick={() => {
-              const sup = suppliers.find((s) => s.id === supplierId);
-              onSubmit({ supplierId, supplierName: sup?.name ?? "—", invoiceNumber: invoiceNumber || undefined, totalAmount, dueDate: dueDate || undefined });
-            }}>{t("common.save")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function PayDialog({ bill, sessionOpen, onClose, onSubmit }: { bill: SupplierBill | null; sessionOpen: boolean; onClose: () => void; onSubmit: (amount: number, method: SupplierBillPaymentMethod) => void }) {
-  const { t } = useI18n();
-  const money = useMoney();
-  const [amountDraft, setAmount] = useState("");
-  const amount = readMoney(amountDraft) ?? 0;
-  const [method, setMethod] = useState<SupplierBillPaymentMethod>("cash");
-  const cashBlocked = method === "cash" && !sessionOpen;
-
-  useEffect(() => {
-    if (!bill) return;
-    setAmount("");
-    setMethod(sessionOpen ? "cash" : "transfer");
-  }, [bill, sessionOpen]);
-
-  return (
-    <Dialog open={!!bill} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>{t("bills.payNow")}</DialogTitle></DialogHeader>
-        {bill && (
-          <div className="space-y-4">
-            <div className="card-surface p-3 text-sm flex items-center justify-between">
-              <span className="text-muted-foreground">{t("bills.remaining")}</span>
-              <span className="font-semibold num">{money(bill.remainingAmount)}</span>
-            </div>
-            <div><Label className="mb-1.5 block">{t("common.amount")}</Label><AmountInput autoFocus aria-label={t("common.amount")} value={amountDraft} onValueChange={setAmount} className="text-end num h-12 text-lg" /></div>
-            <div>
-              <Label className="mb-1.5 block">{t("bills.payment.method")}</Label>
-              <Select value={method} onValueChange={(v) => setMethod(v as SupplierBillPaymentMethod)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="cash">{t("pos.cash")}</SelectItem>
-                  <SelectItem value="card">{t("pos.card")}</SelectItem>
-                  <SelectItem value="transfer">{t("bills.method.transfer")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {cashBlocked && (
-              <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>{t("bills.requireSession")}</span>
-              </div>
-            )}
-          </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={amount <= 0 || cashBlocked || (bill ? amount > bill.remainingAmount : false)}
-            onClick={() => onSubmit(amount, method)}>{t("common.confirm")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      <bdi>{b.invoiceNumber || t(b.purchaseReceiptId ? "bills.source" : "bills.noReference")}</bdi>
+                      {" · "}{formatDate(b.createdAt, locale, zone)}
+                      {b.dueDate && " · " + t("bills.dueDate") + " " + formatDate(b.dueDate, locale)}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div><p className="text-sm text-muted-foreground">{t("bills.remaining")}</p><bdi className="num text-xl font-bold">{money(b.remainingAmount)}</bdi></div>
+                    {b.remainingAmount > 0 && <Button onClick={() => setPaying(b)}>{t("bills.payNow")}</Button>}
+                  </div>
+                  <details className="md:col-span-2">
+                    <summary className="min-h-11 cursor-pointer py-2 text-sm">
+                      {t("common.total")} <bdi className="num font-medium">{money(b.totalAmount)}</bdi>
+                      {" · "}{t("bills.paid")} <bdi className="num font-medium">{money(b.paidAmount)}</bdi>
+                      {!!b.creditedAmount && <span> · {t("bills.credited")} <bdi>{money(b.creditedAmount)}</bdi></span>}
+                    </summary>
+                    {b.note && <p>{b.note}</p>}
+                    <h3 className="mt-2 text-sm font-semibold">{t("bills.paymentHistory")}</h3>
+                    {!b.payments.length && <p className="pt-2 text-sm text-muted-foreground">{t("common.empty")}</p>}
+                    {b.payments.map(p => <div key={p.id} className="flex flex-wrap justify-between gap-1 border-t py-2 text-sm">
+                      <span>{formatDate(p.paidAt, locale, zone)} · {t(`expenses.method.${p.method}`)} {p.note}</span><bdi className="num">{money(p.amount)}</bdi>
+                    </div>)}
+                  </details>
+                </li>;
+              })}
+            </ul>}
+        </section>
+        <aside className="surface-panel min-w-0 divide-y">
+          <h2 className="flex items-center gap-2 p-4 font-semibold"><Users className="size-4" />{t("suppliers.title")}</h2>
+          {suppliers.isError || suppliers.isPending ? <QueryState query={suppliers} /> : !vendors?.length ?
+            <p className="p-4 text-sm text-muted-foreground">{t("common.empty")}</p> : vendors.map(s =>
+              <div key={s.id} className="flex min-w-0 items-center gap-1 pe-2">
+                <button className="flex min-w-0 flex-1 items-center justify-between gap-2 p-3 text-start hover:bg-muted" onClick={() => {
+                  setSelected(s); setSearch(""); setUnpaid(false);
+                  document.querySelector("main")?.scrollTo({ top: 0 });
+                }}>
+                  <span className="min-w-0"><span className="block truncate font-medium">{s.name}</span>
+                    {bills.isSuccess && <bdi className="num text-sm text-muted-foreground">{money((balances.get(s.id) ?? 0) / 100)}</bdi>}</span>
+                  <ChevronRight className="size-4 rtl:rotate-180" />
+                </button>
+                <Button variant="ghost" size="icon" aria-label={t("suppliers.edit") + " · " + s.name} onClick={() => edit(s)}><Pencil /></Button>
+              </div>)}
+        </aside>
+      </div>
+      {editor && <SupplierEditor supplier={editor === "new" ? undefined : editor} onClose={() => edit(undefined)}
+        onSave={row => { if (selected?.id === row.id) setSelected(row); }} />}
+      {creating && <BillDialog suppliers={suppliers.data ?? []} selected={selected?.id} onClose={() => setCreating(false)} />}
+      {paying && <BillPayment bill={paying} onClose={() => setPaying(undefined)} />}
+    </PageContainer>
   );
 }

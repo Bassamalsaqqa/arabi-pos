@@ -13,7 +13,7 @@ export function PageHeader({ title, subtitle, eyebrow, actions, divider = true }
   return (
     <div
       className={cn(
-        "flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-5",
+        "flex flex-wrap items-center justify-between gap-3 mb-5",
         divider && "pb-4 border-b border-border/70",
       )}
     >
@@ -22,7 +22,7 @@ export function PageHeader({ title, subtitle, eyebrow, actions, divider = true }
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{title}</h1>
         {subtitle ? <p className="text-sm text-muted-foreground mt-1">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="flex items-center gap-2 flex-wrap">{actions}</div> : null}
+      {actions ? <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }

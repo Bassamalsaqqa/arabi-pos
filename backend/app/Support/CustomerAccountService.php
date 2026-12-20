@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Customer;
+use App\Models\CustomerDebtMovement;
 use App\Models\Store;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -76,6 +77,27 @@ class CustomerAccountService
         }
 
         return $invoices;
+    }
+
+    public function canReverse(Store $store, Customer $customer, CustomerDebtMovement $latest): bool
+    {
+        $invoices = $latest->receipt_snapshot['invoices'] ?? null;
+        if ($latest->source !== 'collection' || $invoices === null || ! $customer->active
+            || Money::cents($latest->balance_after) !== Money::cents($customer->total_debt)) {
+            return false;
+        }
+        if ($latest->method === 'cash' && ! $store->cashSessions()->whereKey($latest->cash_session_id)->where('status', 'open')->exists()) {
+            return false;
+        }
+        if (! $invoices) {
+            return true;
+        }
+        $orders = $customer->orders()->where('store_id', $store->id)
+            ->whereIn('id', array_keys($invoices))->get(['id', 'status', 'refunded_amount']);
+
+        return $orders->count() === count($invoices)
+            && $orders->every(fn ($order) => $order->status !== 'voided'
+                && Money::cents($order->refunded_amount) === $invoices[$order->id]['returnedCents']);
     }
 
     private function inconsistent(): never

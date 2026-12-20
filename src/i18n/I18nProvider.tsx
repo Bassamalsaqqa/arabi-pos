@@ -95,28 +95,30 @@ export function formatNumber(n: number, locale: Locale = "ar", options?: Intl.Nu
   return formatWesternNumber(n, intlLocale(locale), options);
 }
 
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function displayDate(iso: string, locale: Locale, style: "time" | "day" | "long", zone: string) {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.valueOf())) return "—";
+  const timeZone = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? "UTC" : zone;
+  const key = [locale, style, timeZone].join("/");
+  if (!dateFormats.has(key)) {
+    const options: Intl.DateTimeFormatOptions = style === "long"
+      ? { weekday: "long", day: "numeric", month: "long", year: "numeric" }
+      : { dateStyle: "medium", timeStyle: style === "time" ? "short" : undefined };
+    dateFormats.set(key, new Intl.DateTimeFormat(intlLocale(locale), { ...options, timeZone, numberingSystem: "latn" }));
+  }
+  return toWesternDigits(dateFormats.get(key)!.format(date));
+}
+
 export function formatDateTime(iso: string, locale: Locale = "ar", timeZone = "Asia/Hebron") {
-  const d = new Date(iso);
-  return toWesternDigits(new Intl.DateTimeFormat(intlLocale(locale), {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone,
-    numberingSystem: "latn",
-  }).format(d));
+  return displayDate(iso, locale, "time", timeZone);
 }
 
-export function formatDate(iso: string, locale: Locale = "ar") {
-  const d = new Date(iso);
-  return toWesternDigits(new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", numberingSystem: "latn" }).format(d));
+export function formatDate(iso: string, locale: Locale = "ar", timeZone = "Asia/Hebron") {
+  return displayDate(iso, locale, "day", timeZone);
 }
 
-export function formatDateLong(iso: string, locale: Locale = "ar") {
-  const d = new Date(iso);
-  return toWesternDigits(new Intl.DateTimeFormat(intlLocale(locale), {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    numberingSystem: "latn",
-  }).format(d));
+export function formatDateLong(iso: string, locale: Locale = "ar", timeZone = "Asia/Hebron") {
+  return displayDate(iso, locale, "long", timeZone);
 }

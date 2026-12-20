@@ -1,0 +1,30 @@
+import { createClientId } from "@/utils/runtime";
+import { apiRequest } from "./http";
+import { documentScope } from "./preferences";
+
+const pending = new Map<string, Promise<unknown>>();
+
+/** Only an opaque retry key and the digest of the exact command survive a reload. */
+export function postDocument<T>(path: string, body: object, approvalToken?: string): Promise<T> {
+  const scope = documentScope();
+  const fingerprint = JSON.stringify([scope, path, body]);
+  const active = pending.get(fingerprint);
+  if (active) return active as Promise<T>;
+
+  const post = async () => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fingerprint));
+    if (scope !== documentScope()) throw new Error("Session changed");
+    const slot = "pos.post." + Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+    const key = sessionStorage.getItem(slot) ?? createClientId();
+    sessionStorage.setItem(slot, key);
+    const result = await apiRequest<T>(path, {
+      method: "POST", auth: "merchant", body,
+      headers: { "Idempotency-Key": key, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
+    });
+    if (sessionStorage.getItem(slot) === key) sessionStorage.removeItem(slot);
+    return result;
+  };
+  const operation = post().finally(() => pending.delete(fingerprint));
+  pending.set(fingerprint, operation);
+  return operation;
+}

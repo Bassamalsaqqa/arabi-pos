@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Store;
 use App\Support\CustomerAccountService;
 use App\Support\Money;
+use App\Support\PageCursor;
 use App\Support\PosPayload;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +19,7 @@ class CustomerController extends Controller
 {
     public function index(Request $request, Store $store, CustomerAccountService $accounts): JsonResponse
     {
+        $request->validate(['search' => ['nullable', 'string', 'max:180'], 'id' => ['nullable', 'string']]);
         $query = $store->customers();
         if (! $request->boolean('includeArchived')) {
             $query->where('active', true);
@@ -37,6 +39,13 @@ class CustomerController extends Controller
             $customers = $query->where('active', true)->limit(20)->get([
                 'id', 'store_id', 'name', 'phone', 'active', 'credit_limit', 'payment_terms_days', 'total_debt', 'store_credit_balance',
             ]);
+        } elseif ($request->boolean('page')) {
+            $page = $query->cursorPaginate(40, ['*'], 'cursor', PageCursor::read($request, 'name', 'id'));
+
+            return response()->json(['data' => [
+                'rows' => $accounts->enrich($page->getCollection())->map(PosPayload::customer(...))->values(),
+                'nextCursor' => $page->nextCursor()?->encode(),
+            ]]);
         } else {
             $customers = $accounts->enrich($query->limit(500)->get());
         }
@@ -53,15 +62,19 @@ class CustomerController extends Controller
         return response()->json(['data' => PosPayload::customer($customer)], 201);
     }
 
-    public function show(Store $store, string $customerId, CustomerAccountService $accounts): JsonResponse
+    public function show(Request $request, Store $store, string $customerId, CustomerAccountService $accounts): JsonResponse
     {
         $customer = $store->customers()->whereKey($customerId)->firstOrFail();
         $customer->setAttribute('aging', $accounts->aging($customer));
-        $orders = $customer->orders()->with(['items.modifiers', 'payments'])->latest()->limit(100)->get();
+        $orders = $customer->orders()->where('store_id', $store->id)->with(['items.modifiers', 'payments'])->latest()->limit(100)->get();
+        $entries = $customer->debtMovements()->where('store_id', $store->id)->with('customer:id,name')->latest()->orderByDesc('id')->limit(500)->get();
+        $latest = $entries->first();
+        $reversible = $latest && $request->user()->tokenCan('expenses.write') && $accounts->canReverse($store, $customer, $latest);
 
         return response()->json(['data' => [
             'customer' => PosPayload::customer($customer),
-            'movements' => $customer->debtMovements()->with('customer:id,name')->latest()->orderByDesc('id')->limit(500)->get()->map(PosPayload::debt(...))->values(),
+            'movements' => $entries->map(PosPayload::debt(...))->values(),
+            'reversibleId' => $reversible ? $latest->id : null,
             'storeCreditMovements' => $customer->storeCreditMovements()->latest()->limit(500)->get()->map(PosPayload::storeCredit(...))->values(),
             'orders' => $orders->map(PosPayload::order(...))->values(),
         ]]);

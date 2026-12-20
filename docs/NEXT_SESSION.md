@@ -5,6 +5,7 @@
 Isolated branch `review/first-shop` starts at `ca5dc4c`. Keep this candidate local until owner review.
 The first pass covers exact amounts, cumulative refund quotes, bilingual receipt snapshots, scoped checkout recovery, held tickets, register access and the responsive till.
 Three local migrations link drawer documents, backfill attributable cash entries and snapshot collection receipts. Openings require an idempotency key. Existing debt payments without tender evidence stay unclassified. The mixed-day API test balances at ₪135.00 and verifies the next shift at zero.
+The drawer, supplier bills, expenses and customer accounts now share scoped retry handling. Collection copies use the saved receipt and reversals retain their source.
 Use `npm run test:e2e` with the private SQLite fixture, then the release checklist. Hardware, fiscal documents, offline sales and provider activation remain outside this local review.
 
 ## Last documented production state · 16 August 2026

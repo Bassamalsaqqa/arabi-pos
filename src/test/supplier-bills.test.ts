@@ -1,10 +1,13 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import { supplierBillsApi } from "@/services/api/supplierBills";
-import { supplierBills, suppliers } from "@/services/api/mockData";
+import { cashSessions, supplierBills, suppliers } from "@/services/api/mockData";
 
 const STORE = "store_1";
 
 function reset() {
+  cashSessions.splice(0, cashSessions.length, {
+    id: "cs_1", storeId: STORE, openedAt: new Date().toISOString(), openedByUserId: "owner", openingFloat: 0, status: "open",
+  });
   suppliers.length = 0;
   supplierBills.length = 0;
   suppliers.push({ id: "sp_t", storeId: STORE, name: "Acme" });

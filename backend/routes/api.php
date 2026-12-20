@@ -193,6 +193,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/customers/{customerId}/debts', [CustomerController::class, 'history']);
             Route::post('/customers/{customerId}/opening-balance', [CustomerPaymentController::class, 'opening']);
             Route::post('/customers/{customerId}/payments', [CustomerPaymentController::class, 'payment']);
+            Route::post('/customers/{customerId}/payments/{movementId}/reprints', [CustomerPaymentController::class, 'reprint']);
             Route::post('/customers/{customerId}/payments/{movementId}/reverse', [CustomerPaymentController::class, 'reverse']);
 
             Route::get('/orders', [OrderController::class, 'index']);

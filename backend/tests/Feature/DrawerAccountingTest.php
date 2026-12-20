@@ -211,6 +211,8 @@ class DrawerAccountingTest extends TestCase
         $store->update(['name' => 'New', 'settings' => ['payments' => ['cardEnabled' => false, 'cashEnabled' => false]]]);
         $this->postJson($url, $payload)->assertOk()->assertJsonPath('data.customerName', 'Sam')->assertJsonPath('data.operatorName', 'Owner')
             ->assertJsonPath('data.branchName', 'Store')->assertJsonPath('data.id', $receipt['id']);
+        $this->postJson($url.'/'.$receipt['id'].'/reprints')->assertOk();
+        $this->assertDatabaseHas('business_audit_logs', ['action' => 'customer_debt.reprint_requested', 'target_id' => $receipt['id']]);
         $this->withHeader('Idempotency-Key', 'disabled-cash')->postJson($url, $payload)->assertUnprocessable();
         $this->withHeader('Idempotency-Key', 'disabled-card')->postJson($url, ['method' => 'card', 'terminalConfirmed' => true, 'amount' => 10])->assertUnprocessable();
         $this->assertSame(1, $customer->debtMovements()->count());
@@ -250,6 +252,24 @@ class DrawerAccountingTest extends TestCase
         SupplierBillPayment::whereKey($payment)->update(['request_hash' => hash('sha256', json_encode($pay))]);
         $this->postJson($url, $pay)->assertOk()->assertJsonCount(1, 'data.payments')->assertJsonPath('data.remainingAmount', 10);
         $this->assertDatabaseCount('cash_drawer_events', 3);
+    }
+
+    public function test_debt_totals_cover_archived_and_later_pages_regardless_of_search(): void
+    {
+        [$store, , $token] = $this->fixture();
+        foreach (range(1, 45) as $n) {
+            $store->customers()->create(['name' => 'Ada', 'active' => true, 'total_debt' => 1, 'store_credit_balance' => .50]);
+        }
+        $store->customers()->create(['name' => 'Tariq', 'active' => true, 'total_debt' => 5, 'store_credit_balance' => 1]);
+        $store->customers()->create(['name' => 'Old', 'active' => false, 'total_debt' => 0, 'store_credit_balance' => 0]);
+        $url = '/api/v1/customers?page=1&search=Ada';
+        $page = $this->withToken($token)->getJson($url)->assertOk()->assertJsonCount(40, 'data.rows')->json('data');
+        $next = $this->getJson($url.'&cursor='.$page['nextCursor'])->assertOk()
+            ->assertJsonCount(5, 'data.rows')->assertJsonPath('data.nextCursor', null)->json('data.rows');
+        $this->assertCount(45, array_unique(array_column([...$page['rows'], ...$next], 'id')));
+        $this->getJson($url.'&cursor=bad')->assertUnprocessable();
+        $this->getJson('/api/v1/customers/balances?search=Ada')->assertOk()->assertJsonPath('data.debt', 50)
+            ->assertJsonPath('data.credit', 23.50)->assertJsonPath('data.customers', 47)->assertJsonPath('data.debtors', 46);
     }
 
     private function sale(string $token, string $sessionId, Product $product, string $method, int $quantity, ?string $customerId = null): array

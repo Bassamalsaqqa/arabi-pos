@@ -54,6 +54,21 @@ final class CustomerPaymentController extends Controller
         return $this->post($request, $store, $customerId, 'collection', $data);
     }
 
+    public function reprint(Request $request, Store $store, string $customerId, string $movementId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        $entry = CustomerDebtMovement::where('store_id', $store->id)->where('customer_id', $customerId)
+            ->whereNotNull('reference_number')->whereKey($movementId)->firstOrFail();
+        BusinessAuditLog::create([
+            'store_id' => $store->id, 'user_id' => $request->user()->id, 'action' => 'customer_debt.reprint_requested',
+            'target_type' => 'customer_debt_movement', 'target_id' => $entry->id,
+            'metadata' => ['referenceNumber' => $entry->reference_number],
+            'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
+        ]);
+
+        return response()->json(['data' => ['ok' => true]]);
+    }
+
     public function reverse(Request $request, Store $store, string $customerId, string $movementId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('expenses.write'), 403);
@@ -143,15 +158,8 @@ final class CustomerPaymentController extends Controller
     {
         // A later settlement or linked refund may already rely on this FIFO allocation.
         $last = $customer->debtMovements()->where('store_id', $store->id)->latest()->orderByDesc('id')->lockForUpdate()->first();
-        if ($last?->id !== $id || $last->source !== 'collection' || Money::cents($last->balance_after) !== Money::cents($customer->total_debt)) {
-            throw ValidationException::withMessages(['movement' => ['Only the latest unreversed collection can be reversed.']]);
-        }
-        $invoices = $last->receipt_snapshot['invoices'] ?? null;
-        if ($invoices === null || ($invoices && $customer->orders()->where('store_id', $store->id)
-            ->whereIn('id', array_keys($invoices))->lockForUpdate()->get(['id', 'status', 'refunded_amount'])
-            ->filter(fn ($order) => $order->status !== 'voided' &&
-                Money::cents($order->refunded_amount) === $invoices[$order->id]['returnedCents'])->count() !== count($invoices))) {
-            throw ValidationException::withMessages(['movement' => ['A return already used this payment. Check the linked receipt.']]);
+        if ($last?->id !== $id || ! $this->accounts->canReverse($store, $customer, $last)) {
+            throw ValidationException::withMessages(['movement' => ['The collection is closed or another entry depends on it.']]);
         }
         if ($last->method === 'card' && ! $request->boolean('terminalConfirmed')) {
             throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm the refund on the card terminal.']]);

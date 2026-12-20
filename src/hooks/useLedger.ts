@@ -1,0 +1,23 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useI18n } from "@/i18n/I18nProvider";
+import { ApiError } from "@/services/http";
+
+const affected = new Set(["session", "sessions", "expenses", "bills", "supplier-bills", "reports", "daily", "report",
+  "customers", "customer-account", "customer-balances", "debts", "dashboard", "orders", "customer-picker", "customer"]);
+
+export function useLedger() {
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const refresh = () => client.invalidateQueries({ predicate: q => affected.has(String(q.queryKey[0])) });
+  const explain = (error: unknown) => {
+    const fields = error instanceof ApiError ? error.fields : undefined;
+    if (fields?.approval) return t("ledger.approval");
+    if (fields?.varianceReason) return t("drawer.reasonRequired");
+    if (fields?.register || fields?.cashSessionId) return t("ledger.closed");
+    if (fields?.session) return t("drawer.sessionChanged");
+    if (fields?.invoiceNumber) return t("ledger.duplicate");
+    if (fields?.movement || fields?.amount || fields?.customerId || fields?.method) return t("ledger.changed");
+    return t("ledger.retry");
+  };
+  return { refresh, explain };
+}

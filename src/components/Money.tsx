@@ -11,7 +11,7 @@ interface MoneyProps {
 export function Money({ value, variant = "plain", className, signed }: MoneyProps) {
   const money = useMoney();
   const formatted = money(Math.abs(value));
-  const prefix = signed ? (value < 0 ? "− " : value > 0 ? "+ " : "") : "";
+  const prefix = value < 0 ? "− " : signed && value > 0 ? "+ " : "";
   const text = `${prefix}${formatted}`;
   if (variant === "pill") {
     return <span className={cn("money-pill", className)}>{text}</span>;

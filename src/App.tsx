@@ -1,7 +1,6 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
-import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { I18nProvider } from "@/i18n/I18nProvider";
@@ -68,7 +67,6 @@ const App = () => (
         <StoreProvider>
           <ThemeProvider>
             <TooltipProvider delayDuration={150}>
-              <Toaster />
               <Sonner />
               <BrowserRouter>
                 <Suspense fallback={<RouteFallback />}>

@@ -1,434 +1,155 @@
-import { AmountInput } from "@/components/AmountInput";
-import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/services/api";
-import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
-import { useMoney } from "@/hooks/useMoney";
-import { useAuth } from "@/app/AuthProvider";
-import { PageContainer, PageHeader, StatTile, EmptyState } from "@/components/PageHeader";
-import { Button } from "@/components/ui/button";
-import { AnimatedButton } from "@/components/ui/animated-button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Wallet, Coins, CreditCard, Receipt, TrendingUp, AlertCircle, CheckCircle2, ArrowRightLeft } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowRightLeft, ChevronRight, RefreshCw, Wallet } from "lucide-react";
 import { toast } from "sonner";
-import { moneyText, readMoney } from "@/utils/numbers";
-import { createClientId } from "@/utils/runtime";
-import { DrawerEventDialog, type DrawerEventDraft } from "./components/DrawerEventDialog";
-import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
-import type { ApprovalGrant } from "@/types";
+import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
+import { AccountSummary } from "@/components/AccountSummary";
+import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
+import { Button } from "@/components/ui/button";
+import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
+import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
+import { useLedger } from "@/hooks/useLedger";
+import { useMoney } from "@/hooks/useMoney";
+import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
+import { ticketScope, unsettledTicket } from "@/services/ticketStorage";
+import type { CloseCashSessionInput } from "@/types";
+import { CloseDialog } from "./components/CloseDialog";
+import { DrawerBreakdown } from "./components/DrawerBreakdown";
+import { DrawerEventDialog, type DrawerEventDraft } from "./components/DrawerEventDialog";
 import { ShiftReportDialog } from "./components/ShiftReportDialog";
+
+type Action = { type: "close"; draft: CloseCashSessionInput } | { type: "movement"; draft: DrawerEventDraft };
 
 export default function CashSessionsPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const { user } = useAuth();
+  const { user, register } = useAuth();
   const { store } = useStore();
-  const qc = useQueryClient();
-  const { data: current } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
-  const { data: list = [] } = useQuery({ queryKey: ["sessions"], queryFn: () => api.cashSessions.list() });
-  const { data: stats } = useQuery({
-    queryKey: ["session", "stats", current?.id],
-    queryFn: () => current ? api.cashSessions.stats(current.id) : Promise.resolve(null),
-    enabled: !!current,
+  const { refresh, explain } = useLedger();
+  const shift = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, staleTime: 0 });
+  const history = useQuery({ queryKey: ["sessions"], queryFn: api.cashSessions.list, staleTime: 0 });
+  const current = shift.data;
+  const stats = useQuery({
+    queryKey: ["session", "stats", current?.id], queryFn: () => api.cashSessions.stats(current!.id), enabled: !!current, staleTime: 0,
   });
-
-  const [openOpen, setOpenOpen] = useState(false);
-  const [openClose, setOpenClose] = useState(false);
-  const [openMovement, setOpenMovement] = useState(false);
-  const [pendingMovement, setPendingMovement] = useState<DrawerEventDraft | null>(null);
-  const [pendingClose, setPendingClose] = useState<{
-    closingAmount?: number;
-    denominations?: Array<{ value: number; count: number }>;
-    varianceReason?: string;
-    notes?: string;
-  } | null>(null);
-  const [approvalOpen, setApprovalOpen] = useState(false);
-  const [reportSessionId, setReportSessionId] = useState<string | null>(null);
-  const { data: shiftReport = null } = useQuery({
-    queryKey: ["session", "report", reportSessionId],
-    queryFn: () => api.cashSessions.report(reportSessionId!),
-    enabled: reportSessionId !== null,
-  });
-
-  const openMut = useMutation({
-    mutationFn: ({ openingFloat, notes }: { openingFloat: number; notes?: string }) =>
-      api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2", notes }),
-    onSuccess: () => { qc.invalidateQueries(); toast.success(t("session.opened")); setOpenOpen(false); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
-  });
-  const closeMut = useMutation({
-    mutationFn: ({ closingAmount, denominations, varianceReason, notes, approvalToken }: { closingAmount?: number; denominations?: Array<{ value: number; count: number }>; varianceReason?: string; notes?: string; approvalToken?: string }) =>
-      api.cashSessions.close(current!.id, { closingAmount, denominations, varianceReason, notes, approvalToken }),
-    onSuccess: () => { qc.invalidateQueries(); toast.success(t("session.closed")); setOpenClose(false); },
-    onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
-  });
-  const movementMut = useMutation({
-    mutationFn: ({ draft, approvalToken }: { draft: DrawerEventDraft; approvalToken?: string }) =>
-      api.cashSessions.addEvent(current!.id, {
-        ...draft,
-        idempotencyKey: createClientId(),
-        approvalToken,
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["session"] });
-      toast.success(locale === "ar" ? "تم تسجيل الحركة النقدية" : "Cash movement recorded");
-      setOpenMovement(false);
-      setPendingMovement(null);
+  const devices = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, enabled: !!current, staleTime: 0 });
+  const choose = !!devices.data?.length && !devices.data.some(r => r.id === register?.id && r.active);
+  const [dialog, setDialog] = useState<"open" | "close" | "movement" | "register" | null>(null);
+  const [approval, setApproval] = useState<(Action & { id: string }) | null>(null);
+  const [report, setReport] = useState<string>();
+  const opening = useMutation({
+    mutationFn: (data: { openingFloat: number; notes?: string }) => api.cashSessions.open({ ...data, openedByUserId: user!.id }),
+    onSuccess: s => {
+      void refresh();
+      setDialog(null);
+      if (s.status === "closed") setReport(s.id);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+    onError: error => { void shift.refetch(); void devices.refetch(); toast.error(explain(error)); },
   });
-
-  const submitMovement = (draft: DrawerEventDraft) => {
-    if (user?.role === "cashier") {
-      setPendingMovement(draft);
-      setApprovalOpen(true);
-      return;
-    }
-    movementMut.mutate({ draft });
+  const post = useMutation({
+    mutationFn: async (input: Action & { id: string; approvalToken?: string }) => {
+      if (input.type === "movement") return api.cashSessions.addEvent(input.id, { ...input.draft, approvalToken: input.approvalToken });
+      if (unsettledTicket(ticketScope(current!.storeId, user!.id, register?.id))) throw new Error(t("drawer.unsettled"));
+      return api.cashSessions.close(input.id, { ...input.draft, approvalToken: input.approvalToken });
+    },
+    onSuccess: (_, action) => {
+      setDialog(null);
+      void refresh();
+      if (action.type === "close") setReport(action.id);
+      else toast.success(t("ledger.confirmed"));
+    },
+    onError: (error, input) => {
+      if (error instanceof ApiError && error.fields?.approval) {
+        setApproval({ id: input.id, type: input.type, draft: input.draft } as Action & { id: string });
+      } else if (input.type === "movement") toast.error(explain(error));
+      if (error instanceof ApiError && (error.fields?.session || error.status === 404)) void refresh();
+    },
+  });
+  const submit = (action: Action) => {
+    if (!current || post.isPending) return;
+    const input = { ...action, id: current.id };
+    if (action.type === "movement" && user?.role === "cashier") setApproval(input);
+    else post.mutate(input);
   };
-
-  const approveMovement = (grant: ApprovalGrant) => {
-    if (pendingMovement) movementMut.mutate({ draft: pendingMovement, approvalToken: grant.token });
-    if (pendingClose) closeMut.mutate({ ...pendingClose, approvalToken: grant.token });
-    setApprovalOpen(false);
-    setPendingMovement(null);
-    setPendingClose(null);
-  };
-
-  const submitClose = (
-    closingAmount: number | undefined,
-    denominations: Array<{ value: number; count: number }> | undefined,
-    varianceReason?: string,
-    notes?: string,
-  ) => {
-    const counted = denominations
-      ? denominations.reduce((sum, row) => sum + row.value * row.count, 0)
-      : closingAmount ?? 0;
-    const threshold = store?.settings?.cashControl?.varianceApprovalThreshold ?? 5;
-    const requiresApproval = user?.role === "cashier"
-      && ((stats?.blindClose ?? false) || Math.abs(counted - (stats?.expectedCash ?? counted)) > threshold);
-    const payload = { closingAmount, denominations, varianceReason, notes };
-    if (requiresApproval) {
-      setPendingClose(payload);
-      setApprovalOpen(true);
-      return;
-    }
-    closeMut.mutate(payload);
-  };
-
-  const past = list.filter((s) => s.status === "closed");
-
+  const open = (type: typeof dialog) => { post.reset(); setDialog(type); };
+  const displayDate = (date: string) => formatDateTime(date, locale, store?.settings?.localization.timezone);
+  const past = history.data?.filter(s => s.status === "closed") ?? [];
+  const figures = stats.data;
+  const busy = post.isPending || !!approval;
+  const ready = figures && !stats.isError && !devices.isError && devices.isSuccess && !choose;
   return (
     <PageContainer>
-      <PageHeader title={t("nav.cashSessions")} />
-
-      {current ? (
-        <div className="card-elevated p-6 mb-6 border-s-4 border-s-success">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-5">
-            <div>
-              <div className="text-xs uppercase tracking-wide text-success font-semibold">{t("dashboard.openSession")}</div>
-              <div className="text-lg font-bold mt-1">
-                {t("session.openedAt")}: <span className="num">{formatDateTime(current.openedAt, locale)}</span>
-              </div>
-              <div className="text-sm text-muted-foreground">
-                {t("session.openingFloat")}: <span className="num">{money(current.openingFloat)}</span>
-              </div>
-            </div>
-            <AnimatedButton variant="warp" size="lg" danger doneLabel={t("session.close")} onClick={() => setOpenClose(true)}>{t("session.close")}</AnimatedButton>
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="outline" className="h-11" onClick={() => setOpenMovement(true)}>
-              <ArrowRightLeft className="h-4 w-4" />
-              {locale === "ar" ? "حركة نقدية" : "Cash movement"}
-            </Button>
-          </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <StatTile label={t("session.cashSales")} value={money(stats?.cashSales ?? 0)} icon={<Coins className="h-4 w-4" />} tone="success" />
-            <StatTile label={t("session.cardSales")} value={money(stats?.cardSales ?? 0)} icon={<CreditCard className="h-4 w-4" />} tone="info" />
-            <StatTile label={t("session.expensesInSession")} value={money(stats?.expenses ?? 0)} icon={<Receipt className="h-4 w-4" />} tone="warning" />
-            <StatTile
-              label={t("session.expectedCash")}
-              value={stats?.blindClose ? (locale === "ar" ? "مخفي" : "Hidden") : money(stats?.expectedCash ?? 0)}
-              icon={<TrendingUp className="h-4 w-4" />}
-            />
-          </div>
-        </div>
+      <PageHeader title={t("nav.cashSessions")} subtitle={t("drawer.shared")} actions={
+        current && !shift.isError && <Button variant="outline" onClick={() => void refresh()} disabled={stats.isFetching}>
+          <RefreshCw />{t("drawer.refresh")}
+        </Button>
+      } />
+      {shift.isError || shift.isPending ? <QueryState query={shift} /> : !current ? (
+        <EmptyState title={t("dashboard.noSession")} hint={t("dashboard.startSession")} icon={<Wallet />}
+          action={<Button size="lg" onClick={() => open("open")}>{t("session.open")}</Button>} />
       ) : (
-        <div className="card-elevated p-8 mb-6 text-center">
-          <div className="h-14 w-14 rounded-2xl bg-primary-soft text-primary mx-auto flex items-center justify-center mb-3"><Wallet className="h-7 w-7" /></div>
-          <h2 className="text-lg font-bold">{t("dashboard.noSession")}</h2>
-          <p className="text-sm text-muted-foreground mb-4">{t("dashboard.startSession")}</p>
-          <AnimatedButton variant="flip" size="lg" doneLabel={t("session.open")} onClick={() => setOpenOpen(true)}>{t("session.open")}</AnimatedButton>
-        </div>
-      )}
-
-      <h2 className="text-lg font-bold mb-3">{t("session.history")}</h2>
-      {past.length === 0 ? <EmptyState title={t("common.empty")} /> : (
-        <div className="card-surface overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="text-start p-3">{t("session.openedAt")}</th>
-                <th className="text-start p-3 hidden sm:table-cell">{t("session.closedAt")}</th>
-                <th className="text-end p-3">{t("session.openingFloat")}</th>
-                <th className="text-end p-3 hidden md:table-cell">{t("session.expectedCash")}</th>
-                <th className="text-end p-3">{t("session.closingAmount")}</th>
-                <th className="text-end p-3">{t("session.difference")}</th>
-                <th className="p-3"><span className="sr-only">{locale === "ar" ? "الإجراءات" : "Actions"}</span></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {past.map((s) => (
-                <tr key={s.id}>
-                  <td className="p-3 num">{formatDateTime(s.openedAt, locale)}</td>
-                  <td className="p-3 num hidden sm:table-cell">{s.closedAt ? formatDateTime(s.closedAt, locale) : "—"}</td>
-                  <td className="p-3 text-end num">{money(s.openingFloat)}</td>
-                  <td className="p-3 text-end num hidden md:table-cell">{money(s.expectedCash ?? 0)}</td>
-                  <td className="p-3 text-end font-semibold num">{money(s.closingAmount ?? 0)}</td>
-                  <td className={`p-3 text-end font-semibold num ${(s.difference ?? 0) < 0 ? "text-destructive" : "text-success"}`}>{money(s.difference ?? 0)}</td>
-                  <td className="p-2 text-end">
-                    <Button variant="ghost" size="sm" onClick={() => setReportSessionId(s.id)}>
-                      <Receipt className="h-4 w-4" />
-                      {locale === "ar" ? "التقرير" : "Report"}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <OpenSessionDialog key={String(openOpen) + "-open"}
-        open={openOpen}
-        onClose={() => setOpenOpen(false)}
-        onSubmit={(openingFloat, notes) => openMut.mutate({ openingFloat, notes })}
-        submitting={openMut.isPending}
-      />
-      <CloseDialog key={String(openClose) + "-close"}
-        open={openClose}
-        onClose={() => setOpenClose(false)}
-        openingFloat={current?.openingFloat ?? 0}
-        cashSales={stats?.cashSales ?? 0}
-        sessionExpenses={stats?.expenses ?? 0}
-        expected={stats?.expectedCash ?? null}
-        blindClose={stats?.blindClose ?? false}
-        denominationEnabled={store?.settings?.cashControl?.denominationCountEnabled ?? true}
-        onSubmit={submitClose}
-        submitting={closeMut.isPending}
-      />
-      <DrawerEventDialog
-        open={openMovement}
-        submitting={movementMut.isPending}
-        onClose={() => setOpenMovement(false)}
-        onSubmit={submitMovement}
-      />
-      <ManagerApprovalDialog
-        action="cash.adjust"
-        open={approvalOpen}
-        onClose={() => { setApprovalOpen(false); setPendingMovement(null); setPendingClose(null); }}
-        onApproved={approveMovement}
-      />
-      <ShiftReportDialog
-        report={shiftReport}
-        open={reportSessionId !== null}
-        onClose={() => setReportSessionId(null)}
-      />
-    </PageContainer>
-  );
-}
-
-function CloseDialog({
-  open,
-  onClose,
-  onSubmit,
-  openingFloat,
-  cashSales,
-  sessionExpenses,
-  expected,
-  blindClose,
-  denominationEnabled,
-  submitting,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSubmit: (closingAmount: number | undefined, denominations: Array<{ value: number; count: number }> | undefined, varianceReason?: string, notes?: string) => void;
-  openingFloat: number;
-  cashSales: number;
-  sessionExpenses: number;
-  expected: number | null;
-  blindClose: boolean;
-  denominationEnabled: boolean;
-  submitting?: boolean;
-}) {
-  const { t, locale } = useI18n();
-  const money = useMoney();
-  const [draft, setDraft] = useState("");
-  const v = readMoney(draft);
-  const [note, setNote] = useState("");
-  const [varianceReason, setVarianceReason] = useState("");
-  const [countMode, setCountMode] = useState<"amount" | "denominations">("amount");
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const counted = v ?? 0;
-  const denominationValues = [200, 100, 50, 20, 10, 5, 2, 1, 0.5];
-  const denominationTotal = denominationValues.reduce((sum, value) => sum + value * (counts[String(value)] ?? 0), 0);
-  const effectiveCounted = countMode === "denominations" ? denominationTotal : counted;
-  const diff = expected === null ? 0 : (Math.round(effectiveCounted * 100) - Math.round(expected * 100)) / 100;
-  const hasCount = countMode === "amount" ? v !== null : Object.keys(counts).length > 0;
-  const diffTone = !hasCount
-    ? "text-muted-foreground"
-    : Math.abs(diff) < 0.01
-      ? "text-success"
-      : diff > 0
-        ? "text-info"
-        : "text-accent";
-  const diffLabel = !hasCount
-    ? t("session.difference")
-    : Math.abs(diff) < 0.01
-      ? t("session.diffMatch")
-      : diff > 0
-        ? t("session.diffOver")
-        : t("session.diffShort");
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg max-h-[92dvh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t("session.close")}</DialogTitle>
-          <DialogDescription>{t("session.summary")}</DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4">
-          <div className="rounded-xl border bg-muted/30 p-3 text-sm space-y-2">
-            <Row label={t("session.openingFloat")} value={money(openingFloat)} />
-            <Row label={t("session.cashSales")} value={`+ ${money(cashSales)}`} valueClass="text-success" />
-            <Row label={t("session.expensesInSession")} value={`- ${money(sessionExpenses)}`} valueClass="text-accent" />
-            <div className="border-t pt-2 mt-1">
-              <Row label={t("session.expectedCash")} value={blindClose ? (locale === "ar" ? "مخفي حتى الإغلاق" : "Hidden until close") : money(expected ?? 0)} bold />
+        <section className="surface-panel min-w-0 space-y-5 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="flex items-center gap-2 text-lg font-bold">
+                <span className="size-2.5 rounded-full bg-success" />{t("dashboard.openSession")}
+              </h2>
+              <p className="text-sm text-muted-foreground"><bdi>{current.openedByName}</bdi> <bdi>{displayDate(current.openedAt)}</bdi></p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
+                <Button variant="outline" disabled={!ready || busy} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>
+                <Button size="lg" disabled={!ready || busy} onClick={() => open("close")}>{t("session.close")}</Button>
+              </>}
             </div>
           </div>
-
-          {denominationEnabled && (
-            <div className="grid grid-cols-2 gap-2">
-              <Button type="button" variant={countMode === "amount" ? "default" : "outline"} onClick={() => setCountMode("amount")}>
-                {locale === "ar" ? "إجمالي مباشر" : "Direct total"}
-              </Button>
-              <Button type="button" variant={countMode === "denominations" ? "default" : "outline"} onClick={() => setCountMode("denominations")}>
-                {locale === "ar" ? "عد الفئات" : "Count denominations"}
-              </Button>
-            </div>
-          )}
-
-          {countMode === "amount" ? <div className="space-y-2">
-            <Label htmlFor="closing-amount" className="text-sm font-semibold">
-              {t("session.closingAmount")} <span className="text-destructive">*</span>
-            </Label>
-            <AmountInput
-              id="closing-amount"
-              autoFocus value={draft}
-              onValueChange={setDraft}
-              className="text-end num h-14 text-2xl font-bold"
-              placeholder="0"
-            />
-          </div> : (
-            <div className="grid grid-cols-3 gap-2">
-              {denominationValues.map((value) => (
-                <div key={value} className="space-y-1">
-                  <Label htmlFor={`denomination-${value}`} className="num text-xs">{money(value)}</Label>
-                  <Input
-                    id={`denomination-${value}`}
-                    value={counts[String(value)] ?? ""}
-                    inputMode="numeric"
-                    className="h-11 text-center num"
-                    onChange={(event) => {
-                      const next = moneyText(event.target.value);
-                      if (!/^\d{0,8}$/.test(next)) return;
-                      setCounts(current => {
-                        const values = { ...current };
-                        if (next === "") delete values[String(value)];
-                        else values[String(value)] = Number(next);
-                        return values;
-                      });
-                    }}
-                    placeholder="0"
-                  />
-                </div>
-              ))}
-              <div className="col-span-3 rounded-lg border bg-muted/30 p-3 text-end font-bold num">
-                {locale === "ar" ? "المجموع: " : "Total: "}{money(denominationTotal)}
-              </div>
-            </div>
-          )}
-
-          {!blindClose && <div className="rounded-xl border bg-card p-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              {Math.abs(diff) < 0.01 && hasCount ? (
-                <CheckCircle2 className="h-5 w-5 text-success shrink-0" />
-              ) : (
-                <AlertCircle className={`h-5 w-5 shrink-0 ${diffTone}`} />
-              )}
-              <span className="text-sm font-semibold truncate">{diffLabel}</span>
-            </div>
-            <span className={`font-bold num text-lg ${diffTone}`}>{money(hasCount ? Math.abs(diff) : 0)}</span>
+          {devices.isError && <QueryState query={devices} />}
+          {stats.isError || !figures ? <QueryState query={stats} /> : figures.blindClose ? <DrawerBreakdown stats={figures} /> : <>
+            <AccountSummary items={[
+              { label: t("session.expectedCash"), value: money(figures.expectedCash) },
+              { label: t("ledger.cashNet"), value: money(figures.cashSales) },
+              { label: t("ledger.debtCollected"), value: money(figures.collections) },
+              { label: t("ledger.salesNet"), value: money(figures.totalSales) },
+            ]} />
+            <details>
+              <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t("drawer.details")}</summary>
+              <div className="max-w-xl"><DrawerBreakdown stats={figures} /></div>
+            </details>
+          </>}
+        </section>
+      )}
+      <section className="mt-7">
+        <h2 className="mb-3 text-lg font-bold">{t("session.history")}</h2>
+        {history.isPending || history.isError ? <QueryState query={history} /> : !past.length ? <p className="text-muted-foreground">{t("common.empty")}</p> :
+          <div className="surface-panel divide-y overflow-hidden">
+            {past.map(s => <button key={s.id} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 p-4 text-start hover:bg-muted sm:grid-cols-[1.5fr_1fr_1fr_auto]" onClick={() => setReport(s.id)}>
+              <span className="min-w-0"><bdi className="font-semibold">{displayDate(s.closedAt || s.openedAt)}</bdi>
+                <span className="block text-sm text-muted-foreground">{s.closedByName}</span></span>
+              <span className="col-start-2 row-span-3 row-start-1 justify-self-end sm:order-last sm:col-auto sm:row-auto"><ChevronRight className="size-5 rtl:rotate-180" /></span>
+              <span className="flex flex-wrap gap-x-2 sm:block"><span className="block text-sm text-muted-foreground">{t("session.closingAmount")}</span>
+                <bdi className="num font-bold">{s.closingAmount == null ? "—" : money(s.closingAmount)}</bdi></span>
+              <span className="flex flex-wrap gap-x-2 sm:block"><span className="block text-sm text-muted-foreground">{t("session.difference")}</span>
+                <bdi className={s.difference ? "num font-bold text-destructive" : "num"}>{s.difference == null ? "—" : money(s.difference)}</bdi></span>
+            </button>)}
           </div>}
-
-          {!blindClose && hasCount && Math.abs(diff) >= 0.01 && (
-            <div className="space-y-2">
-              <Label htmlFor="variance-reason">{locale === "ar" ? "سبب فرق الصندوق" : "Variance reason"}</Label>
-              <Textarea id="variance-reason" value={varianceReason} onChange={(event) => setVarianceReason(event.target.value)} rows={2} />
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <Label htmlFor="closing-note" className="text-sm">
-              {t("session.closeNote")}{" "}
-              <span className="text-xs text-muted-foreground font-normal">({t("common.optional")})</span>
-            </Label>
-            <Textarea
-              id="closing-note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={t("session.notePlaceholder")}
-              rows={2}
-              className="resize-none"
-            />
-          </div>
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton
-            variant="warp"
-            danger
-            doneLabel={t("session.close")}
-            onClick={() => onSubmit(
-              countMode === "amount" ? counted : undefined,
-              countMode === "denominations"
-                ? denominationValues.map((value) => ({ value, count: counts[String(value)] ?? 0 }))
-                : undefined,
-              blindClose ? "blind_close_count" : varianceReason.trim() || undefined,
-              note.trim() || undefined,
-            )}
-            disabled={submitting || !hasCount || (!blindClose && Math.abs(diff) >= 0.01 && !varianceReason.trim())}
-          >
-            {t("session.close")}
-          </AnimatedButton>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function Row({ label, value, valueClass, bold }: { label: string; value: string; valueClass?: string; bold?: boolean }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className={`text-muted-foreground ${bold ? "text-foreground font-semibold" : ""}`}>{label}</span>
-      <span className={`num ${bold ? "font-bold text-base" : "font-medium"} ${valueClass ?? ""}`}>{value}</span>
-    </div>
+      </section>
+      {dialog === "open" && !current && <OpenSessionDialog open onClose={() => open(null)}
+        onSubmit={(openingFloat, notes) => opening.mutate({ openingFloat, notes })} submitting={opening.isPending} />}
+      {dialog === "register" && choose && <OpenSessionDialog open onClose={() => open(null)} />}
+      {dialog === "close" && current && figures && <CloseDialog key={current.id} stats={figures} busy={busy} onCancel={() => open(null)}
+        error={post.error ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error) : undefined}
+        onSubmit={draft => submit({ type: "close", draft })} />}
+      {dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
+        onSubmit={draft => submit({ type: "movement", draft })} />}
+      <ManagerApprovalDialog open={!!approval} action="cash.adjust" onClose={() => setApproval(null)} onApproved={grant => {
+        if (approval && current?.id === approval.id) post.mutate({ ...approval, approvalToken: grant.token });
+        setApproval(null);
+      }} />
+      {report && <ShiftReportDialog id={report} onClose={() => setReport(undefined)} />}
+    </PageContainer>
   );
 }

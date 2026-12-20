@@ -66,9 +66,9 @@ export default function DashboardPage() {
                 <div className="text-sm font-medium">
                   {t("session.openedAt")}: <span className="num">{formatDateTime(session.openedAt, locale)}</span>
                 </div>
-                <div className="text-sm text-muted-foreground">
-                  {t("session.openingFloat")}: <Money value={session.openingFloat} />
-                </div>
+                {session.openingFloat != null && <div className="text-sm text-muted-foreground">
+                  {t("session.openingFloat")} <Money value={session.openingFloat} />
+                </div>}
               </div>
             </div>
             <Button asChild variant="outline">

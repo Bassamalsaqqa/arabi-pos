@@ -1,10 +1,13 @@
-import type { Customer, CustomerAccount, CustomerDebt, CustomerInput } from "@/types";
+import { postDocument } from "@/services/documentPost";
+import type { Customer, CustomerAccount, CustomerDebt, CustomerInput, CustomerPaymentInput, CustomerBalances, PageResult, CustomerOpeningInput, CollectionReversalInput } from "@/types";
 import { apiRequest } from "@/services/http";
-import { createClientId } from "@/utils/runtime";
-
-const paymentKeys = new Map<string, string>();
 
 export const remoteCustomerDebtsApi = {
+  page: ({ search, includeArchived, cursor }: { search: string; includeArchived: boolean; cursor?: string }) => {
+    const query = new URLSearchParams({ page: "1", search, includeArchived: includeArchived ? "1" : "0" });
+    if (cursor) query.set("cursor", cursor);
+    return apiRequest<PageResult<Customer>>("customers?" + query, { auth: "merchant" });
+  },
   listCustomers: (options?: { search?: string; includeArchived?: boolean; picker?: boolean; id?: string }) => {
     const query = new URLSearchParams();
     if (options?.id) query.set("id", options.id);
@@ -23,15 +26,13 @@ export const remoteCustomerDebtsApi = {
   archiveCustomer: (customerId: string) => apiRequest<Customer>(`customers/${customerId}/archive`, { method: "POST", auth: "merchant" }),
   restoreCustomer: (customerId: string) => apiRequest<Customer>(`customers/${customerId}/restore`, { method: "POST", auth: "merchant" }),
   history: (customerId: string) => apiRequest<CustomerDebt[]>(`customers/${customerId}/debts`, { auth: "merchant" }),
-  recordPayment: async (customerId: string, amount: number, note?: string) => {
-    const fingerprint = JSON.stringify({ customerId, amount, note });
-    const key = paymentKeys.get(fingerprint) ?? createClientId();
-    paymentKeys.set(fingerprint, key);
-    const result = await apiRequest<CustomerDebt>(`customers/${customerId}/payments`, {
-      method: "POST", body: { amount, note }, auth: "merchant", headers: { "Idempotency-Key": key },
-    });
-    paymentKeys.delete(fingerprint);
-    return result;
-  },
+  reprint: (id: string, movement: string) => apiRequest<{ ok: boolean }>("customers/" + id + "/payments/" + movement + "/reprints", {
+    method: "POST", auth: "merchant",
+  }),
+  balances: () => apiRequest<CustomerBalances>("customers/balances", { auth: "merchant" }),
+  recordPayment: (id: string, input: CustomerPaymentInput) => postDocument<CustomerDebt>(`customers/${id}/payments`, input),
+  opening: (id: string, input: CustomerOpeningInput) => postDocument<CustomerDebt>(`customers/${id}/opening-balance`, input),
+  reverse: (id: string, movement: string, input: CollectionReversalInput) =>
+    postDocument<CustomerDebt>(`customers/${id}/payments/${movement}/reverse`, input),
   totalOutstanding: () => apiRequest<number>("customers/total-outstanding", { auth: "merchant" }),
 };

@@ -1,88 +1,83 @@
-import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
-import { useMoney } from "@/hooks/useMoney";
-import type { CashSessionReport } from "@/types";
+import { useQuery } from "@tanstack/react-query";
+import { Printer } from "lucide-react";
+import { useStore } from "@/app/StoreProvider";
+import { QueryState } from "@/components/QueryState";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useMoney } from "@/hooks/useMoney";
+import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import { DrawerBreakdown } from "./DrawerBreakdown";
 
-export function ShiftReportDialog({
-  report,
-  open,
-  onClose,
-}: {
-  report: CashSessionReport | null;
-  open: boolean;
-  onClose: () => void;
-}) {
-  const { locale } = useI18n();
+export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t, locale } = useI18n();
+  const { store } = useStore();
   const money = useMoney();
-  const arabic = locale === "ar";
-
+  const date = (d: string) => formatDateTime(d, locale, store?.settings?.localization.timezone);
+  const report = useQuery({ queryKey: ["session", "report", id], queryFn: () => api.cashSessions.report(id) });
+  const { session, stats, events } = report.data ?? {};
+  const labels = {
+    opening_float: t("session.openingFloat"), sale: t("session.cashSales"), refund: t("ledger.returns"),
+    void: locale === "ar" ? "إلغاء بيع" : "Voided sale", expense: t("expenses.title"),
+    supplier_payment: t("ledger.paidToSuppliers"), collection: t("ledger.collection"),
+    collection_reversal: t("ledger.reversal"), pay_in: t("ledger.payIn"), pay_out: t("ledger.payOut"),
+    safe_drop: t("ledger.drop"), correction: t("ledger.correction"),
+  };
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+    <Dialog open onOpenChange={next => !next && onClose()}>
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{arabic ? "تقرير الوردية" : "Shift report"}</DialogTitle>
+          <DialogTitle>{t("drawer.closed")}</DialogTitle>
         </DialogHeader>
-        {!report ? (
-          <div className="py-10 text-center text-sm text-muted-foreground">{arabic ? "جاري التحميل..." : "Loading..."}</div>
-        ) : (
-          <div className="space-y-5">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Metric label={arabic ? "المبيعات" : "Sales"} value={money(report.stats.totalSales)} />
-              <Metric label={arabic ? "النقد المتوقع" : "Expected"} value={money(report.stats.expectedCash ?? 0)} />
-              <Metric label={arabic ? "النقد المعدود" : "Counted"} value={money(report.session.closingAmount ?? 0)} />
-              <Metric label={arabic ? "الفرق" : "Variance"} value={money(report.session.difference ?? 0)} />
+        {report.isError || !session || !stats || stats.blindClose ? <QueryState query={report} /> :
+          <div data-receipt={store?.settings?.receipt.paperWidth ?? "80mm"}
+            className="mx-auto max-w-full space-y-4 text-sm [overflow-wrap:anywhere] screen-wide-report print:text-[12px]">
+            <h2 className="font-bold">{store?.name} · {t("drawer.closed")}</h2>
+            <div className="grid gap-1">
+              <Row label={t("session.openedAt")} value={[session.openedByName, date(session.openedAt)].filter(Boolean).join(" · ")} />
+              {session.closedAt && <Row label={t("session.closedAt")} value={[session.closedByName, date(session.closedAt)].filter(Boolean).join(" · ")} />}
+              {session.approvedByName && <Row label={t("drawer.approver")} value={session.approvedByName} />}
             </div>
-            <div className="rounded-lg border p-3 text-sm">
-              <div>{arabic ? "الفتح" : "Opened"}: <span className="num">{formatDateTime(report.session.openedAt, locale)}</span></div>
-              {report.session.closedAt && <div>{arabic ? "الإغلاق" : "Closed"}: <span className="num">{formatDateTime(report.session.closedAt, locale)}</span></div>}
-              {report.session.varianceReason && <div className="mt-2">{arabic ? "سبب الفرق" : "Variance reason"}: {report.session.varianceReason}</div>}
+            <DrawerBreakdown stats={stats} />
+            <div className="grid gap-2 rounded-xl bg-muted p-3 print:p-0">
+              {session.closingAmount != null && <Row label={t("session.closingAmount")} value={money(session.closingAmount)} />}
+              {session.difference != null && <Row label={t("session.difference")} value={money(session.difference)} />}
+              {session.varianceReason && <Row label={t("drawer.reason")} value={session.varianceReason} />}
+              {session.denominationCounts?.filter(row => row.count > 0).map(row =>
+                <Row key={row.value} label={money(row.value) + " × " + row.count} value={money(row.value * row.count)} />)}
+              {session.notes && <p className="whitespace-pre-wrap">{session.notes}</p>}
             </div>
-            <div>
-              <h3 className="mb-2 text-sm font-semibold">{arabic ? "سجل الحركات" : "Movement journal"}</h3>
-              <div className="divide-y rounded-lg border">
-                {report.events.map((event) => (
-                  <div key={event.id} className="flex items-start justify-between gap-3 p-3 text-sm">
-                    <div>
-                      <div className="font-medium">{eventLabel(event.type, arabic)}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {event.reasonCode || event.sourceType} · <span className="num">{formatDateTime(event.createdAt, locale)}</span>
-                      </div>
-                    </div>
-                    <div className={`num font-bold ${event.amount < 0 ? "text-destructive" : "text-success"}`}>
-                      {money(event.amount)}
-                    </div>
-                  </div>
-                ))}
-              </div>
+            <div className="grid gap-1 border-t pt-3">
+              <Row label={t("ledger.receipts") + " (" + stats.orders + ")"} value={money(stats.grossSales)} />
+              <Row label={t("ledger.returns") + " (" + stats.refunds + ")"} value={money(stats.returns)} />
+              <Row label={t("ledger.salesNet")} value={money(stats.totalSales)} />
+              <Row label={t("ledger.cashNet")} value={money(stats.cashSales)} />
+              <Row label={t("session.cardSales")} value={money(stats.cardSales)} />
+              <Row label={t("ledger.credit")} value={money(stats.storeCreditSales)} />
+              <Row label={t("ledger.account")} value={money(stats.debtSales)} />
             </div>
-          </div>
-        )}
+            <details className="print:hidden">
+              <summary className="cursor-pointer py-3 font-semibold">{t("drawer.history")} ({stats.movementCount})</summary>
+              <ol className="divide-y">
+                {events?.map(e => <li key={e.id} className="py-2">
+                  <Row label={labels[e.type]} value={money(e.amount)} />
+                  <p className="text-xs text-muted-foreground">
+                    {[date(e.createdAt), e.sourceType === "manual" && e.reasonCode, e.reasonNote].filter(Boolean).join(" · ")}
+                  </p>
+                </li>)}
+              </ol>
+            </details>
+          </div>}
+        <Button size="lg" onClick={() => window.print()} disabled={report.isError || !session || stats?.blindClose}>
+          <Printer />{t("receipt.printNow")}
+        </Button>
       </DialogContent>
     </Dialog>
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border bg-muted/20 p-3">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-1 num font-bold">{value}</div>
-    </div>
-  );
-}
-
-function eventLabel(type: CashSessionReport["events"][number]["type"], arabic: boolean) {
-  const labels = {
-    opening_float: ["رصيد الافتتاح", "Opening float"],
-    sale: ["بيع نقدي", "Cash sale"],
-    refund: ["مرتجع نقدي", "Cash refund"],
-    void: ["إلغاء بيع", "Voided sale"],
-    expense: ["مصروف", "Expense"],
-    supplier_payment: ["دفعة مورد", "Supplier payment"],
-    pay_in: ["إيداع نقدي", "Pay in"],
-    pay_out: ["سحب نقدي", "Pay out"],
-    safe_drop: ["إيداع خزنة", "Safe drop"],
-    correction: ["تصحيح", "Correction"],
-  } as const;
-  return labels[type][arabic ? 0 : 1];
+function Row({ label, value }: { label: string; value: string }) {
+  return <div className="flex flex-wrap justify-between gap-x-3">
+    <span className="text-muted-foreground">{label}</span><bdi className="num font-semibold">{value}</bdi>
+  </div>;
 }

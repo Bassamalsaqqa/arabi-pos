@@ -126,9 +126,9 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     mutationFn: ({ openingFloat, note }: { openingFloat: number; note?: string }) =>
       api.cashSessions.open({ openingFloat, openedByUserId: userId, notes: note }),
     onSuccess: opened => {
-      qc.setQueryData(["session", "current"], opened);
+      qc.setQueryData(["session", "current"], opened.status === "open" ? opened : null);
       void qc.invalidateQueries({ queryKey: ["session"] });
-      toast.success(t("session.opened"));
+      toast.success(t(opened.status === "open" ? "session.opened" : "session.closed"));
     },
     onError: () => {
       void qc.invalidateQueries({ queryKey: ["session"] });

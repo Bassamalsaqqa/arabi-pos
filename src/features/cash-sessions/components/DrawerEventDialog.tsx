@@ -100,17 +100,17 @@ export function DrawerEventDialog({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="drawer-event-reason">{arabic ? "رمز السبب" : "Reason code"}</Label>
+            <Label htmlFor="drawer-event-reason">{arabic ? "السبب" : "Reason"}</Label>
             <Input
-              id="drawer-event-reason"
+              id="drawer-event-reason" maxLength={80}
               value={reasonCode}
               onChange={(event) => setReasonCode(event.target.value)}
-              placeholder={arabic ? "مثال: مصروف صندوق" : "Example: petty cash"}
+              placeholder={arabic ? "فكّة إضافية" : "Extra change"}
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="drawer-event-note">{arabic ? "تفاصيل" : "Details"}</Label>
-            <Textarea id="drawer-event-note" value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} rows={2} />
+            <Textarea id="drawer-event-note" maxLength={500} value={reasonNote} onChange={(event) => setReasonNote(event.target.value)} rows={2} />
           </div>
         </div>
         <DialogFooter>

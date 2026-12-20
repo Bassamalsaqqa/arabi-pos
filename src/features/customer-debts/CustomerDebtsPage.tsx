@@ -1,154 +1,127 @@
-import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Plus, RotateCcw, Search, Users } from "lucide-react";
+import { useState } from "react";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
-import { PageContainer, PageHeader, StatTile } from "@/components/PageHeader";
+import { useAuth } from "@/app/AuthProvider";
+import { AccountSummary } from "@/components/AccountSummary";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { useI18n } from "@/i18n/I18nProvider";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useLedger } from "@/hooks/useLedger";
 import { useMoney } from "@/hooks/useMoney";
+import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { Customer, CustomerDebt, CustomerInput } from "@/types";
 import { CustomerAccountPanel } from "./components/CustomerAccountPanel";
 import { CustomerFormDialog } from "./components/CustomerFormDialog";
-import { CustomerPaymentDialog } from "./components/CustomerPaymentDialog";
+import { CustomerPaymentDialog, type AccountAction } from "./components/CustomerPaymentDialog";
 import { CustomerPaymentReceiptDialog } from "./components/CustomerPaymentReceiptDialog";
 
 export default function CustomerDebtsPage() {
   const { t } = useI18n();
+  const { abilities } = useAuth();
   const money = useMoney();
-  const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
+  const { refresh, explain } = useLedger();
+  const [draft, setDraft] = useState("");
+  const search = useDebouncedValue(draft.trim());
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [selectedId, setSelectedId] = useState<string>();
-  const [editing, setEditing] = useState<Customer | null | undefined>();
-  const [paying, setPaying] = useState<Customer | null>(null);
-  const [paymentReceipt, setPaymentReceipt] = useState<{ customer: Customer; movement: CustomerDebt } | null>(null);
+  const [selectedId, select] = useState<string>();
+  const [editing, setEditing] = useState<Customer | null>();
+  const [action, setAction] = useState<AccountAction>();
+  const [receipt, setReceipt] = useState<{ customer: Customer; movement: CustomerDebt; copy?: boolean } | null>(null);
 
-  const customersQuery = useQuery({
-    queryKey: ["customers", search, includeArchived],
-    queryFn: () => api.customerDebts.listCustomers({ search, includeArchived }),
+  const list = useInfiniteQuery({
+    queryKey: ["customers", "list", search, includeArchived],
+    queryFn: ({ pageParam }) => api.customerDebts.page({ search, includeArchived, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: last => last.nextCursor,
   });
-  const customers = useMemo(() => customersQuery.data ?? [], [customersQuery.data]);
-  const accountQuery = useQuery({
-    queryKey: ["customer-account", selectedId],
-    queryFn: () => api.customerDebts.account(selectedId!),
-    enabled: Boolean(selectedId),
+  const balances = useQuery({
+    queryKey: ["customer-balances"], queryFn: api.customerDebts.balances, enabled: abilities.includes("reports.read"), staleTime: 0,
   });
-  const total = useMemo(() => customers.reduce((sum, row) => sum + row.totalDebt, 0), [customers]);
-  const overdue = useMemo(() => customers.reduce((sum, row) => sum + (row.aging?.overdue ?? 0), 0), [customers]);
-  const storeCreditLiability = useMemo(() => customers.reduce((sum, row) => sum + row.storeCreditBalance, 0), [customers]);
-
-  useEffect(() => {
-    if (selectedId && !customers.some((row) => row.id === selectedId)) setSelectedId(undefined);
-  }, [customers, selectedId]);
-
-  const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["customers"] });
-    await queryClient.invalidateQueries({ queryKey: ["customer-account"] });
-    await queryClient.invalidateQueries({ queryKey: ["debts"] });
-  };
+  const account = useQuery({
+    queryKey: ["customer-account", selectedId], queryFn: () => api.customerDebts.account(selectedId!), enabled: !!selectedId, staleTime: 0,
+  });
   const save = useMutation({
-    mutationFn: ({ id, data }: { id?: string; data: CustomerInput }) =>
-      id ? api.customerDebts.updateCustomer(id, data) : api.customerDebts.createCustomer(data),
-    onSuccess: async (customer) => {
-      await refresh();
-      setSelectedId(customer.id);
+    mutationFn: (data: CustomerInput) => editing ? api.customerDebts.updateCustomer(editing.id, data) : api.customerDebts.createCustomer(data),
+    onSuccess: customer => {
+      if (!editing) setDraft("");
       setEditing(undefined);
-      toast.success(t("common.save"));
+      select(customer.id);
+      void refresh();
     },
+    onError: e => toast.error(explain(e)),
   });
   const lifecycle = useMutation({
     mutationFn: (customer: Customer) => customer.active
       ? api.customerDebts.archiveCustomer(customer.id)
       : api.customerDebts.restoreCustomer(customer.id),
-    onSuccess: async () => {
-      await refresh();
-      toast.success(t("common.save"));
-    },
-  });
-  const payment = useMutation({
-    mutationFn: ({ customerId, amount, note }: { customerId: string; amount: number; note?: string }) =>
-      api.customerDebts.recordPayment(customerId, amount, note),
-    onSuccess: async (movement) => {
-      if (paying) setPaymentReceipt({ customer: { ...paying, totalDebt: movement.balanceAfter ?? paying.totalDebt }, movement });
-      await refresh();
-      setPaying(null);
-      toast.success(`${t("debts.paymentReceipt")}: ${movement.referenceNumber ?? ""}`);
-    },
+    onSuccess: () => void refresh(),
+    onError: e => toast.error(explain(e)),
   });
 
   return (
     <PageContainer>
-      <PageHeader
-        title={t("debts.accounts")}
-        subtitle={t("debts.accountsSubtitle")}
-        actions={<Button onClick={() => setEditing(null)}><Plus className="h-4 w-4" />{t("debts.addCustomer")}</Button>}
-      />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile label={t("debts.totalDebt")} value={money(total)} icon={<Users className="h-4 w-4" />} tone="destructive" />
-        <StatTile label={t("debts.overdue")} value={money(overdue)} icon={<Archive className="h-4 w-4" />} tone={overdue > 0 ? "destructive" : "default"} />
-        <StatTile label={t("debts.customers")} value={String(customers.length)} icon={<Users className="h-4 w-4" />} />
-        <StatTile label={t("storeCredit.liability")} value={money(storeCreditLiability)} icon={<Users className="h-4 w-4" />} />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(260px,0.8fr)_minmax(0,2.2fr)]">
-        <aside className="card-surface overflow-hidden">
-          <div className="space-y-3 border-b p-3">
+      <div className={selectedId ? "hidden lg:block" : ""}><PageHeader title={t("debts.accounts")}
+        actions={<Button onClick={() => setEditing(null)}><Plus />{t("debts.addCustomer")}</Button>} /></div>
+      {balances.isEnabled && <div className={selectedId ? "mb-5 hidden lg:block" : "mb-5"}>
+        {balances.isError || !balances.data ? <QueryState query={balances} /> : <AccountSummary items={[
+          { label: t("debts.totalDebt"), value: money(balances.data.debt) },
+          { label: t("debts.overdue"), value: money(balances.data.overdue) },
+          { label: t("storeCredit.liability"), value: money(balances.data.credit) },
+          { label: t("debts.customers"), value: balances.data.customers },
+        ]} />}
+      </div>}
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(16rem,0.8fr)_minmax(0,2fr)]">
+        <aside className={`surface-panel min-w-0 overflow-hidden ${selectedId ? "hidden lg:block" : ""}`}>
+          <div className="space-y-2 border-b p-3">
             <div className="relative">
-              <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("debts.search")} className="ps-9" />
+              <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input type="search" aria-label={t("debts.search")} placeholder={t("debts.search")} maxLength={180}
+                className="ps-9" value={draft} onChange={e => setDraft(e.target.value)} />
             </div>
-            <label className="flex items-center justify-between gap-3 text-sm">
-              <span>{t("debts.showArchived")}</span>
-              <Switch checked={includeArchived} onCheckedChange={setIncludeArchived} />
+            <label className="flex min-h-11 items-center justify-between gap-3 text-sm">
+              {t("debts.showArchived")}<Switch checked={includeArchived} onCheckedChange={setIncludeArchived} />
             </label>
           </div>
-          <div className="max-h-[65vh] overflow-y-auto">
-            {customers.map((customer) => (
-              <button
-                key={customer.id}
-                onClick={() => setSelectedId(customer.id)}
-                className={`w-full border-b p-3 text-start transition-colors hover:bg-muted/40 ${selectedId === customer.id ? "bg-primary-soft" : ""}`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="truncate font-medium">{customer.name}</div>
-                    <div className="truncate text-xs text-muted-foreground">{customer.phone || customer.email || t("common.empty")}</div>
-                  </div>
-                  <div className="text-end">
-                    <div className={customer.totalDebt > 0 ? "font-bold text-destructive" : "font-bold text-success"}>{money(customer.totalDebt)}</div>
-                    {!customer.active && <span className="text-xs text-muted-foreground">{t("debts.archived")}</span>}
-                  </div>
-                </div>
+          <div className="divide-y lg:max-h-[60dvh] lg:overflow-y-auto">
+            {list.data?.pages.flatMap(page => page.rows).map(customer => (
+              <button key={customer.id} aria-pressed={selectedId === customer.id} onClick={() => select(customer.id)}
+                className="flex w-full items-center justify-between gap-3 p-3 text-start hover:bg-muted aria-pressed:bg-primary-soft">
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">{customer.name}</span>
+                  <bdi className="block truncate text-sm text-muted-foreground">{customer.phone || customer.email}</bdi>
+                </span>
+                <span className="text-end">
+                  <bdi className="num font-semibold">{money(customer.totalDebt)}</bdi>
+                  {!customer.active && <span className="block text-sm text-muted-foreground">{t("debts.archived")}</span>}
+                </span>
               </button>
             ))}
-            {!customersQuery.isLoading && customers.length === 0 && <div className="p-8 text-center text-sm text-muted-foreground">{t("common.empty")}</div>}
+            {list.isError || list.isPending ? <QueryState query={list} /> :
+              !list.data.pages[0].rows.length && <p className="p-6 text-center text-muted-foreground">{t("common.empty")}</p>}
+            {list.hasNextPage && <Button variant="ghost" className="w-full" disabled={list.isFetchingNextPage}
+              onClick={() => void list.fetchNextPage()}>{t(list.isFetchingNextPage ? "common.loading" : "ledger.moreCustomers")}</Button>}
           </div>
         </aside>
-        <CustomerAccountPanel
-          account={accountQuery.data}
-          loading={accountQuery.isLoading}
-          onEdit={(customer) => setEditing(customer)}
-          onPayment={(customer) => setPaying(customer)}
-          onLifecycle={(customer) => lifecycle.mutate(customer)}
-          lifecyclePending={lifecycle.isPending}
-        />
+        <div className={selectedId ? "min-w-0" : "hidden min-w-0 lg:block"}>
+          <Button className="mb-2 lg:hidden" variant="ghost" onClick={() => select(undefined)}><ArrowLeft className="rtl:rotate-180" />{t("ledger.previous")}</Button>
+          {selectedId && (account.isError || account.isPending) ? <QueryState query={account} /> :
+            <CustomerAccountPanel key={selectedId} account={account.data} canManage={abilities.includes("expenses.write")}
+              onEdit={setEditing} onEntry={setAction} onReceipt={(customer, movement) => setReceipt({ customer, movement, copy: true })}
+              onLifecycle={customer => lifecycle.mutate(customer)} lifecyclePending={lifecycle.isPending} />}
+        </div>
       </div>
-      <CustomerFormDialog
-        open={editing !== undefined}
-        customer={editing ?? null}
-        pending={save.isPending}
-        onClose={() => setEditing(undefined)}
-        onSubmit={(data) => save.mutate({ id: editing?.id, data })}
-      />
-      <CustomerPaymentDialog
-        customer={paying}
-        pending={payment.isPending}
-        onClose={() => setPaying(null)}
-        onSubmit={(amount, note) => paying && payment.mutate({ customerId: paying.id, amount, note })}
-      />
-      <CustomerPaymentReceiptDialog receipt={paymentReceipt} onClose={() => setPaymentReceipt(null)} />
+      <CustomerFormDialog open={editing !== undefined} customer={editing ?? null} pending={save.isPending}
+        onClose={() => setEditing(undefined)} onSubmit={data => save.mutate(data)} />
+      {action && <CustomerPaymentDialog action={action} onClose={() => setAction(undefined)} onRecorded={movement => {
+        setReceipt({ customer: action.customer, movement });
+        setAction(undefined);
+      }} />}
+      <CustomerPaymentReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
     </PageContainer>
   );
 }

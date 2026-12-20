@@ -43,7 +43,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         return { ...product, stockQty: (Math.round(product.stockQty * 1000) - sold.get(product.id)!) / 1000 };
       }));
     }
-    for (const key of ["orders", "report", "reports", "dashboard", "inventory", "customers", "debts", "customer-account", "session", "products"]) {
+    for (const key of ["orders", "report", "reports", "dashboard", "inventory", "customers", "debts", "customer-account", "customer-balances", "session", "products"]) {
       void qc.invalidateQueries({ queryKey: [key], refetchType: recovered && key === "products" ? "active" : "none" });
     }
     if (order.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });

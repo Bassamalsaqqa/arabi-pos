@@ -345,232 +345,30 @@
   [data-receipt] tr { break-inside: avoid; }
 }
 
-/* ============================
-   Popup motion — staggered children
-   Applied to Dialog/AlertDialog content via data-popup-stagger attribute.
-   ============================ */
-@keyframes popup-stagger-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-[data-popup-stagger][data-state="open"] > *:not([data-popup-close]) {
-  animation: popup-stagger-in 360ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-[data-popup-stagger][data-state="open"] > *:nth-child(1) { animation-delay: 80ms; }
-[data-popup-stagger][data-state="open"] > *:nth-child(2) { animation-delay: 140ms; }
-[data-popup-stagger][data-state="open"] > *:nth-child(3) { animation-delay: 200ms; }
-[data-popup-stagger][data-state="open"] > *:nth-child(4) { animation-delay: 260ms; }
-[data-popup-stagger][data-state="open"] > *:nth-child(n+5) { animation-delay: 320ms; }
-
-@media (prefers-reduced-motion: reduce) {
-  [data-popup-stagger] > * { animation: none !important; }
-}
-
-/* ============================
-   Toast notifications — global theme
-   Applied to both Sonner toasts and the legacy Radix Toast stack.
-   ============================ */
-
-/* Toaster container — set width and offsets */
-[data-sonner-toaster] {
-  --width: 360px !important;
-  --offset-top: 1rem !important;
-  --offset-right: 1rem !important;
-  --offset-left: 1rem !important;
-}
-
-/* Shared card styling */
-.app-toast,
 [data-sonner-toast][data-styled="true"] {
-  display: flex !important;
-  flex-direction: row !important;
-  align-items: flex-start !important;
-  gap: 0.65rem !important;
-  width: var(--width, 360px) !important;
-  padding-block-start: 0.85rem !important;
-  padding-block-end: 0.95rem !important;
-  padding-inline-start: 1rem !important;
-  padding-inline-end: 2.5rem !important;
-  background: hsl(var(--card)) !important;
-  color: hsl(var(--foreground)) !important;
-  border: 1px solid hsl(var(--border)) !important;
-  border-radius: 0.85rem !important;
-  box-shadow:
-    0 8px 32px hsl(220 28% 12% / 0.18),
-    0 2px 8px hsl(220 28% 12% / 0.08) !important;
-  backdrop-filter: blur(12px);
-  position: relative;
-  overflow: hidden !important;
+  --normal-bg: hsl(var(--card));
+  --normal-border: hsl(var(--border));
+  --normal-text: hsl(var(--foreground));
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: start;
+  padding-block: 0.75rem;
+  box-shadow: var(--shadow-md);
 }
-.dark .app-toast,
-.dark [data-sonner-toast][data-styled="true"] {
-  box-shadow:
-    0 8px 32px hsl(0 0% 0% / 0.5),
-    0 2px 8px hsl(0 0% 0% / 0.35) !important;
-}
-
-/* Status accents (top border) */
-[data-sonner-toast][data-type="success"],
-.app-toast[data-variant="success"] { border-top: 2px solid hsl(var(--success)) !important; }
-[data-sonner-toast][data-type="error"],
-.app-toast[data-variant="destructive"] { border-top: 2px solid hsl(var(--destructive)) !important; }
-[data-sonner-toast][data-type="warning"],
-.app-toast[data-variant="warning"] { border-top: 2px solid hsl(var(--warning)) !important; }
-[data-sonner-toast][data-type="info"],
-.app-toast[data-variant="info"] { border-top: 2px solid hsl(var(--info)) !important; }
-[data-sonner-toast][data-type="loading"] { border-top: 2px solid hsl(var(--primary)) !important; }
-
-/* Title + description */
-[data-sonner-toast] [data-content] { flex: 1 1 auto; min-width: 0; }
-[data-sonner-toast] [data-title],
-.app-toast .toast-title {
-  font-size: 0.82rem !important;
-  font-weight: 600 !important;
-  line-height: 1.3 !important;
-  color: hsl(var(--foreground)) !important;
-}
-[data-sonner-toast] [data-description],
-.app-toast .toast-description {
-  font-size: 0.72rem !important;
-  font-weight: 400 !important;
-  line-height: 1.4 !important;
-  color: hsl(var(--muted-foreground)) !important;
-  margin-top: 0.15rem !important;
-}
-
-/* Sonner default icon — wrap into a tinted tile */
-[data-sonner-toast] [data-icon] {
+[data-sonner-toast][data-type="success"] [data-icon] { color: hsl(var(--success)); }
+[data-sonner-toast][data-type="error"] [data-icon] { color: hsl(var(--destructive)); }
+[data-sonner-toast][data-styled="true"] [data-close-button] {
+  position: static;
+  order: 3;
+  transform: none;
   flex-shrink: 0;
-  width: 2rem !important;
-  height: 2rem !important;
-  display: inline-flex !important;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.5rem !important;
-  margin: 0 !important;
+  width: 2.75rem;
+  height: 2.75rem;
+  background: transparent;
+  border: none;
 }
-[data-sonner-toast] [data-icon] > * { width: 1.1rem !important; height: 1.1rem !important; }
-[data-sonner-toast][data-type="success"] [data-icon] {
-  background: hsl(var(--success) / 0.14) !important;
-  color: hsl(var(--success)) !important;
-}
-[data-sonner-toast][data-type="error"] [data-icon] {
-  background: hsl(var(--destructive) / 0.14) !important;
-  color: hsl(var(--destructive)) !important;
-}
-[data-sonner-toast][data-type="warning"] [data-icon] {
-  background: hsl(var(--warning) / 0.16) !important;
-  color: hsl(var(--warning)) !important;
-}
-[data-sonner-toast][data-type="info"] [data-icon] {
-  background: hsl(var(--info) / 0.14) !important;
-  color: hsl(var(--info)) !important;
-}
-[data-sonner-toast][data-type="loading"] [data-icon] {
-  background: hsl(var(--primary) / 0.14) !important;
-  color: hsl(var(--primary)) !important;
-}
-
-/* Action + cancel buttons (Sonner) */
-[data-sonner-toast] [data-button] {
-  flex-shrink: 0;
-  font-size: 0.72rem !important;
-  font-weight: 600 !important;
-  padding: 0.4rem 0.85rem !important;
-  border: none !important;
-  border-radius: 0.5rem !important;
-  background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent))) !important;
-  color: hsl(var(--primary-foreground)) !important;
-  cursor: pointer;
-  transition: opacity 0.2s ease, transform 0.15s ease;
-  white-space: nowrap;
-  line-height: 1;
-  margin: 0 !important;
-}
-[data-sonner-toast] [data-button]:hover { opacity: 0.9; }
-[data-sonner-toast] [data-button]:active { transform: scale(0.96); }
-[data-sonner-toast] [data-cancel] {
-  background: hsl(var(--muted)) !important;
-  color: hsl(var(--muted-foreground)) !important;
-}
-
-/* Close button (Sonner) — anchor inside the card top corner cleanly */
-[data-sonner-toast] [data-close-button] {
-  position: absolute !important;
-  top: 0.55rem !important;
-  inset-inline-end: 0.55rem !important;
-  inset-inline-start: auto !important;
-  right: 0.55rem !important;
-  left: auto !important;
-  transform: none !important;
-  width: 1.35rem !important;
-  height: 1.35rem !important;
-  border-radius: 0.35rem !important;
-  background: transparent !important;
-  border: none !important;
-  color: hsl(var(--muted-foreground)) !important;
-  opacity: 0.7;
-  z-index: 2;
-  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
-}
-[dir="rtl"] [data-sonner-toast] [data-close-button] {
-  left: 0.55rem !important;
-  right: auto !important;
-}
-[dir="ltr"] [data-sonner-toast] [data-close-button] {
-  right: 0.55rem !important;
-  left: auto !important;
-}
-[data-sonner-toast] [data-close-button]:focus-visible {
-  opacity: 1;
-}
-[data-sonner-toast] [data-close-button]:hover {
-  opacity: 1;
-  background: hsl(var(--muted)) !important;
-  color: hsl(var(--foreground)) !important;
-}
-[data-sonner-toast] [data-close-button] > svg { width: 0.85rem !important; height: 0.85rem !important; }
-
-/* Progress bar — pseudo element matching the toast duration.
-   Uses --toast-duration (set by Sonner-wrapper inline style); falls back to 4s. */
-@keyframes app-toast-progress {
-  from { transform: scaleX(1); }
-  to { transform: scaleX(0); }
-}
-[data-sonner-toast][data-styled="true"]::after {
-  content: "" !important;
-  position: absolute !important;
-  left: 0 !important;
-  right: 0 !important;
-  bottom: 0 !important;
-  height: 4px !important;
-  background: hsl(var(--primary)) !important;
-  transform-origin: left center;
-  animation: app-toast-progress var(--toast-duration, 4000ms) linear forwards;
-  pointer-events: none;
-  border-bottom-left-radius: 0.85rem;
-  border-bottom-right-radius: 0.85rem;
-  z-index: 1;
-  opacity: 0.9;
-}
-[dir="rtl"] [data-sonner-toast][data-styled="true"]::after,
-[data-sonner-toaster][dir="rtl"] [data-sonner-toast][data-styled="true"]::after,
-[data-sonner-toast][dir="rtl"]::after {
-  transform-origin: right center;
-}
-[data-sonner-toast][data-type="success"]::after { background: hsl(var(--success)) !important; }
-[data-sonner-toast][data-type="error"]::after { background: hsl(var(--destructive)) !important; }
-[data-sonner-toast][data-type="warning"]::after { background: hsl(var(--warning)) !important; }
-[data-sonner-toast][data-type="info"]::after { background: hsl(var(--info)) !important; }
-[data-sonner-toast][data-type="loading"]::after,
-[data-sonner-toast][data-promise="true"]::after { display: none !important; }
-[data-sonner-toast]:hover::after,
-[data-sonner-toaster][data-hovered="true"] [data-sonner-toast]::after { animation-play-state: paused; }
-
-/* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  [data-sonner-toast],
-  .app-toast { animation: none !important; transition: none !important; }
-  [data-sonner-toast][data-styled="true"]::after { display: none !important; }
+  [data-sonner-toast] { animation: none !important; transition: none !important; }
 }
+
+@media screen { [data-receipt].screen-wide-report { width: 100%; } }

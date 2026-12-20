@@ -239,6 +239,7 @@ describe("Expense contract", () => {
       category: "Contract test",
       amount: 10,
       paymentMethod: "card",
+      reference: "REF-1",
       createdByUserId: "u_test",
     });
 
