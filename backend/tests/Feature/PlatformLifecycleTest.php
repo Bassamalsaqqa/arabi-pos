@@ -246,6 +246,148 @@ class PlatformLifecycleTest extends TestCase
         $this->change('extend', ['currentPeriodEndsAt' => '2028-04-01'])->assertOk()->assertJsonPath('data.graceDate', null);
     }
 
+    private function legacyPeriod(): void
+    {
+        $this->tenant->update(['status' => 'active', 'plan' => 'pro']);
+        $this->sub->update([
+            'plan_id' => 'plan_pro', 'status' => 'active', 'trial_ends_at' => null,
+            'billing_interval' => null, 'rate' => null, 'currency' => null, 'anchor_date' => null,
+            'starts_at' => '2027-07-01', 'current_period_starts_at' => '2027-07-01',
+            'current_period_ends_at' => '2027-07-31', 'renews_at' => '2027-07-31',
+        ]);
+    }
+
+    private function snapshotManualAccess(): void
+    {
+        $migration = require database_path('migrations/2026_12_20_170300_preserve_platform_terms_and_collections.php');
+        $migration->markManualAccess();
+    }
+
+    public function test_only_the_upgrade_snapshot_can_preserve_manual_access_and_it_never_posts_money(): void
+    {
+        $this->legacyPeriod();
+        // Even a damaged managed subscription with all terms missing has no exemption by default.
+        $this->assertSame('expired', $this->state()['reason']);
+        $before = $this->sub->fresh()->getRawOriginal();
+        $this->snapshotManualAccess();
+        $recorded = $this->sub->fresh();
+        $this->assertTrue($recorded->legacy_manual_access);
+        unset($before['legacy_manual_access']);
+        $this->assertSame($before, array_diff_key($recorded->getRawOriginal(), ['legacy_manual_access' => true]));
+        $this->assertSame('pro', $this->tenant->fresh()->plan);
+        $this->assertTrue((bool) $this->tenant->fresh()->billing_managed);
+        $this->withToken($this->token)->getJson(self::ROOT.'tenants/'.$this->tenant->id.'/subscription')
+            ->assertOk()->assertJsonPath('data.access.mode', 'review')->assertJsonPath('data.access.reason', 'legacy_terms')
+            ->assertJsonPath('data.access.endsAt', null)->assertJsonPath('data.graceEndsAt', null)
+            ->assertJsonPath('data.currentPeriodEndsAt', $recorded->current_period_ends_at->toISOString())
+            ->assertJsonPath('data.billingInterval', null)->assertJsonPath('data.rate', null);
+        $this->getJson(self::ROOT.'overview')->assertOk()
+            ->assertJsonPath('data.incomplete', true)->assertJsonPath('data.unconfirmedSubscriptions', 1)
+            ->assertJsonPath('data.activeSubscriptions', 0)->assertJsonPath('data.monthlyEstimate', 0)
+            ->assertJsonPath('data.attention.0.reasons', ['legacy_terms'])->assertJsonPath('data.attention.0.access', 'review')
+            ->assertJsonPath('data.attention.0.deadline', null);
+        $this->change('edit', ['billingStatus' => 'ok', 'manualNote' => 'Contact owner'])->assertOk()
+            ->assertJsonPath('data.access.mode', 'review');
+        $this->change('renew', ['rate' => 1] + $this->paid())->assertUnprocessable();
+        $this->assertSame('review', $this->state()['mode']);
+        $this->change('renew', $this->paid())->assertOk()->assertJsonPath('data.access.mode', 'full')
+            ->assertJsonPath('data.periodStart', '2028-01-31')->assertJsonPath('data.periodEnd', '2028-02-29');
+        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+        $this->travelTo($this->sub->fresh()->current_period_ends_at);
+        $this->assertSame('expired', $this->state()['reason']);
+        $this->assertDatabaseCount('platform_invoices', 0);
+        $this->assertDatabaseCount('platform_invoice_events', 0);
+    }
+
+    public function test_manual_access_never_masks_an_explicit_restriction_or_a_missing_managed_row(): void
+    {
+        $this->legacyPeriod();
+        $this->snapshotManualAccess();
+        foreach ([
+            [['status' => 'expired'], 'expired'], [['status' => 'cancelled'], 'cancelled'],
+            [['cancelled_at' => now()], 'cancelled'], [['status' => 'suspended'], 'paused'],
+            [['billing_status' => 'paused'], 'paused'], [['billing_status' => 'overdue'], 'expired'],
+            [['status' => 'past_due'], 'expired'], [['billing_status' => 'due', 'current_period_ends_at' => now()->addDay()], 'due'],
+            [['status' => 'trialing', 'trial_ends_at' => now()], 'trial_expired'],
+            [['trial_ends_at' => now()], 'expired'], [['grace_ends_at' => now()->addDay()], 'grace'],
+            [['grace_ends_at' => now()], 'expired'], [['billing_interval' => 'monthly'], 'expired'],
+            [['rate' => 0], 'expired'], [['plan_id' => 'plan_trial'], 'expired'],
+        ] as [$fields, $reason]) {
+            $shop = $this->tenant->fresh();
+            $shop->subscription->fill($fields);
+            $this->assertSame($reason, SubscriptionAccess::for($shop)['reason'], implode(',', array_keys($fields)));
+        }
+        $this->tenant->update(['status' => 'suspended']);
+        $this->assertSame('account_locked', $this->state()['reason']);
+        $this->tenant->update(['status' => 'active']);
+        PlatformPlan::findOrFail('plan_pro')->update(['active' => false]);
+        $this->assertSame('expired', $this->state()['reason']);
+        $this->sub->delete();
+        $this->assertSame('missing_subscription', $this->state()['reason']);
+        $this->assertDatabaseCount('platform_subscriptions', 0);
+    }
+
+    public function test_ineligible_legacy_subscriptions_cannot_gain_manual_access_after_the_upgrade(): void
+    {
+        $this->legacyPeriod();
+        foreach ([
+            ['status' => 'expired'], ['status' => 'cancelled'], ['status' => 'trialing'], ['status' => 'suspended'],
+            ['cancelled_at' => now()], ['trial_ends_at' => now()], ['billing_status' => 'due'],
+            ['renews_at' => null], ['current_period_starts_at' => '2027-07-15'], ['starts_at' => '2027-05-01'],
+            ['billing_status' => 'overdue'], ['billing_status' => 'paused'], ['grace_ends_at' => now()],
+            ['billing_interval' => 'monthly'], ['rate' => 0], ['plan_id' => 'plan_trial'],
+        ] as $fields) {
+            $clean = $this->sub->fresh();
+            $this->sub->update($fields);
+            $this->snapshotManualAccess();
+            $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+            $this->sub->update($clean->only(array_keys($fields)));
+        }
+        PlatformAuditLog::create(['platform_admin_id' => PlatformAdmin::sole()->id, 'action' => 'subscription.extended',
+            'target_type' => 'subscription', 'target_id' => $this->sub->id]);
+        $this->snapshotManualAccess();
+        $this->assertSame('expired', $this->state()['reason']);
+    }
+
+    public function test_an_admin_extension_enforces_its_deadline_even_before_pricing_is_confirmed(): void
+    {
+        $this->legacyPeriod();
+        $this->snapshotManualAccess();
+        $this->change('pause')->assertOk()->assertJsonPath('data.access.reason', 'paused');
+        $this->change('resume')->assertOk()->assertJsonPath('data.access.mode', 'review');
+        $this->change('extend', ['currentPeriodEndsAt' => '2028-03-01'])->assertOk();
+        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+        $this->travelTo($this->sub->fresh()->current_period_ends_at);
+        $this->assertSame('expired', $this->state()['reason']);
+    }
+
+    public function test_removing_new_grace_cannot_restore_manual_access(): void
+    {
+        $this->legacyPeriod();
+        $this->snapshotManualAccess();
+        $this->change('edit', ['graceEndsAt' => '2028-02-05'])->assertOk()->assertJsonPath('data.access.mode', 'grace');
+        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+        $this->change('edit', ['graceEndsAt' => null])->assertOk()->assertJsonPath('data.access.reason', 'expired');
+    }
+
+    public function test_a_collection_hold_supersedes_manual_access_even_when_later_cleared(): void
+    {
+        $this->legacyPeriod();
+        $this->snapshotManualAccess();
+        $this->change('edit', ['billingStatus' => 'due'])->assertOk()->assertJsonPath('data.access.mode', 'restricted');
+        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+        $this->change('edit', ['billingStatus' => 'ok'])->assertOk()->assertJsonPath('data.access.reason', 'expired');
+    }
+
+    public function test_confirming_a_plan_alone_neither_renews_nor_extends_the_historical_period(): void
+    {
+        $this->legacyPeriod();
+        $this->snapshotManualAccess();
+        $this->change('change-plan', $this->paid())->assertOk()->assertJsonPath('data.access.reason', 'expired')
+            ->assertJsonPath('data.periodEnd', '2027-07-31');
+        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+    }
+
     public function test_upgrade_preserves_audited_trial_extensions_without_inventing_an_extra_month(): void
     {
         $this->sub->update(['rate' => null, 'billing_interval' => null, 'current_period_ends_at' => '2028-03-01', 'renews_at' => '2028-03-01']);

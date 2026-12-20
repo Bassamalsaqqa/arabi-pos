@@ -20,7 +20,7 @@ class PlatformBillingController extends Controller
 
     public function subscriptions(Request $request): JsonResponse
     {
-        $query = PlatformSubscription::with('tenant')->whereHas('tenant')->latest();
+        $query = PlatformSubscription::with(['tenant', 'plan:id,code,active'])->whereHas('tenant')->latest();
         foreach (['status' => 'status', 'planId' => 'plan_id', 'tenantId' => 'tenant_id'] as $param => $field) {
             $value = $request->query($param);
             if ($value && $value !== 'all') {

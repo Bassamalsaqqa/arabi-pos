@@ -69,8 +69,43 @@ return new class extends Migration
                 ]);
             }
         });
+        $this->markManualAccess();
         $this->reconcileTrials();
         $this->importCollections();
+    }
+
+    // Snapshot eligibility once. Old admin reads created periods without agreeing a rate or cadence.
+    // Keep billing_managed true so losing this row still closes access.
+    public function markManualAccess(): void
+    {
+        DB::table('platform_subscriptions')
+            ->where('status', 'active')->where('billing_status', 'ok')
+            ->whereNull(['cancelled_at', 'grace_ends_at', 'billing_interval', 'rate', 'currency', 'anchor_date'])
+            ->where('revision', 1)
+            ->whereColumn('starts_at', 'current_period_starts_at')
+            ->whereColumn('renews_at', 'current_period_ends_at')
+            // Converting an old trial to active left its original trial end behind.
+            ->where(fn ($q) => $q->whereNull('trial_ends_at')
+                ->orWhere(fn ($trial) => $trial->where('trial_ends_at', '<', now())
+                    ->whereColumn('trial_ends_at', '>=', 'starts_at')
+                    ->whereColumn('trial_ends_at', '<', 'current_period_ends_at')))
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('tenants')
+                ->join('platform_plans', 'platform_plans.code', '=', 'tenants.plan')
+                ->whereColumn('tenants.id', 'platform_subscriptions.tenant_id')
+                ->whereColumn('platform_plans.id', 'platform_subscriptions.plan_id')
+                ->where('tenants.billing_managed', true)->whereNull('tenants.deleted_at')
+                ->where('tenants.status', 'active')->whereIn('tenants.plan', ['basic', 'pro'])
+                ->where('platform_plans.active', true))
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('platform_audit_logs')
+                ->where('target_type', 'subscription')->where('action', 'subscription.extended')
+                ->whereColumn('target_id', 'platform_subscriptions.id'))
+            ->select('id', 'starts_at', 'current_period_ends_at')
+            ->chunkById(250, function ($rows): void {
+                // Only the fixed 30-day window created automatically by initialSubscription.
+                $ids = $rows->filter(fn ($row) => CarbonImmutable::parse($row->starts_at, 'UTC')
+                    ->addDays(30)->toDateTimeString() === $row->current_period_ends_at)->pluck('id');
+                DB::table('platform_subscriptions')->whereIn('id', $ids)->update(['legacy_manual_access' => true]);
+            });
     }
 
     public function reconcileTrials(): void

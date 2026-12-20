@@ -72,6 +72,36 @@ final class SubscriptionContinuityTest extends TestCase
         $this->sub->update(['status' => 'suspended', 'billing_status' => 'paused']);
     }
 
+    public function test_an_open_shift_and_published_pro_menu_survive_review_but_honor_a_new_pause(): void
+    {
+        $this->store->tenant->update(['status' => 'active']);
+        // The old conversion to Pro left the original trial end on the active subscription.
+        $this->sub->update([
+            'status' => 'active', 'trial_ends_at' => now()->subDays(136), 'billing_interval' => null,
+            'rate' => null, 'currency' => null, 'anchor_date' => null,
+            'starts_at' => now()->subDays(150), 'current_period_starts_at' => now()->subDays(150),
+            'current_period_ends_at' => now()->subDays(120), 'renews_at' => now()->subDays(120),
+        ]);
+        $menu = $this->store->onlineMenu()->create(['slug' => 'market', 'enabled' => true,
+            'published_at' => now()->subDays(130), 'service_modes' => ['pickup'], 'availability_override' => 'open']);
+        $migration = require database_path('migrations/2026_12_20_170300_preserve_platform_terms_and_collections.php');
+        $migration->markManualAccess();
+        $this->getJson(self::API.'auth/me')->assertOk()->assertJsonPath('data.access.mode', 'review')
+            ->assertJsonPath('data.access.endsAt', null);
+        $this->getJson(self::API.'cash-sessions/current')->assertOk()->assertJsonPath('data.id', $this->id);
+        $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'review-sale'])->assertCreated();
+        $path = self::API.'public/menu/market';
+        $basket = ['lines' => [['key' => $this->sale['items'][0]['productId'], 'quantity' => 1]]];
+        $this->getJson($path)->assertOk()->assertJsonPath('data.slug', 'market');
+        $this->postJson($path.'/check', $basket)->assertOk()->assertJsonPath('data.unavailable', []);
+        $this->pause();
+        $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'paused-sale'])->assertConflict();
+        $this->getJson($path)->assertNotFound();
+        $this->postJson($path.'/check', $basket)->assertNotFound();
+        $this->assertTrue($menu->fresh()->enabled);
+        $this->assertDatabaseCount('orders', 1);
+    }
+
     public function test_exact_expiry_warns_all_sessions_then_stops_new_trading_without_logging_out_or_losing_history(): void
     {
         $expires = now()->addMinutes(2);

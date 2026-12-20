@@ -53,8 +53,9 @@ final class PlatformOverviewController extends Controller
         $attention = [];
         foreach ($tenants as $tenant) {
             $sub = $tenant->subscription;
-            $access = SubscriptionAccess::for($tenant, $now);
             $plan = $plans->get($sub?->plan_id);
+            $sub?->setRelation('plan', $plan);
+            $access = SubscriptionAccess::for($tenant, $now);
             $incomplete = ! $sub || ! $plan || $plan->code !== $tenant->plan || $sub->currency !== 'ILS'
                 || $sub->rate === null || ! in_array($sub->billing_interval, ['monthly', 'yearly'], true);
             if ($incomplete) {

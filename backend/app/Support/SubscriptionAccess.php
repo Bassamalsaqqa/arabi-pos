@@ -17,6 +17,15 @@ final class SubscriptionAccess
         $trial = $sub?->status === 'trialing';
         $end = $trial ? $sub?->trial_ends_at : $sub?->current_period_ends_at;
         $grace = $sub?->grace_ends_at;
+        // The recorded period remains in the admin payload. It is not a client-side cutoff.
+        $manual = $sub?->legacy_manual_access && $shop->billing_managed
+            && $shop->status === 'active' && in_array($shop->plan, ['basic', 'pro'], true)
+            && $sub->status === 'active' && $sub->billing_status === 'ok'
+            && ! $sub->cancelled_at && ! $grace && $end
+            && (! $sub->trial_ends_at || ($sub->trial_ends_at->lt($now) && $sub->trial_ends_at->lt($end)))
+            && $sub->billing_interval === null && $sub->rate === null
+            && $sub->currency === null && $sub->anchor_date === null
+            && $sub->plan?->active && $sub->plan->code === $shop->plan;
         [$mode, $reason] = match (true) {
             $shop->status === 'suspended' => ['restricted', 'account_locked'],
             ! $sub && $shop->billing_managed => ['restricted', 'missing_subscription'],
@@ -25,6 +34,7 @@ final class SubscriptionAccess
             $sub->status === 'suspended' || $sub->billing_status === 'paused' => ['restricted', 'paused'],
             ! $end => ['restricted', 'missing_subscription'],
             $sub->status === 'expired' => ['restricted', 'expired'],
+            $manual => ['review', 'legacy_terms'],
             $now->gte($end) && $grace && $now->lt($grace) => ['grace', 'grace'],
             $now->gte($end) => ['restricted', $trial ? 'trial_expired' : 'expired'],
             $sub->status === 'past_due' || in_array($sub->billing_status, ['due', 'overdue'], true) => ['warning', 'due'],
@@ -35,7 +45,7 @@ final class SubscriptionAccess
 
         return [
             'mode' => $mode, 'reason' => $reason,
-            'endsAt' => $end?->toISOString(), 'graceEndsAt' => $grace?->toISOString(),
+            'endsAt' => $manual ? null : $end?->toISOString(), 'graceEndsAt' => $grace?->toISOString(),
             'serverTime' => $now->toISOString(),
         ];
     }

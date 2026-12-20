@@ -96,6 +96,11 @@ class PlatformBillingService
             'extend' => $this->extension($sub, $data['currentPeriodEndsAt']),
             'edit' => $this->collectionState($sub, $data),
         };
+        // A new deadline or collection hold supersedes manual access. A note alone does not.
+        if (in_array($operation, ['extend', 'cancel'], true) || isset($values['grace_ends_at'])
+            || in_array($values['billing_status'] ?? null, ['due', 'overdue'], true)) {
+            $sub->legacy_manual_access = false;
+        }
         $sub->update($values + ['revision' => $sub->revision + 1]);
 
         return $sub->refresh();
@@ -146,6 +151,7 @@ class PlatformBillingService
         }
         $tenant->save();
         if ($sub) {
+            $sub->legacy_manual_access = false;
             $sub->update($changes);
 
             return $sub->refresh();
