@@ -27,11 +27,13 @@ export function CatalogTools({ products, categories, selected, onChanged }: Cata
         <Button size="sm" onClick={() => setDialog("bulk")}><SlidersHorizontal />{t("products.bulk")}</Button>
       </> : <>
         <Button size="sm" variant="outline" className="px-2" aria-label={t("products.import")} title={t("products.import")} onClick={() => setDialog("import")}>
-          <FileUp /><span className="hidden sm:inline">{t("products.import")}</span><span className="sm:hidden">CSV</span>
+          <FileUp className="hidden sm:block" /><span className="hidden sm:inline">{t("products.import")}</span>
+          <span className="sm:hidden">{t("file.import")}</span>
         </Button>
-        {!!products.length && <Button size="sm" variant="outline" aria-label={t("products.export")} title={t("products.export")}
+        {!!products.length && <Button size="sm" variant="outline" className="max-sm:px-2" aria-label={t("products.export")} title={t("products.export")}
           onClick={() => downloadCsv(productsToCsv(products, categories), "catalog.csv")}>
-          <Download /><span className="hidden sm:inline">{t("products.export")}</span>
+          <Download className="hidden sm:block" /><span className="hidden sm:inline">{t("products.export")}</span>
+          <span className="sm:hidden">{t("file.export")}</span>
         </Button>}
       </>}
     </div>

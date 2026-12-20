@@ -95,9 +95,20 @@ test("ambiguous legacy identifiers require a choice before the next scan, with n
 for (const locale of ["ar", "en"] as const) {
   test("import maps fields, identifies a bad row and reopens a saved batch after a lost response · " + locale, async ({ page, request }) => {
     const ar = locale === "ar";
-    await page.setViewportSize(ar ? { width: 360, height: 740 } : { width: 1280, height: 720 });
+    await page.setViewportSize({ width: 320, height: 568 });
     const { headers, open } = await prepare(page, request, locale);
     await open("/products");
+    for (const verb of ar ? ["استيراد", "تصدير"] : ["Import", "Export"]) {
+      const action = page.getByRole("button", { name: verb + " CSV", exact: true });
+      await expect(action).toContainText(verb, { useInnerText: true });
+      await expect(action).toBeInViewport({ ratio: 1 });
+      expect(await action.evaluate(el => {
+        const { width, height } = el.getBoundingClientRect();
+        return width >= 44 && height >= 44 && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+      })).toBeTruthy();
+    }
+    expect(await page.locator("main").evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+    await page.setViewportSize(ar ? { width: 360, height: 740 } : { width: 1280, height: 720 });
     const start = page.getByRole("button", { name: ar ? "استيراد CSV" : "Import CSV" });
     const dialog = page.getByRole("dialog");
     const file = dialog.locator("input[type=file]");
@@ -430,33 +441,58 @@ test("duplicating a product starts a new draft with no copied code or stock", as
   await expect(page.locator(".till-products button").filter({ hasText: "نسخة" })).toHaveCount(0);
 });
 
-test("measured ticket and return inputs stay in kg when the line shows grams", async ({ request, page }) => {
-  const { open, create } = await prepare(page, request, "ar");
+for (const locale of ["ar", "en"] as const) test("measured ticket and return inputs stay in kg when the line shows grams · " + locale, async ({ request, page }) => {
+  const ar = locale === "ar";
+  const { open, create } = await prepare(page, request, locale);
   await create("Cheese", { nameAr: "جبنة", barcode: "001779", unit: "kg" });
   await page.setViewportSize({ width: 320, height: 568 });
   await open("/pos");
-  await page.getByRole("button", { name: /^جبنة/ }).click();
+  await page.getByRole("button", { name: ar ? /^جبنة/ : /^Cheese/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox").fill("0.125");
-  await dialog.getByRole("button", { name: /إضافة للفاتورة/ }).click();
+  await dialog.getByRole("button", { name: ar ? /إضافة للفاتورة/ : /Add to ticket/ }).click();
   await page.getByTestId("show-ticket").click();
-  await page.getByRole("button", { name: /تعديل الكمية.*125 غ/ }).click();
-  const qty = dialog.getByRole("textbox", { name: /الكمية.*كغ/ });
+  // Arm before the click. Waiting for the textbox can miss the whole entrance.
+  const opening = await page.evaluateHandle(() => ({
+    frames: new Promise<number[][]>(resolve => {
+      const observer = new MutationObserver(() => {
+        const editor = document.querySelector('[role="dialog"][data-state="open"]');
+        if (!editor) return;
+        observer.disconnect();
+        const start = performance.now();
+        const margins: number[][] = [];
+        const sample = () => {
+          const { left, right } = editor.getBoundingClientRect();
+          margins.push([left, innerWidth - right]);
+          if (performance.now() - start < 150) requestAnimationFrame(sample);
+          else resolve(margins);
+        };
+        sample();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }),
+  }));
+  await page.getByRole("button", { name: ar ? /تعديل الكمية.*125 غ/ : /Edit quantity.*125 g/ }).click();
+  const qty = dialog.getByRole("textbox", { name: ar ? /الكمية.*كغ/ : /Qty.*kg/ });
   await expect(qty).toHaveValue("0.125");
-  await expect(dialog).toContainText("كغ");
-  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/quantity-kg-ar.png", animations: "disabled" });
-  await dialog.getByRole("button", { name: "حفظ", exact: true }).click();
+  const margins = await opening.evaluate(result => result.frames);
+  expect(margins.filter(([left, right]) => Math.min(left, right) < 8 || Math.abs(left - right) > 2)).toEqual([]);
+  await expect(dialog).toContainText(ar ? "كغ" : "kg");
+  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/quantity-kg-" + locale + ".png", animations: "disabled" });
+  await dialog.getByRole("button", { name: ar ? "حفظ" : "Save", exact: true }).click();
   await page.locator("#cash-received").fill("1");
+  const sale = page.waitForResponse(reply => reply.request().method() === "POST" && reply.url().endsWith("/orders"));
   await page.locator(".pos-action-primary").click();
-  await expect(page.locator("[data-receipt]")).toContainText("125 غ");
+  expect((await sale).status()).toBe(201);
+  await expect(page.locator("[data-receipt]")).toContainText(ar ? "125 غ" : "125 g");
   await page.goto("/orders");
-  await page.getByRole("button", { name: "إرجاع", exact: true }).click();
+  await page.getByRole("button", { name: ar ? "إرجاع" : "Return", exact: true }).click();
   await expect(qty).toBeVisible();
   await qty.fill("٠٫١٢٥");
   await expect(dialog.locator('[aria-live="polite"]')).toContainText("1.00");
-  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/return-kg-ar.png", animations: "disabled" });
+  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/return-kg-" + locale + ".png", animations: "disabled" });
   await page.goto("/products");
-  await page.getByRole("checkbox", { name: /جبنة/ }).check();
-  await page.getByRole("button", { name: "ملصقات الباركود" }).click();
-  await expect(page.locator("#catalog-label-sheet")).toContainText(/8.00.*\/ كغ/);
+  await page.getByRole("checkbox", { name: ar ? /جبنة/ : /Cheese/ }).check();
+  await page.getByRole("button", { name: ar ? "ملصقات الباركود" : "Barcode labels" }).click();
+  await expect(page.locator("#catalog-label-sheet")).toContainText(ar ? /8.00.*\/ كغ/ : /8.00.*\/ kg/);
 });

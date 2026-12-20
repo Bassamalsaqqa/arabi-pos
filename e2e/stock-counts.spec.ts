@@ -18,16 +18,17 @@ async function stock(request: APIRequestContext) {
   return { session, sell, post, headers, product, owner };
 }
 
-for (const locale of ["ar", "en"] as const) {
-  test("a physical count preserves sales on both sides of the observation · " + locale, async ({ page, request }) => {
+for (const [locale, width] of [["ar", 320], ["en", 1280], ["en", 320]] as const) {
+  const variant = locale === "en" && width === 320 ? "en-320" : locale;
+  test("a physical count preserves sales on both sides of the observation · " + variant, async ({ page, request }) => {
     const ar = locale === "ar";
-    await page.setViewportSize(ar ? { width: 320, height: 568 } : { width: 1280, height: 720 });
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 720 });
     const { session, sell, headers } = await stock(request);
     await visit(page, session.token, "/stock-counts", locale);
     const button = (label: string) => page.getByRole("button", { name: label, exact: true });
     const check = async (label: string) => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
-      if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + label + "-" + locale + ".png" });
+      if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + label + "-" + variant + ".png" });
       expect(await accessibilityFailures(page)).toEqual([]);
     };
     await button(ar ? "جرد جديد" : "New count").click({ timeout: 5000 });
@@ -52,9 +53,48 @@ for (const locale of ["ar", "en"] as const) {
       await page.keyboard.press("Enter");
     }
     await expect(quantity).toHaveValue("8");
+    const checkFooter = async (saving: boolean) => {
+      const last = saving ? button(ar ? "جارٍ التحميل…" : "Loading…") : save;
+      const clear = button(ar ? "مسح المسودات" : "Clear drafts");
+      await expect(submit).toBeDisabled();
+      await expect(last).toBeEnabled({ enabled: !saving });
+      const boxes = await Promise.all([clear, submit, last].map(async control => {
+        await expect(control).toBeInViewport({ ratio: 1 });
+        return control.evaluate(el => {
+          const { top, bottom, left, right } = el.getBoundingClientRect();
+          return { top, bottom, left, right };
+        });
+      }));
+      const tops = boxes.map(box => box.top);
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+      boxes.sort((a, b) => a.left - b.left);
+      for (const [i, box] of boxes.entries()) {
+        expect(box.left).toBeGreaterThanOrEqual(i ? boxes[i - 1].right : 0);
+        expect(box.bottom - box.top).toBeGreaterThanOrEqual(44);
+        expect(box.bottom).toBeLessThanOrEqual(568);
+      }
+      await expect(quantity).toBeInViewport({ ratio: 1 });
+      const fieldBottom = await quantity.evaluate(el => el.getBoundingClientRect().bottom);
+      const footerTop = await submit.evaluate(el => el.closest(".sticky")!.getBoundingClientRect().top);
+      expect(fieldBottom + 3).toBeLessThanOrEqual(footerTop);
+    };
+    if (width === 320) await checkFooter(false);
     await check("count");
-    await save.click();
+    if (width === 320) {
+      // Keep the real PATCH pending while measuring the loading label.
+      let release!: () => void;
+      const pending = new Promise<void>(resolve => { release = resolve; });
+      await page.route("**/stock-counts/*/items/*?line=1", async route => {
+        await pending;
+        await route.continue();
+      }, { times: 1 });
+      try {
+        await save.click();
+        await checkFooter(true);
+      } finally { release(); }
+    } else await save.click();
     await expect(submit).toBeEnabled();
+    if (width === 320) await expect(submit).toBeInViewport({ ratio: 1 });
     await submit.click();
     await sell(1);
     await page.reload();

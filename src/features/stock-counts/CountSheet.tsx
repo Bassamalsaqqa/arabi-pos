@@ -11,6 +11,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { normalizeSearch } from "@/features/pos/utils/catalog";
 import { scanEvent } from "@/hooks/useScannerGuard";
 import { useI18n } from "@/i18n/I18nProvider";
+import { cn } from "@/lib/utils";
 import { api } from "@/services/api";
 import type { StockCount } from "@/types";
 import { measuredUnit } from "@/utils/numbers";
@@ -142,13 +143,16 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     {rows.length > limit && <Button className="mt-3 w-full" variant="outline" onClick={() => setLimit(n => n + 40)}>{t("figures.showMore")}</Button>}
     {(editing || (reviewing && canAdjust)) && <div className="sticky bottom-0 z-10 max-h-[42dvh] overflow-y-auto mt-4 grid gap-2 border-t bg-background py-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]">
       {error && <p role="alert" className="text-sm text-destructive">{t(countError(error))}</p>}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className={cn(
+        "flex flex-wrap items-center justify-end gap-2",
+        editing && dirty && "max-sm:grid max-sm:grid-cols-3 max-sm:items-stretch max-sm:[&>button]:whitespace-normal max-sm:[&>button]:px-1 max-sm:[&>button]:[overflow-wrap:anywhere]",
+      )}>
         {canAdjust && !dirty && <Button size="sm" variant="ghost" className="me-auto" disabled={busy}
           onClick={() => { action.reset(); setConfirm("cancel"); }}>{t("count.cancel")}</Button>}
         {editing && <>
           {dirty && <Button variant="ghost" size="sm" disabled={busy} onClick={() => { edits.clear(); save.reset(); setFilter("all"); }}>{t("count.discard")}</Button>}
           <Button variant={dirty ? "outline" : "default"} disabled={busy || dirty || !!missing || errors} onClick={() => action.mutate("submit")}>{t("count.submit")}</Button>
-          {dirty && <Button disabled={!edits.valid || busy} onClick={() => save.mutate()}><Check />{t(save.isPending ? "common.loading" : "count.save")}</Button>}
+          {dirty && <Button disabled={!edits.valid || busy} onClick={() => save.mutate()}><Check className="hidden sm:block" />{t(save.isPending ? "common.loading" : "count.save")}</Button>}
         </>}
         {reviewing && canAdjust && <>
           <Button variant="outline" size="sm" disabled={busy} onClick={() => { action.reset(); setConfirm("reopen"); }}>{t("count.reopen")}</Button>

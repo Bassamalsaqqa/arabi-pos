@@ -43,7 +43,6 @@ const DialogContent = React.forwardRef<
       aria-describedby={undefined}
       className={cn(
         "fixed left-[50%] top-[50%] z-50 grid w-[calc(100%-1rem)] max-w-lg max-h-[calc(100dvh-1rem)] min-w-0 grid-cols-1 overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 border border-border/70 bg-card text-card-foreground p-4 sm:p-6 shadow-[var(--shadow-lg)] origin-center rounded-2xl",
-        "motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 duration-100",
         className,
       )}
       {...props}
