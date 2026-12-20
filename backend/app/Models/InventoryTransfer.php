@@ -13,12 +13,12 @@ class InventoryTransfer extends Model
 
     protected $fillable = [
         'tenant_id', 'source_store_id', 'destination_store_id', 'created_by_user_id',
-        'transfer_number', 'status', 'note', 'sent_at', 'received_at', 'cancelled_at',
+        'revision', 'transfer_number', 'status', 'note', 'sent_at', 'received_at', 'cancelled_at',
     ];
 
     protected function casts(): array
     {
-        return ['sent_at' => 'datetime', 'received_at' => 'datetime', 'cancelled_at' => 'datetime'];
+        return ['revision' => 'integer', 'sent_at' => 'datetime', 'received_at' => 'datetime', 'cancelled_at' => 'datetime'];
     }
 
     public function sourceStore(): BelongsTo
@@ -34,6 +34,11 @@ class InventoryTransfer extends Model
     public function items(): HasMany
     {
         return $this->hasMany(InventoryTransferItem::class);
+    }
+
+    public function resolutions(): HasMany
+    {
+        return $this->hasMany(InventoryTransferResolution::class);
     }
 
     public function receipts(): HasMany

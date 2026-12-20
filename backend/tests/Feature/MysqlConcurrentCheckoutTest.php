@@ -4,12 +4,14 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Api\CashSessionController;
 use App\Http\Controllers\Api\HeldOrderClaimController;
+use App\Http\Controllers\Api\InventoryTransferController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\StockCountController;
 use App\Http\Controllers\Api\SupplierBillController;
 use App\Models\CashSession;
 use App\Models\Category;
 use App\Models\HeldOrder;
+use App\Models\InventoryTransfer;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\SupplierCredit;
@@ -25,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 #[Group('mysql-concurrency')]
@@ -221,6 +224,44 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertSame([40, 5], [$before['outstanding'], $before['availableCredit']]);
         $after = $read();
         $this->assertSame([35, 0], [$after['outstanding'], $after['availableCredit']]);
+    }
+
+    public function test_discrepancy_and_receipt_cannot_both_take_the_last_units_in_transit(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MySQL-only concurrency test.');
+        }
+        [$source,$user,,$product] = $this->fixture();
+        $destination = Store::create(['tenant_id' => $source->tenant_id, 'name' => 'Second', 'currency' => 'ILS']);
+        $user->stores()->attach($destination->id, ['role' => 'manager']);
+        $to = $product->replicate();
+        $to->fill(['store_id' => $destination->id, 'stock_qty' => 0, 'category_id' => null, 'sku' => '007'])->save();
+        $transfer = InventoryTransfer::create(['tenant_id' => $source->tenant_id, 'source_store_id' => $source->id, 'destination_store_id' => $destination->id,
+            'created_by_user_id' => $user->id, 'transfer_number' => 'TR-000001', 'status' => 'sent', 'revision' => 2, 'sent_at' => now()]);
+        $item = $transfer->items()->create(['source_product_id' => $product->id, 'destination_product_id' => $to->id,
+            'product_name' => 'Item', 'sku' => '007', 'unit' => 'piece', 'requested_quantity' => 2, 'sent_quantity' => 2]);
+        $task = function (bool $inbound) use ($source, $destination, $user, $transfer, $item): int {
+            $actor = User::findOrFail($user->id);
+            $actor->withAccessToken($actor->createToken('stock', ['inventory.adjust'])->accessToken->refresh());
+            $line = ['itemId' => $item->id, 'quantity' => 2];
+            $payload = $inbound ? ['items' => [$line]] : ['action' => 'missing', 'reason' => 'Lost during transport'] + $line;
+            $request = Request::create('/', 'POST', ['expectedRevision' => 2] + $payload);
+            $request->setUserResolver(fn () => $actor);
+            $request->headers->set('Idempotency-Key', $inbound ? 'receive' : 'loss');
+            $control = app(InventoryTransferController::class);
+            try {
+                return ($inbound ? $control->receive($request, $destination, $transfer->id) : $control->resolve($request, $source, $transfer->id))->getStatusCode();
+            } catch (HttpException $e) {
+                return $e->getStatusCode();
+            }
+        };
+        $inbound = fn (): int => $task(true);
+        $outbound = fn (): int => $task(false);
+        $codes = Concurrency::driver('process')->run([$inbound, $outbound]);
+        sort($codes);
+        $this->assertSame([201, 409], $codes);
+        $this->assertSame(1, $transfer->receipts()->count() + $transfer->resolutions()->count());
+        $this->assertEquals(2, $to->refresh()->stock_qty + $transfer->resolutions()->sum('quantity'));
     }
 
     public function test_drawer_reads_a_single_snapshot_while_a_cashier_commits(): void

@@ -5,332 +5,210 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
 use App\Models\InventoryTransfer;
-use App\Models\Product;
 use App\Models\Store;
+use App\Support\CatalogAction;
 use App\Support\Money;
+use App\Support\Posting;
 use App\Support\StockService;
+use App\Support\TicketInput;
+use App\Support\TransferPayload;
+use App\Support\TransferProducts;
+use App\Support\TransferStock;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class InventoryTransferController extends Controller
 {
+    public function __construct(private TransferStock $posting, private StockService $stock) {}
+
+    private function visible(Store $store): Builder
+    {
+        return InventoryTransfer::where('tenant_id', $store->tenant_id)
+            ->where(fn ($q) => $q->where('source_store_id', $store->id)->orWhere(fn ($inbound) => $inbound->where('destination_store_id', $store->id)->whereNotNull('sent_at')));
+    }
+
     public function index(Request $request, Store $store): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('inventory.read'), 403);
+        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
+        $query = $this->visible($store)->latest()->orderByDesc('id');
+        if (! $request->boolean('summary')) {
+            $rows = $query->with(TransferPayload::RELATIONS)->get()->map(fn ($t) => TransferPayload::detail($t, $store));
 
-        $transfers = InventoryTransfer::query()
-            ->where('tenant_id', $store->tenant_id)
-            ->where(fn ($query) => $query->where('source_store_id', $store->id)->orWhere('destination_store_id', $store->id))
-            ->with($this->relations())
-            ->latest()
-            ->get();
+            return response()->json(['data' => $rows->values()]);
+        }
+        $page = $query->with(['sourceStore', 'destinationStore'])->cursorPaginate(25);
 
-        return response()->json(['data' => $transfers->map(fn ($transfer) => $this->payload($transfer, $store))->values()]);
+        return response()->json(['data' => [
+            'rows' => $page->getCollection()->map(fn ($t) => TransferPayload::summary($t, $store))->values(),
+            'nextCursor' => $page->nextCursor()?->encode(),
+        ]]);
+    }
+
+    public function show(Request $request, Store $store, string $transferId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
+
+        return $this->detail($store, $transferId);
     }
 
     public function store(Request $request, Store $store): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
-        $data = $this->validateDraft($request);
-
-        $transfer = DB::transaction(function () use ($request, $store, $data) {
-            $destination = $this->accessibleDestination($request, $store, $data['destinationStoreId']);
-            if ($destination->id === $store->id) {
-                throw ValidationException::withMessages(['destinationStoreId' => ['Source and destination stores must be different.']]);
-            }
-
-            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $last = InventoryTransfer::query()->where('source_store_id', $store->id)->lockForUpdate()->max('transfer_number');
-            $sequence = $last ? ((int) substr($last, 3)) + 1 : 1;
-            $transfer = InventoryTransfer::create([
-                'tenant_id' => $store->tenant_id,
-                'source_store_id' => $store->id,
-                'destination_store_id' => $destination->id,
-                'created_by_user_id' => $request->user()->id,
-                'transfer_number' => 'TR-'.str_pad((string) $sequence, 6, '0', STR_PAD_LEFT),
-                'status' => 'draft',
-                'note' => $data['note'] ?? null,
-            ]);
-            $this->replaceItems($store, $destination, $transfer, $data['items']);
-            $this->audit($request, $store, 'inventory_transfer.created', $transfer->id, ['destinationStoreId' => $destination->id]);
-
-            return $transfer->fresh($this->relations());
-        }, 3);
-
-        return response()->json(['data' => $this->payload($transfer, $store)], 201);
+        return $this->saveDraft($request, $store);
     }
 
     public function update(Request $request, Store $store, string $transferId): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
-        $data = $this->validateDraft($request);
-
-        $transfer = DB::transaction(function () use ($request, $store, $transferId, $data) {
-            $transfer = InventoryTransfer::query()->where('source_store_id', $store->id)->whereKey($transferId)->lockForUpdate()->firstOrFail();
-            abort_unless($transfer->status === 'draft', 409, 'Only draft transfers can be edited.');
-            $destination = $this->accessibleDestination($request, $store, $data['destinationStoreId']);
-            if ($destination->id === $store->id) {
-                throw ValidationException::withMessages(['destinationStoreId' => ['Source and destination stores must be different.']]);
-            }
-
-            $transfer->update(['destination_store_id' => $destination->id, 'note' => $data['note'] ?? null]);
-            $transfer->items()->delete();
-            $this->replaceItems($store, $destination, $transfer, $data['items']);
-            $this->audit($request, $store, 'inventory_transfer.updated', $transfer->id, ['destinationStoreId' => $destination->id]);
-
-            return $transfer->fresh($this->relations());
-        }, 3);
-
-        return response()->json(['data' => $this->payload($transfer, $store)]);
+        return $this->saveDraft($request, $store, $transferId);
     }
 
-    public function send(Request $request, Store $store, string $transferId, StockService $stock): JsonResponse
+    private function saveDraft(Request $request, Store $store, ?string $id = null): JsonResponse
     {
         abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
-
-        $transfer = DB::transaction(function () use ($request, $store, $transferId, $stock) {
-            $transfer = InventoryTransfer::query()->where('source_store_id', $store->id)->whereKey($transferId)->lockForUpdate()->firstOrFail();
-            abort_unless($transfer->status === 'draft', 409, 'Only a draft transfer can be sent.');
-            $destination = $this->accessibleDestination($request, $store, $transfer->destination_store_id);
-
-            foreach ($transfer->items()->lockForUpdate()->get() as $item) {
-                $sourceProduct = Product::query()->where('store_id', $store->id)->whereKey($item->source_product_id)->lockForUpdate()->firstOrFail();
-                abort_unless($sourceProduct->active && $sourceProduct->track_stock, 409, 'Transfer products must be active and stock tracked.');
-                $destinationProduct = $this->destinationMatch($destination, $sourceProduct);
-                if (! $destinationProduct || ! $destinationProduct->track_stock) {
-                    throw ValidationException::withMessages(['items' => ["{$sourceProduct->name} has no active stock-tracked SKU/barcode match at the destination."]]);
-                }
-                $quantity = round((float) $item->requested_quantity, 3);
-                $item->update([
-                    'destination_product_id' => $destinationProduct->id,
-                    'sent_quantity' => $quantity,
-                    'unit_cost_snapshot' => round((float) $sourceProduct->cost, 2),
-                ]);
-                $stock->adjust($sourceProduct, -$quantity, 'transfer_out', $transfer->transfer_number, $request->user(), 'inventory_transfer', $transfer->id);
-            }
-
-            $transfer->update(['status' => 'sent', 'sent_at' => now()]);
-            $this->audit($request, $store, 'inventory_transfer.sent', $transfer->id, ['destinationStoreId' => $destination->id]);
-
-            return $transfer->fresh($this->relations());
-        }, 3);
-
-        return response()->json(['data' => $this->payload($transfer, $store)]);
-    }
-
-    public function receive(Request $request, Store $store, string $transferId, StockService $stock): JsonResponse
-    {
-        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
-        $key = $this->idempotencyKey($request);
         $data = $request->validate([
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.itemId' => ['required', 'string', 'ulid'],
+            'destinationStoreId' => ['required', 'ulid'], 'expectedRevision' => ['sometimes', 'integer', 'min:1'], 'note' => ['nullable', 'string', 'max:2000'],
+            'items' => ['required', 'array', 'min:1', 'max:200'], 'items.*.productId' => ['required', 'ulid', 'distinct'],
             'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
-            'note' => ['nullable', 'string', 'max:2000'],
         ]);
-        $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
-
-        [$transfer, $created] = DB::transaction(function () use ($request, $store, $transferId, $stock, $key, $data, $hash) {
-            $transfer = InventoryTransfer::query()->where('destination_store_id', $store->id)->whereKey($transferId)->lockForUpdate()->firstOrFail();
-            $existing = $transfer->receipts()->where('idempotency_key', $key)->first();
-            if ($existing) {
-                if (! hash_equals($existing->request_hash, $hash)) {
-                    throw ValidationException::withMessages(['idempotencyKey' => ['This key was used for a different transfer receipt.']]);
-                }
-
-                return [$transfer->fresh($this->relations()), false];
-            }
-            abort_unless(in_array($transfer->status, ['sent', 'partially_received'], true), 409, 'Transfer is not open for receiving.');
-            $receipt = $transfer->receipts()->create([
-                'destination_store_id' => $store->id,
-                'received_by_user_id' => $request->user()->id,
-                'idempotency_key' => $key,
-                'request_hash' => $hash,
-                'note' => $data['note'] ?? null,
-                'received_at' => now(),
-            ]);
-            $seen = [];
-            foreach ($data['items'] as $input) {
-                if (in_array($input['itemId'], $seen, true)) {
-                    throw ValidationException::withMessages(['items' => ['Each transfer item may appear only once per receipt.']]);
-                }
-                $seen[] = $input['itemId'];
-                $item = $transfer->items()->whereKey($input['itemId'])->lockForUpdate()->firstOrFail();
-                $quantity = round((float) $input['quantity'], 3);
-                $remaining = round((float) $item->sent_quantity - (float) $item->received_quantity, 3);
-                if ($quantity > $remaining) {
-                    throw ValidationException::withMessages(['items' => ['Receipt quantity cannot exceed stock still in transit.']]);
-                }
-                $destinationProduct = Product::query()
-                    ->where('store_id', $store->id)
-                    ->whereKey($item->destination_product_id)
-                    ->where('active', true)
-                    ->lockForUpdate()
-                    ->firstOrFail();
-                abort_unless($destinationProduct->track_stock, 409, 'Destination transfer products must remain stock tracked.');
-                $destinationProduct->update(['cost' => $item->unit_cost_snapshot]);
-                $receipt->items()->create([
-                    'inventory_transfer_item_id' => $item->id,
-                    'destination_product_id' => $destinationProduct->id,
-                    'quantity' => $quantity,
+        $action = $id ? 'inventory_transfer.updated' : 'inventory_transfer.created';
+        $log = CatalogAction::record($request, $store, $action, 'inventory_transfer', function () use ($request, $store, $id, $data) {
+            $destination = $this->destination($request, $store, $data['destinationStoreId']);
+            $values = ['destination_store_id' => $destination->id, 'note' => $data['note'] ?? null];
+            $outgoing = $this->visible($store)->where('source_store_id', $store->id);
+            if ($id) {
+                $transfer = $outgoing->whereKey($id)->lockForUpdate()->firstOrFail();
+                abort_unless($transfer->status === 'draft', 409);
+                $this->check($transfer, $data);
+                $transfer->update($values + ['revision' => $transfer->revision + 1]);
+                $transfer->items()->delete();
+            } else {
+                $last = $outgoing->orderByRaw('length(transfer_number) desc')->orderByDesc('transfer_number')->value('transfer_number');
+                $number = $last ? (int) substr($last, 3) + 1 : 1;
+                $transfer = InventoryTransfer::create($values + [
+                    'tenant_id' => $store->tenant_id, 'source_store_id' => $store->id, 'created_by_user_id' => $request->user()->id,
+                    'status' => 'draft', 'transfer_number' => 'TR-'.str_pad((string) $number, 6, '0', STR_PAD_LEFT),
                 ]);
-                $item->update(['received_quantity' => round((float) $item->received_quantity + $quantity, 3)]);
-                $stock->adjust($destinationProduct, $quantity, 'transfer_in', $transfer->transfer_number, $request->user(), 'inventory_transfer_receipt', $receipt->id);
             }
+            TransferProducts::draft($store, $destination, $transfer, $data['items']);
 
-            $complete = ! $transfer->items()->get()->contains(fn ($item) => (float) $item->received_quantity < (float) $item->sent_quantity);
-            $transfer->update(['status' => $complete ? 'received' : 'partially_received', 'received_at' => $complete ? now() : null]);
-            $this->audit($request, $store, 'inventory_transfer.received', $transfer->id, ['receiptId' => $receipt->id]);
+            return [$transfer->id, ['destinationStoreId' => $destination->id]];
+        });
 
-            return [$transfer->fresh($this->relations()), true];
-        }, 3);
+        return $this->detail($store, $log->target_id, ! $id && $log->wasRecentlyCreated);
+    }
 
-        return response()->json(['data' => $this->payload($transfer, $store)], $created ? 201 : 200);
+    public function send(Request $request, Store $store, string $transferId): JsonResponse
+    {
+        return $this->transition($request, $store, $transferId, 'sent');
     }
 
     public function cancel(Request $request, Store $store, string $transferId): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
-        $transfer = DB::transaction(function () use ($request, $store, $transferId) {
-            $transfer = InventoryTransfer::query()->where('source_store_id', $store->id)->whereKey($transferId)->lockForUpdate()->firstOrFail();
-            abort_unless($transfer->status === 'draft', 409, 'Only draft transfers can be cancelled.');
-            $transfer->update(['status' => 'cancelled', 'cancelled_at' => now()]);
-            $this->audit($request, $store, 'inventory_transfer.cancelled', $transfer->id);
+        return $this->transition($request, $store, $transferId, 'cancelled');
+    }
 
-            return $transfer->fresh($this->relations());
+    private function transition(Request $request, Store $store, string $id, string $status): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
+        $data = $request->validate(['expectedRevision' => ['sometimes', 'integer', 'min:1'], 'reason' => ['nullable', 'string', 'max:300']]);
+        DB::transaction(function () use ($store, $request, $id, $status, $data) {
+            $source = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $transfer = $this->visible($source)->where('source_store_id', $source->id)->whereKey($id)->lockForUpdate()->firstOrFail();
+            if ($transfer->status === $status) {
+                return;
+            }
+            abort_unless($transfer->status === 'draft', 409, 'Only draft transfers can be sent or cancelled.');
+            $this->check($transfer, $data);
+            if ($status === 'sent') {
+                $destination = $this->destination($request, $source, $transfer->destination_store_id);
+                TransferProducts::dispatch($source, $destination, $transfer, $this->stock, $request->user());
+            }
+            $transfer->update(['status' => $status, $status.'_at' => now(), 'revision' => $transfer->revision + 1]);
+            $this->audit($request, $source, 'inventory_transfer.'.$status, $id, ['destinationStoreId' => $transfer->destination_store_id, 'reason' => $data['reason'] ?? null]);
+        }, 3);
+
+        return $this->detail($store, $id);
+    }
+
+    public function receive(Request $request, Store $store, string $transferId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
+        $key = TicketInput::key($request);
+        $data = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:200'], 'items.*.itemId' => ['required', 'ulid', 'distinct'],
+            'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'], 'note' => ['nullable', 'string', 'max:2000'],
+            'expectedRevision' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        $hash = Posting::hash($request, 'transfer_receipt/'.$transferId, $data);
+        $created = DB::transaction(function () use ($request, $store, $transferId, $key, $data, $hash) {
+            $destination = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $transfer = $this->visible($destination)->where('destination_store_id', $destination->id)->whereKey($transferId)->lockForUpdate()->firstOrFail();
+            if ($prior = $transfer->receipts()->where('idempotency_key', $key)->first()) {
+                Posting::assertRetry($prior->request_hash, $hash, $prior->received_by_user_id === $request->user()->id ? $data : null);
+
+                return false;
+            }
+            abort_unless(in_array($transfer->status, ['sent', 'partially_received'], true), 409);
+            $this->check($transfer, $data);
+            $receiptId = $this->posting->receive($destination, $transfer, $request->user(), $data, $key, $hash);
+            $this->audit($request, $destination, 'inventory_transfer.received', $transferId, ['receiptId' => $receiptId]);
+
+            return true;
+        }, 3);
+
+        return $this->detail($store, $transferId, $created);
+    }
+
+    public function resolve(Request $request, Store $store, string $transferId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
+        $data = $request->validate([
+            'itemId' => ['required', 'ulid'], 'quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
+            'action' => ['required', Rule::in(['returned', 'damaged', 'rejected', 'missing'])], 'fromRejected' => ['sometimes', 'boolean'],
+            'reason' => ['required', 'string', 'max:300'], 'expectedRevision' => ['required', 'integer', 'min:1'],
+        ]);
+        $log = CatalogAction::record($request, $store, 'inventory_transfer.'.$data['action'], 'inventory_transfer', function () use ($request, $store, $transferId, $data) {
+            $transfer = $this->visible($store)->whereKey($transferId)->lockForUpdate()->firstOrFail();
+            abort_unless(in_array($transfer->status, ['sent', 'partially_received'], true), 409);
+            $this->check($transfer, $data);
+            $eventId = $this->posting->resolve($store, $transfer, $request->user(), $data);
+
+            return [$transferId, ['resolutionId' => $eventId] + $data];
         });
 
-        return response()->json(['data' => $this->payload($transfer, $store)]);
+        return $this->detail($store, $transferId, $log->wasRecentlyCreated);
     }
 
-    private function validateDraft(Request $request): array
+    private function check(InventoryTransfer $transfer, array $data): void
     {
-        return $request->validate([
-            'destinationStoreId' => ['required', 'string', 'ulid'],
-            'note' => ['nullable', 'string', 'max:2000'],
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.productId' => ['required', 'string', 'ulid'],
-            'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
-        ]);
+        abort_if(isset($data['expectedRevision']) && (int) $data['expectedRevision'] !== $transfer->revision, 409, 'Review the latest transfer first.');
     }
 
-    private function replaceItems(Store $source, Store $destination, InventoryTransfer $transfer, array $inputs): void
+    private function destination(Request $request, Store $source, string $id): Store
     {
-        $seen = [];
-        foreach ($inputs as $input) {
-            if (in_array($input['productId'], $seen, true)) {
-                throw ValidationException::withMessages(['items' => ['Each product may appear only once.']]);
-            }
-            $seen[] = $input['productId'];
-            $product = $source->products()->whereKey($input['productId'])->where('active', true)->where('track_stock', true)->firstOrFail();
-            $match = $this->destinationMatch($destination, $product);
-            $transfer->items()->create([
-                'source_product_id' => $product->id,
-                'destination_product_id' => $match?->id,
-                'product_name' => $product->name,
-                'sku' => $product->sku,
-                'barcode' => $product->barcode,
-                'unit' => $product->unit,
-                'unit_cost_snapshot' => round((float) $product->cost, 2),
-                'requested_quantity' => round((float) $input['quantity'], 3),
-            ]);
-        }
-    }
-
-    private function destinationMatch(Store $destination, Product $source): ?Product
-    {
-        $query = $destination->products()->where('active', true);
-        if ($source->sku) {
-            $match = (clone $query)->whereRaw('LOWER(sku) = ?', [mb_strtolower($source->sku)])->first();
-            if ($match) {
-                return $match;
-            }
+        $destination = $request->user()->stores()->where('stores.tenant_id', $source->tenant_id)->whereKey($id)->firstOrFail();
+        if ($destination->id === $source->id || $destination->currency !== $source->currency) {
+            throw ValidationException::withMessages(['destinationStoreId' => ['Choose another branch with the same currency.']]);
         }
 
-        return $source->barcode ? (clone $query)->where('barcode', $source->barcode)->first() : null;
+        return $destination;
     }
 
-    private function accessibleDestination(Request $request, Store $source, string $destinationId): Store
+    private function detail(Store $store, string $id, bool $created = false): JsonResponse
     {
-        return $request->user()->stores()
-            ->where('stores.tenant_id', $source->tenant_id)
-            ->whereKey($destinationId)
-            ->firstOrFail();
+        $transfer = $this->visible($store)->whereKey($id)->firstOrFail();
+
+        return response()->json(['data' => TransferPayload::detail($transfer, $store)], $created ? 201 : 200);
     }
 
-    private function idempotencyKey(Request $request): string
-    {
-        $key = trim((string) $request->header('Idempotency-Key'));
-        if ($key === '' || strlen($key) > 100) {
-            throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
-        }
-
-        return $key;
-    }
-
-    private function relations(): array
-    {
-        return ['sourceStore', 'destinationStore', 'items', 'receipts.items'];
-    }
-
-    private function payload(InventoryTransfer $transfer, Store $selectedStore): array
-    {
-        $transfer->loadMissing($this->relations());
-
-        return [
-            'id' => $transfer->id,
-            'transferNumber' => $transfer->transfer_number,
-            'sourceStoreId' => $transfer->source_store_id,
-            'sourceStoreName' => $transfer->sourceStore->name,
-            'destinationStoreId' => $transfer->destination_store_id,
-            'destinationStoreName' => $transfer->destinationStore->name,
-            'direction' => $transfer->source_store_id === $selectedStore->id ? 'outbound' : 'inbound',
-            'status' => $transfer->status,
-            'note' => $transfer->note,
-            'createdAt' => $transfer->created_at->toISOString(),
-            'sentAt' => $transfer->sent_at?->toISOString(),
-            'receivedAt' => $transfer->received_at?->toISOString(),
-            'cancelledAt' => $transfer->cancelled_at?->toISOString(),
-            'items' => $transfer->items->map(fn ($item) => [
-                'id' => $item->id,
-                'sourceProductId' => $item->source_product_id,
-                'destinationProductId' => $item->destination_product_id,
-                'productName' => $item->product_name,
-                'sku' => $item->sku,
-                'barcode' => $item->barcode,
-                'unit' => $item->unit,
-                'unitCostSnapshot' => $item->unit_cost_snapshot,
-                'requestedQuantity' => $item->requested_quantity,
-                'sentQuantity' => $item->sent_quantity,
-                'receivedQuantity' => $item->received_quantity,
-                'destinationMatched' => $item->destination_product_id !== null,
-            ])->values(),
-            'receipts' => $transfer->receipts->map(fn ($receipt) => [
-                'id' => $receipt->id,
-                'receivedAt' => $receipt->received_at->toISOString(),
-                'note' => $receipt->note,
-                'items' => $receipt->items->map(fn ($item) => [
-                    'itemId' => $item->inventory_transfer_item_id,
-                    'destinationProductId' => $item->destination_product_id,
-                    'quantity' => $item->quantity,
-                ])->values(),
-            ])->values(),
-        ];
-    }
-
-    private function audit(Request $request, Store $store, string $action, string $targetId, array $metadata = []): void
+    private function audit(Request $request, Store $store, string $action, string $id, array $metadata): void
     {
         BusinessAuditLog::create([
-            'store_id' => $store->id,
-            'user_id' => $request->user()->id,
-            'action' => $action,
-            'target_type' => 'inventory_transfer',
-            'target_id' => $targetId,
-            'metadata' => $metadata,
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
+            'store_id' => $store->id, 'user_id' => $request->user()->id, 'action' => $action,
+            'target_type' => 'inventory_transfer', 'target_id' => $id, 'metadata' => $metadata,
         ]);
     }
 }
