@@ -9,6 +9,7 @@ use App\Models\Store;
 use App\Models\SupplierBillPayment;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\StoreTime;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -69,6 +70,47 @@ class DrawerAccountingTest extends TestCase
         $this->assertSame([40, 15, 15, 20], [$stats['cashSales'], $stats['cardSales'], $stats['storeCreditSales'], $stats['debtSales']]);
         $this->assertSame([20, 10, 8], [$stats['collections'], $stats['supplierPayments'], $stats['safeDrops']]);
         $this->assertSame(6, $stats['movementCount']);
+        $day = StoreTime::today($store);
+        $range = "from=$day&to=$day";
+        $result = $this->getJson('/api/v1/reports/range?'.$range)->assertOk()->json('data');
+        $this->assertSame(['cash' => 40, 'card' => 15, 'debt' => 20, 'store_credit' => 15], array_column($result['payments'], 'amount', 'method'));
+        $this->assertSame(90, array_sum(array_column($result['payments'], 'amount')));
+        $summary = $result['summary'];
+        foreach (['cashReceived' => 40, 'debtAdded' => 20, 'creditRedeemed' => 15, 'creditIssued' => 0, 'collections' => 20, 'cashCollected' => 20,
+            'supplierPayments' => 10, 'expenseAmount' => 7, 'grossSales' => 100, 'netSales' => 90, 'refundAmount' => 10,
+            'orderCount' => 1, 'refundCount' => 1, 'averageOrderValue' => 100] as $metric => $value) {
+            $this->assertSame($value, $summary[$metric], $metric);
+        }
+        $this->assertSame(10, $result['current']['outstandingBills']);
+        $this->assertSame(0, $result['current']['customerDebt']);
+        $this->getJson('/api/v1/reports/daily?date='.$day)->assertOk()->assertJsonPath('data.totalSales', 90)
+            ->assertJsonPath('data.totalCredit', 15)->assertJsonPath('data.summary', $summary);
+        $csv = $this->getJson('/api/v1/reports/range.csv?'.$range)->assertOk()->json('data.content');
+        foreach (['store_credit,15.00', 'netSales,90.00,', 'supplierPayments,10.00,', 'expenseAmount,7.00,', 'cashCollected,20.00,'] as $row) {
+            $this->assertStringContainsString($row, $csv);
+        }
+        $this->assertStringContainsString('totalCredit,15.00', $this->getJson('/api/v1/reports/daily.csv?date='.$day)->assertOk()->json('data.content'));
+        $export = '/api/v1/reports/accountant.csv?'.$range;
+        $file = $this->getJson($export)->assertOk()
+            ->assertJsonPath("data.controlTotalsCents.$day.sale.cash", 4000)
+            ->assertJsonPath("data.controlTotalsCents.$day.return.card", -1000)
+            ->assertJsonPath("data.controlTotalsCents.$day.collection.cash", 2000)
+            ->json('data.content');
+        $this->assertSame($file, $this->getJson($export)->assertOk()->json('data.content'));
+        $rows = collect(explode("\r\n", trim(substr($file, 3))))->map(fn ($line) => str_getcsv($line, ',', '"', ''));
+        $keys = $rows->shift();
+        $entries = $rows->map(fn ($row) => array_combine($keys, $row));
+        $this->assertCount(9, $entries);
+        $this->assertSame(9, $entries->pluck('entryKey')->unique()->count());
+        $this->assertSame(['card' => '25.00', 'cash' => '40.00', 'debt' => '20.00', 'store_credit' => '15.00'], $entries->where('documentId', $sale['id'])->pluck('amount', 'method')->sortKeys()->all());
+        $this->assertSame($sale['id'], $entries->firstWhere('type', 'return')['originalDocumentId']);
+        $this->assertSame('-8.00', $entries->firstWhere('type', 'safe_drop')['amount']);
+        $this->assertSame('20.00', $entries->firstWhere('type', 'collection')['amount']);
+        $this->assertSame('-10.00', $entries->firstWhere('type', 'supplier_payment')['amount']);
+        $this->assertSame('-7.00', $entries->firstWhere('type', 'expense')['amount']);
+        $this->assertSame(35.0, (float) $entries->where('method', 'cash')->sum('amount'));
+        $this->assertSame(90.0, (float) $entries->whereIn('type', ['sale', 'return'])->sum('amount'));
+        $this->assertStringNotContainsString('Sam', $file);
         $close = ['closingAmount' => 134.50, 'varianceReason' => 'Counted twice'];
         $this->withHeader('Idempotency-Key', 'count')->postJson($path.'/close', $close)
             ->assertOk()->assertJsonPath('data.difference', -0.5)->assertJsonPath('data.expectedCash', 135);
@@ -93,6 +135,7 @@ class DrawerAccountingTest extends TestCase
             ->assertJsonPath('data.expectedCash', null)->assertJsonPath('data.cashSales', null);
         $this->getJson($path.'/report')->assertForbidden();
         $this->getJson($path.'/events')->assertForbidden();
+        $this->getJson('/api/v1/reports/accountant.csv')->assertForbidden();
         $this->postJson($path.'/close', ['closingAmount' => 108])->assertOk();
         $this->getJson($path.'/report')->assertOk()->assertJsonPath('data.stats.expectedCash', 108);
     }

@@ -181,6 +181,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/reports/daily.csv', [ReportController::class, 'dailyCsv']);
             Route::get('/reports/range', [ReportController::class, 'range']);
             Route::get('/reports/range.csv', [ReportController::class, 'rangeCsv']);
+            Route::get('/reports/accountant.csv', [ReportController::class, 'accountantCsv']);
 
             Route::get('/customers/balances', [CustomerController::class, 'balances']);
             Route::get('/customers/total-outstanding', [CustomerController::class, 'total']);

@@ -4,210 +4,184 @@ namespace App\Support;
 
 use App\Models\Store;
 use Carbon\CarbonImmutable;
+use DateTimeZone;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
-class ReportingService
+final class ReportingService
 {
-    public function report(Store $store, CarbonImmutable $from, CarbonImmutable $to): array
+    // Sales and costs are summed as cents and thousandths of cents, respectively.
+    // Damaged or discarded returns give the buyer money but restore no asset.
+    private const ITEM_TOTALS = "COUNT(*) AS line_count, COUNT(i.unit_cost_snapshot) AS known_lines,
+        SUM(ROUND(i.line_total * 100) - ROUND(i.discount_share * 100)) AS sales_cents,
+        SUM(CASE WHEN o.refund_of_order_id IS NULL OR i.return_disposition = 'restock'
+            THEN ROUND(i.unit_cost_snapshot * 100) * ROUND(i.quantity * 1000) ELSE 0 END) AS cost_milli";
+
+    public function daily(Store $store, CarbonImmutable $date, bool $allProducts = false): array
     {
-        $current = $this->period($store, $from, $to);
-        $days = $from->diffInDays($to) + 1;
-        $previousTo = $from->subDay();
-        $previousFrom = $previousTo->subDays($days - 1);
-        $previous = $this->period($store, $previousFrom, $previousTo, false);
-
-        return [
-            'range' => $this->range($from, $to),
-            ...$current,
-            'comparison' => [
-                'range' => $this->range($previousFrom, $previousTo),
-                'summary' => $previous['summary'],
-                'changes' => collect($current['summary'])->mapWithKeys(fn ($value, $key) => [
-                    $key => $this->change((float) $value, (float) ($previous['summary'][$key] ?? 0)),
-                ]),
-            ],
-            'exceptions' => $this->exceptions($store, $from, $to),
-        ];
-    }
-
-    private function period(Store $store, CarbonImmutable $from, CarbonImmutable $to, bool $breakdowns = true): array
-    {
-        [$fromUtc, $toUtc] = StoreTime::rangeBoundsUtc($store, $from, $to);
-        $orders = $store->orders()->with(['items', 'payments'])
-            ->whereBetween('created_at', [$fromUtc, $toUtc])
-            ->get();
-        $financial = $orders->whereIn('status', ['completed', 'refunded', 'partially_refunded']);
-        $sales = $financial->whereNull('refund_of_order_id');
-        $refunds = $financial->whereNotNull('refund_of_order_id');
-        $voids = $orders->where('status', 'voided');
-        $items = $financial->flatMap(fn ($order) => $order->items->map(function ($item) use ($order) {
-            $item->report_order = $order;
-
-            return $item;
-        }));
-        $payments = $financial->flatMap(fn ($order) => $order->payments);
-        $expenses = (float) $store->expenses()
-            ->whereBetween('created_at', [$fromUtc, $toUtc])
-            ->sum('amount');
-        $grossMargin = (float) $items->sum(fn ($item) => $this->itemMargin($item));
-        $summary = [
-            'netSales' => round((float) $financial->sum('total'), 2),
-            'grossSales' => round((float) $sales->sum('total'), 2),
-            'orderCount' => $sales->count(),
-            'averageOrderValue' => $sales->count() ? round((float) $sales->sum('total') / $sales->count(), 2) : 0,
-            'discountAmount' => round((float) $sales->sum('discount'), 2),
-            'refundAmount' => round(abs((float) $refunds->sum('total')), 2),
-            'refundCount' => $refunds->count(),
-            'voidAmount' => round((float) $voids->sum('total'), 2),
-            'voidCount' => $voids->count(),
-            'expenseAmount' => round($expenses, 2),
-            'grossMargin' => round($grossMargin, 2),
-            'estimatedProfit' => round($grossMargin - $expenses, 2),
-        ];
-        if (! $breakdowns) {
-            return ['summary' => $summary];
-        }
-
-        return [
-            'summary' => $summary,
-            'payments' => collect(['cash', 'card', 'debt'])->map(fn (string $method) => [
-                'method' => $method,
-                'amount' => round((float) $payments->where('method', $method)->sum('amount'), 2),
-            ])->values(),
-            'products' => $this->itemBreakdown($items, fn ($item) => $item->product_id ?: 'deleted-'.$item->name, fn ($item) => [
-                'id' => $item->product_id, 'name' => $item->name,
-            ]),
-            'categories' => $this->itemBreakdown($items, fn ($item) => $item->category_id_snapshot ?: 'uncategorized', fn ($item) => [
-                'id' => $item->category_id_snapshot, 'name' => $item->category_name_snapshot ?: 'Uncategorized',
-            ]),
-            'hours' => $financial->groupBy(fn ($order) => $order->created_at->format('H:00'))
-                ->map(fn ($rows, $hour) => [
-                    'hour' => $hour, 'sales' => round((float) $rows->sum('total'), 2),
-                    'orders' => $rows->whereNull('refund_of_order_id')->count(),
-                ])->sortKeys()->values(),
-            'cashiers' => $financial->groupBy('cashier_id')->map(fn ($rows, $cashierId) => [
-                'cashierId' => $cashierId,
-                'name' => $rows->first()->cashier_name ?: 'Former user',
-                'sales' => round((float) $rows->sum('total'), 2),
-                'orders' => $rows->whereNull('refund_of_order_id')->count(),
-                'refunds' => $rows->whereNotNull('refund_of_order_id')->count(),
-                'discountAmount' => round((float) $rows->whereNull('refund_of_order_id')->sum('discount'), 2),
-            ])->sortByDesc('sales')->values(),
-            'discounts' => $this->discounts($sales),
-        ];
-    }
-
-    private function itemBreakdown(Collection $items, callable $key, callable $identity): Collection
-    {
-        return $items->groupBy($key)->map(function ($rows) use ($identity) {
-            $base = $identity($rows->first());
+        return DB::transaction(function () use ($store, $date, $allProducts) {
+            $ledger = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $date, $date));
+            $period = $this->period($ledger);
+            $summary = $period['summary'];
+            $net = $period['payments']->pluck('amount', 'method');
 
             return [
-                ...$base,
-                'quantity' => round((float) $rows->sum('quantity'), 3),
-                'sales' => round((float) $rows->sum(fn ($item) => (float) $item->line_total - (float) $item->discount_share), 2),
-                'margin' => round((float) $rows->sum(fn ($item) => $this->itemMargin($item)), 2),
+                'date' => $date->toDateString(), 'asOf' => now()->toISOString(), 'summary' => $summary,
+                'totalSales' => $summary['netSales'], 'totalOrders' => $summary['orderCount'],
+                'totalCash' => $net['cash'], 'totalCard' => $net['card'], 'totalDebt' => $net['debt'], 'totalCredit' => $net['store_credit'],
+                'totalDiscount' => $summary['discountAmount'], 'totalExpenses' => $summary['expenseAmount'],
+                'estimatedProfit' => $summary['estimatedProfit'],
+                'topProducts' => $this->items($ledger, false, $allProducts ? null : 5)->map(fn (array $row) => [
+                    'productId' => $row['id'], 'name' => $row['name'], 'nameAr' => $row['nameAr'],
+                    'quantity' => $row['quantity'], 'total' => $row['sales'],
+                ]),
+                'discountBreakdown' => $this->discounts($ledger),
             ];
-        })->sortByDesc('sales')->values();
+        });
     }
 
-    private function itemMargin($item): float
+    public function report(Store $store, CarbonImmutable $from, CarbonImmutable $to, bool $export = false): array
     {
-        return (float) $item->line_total
-            - (float) $item->discount_share
-            - ((float) $item->unit_cost_snapshot * (float) $item->quantity);
+        return DB::transaction(function () use ($store, $from, $to, $export) {
+            $ledger = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $from, $to));
+            $period = $this->period($ledger);
+            $previousFrom = $from->subDays(StoreTime::days($from, $to));
+            $previousTo = $from->subDay();
+            $prior = $this->period(new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $previousFrom, $previousTo)))['summary'];
+            $today = StoreTime::today($store);
+            $live = $to->toDateString() === $today;
+            $changes = [];
+            foreach ($period['summary'] as $key => $value) {
+                $previous = $prior[$key];
+                $changes[$key] = $value === null || $previous === null || $previous == 0
+                    ? null : round(($value - $previous) / abs($previous) * 100, 2);
+            }
+
+            return [
+                'range' => $this->range($from, $to), 'asOf' => now()->toISOString(),
+                ...$period,
+                'comparison' => ['range' => $this->range($previousFrom, $previousTo), 'summary' => $prior, 'changes' => $changes],
+                'products' => $this->items($ledger), 'categories' => $this->items($ledger, true),
+                'hours' => $this->hours($ledger), 'cashiers' => $this->cashiers($ledger),
+                'discounts' => $this->discounts($ledger),
+                'exceptions' => ReportExceptions::for($ledger, $live, $export),
+                'current' => $live ? [
+                    'outstandingBills' => round((float) $store->supplierBills()->sum('remaining_amount'), 2),
+                    'customerDebt' => round((float) $store->customers()->sum('total_debt'), 2),
+                    'lowStock' => $store->products()->where('active', true)->where('track_stock', true)
+                        ->whereColumn('stock_qty', '<=', 'low_stock_threshold')->count(),
+                ] : null,
+            ];
+        });
     }
 
-    private function discounts(Collection $sales): Collection
+    public function period(PeriodLedger $ledger): array
     {
-        $rows = collect();
-        foreach ($sales as $order) {
-            $lineDiscount = (float) $order->items->sum('line_discount');
-            if ($order->discount_reason_code && (float) $order->discount > $lineDiscount) {
-                $rows->push([
-                    'reasonCode' => $order->discount_reason_code,
-                    'amount' => round((float) $order->discount - $lineDiscount, 2), 'count' => 1,
-                ]);
-            }
-            foreach ($order->items->whereNotNull('discount_reason_code') as $item) {
-                $rows->push([
-                    'reasonCode' => $item->discount_reason_code,
-                    'amount' => round((float) $item->line_discount, 2), 'count' => 1,
-                ]);
-            }
-        }
-
-        return $rows->groupBy('reasonCode')->map(fn ($group, $reason) => [
-            'reasonCode' => $reason, 'amount' => round((float) $group->sum('amount'), 2),
-            'count' => $group->sum('count'),
-        ])->values();
-    }
-
-    private function exceptions(Store $store, CarbonImmutable $from, CarbonImmutable $to): array
-    {
-        $items = collect();
-        $threshold = (float) ($store->settings['discounts']['cashierMaxPercent'] ?? 10);
-        [$fromUtc, $toUtc] = StoreTime::rangeBoundsUtc($store, $from, $to);
-        foreach ($store->cashSessions()->where('status', 'closed')
-            ->whereBetween('closed_at', [$fromUtc, $toUtc])
-            ->where(fn ($query) => $query->where('difference', '<', -0.009)->orWhere('difference', '>', 0.009))
-            ->get() as $session) {
-            $items->push($this->exception('cash_variance', abs((float) $session->difference) >= 5 ? 'high' : 'medium', $session->id, (float) $session->difference, $session->closed_at));
-        }
-        foreach ($store->products()->where('track_stock', true)->where('stock_qty', '<', 0)->get() as $product) {
-            $items->push($this->exception('negative_stock', 'high', $product->id, (float) $product->stock_qty, $product->updated_at));
-        }
-        $orders = $store->orders()->whereBetween('created_at', [$fromUtc, $toUtc])->get();
-        foreach ($orders->whereNull('refund_of_order_id')->whereIn('status', ['completed', 'refunded', 'partially_refunded']) as $order) {
-            $percent = (float) $order->subtotal > 0 ? (float) $order->discount / (float) $order->subtotal * 100 : 0;
-            if ($percent > $threshold) {
-                $items->push($this->exception('high_discount', 'medium', $order->id, round($percent, 2), $order->created_at));
-            }
-        }
-        foreach ($orders->whereNotNull('refund_of_order_id') as $refund) {
-            $items->push($this->exception('refund', 'medium', $refund->id, abs((float) $refund->total), $refund->created_at));
-        }
-        foreach ($store->customers()->where('total_debt', '>', 0)->get() as $customer) {
-            $items->push($this->exception('customer_debt', 'medium', $customer->id, (float) $customer->total_debt, $customer->updated_at));
-        }
-        foreach ($store->supplierBills()->whereIn('status', ['unpaid', 'partial'])->whereDate('due_date', '<', StoreTime::today($store))->get() as $bill) {
-            $items->push($this->exception('overdue_bill', 'high', $bill->id, (float) $bill->remaining_amount, $bill->due_date));
-        }
-        foreach ($store->integrationIncidents()->whereNull('resolved_at')->get() as $incident) {
-            $items->push([
-                ...$this->exception('integration_failure', 'high', $incident->id, 0, $incident->occurred_at),
-                'integration' => $incident->integration,
-                'operation' => $incident->operation,
-                'message' => $incident->message,
-            ]);
-        }
-
-        return [
-            'items' => $items->sortByDesc(fn (array $item) => [$item['severity'] === 'high' ? 2 : 1, $item['occurredAt']])->values(),
-            'counts' => [
-                'high' => $items->where('severity', 'high')->count(),
-                'medium' => $items->where('severity', 'medium')->count(),
-                'total' => $items->count(),
-            ],
+        $sales = SalesTotals::for($ledger->orders());
+        $activity = $ledger->amounts();
+        $items = $this->lines($ledger)->selectRaw(self::ITEM_TOTALS.', COUNT(DISTINCT o.id) AS documents')->first();
+        $margin = (int) $items->documents === $sales['orders'] + $sales['refunds']
+            && (int) $items->sales_cents === Money::cents($sales['totalSales']) ? $this->margin($items) : null;
+        $summary = [
+            'netSales' => $sales['totalSales'], 'grossSales' => $sales['grossSales'],
+            'orderCount' => $sales['orders'], 'averageOrderValue' => $sales['averageSale'],
+            'discountAmount' => $sales['discounts'], 'refundAmount' => $sales['returns'], 'refundCount' => $sales['refunds'],
+            'cashReceived' => $sales['cashReceived'], 'cashReturned' => $sales['cashReturned'],
+            'creditRedeemed' => $sales['creditRedeemed'], 'creditIssued' => $sales['creditIssued'],
+            'debtAdded' => $sales['debtAdded'], 'debtReturned' => $sales['debtReturned'],
+            ...$activity,
+            'costKnownLines' => (int) $items->known_lines, 'costLines' => (int) $items->line_count,
+            'grossMargin' => $margin,
+            'estimatedProfit' => $margin === null ? null : Money::decimal(Money::cents($margin) - Money::cents($activity['expenseAmount'])),
         ];
-    }
+        $payments = collect(['cash' => 'cashSales', 'card' => 'cardSales', 'debt' => 'debtSales', 'store_credit' => 'storeCreditSales'])
+            ->map(fn ($key, $method) => ['method' => $method, 'amount' => $sales[$key]])->values();
 
-    private function exception(string $type, string $severity, string $entityId, float $value, $date): array
-    {
-        return [
-            'id' => $type.'-'.$entityId, 'type' => $type, 'severity' => $severity,
-            'entityId' => $entityId, 'value' => round($value, 2),
-            'occurredAt' => $date?->toISOString(),
-        ];
-    }
-
-    private function change(float $current, float $previous): ?float
-    {
-        return abs($previous) < 0.00001 ? ($current === 0.0 ? 0 : null) : round(($current - $previous) / abs($previous) * 100, 2);
+        return ['summary' => $summary, 'payments' => $payments];
     }
 
     private function range(CarbonImmutable $from, CarbonImmutable $to): array
     {
-        return ['from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'days' => $from->diffInDays($to) + 1];
+        return ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'days' => StoreTime::days($from, $to)];
+    }
+
+    private function lines(PeriodLedger $ledger): Builder
+    {
+        return $ledger->orders()->join('order_items as i', 'i.order_id', '=', 'o.id');
+    }
+
+    private function margin(object $row): ?float
+    {
+        return (int) $row->line_count === (int) $row->known_lines
+            ? Money::decimal((int) $row->sales_cents - (int) round($row->cost_milli / 1000)) : null;
+    }
+
+    private function items(PeriodLedger $ledger, bool $categories = false, ?int $limit = null): Collection
+    {
+        $key = $categories ? 'i.category_id_snapshot' : 'i.product_id';
+        $name = $categories ? 'i.category_name_snapshot' : 'i.name';
+        $arabic = $categories ? 'NULL' : 'MAX(i.name_ar)';
+        $query = $this->lines($ledger)
+            ->selectRaw("$key AS entity_id, MAX($name) AS display_name, $arabic AS arabic_name,
+                SUM(ROUND(i.quantity * 1000)) AS units, ".self::ITEM_TOTALS)
+            ->groupBy($key)->groupByRaw("CASE WHEN $key IS NULL THEN $name END")
+            ->orderByDesc('sales_cents')->orderBy('display_name')->orderBy('entity_id');
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+
+        return $query->get()->map(fn ($row) => [
+            'id' => $row->entity_id, 'name' => $row->display_name, 'nameAr' => $row->arabic_name,
+            'quantity' => (int) $row->units / 1000, 'sales' => Money::decimal((int) $row->sales_cents), 'margin' => $this->margin($row),
+        ]);
+    }
+
+    private function hours(PeriodLedger $ledger): Collection
+    {
+        $zone = new DateTimeZone(StoreTime::timezone($ledger->store));
+        [$start, $end] = $ledger->bounds;
+        $transitions = $zone->getTransitions($start->timestamp, $end->timestamp) ?: [];
+        $fractional = collect($transitions)->contains(fn ($row) => $row['offset'] % 3600 || ($row['ts'] !== $start->timestamp && $row['ts'] % 3600));
+        $width = $fractional ? 16 : 13;
+        // The hosting database need not have timezone tables installed. Fold UTC
+        // buckets only after conversion so both occurrences of a local hour count.
+        $buckets = $ledger->orders()->selectRaw("SUBSTR(o.created_at, 1, $width) AS bucket,
+            SUM(o.total) AS sales, COUNT(*) - COUNT(o.refund_of_order_id) AS orders")
+            ->groupBy('bucket')->get();
+        $hours = [];
+        foreach ($buckets as $bucket) {
+            $key = CarbonImmutable::parse($bucket->bucket.($fractional ? ':00' : ':00:00'), 'UTC')->setTimezone($zone)->format('H:00');
+            $hours[$key] ??= ['hour' => $key, 'sales' => 0, 'orders' => 0];
+            $hours[$key]['sales'] += Money::cents($bucket->sales);
+            $hours[$key]['orders'] += (int) $bucket->orders;
+        }
+
+        return collect($hours)->sortKeys()->map(fn ($hour) => [...$hour, 'sales' => Money::decimal($hour['sales'])])->values();
+    }
+
+    private function cashiers(PeriodLedger $ledger): Collection
+    {
+        return $ledger->orders()->selectRaw('o.cashier_id, MAX(o.cashier_name) AS name, SUM(o.total) AS sales,
+            COUNT(*) - COUNT(o.refund_of_order_id) AS sales_count, COUNT(o.refund_of_order_id) AS refunds,
+            SUM(CASE WHEN o.refund_of_order_id IS NULL THEN o.discount ELSE 0 END) AS discount_amount')
+            ->groupBy('o.cashier_id')->orderByDesc('sales')->orderBy('o.cashier_id')->get()->map(fn ($row) => [
+                'cashierId' => $row->cashier_id, 'name' => $row->name, 'sales' => round((float) $row->sales, 2),
+                'orders' => (int) $row->sales_count, 'refunds' => (int) $row->refunds,
+                'discountAmount' => round((float) $row->discount_amount, 2),
+            ]);
+    }
+
+    private function discounts(PeriodLedger $ledger): Collection
+    {
+        $sales = $this->lines($ledger)->whereNull('o.refund_of_order_id')->where('o.discount', '>', 0);
+        $ticket = (clone $sales)->where('i.order_discount_share', '>', 0)->groupBy('o.discount_reason_code')
+            ->selectRaw('o.discount_reason_code AS reason, SUM(i.order_discount_share) AS amount, COUNT(DISTINCT o.id) AS occurrences');
+        $line = $sales->where('i.line_discount', '>', 0)->groupBy('i.discount_reason_code')
+            ->selectRaw('i.discount_reason_code AS reason, SUM(i.line_discount) AS amount, COUNT(*) AS occurrences');
+
+        return $ticket->unionAll($line)->get()->groupBy('reason')->sortKeys()
+            ->map(fn ($rows, $key) => ['reasonCode' => $key ?: 'other', 'amount' => round((float) $rows->sum('amount'), 2),
+                'count' => (int) $rows->sum('occurrences')])->values();
     }
 }

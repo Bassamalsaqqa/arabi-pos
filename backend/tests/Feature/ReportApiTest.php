@@ -12,6 +12,7 @@ use App\Models\Supplier;
 use App\Models\SupplierBill;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\StoreTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -39,7 +40,7 @@ class ReportApiTest extends TestCase
             'category' => 'Internet', 'amount' => 3, 'paymentMethod' => 'card', 'reference' => 'CARD1',
         ])->assertCreated();
 
-        $date = now()->toDateString();
+        $date = StoreTime::today($product->store);
         $this->withToken($token)->getJson('/api/v1/reports/daily?date='.$date)->assertOk()
             ->assertJsonPath('data.totalSales', 9)->assertJsonPath('data.totalOrders', 1)
             ->assertJsonPath('data.totalCash', 9)->assertJsonPath('data.totalCard', 0)
@@ -82,6 +83,82 @@ class ReportApiTest extends TestCase
         $rangeCsv = $this->withToken($token)->getJson('/api/v1/reports/range.csv?from='.$date.'&to='.$date)->assertOk()->json('data');
         $this->assertStringContainsString('categories', $rangeCsv['content']);
         $this->assertStringContainsString('exceptions', $rangeCsv['content']);
+    }
+
+    public function test_a_damaged_return_does_not_recover_cost_and_a_missing_snapshot_hides_profit(): void
+    {
+        [$token,$product] = $this->fixture();
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
+        $sale = $this->withHeader('Idempotency-Key', 'sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session['id'], 'items' => [['productId' => $product->id, 'quantity' => 2, 'modifiers' => []]],
+            'payments' => [['method' => 'cash', 'amount' => 20, 'tenderedAmount' => 20, 'changeAmount' => 0]],
+        ])->assertCreated()->json('data');
+        $this->withHeader('Idempotency-Key', 'return')->postJson('/api/v1/orders/refunds', $this->quotedRefund([
+            'originalOrderId' => $sale['id'], 'cashSessionId' => $session['id'],
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'damaged']],
+            'refundMethod' => 'cash', 'reasonCode' => 'damaged', 'mode' => 'refund',
+        ]))->assertCreated();
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 2);
+        $product->store->orders()->findOrFail($sale['id'])->items()->update(['unit_cost_snapshot' => null]);
+        $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.summary.costKnownLines', 1)->assertJsonPath('data.summary.costLines', 2)
+            ->assertJsonPath('data.summary.grossMargin', null)->assertJsonPath('data.summary.estimatedProfit', null)->assertJsonPath('data.products.0.margin', null);
+        $this->getJson('/api/v1/reports/daily')->assertJsonPath('data.estimatedProfit', null);
+    }
+
+    public function test_cashier_cannot_read_manager_figures_or_exports(): void
+    {
+        [, $product] = $this->fixture();
+        $store = $product->store;
+        $user = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Till', 'username' => 'cash', 'password' => 'password123', 'active' => true]);
+        $user->stores()->attach($store->id, ['role' => 'cashier']);
+        $token = $this->postJson('/api/v1/auth/login', ['companyCode' => 'reports', 'username' => 'cash', 'password' => 'password123'])->assertOk()->json('data.token');
+        foreach (['daily', 'range', 'daily.csv', 'range.csv', 'accountant.csv'] as $name) {
+            $this->withToken($token)->getJson('/api/v1/reports/'.$name)->assertForbidden();
+        }
+    }
+
+    public function test_historical_period_excludes_present_debts_and_uses_both_hebron_hours_at_clock_change(): void
+    {
+        [$token,$product] = $this->fixture();
+        $store = $product->store;
+        $owner = $store->users()->firstOrFail();
+        $store->customers()->create(['name' => 'Still due', 'total_debt' => 20, 'active' => true]);
+        $timezone = new \DateTimeZone('Asia/Hebron');
+        $fall = $timezone->getTransitions(strtotime('2025-01-01 UTC'), strtotime('2026-01-01 UTC'))[2]['ts'];
+        $local = CarbonImmutable::createFromTimestampUTC($fall)->setTimezone($timezone);
+        foreach ([-1800, 1800] as $n => $offset) {
+            $order = $store->orders()->create(['receipt_number' => 'DST-'.$n, 'idempotency_key' => 'dst-'.$n, 'request_hash' => hash('sha256', 'dst'.$n),
+                'cashier_id' => $owner->id, 'cashier_name' => 'Owner', 'subtotal' => 3, 'discount' => 0, 'total' => 3, 'status' => 'completed', 'refunded_amount' => 0]);
+            $order->forceFill(['created_at' => CarbonImmutable::createFromTimestampUTC($fall + $offset)])->saveQuietly();
+        }
+        $from = $local->toDateString();
+        $to = $local->addDay()->toDateString();
+        $this->withToken($token)->getJson("/api/v1/reports/range?from=$from&to=$to")->assertOk()
+            ->assertJsonCount(1, 'data.hours')->assertJsonPath('data.hours.0.hour', $local->format('H:00'))->assertJsonPath('data.hours.0.sales', 6)
+            ->assertJsonPath('data.comparison.range.from', $local->subDays(2)->toDateString())
+            ->assertJsonPath('data.exceptions.counts.total', 0)->assertJsonPath('data.current', null)
+            ->assertJsonPath('data.summary.grossMargin', null);
+    }
+
+    public function test_daily_export_includes_products_beyond_top_five_and_retains_zero_cost(): void
+    {
+        [$token,$product] = $this->fixture();
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
+        $items = [];
+        foreach (range(1, 7) as $index) {
+            $copy = $product->replicate()->fill(['name' => $index === 7 ? "\t @sum" : 'Water '.$index, 'cost' => 0, 'price' => 8 - $index]);
+            $copy->save();
+            $items[] = ['productId' => $copy->id, 'quantity' => 1, 'modifiers' => []];
+        }
+        $this->withHeader('Idempotency-Key', 'all-products')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session['id'], 'items' => $items,
+            'payments' => [['method' => 'cash', 'amount' => 28, 'tenderedAmount' => 28, 'changeAmount' => 0]],
+        ])->assertCreated();
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonCount(5, 'data.topProducts')
+            ->assertJsonPath('data.summary.costKnownLines', 7)->assertJsonPath('data.estimatedProfit', 28);
+        $csv = $this->getJson('/api/v1/reports/daily.csv')->assertOk()->json('data.content');
+        $this->assertStringContainsString("'\t @sum", $csv);
+        $this->assertStringContainsString('Water 6', $csv);
     }
 
     public function test_daily_report_rejects_invalid_date(): void
@@ -170,7 +247,7 @@ class ReportApiTest extends TestCase
             'total' => 80, 'status' => 'completed', 'refunded_amount' => 0,
         ]);
 
-        $date = now()->toDateString();
+        $date = StoreTime::today($product->store);
         $items = $this->withToken($token)->getJson('/api/v1/reports/range?from='.$date.'&to='.$date)
             ->assertOk()->assertJsonPath('data.exceptions.counts.high', 3)
             ->assertJsonPath('data.exceptions.counts.medium', 2)

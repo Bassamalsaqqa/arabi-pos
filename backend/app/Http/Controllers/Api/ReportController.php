@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Support\AccountantExport;
+use App\Support\CsvDocument;
 use App\Support\ReportingService;
 use App\Support\StoreTime;
 use Carbon\CarbonImmutable;
@@ -17,30 +19,13 @@ class ReportController extends Controller
 
     public function daily(Request $request, Store $store): JsonResponse
     {
-        $this->authorizeRead($request);
-        $date = $this->date((string) $request->query('date', StoreTime::today($store)), 'date', $store);
-        $report = $this->reports->report($store, $date, $date);
-        $summary = $report['summary'];
+        $date = $this->date($request, $store);
 
-        return response()->json(['data' => [
-            'date' => $date->startOfDay()->toISOString(),
-            'totalSales' => $summary['netSales'], 'totalOrders' => $summary['orderCount'],
-            'totalCash' => $report['payments']->firstWhere('method', 'cash')['amount'],
-            'totalCard' => $report['payments']->firstWhere('method', 'card')['amount'],
-            'totalDebt' => $report['payments']->firstWhere('method', 'debt')['amount'],
-            'totalDiscount' => $summary['discountAmount'], 'totalExpenses' => $summary['expenseAmount'],
-            'estimatedProfit' => $summary['estimatedProfit'],
-            'topProducts' => $report['products']->take(5)->map(fn (array $row) => [
-                'productId' => $row['id'], 'name' => $row['name'],
-                'quantity' => $row['quantity'], 'total' => $row['sales'],
-            ])->values(),
-            'discountBreakdown' => $report['discounts'],
-        ]]);
+        return response()->json(['data' => $this->reports->daily($store, $date)]);
     }
 
     public function range(Request $request, Store $store): JsonResponse
     {
-        $this->authorizeRead($request);
         [$from, $to] = $this->rangeDates($request, $store);
 
         return response()->json(['data' => $this->reports->report($store, $from, $to)]);
@@ -48,128 +33,83 @@ class ReportController extends Controller
 
     public function dailyCsv(Request $request, Store $store): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('reports.read'), 403);
-        $date = $this->date((string) $request->query('date', StoreTime::today($store)), 'date', $store);
-        $report = $this->reports->report($store, $date, $date);
-        $summary = $report['summary'];
-        $payments = $report['payments']->keyBy('method');
-        $stream = fopen('php://temp', 'r+');
-        fputcsv($stream, ['metric', 'value']);
-        foreach ([
-            'totalSales' => $summary['netSales'],
-            'totalOrders' => $summary['orderCount'],
-            'totalCash' => $payments->get('cash')['amount'],
-            'totalCard' => $payments->get('card')['amount'],
-            'totalDebt' => $payments->get('debt')['amount'],
-            'totalDiscount' => $summary['discountAmount'],
-            'totalExpenses' => $summary['expenseAmount'],
-            'estimatedProfit' => $summary['estimatedProfit'],
-        ] as $metric => $value) {
-            fputcsv($stream, [$metric, $value]);
+        $date = $this->date($request, $store);
+        $daily = $this->reports->daily($store, $date, true);
+        $csv = new CsvDocument;
+        $csv->row(['metric', 'value']);
+        foreach (['totalSales', 'totalOrders', 'totalCash', 'totalCard', 'totalDebt', 'totalCredit',
+            'totalDiscount', 'totalExpenses', 'estimatedProfit'] as $metric) {
+            $csv->row([$metric, $daily[$metric]]);
         }
-        fputcsv($stream, []);
-        fputcsv($stream, ['productId', 'name', 'quantity', 'total']);
-        foreach ($report['products']->take(5) as $product) {
-            fputcsv($stream, [$product['id'], $this->spreadsheetSafe($product['name']), $product['quantity'], $product['sales']]);
+        foreach ($daily['summary'] as $key => $value) {
+            if ($key !== 'estimatedProfit') {
+                $csv->row([$key, $value]);
+            }
         }
-        fputcsv($stream, []);
-        fputcsv($stream, ['discountReasonCode', 'count', 'amount']);
-        foreach ($report['discounts'] as $discount) {
-            fputcsv($stream, [$discount['reasonCode'], $discount['count'], $discount['amount']]);
-        }
-        rewind($stream);
-        $content = stream_get_contents($stream);
-        fclose($stream);
+        $csv->row();
+        $csv->rows(['productId', 'name', 'quantity', 'total', 'nameAr'], $daily['topProducts']);
+        $csv->row();
+        $csv->rows(['reasonCode', 'count', 'amount'], $daily['discountBreakdown']);
 
-        return response()->json(['data' => [
-            'filename' => 'daily-report-'.$date->format('Y-m-d').'.csv',
-            'content' => "\xEF\xBB\xBF".$content,
-        ]]);
+        return $csv->response('daily-report-'.$date->toDateString().'.csv');
     }
 
     public function rangeCsv(Request $request, Store $store): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('reports.read'), 403);
         [$from, $to] = $this->rangeDates($request, $store);
-
-        return $this->csvResponse($this->reports->report($store, $from, $to), 'sales-report-'.$from->format('Y-m-d').'-'.$to->format('Y-m-d').'.csv');
-    }
-
-    private function csvResponse(array $report, string $filename): JsonResponse
-    {
-        $stream = fopen('php://temp', 'r+');
-        fputcsv($stream, ['from', $report['range']['from'], 'to', $report['range']['to']]);
-        fputcsv($stream, []);
-        fputcsv($stream, ['metric', 'value', 'previous', 'changePercent']);
+        $report = $this->reports->report($store, $from, $to, true);
+        $csv = new CsvDocument;
+        $csv->row(['from', $from->toDateString(), 'to', $to->toDateString(), 'timezone', StoreTime::timezone($store)]);
+        $csv->row();
+        $csv->row(['metric', 'value', 'previous', 'changePercent']);
         foreach ($report['summary'] as $metric => $value) {
-            fputcsv($stream, [$metric, $value, $report['comparison']['summary'][$metric], $report['comparison']['changes'][$metric]]);
+            $csv->row([$metric, $value, $report['comparison']['summary'][$metric], $report['comparison']['changes'][$metric]]);
         }
         foreach ([
             'payments' => ['method', 'amount'],
-            'products' => ['id', 'name', 'quantity', 'sales', 'margin'],
+            'products' => ['id', 'name', 'quantity', 'sales', 'margin', 'nameAr'],
             'categories' => ['id', 'name', 'quantity', 'sales', 'margin'],
             'hours' => ['hour', 'sales', 'orders'],
             'cashiers' => ['cashierId', 'name', 'sales', 'orders', 'refunds', 'discountAmount'],
             'discounts' => ['reasonCode', 'count', 'amount'],
+            'exceptions' => ['type', 'severity', 'entityId', 'label', 'value', 'occurredAt', 'scope'],
         ] as $section => $columns) {
-            fputcsv($stream, []);
-            fputcsv($stream, [$section]);
-            fputcsv($stream, $columns);
-            foreach ($report[$section] as $row) {
-                fputcsv($stream, array_map(fn (string $column) => is_string($row[$column] ?? null)
-                    ? $this->spreadsheetSafe($row[$column]) : ($row[$column] ?? null), $columns));
-            }
+            $csv->row();
+            $csv->row([$section]);
+            $csv->rows($columns, $section === 'exceptions' ? $report['exceptions']['items'] : $report[$section]);
         }
-        fputcsv($stream, []);
-        fputcsv($stream, ['exceptions']);
-        fputcsv($stream, ['type', 'severity', 'entityId', 'value', 'occurredAt']);
-        foreach ($report['exceptions']['items'] as $row) {
-            fputcsv($stream, [$row['type'], $row['severity'], $row['entityId'], $row['value'], $row['occurredAt']]);
-        }
-        rewind($stream);
-        $content = stream_get_contents($stream);
-        fclose($stream);
 
-        return response()->json(['data' => ['filename' => $filename, 'content' => "\xEF\xBB\xBF".$content]]);
+        return $csv->response('sales-report-'.$from->toDateString().'-'.$to->toDateString().'.csv');
+    }
+
+    public function accountantCsv(Request $request, Store $store): JsonResponse
+    {
+        [$from, $to] = $this->rangeDates($request, $store);
+
+        return AccountantExport::for($store, $from, $to);
     }
 
     private function rangeDates(Request $request, Store $store): array
     {
-        $timezone = StoreTime::timezone($store);
-        $today = CarbonImmutable::now($timezone);
-        $from = $this->date((string) $request->query('from', $today->startOfMonth()->toDateString()), 'from', $store);
-        $to = $this->date((string) $request->query('to', $today->toDateString()), 'to', $store);
-        if ($from->greaterThan($to)) {
+        abort_unless($request->user()->tokenCan('reports.read'), 403);
+        $today = CarbonImmutable::now(StoreTime::timezone($store));
+        $from = StoreTime::date($store, $request->query('from', $today->startOfMonth()->toDateString()), 'from');
+        $to = StoreTime::date($store, $request->query('to', $today->toDateString()), 'to');
+        $days = StoreTime::days($from, $to);
+        if ($days < 1) {
             throw ValidationException::withMessages(['from' => ['From date must be on or before to date.']]);
         }
-        if ($from->diffInDays($to) > 365) {
+        if ($days > 366) {
             throw ValidationException::withMessages(['to' => ['Report range cannot exceed 366 days.']]);
         }
 
         return [$from, $to];
     }
 
-    private function date(string $value, string $field, Store $store): CarbonImmutable
+    private function date(Request $request, Store $store): CarbonImmutable
     {
-        try {
-            $date = CarbonImmutable::createFromFormat('!Y-m-d', $value, StoreTime::timezone($store));
-        } catch (\Throwable) {
-            $date = null;
-        }
-        if (! $date || $date->format('Y-m-d') !== $value) {
-            throw ValidationException::withMessages([$field => ['Date must use YYYY-MM-DD format.']]);
-        }
+        abort_unless($request->user()->tokenCan('reports.read'), 403);
 
-        return $date;
-    }
-
-    private function authorizeRead(Request $request): void
-    {
-        abort_unless($request->user()->tokenCan('reports.read') || $request->user()->tokenCan('pos.sell'), 403);
-    }
-
-    private function spreadsheetSafe(string $value): string
-    {
-        return preg_match('/^[=+\-@]/', ltrim($value)) ? "'".$value : $value;
+        return StoreTime::date($store, $request->query('date', StoreTime::today($store)));
     }
 }
