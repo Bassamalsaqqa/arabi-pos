@@ -1,5 +1,5 @@
 import { AmountInput } from "@/components/AmountInput";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -37,9 +37,9 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
   const update = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
   const creditLimit = readMoney(form.creditLimit);
   const paymentTermsDays = Number(form.paymentTermsDays);
-  const invalidTerms = canManageTerms && (
-    (form.creditLimit !== "" && creditLimit === null) || !/^\d{1,3}$/.test(form.paymentTermsDays) || paymentTermsDays > 365
-  );
+  const daysHint = useId();
+  const invalidDays = !/^\d{1,3}$/.test(form.paymentTermsDays) || paymentTermsDays > 365;
+  const invalidTerms = canManageTerms && ((form.creditLimit !== "" && creditLimit === null) || invalidDays);
   const submit = () => onSubmit({
     name: form.name.trim(),
     phone: form.phone.trim() || undefined,
@@ -71,7 +71,18 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
           <Field label={t("debts.address")}><Input value={form.address} onChange={(event) => update("address", event.target.value)} /></Field>
           {canManageTerms && <>
             <Field label={t("debts.creditLimit")}><AmountInput aria-label={t("debts.creditLimit")} value={form.creditLimit} placeholder={t("debts.unlimited")} onValueChange={(draft) => update("creditLimit", draft)} /></Field>
-            <Field label={t("debts.paymentTerms")}><Input inputMode="numeric" value={form.paymentTermsDays} onChange={(event) => update("paymentTermsDays", toWesternDigits(event.target.value))} /></Field>
+            <div className="space-y-1.5">
+              <Field label={t("debts.paymentTerms")}>
+                <Input
+                  dir="ltr" inputMode="numeric" value={form.paymentTermsDays}
+                  aria-invalid={invalidDays} aria-describedby={daysHint}
+                  onChange={(event) => update("paymentTermsDays", toWesternDigits(event.target.value))}
+                />
+              </Field>
+              <p id={daysHint} className={invalidDays ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+                {locale === "ar" ? "أدخل عدد الأيام من 0 إلى 365." : "Enter 0 to 365 days."}
+              </p>
+            </div>
           </>}
           <div className="sm:col-span-2"><Field label={t("common.note")}><Textarea value={form.note} onChange={(event) => update("note", event.target.value)} /></Field></div>
           </div>
