@@ -54,7 +54,10 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
   function proposed(): SubscriptionChange | undefined {
     if (operation === "renew" || operation === "change-plan") {
       if (rate == null || !plan || earlyChange || (operation === "change-plan" && unchanged)) return;
-      return { ...common, operation, planId, rate, billingInterval: interval, planRevision: plan.revision };
+      const reviewed = operation === "renew" ? {
+        expectedPeriodStart: dates.start, expectedPeriodEnd: dates.end, expectedEarly: dates.early,
+      } : {};
+      return { ...common, ...reviewed, operation, planId, rate, billingInterval: interval, planRevision: plan.revision };
     }
     if (!sub) return;
     if (operation === "extend") {
@@ -70,7 +73,7 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
   }
   const payload = proposed();
   const save = useAdminWrite(() => api.platform.changeSubscription(tenant.id, sub?.id, payload!), () => close(true));
-  const stale = ["revision", "planId", "planRevision", "rate", "status"].includes(failedField(save.error) ?? "");
+  const stale = ["expectedPeriodStart", "revision", "planId", "planRevision", "rate", "status"].includes(failedField(save.error) ?? "");
   const valid = (save.interrupted || (payload && common.reason && !stale)) && !save.isPending;
   const blocked = save.isPending || save.interrupted || stale;
   const action = operation === "renew" && (!sub || sub.status === "trialing") ? "activate" : operation;
@@ -95,7 +98,7 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
           <Choice label={text("billingStatus")} id="collectionState" value={billing} onChange={e => setBilling(e.target.value as typeof billing)}>
             <option value="ok">{text("ok")}</option><option value="due">{text("due")}</option><option value="overdue">{text("late")}</option>
           </Choice>
-          <Field type="date" id="graceUntil" label={text("graceUntil")} hint={text("graceHint")} value={grace}
+          <Field type="date" id="graceUntil" disabled={sub?.status === "expired"} label={text("graceUntil")} hint={text(sub?.status === "expired" ? "expiredGrace" : "graceHint")} value={grace}
             min={grace === sub?.graceDate ? undefined : min} onChange={e => setGrace(e.target.value)} />
           <div className="grid gap-1.5 sm:col-span-2">
             <Label htmlFor="termsNote">{text("internalNote")}</Label>
@@ -129,6 +132,8 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
           {text(operation === "resume" ? "resumeTerms" : operation === "cancel" ? "cancelled" : "paused")}
         </Pair>}
       </dl>
+      {operation === "renew" && sub?.collectionStatus && sub.collectionStatus !== "ok" &&
+        <p className="text-sm font-medium">{text("unpaidReminder")}</p>}
       {earlyChange && <p className="text-sm font-medium text-destructive">{text("renewEarly")}</p>}
       {operation === "change-plan" && unchanged && <p className="text-sm">{text("sameTerms")}</p>}
       {incorrectGrace && <p className="text-sm text-destructive">{text("noReductions")}</p>}
@@ -141,7 +146,7 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
           <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
         <Field id="termsReason" label={text("manualConfirm")} maxLength={500} required value={reason}
           disabled={blocked} onChange={e => setReason(e.target.value)} />
-        <SaveError error={save.error} labels={{ status: "changed", currentPeriodEndsAt: "noReductions", graceEndsAt: "noReductions" }}
+        <SaveError error={save.error} labels={{ expectedPeriodStart: "renewalChanged", status: "changed", currentPeriodEndsAt: "noReductions", graceEndsAt: "noReductions" }}
           reload={stale ? async () => { await client.invalidateQueries({ queryKey: ["admin"] }); close(false); } : undefined} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" data-testid="confirm-terms" variant={destructive ? "destructive" : "default"}

@@ -1,3 +1,4 @@
+import type { InvoiceDetails, InvoiceEvent } from "@/types/platform";
 import { storeDay } from "@/utils/storeTime";
 // Centralized mock data for the demo store. NEVER imported by UI directly —
 // always go through src/services/api/*.
@@ -17,7 +18,6 @@ import type {
   Order,
   PlanDefinition,
   PlatformAuditLog,
-  PlatformInvoice,
   Product,
   Store,
   Subscription,
@@ -570,55 +570,33 @@ function seedSubscription(tenant: Tenant): DemoSubscription {
 
 export const subscriptions: DemoSubscription[] = tenants.map(seedSubscription);
 
-export const platformInvoices: PlatformInvoice[] = [
-  {
-    id: "pinv_ak_1",
-    tenantId: "t_abu_khalaf",
-    subscriptionId: "sub_t_abu_khalaf",
-    invoiceNumber: "INV-2026-0001",
-    amount: 99,
-    currency: "ILS",
-    periodStart: iso(-days(35)),
-    periodEnd: iso(-days(5)),
-    issuedAt: iso(-days(35)),
-    dueDate: iso(-days(20)),
-    status: "paid",
-    paidAt: iso(-days(18)),
-    paymentMethod: "transfer",
-  },
-  {
-    id: "pinv_ak_2",
-    tenantId: "t_abu_khalaf",
-    subscriptionId: "sub_t_abu_khalaf",
-    invoiceNumber: "INV-2026-0002",
-    amount: 99,
-    currency: "ILS",
-    periodStart: iso(-days(5)),
-    periodEnd: iso(days(25)),
-    issuedAt: iso(-days(5)),
-    dueDate: iso(days(10)),
-    status: "issued",
-  },
-  {
-    id: "pinv_dc_1",
-    tenantId: "t_demo_cafe",
-    subscriptionId: "sub_t_demo_cafe",
-    invoiceNumber: "INV-2026-0003",
-    amount: 0,
-    currency: "ILS",
-    periodStart: iso(-days(14)),
-    periodEnd: iso(days(16)),
-    issuedAt: iso(-days(14)),
-    dueDate: iso(days(2)),
-    status: "draft",
-    note: "Trial — no charge yet",
-  },
-];
+function exampleBill(index: number, start: number, end: number, paid?: number): InvoiceDetails {
+  const day = (offset: number) => storeDay(undefined, iso(days(offset)));
+  const id = "pinv_ak_" + index;
+  const issueDate = day(start);
+  const amount = 99;
+  const common = { currency: "ILS", amount, actorAdminId: "admin_1" };
+  const events: InvoiceEvent[] = [
+    { ...common, id: id + "_1", kind: "issued", date: issueDate, recordedAt: iso(days(start)) },
+  ];
+  if (paid !== undefined) events.push({
+    ...common, id: id + "_2", kind: "payment", date: day(paid), recordedAt: iso(days(paid)), method: "bank", reference: "demo-101",
+  });
+  return {
+    id, tenantId: "t_abu_khalaf", subscriptionId: "sub_t_abu_khalaf", issuedAt: iso(days(start)), issueDate,
+    invoiceNumber: "INV-" + issueDate.slice(0, 4) + "-000" + index, revision: events.length, amount, currency: "ILS",
+    rate: amount, planId: "plan_pro", planName: "Pro", planNameAr: "احترافية", termsVersion: 1, billingInterval: "monthly",
+    periodStart: issueDate, periodEnd: day(end), dueDate: day(start + 15), asOf: day(0), conflict: false, collectionReview: false, events,
+    ...(paid !== undefined ? { status: "paid", paidAt: day(paid), paymentMethod: "bank", paymentReference: "demo-101" } : { status: "issued" }),
+  };
+}
+
+export const platformInvoices: InvoiceDetails[] = [exampleBill(2, -5, 25), exampleBill(1, -35, -5, -18)];
 
 export const auditLogs: PlatformAuditLog[] = [
   {
     id: "log_seed_1",
-    actorAdminId: "admin_1",
+    actorAdminId: "admin_1", actorName: "Platform Admin", tenantId: "t_abu_khalaf",
     action: "tenant.created",
     targetType: "tenant",
     targetId: "t_abu_khalaf",
@@ -627,7 +605,7 @@ export const auditLogs: PlatformAuditLog[] = [
   },
   {
     id: "log_seed_2",
-    actorAdminId: "admin_1",
+    actorAdminId: "admin_1", actorName: "Platform Admin", tenantId: "t_abu_khalaf",
     action: "invoice.paid",
     targetType: "invoice",
     targetId: "pinv_ak_1",

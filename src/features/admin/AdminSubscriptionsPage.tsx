@@ -33,12 +33,13 @@ export default function AdminSubscriptionsPage() {
     return (companies.data ?? []).flatMap(tenant => {
       const sub = byCompany.get(tenant.id);
       const plan = plans.data?.find(p => p.id === sub?.planId);
-      if (selectedPlan && plan?.id !== selectedPlan) return [];
+      const assigned = plans.data?.find(p => p.code === tenant.plan);
+      if (selectedPlan && assigned?.id !== selectedPlan) return [];
       if (match && !normalizeSearch([tenant.name, tenant.nameAr, tenant.companyCode, tenant.ownerName, tenant.city].join(" ")).includes(match)) return [];
       const confirmed = currentTerms(tenant, sub, plan);
       const include = view === "all" || (view === "review" ? !confirmed : view === "estimated" ? estimated(tenant, sub, plan)
         : view === "paused" ? sub?.status === "suspended" : view === sub?.status || view === sub?.access.mode);
-      return include ? [{ tenant, sub, plan, confirmed }] : [];
+      return include ? [{ tenant, sub, plan: assigned, confirmed }] : [];
     }).sort((a, b) => (a.sub?.periodEnd ?? "").localeCompare(b.sub?.periodEnd ?? ""));
   }, [subs.data, companies.data, plans.data, search, selectedPlan, view]);
   if (id) return <Navigate to={`/admin/tenants?tenant=${id}&tab=subscription`} replace />;

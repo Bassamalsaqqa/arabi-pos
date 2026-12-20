@@ -72,7 +72,9 @@ export const adminApi = {
       throw new ValidationError("minimumPasswordLength");
     if (!Number.isInteger(settings.trialDurationDays) || settings.trialDurationDays < 1 || settings.trialDurationDays > 90)
       throw new ValidationError("trialDurationDays");
+    const before = policy;
     policy = { ...settings, revision: String(+policy.revision + 1) };
+    appendAuditLog({ action: "platform.security.updated", targetId: "security.password", targetType: "platform_setting", before, after: policy });
     return ok({ ...policy });
   },
   login: async (_email: string, _password: string) => {
@@ -139,11 +141,15 @@ export const adminApi = {
         if (tenant.openShiftsCount) throw new ValidationError("openShifts");
         next.status = "suspended";
       } else if (tenant.status === "suspended") {
-        next.status = subscriptions.find(s => s.tenantId === id)?.status === "trialing" ? "trial" : "active";
+        const sub = subscriptions.find(s => s.tenantId === id);
+        next.status = (sub?.status === "suspended" ? sub.pausedFrom?.status : sub?.status) === "trialing" ? "trial" : "active";
       } else throw new ValidationError("status");
     }
     Object.assign(target, next);
-    appendAuditLog({ action: "tenant.updated", targetType: "tenant", targetId: id, tenantId: id, before: tenant, after: next, reason: patch.reason, message: tenant.name });
+    const contactChanged = next.ownerName !== tenant.ownerName || next.ownerEmail !== tenant.ownerEmail;
+    const action = next.status === tenant.status ? "tenant.updated" : next.status === "suspended" ? "tenant.suspended" : "tenant.activated";
+    appendAuditLog({ action, targetType: "tenant", targetId: id, tenantId: id, before: tenant,
+      after: { ...next, ...(contactChanged && { contactChanged }) }, reason: patch.reason });
     return ok(company(id).tenant);
   },
   createTenantStore: async (id: string, input: BranchInput) => {

@@ -12,10 +12,12 @@ import type { PlanDefinition, Tenant } from "@/types";
 import type { BranchInput, CompanyDetails } from "@/types/platform";
 import { plansQuery, useAdminWrite } from "../queries";
 import { failedField, usePlatform } from "../usePlatform";
+import { Activity } from "./Activity";
 import { BranchFields } from "./BranchFields";
 import { Access } from "./CompanyAccess";
 import { Back, Field, SaveError } from "./Fields";
 import { SubscriptionPanel } from "./SubscriptionPanel";
+import { InvoiceList } from "./InvoiceList";
 import { Usage } from "./Usage";
 
 const tabs = ["subscription", "branches", "access", "invoices", "activity"] as const;
@@ -23,7 +25,7 @@ const tabs = ["subscription", "branches", "access", "invoices", "activity"] as c
 export function Company({ id }: { id: string }) {
   const [selected] = useRecordParam("tab");
   const tab = tabs.find(key => key === selected) ?? "subscription";
-  const { t, text, name } = usePlatform();
+  const { text, name } = usePlatform();
   const current = useQuery({
     queryKey: ["admin", "company", id], queryFn: () => api.admin.company(id), staleTime: 0, retry: false,
   });
@@ -66,8 +68,8 @@ export function Company({ id }: { id: string }) {
     {tab === "access" && <Access data={current.data} reload={() => void current.refetch()} />}
     {tab === "branches" && <Branches data={current.data} plan={plan} />}
     {tab === "subscription" && plans.data && <SubscriptionPanel tenant={tenant} plans={plans.data} />}
-    {tab === "invoices" && <Button asChild><Link to={"/admin/invoices?tenant=" + id}>{t("admin.nav.invoices")}</Link></Button>}
-    {tab === "activity" && <Button asChild><Link to={"/admin/audit?tenant=" + id}>{t("admin.nav.audit")}</Link></Button>}
+    {tab === "invoices" && <InvoiceList companies={[tenant]} tenant={tenant} />}
+    {tab === "activity" && <Activity companies={[tenant]} tenant={tenant} />}
   </>;
 }
 

@@ -149,3 +149,34 @@ test("plan editor shows affected shops and keeps the original terms while applyi
       revision: (await get("/plans/plan_pro")).revision, reason: "Restore test catalog" }, "PATCH");
   }
 });
+
+test("plan review counts include a legacy company whose menu relies on its assigned plan without a subscription", async ({ page, request }) => {
+  const { tenant } = await shop(request);
+  await page.route("**/admin/subscriptions", async route => {
+    const response = await route.fetch();
+    const { data } = await response.json();
+    await route.fulfill({ json: { data: data.filter((row: { tenantId: string }) => row.tenantId !== tenant.id) } });
+  });
+  await platform(page, request, "/subscriptions?plan=plan_pro", "ar");
+  const results = page.getByTestId("terms-results");
+  await expect(results).toContainText(tenant.companyCode, { timeout: 2800 });
+  await expect(results.getByRole("link").filter({ hasText: tenant.companyCode })).toContainText("تأكيد");
+  await capture(page, "plan-impact-ar");
+});
+
+test("renewal submits the reviewed dates and retains the overdue flag without taking a payment", async ({ page, request }) => {
+  const { tenant } = await shop(request);
+  const { change, get } = await platform(page, request, "/subscriptions");
+  const current = () => get("/tenants/" + tenant.id + "/subscription");
+  const original = await current();
+  await change("/subscriptions/" + original.id, { billingStatus: "overdue", reason: "Aging", revision: original.revision }, "PATCH");
+  await page.goto("/admin/tenants?tenant=" + tenant.id);
+  await page.getByTestId("action-renew").click();
+  const requestBody = page.waitForRequest(r => r.url().endsWith("/renew"));
+  await submit(page);
+  const payload = (await requestBody).postDataJSON();
+  const renewed = await current();
+  expect(payload).toMatchObject({ expectedPeriodStart: original.periodEnd, expectedPeriodEnd: renewed.periodEnd, expectedEarly: true });
+  expect(renewed.billingStatus).toBe("overdue");
+  await expect(page.locator("main")).toContainText("Overdue");
+});

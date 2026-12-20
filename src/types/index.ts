@@ -1131,7 +1131,7 @@ export type SubscriptionStatus =
   | "cancelled"
   | "expired";
 
-export type PlatformInvoiceStatus = "draft" | "issued" | "paid" | "overdue" | "void";
+export type PlatformInvoiceStatus = "draft" | "issued" | "paid" | "overdue" | "void" | "refunded";
 
 export interface PlanDefinition {
   revision: number;
@@ -1177,24 +1177,36 @@ export interface Subscription {
   cancelledAt?: ISODate;
   graceEndsAt?: ISODate;
   billingStatus: TenantBillingStatus;
+  collectionStatus?: Exclude<TenantBillingStatus, "paused">;
   manualNote?: string;
 }
 
 export interface PlatformInvoice {
   id: ID;
   tenantId: ID;
-  subscriptionId: ID;
+  subscriptionId: ID | null;
   invoiceNumber: string;
+  revision: number;
   amount: number;
-  currency: Currency; // default ILS
-  periodStart: ISODate;
-  periodEnd: ISODate;
+  currency: Currency;
+  asOf: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  issueDate: string;
   issuedAt: ISODate;
-  dueDate: ISODate;
+  dueDate: string | null;
   status: PlatformInvoiceStatus;
-  paidAt?: ISODate;
-  paymentMethod?: string;
-  note?: string;
+  paidAt?: string | null;
+  paymentMethod?: string | null;
+  planId?: ID | null;
+  planName?: string | null;
+  planNameAr?: string | null;
+  termsVersion?: number | null;
+  billingInterval?: "monthly" | "yearly" | null;
+  rate?: number | null;
+  conflict: boolean;
+  collectionReview: boolean;
+  replacesInvoiceId?: ID | null;
 }
 
 export type PlatformAuditAction =
@@ -1213,11 +1225,17 @@ export type PlatformAuditAction =
   | "invoice.created"
   | "invoice.paid"
   | "invoice.voided"
-  | "impersonation.demo";
+  | "invoice.payment_reversed"
+  | "invoice.refunded"
+  | "platform.security.updated"
+  | "owner.access_reset";
 
 export type PlatformAuditTargetType =
   | "tenant"
   | "branch"
+  | "store"
+  | "user"
+  | "platform_setting"
   | "subscription"
   | "invoice"
   | "plan";
@@ -1233,7 +1251,7 @@ export interface PlatformAuditLog {
   action: PlatformAuditAction;
   targetType: PlatformAuditTargetType;
   targetId: ID;
-  message: string;
+  message?: string;
   createdAt: ISODate;
 }
 

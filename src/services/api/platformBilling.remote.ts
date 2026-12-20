@@ -1,8 +1,8 @@
 import type { PlanDefinition, PlatformAuditLog, PlatformInvoice, Subscription } from "@/types";
-import { ApiError, apiRequest } from "@/services/http";
+import { ApiError } from "@/services/http";
 import type { PlanUpdate, SubscriptionChange } from "@/types/platform";
 import { platformRead, platformWrite } from "./platformRequest";
-import type { AuditFilters, CreateInvoicePayload, InvoiceFilters } from "./platformBilling";
+import type { ActivityFilters, ActivityPage, InvoiceDetails, InvoiceInput, InvoiceChange } from "@/types/platform";
 
 function query<T extends object>(params: T): string {
   const search = new URLSearchParams();
@@ -34,11 +34,11 @@ export const remotePlatformBillingApi = {
     const path = "subscriptions/" + id;
     return operation === "edit" ? platformWrite<Subscription>(path, body, "PATCH") : platformWrite<Subscription>(path + "/" + operation, body);
   },
-  listInvoices: (filters: InvoiceFilters = {}) => apiRequest<PlatformInvoice[]>(`admin/invoices${query(filters)}`, { auth: "admin" }),
-  getInvoicesForTenant: (tenantId: string) => apiRequest<PlatformInvoice[]>(`admin/invoices${query({ tenantId })}`, { auth: "admin" }),
-  createInvoice: (payload: CreateInvoicePayload) => apiRequest<PlatformInvoice>("admin/invoices", { method: "POST", body: payload, auth: "admin" }),
-  markInvoicePaid: (id: string, payload: { paidAt?: string; paymentMethod?: string; note?: string } = {}) =>
-    apiRequest<PlatformInvoice | null>(`admin/invoices/${id}/pay`, { method: "POST", body: payload, auth: "admin" }),
-  voidInvoice: (id: string) => apiRequest<PlatformInvoice | null>(`admin/invoices/${id}/void`, { method: "POST", auth: "admin" }),
-  listAuditLogs: (filters: AuditFilters = {}) => apiRequest<PlatformAuditLog[]>(`admin/audit-logs${query(filters)}`, { auth: "admin" }),
+  listInvoices: (tenantId?: string) => platformRead<PlatformInvoice[]>("invoices" + query({ tenantId })),
+  invoice: (id: string) => platformRead<InvoiceDetails>("invoices/" + id),
+  createInvoice: (payload: InvoiceInput) => platformWrite<InvoiceDetails>("invoices", payload),
+  changeInvoice: (id: string, { operation, ...body }: InvoiceChange) =>
+    platformWrite<InvoiceDetails>("invoices/" + id + "/" + operation, body),
+  listAuditLogs: (filters: ActivityFilters = {}) => platformRead<PlatformAuditLog[]>("audit-logs" + query(filters)),
+  activity: (filters: ActivityFilters) => platformRead<ActivityPage>("audit-logs" + query({ ...filters, paged: 1 })),
 };

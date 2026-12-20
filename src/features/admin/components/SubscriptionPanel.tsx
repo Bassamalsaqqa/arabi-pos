@@ -6,7 +6,7 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import type { PlanDefinition, Subscription, Tenant } from "@/types";
 import type { TermsAction } from "@/types/platform";
-import { currentTerms } from "@/utils/billing";
+import { currentTerms, invoiceAllowed } from "@/utils/billing";
 import { subscriptionQuery } from "../queries";
 import { usePlatform } from "../usePlatform";
 import { Pair } from "./Fields";
@@ -33,8 +33,7 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
   const plan = plans.find(p => p.id === sub?.planId);
   const confirmed = currentTerms(tenant, sub, plan);
   const menu = plan?.active && plan.capabilities.onlineMenu;
-  const billable = confirmed && plan?.active && tenant.status === "active" && sub && sub.rate && sub.rate > 0 &&
-    (sub.status === "active" || sub.status === "past_due");
+  const billable = invoiceAllowed(tenant, sub, plan);
   return <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(18rem,1fr)]">
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,5 +1,5 @@
 import { storeDay } from "@/utils/storeTime";
-import type { Subscription, Tenant, PlanDefinition } from "@/types";
+import type { PlatformInvoice, Subscription, Tenant, PlanDefinition } from "@/types";
 import type { BillingInterval } from "@/types/platform";
 
 export function validDay(value: string) {
@@ -40,4 +40,15 @@ export function renewal(sub: Subscription | null, interval: BillingInterval) {
     Date.parse(sub.currentPeriodEndsAt) > Date.parse(current);
   const start = early ? sub.periodEnd ?? "" : storeDay(undefined, current);
   return { early, start, end: anniversary(start, interval, early ? sub?.anchorDate : null) };
+}
+
+export function needsInvoiceReview(row: PlatformInvoice) {
+  if (row.status === "void") return false;
+  return row.currency !== "ILS" || !row.periodStart || !row.periodEnd || row.periodEnd <= row.periodStart
+    || !row.dueDate || row.conflict || row.collectionReview;
+}
+
+export function invoiceAllowed(tenant: Tenant, terms: Subscription | null, plan?: PlanDefinition) {
+  return currentTerms(tenant, terms, plan) && !!plan?.active && plan.currency === "ILS" && tenant.status === "active" &&
+    !!terms && ["active", "past_due"].includes(terms.status) && !terms.cancelledAt && terms.rate != null && terms.rate > 0;
 }

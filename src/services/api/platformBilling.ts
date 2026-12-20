@@ -1,174 +1,74 @@
-import type { PlatformAuditAction, PlatformAuditLog, PlatformAuditTargetType, PlatformInvoice, PlatformInvoiceStatus } from "@/types";
+import type { PlatformInvoice } from "@/types";
+import type { ActivityFilters, FollowUp, FollowUpReason, PlatformOverview } from "@/types/platform";
+import { currentTerms, estimated, needsInvoiceReview } from "@/utils/billing";
 import { storeDay } from "@/utils/storeTime";
-import { auditLogs, planDefinitions, platformInvoices, subscriptions, tenants } from "./mockData";
-import { appendAuditLog } from "./platformActivity";
+import { auditLogs, planDefinitions, platformInvoices, tenants } from "./mockData";
+import { mockInvoices } from "./platformInvoices";
 import { mockTerms } from "./platformTerms";
-import { ok, uid } from "./_utils";
+import { ok } from "./_utils";
 
-function nowIso() {
-  return new Date().toISOString();
+function page(filters: ActivityFilters) {
+  const limit = filters.limit ?? 100;
+  const list = auditLogs.filter(row =>
+    (!filters.action || filters.action === "all" || row.action === filters.action)
+    && (!filters.targetType || filters.targetType === "all" || row.targetType === filters.targetType)
+    && (!filters.targetId || row.targetId === filters.targetId)
+    && (!filters.tenantId || row.tenantId === filters.tenantId));
+  const first = filters.before ? list.findIndex(log => log.id === filters.before) + 1 : 0;
+  const rows = list.slice(first, first + limit);
+  return { rows, nextCursor: first + limit < list.length ? rows[rows.length - 1].id : null };
 }
 
-function nextInvoiceNumber(): string {
-  const year = new Date().getFullYear();
-  const prefix = `INV-${year}-`;
-  const count = platformInvoices.filter((i) => i.invoiceNumber.startsWith(prefix)).length;
-  const seq = String(count + 1).padStart(4, "0");
-  return `${prefix}${seq}`;
-}
-
-export interface InvoiceFilters {
-  status?: PlatformInvoiceStatus | "all";
-  tenantId?: string;
-}
-
-export interface CreateInvoicePayload {
-  tenantId: string;
-  subscriptionId?: string;
-  amount: number;
-  currency?: string;
-  periodStart: string;
-  periodEnd: string;
-  dueDate: string;
-  status?: PlatformInvoiceStatus;
-  note?: string;
-}
-
-const listInvoices = (filters: InvoiceFilters = {}) => {
-  let list = platformInvoices.slice();
-  if (filters.status && filters.status !== "all") list = list.filter((i) => i.status === filters.status);
-  if (filters.tenantId) list = list.filter((i) => i.tenantId === filters.tenantId);
-  list.sort((a, b) => (a.issuedAt < b.issuedAt ? 1 : -1));
-  return ok<PlatformInvoice[]>(list.map((i) => ({ ...i })));
-};
-
-const getInvoicesForTenant = (tenantId: string) =>
-  ok<PlatformInvoice[]>(
-    platformInvoices.filter((i) => i.tenantId === tenantId).map((i) => ({ ...i })),
-  );
-
-const createInvoice = async (payload: CreateInvoicePayload) => {
-  const sub =
-    subscriptions.find((s) => s.id === payload.subscriptionId) ??
-    subscriptions.find((s) => s.tenantId === payload.tenantId);
-  if (!sub) throw new Error("platform/no-subscription");
-  const inv: PlatformInvoice = {
-    id: uid("pinv"),
-    tenantId: payload.tenantId,
-    subscriptionId: sub.id,
-    invoiceNumber: nextInvoiceNumber(),
-    amount: payload.amount,
-    currency: payload.currency ?? "ILS",
-    periodStart: payload.periodStart,
-    periodEnd: payload.periodEnd,
-    issuedAt: nowIso(),
-    dueDate: payload.dueDate,
-    status: payload.status ?? "issued",
-    note: payload.note,
-  };
-  platformInvoices.unshift(inv);
-  appendAuditLog({
-    action: "invoice.created",
-    targetType: "invoice",
-    targetId: inv.id,
-    message: `Invoice ${inv.invoiceNumber} created (${inv.amount} ${inv.currency})`,
-  });
-  return ok<PlatformInvoice>({ ...inv });
-};
-
-const markInvoicePaid = async (
-  id: string,
-  payload: { paidAt?: string; paymentMethod?: string; note?: string } = {},
-) => {
-  const inv = platformInvoices.find((i) => i.id === id);
-  if (!inv) return ok<PlatformInvoice | null>(null);
-  inv.status = "paid";
-  inv.paidAt = payload.paidAt ?? nowIso();
-  if (payload.paymentMethod) inv.paymentMethod = payload.paymentMethod;
-  if (payload.note) inv.note = payload.note;
-  appendAuditLog({
-    action: "invoice.paid",
-    targetType: "invoice",
-    targetId: id,
-    message: `Invoice ${inv.invoiceNumber} marked paid`,
-  });
-  return ok<PlatformInvoice>({ ...inv });
-};
-
-const voidInvoice = async (id: string) => {
-  const inv = platformInvoices.find((i) => i.id === id);
-  if (!inv) return ok<PlatformInvoice | null>(null);
-  inv.status = "void";
-  appendAuditLog({
-    action: "invoice.voided",
-    targetType: "invoice",
-    targetId: id,
-    message: `Invoice ${inv.invoiceNumber} voided`,
-  });
-  return ok<PlatformInvoice>({ ...inv });
-};
-
-// ---------------------------------------------------------------------------
-// Audit
-// ---------------------------------------------------------------------------
-
-export interface AuditFilters {
-  action?: PlatformAuditAction | "all";
-  targetType?: PlatformAuditTargetType | "all";
-  targetId?: string;
-  limit?: number;
-}
-
-const listAuditLogs = (filters: AuditFilters = {}) => {
-  let list = auditLogs.slice();
-  if (filters.action && filters.action !== "all") list = list.filter((l) => l.action === filters.action);
-  if (filters.targetType && filters.targetType !== "all") list = list.filter((l) => l.targetType === filters.targetType);
-  if (filters.targetId) list = list.filter((l) => l.targetId === filters.targetId);
-  list.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  if (filters.limit) list = list.slice(0, filters.limit);
-  return ok<PlatformAuditLog[]>(list.map((l) => ({ ...l })));
-};
-
-// ---------------------------------------------------------------------------
 export const platformBillingApi = {
   ...mockTerms,
-  // invoices
-  listInvoices,
-  getInvoicesForTenant,
-  createInvoice,
-  markInvoicePaid,
-  voidInvoice,
-  // audit
-  listAuditLogs,
+  ...mockInvoices,
+  listAuditLogs: (filters: ActivityFilters = {}) => ok(page(filters).rows),
+  activity: (filters: ActivityFilters) => ok(page(filters)),
 };
 
-export async function mockOverview(): Promise<import("@/types/platform").PlatformOverview> {
+export async function mockOverview(): Promise<PlatformOverview> {
   const today = storeDay();
   const periodStart = today.slice(0, 8) + "01";
-  const issued = platformInvoices.filter(row => !["void", "draft"].includes(row.status) && storeDay(undefined,row.issuedAt) >= periodStart);
-  const overdue = platformInvoices.filter(row => ["issued","overdue"].includes(row.status) && row.dueDate.slice(0,10) < today);
-  const sum = (rows: PlatformInvoice[]) => rows.reduce((acc,row) => acc + Math.round(row.amount * 100), 0) / 100;
-  const active = subscriptions.filter(s => s.status === "active");
-  const attention: import("@/types/platform").FollowUp[] = tenants.flatMap(tenant => {
+  const month = (day: string) => day >= periodStart && day <= today;
+  const [invoices, subscriptions] = await Promise.all([mockInvoices.listInvoices(), mockTerms.listSubscriptions()]);
+  const issued = invoices.filter(row => row.currency === "ILS" && !["void", "draft"].includes(row.status) && month(row.issueDate));
+  const overdue = invoices.filter(row => row.currency === "ILS" && row.status === "overdue");
+  const sum = (rows: PlatformInvoice[]) => rows.reduce((acc, row) => acc + Math.round(row.amount * 100), 0) / 100;
+  const collected = platformInvoices.flatMap(row => row.events).reduce((total, event) => {
+    if (!month(event.date) || event.currency !== "ILS") return total;
+    const sign = event.kind === "payment" ? 1 : ["refund", "payment_reversed"].includes(event.kind) ? -1 : 0;
+    return total + sign * Math.round(event.amount * 100);
+  }, 0) / 100;
+  const exceptions = invoices.filter(needsInvoiceReview);
+  let monthly = 0, annual = 0, activeSubscriptions = 0, unconfirmedSubscriptions = 0;
+  const attention: FollowUp[] = [];
+  for (const tenant of tenants) {
     const sub = subscriptions.find(s => s.tenantId === tenant.id);
-    const due = overdue.filter(row => row.tenantId === tenant.id);
-    const reasons: import("@/types/platform").FollowUpReason[] = [];
-    if (due.length) reasons.push("overdue");
-    if (tenant.status === "suspended") reasons.push("account_locked");
-    if (!sub) reasons.push("missing_subscription");
-    else if (sub.status === "cancelled") reasons.push("cancelled");
-    else if (sub.status === "suspended") reasons.push("paused");
-    else if (sub.billingStatus !== "ok") reasons.push("due");
-    else if (sub.trialEndsAt && Date.parse(sub.trialEndsAt) - Date.now() <= 604800000) reasons.push("trial_ending");
-    return reasons.length ? [{ tenantId: tenant.id, name: tenant.name, nameAr: tenant.nameAr, companyCode: tenant.companyCode || "",
-      reasons, deadline: sub?.trialEndsAt ?? sub?.currentPeriodEndsAt, overdue: sum(due), oldestDue: due[0]?.dueDate,
-      access: tenant.status === "suspended" ? "restricted" as const : "warning" as const }] : [];
-  });
-  const missing = tenants.filter(t => !subscriptions.some(s => s.tenantId === t.id)).length;
-  return { asOf: today, periodStart, timezone: "Asia/Hebron", currency: "ILS",
-    companies: tenants.length, activeSubscriptions: active.length,
-    monthlyEstimate: active.reduce((acc,sub) => acc + Math.round((planDefinitions.find(p => p.id === sub.planId)?.monthlyPrice ?? 0) * 100), 0) / 100,
-    issued: sum(issued), issuedCount: issued.length, overdue: sum(overdue), overdueCount: overdue.length,
-    collected: sum(platformInvoices.filter(row => row.status === "paid" && row.paidAt && storeDay(undefined,row.paidAt) >= periodStart)),
-    incomplete: !!missing, unconfirmedSubscriptions: missing, invoiceConflicts: 0, unknownInvoices: 0, attention };
+    const plan = planDefinitions.find(p => p.id === sub?.planId);
+    const due = overdue.filter(row => row.tenantId === tenant.id).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!));
+    const reasons = new Set<FollowUpReason>();
+    if (due.length) reasons.add("overdue");
+    if (sub?.access.reason) reasons.add(sub.access.reason);
+    if (exceptions.some(i => i.tenantId === tenant.id)) reasons.add("invoice_review");
+    if (!currentTerms(tenant, sub, plan)) {
+      reasons.add(sub ? "legacy_terms" : "missing_subscription");
+      unconfirmedSubscriptions++;
+    } else if (!plan?.active) reasons.add("retired_plan");
+    if (sub && estimated(tenant, sub, plan)) {
+      activeSubscriptions++;
+      if (sub.billingInterval === "yearly") annual += Math.round(sub.rate! * 100);
+      else monthly += Math.round(sub.rate! * 100);
+    }
+    if (reasons.size) attention.push({ tenantId: tenant.id, name: tenant.name, nameAr: tenant.nameAr,
+      companyCode: tenant.companyCode ?? "", reasons: [...reasons], access: sub?.access.mode ?? "review",
+      deadline: sub?.access.mode === "grace" ? sub.graceDate : sub?.periodEnd, oldestDue: due[0]?.dueDate, overdue: sum(due) });
+  }
+  attention.sort((a, b) => (a.oldestDue || a.deadline || "9999").localeCompare(b.oldestDue || b.deadline || "9999"));
+  return {
+    asOf: today, periodStart, timezone: "Asia/Hebron", currency: "ILS", companies: tenants.length, activeSubscriptions,
+    monthlyEstimate: (monthly + Math.round(annual / 12)) / 100,
+    issued: sum(issued), issuedCount: issued.length, overdue: sum(overdue), overdueCount: overdue.length, collected,
+    incomplete: !!unconfirmedSubscriptions || exceptions.length > 0, unconfirmedSubscriptions,
+    invoiceConflicts: exceptions.filter(row => row.conflict).length, unknownInvoices: exceptions.filter(row => !row.conflict).length, attention,
+  };
 }

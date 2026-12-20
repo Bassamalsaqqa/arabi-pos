@@ -1,3 +1,4 @@
+import type { PlatformAuditAction, PlatformAuditLog, PlatformAuditTargetType, PlatformInvoice } from "./index";
 import type { PlanDefinition, Store, User, Tenant, SubscriptionAccess, TenantBillingStatus, TenantPlan, TenantStatus } from "./index";
 
 export interface AdminUser { id: string; name: string; email: string }
@@ -69,9 +70,66 @@ export type PlanUpdate = Partial<Omit<PlanDefinition, "id" | "code" | "revision"
   reason: string; revision: number;
 };
 export type SubscriptionChange = { reason: string; revision: number } & (
-  | { operation: "renew" | "change-plan"; planId: string; planRevision: number; rate: number; billingInterval: BillingInterval }
+  | { operation: "renew" | "change-plan"; expectedPeriodStart?: string; expectedPeriodEnd?: string; expectedEarly?: boolean; planId: string; planRevision: number; rate: number; billingInterval: BillingInterval }
   | { operation: "edit"; billingStatus?: Exclude<TenantBillingStatus, "paused">; graceEndsAt?: string | null; manualNote?: string }
   | { operation: "extend"; currentPeriodEndsAt: string }
   | { operation: "pause" | "resume" | "cancel" }
 );
 export type TermsAction = SubscriptionChange["operation"];
+
+export type PlatformMethod = "bank" | "cash" | "card" | "other";
+export interface InvoiceInput {
+  tenantId: string;
+  subscriptionId: string;
+  termsVersion: number;
+  rate: number;
+  amount: number;
+  currency: "ILS";
+  billingInterval: BillingInterval;
+  periodStart: string;
+  periodEnd: string;
+  dueDate: string;
+  note?: string;
+  overrideReason?: string;
+  replacesInvoiceId?: string;
+  replacesRevision?: number;
+  correctionReason?: string;
+}
+
+interface FullPayment { amount: number; paymentReference: string; paymentMethod: PlatformMethod }
+export type InvoiceChange = { revision: number } & (
+  | ({ operation: "pay"; paidAt: string; reversalId?: string } & FullPayment)
+  | ({ operation: "refund"; refundedAt: string; reason: string; confirmed: true } & FullPayment)
+  | { operation: "void" | "reverse-payment"; reason: string }
+);
+
+export interface InvoiceEvent {
+  id: string;
+  kind: "issued" | "payment_review" | "payment" | "payment_reversed" | "legacy_payment_removed" | "refund" | "void";
+  date: string;
+  recordedAt: string;
+  actorAdminId: string | null;
+  amount: number;
+  currency: string;
+  method?: string | null;
+  reference?: string | null;
+  reason?: string | null;
+  relatedPaymentId?: string | null;
+}
+export interface InvoiceDetails extends PlatformInvoice {
+  priorPayment?: { reversalId: string; date: string; method: PlatformMethod; reference: string } | null;
+  note?: string | null;
+  paymentReference?: string | null;
+  overrideReason?: string | null;
+  replacedById?: string | null;
+  events: InvoiceEvent[];
+}
+export interface ActivityFilters {
+  action?: PlatformAuditAction | "all";
+  targetType?: PlatformAuditTargetType | "all";
+  targetId?: string;
+  tenantId?: string;
+  limit?: number;
+  before?: string;
+}
+export interface ActivityPage { rows: PlatformAuditLog[]; nextCursor: string | null }
