@@ -1066,6 +1066,8 @@ export interface CustomerDebt {
   currency?: string | null;
   operatorName?: string;
   branchName?: string;
+  branchNameAr?: string | null;
+  branchTimezone?: string | null;
   originalReference?: string;
   historicalIdentity?: boolean;
   method?: CustomerPaymentInput["method"];

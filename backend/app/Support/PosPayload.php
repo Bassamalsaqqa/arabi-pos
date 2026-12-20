@@ -64,6 +64,7 @@ class PosPayload
             'id' => $movement->id, 'storeId' => $movement->store_id, 'customerId' => $movement->customer_id,
             'customerName' => $snapshot['customerName'] ?? $movement->customer?->name,
             'operatorName' => $snapshot['operatorName'] ?? null, 'branchName' => $snapshot['branchName'] ?? null,
+            'branchNameAr' => $snapshot['branchNameAr'] ?? null, 'branchTimezone' => $snapshot['branchTimezone'] ?? null,
             'historicalIdentity' => ! $snapshot, 'originalReference' => $snapshot['originalReference'] ?? null,
             'type' => $movement->type, 'currency' => $movement->currency,
             'amount' => $movement->amount, 'orderId' => $movement->order_id,

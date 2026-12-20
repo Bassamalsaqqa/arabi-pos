@@ -1,7 +1,8 @@
 import { collectionReturns, returnable, returnPending } from "./collectionReturns.mock";
 import type { Customer, CustomerAccount, CustomerDebt, CustomerDebtAging, CustomerInput, CustomerOpeningInput, PageResult, CustomerPaymentInput } from "@/types";
 import { cashSessions, customers, customerDebts, customerStoreCreditMovements, orders } from "./mockData";
-import { getCurrentStoreId, ok, uid } from "./_utils";
+import { getCurrentStore, getCurrentStoreId, ok, uid } from "./_utils";
+import { defaultTimeZone } from "@/utils/storeTime";
 
 export const customerDebtsApi = {
   page: async ({ search, includeArchived, cursor }: { search: string; includeArchived: boolean; cursor?: string }): Promise<PageResult<Customer>> => {
@@ -84,8 +85,11 @@ function entry(id: string, data: Pick<CustomerDebt, "amount" | "type"> & Partial
   const balance = Math.round(customer.totalDebt * 100) + (data.type === "charge" ? 1 : -1) * Math.round(data.amount * 100);
   if (balance < 0) throw new Error("customer/overpayment");
   const prefix = data.source === "opening" ? "OB-" : data.reversalOfId ? "CR-" : "CP-";
+  const store = getCurrentStore();
   const movement: CustomerDebt = {
     ...data, id: uid("d"), storeId, customerId: id, customerName: customer.name, balanceAfter: balance / 100,
+    branchName: store?.name, branchNameAr: store?.nameAr || null,
+    branchTimezone: store?.settings?.localization.timezone ?? defaultTimeZone,
     referenceNumber: prefix + String(customerDebts.filter(row => row.storeId === storeId).length + 1).padStart(6, "0"),
     createdAt: new Date().toISOString(),
   };

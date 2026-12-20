@@ -158,6 +158,7 @@ final class CustomerPaymentController extends Controller
             }
             $receipt = [
                 'customerName' => $customer->name, 'operatorName' => $user->name, 'branchName' => $store->name,
+                'branchNameAr' => $store->name_ar, 'branchTimezone' => StoreTime::timezone($store),
                 'originalReference' => $original?->reference_number,
                 'invoices' => $collect ? $this->accounts->collectionSources($customer, $amount) : [],
             ];

@@ -535,6 +535,7 @@ class DrawerAccountingTest extends TestCase
         $owner->update(['name' => 'Ali']);
         $store->update(['name' => 'New', 'settings' => ['payments' => ['cardEnabled' => false, 'cashEnabled' => false]]]);
         $this->postJson($url, $payload)->assertOk()->assertJsonPath('data.customerName', 'Sam')->assertJsonPath('data.operatorName', 'Owner')
+            ->assertJsonPath('data.branchNameAr', null)->assertJsonPath('data.branchTimezone', StoreTime::DEFAULT_TIMEZONE)
             ->assertJsonPath('data.branchName', 'Store')->assertJsonPath('data.id', $receipt['id']);
         $this->postJson($url.'/'.$receipt['id'].'/reprints')->assertOk();
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'customer_debt.reprint_requested', 'target_id' => $receipt['id']]);
@@ -542,6 +543,56 @@ class DrawerAccountingTest extends TestCase
         $this->withHeader('Idempotency-Key', 'disabled-card')->postJson($url, ['method' => 'card', 'terminalConfirmed' => true, 'amount' => 10])->assertUnprocessable();
         $this->assertSame(1, $customer->debtMovements()->count());
         $this->assertDatabaseCount('cash_drawer_events', 2);
+    }
+
+    public function test_collection_and_reversal_each_keep_the_branch_names_and_timezone_at_posting(): void
+    {
+        [$store, , $token] = $this->fixture();
+        $customer = $store->customers()->create(['name' => 'Sam', 'active' => true, 'total_debt' => 20]);
+        $account = "/api/v1/customers/{$customer->id}";
+        $session = $this->openSession($token)['id'];
+        $store->update(['name_ar' => 'المتجر', 'settings' => ['localization' => ['timezone' => 'Asia/Hebron']]]);
+        $payment = ['method' => 'cash', 'amount' => 6.25, 'cashSessionId' => $session];
+        $payKey = ['Idempotency-Key' => 'receipt-payment'];
+        $paid = $this->postJson($account.'/payments', $payment, $payKey)->assertCreated()
+            ->assertJsonPath('data.branchName', 'Store')->assertJsonPath('data.branchNameAr', 'المتجر')
+            ->assertJsonPath('data.branchTimezone', 'Asia/Hebron')->assertJsonPath('data.balanceAfter', 13.75)->json('data');
+
+        $store->update(['name' => 'Market', 'name_ar' => 'السوق', 'settings' => ['localization' => ['timezone' => 'Asia/Dubai']]]);
+        $path = $account.'/payments/'.$paid['id'];
+        $reverseKey = ['Idempotency-Key' => 'receipt-return'];
+        $reason = ['reason' => 'Wrong customer', 'expectedRegisterId' => null];
+        $claim = $this->postJson($path.'/reserve-return', $reason, $reverseKey)->assertCreated()->json('data.id');
+        $confirmation = $reason + ['claimId' => $claim, 'fundsReturned' => true];
+        $reversed = $this->postJson($path.'/reverse', $confirmation, $reverseKey)->assertCreated()
+            ->assertJsonPath('data.branchName', 'Market')->assertJsonPath('data.branchNameAr', 'السوق')
+            ->assertJsonPath('data.branchTimezone', 'Asia/Dubai')->assertJsonPath('data.originalReference', $paid['referenceNumber'])
+            ->assertJsonPath('data.amount', 6.25)->assertJsonPath('data.balanceAfter', 20)->json('data');
+
+        $store->update(['name' => 'New', 'name_ar' => 'الجديد', 'settings' => ['localization' => ['timezone' => 'UTC']]]);
+        $this->postJson($account.'/payments', $payment, $payKey)->assertOk()->assertJson(['data' => $paid]);
+        $this->postJson($path.'/reverse', $confirmation, $reverseKey)->assertOk()->assertJson(['data' => $reversed]);
+        $history = collect($this->getJson($account)->assertOk()->assertJsonCount(2, 'data.movements')->json('data.movements'))->keyBy('id');
+        $this->assertSame($paid, $history[$paid['id']]);
+        $this->assertSame($reversed, $history[$reversed['id']]);
+        $this->assertDatabaseCount('cash_drawer_events', 3);
+    }
+
+    public function test_older_collection_snapshot_does_not_borrow_current_branch_details(): void
+    {
+        [$store, , $token] = $this->fixture();
+        $store->update(['name_ar' => 'السوق', 'settings' => ['localization' => ['timezone' => 'Asia/Dubai']]]);
+        $customer = $store->customers()->create(['name' => 'Mona', 'active' => true]);
+        $customer->debtMovements()->create([
+            'store_id' => $store->id, 'source' => 'collection', 'type' => 'payment', 'method' => 'transfer',
+            'amount' => 10, 'balance_after' => 0, 'reference_number' => 'CP-000001',
+            'receipt_snapshot' => ['customerName' => 'Sam', 'operatorName' => 'Owner', 'branchName' => 'Old store', 'invoices' => []],
+        ]);
+
+        $this->withToken($token)->getJson("/api/v1/customers/{$customer->id}/debts")->assertOk()
+            ->assertJsonPath('data.0.customerName', 'Sam')->assertJsonPath('data.0.branchName', 'Old store')
+            ->assertJsonPath('data.0.branchNameAr', null)->assertJsonPath('data.0.branchTimezone', null)
+            ->assertJsonPath('data.0.historicalIdentity', false);
     }
 
     public function test_replaying_an_opening_after_close_never_reopens_the_drawer(): void
