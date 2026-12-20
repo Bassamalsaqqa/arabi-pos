@@ -129,3 +129,60 @@ test("matching a previously paid invoice leaves transferable supplier credit wit
   await expect(page.getByText("Credits applied")).toBeVisible();
   expect(await accessibilityFailures(page)).toEqual([]);
 });
+
+for (const returning of [false, true]) {
+  test("an acknowledged partial " + (returning ? "return" : "receipt") + " cannot post twice after reconnect", async ({ request, page }) => {
+    const { headers, session } = await shop(request, "blank");
+    const post = async (path: string, data: object) => {
+      const result = await request.post(base + path, { data, headers: { ...headers, "Idempotency-Key": crypto.randomUUID() } });
+      expect(result.ok(), await result.text()).toBeTruthy();
+      return (await result.json()).data;
+    };
+    const supplier = await post("/suppliers", { name: "Nablus" });
+    const product = await post("/products", { name: "Coffee", price: 8, unit: "piece", trackStock: true, barcode: "000041", stockQty: 0 });
+    const order = await post("/purchase-orders", { supplierId: supplier.id, items: [{ productId: product.id, quantity: 6, unitCost: 4 }] });
+    const path = "/purchase-orders/" + order.id;
+    await post(path + "/send", {});
+    if (returning) await post(path + "/receipts", { supplierInvoiceNumber: "test1", createBill: true, billTotal: 24,
+      items: [{ itemId: order.items[0].id, acceptedQuantity: 6, unitCost: 4, backorderedQuantity: 0, rejectedQuantity: 0, damagedQuantity: 0 }] });
+    await visit(page, session.token, "/purchase-orders?purchase=" + order.id);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button(returning ? "Return to supplier" : "Receive delivery").click();
+    const quantity = page.getByRole("textbox", { name: returning ? /Return quantity.*Coffee/ : /Accepted.*Coffee/ });
+    await quantity.fill("2");
+    if (returning) await page.getByLabel("Reason for return").fill("Broken bags");
+    const commands: { key: string; data: string }[] = [];
+    const endpoint = path + (returning ? "/returns" : "/receipts");
+    await page.route("**" + endpoint, async route => {
+      const sent = route.request();
+      commands.push({ key: sent.headers()["idempotency-key"], data: sent.postData()! });
+      if (commands.length !== 1) return route.continue();
+      const result = await route.fetch();
+      expect(result.status()).toBe(201);
+      await route.abort("failed");
+    });
+    const confirm = button(returning ? "Confirm return" : "Confirm delivery");
+    await confirm.click();
+    await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+    const reloaded = page.waitForResponse(r => r.url().endsWith(path) && r.request().method() === "GET", { timeout: 8000 });
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+    });
+    expect((await reloaded).ok()).toBeTruthy();
+    await expect(confirm).toBeEnabled();
+    await expect(quantity).toBeDisabled();
+    const replayed = page.waitForResponse(r => r.url().endsWith(endpoint));
+    await confirm.click();
+    expect((await replayed).status()).toBe(200);
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toEqual(commands[1]);
+    const saved = await request.get(base + path, { headers });
+    const data = (await saved.json()).data;
+    expect(data.receipts).toHaveLength(1);
+    expect(data.returns).toHaveLength(returning ? 1 : 0);
+    if (returning) expect(data.receipts[0].bill.remainingAmount).toBe(16);
+    const lookup = await request.get(base + "/products/find-by-code?code=000041", { headers });
+    expect((await lookup.json()).data.stockQty).toBe(returning ? 4 : 2);
+  });
+}

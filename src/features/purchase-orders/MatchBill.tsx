@@ -32,7 +32,7 @@ export function MatchBill({ order, receipt, onCancel, onSaved }: PurchaseEdit & 
     }), onSaved);
   return <>
     <PageHeader title={t("purchase.linkBill")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} />
-    <fieldset disabled={save.isPending} className="grid min-w-0 gap-4 text-sm">
+    <fieldset disabled={save.locked} className="grid min-w-0 gap-4 text-sm">
       {!invoices.isSuccess ? <QueryState query={invoices} /> : <>
         {!!matching?.length && <label className="grid min-w-0 gap-1">{t("purchase.linkExisting")}
           <NativeSelect value={bill?.id || ""} onChange={e => choose(e.target.value)}>
@@ -51,7 +51,7 @@ export function MatchBill({ order, receipt, onCancel, onSaved }: PurchaseEdit & 
       </>}
     </fieldset>
     <DocumentBar label={t(bill ? "purchase.linkExisting" : "purchase.recordBill")} busy={save.isPending}
-      disabled={!invoiceNumber || !!duplicate || !invoices.isSuccess || invoices.isFetching} onConfirm={() => save.mutate()} onCancel={onCancel}
+      disabled={!save.retryOnly && (!invoiceNumber || !!duplicate || !invoices.isSuccess || invoices.isFetching)} onConfirm={() => save.mutate()} onCancel={onCancel}
       error={save.error ? t(purchaseError(save.error)) : duplicate ? t("ledger.duplicate") : undefined}>
       <span>{t("purchase.net")}</span><bdi className="num text-xl font-bold">{money(receipt.netAmount)}</bdi>
     </DocumentBar>

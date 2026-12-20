@@ -63,7 +63,7 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
   }
   return <>
     <PageHeader title={order ? order.orderNumber : t("purchase.new")} divider={false} />
-    <fieldset className="min-w-0 space-y-4" disabled={save.isPending}>
+    <fieldset className="min-w-0 space-y-4" disabled={save.locked}>
       <div className="grid min-w-0 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
         <label className="grid min-w-0 gap-1 text-sm font-medium">{t("bills.supplier")}
           <NativeSelect value={supplier} onChange={e => choose(e.target.value)} disabled={!suppliers.isSuccess}>

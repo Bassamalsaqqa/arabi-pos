@@ -41,7 +41,7 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
         <DialogTitle>{t(`transfer.${action}`)}</DialogTitle>
         <DialogDescription>{branch(transfer, locale)} · <bdi>{transfer.transferNumber}</bdi></DialogDescription>
       </DialogHeader>
-      <fieldset disabled={save.isPending} className="min-w-0 space-y-3 text-sm">
+      <fieldset disabled={save.locked} className="min-w-0 space-y-3 text-sm">
         {discrepancy && selected ? <>
           {choices.length > 1 ? <label className="block">{t("transfer.product")}
             <NativeSelect value={id} onChange={e => { setId(e.target.value); setText(""); }}>

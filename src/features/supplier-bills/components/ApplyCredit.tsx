@@ -30,18 +30,18 @@ export function ApplyCredit({ bill, credits, onClose }: { bill: SupplierBill; cr
         <DialogDescription>{[bill.supplierName, bill.invoiceNumber].filter(Boolean).join(" · ")}<br />{t("supplier.applyNote")}</DialogDescription>
       </DialogHeader>
       <label className="grid min-w-0 gap-1 text-sm font-medium">{t("supplier.creditFrom")}
-        <NativeSelect disabled={save.isPending} value={id} onChange={e => { setId(e.target.value); setDraft(undefined); }}>
+        <NativeSelect disabled={save.locked} value={id} onChange={e => { setId(e.target.value); setDraft(undefined); }}>
           {credits.map(c => <option key={c.id} value={c.id}>{c.invoiceNumber} · {money(c.available)}</option>)}
         </NativeSelect>
       </label>
-      <label>{t("common.amount")}<AmountInput disabled={save.isPending} value={draft ?? limit.toFixed(2)} onValueChange={setDraft} /></label>
+      <label>{t("common.amount")}<AmountInput disabled={save.locked} value={draft ?? limit.toFixed(2)} onValueChange={setDraft} /></label>
       {valid ? <div className="flex flex-wrap justify-between gap-1 rounded-lg bg-muted p-3">
         {t("supplier.afterCredit")}<bdi className="num font-bold">{money((minor(bill.remainingAmount) - minor(amount)) / 100)}</bdi>
       </div> : amount != null && amount > limit ? <p role="alert" className="text-destructive">{t("ledger.invalidBalance")}</p> : null}
       {save.isError && <p role="alert" className="text-destructive">{explain(save.error)}</p>}
       <DialogFooter>
         <Button disabled={save.isPending} variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-        <Button size="lg" disabled={save.isPending || !valid} onClick={() => save.mutate()}>{t("common.confirm")}</Button>
+        <Button size="lg" disabled={save.isPending || (!valid && !save.retryOnly)} onClick={() => save.mutate()}>{t("common.confirm")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

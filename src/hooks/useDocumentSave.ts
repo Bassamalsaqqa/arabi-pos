@@ -1,14 +1,28 @@
+import { useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
+import { ApiError } from "@/services/http";
+import { runtimeConfig } from "@/config/env";
 
-/** A deliberate retry can recover immediately after a missed acknowledgement. */
+/** A reconnect can refetch the document between a lost response and a deliberate retry. */
 export function useDocumentSave<T>(submit: () => Promise<T>, onSuccess: (value: T) => void) {
   const network = useNetworkStatus();
-  return useMutation({
+  const retry = useRef<() => Promise<T>>();
+  const save = useMutation({
     mutationFn: async () => {
       if (network.status === "offline") await network.retry();
-      return submit();
+      const request = retry.current ?? submit;
+      try {
+        const value = await request();
+        retry.current = undefined;
+        return value;
+      } catch (error) {
+        const rejected = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
+        retry.current = runtimeConfig.apiMode === "remote" && !rejected ? request : undefined;
+        throw error;
+      }
     },
     onSuccess,
   });
+  return { ...save, locked: save.isPending || !!retry.current, retryOnly: !!retry.current };
 }

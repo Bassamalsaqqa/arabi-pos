@@ -87,11 +87,15 @@ export default function InventoryTransfersPage() {
   </PageContainer>;
 }
 
-function TransferDetail({ transfer, stores, onCancel, refresh, onSaved }: EditTransfer & { stores: Store[]; refresh: () => void }) {
+function TransferDetail({ transfer: latest, stores, onCancel, refresh, onSaved }: EditTransfer & { stores: Store[]; refresh: () => void }) {
   const { t, locale } = useI18n();
   const { store } = useStore();
-  const [task, setTask] = useState<Decision | "edit" | "receive">();
-  const edit = { transfer, onCancel: () => setTask(undefined), onSaved: (record: InventoryTransfer) => { setTask(undefined); onSaved(record); } };
+  type Task = Decision | "edit" | "receive";
+  const [active, setActive] = useState<{ task: Task; transfer: InventoryTransfer }>();
+  const task = active?.task;
+  const transfer = active?.transfer ?? latest;
+  const setTask = (next?: Task) => setActive(next && { task: next, transfer: latest });
+  const edit = { transfer, onCancel: () => { setTask(); refresh(); }, onSaved: (record: InventoryTransfer) => { setTask(undefined); onSaved(record); } };
   if (task === "edit") return <DraftTransfer {...edit} stores={stores} />;
   if (task === "receive") return <ReceiveTransfer {...edit} />;
   const inbound = transfer.direction === "inbound";

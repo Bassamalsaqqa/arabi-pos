@@ -87,12 +87,15 @@ export default function PurchaseOrdersPage() {
 
 type Task = "draft" | "receive" | "cancel" | "close" | { action: "pay" | "bill" | "return"; receipt: PurchaseReceipt };
 
-function PurchaseDetail({ order, onCancel, onSaved, refresh }: PurchaseEdit & { refresh: () => void }) {
+function PurchaseDetail({ order: latest, onCancel, onSaved, refresh }: PurchaseEdit & { refresh: () => void }) {
   const { t, locale } = useI18n();
-  const [task, setTask] = useState<Task>();
+  const [active, setActive] = useState<{ task: Task; order: PurchaseOrder }>();
+  const task = active?.task;
+  const order = active?.order ?? latest;
+  const setTask = (next?: Task) => setActive(next && { task: next, order: latest });
   const [reason, setReason] = useState("");
   const done = () => { setTask(undefined); setReason(""); };
-  const edit = { order, onCancel: done, onSaved: (updated: PurchaseOrder) => { done(); onSaved(updated); } };
+  const edit = { order, onCancel: () => { done(); refresh(); }, onSaved: (updated: PurchaseOrder) => { done(); onSaved(updated); } };
   const post = useMutation({
     mutationFn: (action: "send" | "cancel" | "close") => action === "send"
       ? api.purchaseOrders.send(order.id, order.revision)

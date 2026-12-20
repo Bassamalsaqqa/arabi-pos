@@ -46,7 +46,7 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
   }, onSaved);
   return <>
     <PageHeader title={transfer?.transferNumber ?? t("transfer.new")} divider={false} />
-    <fieldset disabled={save.isPending} className="min-w-0 space-y-4">
+    <fieldset disabled={save.locked} className="min-w-0 space-y-4">
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <label className="min-w-0">{t("transfer.destination")}
           <NativeSelect value={destination} onChange={e => setDestination(e.target.value)}>
@@ -95,7 +95,7 @@ export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
   }), onSaved);
   return <>
     <PageHeader title={t("transfer.receive")} subtitle={<><bdi>{branch(transfer, locale)}</bdi> · <bdi>{transfer.transferNumber}</bdi></>} divider={false} />
-    <fieldset className="min-w-0 space-y-4" disabled={save.isPending}>
+    <fieldset className="min-w-0 space-y-4" disabled={save.locked}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{t("transfer.counted")}</p>
         <Button variant="outline" onClick={() => setAmounts(Object.fromEntries(rows.map(({ item }) => [item.id, String(item.receivableQuantity)])))}>

@@ -46,7 +46,27 @@ for (const locale of ["ar", "en"] as const) {
     await expect(receive).toBeDisabled();
     await amount.fill("3");
     await check("receive");
-    await receive.click();
+    if (ar) {
+      const keys: string[] = [];
+      await page.route("**/inventory-transfers/*/receipts", async route => {
+        keys.push(route.request().headers()["idempotency-key"]);
+        if (keys.length > 1) return route.continue();
+        expect((await route.fetch()).status()).toBe(201);
+        return route.abort("failed");
+      });
+      await receive.click();
+      await expect(main.getByRole("alert")).toBeVisible();
+      const refreshed = page.waitForResponse(r => r.request().method() === "GET" && r.url().includes("/inventory-transfers/"));
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("offline"));
+        window.dispatchEvent(new Event("online"));
+      });
+      expect((await refreshed).ok()).toBeTruthy();
+      await expect(amount).toBeDisabled();
+      await receive.click();
+      await expect.poll(() => keys.length).toBe(2);
+      expect(keys[0]).toBe(keys[1]);
+    } else await receive.click();
     await expect(main).toContainText(ar ? "استلام جزئي" : "Partly received");
     await check("partial");
     await button(ar ? "تسجيل فرق" : "Record discrepancy").click();
