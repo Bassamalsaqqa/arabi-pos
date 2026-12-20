@@ -27,6 +27,7 @@ interface RefundDialogProps {
   sessionId?: string;
   cashierId?: string;
   managerRequired?: boolean;
+  onCheckpoint: (input: CreateRefundInput, quote: RefundQuote) => boolean;
   onSubmit: (input: CreateRefundInput, quote: RefundQuote) => void;
   submitting?: boolean;
   failure?: string;
@@ -37,7 +38,7 @@ export function RefundDialog(props: RefundDialogProps) {
   return <ReturnForm key={props.order.id} {...props} order={props.order} />;
 }
 
-function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onSubmit, submitting, failure }: RefundDialogProps & { order: Order }) {
+function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onSubmit, onCheckpoint, submitting, failure }: RefundDialogProps & { order: Order }) {
   const { t, locale } = useI18n();
   const { store } = useStore();
   const money = useMoney();
@@ -116,7 +117,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
           <DialogTitle>{t("orders.refundDialog.title")} · <bdi className="num">{order.receiptNumber}</bdi></DialogTitle>
           <DialogDescription>{t("orders.refundDialog.selectItems")}</DialogDescription>
         </DialogHeader>
-        <fieldset disabled={submitting} className="min-w-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-2">
+        <fieldset disabled={submitting || verified.terminalConfirmed} className="min-w-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-2">
           {!sessionId && <p role="alert">{t("orders.refundDialog.requireSession")}</p>}
           {returned.isError ? <Button variant="outline" onClick={() => void returned.refetch()}>{t("orders.refundDialog.reload")}</Button>
             : returned.isPending ? <p role="status">{t("common.loading")}</p>
@@ -198,7 +199,10 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
               onClick={() => void candidates.fetchNextPage()}>{t("history.more")}</Button>}
             {candidates.isError && <Button variant="outline" onClick={() => void candidates.refetch()}>{t("common.retry")}</Button>}
           </div>}
-          {card && result && <TerminalConfirmation refund value={verified} onChange={v => setTerminal({ ...v, quoteId: result.quoteId })} />}
+          {card && result && input && <TerminalConfirmation refund value={verified} onChange={v => {
+            if (v.terminalConfirmed && !onCheckpoint({ ...input, ...v, quoteId: result.quoteId }, result)) return;
+            setTerminal({ ...v, quoteId: result.quoteId });
+          }} />}
         </fieldset>
         <div className="space-y-2 border-t pt-3">
           {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}

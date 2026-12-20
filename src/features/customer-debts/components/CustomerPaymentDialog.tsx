@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { useAuth } from "@/app/AuthProvider";
+import { useTenderWriter } from "@/hooks/useTenderRecord";
+import type { TenderDraft } from "@/services/savedTender";
 import { useStore } from "@/app/StoreProvider";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -33,6 +36,10 @@ export function CustomerPaymentDialog({ action, onClose, onRecorded }: {
   const { refresh, explain } = useLedger();
   const { customer } = action;
   const opening = action.type === "opening";
+  const { register } = useAuth();
+  const tender = useTenderWriter(opening ? undefined : customer.id);
+  const devices = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, enabled: !opening, staleTime: 0 });
+  const wrongRegister = !!devices.data?.length && !devices.data.some(device => device.active && device.id === register?.id);
   const reversal = action.type === "reverse" ? action.original : null;
   const settings = store?.settings?.payments;
   const methods = (["cash", "card", "transfer"] as const).filter(m => m === "transfer" || settings?.[m === "cash" ? "cashEnabled" : "cardEnabled"] !== false);
@@ -41,6 +48,7 @@ export function CustomerPaymentDialog({ action, onClose, onRecorded }: {
   const [note, setNote] = useState("");
   const [reference, setReference] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [locked, lock] = useState(false);
   const today = storeDay(store?.settings?.localization.timezone);
   const [day, setDay] = useState(today);
   const amount = reversal?.amount ?? readMoney(draft);
@@ -49,25 +57,39 @@ export function CustomerPaymentDialog({ action, onClose, onRecorded }: {
   const session = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, enabled: cash, staleTime: 0 });
   const title = t(opening ? "ledger.opening" : reversal ? "ledger.reversal" : "debts.recordPayment");
   const needsConfirmation = !!reversal || (!opening && method === "card");
-  const valid = amount != null && amount > 0 && balance >= 0 && (!needsConfirmation || confirmed) &&
+  const ready = !!(amount != null && amount > 0 && balance >= 0 &&
+    (opening || (tender.ready && devices.isSuccess && !wrongRegister)) &&
     (!cash || (session.isSuccess && !session.isFetching && session.data && (!reversal || session.data.id === reversal.cashSessionId))) &&
-    (!opening || (day && day <= today)) && (!(opening || reversal) || note.trim());
+    (!opening || (day && day <= today)) && (!(opening || reversal) || note.trim()));
+  const valid = ready && (!needsConfirmation || confirmed);
+  const terminal = method === "card" ? { terminalConfirmed: true, terminalReference: reference.trim() || undefined } : {};
+  const expectedRegisterId = register?.id ?? null;
+  const collect = { amount: amount ?? 0, method, cashSessionId: cash ? session.data?.id : undefined,
+    note: note.trim() || undefined, expectedRegisterId, ...terminal };
+  const reverse = { reason: note.trim(), expectedRegisterId, ...terminal };
+  const record: TenderDraft = {
+    kind: reversal ? "reversal" : "collection", subjectId: customer.id, number: reversal?.referenceNumber,
+    cashSessionId: collect.cashSessionId ?? null,
+    path: "customers/" + customer.id + "/payments" + (reversal ? "/" + reversal.id + "/reverse" : ""),
+    body: reversal ? reverse : collect,
+    parts: [{ method, amount: collect.amount, ...terminal }],
+  };
   const post = useMutation({
+    networkMode: "always", gcTime: 0,
     mutationFn: async () => {
       if (!valid || !amount) throw new Error("invalid");
       if (opening) return api.customerDebts.opening(customer.id, { amount, effectiveDate: day, note: note.trim() });
-      const terminal = method === "card" ? { terminalConfirmed: true, terminalReference: reference.trim() || undefined } : {};
-      if (reversal) return api.customerDebts.reverse(customer.id, reversal.id, { reason: note.trim(), ...terminal });
-      return api.customerDebts.recordPayment(customer.id, {
-        amount, method, cashSessionId: cash ? session.data?.id : undefined, note: note.trim() || undefined, ...terminal,
-      });
+      const key = tender.submit(record);
+      if (key) lock(true);
+      return reversal ? api.customerDebts.reverse(customer.id, reversal.id, reverse, key)
+        : api.customerDebts.recordPayment(customer.id, collect, key);
     },
-    onSuccess: movement => { void refresh(); onRecorded(movement); },
+    onSuccess: movement => { if (!opening) tender.finish(); void refresh(); onRecorded(movement); },
   });
 
   return (
     <Dialog open onOpenChange={next => !next && !post.isPending && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[94dvh] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{opening ? t("ledger.openingHelp") : customer.name}</DialogDescription>
@@ -76,6 +98,10 @@ export function CustomerPaymentDialog({ action, onClose, onRecorded }: {
           <span>{opening ? customer.name : reversal ? reversal.referenceNumber : t("debts.balance")}</span>
           <bdi className="num text-xl font-bold">{money(reversal?.amount ?? customer.totalDebt)}</bdi>
         </div>
+        {!opening && devices.isError && <QueryState query={devices} />}
+        {wrongRegister && <Link to="/cash-sessions" className="font-semibold text-primary underline">{t("pos.checkRegister")}</Link>}
+        {tender.ready === false && <Link to="/cash-sessions" className="font-semibold text-primary underline">{t("tender.reconcile")}</Link>}
+        <fieldset className="grid min-w-0 gap-4" disabled={locked || post.isPending || !tender.ready || wrongRegister}>
         {!opening && !reversal && <PaymentMethodField methods={methods} value={method}
           onChange={m => { setMethod(m); setConfirmed(false); setReference(""); }} />}
         {cash && (session.isPending || session.isError ? <QueryState query={session} /> :
@@ -99,8 +125,14 @@ export function CustomerPaymentDialog({ action, onClose, onRecorded }: {
           {!opening && !reversal && " (" + t("common.optional") + ")"}
           <Textarea required={!!reversal || opening} rows={2} maxLength={500} value={note} onChange={event => setNote(event.target.value)} />
         </label>
+        </fieldset>
+        {needsConfirmation && !locked && <p className="text-sm text-muted-foreground">{t("tender.noRepeat")}</p>}
         {needsConfirmation && <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
-          <input className="size-5 accent-primary" type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+          <input className="size-5 accent-primary" type="checkbox" checked={confirmed} disabled={!ready || locked} onChange={event => {
+            if (event.target.checked && !tender.checkpoint(record)) return;
+            setConfirmed(event.target.checked);
+            if (event.target.checked) lock(true);
+          }} />
           {t(reversal ? "ledger.returnFunds" : "ledger.received")}
           {reversal && <bdi>{t(`expenses.method.${method}`)}</bdi>}
         </label>}
@@ -109,6 +141,7 @@ export function CustomerPaymentDialog({ action, onClose, onRecorded }: {
             {t(reversal || opening ? "debts.balance" : "ledger.remaining")}<bdi className="num font-bold">{money(balance)}</bdi>
           </div>)}
         {post.isError && <p role="alert" className="text-destructive">{explain(post.error)}</p>}
+        {locked && <Link to="/cash-sessions" className="font-semibold text-primary underline">{t("tender.link")}</Link>}
         <DialogFooter className="sticky bottom-0 bg-card py-2">
           <Button variant="outline" disabled={post.isPending} onClick={onClose}>{t("common.cancel")}</Button>
           <Button size="lg" disabled={!valid || post.isPending} onClick={() => post.mutate()}>

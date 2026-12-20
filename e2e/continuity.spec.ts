@@ -137,3 +137,175 @@ test("a partial card tender can be reconciled during pause without taking the ba
   await expect(page.getByText(/Review received money/)).toHaveCount(0);
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 });
+
+for (const flow of ["collection", "reverse", "refund", "void", "cash", "corrected"] as const) {
+  test("recorded money survives losing the page and the subscription · " + flow, async ({ page, request }) => {
+    const { headers, session, drawer, post, product, owner, stats } = await prepare(request, page);
+    const change = await billing(request, session.tenant.id);
+    const ref = "receipt-" + flow;
+    const dialog = page.getByRole("dialog");
+    const money = page.getByTestId("saved-tender");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const lost = flow === "collection" || flow === "void";
+    const account = flow !== "void" && flow !== "refund";
+    let path = "";
+    let customerId = "";
+    if (account) {
+      const customer = await post("/customers", { name: "A. Test", paymentTermsDays: 7 });
+      customerId = customer.id;
+      await post("/customers/" + customer.id + "/opening-balance", { amount: 44.55, effectiveDate: "2025-01-01", note: "Starting amount" });
+      path = "/customers/" + customer.id + "/payments";
+      if (flow === "reverse") {
+        const paid = await post(path, { amount: 11.55, method: "card", terminalConfirmed: true, terminalReference: "paid-1" });
+        path += "/" + paid.id + "/reverse";
+      }
+      await page.goto("/customer-debts?customer=" + customer.id);
+      if (flow === "reverse") {
+        await button("Reverse payment").click();
+        await dialog.locator("textarea").fill("Incorrect account");
+      } else {
+        await button("Record payment").click();
+        if (flow !== "cash") await dialog.getByRole("button", { name: "Card", exact: true }).click();
+        await dialog.locator("#account-amount").fill("11.55");
+      }
+    } else {
+      const sale = await post("/orders", { cashSessionId: drawer.id, items: [{ productId: product.id, quantity: 1 }],
+        payments: [{ method: "card", amount: 3, terminalConfirmed: true, terminalReference: "paid-1" }] });
+      path = flow === "void" ? "/orders/" + sale.id + "/void" : "/orders/refunds";
+      await page.goto("/orders");
+      await button(flow === "void" ? "Void" : "Return").click();
+      if (flow === "refund") await dialog.getByRole("button", { name: /All remaining/ }).click();
+      else await dialog.getByLabel("Void reason").fill("Incorrect ticket");
+    }
+    if (flow !== "cash") {
+      await dialog.getByLabel(/Terminal reference/).fill(ref);
+      await dialog.getByRole("checkbox", { name: /confirmed|verified|returned/i }).check();
+    }
+    const submit = dialog.getByRole("button", { name: flow === "reverse" ? "Reverse payment" : flow === "refund" ? "Confirm refund" : flow === "void" ? "Confirm void" : "Confirm", exact: true });
+    if (lost) {
+      let written = false;
+      await page.route("**" + path, async route => {
+        const response = await route.fetch();
+        expect(response.ok(),await response.text()).toBeTruthy();
+        written = true;
+        await route.abort("failed");
+      }, { times: 1 });
+      await submit.click();
+      await expect.poll(() => written).toBe(true);
+    }
+    await change("pause");
+    if (flow === "cash") {
+      const rejected = page.waitForResponse(r => r.url().endsWith(path) && r.request().method() === "POST");
+      await submit.click();
+      expect((await rejected).status()).toBe(409);
+    }
+    const stored = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.endsWith(".tender")));
+    expect(stored).toHaveLength(1);
+    expect(stored[0][1]).not.toContain("A. Test");
+    expect(stored[0][1]).not.toContain(owner.password);
+    expect(stored[0][1]).not.toContain("approvalToken");
+    await page.reload();
+    await expect(page.getByTestId("access-notice")).toBeVisible();
+    if (account) await expect(button("Record payment")).toHaveCount(0);
+    await page.getByTestId("saved-tender-link").click();
+    const close = button("Close session");
+    await expect(close).toBeDisabled();
+    await expect(money).toContainText(account ? "11.55" : "3.00");
+    if (flow !== "cash") await expect(money).toContainText(ref);
+    if (lost) {
+      await expect(money).toContainText(account ? "CP-000002" : "R-000001");
+      await expect(money.getByRole("button", { name: "Verify recorded payment" })).toHaveCount(0);
+      await money.getByRole("button", { name: "Done" }).click();
+    } else if (flow === "corrected") {
+      await button("Review tickets on this device").click();
+      await expect(dialog).toContainText(ref);
+      await dialog.getByRole("textbox").fill("Already returned on the terminal");
+      await dialog.getByRole("checkbox").check();
+      await button("Save review").click();
+    } else {
+      await money.getByRole("button", { name: "Verify recorded payment" }).click();
+      await dialog.locator("#settlement-reason").fill("Matched to the original document");
+      await dialog.getByRole("checkbox").check();
+      await dialog.locator("#approval-pin").fill(owner.password);
+      await dialog.getByTestId("approve-verified").click();
+    }
+    await expect(money).toHaveCount(0);
+    await expect(close).toBeEnabled();
+    await page.reload();
+    await expect(close).toBeEnabled();
+    expect(await stats()).toMatchObject({ expectedCash: flow === "cash" ? 11.55 : 0 });
+    if (account) {
+      const result = await request.get(base + "/customers/" + customerId, { headers });
+      const ledger = (await result.json()).data;
+      expect(ledger.customer.totalDebt).toBe(flow === "reverse" || flow === "corrected" ? 44.55 : 33);
+      expect(ledger.movements).toHaveLength(flow === "reverse" ? 3 : flow === "corrected" ? 1 : 2);
+    } else {
+      const stock = await request.get(base + "/products?active=all", { headers });
+      expect((await stock.json()).data.find((row: { id: string }) => row.id === product.id).stockQty).toBe(1);
+    }
+  });
+}
+
+test("a bank transfer submitted during pause stays reviewable in Arabic on the original drawer", async ({ page, request }) => {
+  const { post, session, stats, owner, headers } = await prepare(request, page);
+  const change = await billing(request, session.tenant.id);
+  const customer = await post("/customers", { name: "آية", paymentTermsDays: 14 });
+  await post("/customers/" + customer.id + "/opening-balance", { amount: 15, effectiveDate: "2025-01-01", note: "Opening" });
+  await page.goto("/customer-debts?customer=" + customer.id);
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Record payment", exact: true }).click();
+  await dialog.getByRole("button", { name: "Transfer", exact: true }).click();
+  await dialog.locator("#account-amount").fill("٥٫٤٥");
+  await change("pause");
+  await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(page.getByTestId("saved-tender-link")).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await visit(page, session.token, "/cash-sessions", "ar");
+  const payment = page.getByTestId("saved-tender");
+  await expect(payment).toContainText("حوالة");
+  await expect(payment).toContainText("آية");
+  await expect(payment).toContainText("5.45");
+  const verify = payment.getByRole("button", { name: "التحقّق من الدفعة المسجّلة" });
+  await expect(verify).toBeEnabled();
+  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/drawer-tender-ar.png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await verify.click();
+  await expect(dialog).toContainText("الحوالة");
+  await dialog.locator("#settlement-reason").fill("طابقت الحوالة");
+  await dialog.getByRole("checkbox").check();
+  await dialog.locator("#approval-pin").fill(owner.password);
+  await dialog.getByTestId("approve-verified").click();
+  await expect(payment).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "إغلاق الجلسة", exact: true })).toBeEnabled();
+  const balance = await request.get(base + "/customers/" + customer.id, { headers });
+  expect((await balance.json()).data.customer.totalDebt).toBe(9.55);
+  expect(await stats()).toMatchObject({ expectedCash: 0 });
+});
+
+test("one employee cannot start a second terminal operation in another tab before saving", async ({ page, request, context }) => {
+  const { post, session } = await prepare(request, page);
+  const customers = [];
+  for (const name of ["One", "Two"]) {
+    const customer = await post("/customers", { name, paymentTermsDays: 0 });
+    await post("/customers/" + customer.id + "/opening-balance", { amount: 20, effectiveDate: "2025-01-01", note: "Opening" });
+    customers.push(customer.id);
+  }
+  const next = await context.newPage();
+  await page.goto("/customer-debts?customer=" + customers[0]);
+  await visit(next, session.token, "/customer-debts?customer=" + customers[1]);
+  await page.getByRole("button", { name: "Record payment" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Card" }).click();
+  await dialog.locator("#account-amount").fill("10");
+  await expect(dialog.getByRole("checkbox")).toBeEnabled();
+  await next.getByRole("button", { name: "Record payment" }).click();
+  await expect(next.getByRole("dialog").getByRole("button", { name: "Card" })).toBeDisabled({ timeout: 1800 });
+  await dialog.getByRole("checkbox").check();
+  await expect(dialog.locator("#account-amount")).toBeDisabled();
+  await expect(dialog.getByLabel(/Terminal reference/)).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await next.reload();
+  await expect(next.getByTestId("saved-tender-link")).toBeVisible();
+  await next.getByRole("button", { name: "Record payment" }).click();
+  await expect(next.getByRole("dialog").getByRole("button", { name: "Card" })).toBeDisabled();
+});

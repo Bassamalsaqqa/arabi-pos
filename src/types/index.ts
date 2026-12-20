@@ -382,7 +382,8 @@ export interface CreateCashDrawerEventInput {
 
 export interface TicketIdentity {
   key: string;
-  kind: "sale" | "hold";
+  kind: "sale" | "hold" | "refund" | "void" | "collection" | "reversal";
+  subjectId?: ID;
   cashierId: ID;
   registerId: ID | null;
   cashSessionId: ID | null;
@@ -402,7 +403,7 @@ export interface TicketReview extends TicketIdentity {
   review?: string;
   status: "posted" | "unposted" | "held";
   verified: true;
-  observed: { method: PaymentMethod; amount: number }[];
+  observed: { method: PaymentMethod | "transfer"; amount: number }[];
   reason: string;
 }
 
@@ -978,6 +979,7 @@ export interface CustomerDebtAging {
 }
 
 export interface CustomerPaymentInput {
+  expectedRegisterId?: ID | null;
   amount: number;
   method: "cash" | "card" | "transfer";
   cashSessionId?: ID;
@@ -993,6 +995,7 @@ export interface CustomerOpeningInput {
 }
 
 export interface CollectionReversalInput {
+  expectedRegisterId?: ID | null;
   reason: string;
   terminalConfirmed?: boolean;
   terminalReference?: string;

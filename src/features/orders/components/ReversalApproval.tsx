@@ -32,7 +32,7 @@ async function unchanged(command: Reversal, order: Order) {
       part.method === order.payments[i].method && part.amount === order.payments[i].amount);
 }
 
-export function ReversalApproval({ command, order, busy, error, invalidGrant, retry, onClose, onChanged, onSubmit }: {
+export function ReversalApproval({ command, order, busy, error, invalidGrant, retry, onClose, onChanged, onSubmit, onCheckpoint }: {
   command: Reversal;
   order: Order;
   busy: boolean;
@@ -41,6 +41,7 @@ export function ReversalApproval({ command, order, busy, error, invalidGrant, re
   onClose: () => void;
   onChanged: () => void;
   retry?: () => void;
+  onCheckpoint: (proof: TerminalState) => boolean;
   onSubmit: (token: string, proof?: Partial<TerminalState>) => void;
 }) {
   const { t } = useI18n();
@@ -79,7 +80,7 @@ export function ReversalApproval({ command, order, busy, error, invalidGrant, re
     terminal.terminalConfirmed && t("approval.verified"),
   ].filter(Boolean).join("\n");
   const operation = refund ? { path: "orders/refunds", body: refundBody(command.input) }
-    : { path: "orders/" + command.input.orderId + "/void", body: { reason: command.input.reason } };
+    : { path: "orders/" + command.input.orderId + "/void", body: { reason: command.input.reason, expectedRegisterId: command.input.expectedRegisterId } };
   const submit = (approval: ApprovalGrant) => onSubmit(approval.token, card ? {
     terminalConfirmed: true, terminalReference: terminal.terminalReference.trim() || undefined,
   } : undefined);
@@ -111,7 +112,9 @@ export function ReversalApproval({ command, order, busy, error, invalidGrant, re
         {t(changed ? "approval.changedReceipt" : "approval.cannotVerify")}
       </p>}
       {card && ready && <fieldset disabled={busy || (!!error && terminal.terminalConfirmed)}>
-        <TerminalConfirmation refund={refund} reversal={!refund} value={terminal} onChange={setTerminal} />
+        <TerminalConfirmation refund={refund} reversal={!refund} value={terminal} onChange={proof => {
+          if (!proof.terminalConfirmed || onCheckpoint(proof)) setTerminal(proof);
+        }} />
       </fieldset>}
       {!changed && !check.isPending && (needsApproval || error) && <p role="alert" className="text-sm text-destructive">{needsApproval ? t("approval.expired") : error}</p>}
       <DialogFooter>

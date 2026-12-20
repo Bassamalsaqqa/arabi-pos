@@ -24,7 +24,7 @@ export async function prepare(request: APIRequestContext, page: Page, autoPrint 
   await page.getByRole("button", { name: /^Still water/ }).click();
   await expect(page.locator(".till-lines article")).toHaveCount(1);
   const stats = async () => (await (await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers })).json()).data;
-  return { session, headers, product, stats, post, login, owner };
+  return { session, headers, product, stats, post, login, owner, drawer };
 }
 
 export function pause() {

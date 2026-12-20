@@ -28,24 +28,28 @@ export async function checkBranchTerminals(storeId: string) {
   await Promise.all(keys.map(key => checkClosedTerminal(key.slice(0, -".taking".length))));
 }
 
-export function openTender(scope: string, command: string, ready: (result: boolean) => void) {
+export function openTender(scope: string, command: string, ready: (result: boolean) => void, employeeScope?: string) {
   const key = signal(scope);
+  const actor = employeeScope ? signal(employeeScope + ".payments") : undefined;
   let closed = false;
   let finish: (() => void) | undefined;
   const enter = async () => {
     if (closed) return;
-    if (!navigator.locks && otherTerminal(scope)) return ready(false);
+    if (!navigator.locks && (otherTerminal(scope) || (actor && localStorage.getItem(actor)))) return ready(false);
     localStorage.setItem(key, tab);
     try {
+      if (!navigator.locks && actor) localStorage.setItem(actor, tab);
       if (!canTakeTender(scope, command)) return ready(false);
       await new Promise<void>(resolve => { finish = resolve; ready(true); });
     } finally {
       if (localStorage.getItem(key) === tab) localStorage.removeItem(key);
+      if (!navigator.locks && actor && localStorage.getItem(actor) === tab) localStorage.removeItem(actor);
     }
   };
-  const acquire = navigator.locks
-    ? navigator.locks.request(key, { ifAvailable: true }, lock => lock ? enter() : ready(false))
-    : enter();
+  const bySubject = () => navigator.locks.request(key, { ifAvailable: true }, lock => lock ? enter() : ready(false));
+  const acquire = !navigator.locks ? enter() : actor
+    ? navigator.locks.request(actor, { ifAvailable: true }, lock => lock ? bySubject() : ready(false))
+    : bySubject();
   void acquire.catch(() => { if (!closed) ready(false); });
   const release = () => {
     closed = true;

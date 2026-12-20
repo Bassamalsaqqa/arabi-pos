@@ -1,10 +1,10 @@
+import { branchTenders, finishTender, readTender, type TenderPart } from "./savedTender";
 import type { TicketIdentity } from "@/types";
 import {
   acceptedKey, assignmentKey, branchTickets, completionKey, deviceId, finishHold, holdKey, pendingCheckout, pendingHold,
   pendingKey, readDraft, reviewKey, ticketScope, terminalKey,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
-import type { PendingPayment } from "@/features/pos/types";
 
 export const reviewEvent = "pos:ticket-reviewed";
 
@@ -36,7 +36,7 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
         window.dispatchEvent(new Event("pos:payment-access"));
       }
     },
-    tenders(): PendingPayment[] {
+    tenders(): TenderPart[] {
       ensureCurrent();
       if (pending) return pending.payments;
       if (!draft) return [];
@@ -68,8 +68,22 @@ export function deviceTickets(storeId: string) {
     const name = localStorage.key(i);
     if (name?.startsWith(prefix) && /\.(accepted|pending|hold)$/.test(name)) scopes.add(name.slice(prefix.length, name.lastIndexOf(".")));
   }
-  return Array.from(scopes).map(scope => {
+  const payments: DeviceTicket[] = branchTenders(storeId).map(({ scope, record }) => {
+    const ensureCurrent = () => {
+      if (JSON.stringify(readTender(scope)) !== JSON.stringify(record)) throw new Error("Payment changed");
+    };
+    return {
+      identity: record.identity, ensureCurrent, beginReview: ensureCurrent,
+      tenders() { ensureCurrent(); return record.parts; },
+      finish(id: string) {
+        if (!id) throw new Error("Review missing");
+        ensureCurrent();
+        finishTender(scope, record.identity.key);
+      },
+    };
+  });
+  return payments.concat(Array.from(scopes).map(scope => {
     const [cashier, counter] = scope.split(".");
     return candidate(storeId, cashier, counter === "counter" ? null : counter);
-  });
+  }));
 }

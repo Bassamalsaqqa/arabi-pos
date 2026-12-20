@@ -1,7 +1,7 @@
 import { orderBody, refundBody } from "@/services/approvalOperation";
 import type { Order, ReceiptFilters, ReceiptPage, RecordReceiptReprintInput, RefundQuote } from "@/types";
 import { apiRequest } from "@/services/http";
-import { postDocument } from "@/services/documentPost";
+import { postSaved } from "@/services/documentPost";
 import type { ReportCsvExport } from "./reports";
 import type { CreateOrderInput, CreateRefundInput, VoidOrderInput } from "./orders";
 
@@ -38,12 +38,9 @@ export const remoteOrdersApi = {
   quoteRefund: (input: CreateRefundInput, signal?: AbortSignal) =>
     apiRequest<RefundQuote>("orders/refunds/quote", { method: "POST", body: input, auth: "merchant", signal }),
   refund: (input: CreateRefundInput) =>
-    postDocument<Order>("orders/refunds", refundBody(input), input.approvalToken),
-  voidCompleted: ({ orderId, reason, approvalToken, terminalConfirmed, terminalReference }: VoidOrderInput) =>
-    apiRequest<Order>(`orders/${orderId}/void`, {
-      method: "POST", body: { reason, terminalConfirmed, terminalReference }, auth: "merchant",
-      headers: approvalToken ? { "X-Approval-Token": approvalToken } : undefined,
-    }),
+    postSaved<Order>("orders/refunds", refundBody(input), input.idempotencyKey, input.approvalToken),
+  voidCompleted: ({ orderId, reason, approvalToken, idempotencyKey, expectedRegisterId, terminalConfirmed, terminalReference }: VoidOrderInput) =>
+    postSaved<Order>(`orders/${orderId}/void`, { reason, terminalConfirmed, terminalReference, expectedRegisterId }, idempotencyKey, approvalToken),
   recordReprint: (orderId: string, input: RecordReceiptReprintInput) => apiRequest<{ recorded: true }>(`orders/${orderId}/reprints`, {
     method: "POST", body: input, auth: "merchant",
   }),

@@ -53,6 +53,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
   const match = review && review.match.status !== "active" ? review.match : undefined;
   const already = !!match?.resolutionId;
   const hold = review?.ticket.identity.kind === "hold";
+  const payment = !!review?.ticket.identity.subjectId;
   const disabled = save.isPending || check.isFetching;
   return <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
     <DialogContent className="max-h-[94dvh] overflow-y-auto">
@@ -64,7 +65,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
         <section className="space-y-2">
           <div className="text-sm"><bdi>{match.cashier}</bdi>{match.register && <> · <bdi>{match.register}</bdi></>}</div>
           <div className="flex flex-wrap justify-between gap-2 text-base font-bold">
-            {t(match.status === "posted" ? "drawer.reviewPosted" : match.status === "held" ? "drawer.reviewHeld" : "drawer.reviewMissing")}
+            {t(payment ? (match.status === "posted" ? "tender.recorded" : "tender.missing") : match.status === "posted" ? "drawer.reviewPosted" : match.status === "held" ? "drawer.reviewHeld" : "drawer.reviewMissing")}
             {match.number && <bdi>{match.number}</bdi>}
             {match.total != null && <bdi className="num">{money(match.total)}</bdi>}
           </div>
@@ -72,7 +73,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
             <p className="text-sm text-muted-foreground">{t("drawer.reviewLocal")}</p>
             {review.tenders.map((part, i) => <div key={i}>
               <div className="flex flex-wrap justify-between gap-2 font-semibold">
-                {t(`receipt.method.${part.method}`)}
+                {t(part.method === "transfer" ? "expenses.method.transfer" : `receipt.method.${part.method}`)}
                 {part.terminalReference && <bdi className="break-all">{part.terminalReference}</bdi>}
                 <bdi className="num">{money(part.tenderedAmount ?? part.amount)}</bdi>
               </div>
@@ -90,7 +91,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           <label className="flex min-h-11 cursor-pointer items-start gap-3 leading-6">
             <Checkbox checked={verified} disabled={disabled} className="mt-1 size-5"
               onCheckedChange={value => setVerified(value === true)} />
-            {t(hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
+            {t(payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
           </label>
         </>}
       </>}

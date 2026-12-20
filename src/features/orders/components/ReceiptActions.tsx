@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -17,13 +17,30 @@ import { useLedger } from "@/hooks/useLedger";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import { openTender } from "@/services/tenderLock";
-import { branchTickets } from "@/services/ticketStorage";
+import { useTenderWriter } from "@/hooks/useTenderRecord";
+import { refundBody } from "@/services/approvalOperation";
+import type { TenderDraft } from "@/services/savedTender";
 import { ApiError } from "@/services/http";
 import type { Order } from "@/types";
 import type { ReceiptAction } from "./ReceiptList";
 
 type Post = Reversal & { approvalToken?: string; proof?: Partial<TerminalState> };
+
+function terminalRecord(order: Order, command: Post): TenderDraft | undefined {
+  const proof = command.proof ?? command.input;
+  if (!proof.terminalConfirmed) return;
+  const terminal = { terminalConfirmed: true, terminalReference: proof.terminalReference?.trim() || undefined };
+  const refund = command.action === "pos.refund";
+  const parts = refund ? command.quote.payments.map(p => ({ method: p.method, amount: p.amountCents / 100 })) : order.payments;
+  return {
+    kind: refund ? "refund" : "void", subjectId: order.id, cashSessionId: refund ? command.input.cashSessionId : order.cashSessionId ?? null,
+    number: order.receiptNumber,
+    path: refund ? "orders/refunds" : "orders/" + order.id + "/void",
+    body: refund ? refundBody({ ...command.input, ...terminal })
+      : { reason: command.input.reason, ...terminal, expectedRegisterId: command.input.expectedRegisterId },
+    parts: parts.map(({ method, amount }) => ({ method, amount, ...(method === "card" ? terminal : {}) })),
+  };
+}
 
 export function ReceiptActions({ selection, sessionId, onClose }: {
   selection: ReceiptAction;
@@ -31,7 +48,8 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const { abilities, user } = useAuth();
+  const { abilities, user, register } = useAuth();
+  const expectedRegisterId = register?.id ?? null;
   const money = useMoney();
   const client = useQueryClient();
   const ledger = useLedger();
@@ -49,27 +67,31 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     staleTime: 0, retry: false, refetchOnWindowFocus: false,
   });
   const order = receipt.data;
-  const reversal = order && !refund && selection.kind !== "copy" && order.payments.some(p => p.method === "card")
-    ? branchTickets(order.storeId) + "reversal." + order.id : undefined;
-  const [access, setAccess] = useState<boolean>();
-  useEffect(() => {
-    if (!reversal) return;
-    setAccess(undefined);
-    return openTender(reversal, selection.id, setAccess);
-  }, [reversal, selection.id]);
+  const reversal = order && !refund && selection.kind !== "copy" && order.payments.some(p => p.method === "card");
+  const tender = useTenderWriter(reversal ? order.id : undefined);
+  const access = tender.ready;
+  const checkpoint = (command: Post) => {
+    const record = order && terminalRecord(order, command);
+    return !!record && tender.checkpoint(record);
+  };
   const original = useQuery({
     queryKey: ["receipt", order?.refundOfOrderId],
     queryFn: () => api.orders.getById(order!.refundOfOrderId!),
     enabled: !!order?.refundOfOrderId && !order.originalReceiptNumber,
   });
   const submit = useMutation({
+    gcTime: 0, networkMode: "always",
     mutationFn: async (command: Post) => {
+      const record = order && terminalRecord(order, command);
+      const idempotencyKey = record ? tender.submit(record) : undefined;
       if (network.status === "offline") await network.retry();
+      const options = { ...command.proof, idempotencyKey, approvalToken: command.approvalToken };
       return command.action === "pos.refund"
-        ? api.orders.refund({ ...command.input, ...command.proof, approvalToken: command.approvalToken })
-        : api.orders.voidCompleted({ ...command.input, ...command.proof, approvalToken: command.approvalToken });
+        ? api.orders.refund({ ...command.input, ...options })
+        : api.orders.voidCompleted({ ...command.input, ...options });
     },
     onSuccess: (document, command) => {
+      if (command.proof?.terminalConfirmed || command.input.terminalConfirmed) tender.finish();
       setUnconfirmedPost(undefined);
       void ledger.refresh();
       for (const key of ["products", "receipt", "inventory"]) void client.invalidateQueries({ queryKey: [key], refetchType: "none" });
@@ -137,7 +159,8 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   return <>
     {selection.kind === "refund"
       ? <RefundDialog open order={order} sessionId={sessionId} cashierId={user?.id} onClose={close}
-        managerRequired={managerRequired} onSubmit={(input, quote) => request({ action: "pos.refund", input, quote })} submitting={submit.isPending} failure={error} />
+        managerRequired={managerRequired} onCheckpoint={(input, quote) => checkpoint({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })}
+        onSubmit={(input, quote) => request({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })} submitting={submit.isPending} failure={error} />
       : <Dialog open onOpenChange={open => !open && close()}>
         <DialogContent>
           <DialogHeader>
@@ -149,14 +172,20 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
           </div>
           <label className="space-y-2 text-sm font-medium">
             <span>{t("orders.void.reason")}</span>
-            <Textarea rows={2} value={reason} maxLength={500} disabled={submit.isPending} onChange={event => setReason(event.target.value)} />
+            <Textarea rows={2} value={reason} maxLength={500} disabled={submit.isPending || terminal.terminalConfirmed} onChange={event => setReason(event.target.value)} />
           </label>
-          {card && <TerminalConfirmation value={terminal} onChange={setTerminal} reversal />}
+          {card && <fieldset disabled={!reason.trim() || submit.isPending}>
+            <TerminalConfirmation value={terminal} onChange={proof => {
+              if (proof.terminalConfirmed && !checkpoint({ action: "pos.void",
+                input: { orderId: order.id, reason: reason.trim(), expectedRegisterId, ...proof } })) return;
+              setTerminal(proof);
+            }} reversal />
+          </fieldset>}
           {!!error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={close} disabled={submit.isPending}>{t("common.cancel")}</Button>
             <Button variant="destructive" disabled={!reason.trim() || submit.isPending || (card && !terminal.terminalConfirmed)}
-              onClick={() => request({ action: "pos.void", input: { orderId: order.id, reason: reason.trim(),
+              onClick={() => request({ action: "pos.void", input: { orderId: order.id, reason: reason.trim(), expectedRegisterId,
                 ...(card ? terminal : {}) } })}>{t(managerRequired ? "approval.request" : "orders.void.confirm")}</Button>
           </DialogFooter>
         </DialogContent>
@@ -167,6 +196,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
         for (const key of ["orders", "receipt", "session"]) void client.invalidateQueries({ queryKey: [key] });
         close();
       }}
+      onCheckpoint={proof => checkpoint({ ...approval, proof })}
       retry={retry} onClose={() => unconfirmedPost ? close() : setApproval(undefined)}
       onSubmit={(approvalToken, proof) => { setError(""); submit.mutate({ ...approval, proof, approvalToken }); }} />}
   </>;

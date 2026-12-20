@@ -12,12 +12,14 @@ import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
 import { useLedger } from "@/hooks/useLedger";
 import { useRecordParam } from "@/hooks/useRecordParam";
+import { useSavedTender } from "@/hooks/useTenderRecord";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { checkBranchTerminals } from "@/services/tenderLock";
 import { reviewEvent } from "@/services/deviceTickets";
+import { SavedTenderReview } from "./components/SavedTenderReview";
 import { DeviceReview } from "./components/DeviceReview";
 import { ticketScope, unsettledTicket, unresolvedCount } from "@/services/ticketStorage";
 import type { CloseCashSessionInput } from "@/types";
@@ -54,6 +56,7 @@ export default function CashSessionsPage() {
   const history = useQuery({ queryKey: ["sessions"], queryFn: api.cashSessions.list, staleTime: 0 });
   const current = shift.data;
   const storeId = current?.storeId ?? store?.id;
+  const { record } = useSavedTender();
   const unresolved = useSyncExternalStore(watchDevice, () => storeId ? unresolvedCount(storeId) : 0);
   useEffect(() => {
     if (!storeId || !unresolved) return;
@@ -133,7 +136,8 @@ export default function CashSessionsPage() {
           <RefreshCw />{t("drawer.refresh")}
         </Button>
       } />
-      {warning && <div role="alert" className="mb-4 space-y-1 rounded-lg border border-warning/60 bg-card p-3">
+      <SavedTenderReview review={supervisor && unresolved === 1 ? () => open("review") : undefined} />
+      {warning && !(record && unresolved === 1) && <div role="alert" className="mb-4 space-y-1 rounded-lg border border-warning/60 bg-card p-3">
         <strong>{warning}</strong>
         <p className="text-sm">{t("drawer.resolveLocal")}</p>
         {supervisor && !!unresolved && <Button variant="outline" className="mt-2 h-auto min-h-11 whitespace-normal"

@@ -23,7 +23,7 @@ import { CustomerPaymentReceiptDialog } from "./components/CustomerPaymentReceip
 
 export default function CustomerDebtsPage() {
   const { t } = useI18n();
-  const { abilities } = useAuth();
+  const { abilities, restricted } = useAuth();
   const money = useMoney();
   const { refresh, explain } = useLedger();
   const [draft, setDraft] = useState("");
@@ -67,7 +67,7 @@ export default function CustomerDebtsPage() {
   return (
     <PageContainer>
       <div className={selectedId ? "hidden lg:block" : ""}><PageHeader title={t("debts.accounts")}
-        actions={<Button onClick={() => setEditing(null)}><Plus />{t("debts.addCustomer")}</Button>} /></div>
+        actions={!restricted && <Button onClick={() => setEditing(null)}><Plus />{t("debts.addCustomer")}</Button>} /></div>
       {balances.isEnabled && <div className={selectedId ? "mb-5 hidden lg:block" : "mb-5"}>
         {balances.isError || !balances.data ? <QueryState query={balances} /> : <AccountSummary items={[
           { label: t("debts.totalDebt"), value: money(balances.data.debt) },
@@ -116,9 +116,9 @@ export default function CustomerDebtsPage() {
               onLifecycle={customer => lifecycle.mutate(customer)} lifecyclePending={lifecycle.isPending} />}
         </div>
       </div>
-      <CustomerFormDialog open={editing !== undefined} customer={editing ?? null} pending={save.isPending}
+      <CustomerFormDialog open={!restricted && editing !== undefined} customer={editing ?? null} pending={save.isPending}
         onClose={() => setEditing(undefined)} onSubmit={data => save.mutate(data)} />
-      {action && <CustomerPaymentDialog action={action} onClose={() => setAction(undefined)} onRecorded={movement => {
+      {!restricted && action && <CustomerPaymentDialog action={action} onClose={() => setAction(undefined)} onRecorded={movement => {
         setReceipt({ customer: action.customer, movement });
         setAction(undefined);
       }} />}

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeftRight, BarChart3, ClipboardList, LayoutDashboard, ListOrdered, LogOut, Menu, Monitor, Package,
   PackageCheck, Receipt, Repeat2, Settings, ShoppingCart, SlidersHorizontal, Tag, Truck, Users, Wallet,
@@ -19,6 +19,7 @@ import { useStore } from "@/app/StoreProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { hasAbility, routeAbilities } from "@/app/abilities";
+import { useSavedTender } from "@/hooks/useTenderRecord";
 import { AccessNotice } from "@/components/AccessNotice";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 import { useScannerGuard } from "@/hooks/useScannerGuard";
@@ -133,6 +134,7 @@ function Workspace({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <NetworkStatusBanner />
         <AccessNotice />
+        <PaymentNotice />
         <AppTopBar onStaff={() => show("staff")} onRegister={() => show("register")} onLogout={signOut} />
         <Sheet open={open} onOpenChange={setOpen}>
           <header className="flex shrink-0 flex-col border-b bg-card min-[600px]:flex-row min-[600px]:items-center xl:hidden">
@@ -185,4 +187,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       </TopBarSlotProvider>
     </SidebarVisibilityProvider>
   );
+}
+
+function PaymentNotice() {
+  const { t } = useI18n();
+  const { record, failed } = useSavedTender();
+  const { pathname } = useLocation();
+  if ((!record && !failed) || pathname === "/cash-sessions") return null;
+  return <Link to="/cash-sessions" data-testid="saved-tender-link"
+    className="flex min-h-11 shrink-0 items-center justify-center gap-2 border-b bg-card px-3 py-1 text-sm font-semibold text-primary underline underline-offset-4">
+    <Wallet className="size-4" />{t(failed ? "pos.storageFailed" : "tender.link")}
+  </Link>;
 }

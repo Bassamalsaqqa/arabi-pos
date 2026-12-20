@@ -28,7 +28,7 @@ export default function OrdersPage() {
 
 function History({ initial, clear }: { initial: ReceiptFilters; clear: () => void }) {
   const { t, locale } = useI18n();
-  const { abilities } = useAuth();
+  const { abilities, restricted } = useAuth();
   const { zone, day: today } = useBusinessDay();
   const money = useMoney();
   const linked = Object.keys(initial).length > 0;
@@ -120,6 +120,6 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
         {list.hasNextPage && <Button className="mt-4 w-full" variant="outline" disabled={list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}>{t(list.isFetchingNextPage ? "common.loading" : list.isFetchNextPageError ? "common.retry" : "history.more")}</Button>}
       </>)}
-    {selection && <ReceiptActions key={selection.id} selection={selection} sessionId={sessionId} onClose={() => setSelection(undefined)} />}
+    {selection && (!restricted || selection.kind === "copy") && <ReceiptActions key={selection.id} selection={selection} sessionId={sessionId} onClose={() => setSelection(undefined)} />}
   </PageContainer>;
 }

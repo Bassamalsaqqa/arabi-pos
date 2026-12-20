@@ -18,6 +18,13 @@ export async function reserveDocument(path: string, body: object, method: "POST"
   };
 }
 
+export function postSaved<T>(path: string, body: object, key?: string, approvalToken?: string): Promise<T> {
+  return key ? apiRequest<T>(path, {
+    method: "POST", auth: "merchant", body,
+    headers: { "Idempotency-Key": key, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
+  }) : postDocument<T>(path, body, approvalToken);
+}
+
 /** Only an opaque retry key and the digest of the exact command survive a reload. */
 export function postDocument<T>(path: string, body: object, approvalToken?: string, method: "POST" | "PATCH" = "POST"): Promise<T> {
   const scope = documentScope();

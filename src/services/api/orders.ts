@@ -34,6 +34,7 @@ export interface RefundLineInput {
 }
 
 export interface CreateRefundInput {
+  expectedRegisterId?: string | null;
   idempotencyKey?: string;
   approvalToken?: string;
   originalOrderId: string;
@@ -56,6 +57,8 @@ export interface CreateRefundInput {
 }
 
 export interface VoidOrderInput {
+  expectedRegisterId?: string | null;
+  idempotencyKey?: string;
   terminalConfirmed?: boolean;
   terminalReference?: string;
   orderId: string;

@@ -2,6 +2,7 @@ import { Archive, ArrowDownLeft, ArrowUpRight, Pencil, ReceiptText, RotateCcw } 
 import { EmptyState } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDate, formatDateTime, useI18n } from "@/i18n/I18nProvider";
@@ -20,6 +21,7 @@ interface Props {
 
 export function CustomerAccountPanel({ account, canManage, lifecyclePending, onEdit, onEntry, onReceipt, onLifecycle }: Props) {
   const { t, locale } = useI18n();
+  const { restricted } = useAuth();
   const money = useMoney();
   const zone = useStore().store?.settings?.localization.timezone;
   if (!account) return <div className="card-surface flex min-h-[420px] items-center justify-center p-8 text-center text-sm text-muted-foreground">{t("debts.selectHint")}</div>;
@@ -38,7 +40,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
           </div>
           <div className="mt-1 text-sm text-muted-foreground">{[customer.phone, customer.email, customer.address].filter(Boolean).join(" · ")}</div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        {!restricted && <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => onEdit(customer)}><Pencil className="h-4 w-4" />{t("common.edit")}</Button>
           <Button size="sm" variant="outline" disabled={lifecyclePending || (customer.active && (customer.totalDebt > 0 || customer.storeCreditBalance > 0))} onClick={() => onLifecycle(customer)}>
             {customer.active ? <Archive className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />}
@@ -47,7 +49,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
           {customer.active && customer.totalDebt > 0 && <Button onClick={() => onEntry({ type: "collection", customer })}>{t("debts.recordPayment")}</Button>}
           {canManage && customer.active && !customer.totalDebt && !movements.length &&
             <Button onClick={() => onEntry({ type: "opening", customer })}>{t("ledger.opening")}</Button>}
-        </div>
+        </div>}
       </header>
       <div className="mb-2 grid grid-cols-2 gap-2">
         <Metric label={t("debts.balance")} value={money(customer.totalDebt)} />
@@ -93,7 +95,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
                       {movement.note && <p className="text-sm text-muted-foreground">{movement.note}</p>}
                       {movement.referenceNumber && <div className="flex flex-wrap gap-1">
                         <Button size="sm" variant="link" className="px-0" onClick={() => onReceipt(customer, movement)}><ReceiptText /><bdi>{movement.referenceNumber}</bdi></Button>
-                        {canManage && account.reversibleId === movement.id &&
+                        {!restricted && canManage && account.reversibleId === movement.id &&
                           <Button size="sm" variant="ghost" onClick={() => onEntry({ type: "reverse", customer, original: movement })}>{t("ledger.reversal")}</Button>}
                       </div>}
                     </div>

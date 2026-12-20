@@ -1,4 +1,4 @@
-import { postDocument } from "@/services/documentPost";
+import { postDocument, postSaved } from "@/services/documentPost";
 import type { Customer, CustomerAccount, CustomerDebt, CustomerInput, CustomerPaymentInput, CustomerBalances, PageResult, CustomerOpeningInput, CollectionReversalInput } from "@/types";
 import { apiRequest } from "@/services/http";
 
@@ -30,9 +30,9 @@ export const remoteCustomerDebtsApi = {
     method: "POST", auth: "merchant",
   }),
   balances: () => apiRequest<CustomerBalances>("customers/balances", { auth: "merchant" }),
-  recordPayment: (id: string, input: CustomerPaymentInput) => postDocument<CustomerDebt>(`customers/${id}/payments`, input),
+  recordPayment: (id: string, input: CustomerPaymentInput, key?: string) => postSaved<CustomerDebt>(`customers/${id}/payments`, input, key),
   opening: (id: string, input: CustomerOpeningInput) => postDocument<CustomerDebt>(`customers/${id}/opening-balance`, input),
-  reverse: (id: string, movement: string, input: CollectionReversalInput) =>
-    postDocument<CustomerDebt>(`customers/${id}/payments/${movement}/reverse`, input),
+  reverse: (id: string, movement: string, input: CollectionReversalInput, key?: string) =>
+    postSaved<CustomerDebt>(`customers/${id}/payments/${movement}/reverse`, input, key),
   totalOutstanding: () => apiRequest<number>("customers/total-outstanding", { auth: "merchant" }),
 };
