@@ -5,6 +5,7 @@ import { canCompleteCart, cartDiscount, cartTotal, cashChangeDue, cashRemaining,
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { ordersApi, type CreateOrderInput } from "@/services/api/orders";
 import { customerDebts, customers, customerStoreCreditMovements, expenses, orders, products } from "@/services/api/mockData";
+import { customerDebtsApi } from "@/services/api/customerDebts";
 import { expensesApi } from "@/services/api/expenses";
 import { isEditableShortcutTarget } from "@/features/pos/hooks/usePosShortcuts";
 
@@ -290,6 +291,61 @@ describe("POS completion rules", () => {
 });
 
 describe("Store credit mock contract", () => {
+  it("posts fractional split amounts once per account and freezes a masked customer label", async () => {
+    const buyer = { id: "cu_same_name", storeId: "store_1", name: "آية", phone: "٠٥٩ ١٢٣ ٤٥٦٧", active: true,
+      totalDebt: .1, creditLimit: .4, storeCreditBalance: .3, paymentTermsDays: 7 };
+    customers.push(buyer);
+    customerDebts.unshift({ id: "prior", type: "charge", amount: .1, customerId: buyer.id, customerName: buyer.name,
+      storeId: buyer.storeId, createdAt: "2026-02-01", source: "opening" });
+    const input = buildPosOrderInput(snapshot({ customerId: buyer.id, payments: [
+      { method: "debt", customerId: buyer.id, amount: .1 }, { method: "debt", customerId: buyer.id, amount: .2 },
+      { method: "store_credit", customerId: buyer.id, amount: .2 },
+      { method: "store_credit", customerId: buyer.id, amount: .1 },
+    ], cashReceived: 49.40 }), "u_cashier", "cs_open_1");
+    try {
+      const sale = await ordersApi.create(input);
+      expect(sale.customerLabel).toMatchObject({ name: buyer.name, phoneEnding: "4567" });
+      expect(JSON.stringify(sale)).not.toContain(buyer.phone);
+      expect(customerDebts.filter(row => row.orderId === sale.id)).toMatchObject([{ amount: .3, balanceAfter: .4 }]);
+      expect(customerStoreCreditMovements.filter(row => row.orderId === sale.id)).toMatchObject([{ amount: .3, balanceAfter: 0 }]);
+      await ordersApi.voidCompleted({ orderId: sale.id, reason: "Wrong till" });
+      expect(buyer).toMatchObject({ totalDebt: .1, storeCreditBalance: .3 });
+      expect(customerDebts.filter(row => row.orderId === sale.id && row.type === "payment")).toMatchObject([{ amount: .3 }]);
+    } finally {
+      customers.splice(customers.indexOf(buyer), 1);
+      for (const rows of [orders, customerDebts, customerStoreCreditMovements]) {
+        for (let i = rows.length - 1; i >= 0; i--) if (rows[i].customerId === buyer.id) rows.splice(i, 1);
+      }
+    }
+  });
+
+  it("does not take a collected sale back out of a different open debt", async () => {
+    const buyer = { id: "cu_collected", storeId: "store_1", name: "آية", active: true, totalDebt: 0,
+      storeCreditBalance: 0, paymentTermsDays: 7 };
+    customers.push(buyer);
+    const input = buildPosOrderInput(snapshot({ customerId: buyer.id, paymentMethod: "debt" }), "u_cashier", "cs_open_1");
+    try {
+      const sale = await ordersApi.create(input);
+      await customerDebtsApi.recordPayment(buyer.id, { amount: 50, method: "transfer" });
+      await ordersApi.create(input);
+      const refund = { cashierId: input.cashierId, cashSessionId: input.cashSessionId, originalOrderId: sale.id,
+        lines: [{ orderItemId: sale.items[0].id, quantity: 2, disposition: "restock" }],
+        refundMethod: "original", mode: "refund", reasonCode: "changed_mind" } as const;
+      expect(() => ordersApi.voidCompleted({ orderId: sale.id, reason: "Wrong sale" })).toThrow(/collected/i);
+      expect(() => ordersApi.quoteRefund({ ...refund, lines: [...refund.lines] })).toThrow(/collected/i);
+      const corrected = { ...refund, lines: [...refund.lines], refundMethod: "store_credit" as const, reason: "Requested by buyer" };
+      const quote = await ordersApi.quoteRefund(corrected);
+      expect(quote.payments).toEqual([{ method: "store_credit", amountCents: 5000 }]);
+      const result = await ordersApi.refund({ ...corrected, quoteId: quote.quoteId });
+      expect(result.customerLabel?.name).toBe(buyer.name);
+      expect(buyer).toMatchObject({ totalDebt: 50, storeCreditBalance: 50 });
+    } finally {
+      customers.splice(customers.indexOf(buyer), 1);
+      for (const rows of [orders, customerDebts, customerStoreCreditMovements]) {
+        for (let i = rows.length - 1; i >= 0; i--) if (rows[i].customerId === buyer.id) rows.splice(i, 1);
+      }
+    }
+  });
   it("redeems and restores customer credit with immutable movements", async () => {
     const customer = customers.find((row) => row.id === "cu_ak_2")!;
     const originalBalance = customer.storeCreditBalance;

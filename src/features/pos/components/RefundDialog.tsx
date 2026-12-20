@@ -15,7 +15,8 @@ import { api } from "@/services/api";
 import type { CreateRefundInput } from "@/services/api/orders";
 import type { Customer, Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { catalogName } from "@/utils/catalog";
-import { fitsUnit, formatQuantity, readQuantity } from "@/utils/numbers";
+import { receiptCustomer } from "../utils/receipt";
+import { fitsReturnQuantity, formatQuantity, readQuantity } from "@/utils/numbers";
 import { unconfirmed } from "../types";
 import { TerminalConfirmation } from "./TerminalConfirmation";
 import { CustomerPicker } from "./CustomerPicker";
@@ -71,7 +72,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
     const remaining = Math.round((item.quantity - already) * 1000) / 1000;
     const draft = drafts[item.id] ?? "";
     const quantity = draft ? readQuantity(draft) : 0;
-    return { item, already, remaining, quantity, draft, invalid: quantity == null || !fitsUnit(quantity, item.unit) || quantity > remaining };
+    return { item, already, remaining, quantity, draft, invalid: quantity == null || !fitsReturnQuantity(quantity, item) || quantity > remaining };
   }), [order, returned.data, drafts]);
   const detail = useDebouncedValue(reason.trim());
   const needsCustomer = method === "store_credit" && !order.customerId;
@@ -97,7 +98,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   });
   const current = input && input === settled && detail === reason.trim();
   const result = current && !quote.isFetching && quote.isSuccess ? quote.data : null;
-  const card = !managerRequired && result?.payments.some(p => p.method === "card");
+  const card = !managerRequired && result?.payments.find(p => p.method === "card");
   const verified = terminal.quoteId === result?.quoteId ? terminal : unconfirmed;
   const fields = (quote.error as { fields?: Record<string, string[]> } | null)?.fields;
   const error = fields?.reason ? t("orders.alternate") : fields?.refundMethod && order.payments.some(p => p.method === "debt")
@@ -151,7 +152,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                         <SelectItem key={key} value={key}>{t(`orders.return.disposition.${key}`)}</SelectItem>)}</SelectContent>
                     </Select>}
                   </div>}
-                  {quantity != null && invalid && <p role="alert" className="text-sm text-destructive">{t(!fitsUnit(quantity, item.unit) ? "pos.wholeUnits" : "orders.quantityExceeded")}</p>}
+                  {quantity != null && invalid && <p role="alert" className="text-sm text-destructive">{t(!fitsReturnQuantity(quantity, item) ? "pos.wholeUnits" : "orders.quantityExceeded")}</p>}
                 </div>;
               })}
             </div>}
@@ -199,7 +200,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
               onClick={() => void candidates.fetchNextPage()}>{t("history.more")}</Button>}
             {candidates.isError && <Button variant="outline" onClick={() => void candidates.refetch()}>{t("common.retry")}</Button>}
           </div>}
-          {card && result && input && <TerminalConfirmation refund value={verified} onChange={v => {
+          {card && result && input && <TerminalConfirmation refund amount={money(card.amountCents / 100)} value={verified} onChange={v => {
             if (v.terminalConfirmed && !onCheckpoint({ ...input, ...v, quoteId: result.quoteId }, result)) return;
             setTerminal({ ...v, quoteId: result.quoteId });
           }} />}
@@ -208,9 +209,17 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
           {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
           {current && quote.isError && <p role="alert" className="text-sm text-destructive">{error} <Button variant="link" onClick={() => void quote.refetch()}>{t("common.retry")}</Button></p>}
           <div aria-live="polite">
+            {result?.customerLabel && <p className="text-sm font-medium [overflow-wrap:anywhere]">
+              {t("orders.refundDialog.creditCustomer")} · <bdi>{receiptCustomer(result.customerLabel)}</bdi>
+            </p>}
+            {difference != null && <div className="mb-1 flex flex-wrap justify-between gap-x-3 text-sm text-muted-foreground">
+              <span>{t("orders.replacementRecorded")} · <bdi>{result?.replacementReceiptNumber}</bdi></span>
+              {difference === 0 ? <span>{t("orders.exchangeEqual")}</span>
+                : <span>{t(difference > 0 ? "orders.exchangeCharge" : "orders.exchangeReturn")} <bdi>{money(Math.abs(difference) / 100)}</bdi></span>}
+            </div>}
             <div className="flex items-center justify-between gap-3 font-bold">
-              <span>{difference != null ? t(difference > 0 ? "orders.exchangeCharge" : "orders.exchangeReturn") : t("orders.refundDialog.refundTotal")}</span>
-              <bdi className="num text-lg">{result ? money(Math.abs(difference ?? result.amountCents) / 100) : "—"}</bdi>
+              <span>{t("orders.refundDialog.refundTotal")}</span>
+              <bdi className="num text-lg">{result ? money(result.amountCents / 100) : "—"}</bdi>
             </div>
             {result?.amountCents === 0 && <p className="text-sm">{t("orders.qtyOnly")}</p>}
             <div className="flex flex-wrap gap-x-4 text-sm text-muted-foreground">

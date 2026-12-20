@@ -10,6 +10,7 @@ import { TerminalConfirmation } from "@/features/pos/components/TerminalConfirma
 import { unconfirmed, type TerminalState } from "@/features/pos/types";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
+import { cardAmount, receiptCustomer } from "@/features/pos/utils/receipt";
 import { refundBody } from "@/services/approvalOperation";
 import type { CreateRefundInput, VoidOrderInput } from "@/services/api/orders";
 import type { ApprovalGrant, Order, RefundQuote } from "@/types";
@@ -73,8 +74,11 @@ export function ReversalApproval({ command, order, busy, error, invalidGrant, re
   const payments = refund ? command.quote.payments.map(p => ({ method: p.method, amount: p.amountCents / 100 })) : order.payments;
   const card = payments.some(p => p.method === "card");
   const title = refund ? t(`orders.return.mode.${command.input.mode}`) : t("orders.void");
+  const customer = refund ? command.quote.customerLabel : order.customerLabel;
   const summary = [
     [title, order.receiptNumber, money(refund ? command.quote.amountCents / 100 : order.total)].join(" · "),
+    customer && [t("orders.refundDialog.creditCustomer"), receiptCustomer(customer)].join(" · "),
+    refund && command.quote.replacementReceiptNumber && [t("orders.replacementRecorded"), command.quote.replacementReceiptNumber].join(" · "),
     [refund && t(`orders.return.reason.${command.input.reasonCode}`), command.input.reason].filter(Boolean).join(" · "),
     ...payments.map(part => t(`receipt.method.${part.method}`) + " · " + money(part.amount)),
     terminal.terminalConfirmed && t("approval.verified"),
@@ -112,7 +116,7 @@ export function ReversalApproval({ command, order, busy, error, invalidGrant, re
         {t(changed ? "approval.changedReceipt" : "approval.cannotVerify")}
       </p>}
       {card && ready && <fieldset disabled={busy || (!!error && terminal.terminalConfirmed)}>
-        <TerminalConfirmation refund={refund} reversal={!refund} value={terminal} onChange={proof => {
+        <TerminalConfirmation amount={money(cardAmount(payments))} refund={refund} reversal={!refund} value={terminal} onChange={proof => {
           if (!proof.terminalConfirmed || onCheckpoint(proof)) setTerminal(proof);
         }} />
       </fieldset>}

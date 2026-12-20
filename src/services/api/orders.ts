@@ -1,10 +1,10 @@
-import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
+import { accountIssue, accountLimits, cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { prorate } from "@/features/pos/utils/refundPreview";
 import { selectedOptions } from "./modifiers";
 import { recordStock, scanStillMatches } from "./stock.mock";
 import { fitsUnit } from "@/utils/numbers";
 import { verifyHeldClaim } from "./heldOrders";
-import { mockQuote } from "./refunds.mock";
+import { customerLabel, mockQuote, outstandingDebt } from "./refunds.mock";
 import type { DiscountInput, Order, OrderItem, Payment, ReceiptFilters, RecordReceiptReprintInput, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { matchingReceipts, mockCsv, receiptPage } from "./receipts.mock";
 import { orders, products, categories, heldOrders, customers, customerDebts, customerStoreCreditMovements } from "./mockData";
@@ -159,30 +159,12 @@ export const ordersApi = {
       allocated = target;
     }
     const payments: Payment[] = input.payments.map((p) => ({ ...p, id: uid("pay") }));
-    const debtByCustomer = new Map<string, number>();
-    for (const payment of payments.filter((row) => row.method === "debt")) {
-      const customerId = payment.customerId ?? input.customerId;
-      if (!customerId) throw new Error("Debt payment requires a customer.");
-      debtByCustomer.set(customerId, (debtByCustomer.get(customerId) ?? 0) + payment.amount);
-    }
-    for (const [customerId, amount] of debtByCustomer) {
-      const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
-      if (!customer?.active) throw new Error("Customer is inactive or invalid for this store.");
-      if (customer.creditLimit !== undefined && customer.totalDebt + amount > customer.creditLimit) {
-        throw new Error("This sale exceeds the customer credit limit.");
-      }
-    }
-    const creditByCustomer = new Map<string, number>();
-    for (const payment of payments.filter((row) => row.method === "store_credit")) {
-      const customerId = payment.customerId ?? input.customerId;
-      if (!customerId) throw new Error("Store credit payment requires a customer.");
-      creditByCustomer.set(customerId, (creditByCustomer.get(customerId) ?? 0) + payment.amount);
-    }
-    for (const [customerId, amount] of creditByCustomer) {
-      const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
-      if (!customer?.active) throw new Error("Customer is inactive or invalid for this store.");
-      if (customer.storeCreditBalance < amount) throw new Error("Store credit payment exceeds the customer balance.");
-    }
+    const buyer = customers.find(c => c.storeId === getCurrentStoreId() && c.id === input.customerId);
+    if (input.customerId && !buyer?.active) throw new Error("Customer is inactive or invalid for this store.");
+    const issue = accountIssue(payments, input.customerId, accountLimits(buyer));
+    if (issue === "customer") throw new Error("Select one customer for the ticket.");
+    if (issue === "debt") throw new Error("This sale exceeds the customer credit limit.");
+    if (issue === "store_credit") throw new Error("Store credit payment exceeds the customer balance.");
     const store = getCurrentStore();
     const order: Order = {
       seller: store ? {
@@ -199,7 +181,7 @@ export const ordersApi = {
       cashierId: input.cashierId,
       items, subtotal, discount, orderDiscount: input.orderDiscount, total, payments,
       status: "completed",
-      customerId: input.customerId,
+      customerId: input.customerId, customerLabel: customerLabel(buyer),
       createdAt: new Date().toISOString(),
       note: input.note,
       refundedAmount: 0,
@@ -216,29 +198,22 @@ export const ordersApi = {
     }
     orders.unshift(order);
 
-    // Charge debt for any debt payments.
-    const debtPayments = payments.filter((p) => p.method === "debt");
-    for (const dp of debtPayments) {
-      const cid = dp.customerId ?? input.customerId;
-      if (!cid) continue;
-      const cust = customers.find((c) => c.id === cid);
-      if (!cust) continue;
-      cust.totalDebt = (cents(cust.totalDebt) + cents(dp.amount)) / 100;
+    const debt = payments.filter(p => p.method === "debt").reduce((sum, p) => sum + cents(p.amount), 0);
+    const credit = payments.filter(p => p.method === "store_credit").reduce((sum, p) => sum + cents(p.amount), 0);
+    if (debt && buyer) {
+      buyer.totalDebt = (cents(buyer.totalDebt) + debt) / 100;
       customerDebts.unshift({
-        id: uid("d"), storeId: getCurrentStoreId(), customerId: cid,
-        customerName: cust?.name ?? "—", type: "charge", amount: dp.amount,
-        balanceAfter: cust.totalDebt,
-        dueAt: new Date(Date.now() + cust.paymentTermsDays * 86400000).toISOString(),
+        id: uid("d"), storeId: order.storeId, customerId: buyer.id, source: "sale",
+        customerName: buyer.name, type: "charge", amount: debt / 100, balanceAfter: buyer.totalDebt,
+        dueAt: new Date(Date.now() + buyer.paymentTermsDays * 86400000).toISOString(),
         orderId: order.id, createdAt: order.createdAt, note: `Sale ${order.receiptNumber}`,
       });
     }
-
-    for (const [customerId, amount] of creditByCustomer) {
-      const customer = customers.find((row) => row.id === customerId)!;
-      customer.storeCreditBalance = (cents(customer.storeCreditBalance) - cents(amount)) / 100;
+    if (credit && buyer) {
+      buyer.storeCreditBalance = (cents(buyer.storeCreditBalance) - credit) / 100;
       customerStoreCreditMovements.unshift({
-        id: uid("sc"), storeId: getCurrentStoreId(), customerId, orderId: order.id,
-        type: "redeem", amount, balanceAfter: customer.storeCreditBalance,
+        id: uid("sc"), storeId: order.storeId, customerId: buyer.id, orderId: order.id,
+        type: "redeem", amount: credit / 100, balanceAfter: buyer.storeCreditBalance,
         createdAt: order.createdAt, note: `Sale ${order.receiptNumber}`,
       });
     }
@@ -270,7 +245,7 @@ export const ordersApi = {
       cashierId: input.cashierId,
       items: refundItems, seller: original.seller, cashierName: getCurrentUser()?.name,
       originalReceiptNumber: original.receiptNumber,
-      replacementReceiptNumber: orders.find(o => o.id === quote.exchangeOrderId)?.receiptNumber,
+      replacementReceiptNumber: quote.replacementReceiptNumber,
       refundSources: quote.sources,
       subtotal: total,
       discount: 0,
@@ -281,7 +256,7 @@ export const ordersApi = {
         ...(["debt", "store_credit"].includes(p.method) ? { customerId: quote.customerId } : {}),
       })),
       status: "completed",
-      customerId: input.customerId ?? original.customerId,
+      customerId: quote.customerId, customerLabel: quote.customerLabel,
       createdAt: new Date().toISOString(),
       note: input.note,
       refundOfOrderId: original.id,
@@ -310,7 +285,7 @@ export const ordersApi = {
       };
       if (method === "debt") {
         customer.totalDebt = (cents(customer.totalDebt) - amountCents) / 100;
-        customerDebts.unshift({ ...movement, customerName: customer.name, type: "payment", balanceAfter: customer.totalDebt });
+        customerDebts.unshift({ ...movement, customerName: customer.name, type: "payment", source: "order_reversal", balanceAfter: customer.totalDebt });
       } else if (method === "store_credit") {
         customer.storeCreditBalance = (cents(customer.storeCreditBalance) + amountCents) / 100;
         customerStoreCreditMovements.unshift({ ...movement, type: "issue", balanceAfter: customer.storeCreditBalance });
@@ -327,6 +302,11 @@ export const ordersApi = {
     if (o.status === "refunded" || o.status === "partially_refunded") {
       throw new Error("cannot void a refunded order");
     }
+    const customer = customers.find(row => row.id === o.customerId && row.storeId === o.storeId);
+    const debt = o.payments.filter(p => p.method === "debt").reduce((sum, p) => sum + cents(p.amount), 0);
+    const credit = o.payments.filter(p => p.method === "store_credit").reduce((sum, p) => sum + cents(p.amount), 0);
+    if ((debt || credit) && !customer) throw new Error("Check customer balance");
+    if (debt && outstandingDebt(o, customer) < debt) throw new Error("Part of the debt was collected. Use a refund.");
     if (o.payments.some(p => p.method === "card") && !input.terminalConfirmed) throw new Error("Confirm terminal reversal");
     recordStock(o.items.filter(item => item.stockTracked).map(item => ({
       product: products.find(p => p.storeId === o.storeId && p.id === item.productId)!,
@@ -335,17 +315,19 @@ export const ordersApi = {
     o.status = "voided";
     o.voidReason = input.reason;
     o.voidedAt = new Date().toISOString();
-    const creditAmount = o.payments.filter((payment) => payment.method === "store_credit").reduce((sum, payment) => sum + payment.amount, 0);
-    if (creditAmount > 0 && o.customerId) {
-      const customer = customers.find((row) => row.id === o.customerId && row.storeId === getCurrentStoreId());
-      if (customer) {
-        customer.storeCreditBalance += creditAmount;
-        customerStoreCreditMovements.unshift({
-          id: uid("sc"), storeId: getCurrentStoreId(), customerId: customer.id, orderId: o.id,
-          type: "restore", amount: creditAmount, balanceAfter: customer.storeCreditBalance,
-          createdAt: o.voidedAt, note: `Void ${o.receiptNumber}`,
-        });
-      }
+    if (debt && customer) {
+      customer.totalDebt = (cents(customer.totalDebt) - debt) / 100;
+      customerDebts.unshift({ id: uid("d"), storeId: o.storeId, customerId: customer.id, customerName: customer.name,
+        type: "payment", source: "order_reversal", amount: debt / 100, balanceAfter: customer.totalDebt,
+        orderId: o.id, createdAt: o.voidedAt, note: `Void ${o.receiptNumber}` });
+    }
+    if (credit && customer) {
+      customer.storeCreditBalance = (cents(customer.storeCreditBalance) + credit) / 100;
+      customerStoreCreditMovements.unshift({
+        id: uid("sc"), storeId: o.storeId, customerId: customer.id, orderId: o.id,
+        type: "restore", amount: credit / 100, balanceAfter: customer.storeCreditBalance,
+        createdAt: o.voidedAt, note: `Void ${o.receiptNumber}`,
+      });
     }
     return ok({ ...o });
   },

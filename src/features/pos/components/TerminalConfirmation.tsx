@@ -5,8 +5,9 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 
-export function TerminalConfirmation({ value, onChange, refund = false, reversal = false }: {
+export function TerminalConfirmation({ value, amount, onChange, refund = false, reversal = false }: {
   value: TerminalState;
+  amount: string;
   onChange: (value: TerminalState) => void;
   refund?: boolean;
   reversal?: boolean;
@@ -21,9 +22,11 @@ export function TerminalConfirmation({ value, onChange, refund = false, reversal
       <Input id={id} maxLength={80} autoComplete="off" dir="ltr" value={value.terminalReference}
         onChange={event => onChange({ terminalConfirmed: false, terminalReference: event.target.value })} />
       <Label className="flex min-h-11 cursor-pointer items-center gap-3 leading-6">
-        <Checkbox className="size-5" checked={value.terminalConfirmed}
+        <Checkbox className="size-5 shrink-0" checked={value.terminalConfirmed}
           onCheckedChange={checked => onChange({ ...value, terminalConfirmed: checked === true })} />
-        {t(reversal ? "history.terminalVoid" : refund ? "pos.terminalRefunded" : "pos.terminalApproved")}
+        <span>{t(reversal ? "history.terminalVoid" : refund ? "pos.terminalRefunded" : "pos.terminalApproved")}
+          {" "}<bdi className="num inline-block font-bold">{amount}</bdi>
+        </span>
       </Label>
     </fieldset>
   );

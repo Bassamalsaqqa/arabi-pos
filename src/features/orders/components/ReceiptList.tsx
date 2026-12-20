@@ -50,14 +50,14 @@ export function ReceiptList({ rows, sessionId, choose, zone, showMatch }: {
             {row.status === "partially_refunded" && <span className="block text-sm text-muted-foreground">{t("history.remainder", { amount: money(remainder) })}</span>}
           </span>
         </button>
-        <div className="flex flex-wrap items-center gap-1 lg:w-[19rem] lg:justify-end">
-          <Button size="sm" variant="outline" onClick={() => choose({ id: row.id, kind: "copy" })}>
-            <Printer />{t("history.reprint")}
+        <div className="flex flex-wrap items-center gap-1 lg:w-[21rem] lg:justify-end">
+          <Button size="sm" variant="outline" className="min-h-11 max-sm:px-2" onClick={() => choose({ id: row.id, kind: "copy" })}>
+            <Printer className="hidden sm:block" />{t("history.reprint")}
           </Button>
-          {canReturn && <Button size="sm" variant="ghost" className="text-primary" disabled={!sessionId}
-            onClick={() => choose({ id: row.id, kind: "refund" })}><RotateCcw />{t("history.return")}</Button>}
-          {canVoid && <Button size="icon" variant="ghost" title={t("orders.void")} aria-label={t("orders.void")} className="ms-auto text-muted-foreground hover:text-destructive lg:ms-0"
-            onClick={() => choose({ id: row.id, kind: "void" })}><Ban /></Button>}
+          {canReturn && <Button size="sm" variant="ghost" className="min-h-11 text-primary max-sm:px-2" disabled={!sessionId}
+            onClick={() => choose({ id: row.id, kind: "refund" })}><RotateCcw className="hidden sm:block" />{t("history.return")}</Button>}
+          {canVoid && <Button size="sm" variant="ghost" aria-label={t("orders.void")} className="ms-auto min-h-11 text-muted-foreground hover:text-destructive max-sm:px-2 lg:ms-0"
+            onClick={() => choose({ id: row.id, kind: "void" })}><Ban className="hidden sm:block" />{t("orders.voidShort")}</Button>}
         </div>
       </li>;
     })}

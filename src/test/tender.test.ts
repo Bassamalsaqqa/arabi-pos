@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moneyText, readMoney, readQuantity } from "@/utils/numbers";
+import { fitsReturnQuantity, moneyText, readMoney, readQuantity } from "@/utils/numbers";
 import { canCompleteCart, cartTotal, cashChangeDue, lineTotal } from "@/features/pos/utils/cart";
 import type { CartLine, PosCartSnapshot } from "@/features/pos/types";
 
@@ -39,6 +39,13 @@ describe("Reconciled tender", () => {
       const gross = cents * units, discount = Math.floor((gross * pct + 50) / 100);
       expect(cartTotal([item(cents / 100, units, pct)])).toBe((gross - discount) / 100);
     }
+  });
+  it("does not round a fractional legacy receipt into a whole piece", () => {
+    expect(fitsReturnQuantity(.125, { quantity: .375 })).toBe(true);
+    expect(fitsReturnQuantity(.125, { quantity: 1 })).toBe(false);
+    expect(fitsReturnQuantity(.125, { quantity: 1, unit: "kg" })).toBe(true);
+    expect(fitsReturnQuantity(.125, { quantity: .375, unit: "box" })).toBe(false);
+    expect(fitsReturnQuantity(.0001, { quantity: .375 })).toBe(false);
   });
   it("requires exact split settlement and a single customer", () => {
     expect(canCompleteCart({ ...sale, payments: [{ method: "cash", amount: .15 }, { method: "card", amount: .15 }] }, true)).toBe(true);

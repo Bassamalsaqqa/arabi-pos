@@ -127,7 +127,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
                   onFocus={e => e.target.select()} onValueChange={next => { setDraft(next); setTerminal(unconfirmed); setFailed(false); }} />
                 <p className="text-sm text-muted-foreground">{t("pos.partsExact")}</p>
               </div>
-              {method === "card" && (eligible || confirmed) && !needsApproval && <TerminalConfirmation value={terminal} onChange={next => {
+              {method === "card" && (eligible || confirmed) && !needsApproval && <TerminalConfirmation amount={money(amount)} value={terminal} onChange={next => {
                 if (next.terminalConfirmed && !eligible) {
                   setFailed("payment");
                   return;

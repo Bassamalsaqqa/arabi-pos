@@ -60,6 +60,13 @@ export function fitsUnit(value: number, unit?: string) {
     (measuredUnit(unit) ? Math.round(value * 1000) / 1000 === value : Number.isInteger(value));
 }
 
+/** Old receipts lack a unit. Only a fractional sale proves the item was measured. */
+export function fitsReturnQuantity(value: number, item: { unit?: string | null; quantity: number }) {
+  return item.unit == null && !Number.isInteger(item.quantity)
+    ? Number.isFinite(value) && Math.abs(value) < 1e9 && Math.round(value * 1000) / 1000 === value
+    : fitsUnit(value, item.unit ?? undefined);
+}
+
 /** Keep the saved precision by switching small metric amounts to grams or millilitres. */
 export function formatQuantity(value: number, unit?: string, locale: Locale = "ar"): string {
   const amount = Math.round(value * 1000);

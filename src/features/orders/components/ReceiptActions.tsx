@@ -22,6 +22,7 @@ import { refundBody } from "@/services/approvalOperation";
 import type { TenderDraft } from "@/services/savedTender";
 import { ApiError } from "@/services/http";
 import type { Order } from "@/types";
+import { cardAmount, receiptCustomer } from "@/features/pos/utils/receipt";
 import type { ReceiptAction } from "./ReceiptList";
 
 type Post = Reversal & { approvalToken?: string; proof?: Partial<TerminalState> };
@@ -162,20 +163,32 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
         managerRequired={managerRequired} onCheckpoint={(input, quote) => checkpoint({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })}
         onSubmit={(input, quote) => request({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })} submitting={submit.isPending} failure={error} />
       : <Dialog open onOpenChange={open => !open && close()}>
-        <DialogContent>
-          <DialogHeader>
+        <DialogContent className="gap-3">
+          <DialogHeader className="pe-8">
             <DialogTitle>{t("orders.void.title")} · <bdi>{order.receiptNumber}</bdi></DialogTitle>
             <DialogDescription>{t("history.voidConfirm")}</DialogDescription>
           </DialogHeader>
           <div className="flex items-center justify-between gap-2 font-bold">
             {t("history.amount")} <bdi className="num text-xl">{money(order.total)}</bdi>
           </div>
+          <dl className="divide-y rounded-lg border px-3 text-sm">
+            {order.customerLabel && <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <dt>{t("orders.refundDialog.creditCustomer")}</dt>
+              <dd className="break-words"><bdi>{receiptCustomer(order.customerLabel)}</bdi></dd>
+            </div>}
+            {order.payments.map(part => <div key={part.id} className="flex items-start justify-between gap-2 py-2">
+              <dt className="min-w-0">{t(`receipt.method.${part.method}`)}
+                {part.terminalReference && <bdi className="block break-words text-muted-foreground">{part.terminalReference}</bdi>}
+              </dt>
+              <dd className="num shrink-0 font-semibold"><bdi>{money(part.amount)}</bdi></dd>
+            </div>)}
+          </dl>
           <label className="space-y-2 text-sm font-medium">
             <span>{t("orders.void.reason")}</span>
             <Textarea rows={2} value={reason} maxLength={500} disabled={submit.isPending || terminal.terminalConfirmed} onChange={event => setReason(event.target.value)} />
           </label>
           {card && <fieldset disabled={!reason.trim() || submit.isPending}>
-            <TerminalConfirmation value={terminal} onChange={proof => {
+            <TerminalConfirmation amount={money(cardAmount(order.payments))} value={terminal} onChange={proof => {
               if (proof.terminalConfirmed && !checkpoint({ action: "pos.void",
                 input: { orderId: order.id, reason: reason.trim(), expectedRegisterId, ...proof } })) return;
               setTerminal(proof);

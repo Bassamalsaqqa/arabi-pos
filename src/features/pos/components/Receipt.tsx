@@ -3,6 +3,7 @@ import { useI18n, formatDateTime, formatMoney } from "@/i18n/I18nProvider";
 import { useStore } from "@/app/StoreProvider";
 import { catalogName } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
+import { receiptCustomer } from "../utils/receipt";
 import { cents } from "../utils/cart";
 import type { Order, StoreReceiptSettings } from "@/types";
 
@@ -69,6 +70,10 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
             <div className="text-end">{order.cashierName}</div>
           </>
         )}
+        {order.customerLabel && <>
+          <div>{t("orders.refundDialog.creditCustomer")}</div>
+          <div className="text-end"><bdi>{receiptCustomer(order.customerLabel)}</bdi></div>
+        </>}
         {original && (
           <>
             <div className="text-start">{t("receipt.refundReference")}</div>

@@ -1,12 +1,50 @@
-import { fitsUnit } from "@/utils/numbers";
-import type { Order, PaymentMethod, RefundQuote } from "@/types";
+import { fitsReturnQuantity, toWesternDigits } from "@/utils/numbers";
+import type { Customer, CustomerLabel, Order, PaymentMethod, RefundQuote } from "@/types";
 import { cents } from "@/features/pos/utils/cart";
 import { prorate, refundPreviewCents } from "@/features/pos/utils/refundPreview";
 import type { CreateRefundInput } from "./orders";
-import { customers, orders } from "./mockData";
+import { customers, customerDebts, orders } from "./mockData";
 import { getCurrentStoreId } from "./_utils";
 
+export function customerLabel(customer?: Customer): CustomerLabel | undefined {
+  if (!customer) return;
+  const digits = toWesternDigits(customer.phone ?? "").replace(/\D/g, "");
+  return { name: customer.name, phoneEnding: digits.length >= 7 ? digits.slice(-4) : undefined, code: customer.id.slice(-6).toUpperCase() };
+}
+
 const units = (quantity: number) => Math.round(quantity * 1000);
+
+// Collections pay the oldest balance. A return or void pays only its source.
+export function outstandingDebt(sale: Order, customer?: Customer) {
+  if (!customer) throw new Error("Check customer balance");
+  const rows = customerDebts.filter(row => row.storeId === sale.storeId && row.customerId === customer.id).reverse();
+  const reversed = new Set(rows.map(row => row.reversalOfId).filter(Boolean));
+  const balances = new Map<string, number>();
+  let charged = 0;
+  for (const row of rows) {
+    if (row.reversalOfId || reversed.has(row.id)) continue;
+    let amount = cents(row.amount);
+    if (row.type === "charge") {
+      if (row.orderId === sale.id) charged += amount;
+      balances.set(row.orderId ?? row.id, amount);
+      continue;
+    }
+    const original = row.orderId && (orders.find(order => order.storeId === sale.storeId && order.id === row.orderId)?.refundOfOrderId ?? row.orderId);
+    for (const [key, remaining] of balances) {
+      if (original && original !== key) continue;
+      const applied = Math.min(remaining, amount);
+      balances.set(key, remaining - applied);
+      amount -= applied;
+      if (!amount) break;
+    }
+    if (amount) throw new Error("Check debt history");
+  }
+  const expected = sale.payments.reduce((sum, p) => p.method === "debt" ? sum + cents(p.amount) : sum, 0);
+  if (charged !== expected || [...balances.values()].reduce((sum, n) => sum + n, 0) !== cents(customer.totalDebt)) {
+    throw new Error("Check debt history");
+  }
+  return balances.get(sale.id) ?? 0;
+}
 
 function net(item: Order["items"][number]) {
   return cents(item.lineTotal) - (item.discountShare == null
@@ -55,7 +93,7 @@ export function mockQuote(input: CreateRefundInput): RefundQuote {
     const item = sale.items.find(i => i.id === id);
     const selectedUnits = units(line.quantity);
     const count = (returned.get(id) ?? 0) + selectedUnits;
-    if (!item || !fitsUnit(line.quantity, item.unit) || count > units(item.quantity) || selectedUnits < 1 || selectedUnits / 1000 !== line.quantity) throw new Error("nothing to refund");
+    if (!item || !fitsReturnQuantity(line.quantity, item) || count > units(item.quantity) || selectedUnits < 1 || selectedUnits / 1000 !== line.quantity) throw new Error("nothing to refund");
     const creditedCents = credited.get(id) ?? 0;
     const amountCents = Math.max(0, prorate(net(item), count, units(item.quantity)) - creditedCents);
     returned.set(id, count);
@@ -71,10 +109,6 @@ export function mockQuote(input: CreateRefundInput): RefundQuote {
   if (amountCents && method !== "original" && (funds.get(method) ?? 0) >= amountCents) {
     sources[method] = amountCents;
   } else if (amountCents) {
-    if (method !== "original") {
-      if (method !== "store_credit" || !input.reason?.trim() || funds.get("debt")) throw new Error("Check refund method");
-      alternate = true;
-    }
     let base = 0;
     let allocated = 0;
     for (const key of [...funds.keys()].sort()) {
@@ -84,15 +118,27 @@ export function mockQuote(input: CreateRefundInput): RefundQuote {
       allocated = target;
     }
   }
-  const payments: RefundQuote["payments"] = alternate
-    ? [{ method: "store_credit", amountCents }]
-    : Object.entries(sources).map(([key, amountCents]) => ({ method: key as PaymentMethod, amountCents }));
+  let payouts = { ...sources };
+  const collected = sources.debt ? Math.max(0, sources.debt - outstandingDebt(sale, customer)) : 0;
+  if (collected > 0) {
+    if (method !== "cash" && method !== "store_credit") throw new Error("Part of the debt was collected. Select a payout.");
+    payouts.debt = (payouts.debt ?? 0) - collected;
+    payouts[method] = (payouts[method] ?? 0) + collected;
+    alternate = true;
+  } else if (amountCents && method !== "original" && sources[method] !== amountCents) {
+    if (method !== "store_credit" || sources.debt) throw new Error("Check refund method");
+    payouts = { store_credit: amountCents };
+    alternate = true;
+  }
+  if (alternate && !input.reason?.trim()) throw new Error("Explain the alternate payout");
+  const payments = Object.entries(payouts).filter(([, amount]) => amount > 0)
+    .map(([key, amountCents]) => ({ method: key as PaymentMethod, amountCents }));
   if (payments.some(p => p.method === "store_credit" && !customer?.active
     || p.method === "debt" && (!customer || p.amountCents > cents(customer.totalDebt)))) throw new Error("Check customer balance");
   return {
-    quoteId: JSON.stringify([sale.id, input.cashSessionId, history.map(o => o.id), customerId, lines, payments, replacement?.id]),
-    amountCents, lines, payments, sources, alternate, customerId,
+    quoteId: JSON.stringify([sale.id, input.cashSessionId, history.map(o => o.id), customerId, customerLabel(customer), lines, payments, replacement?.id]),
+    amountCents, lines, payments, sources, alternate, customerId, customerLabel: customerLabel(customer),
     fullyReturned: sale.items.every(i => returned.get(i.id) === units(i.quantity)),
-    exchangeOrderId: replacement?.id, exchangeDifferenceCents: replacement ? cents(replacement.total) - amountCents : null,
+    exchangeOrderId: replacement?.id, replacementReceiptNumber: replacement?.receiptNumber, exchangeDifferenceCents: replacement ? cents(replacement.total) - amountCents : null,
   };
 }

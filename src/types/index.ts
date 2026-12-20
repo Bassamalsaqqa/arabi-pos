@@ -642,7 +642,15 @@ export interface ReceiptPage extends PageResult<ReceiptRow> {
   control: { receipts: number; netSales: number; matchedAmount: number } | null;
 }
 
+export interface CustomerLabel {
+  name: string;
+  phoneEnding?: string | null;
+  code: string;
+}
+
 export interface RefundQuote {
+  customerLabel?: CustomerLabel;
+  replacementReceiptNumber?: string;
   quoteId: string;
   amountCents: number;
   lines: Array<{
@@ -665,6 +673,7 @@ export interface RefundQuote {
 
 export interface Order {
   id: ID;
+  customerLabel?: CustomerLabel | null;
   seller?: {
     name: string;
     nameAr?: string;
