@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\PublicMenuController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\RegisterController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\SettlementController;
 use App\Http\Controllers\Api\StaffAccessController;
 use App\Http\Controllers\Api\StockCountController;
 use App\Http\Controllers\Api\StoreController;
@@ -119,6 +120,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/registers/select', [RegisterController::class, 'select']);
             Route::get('/staff/pin-users', [StaffAccessController::class, 'users']);
             Route::post('/staff/switch', [StaffAccessController::class, 'switchUser'])->middleware('throttle:5,1');
+            Route::post('/staff/settlements', SettlementController::class)->middleware('throttle:5,1');
             Route::post('/staff/approvals', [StaffAccessController::class, 'approve'])->middleware('throttle:5,1');
 
             Route::get('/categories/colors', [CategoryController::class, 'colors']);

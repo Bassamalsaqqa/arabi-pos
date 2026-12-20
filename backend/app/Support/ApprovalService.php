@@ -15,7 +15,6 @@ class ApprovalService
         'pos.discount' => 'pos.discount',
         'pos.refund' => 'pos.refund',
         'pos.void' => 'pos.void',
-        'pos.settlement' => 'pos.void',
         'inventory.adjust' => 'inventory.adjust',
         'cash.adjust' => 'expenses.write',
     ];
@@ -28,12 +27,7 @@ class ApprovalService
             return null;
         }
 
-        // The supervisor already approved this entire saved command, including its tender.
-        $settlement = $request->attributes->get('settlement');
-        if ($settlement instanceof ApprovalGrant && in_array($action, ['pos.discount', 'pos.refund', 'pos.void'], true)) {
-            return $settlement;
-        }
-        $plainToken = trim((string) $request->header($action === 'pos.settlement' ? 'X-Settlement-Token' : 'X-Approval-Token'));
+        $plainToken = trim((string) $request->header('X-Approval-Token'));
         if ($plainToken === '') {
             throw ValidationException::withMessages([
                 'approval' => ['Manager approval is required for this action.'],
@@ -60,7 +54,7 @@ class ApprovalService
                 ]);
             }
 
-            if (! $grant->operation_hash || ! hash_equals($grant->operation_hash, ApprovalOperation::forWrite($request, $amounts, $action))) {
+            if (! $grant->operation_hash || ! hash_equals($grant->operation_hash, ApprovalOperation::forWrite($request, $amounts))) {
                 throw ValidationException::withMessages(['approval' => ['The transaction changed. Request a new approval.']]);
             }
 

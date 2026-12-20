@@ -2,13 +2,11 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\BusinessAuditLog;
 use App\Models\CashDrawerEvent;
 use App\Models\CustomerDebtMovement;
 use App\Models\InventoryTransfer;
 use App\Models\Store;
 use App\Models\Tenant;
-use App\Support\ApprovalService;
 use App\Support\BranchAction;
 use App\Support\SubscriptionAccess;
 use Closure;
@@ -22,16 +20,11 @@ use Symfony\Component\HttpFoundation\Response;
 final class EnsureSubscriptionAccess
 {
     private const RECOVERY = [
-        'registers/select', 'staff/switch', 'cash-sessions/{sessionId}/close',
+        'registers/select', 'staff/switch', 'staff/settlements', 'cash-sessions/{sessionId}/close',
         'cash-sessions/recoveries', 'cash-sessions/recoveries/inspect',
         'orders/refunds/quote', 'orders/{orderId}/reprints',
         'customers/{customerId}/payments/{movementId}/reprints',
         'held-orders/{heldOrderId}/release', 'held-orders/{heldOrderId}/cancel',
-    ];
-
-    private const SETTLEMENT = [
-        'orders', 'orders/refunds', 'orders/{orderId}/void',
-        'customers/{customerId}/payments', 'customers/{customerId}/payments/{movementId}/reverse',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -61,21 +54,6 @@ final class EnsureSubscriptionAccess
             if ($this->recovery($request, $store, $path) || $this->replay($request, $store, $path)) {
                 return $this->dispatch($request, $next);
             }
-            if (in_array($path, self::SETTLEMENT, true) && $request->hasHeader('X-Settlement-Token')) {
-                $grant = app(ApprovalService::class)->authorize($request, $store, 'pos.settlement', true);
-                $request->attributes->set('settlement', $grant);
-                $response = $this->dispatch($request, $next);
-                $id = $response instanceof JsonResponse ? data_get($response->getData(), 'data.id') : null;
-                abort_unless($id, 409);
-                BusinessAuditLog::create([
-                    'store_id' => $store->id, 'user_id' => $request->user()->id, 'action' => 'settlement.recorded',
-                    'target_type' => str_starts_with($path, 'orders') ? 'order' : 'customer_debt_movement',
-                    'target_id' => $id, 'metadata' => ['approvalId' => $grant->id, 'approvedByUserId' => $grant->approved_by_user_id,
-                        'registerId' => $grant->register_id, 'operation' => $path],
-                ]);
-
-                return $response;
-            }
 
             return new JsonResponse(['error' => [
                 'code' => 'subscription_restricted', 'access' => $access,
@@ -102,8 +80,8 @@ final class EnsureSubscriptionAccess
             return true;
         }
         if ($path === 'staff/approvals') {
-            return $request->input('action') === 'pos.settlement'
-                || ($request->input('action') === 'cash.adjust' && is_string($request->input('operation.path')) && str_ends_with($request->input('operation.path'), '/close'));
+            return $request->input('action') === 'cash.adjust'
+                && is_string($request->input('operation.path')) && str_ends_with($request->input('operation.path'), '/close');
         }
 
         // Only the owner can reactivate a till, and only if the drawer cannot otherwise close.

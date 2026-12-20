@@ -92,7 +92,7 @@ class OrderController extends Controller
         ]);
         [$order, $created] = $checkout->complete(
             $store, $request->user(), $data, $idempotencyKey,
-            fn (int $total, int $discount) => $approvals->authorize($request, $store, 'pos.discount', true, [$total, $discount])?->approved_by_user_id,
+            fn (int $total, int $discount) => $request->attributes->get('settlement') ?? $approvals->authorize($request, $store, 'pos.discount', true, [$total, $discount])?->approved_by_user_id,
         );
 
         return response()->json(['data' => PosPayload::order($order)], $created ? 201 : 200);
@@ -162,7 +162,7 @@ class OrderController extends Controller
         ): array {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             RegisterContext::forUser($request->user(), $store, true);
-            if (! $request->user()->tokenCan('pos.refund')
+            if (! $request->attributes->has('settlement') && ! $request->user()->tokenCan('pos.refund')
                 && ! $store->orders()->where('idempotency_key', $key)->exists()) {
                 $approvals->authorize($request, $store, 'pos.refund');
             }
@@ -199,7 +199,7 @@ class OrderController extends Controller
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             RegisterContext::forUser($request->user(), $store, true);
             $order = $store->orders()->whereKey($orderId)->firstOrFail();
-            if ($order->status !== 'voided' || $order->voided_by_user_id !== $request->user()->id) {
+            if (! $request->attributes->has('settlement') && ($order->status !== 'voided' || $order->voided_by_user_id !== $request->user()->id)) {
                 $approvals->authorize($request, $store, 'pos.void');
             }
 
