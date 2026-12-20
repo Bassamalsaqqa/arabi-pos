@@ -121,6 +121,6 @@ final class CatalogImportController extends Controller
         }
         Posting::assertRetry($batch->request_hash, $hash);
 
-        return json_decode($batch->result,true,flags: JSON_THROW_ON_ERROR);
+        return json_decode($batch->result, true, flags: JSON_THROW_ON_ERROR);
     }
 }

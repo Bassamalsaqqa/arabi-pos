@@ -86,7 +86,7 @@ final class TransferStock
         if (! $item || $units > $balance->line($item)[$fromRejected ? 'rejected' : 'receivable']) {
             throw ValidationException::withMessages(['quantity' => ['Check the quantity still in transit.']]);
         }
-        StockQuantity::check('quantity',$item->unit,$units);
+        StockQuantity::check('quantity', $item->unit, $units);
 
         return $units;
     }

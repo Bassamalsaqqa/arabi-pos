@@ -75,7 +75,7 @@ final class ReceiptSearchTest extends TestCase
         $csv = $this->getJson('/api/v1/orders.csv?method=card')->assertOk()->assertJsonPath('data.control.receipts', 270)
             ->assertJsonPath('data.control.matchedAmount', 270)->json('data.content');
         $this->assertSame(270, substr_count($csv, 'SALE-'));
-        $this->assertStringContainsString('SALE-00000',$csv);
-        $this->assertStringNotContainsString('SALE-00270',$csv);
+        $this->assertStringContainsString('SALE-00000', $csv);
+        $this->assertStringNotContainsString('SALE-00270', $csv);
     }
 }

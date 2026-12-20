@@ -86,6 +86,7 @@ class CustomerController extends Controller
     public function update(Request $request, Store $store, string $customerId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
+
         return DB::transaction(function () use ($request, $store, $customerId) {
             $customer = $store->customers()->whereKey($customerId)->lockForUpdate()->firstOrFail();
             $before = $customer->only(['name', 'phone', 'email', 'address', 'note', 'credit_limit', 'payment_terms_days']);
