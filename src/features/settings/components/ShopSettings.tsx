@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
 import { themeContrastIssues } from "@/utils/theme";
-import { ColorControl, hexToThemePatch } from "./ColorControl";
+import { ColorControl } from "./ColorControl";
+import { hexToThemePatch } from "./themeColors";
 import { Choice, Field, type Editor } from "./SettingsControls";
 import { SettingsSection } from "./SettingsSection";
 
