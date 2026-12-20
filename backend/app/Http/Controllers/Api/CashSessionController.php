@@ -16,8 +16,10 @@ use App\Support\Posting;
 use App\Support\RegisterContext;
 use App\Support\StoreDefaults;
 use App\Support\TicketInput;
+use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -86,11 +88,18 @@ class CashSessionController extends Controller
 
     public function events(Request $request, Store $store, string $sessionId): JsonResponse
     {
-        return DB::transaction(function () use ($store, $sessionId): JsonResponse {
+        return DB::transaction(function () use ($request, $store, $sessionId): JsonResponse {
             $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
             abort_if(DrawerSummary::blind($store, $session), 403);
 
-            return response()->json(['data' => $session->drawerEvents()->where('store_id', $store->id)->oldest()->orderBy('id')->get()->map($this->eventPayload(...))->values()]);
+            $query = $session->drawerEvents()->where('store_id', $store->id);
+            if ($request->boolean('manual')) {
+                $query->where('source_type', 'manual')->latest()->orderByDesc('id');
+            } else {
+                $query->oldest()->orderBy('id');
+            }
+
+            return response()->json(['data' => $this->eventRows($store, $query->get())])->header('Cache-Control', 'private, no-store');
         });
     }
 
@@ -99,6 +108,7 @@ class CashSessionController extends Controller
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $key = TicketInput::key($request);
         $data = $request->validate([
+            'expectedRegisterId' => ['sometimes', 'nullable', 'ulid'],
             'type' => ['required', Rule::in(['pay_in', 'pay_out', 'safe_drop', 'correction'])],
             'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'],
             'direction' => ['nullable', Rule::in(['in', 'out'])],
@@ -118,7 +128,8 @@ class CashSessionController extends Controller
 
                 return [$existing, false];
             }
-            $register = RegisterContext::forUser($request->user(), $store, true);
+            TicketRecovery::ensureOpen($store, 'movement', $request->user()->id, $key);
+            $register = RegisterContext::forTicket($request->user(), $store, $data);
             $session = $store->cashSessions()->whereKey($sessionId)->where('status', 'open')->lockForUpdate()->firstOrFail();
             $approval = $this->approvals->authorize($request, $store, 'cash.adjust');
             $out = in_array($data['type'], ['pay_out', 'safe_drop'], true)
@@ -226,7 +237,7 @@ class CashSessionController extends Controller
             return response()->json(['data' => [
                 'session' => $this->sessionPayload($store, $session),
                 'stats' => DrawerSummary::for($store, $session),
-                'events' => $session->drawerEvents()->where('store_id', $store->id)->oldest()->orderBy('id')->get()->map($this->eventPayload(...))->values(),
+                'events' => $this->eventRows($store, $session->drawerEvents()->where('store_id', $store->id)->oldest()->orderBy('id')->get()),
             ]]);
         });
     }
@@ -246,6 +257,17 @@ class CashSessionController extends Controller
         $defaults = StoreDefaults::settings($store)['cashControl'];
 
         return array_replace($defaults, $store->settings['cashControl'] ?? []);
+    }
+
+    private function eventRows(Store $store, Collection $events): array
+    {
+        $ids = $events->where('source_type', 'manual')->flatMap(fn ($event) => [$event->created_by_user_id, $event->approved_by_user_id])->filter()->unique();
+        $people = $ids->isEmpty() ? collect() : $store->users()->whereIn('users.id', $ids)->pluck('users.name', 'users.id');
+
+        return $events->map(fn ($event) => $this->eventPayload($event) + ($event->source_type === 'manual' ? [
+            'createdByName' => $people->get($event->created_by_user_id),
+            'approvedByName' => $people->get($event->approved_by_user_id),
+        ] : []))->values()->all();
     }
 
     private function eventPayload(CashDrawerEvent $event): array

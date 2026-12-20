@@ -17,6 +17,56 @@ class DrawerAccountingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_an_interrupted_manual_movement_can_be_verified_once_even_after_close(): void
+    {
+        [$store, $owner, $token] = $this->fixture();
+        $id = $this->openSession($token)['id'];
+        $path = "/api/v1/cash-sessions/$id";
+        $recovery = '/api/v1/cash-sessions/recoveries';
+        $identity = ['kind' => 'movement', 'key' => 'drop-8', 'registerId' => null, 'cashSessionId' => $id,
+            'cashierId' => $owner->id, 'movementType' => 'safe_drop', 'movementAmount' => -8];
+        $command = ['type' => 'safe_drop', 'amount' => 8, 'reasonCode' => 'Safe', 'reasonNote' => 'M1', 'expectedRegisterId' => null];
+        $this->postJson($path.'/events', ['expectedRegisterId' => (string) str()->ulid()] + $command, ['Idempotency-Key' => 'other-desk'])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
+        $prior = $this->postJson($recovery.'/inspect', $identity)->assertOk()->assertJsonPath('data.status', 'unposted')->json('data.review');
+        $event = $this->postJson($path.'/events', $command, ['Idempotency-Key' => 'drop-8'])->assertCreated()->json('data.id');
+        $decision = ['observed' => [['method' => 'cash', 'amount' => -8]], 'reason' => 'Cash counted', 'verified' => true, 'status' => 'unposted'];
+        $this->postJson($recovery, $identity + $decision + ['review' => $prior], ['Idempotency-Key' => 'late'])->assertUnprocessable();
+        $this->postJson($recovery.'/inspect', ['movementAmount' => 8] + $identity)->assertStatus(403);
+        $this->postJson($recovery.'/inspect', ['movementType' => 'pay_out'] + $identity)->assertForbidden();
+        $this->postJson($recovery.'/inspect', $identity)->assertOk()->assertJsonPath('data.status', 'posted')
+            ->assertJsonPath('data.total', -8)->assertJsonPath('data.resolutionId', $event)
+            ->assertJsonMissingPath('data.expectedCash')->assertJsonMissingPath('data.reasonNote');
+        $this->getJson($path.'/events?manual=1')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.amount', -8)->assertJsonPath('data.0.createdByName', 'Owner');
+        $store->update(['settings' => ['cashControl' => ['blindClose' => true]]]);
+        $this->getJson($path.'/events?manual=1')->assertForbidden();
+        $this->postJson($recovery.'/inspect', $identity)->assertOk()->assertJsonPath('data.total', -8)->assertJsonMissingPath('data.movementCount');
+        $this->postJson($path.'/close', ['review' => $this->drawerReview($id), 'closingAmount' => 92])->assertOk();
+        $this->postJson($path.'/events', $command, ['Idempotency-Key' => 'drop-8'])->assertOk()->assertJsonPath('data.id', $event);
+        $this->postJson($recovery.'/inspect', $identity)->assertOk()->assertJsonPath('data.resolutionId', $event);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+    }
+
+    public function test_a_missing_manual_movement_requires_supervisor_review_and_rejects_a_late_post(): void
+    {
+        [$store, $owner, $token] = $this->fixture();
+        $id = $this->openSession($token)['id'];
+        $path = '/api/v1/cash-sessions/recoveries';
+        $identity = ['kind' => 'movement', 'key' => 'out-7', 'registerId' => null, 'cashSessionId' => $id,
+            'cashierId' => $owner->id, 'movementType' => 'pay_out', 'movementAmount' => -7];
+        $review = $this->postJson($path.'/inspect', $identity)->assertOk()->assertJsonPath('data.status', 'unposted')->json('data.review');
+        $decision = $identity + ['observed' => [['method' => 'cash', 'amount' => -7]], 'verified' => true, 'reason' => 'Cash was not removed', 'status' => 'unposted'];
+        $this->postJson($path, $decision, ['Idempotency-Key' => 'save'])->assertUnprocessable();
+        $this->postJson($path, ['observed' => [['method' => 'cash', 'amount' => 7]], 'review' => $review] + $decision, ['Idempotency-Key' => 'save'])->assertUnprocessable();
+        $result = $this->postJson($path, $decision + ['review' => $review], ['Idempotency-Key' => 'save'])->assertOk()->json('data.resolutionId');
+        $this->postJson("/api/v1/cash-sessions/$id/events", ['type' => 'pay_out', 'amount' => 7, 'reasonCode' => 'Safe'], ['Idempotency-Key' => 'out-7'])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reconciled']]]);
+        $this->postJson($path.'/inspect', $identity)->assertOk()->assertJsonPath('data.resolutionId', $result);
+        $this->assertDatabaseCount('cash_drawer_events', 1);
+        $this->assertSame('open', $store->cashSessions()->sole()->status);
+    }
+
     public function test_close_must_match_the_reviewed_cash_and_policy_even_below_threshold(): void
     {
         [$store, , $token] = $this->fixture();

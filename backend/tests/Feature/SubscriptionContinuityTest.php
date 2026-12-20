@@ -265,6 +265,32 @@ final class SubscriptionContinuityTest extends TestCase
         $this->assertSame($cardId, BusinessAuditLog::where('action', 'settlement.recorded')->sole()->target_id);
     }
 
+    public function test_a_paused_cashier_can_check_only_their_approved_drawer_move_without_changing_it(): void
+    {
+        $this->signIn('cashier');
+        $path = 'cash-sessions/'.$this->id.'/events';
+        $body = ['type' => 'pay_in', 'amount' => 4.35, 'expectedRegisterId' => null, 'reasonCode' => 'Change'];
+        $approval = ['approverUserId' => $this->owner->id, 'pin' => '1234', 'action' => 'cash.adjust',
+            'operation' => ['path' => $path, 'body' => $body]];
+        $grant = $this->postJson(self::API.'staff/approvals', $approval)->assertCreated()->json('data.token');
+        $event = $this->postJson(self::API.$path, $body, ['X-Approval-Token' => $grant, 'Idempotency-Key' => 'change'])
+            ->assertCreated()->json('data.id');
+        $this->pause();
+        $lookup = self::API.'cash-sessions/recoveries';
+        $ticket = ['key' => 'change', 'kind' => 'movement', 'cashierId' => $this->cashier->id,
+            'registerId' => null, 'cashSessionId' => $this->id, 'movementType' => 'pay_in', 'movementAmount' => 4.35];
+        $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.resolutionId', $event);
+        $this->postJson($lookup.'/inspect', ['cashierId' => $this->owner->id] + $ticket)->assertForbidden();
+        $this->postJson($lookup, $ticket)->assertForbidden();
+        $this->getJson(self::API.$path.'?manual=1')->assertOk()->assertJsonPath('data.0.approvedByName', 'owner');
+        $this->postJson(self::API.$path, $body, ['Idempotency-Key' => 'change'])->assertOk()->assertJsonPath('data.id', $event);
+        $this->postJson(self::API.$path, $body, ['Idempotency-Key' => 'new'])->assertConflict()->assertJsonPath('error.code', 'subscription_restricted');
+        $this->postJson(self::API.'staff/approvals', $approval)->assertConflict()->assertJsonPath('error.code', 'subscription_restricted');
+        $this->signIn();
+        $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.resolutionId', $event);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+    }
+
     public function test_a_cashier_can_get_a_close_approval_during_a_pause_without_seeing_the_blind_count(): void
     {
         $this->store->update(['settings' => ['cashControl' => ['blindClose' => true, 'varianceApprovalThreshold' => 0]]]);

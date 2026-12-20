@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
+use App\Models\CashDrawerEvent;
 use App\Models\CustomerDebtMovement;
 use App\Models\Store;
 use App\Support\BranchAction;
@@ -20,6 +21,8 @@ use Illuminate\Validation\ValidationException;
 
 final class TicketRecoveryController extends Controller
 {
+    private const RECOVERABLE = ['movement', ...self::TENDERS];
+
     private const TENDERS = ['refund', 'void', 'collection', 'reversal'];
 
     public function inspect(Request $request, Store $store): JsonResponse
@@ -40,22 +43,26 @@ final class TicketRecoveryController extends Controller
     public function confirm(Request $request, Store $store): JsonResponse
     {
         $input = $this->validateIdentity($request);
+        $movement = $input['kind'] === 'movement';
         $review = $request->validate([
             'review' => ['sometimes', 'string', 'max:1024'],
             'status' => ['required', Rule::in(['posted', 'unposted', 'held'])],
             'reason' => ['required', 'string', 'max:500'],
             'verified' => ['required', 'accepted'],
-            'observed' => ['present', 'array', 'max:10'],
+            'observed' => ['present', 'array', $movement ? 'size:1' : 'max:10'],
             'observed.*' => ['array:method,amount'],
-            'observed.*.method' => ['required', Rule::in(in_array($input['kind'], ['collection', 'reversal'], true) ? ['cash', 'card', 'transfer'] : ['cash', 'card', 'store_credit', 'debt'])],
-            'observed.*.amount' => ['required', 'numeric', Money::AMOUNT],
+            'observed.*.method' => ['required', $movement ? 'in:cash' : Rule::in(in_array($input['kind'], ['collection', 'reversal'], true) ? ['cash', 'card', 'transfer'] : ['cash', 'card', 'store_credit', 'debt'])],
+            'observed.*.amount' => ['required', 'numeric', $movement ? Money::SIGNED : Money::AMOUNT],
         ]);
+        if ($movement && (! array_is_list($review['observed']) || Money::cents($input['movementAmount']) !== Money::cents($review['observed'][0]['amount'] ?? 0))) {
+            throw ValidationException::withMessages(['observed' => ['Verify the signed drawer amount.']]);
+        }
         $audit = BranchAction::record($request, $store, 'ticket.reconciled', 'user', function () use ($store, $request, $input, $review) {
             $manager = $store->users()->whereKey($request->user()->id)->where('users.active', true)
                 ->where('users.tenant_id', $store->tenant_id)->wherePivotIn('role', ['owner', 'manager'])->lockForUpdate()->first();
             abort_unless($manager, 403);
             $inspected = isset($review['review']) && $this->reviewed($request, $store, $input, $review);
-            if (in_array($input['kind'], self::TENDERS, true) && (! $inspected || ! $review['observed'])) {
+            if (in_array($input['kind'], self::RECOVERABLE, true) && (! $inspected || ! $review['observed'])) {
                 throw ValidationException::withMessages(['review' => ['Inspect the original payment and verify the funds first.']]);
             }
             $match = $this->match($store, $input, $inspected);
@@ -67,6 +74,7 @@ final class TicketRecoveryController extends Controller
                 'kind' => $input['kind'], 'subjectId' => $input['subjectId'] ?? null,
                 'registerId' => $input['registerId'], 'cashSessionId' => $input['cashSessionId'],
                 'documentId' => $match['documentId'], 'result' => $match['status'],
+                'movementType' => $input['movementType'] ?? null,
                 'reason' => $review['reason'], 'observed' => $review['observed'],
             ]];
         }, TicketRecovery::key($input['kind'], $input['cashierId'], $input['key']));
@@ -88,17 +96,19 @@ final class TicketRecoveryController extends Controller
 
     private function validateIdentity(Request $request, bool $inspect = false): array
     {
-        $own = $inspect && in_array($request->input('kind'), self::TENDERS, true)
+        $own = $inspect && in_array($request->input('kind'), self::RECOVERABLE, true)
             && $request->user()->tokenCan('pos.sell') && $request->input('cashierId') === $request->user()->id
             && $request->input('registerId') === $request->user()->currentAccessToken()->register_id;
         abort_unless($own || $request->user()->tokenCan('pos.void'), 403);
 
         return $request->validate([
             'key' => ['required', 'string', 'max:100'],
-            'kind' => ['required', Rule::in(['hold', 'sale', ...self::TENDERS])],
+            'kind' => ['required', Rule::in(['hold', 'sale', ...self::RECOVERABLE])],
             'cashierId' => ['required', 'ulid'],
             'registerId' => ['present', 'nullable', 'ulid'],
-            'cashSessionId' => ['present', 'required_if:kind,sale,refund,void', 'nullable', 'ulid'],
+            'cashSessionId' => ['present', 'required_if:kind,sale,refund,void,movement', 'nullable', 'ulid'],
+            'movementType' => ['exclude_unless:kind,movement', 'required', 'in:safe_drop,pay_in,pay_out,correction'],
+            'movementAmount' => ['exclude_unless:kind,movement', 'required', 'numeric', Money::SIGNED, 'not_in:0'],
             'subjectId' => ['exclude_unless:kind,'.implode(',', self::TENDERS), 'required', 'ulid'],
         ]);
     }
@@ -107,6 +117,9 @@ final class TicketRecoveryController extends Controller
     private function match(Store $store, array $input, bool $inspected = false): array
     {
         $employee = $store->users()->where('users.tenant_id', $store->tenant_id)->whereKey($input['cashierId'])->firstOrFail();
+        if ($input['kind'] === 'movement') {
+            return $this->movement($store, $employee->name, $input);
+        }
         if (in_array($input['kind'], self::TENDERS, true)) {
             return $this->tender($store, $employee->name, $input);
         }
@@ -135,6 +148,31 @@ final class TicketRecoveryController extends Controller
             'cashier' => $employee->name, 'register' => $register?->name, 'resolutionId' => $resolution?->id,
             'number' => $hold ? $document?->ticket_label : $document?->receipt_number,
             'total' => $document?->total, 'documentId' => $document?->id,
+        ];
+    }
+
+    /** A blind count may check this exact manual action without disclosing the rest of the journal. */
+    private function movement(Store $store, string $cashier, array $input): array
+    {
+        $session = $store->cashSessions()->whereKey($input['cashSessionId'])->firstOrFail(['id']);
+        $register = $input['registerId'] ? $store->registers()->whereKey($input['registerId'])->firstOrFail() : null;
+        $record = TicketRecovery::resolution($store, 'movement', $input['cashierId'], $input['key']);
+        $event = CashDrawerEvent::where('store_id', $store->id)->where('idempotency_key', $input['key'])->first();
+        if ($record) {
+            $meta = $record->metadata;
+            abort_unless($meta['registerId'] === $input['registerId'] && $meta['cashSessionId'] === $session->id
+                && $meta['movementType'] === $input['movementType']
+                && Money::cents($meta['observed'][0]['amount']) === Money::cents($input['movementAmount']), 403);
+        }
+        if ($event) {
+            abort_unless($event->source_type === 'manual' && $event->cash_session_id === $session->id
+                && $event->register_id === $input['registerId'] && $event->created_by_user_id === $input['cashierId']
+                && $event->type === $input['movementType'] && Money::cents($event->amount) === Money::cents($input['movementAmount']), 403);
+        }
+
+        return [
+            'status' => $event ? 'posted' : 'unposted', 'cashier' => $cashier, 'register' => $register?->name,
+            'resolutionId' => $record?->id ?? $event?->id, 'documentId' => $event?->id, 'total' => $event?->amount,
         ];
     }
 
