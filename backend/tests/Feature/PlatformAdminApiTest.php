@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\CashSession;
 use App\Models\PlatformAdmin;
+use App\Models\PlatformAuditLog;
+use App\Models\PlatformSubscription;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class PlatformAdminApiTest extends TestCase
@@ -145,13 +149,161 @@ class PlatformAdminApiTest extends TestCase
             'companyCode' => 'new-shop', 'username' => 'owner', 'password' => 'owner-password',
         ])->assertOk()->json('data.token');
 
-        $this->withToken($adminToken)->patchJson('/api/v1/admin/tenants/'.$tenantId, ['status' => 'suspended'])
+        $this->withToken($adminToken)->patchJson('/api/v1/admin/tenants/'.$tenantId, ['status' => 'suspended', 'reason' => 'Owner requested an account lock'])
             ->assertOk()
             ->assertJsonPath('data.status', 'suspended');
 
         Auth::forgetGuards();
         $this->withToken($merchantToken)->getJson('/api/v1/auth/me')->assertUnauthorized();
         $this->assertDatabaseCount('personal_access_tokens', 1);
+    }
+
+    public function test_company_creation_replays_by_admin_and_key_without_storing_credentials(): void
+    {
+        $token = $this->adminToken();
+        $this->withToken($token)->patchJson('/api/v1/admin/settings/security', [
+            'minimumPasswordLength' => 8, 'trialDurationDays' => 21,
+        ])->assertOk();
+        $first = [...$this->tenantPayload(), 'status' => 'trial', 'branchNameAr' => 'الخليل'];
+        $key = ['Idempotency-Key' => 'same-company'];
+        $create = fn (array $data) => $this->withToken($token)->postJson('/api/v1/admin/tenants', $data, $key);
+        $saved = $create($first)->assertCreated()->json('data');
+        $result = $create($first)->assertCreated()->json('data');
+        foreach (['tenant', 'owner', 'store'] as $resource) {
+            $this->assertSame($saved[$resource]['id'], $result[$resource]['id']);
+        }
+        $create([...$first, 'ownerPassword' => 'changed-passphrase'])->assertUnprocessable();
+        foreach (['tenants', 'users', 'stores', 'store_user', 'platform_subscriptions'] as $table) {
+            $this->assertDatabaseCount($table, 1);
+        }
+        $sub = PlatformSubscription::sole();
+        $this->assertSame(21, (int) $sub->starts_at->diffInDays($sub->current_period_ends_at));
+        $this->assertTrue($sub->trial_ends_at->equalTo($sub->current_period_ends_at));
+        $this->assertArrayNotHasKey('monthlyRevenue', $saved['tenant']);
+        $this->assertSame('ILS', $saved['store']['currency']);
+        $audit = PlatformAuditLog::where('action', 'tenant.created')->sole();
+        $this->assertSame($saved['tenant']['id'], $audit->tenant_id);
+        $this->assertStringNotContainsString($first['ownerPassword'], $audit->toJson());
+        $this->assertStringNotContainsString($first['ownerEmail'], $audit->toJson());
+        $this->assertStringNotContainsString($first['ownerPassword'], json_encode($saved));
+    }
+
+    public function test_branch_retry_grants_only_the_company_owner_and_lists_related_activity(): void
+    {
+        $token = $this->adminToken();
+        $created = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated()->json('data');
+        $id = $created['tenant']['id'];
+        $manager = User::create(['tenant_id' => $id, 'name' => 'Manager', 'username' => 'manager', 'password' => 'test-password', 'active' => true]);
+        $manager->stores()->attach($created['store']['id'], ['role' => 'manager']);
+        $add = fn () => $this->withToken($token)->postJson("/api/v1/admin/tenants/{$id}/stores", ['name' => 'Nablus'], ['Idempotency-Key' => 'branch-1']);
+        $branch = $add()->assertCreated()->json('data.id');
+        $add()->assertCreated()->assertJsonPath('data.id', $branch);
+        $this->assertDatabaseCount('stores', 2);
+        $this->assertDatabaseMissing('store_user', ['user_id' => $manager->id, 'store_id' => $branch]);
+        $this->assertDatabaseHas('store_user', ['user_id' => $created['owner']['id'], 'store_id' => $branch, 'role' => 'owner']);
+        $this->withToken($token)->patchJson("/api/v1/admin/tenants/{$id}", ['city' => 'Jenin'])->assertOk();
+        $this->withToken($token)->patchJson('/api/v1/admin/settings/security', ['minimumPasswordLength' => 8])->assertOk();
+        $history = $this->withToken($token)->getJson("/api/v1/admin/audit-logs?tenantId={$id}")
+            ->assertOk()->assertJsonCount(3, 'data')->json('data');
+        $this->assertEqualsCanonicalizing(['tenant.created', 'branch.created', 'tenant.updated'], array_column($history, 'action'));
+        foreach ($history as $event) {
+            $this->assertSame($id, $event['tenantId']);
+            $this->assertSame('Platform Admin', $event['actorName']);
+        }
+        $this->assertStringNotContainsString('owner@new-shop.test', json_encode($history));
+    }
+
+    public function test_disabled_plans_cannot_receive_new_shops_and_read_requests_do_not_seed_subscriptions(): void
+    {
+        $token = $this->adminToken();
+        $this->merchant();
+        $this->withToken($token)->getJson('/api/v1/admin/subscriptions')->assertOk()->assertJsonCount(0, 'data');
+        $this->assertDatabaseCount('platform_subscriptions', 0);
+        $this->withToken($token)->patchJson('/api/v1/admin/plans/plan_trial', ['active' => false, 'reason' => 'Retired'])->assertOk();
+        $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertUnprocessable();
+        $this->assertDatabaseCount('tenants', 1);
+    }
+
+    public function test_a_contact_edit_does_not_reactivate_a_cancelled_company(): void
+    {
+        $token = $this->adminToken();
+        $company = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated()->json('data.tenant');
+        $sub = PlatformSubscription::sole();
+        $sub->update(['status' => 'cancelled', 'billing_status' => 'paused', 'cancelled_at' => now(), 'renews_at' => null]);
+        $this->withToken($token)->patchJson('/api/v1/admin/tenants/'.$company['id'], [
+            'city' => 'Bethlehem', 'status' => $company['status'], 'plan' => $company['plan'],
+        ])->assertOk();
+        $this->assertSame('cancelled', $sub->refresh()->status);
+        $this->assertNull($sub->renews_at);
+        $this->assertSame('paused', $sub->billing_status);
+    }
+
+    public function test_merchant_admin_denial_does_not_log_out_the_cashier(): void
+    {
+        [$tenant, $user] = $this->merchant();
+        $token = $user->createToken('merchant', ['store.read'])->plainTextToken;
+        $this->withToken($token)->getJson('/api/v1/admin/tenants')->assertForbidden();
+        $this->assertSame(1, $user->tokens()->count());
+    }
+
+    public function test_policy_changes_validate_both_boundaries_and_prevent_stale_updates(): void
+    {
+        $token = $this->adminToken();
+        $path = '/api/v1/admin/settings/security';
+        $policy = $this->withToken($token)->getJson($path)->assertOk()->json('data');
+        foreach ([[5, 1], [65, 90], [64, 0], [6, 91]] as [$min, $trial]) {
+            $this->withToken($token)->patchJson($path, ['minimumPasswordLength' => $min, 'trialDurationDays' => $trial])
+                ->assertUnprocessable();
+        }
+        $change = [...$policy, 'minimumPasswordLength' => 64, 'trialDurationDays' => 90];
+        $saved = $this->withToken($token)->patchJson($path, $change)->assertOk()->json('data');
+        $this->withToken($token)->patchJson($path, $policy)->assertUnprocessable();
+        $this->withToken($token)->getJson($path)->assertOk()->assertJsonPath('data.trialDurationDays', 90)
+            ->assertJsonPath('data.minimumPasswordLength', 64);
+        $this->withToken($token)->patchJson($path, [...$saved, 'minimumPasswordLength' => 6, 'trialDurationDays' => 1])
+            ->assertOk()->assertJsonPath('data.trialDurationDays', 1);
+        $this->assertDatabaseCount('platform_audit_logs', 2);
+    }
+
+    public function test_access_reset_is_confirmed_scoped_and_audited_without_secret_fields(): void
+    {
+        $token = $this->adminToken();
+        $created = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated()->json('data');
+        $tenantId = $created['tenant']['id'];
+        $owner = User::findOrFail($created['owner']['id']);
+        $owner->createToken('till', ['store.read']);
+        [, $other] = $this->merchant();
+        $call = fn (User $person, array $data) => $this->withToken($token)->postJson(
+            "/api/v1/admin/tenants/{$tenantId}/owners/{$person->id}/reset", $data, ['Idempotency-Key' => 'confirm-access']);
+        $input = ['password' => 'replacement-shop-login', 'companyCode' => 'new-shop', 'reason' => 'Owner requested access'];
+        $call($other, $input)->assertNotFound();
+        $call($owner, [...$input, 'reason' => ''])->assertUnprocessable();
+        $call($owner, [...$input, 'companyCode' => 'other'])->assertUnprocessable();
+        $call($owner, [...$input, 'password' => '123'])->assertUnprocessable();
+        $this->assertSame(1, $owner->tokens()->count());
+        $call($owner, $input)->assertOk()->assertJsonPath('data.id', $owner->id);
+        $this->assertSame(0, $owner->tokens()->count());
+        $owner->refresh()->createToken('till-again', ['store.read']);
+        $call($owner, $input)->assertOk();
+        $this->assertSame(1, $owner->tokens()->count());
+        $this->assertTrue(Hash::check($input['password'], $owner->password));
+        $audit = PlatformAuditLog::where('action', 'owner.access_reset')->sole();
+        $this->assertSame($owner->id, $audit->target_id);
+        $this->assertStringNotContainsString($input['password'], $audit->toJson());
+        $this->assertStringNotContainsString('password', $audit->toJson());
+    }
+
+    public function test_hard_account_lock_requires_a_reason_and_a_safe_shift_boundary(): void
+    {
+        $token = $this->adminToken();
+        $created = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated()->json('data');
+        $path = '/api/v1/admin/tenants/'.$created['tenant']['id'];
+        $this->withToken($token)->patchJson($path, ['status' => 'suspended'])->assertUnprocessable();
+        CashSession::create(['store_id' => $created['store']['id'], 'opened_by_user_id' => $created['owner']['id'],
+            'opened_at' => now(), 'opening_float' => 0, 'status' => 'open', 'open_key' => 1]);
+        $this->withToken($token)->patchJson($path, ['status' => 'suspended', 'reason' => 'Account lock'])->assertUnprocessable();
+        $this->withToken($token)->getJson($path)->assertOk()->assertJsonPath('data.tenant.openShiftsCount', 1)
+            ->assertJsonPath('data.tenant.status', 'active')->assertJsonPath('data.users.0.role', 'owner');
     }
 
     private function admin(): PlatformAdmin

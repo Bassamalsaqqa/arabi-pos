@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\AdminAuthController;
+use App\Http\Controllers\Api\Admin\OwnerAccessController;
+use App\Http\Controllers\Api\Admin\PlatformActivityController;
 use App\Http\Controllers\Api\Admin\PlatformBillingController;
 use App\Http\Controllers\Api\Admin\PlatformSettingsController;
 use App\Http\Controllers\Api\Admin\TenantController;
@@ -67,6 +69,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/tenants', [TenantController::class, 'store']);
         Route::get('/tenants/{tenantId}', [TenantController::class, 'show']);
         Route::patch('/tenants/{tenantId}', [TenantController::class, 'update']);
+        Route::post('/tenants/{tenantId}/owners/{userId}/reset', OwnerAccessController::class);
         Route::post('/tenants/{tenantId}/stores', [TenantController::class, 'createStore']);
         Route::get('/plans', [PlatformBillingController::class, 'plans']);
         Route::get('/plans/{planId}', [PlatformBillingController::class, 'plan']);
@@ -83,7 +86,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/invoices', [PlatformBillingController::class, 'createInvoice']);
         Route::post('/invoices/{invoiceId}/pay', [PlatformBillingController::class, 'payInvoice']);
         Route::post('/invoices/{invoiceId}/void', [PlatformBillingController::class, 'voidInvoice']);
-        Route::get('/audit-logs', [PlatformBillingController::class, 'audits']);
+        Route::get('/audit-logs', PlatformActivityController::class);
         Route::get('/settings/security', [PlatformSettingsController::class, 'show']);
         Route::patch('/settings/security', [PlatformSettingsController::class, 'update']);
     });

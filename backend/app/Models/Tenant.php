@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Tenant extends Model
@@ -16,6 +18,21 @@ class Tenant extends Model
     public function stores(): HasMany
     {
         return $this->hasMany(Store::class);
+    }
+
+    public function subscription(): HasOne
+    {
+        return $this->hasOne(PlatformSubscription::class);
+    }
+
+    public function openShifts(): HasManyThrough
+    {
+        return $this->hasManyThrough(CashSession::class, Store::class)->where('cash_sessions.status', 'open');
+    }
+
+    public function products(): HasManyThrough
+    {
+        return $this->hasManyThrough(Product::class, Store::class);
     }
 
     public function users(): HasMany

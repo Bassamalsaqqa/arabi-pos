@@ -25,7 +25,7 @@ class AdminAuthController extends Controller
         }
 
         return response()->json(['data' => [
-            'token' => $admin->createToken('platform-admin', ['admin.tenants.manage'])->plainTextToken,
+            'token' => $admin->createToken('platform-admin', ['admin.tenants.manage', 'admin.billing.manage'])->plainTextToken,
             'admin' => $this->data($admin),
         ]]);
     }

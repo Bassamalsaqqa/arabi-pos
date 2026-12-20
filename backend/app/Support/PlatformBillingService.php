@@ -21,15 +21,25 @@ class PlatformBillingService
 
     public function initialSubscription(Tenant $tenant): PlatformSubscription
     {
-        $this->ensurePlans();
-        $now = now();
+        $existing = PlatformSubscription::where('tenant_id', $tenant->id)->first();
+        if ($existing) {
+            return $existing;
+        }
+        $plan = PlatformPlan::where('code', $tenant->plan)->lockForUpdate()->first();
+        if (! $plan?->active) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['plan' => ['Choose an available plan.']]);
+        }
+        $now = now()->startOfSecond();
+        $trial = $tenant->status === 'trial';
+        $day = $now->copy()->setTimezone(StoreTime::DEFAULT_TIMEZONE);
+        $end = ($trial ? $day->addDays($this->trialDurationDays()) : $day->addMonthNoOverflow())->utc();
 
-        return PlatformSubscription::query()->firstOrCreate(['tenant_id' => $tenant->id], [
-            'plan_id' => 'plan_'.$tenant->plan,
-            'status' => $tenant->status === 'trial' ? 'trialing' : ($tenant->status === 'suspended' ? 'suspended' : 'active'),
-            'starts_at' => $now, 'trial_ends_at' => $tenant->status === 'trial' ? $now->copy()->addDays($this->trialDurationDays()) : null,
-            'current_period_starts_at' => $now, 'current_period_ends_at' => $now->copy()->addDays(30),
-            'renews_at' => $now->copy()->addDays(30), 'billing_status' => $tenant->status === 'suspended' ? 'paused' : 'ok',
+        return PlatformSubscription::create([
+            'tenant_id' => $tenant->id, 'plan_id' => $plan->id,
+            'status' => $trial ? 'trialing' : 'active',
+            'starts_at' => $now, 'trial_ends_at' => $trial ? $end : null,
+            'current_period_starts_at' => $now, 'current_period_ends_at' => $end,
+            'renews_at' => $end, 'billing_status' => 'ok',
         ]);
     }
 

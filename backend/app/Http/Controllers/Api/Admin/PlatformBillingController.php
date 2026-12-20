@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\PlatformAuditLog;
 use App\Models\PlatformInvoice;
 use App\Models\PlatformPlan;
 use App\Models\PlatformSubscription;
@@ -21,21 +20,18 @@ class PlatformBillingController extends Controller
 {
     public function plans(PlatformBillingService $billing): JsonResponse
     {
-        $billing->ensurePlans();
 
         return response()->json(['data' => PlatformPlan::query()->orderBy('sort_order')->get()->map($this->planPayload(...))->values()]);
     }
 
     public function plan(string $planId, PlatformBillingService $billing): JsonResponse
     {
-        $billing->ensurePlans();
 
         return response()->json(['data' => $this->planPayload(PlatformPlan::query()->findOrFail($planId))]);
     }
 
     public function updatePlan(Request $request, string $planId, PlatformBillingService $billing): JsonResponse
     {
-        $billing->ensurePlans();
         $plan = PlatformPlan::query()->findOrFail($planId);
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:80'], 'nameAr' => ['sometimes', 'string', 'max:80'],
@@ -57,8 +53,6 @@ class PlatformBillingController extends Controller
 
     public function subscriptions(Request $request, PlatformBillingService $billing): JsonResponse
     {
-        $billing->ensurePlans();
-        Tenant::query()->each(fn (Tenant $tenant) => $billing->initialSubscription($tenant));
         $query = PlatformSubscription::query()->latest();
         if (($status = $request->query('status')) && $status !== 'all') {
             $query->where('status', $status);
@@ -77,7 +71,7 @@ class PlatformBillingController extends Controller
     {
         $tenant = Tenant::query()->findOrFail($tenantId);
 
-        return response()->json(['data' => $this->subscriptionPayload($billing->initialSubscription($tenant))]);
+        return response()->json(['data' => $this->subscriptionPayload(PlatformSubscription::where('tenant_id', $tenant->id)->firstOrFail())]);
     }
 
     public function updateSubscription(Request $request, string $subscriptionId): JsonResponse
@@ -212,27 +206,6 @@ class PlatformBillingController extends Controller
         $billing->audit($request, 'invoice.voided', 'invoice', $invoice->id, "Invoice {$invoice->invoice_number} voided");
 
         return response()->json(['data' => $this->invoicePayload($invoice)]);
-    }
-
-    public function audits(Request $request): JsonResponse
-    {
-        $query = PlatformAuditLog::query()->latest('created_at');
-        if (($action = $request->query('action')) && $action !== 'all') {
-            $query->where('action', $action);
-        }
-        if (($type = $request->query('targetType')) && $type !== 'all') {
-            $query->where('target_type', $type);
-        }
-        if ($targetId = $request->query('targetId')) {
-            $query->where('target_id', $targetId);
-        }
-        $limit = min(max((int) $request->query('limit', 100), 1), 500);
-
-        return response()->json(['data' => $query->limit($limit)->get()->map(fn ($log) => [
-            'id' => $log->id, 'actorAdminId' => $log->platform_admin_id, 'action' => $log->action,
-            'targetType' => $log->target_type, 'targetId' => $log->target_id,
-            'message' => $log->after_json['message'] ?? $log->action, 'createdAt' => $log->created_at->toISOString(),
-        ])->values()]);
     }
 
     private function setSubscriptionState(Request $request, string $id, PlatformBillingService $billing, string $status, string $billingStatus, string $action): JsonResponse
