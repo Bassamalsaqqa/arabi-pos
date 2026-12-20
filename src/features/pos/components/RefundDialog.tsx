@@ -17,8 +17,6 @@ import type { Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCod
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { receiptCustomer } from "../utils/receipt";
 import { fitsReturnQuantity, formatQuantity, readQuantity } from "@/utils/numbers";
-import { unconfirmed } from "../types";
-import { TerminalConfirmation } from "./TerminalConfirmation";
 import { useTicketCustomer } from "../hooks/useTicketCustomer";
 import { CustomerPicker } from "./CustomerPicker";
 
@@ -29,7 +27,6 @@ interface RefundDialogProps {
   sessionId?: string;
   cashierId?: string;
   managerRequired?: boolean;
-  onCheckpoint: (input: CreateRefundInput, quote: RefundQuote) => boolean;
   onSubmit: (input: CreateRefundInput, quote: RefundQuote) => void;
   submitting?: boolean;
   failure?: string;
@@ -40,7 +37,7 @@ export function RefundDialog(props: RefundDialogProps) {
   return <ReturnForm key={props.order.id} {...props} order={props.order} />;
 }
 
-function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onSubmit, onCheckpoint, submitting, failure }: RefundDialogProps & { order: Order }) {
+function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onSubmit, submitting, failure }: RefundDialogProps & { order: Order }) {
   const { t, locale } = useI18n();
   const { store } = useStore();
   const money = useMoney();
@@ -52,7 +49,6 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   const [mode, setMode] = useState<ReturnMode>("refund");
   const [replacement, setReplacement] = useState<Pick<Order, "id" | "receiptNumber" | "total">>();
   const [customerId, setCustomerId] = useState<string>();
-  const [terminal, setTerminal] = useState({ ...unconfirmed, quoteId: "" });
   const [receiptSearch, setReceiptSearch] = useState("");
   const search = useDebouncedValue(receiptSearch.trim());
   const returned = useQuery({
@@ -102,17 +98,13 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   const current = input && input === settled && detail === reason.trim();
   const result = current && !quote.isFetching && quote.isSuccess ? quote.data : null;
   const card = !managerRequired && result?.payments.find(p => p.method === "card");
-  const verified = terminal.quoteId === result?.quoteId ? terminal : unconfirmed;
   const fields = (quote.error as { fields?: Record<string, string[]> } | null)?.fields;
   const error = fields?.reason ? t("orders.alternate") : fields?.refundMethod && order.payments.some(p => p.method === "debt")
     ? t("orders.paidDebt") : fields?.customerId || fields?.originalOrderId ? t("orders.refundReview") : t("orders.refundDialog.verify");
   const difference = result?.exchangeDifferenceCents;
   const submit = () => {
-    if (!input || !result || submitting || (card && !verified.terminalConfirmed)) return;
-    onSubmit({
-      ...input, quoteId: result.quoteId,
-      ...(card ? { terminalConfirmed: true, terminalReference: verified.terminalReference.trim() || undefined } : {}),
-    }, result);
+    if (!input || !result || submitting) return;
+    onSubmit({ ...input, quoteId: result.quoteId }, result);
   };
   return (
     <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
@@ -121,7 +113,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
           <DialogTitle>{t("orders.refundDialog.title")} · <bdi className="num">{order.receiptNumber}</bdi></DialogTitle>
           <DialogDescription>{t("orders.refundDialog.selectItems")}</DialogDescription>
         </DialogHeader>
-        <fieldset disabled={submitting || verified.terminalConfirmed} className="min-w-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-2">
+        <fieldset disabled={submitting} className="min-w-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-2">
           {!sessionId && <p role="alert">{t("orders.refundDialog.requireSession")}</p>}
           {returned.isError ? <Button variant="outline" onClick={() => void returned.refetch()}>{t("orders.refundDialog.reload")}</Button>
             : returned.isPending ? <p role="status">{t("common.loading")}</p>
@@ -214,10 +206,6 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
               onClick={() => void candidates.fetchNextPage()}>{t("history.more")}</Button>}
             {candidates.isError && <Button variant="outline" onClick={() => void candidates.refetch()}>{t("common.retry")}</Button>}
           </div>}
-          {card && result && input && <TerminalConfirmation refund amount={money(card.amountCents / 100)} value={verified} onChange={v => {
-            if (v.terminalConfirmed && !onCheckpoint({ ...input, ...v, quoteId: result.quoteId }, result)) return;
-            setTerminal({ ...v, quoteId: result.quoteId });
-          }} />}
         </fieldset>
         <div className="space-y-2 border-t pt-3">
           {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
@@ -242,7 +230,9 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={onClose} disabled={submitting}>{t("common.cancel")}</Button>
-            <Button onClick={submit} disabled={submitting || !result || (!!card && !verified.terminalConfirmed)}>{t(managerRequired ? "approval.request" : "orders.refundDialog.confirm")}</Button>
+            <Button data-testid={card ? "review-card-return" : undefined} onClick={submit} disabled={submitting || !result}>
+              {t(managerRequired ? "approval.request" : card ? "cardReturn.review" : "orders.refundDialog.confirm")}
+            </Button>
           </DialogFooter>
         </div>
       </DialogContent>

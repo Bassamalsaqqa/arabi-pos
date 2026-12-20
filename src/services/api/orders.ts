@@ -1,3 +1,6 @@
+import { allocateCards, refundPayments } from "./cardAllocation.mock";
+import { cardReturnCommands, reserveCardReturn } from "./cardReturns.mock";
+import type { TerminalReturn } from "@/types/cardReturns";
 import { returnPending } from "./collectionReturns.mock";
 import { accountIssue, accountLimits, cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { prorate } from "@/features/pos/utils/refundPreview";
@@ -5,7 +8,7 @@ import { selectedOptions } from "./modifiers";
 import { recordStock, scanStillMatches } from "./stock.mock";
 import { fitsUnit } from "@/utils/numbers";
 import { verifyHeldClaim } from "./heldOrders";
-import { customerLabel, mockQuote, outstandingDebt } from "./refunds.mock";
+import { customerLabel, mockQuote } from "./refunds.mock";
 import type { DiscountInput, Order, OrderItem, Payment, ReceiptFilters, RecordReceiptReprintInput, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { matchingReceipts, mockCsv, receiptPage } from "./receipts.mock";
 import { orders, products, categories, heldOrders, customers, customerDebts, customerStoreCreditMovements } from "./mockData";
@@ -46,6 +49,7 @@ export interface CreateRefundInput {
   refundMethod: "original" | Payment["method"];
   quoteId?: string;
   terminalConfirmed?: boolean;
+  terminalReturns?: TerminalReturn[];
   terminalReference?: string;
   customerId?: string;
   note?: string;
@@ -61,6 +65,7 @@ export interface VoidOrderInput {
   expectedRegisterId?: string | null;
   idempotencyKey?: string;
   terminalConfirmed?: boolean;
+  terminalReturns?: TerminalReturn[];
   terminalReference?: string;
   orderId: string;
   reason: string;
@@ -79,7 +84,7 @@ function nextReceiptNumber(prefix = "R") {
 const completed = new Map<string, { payload: string; id: string }>();
 const receiptKey = (key: string) => getCurrentStoreId() + "/" + key;
 
-export const ordersApi = {
+const sales = {
   checkoutResult: (key: string, cashSessionId: string) => {
     const result = completed.get(receiptKey(key));
     return ok(orders.find(o => o.storeId === getCurrentStoreId() && o.id === result?.id && o.cashSessionId === cashSessionId) ?? null);
@@ -93,7 +98,7 @@ export const ordersApi = {
   getById: (id: string, forVoid = false) => {
     const order = orders.find((o) => o.id === id && o.storeId === getCurrentStoreId());
     if (forVoid && order && (order.status !== "completed" || order.refundOfOrderId || orders.some(x => x.storeId === order.storeId && x.exchangeOrderId === id))) return ok(null);
-    return ok(order ? { ...order } : null);
+    return ok(order ? { ...order, ...(forVoid ? { cardDestinations: allocateCards(order) } : {}) } : null);
   },
   /** Returns refunded quantity per original order item id for the given order. */
   refundedByItem: (originalOrderId: string) => {
@@ -222,12 +227,15 @@ export const ordersApi = {
 
     return ok(order);
   },
-  quoteRefund: (input: CreateRefundInput) => ok(mockQuote(input)),
-  refund: (input: CreateRefundInput) => {
-    const quote = mockQuote(input);
-    if (input.quoteId && quote.quoteId !== input.quoteId) throw new Error("Return changed");
-    if (quote.payments.some(p => p.method === "card") && !input.terminalConfirmed) throw new Error("Check card terminal");
-    const original = orders.find(o => o.id === input.originalOrderId && o.storeId === getCurrentStoreId())!;
+  reserveCardReturn,
+  quoteRefund: (input: CreateRefundInput) => {
+    const { cardSources: _sources, ...quote } = mockQuote(input);
+    return ok(quote);
+  },
+};
+
+const reversals = cardReturnCommands({
+  refund(input, quote, original) {
     const refundItems = quote.lines.map(line => {
       const item = original.items.find(i => i.id === line.orderItemId)!;
       return {
@@ -253,11 +261,7 @@ export const ordersApi = {
       subtotal: total,
       discount: 0,
       total,
-      payments: quote.payments.map(p => ({
-        id: uid("pay"), method: p.method, amount: -p.amountCents / 100,
-        ...(p.method === "card" ? { terminalReference: input.terminalReference } : {}),
-        ...(["debt", "store_credit"].includes(p.method) ? { customerId: quote.customerId } : {}),
-      })),
+      ...refundPayments(quote, input),
       status: "completed",
       customerId: quote.customerId, customerLabel: quote.customerLabel,
       createdAt: new Date().toISOString(),
@@ -294,24 +298,9 @@ export const ordersApi = {
         customerStoreCreditMovements.unshift({ ...movement, type: "issue", balanceAfter: customer.storeCreditBalance });
       }
     }
-    return ok(refund);
+    return refund;
   },
-  voidCompleted: (input: VoidOrderInput) => {
-    const o = orders.find((x) => x.id === input.orderId && x.storeId === getCurrentStoreId());
-    if (!o) throw new Error("order not found");
-    if (orders.some(x => x.storeId === o.storeId && x.exchangeOrderId === o.id)) throw new Error("Cannot void an exchange replacement");
-    if (o.refundOfOrderId) throw new Error("cannot void a refund order");
-    if (o.status === "voided") return ok({ ...o });
-    if (o.status === "refunded" || o.status === "partially_refunded") {
-      throw new Error("cannot void a refunded order");
-    }
-    const customer = customers.find(row => row.id === o.customerId && row.storeId === o.storeId);
-    const debt = o.payments.filter(p => p.method === "debt").reduce((sum, p) => sum + cents(p.amount), 0);
-    const credit = o.payments.filter(p => p.method === "store_credit").reduce((sum, p) => sum + cents(p.amount), 0);
-    if ((debt || credit) && !customer) throw new Error("Check customer balance");
-    if (debt && customer && returnPending(customer.id)) throw new Error("return/pending");
-    if (debt && outstandingDebt(o, customer) < debt) throw new Error("Part of the debt was collected. Use a refund.");
-    if (o.payments.some(p => p.method === "card") && !input.terminalConfirmed) throw new Error("Confirm terminal reversal");
+  voidCompleted(input, o, { customer, debt, credit }) {
     recordStock(o.items.filter(item => item.stockTracked).map(item => ({
       product: products.find(p => p.storeId === o.storeId && p.id === item.productId)!,
       delta: item.quantity, reason: "return",
@@ -333,8 +322,16 @@ export const ordersApi = {
         createdAt: o.voidedAt, note: `Void ${o.receiptNumber}`,
       });
     }
-    return ok({ ...o });
+    return { ...o };
   },
+});
+
+export const resolveCardReturn = reversals.resolveCardReturn;
+
+export const ordersApi = {
+  ...sales,
+  refund: reversals.refund,
+  voidCompleted: reversals.voidCompleted,
   recordReprint: (orderId: string, input: RecordReceiptReprintInput) => {
     const order = orders.find((row) => row.id === orderId && row.storeId === getCurrentStoreId());
     if (!order) throw new Error("order not found");

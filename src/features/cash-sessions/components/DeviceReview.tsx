@@ -39,7 +39,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
   const review = check.data;
   const save = useMutation({
     mutationFn: async () => {
-      if (!review || review.match.status === "active" || review.match.returnClaimId) throw new Error("No review available");
+      if (!review || review.match.status === "active" || review.match.returnClaimId || review.match.cardReturnId) throw new Error("No review available");
       const { ticket, match, tenders } = review;
       if (network.status === "offline") await network.retry();
       ticket.beginReview();
@@ -65,7 +65,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
         <DialogDescription>{t(movement ? "drawer.moveHint" : "drawer.reviewHint")}</DialogDescription>
       </DialogHeader>
       {!check.isSuccess ? <QueryState query={check} /> : !match ? <p>{t("drawer.reviewActive")}</p>
-        : match.returnClaimId ? <p role="status">{t("collection.pending")}</p> : <>
+        : match.cardReturnId ? <p role="status">{t("cardReturn.pending")}</p> : match.returnClaimId ? <p role="status">{t("collection.pending")}</p> : <>
         <section className="space-y-2">
           <div className="text-sm"><bdi>{match.cashier}</bdi>{match.register && <> · <bdi>{match.register}</bdi></>}</div>
           <div className="flex flex-wrap justify-between gap-2 text-base font-bold">
@@ -105,7 +105,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
         {review && review.count > 1 && <Button variant="outline" disabled={disabled} onClick={() => {
           setReason(""); setVerified(false); save.reset(); setIndex((index + 1) % review.count);
         }}>{t("drawer.reviewNext")}</Button>}
-        {match && !match.returnClaimId && <Button disabled={disabled || (!already && (!verified || !reason.trim()))} onClick={() => save.mutate()}>
+        {match && !match.returnClaimId && !match.cardReturnId && <Button disabled={disabled || (!already && (!verified || !reason.trim()))} onClick={() => save.mutate()}>
           {t(save.isPending ? "common.loading" : "drawer.reviewSave")}
         </Button>}
       </DialogFooter>

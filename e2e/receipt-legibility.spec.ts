@@ -31,8 +31,8 @@ for (const locale of ["ar", "en"] as const) {
       test.setTimeout(60_000);
       const ar = locale === "ar";
       const { session, headers } = await shop(request, "blank");
-      const post = async (path: string, data: object) => {
-        const result = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+      const post = async (path: string, data: object, key = crypto.randomUUID()) => {
+        const result = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": key }, data });
         expect(result.ok(), await result.text()).toBeTruthy();
         return (await result.json()).data;
       };
@@ -54,7 +54,10 @@ for (const locale of ["ar", "en"] as const) {
       const input = { originalOrderId: sale.id, cashSessionId: drawer.id, mode: "refund", reasonCode: "changed_mind",
         lines: [{ orderItemId: sale.items[0].id, quantity: 1, disposition: "restock" }], refundMethod: "original" };
       const quote = await post("/orders/refunds/quote", input);
-      const refund = await post("/orders/refunds", { ...input, quoteId: quote.quoteId, terminalConfirmed: true });
+      const key = crypto.randomUUID();
+      const body = { ...input, quoteId: quote.quoteId, expectedRegisterId: null };
+      await post("/orders/" + sale.id + "/card-return", { kind: "refund", body }, key);
+      const refund = await post("/orders/refunds", { ...body, terminalConfirmed: true }, key);
       const buyer = await post("/customers", { name: "ليلى | Leila " + "B".repeat(32), paymentTermsDays: 0 });
       const account = "/customers/" + buyer.id;
       const opening = await post(account + "/opening-balance", { amount: 20, effectiveDate: "2025-01-02", note: "Sheet 8" });

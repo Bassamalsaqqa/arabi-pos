@@ -8,11 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { QueryState } from "@/components/QueryState";
-import { ReversalApproval, type Reversal } from "./ReversalApproval";
+import { ReversalApproval, type Reversal, type PayoutProof } from "./ReversalApproval";
 import { ReceiptDialog } from "@/features/pos/components/ReceiptDialog";
 import { RefundDialog } from "@/features/pos/components/RefundDialog";
-import { TerminalConfirmation } from "@/features/pos/components/TerminalConfirmation";
-import { unconfirmed, type TerminalState } from "@/features/pos/types";
+import { createClientId } from "@/utils/runtime";
+import { returnDestinations } from "@/utils/cardReturns";
 import { useLedger } from "@/hooks/useLedger";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -22,15 +22,13 @@ import { refundBody } from "@/services/approvalOperation";
 import type { TenderDraft } from "@/services/savedTender";
 import { ApiError } from "@/services/http";
 import type { Order } from "@/types";
-import { cardAmount, receiptCustomer } from "@/features/pos/utils/receipt";
+import { receiptCustomer } from "@/features/pos/utils/receipt";
 import type { ReceiptAction } from "./ReceiptList";
 
-type Post = Reversal & { approvalToken?: string; proof?: Partial<TerminalState> };
+type Post = Reversal & { approvalToken?: string; proof?: PayoutProof };
 
 function reversalRecord(order: Order, command: Post): TenderDraft | undefined {
-  const proof = command.proof ?? command.input;
-  const terminal = proof.terminalConfirmed
-    ? { terminalConfirmed: true, terminalReference: proof.terminalReference?.trim() || undefined } : {};
+  const terminal = command.proof ?? {};
   const refund = command.action === "pos.refund";
   const parts = refund ? command.quote.payments.map(p => ({ method: p.method, amount: p.amountCents / 100 })) : order.payments;
   if (!parts.length) return;
@@ -40,7 +38,9 @@ function reversalRecord(order: Order, command: Post): TenderDraft | undefined {
     path: refund ? "orders/refunds" : "orders/" + order.id + "/void",
     body: refund ? refundBody({ ...command.input, ...terminal })
       : { reason: command.input.reason, ...terminal, expectedRegisterId: command.input.expectedRegisterId },
-    parts: parts.map(({ method, amount }) => ({ method, amount, ...(method === "card" ? terminal : {}) })),
+    parts: parts.map(({ method, amount }) => ({
+      method, amount, ...(method === "card" && { terminalConfirmed: terminal.terminalConfirmed, terminalReference: terminal.terminalReference }),
+    })),
   };
 }
 
@@ -61,7 +61,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const [approval, setApproval] = useState<Reversal>();
   const managerRequired = !abilities.includes("*") && !abilities.includes(selection.kind === "void" ? "pos.void" : "pos.refund");
   const [reason, setReason] = useState("");
-  const [terminal, setTerminal] = useState(unconfirmed);
+  const [demoKey] = useState(createClientId);
   const [error, setError] = useState("");
   const forVoid = selection.kind === "void";
   const receipt = useQuery({
@@ -85,7 +85,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     gcTime: 0, networkMode: "always",
     mutationFn: async (command: Post) => {
       const record = order && reversalRecord(order, command);
-      const idempotencyKey = record ? tender.submit(record) : undefined;
+      const idempotencyKey = record ? (tender.submit(record) ?? demoKey) : undefined;
       if (network.status === "offline") await network.retry();
       const options = { ...command.proof, idempotencyKey, approvalToken: command.approvalToken };
       return command.action === "pos.refund"
@@ -96,6 +96,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       tender.finish();
       setUnconfirmedPost(undefined);
       void ledger.refresh();
+      void client.invalidateQueries({ queryKey: ["session", "card-returns"] });
       for (const key of ["products", "receipt", "inventory"]) void client.invalidateQueries({ queryKey: [key], refetchType: "none" });
       if (command.action === "pos.void") {
         toast.success(t("orders.void.success"));
@@ -118,13 +119,43 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       } else setError(ledger.explain(cause));
     },
   });
+  const reserve = async (command: Reversal, token?: string) => {
+    if (!order || !access) throw new Error("Receipt unavailable");
+    const draft = reversalRecord(order, command);
+    if (!draft || (draft.kind !== "refund" && draft.kind !== "void")) throw new Error("Missing payout");
+    if (network.status === "offline") await network.retry();
+    const claim = await api.orders.reserveCardReturn(order.id, draft.kind, draft.body, tender.key ?? demoKey, token);
+    void client.invalidateQueries({ queryKey: ["session", "card-returns"] });
+    const expected = command.action === "pos.refund" ? command.quote.cardDestinations : order.cardDestinations;
+    const sum = (method: string) => draft.parts.reduce((total, p) => total + (p.method === method ? Math.round(p.amount * 100) : 0), 0);
+    if (!claim || claim.orderId !== order.id || claim.kind !== draft.kind || claim.cashSessionId !== draft.cashSessionId
+      || claim.registerId !== expectedRegisterId || !returnDestinations(claim)
+      || sum("card") !== claim.cardCents || sum("cash") !== claim.cashCents
+      || (claim.cardDestinations?.length ?? 0) !== (expected?.length ?? 0)
+      || expected?.some((part, index) => part.paymentId !== claim.cardDestinations?.[index]?.paymentId
+        || part.amountCents !== claim.cardDestinations?.[index]?.amountCents)) {
+      throw new Error("Card destinations changed");
+    }
+    return claim;
+  };
+  const direct = useMutation({
+    networkMode: "always", gcTime: 0,
+    mutationFn: (command: Reversal) => reserve(command),
+    onSuccess: (_, command) => setApproval(command),
+    onError: cause => setError(t(cause instanceof ApiError && cause.fields?.cardReturn
+      ? "cardReturn.elsewhere" : "approval.cannotVerify")),
+  });
   const request = (command: Reversal) => {
-    if (submit.isPending) return;
+    if (submit.isPending || direct.isPending || !order) return;
     setError("");
-    if (managerRequired) { submit.reset(); setApproval(command); }
+    submit.reset();
+    const parts = command.action === "pos.refund" ? command.quote.payments : order.payments;
+    if (managerRequired) setApproval(command);
+    else if (parts.some(p => p.method === "card")) direct.mutate(command);
     else submit.mutate(command);
   };
-  const close = () => { if (!submit.isPending) onClose(); };
+  const busy = submit.isPending || direct.isPending;
+  const close = () => { if (!busy) onClose(); };
   const retry = unconfirmedPost ? () => submit.mutate(unconfirmedPost) : undefined;
   if (unconfirmedPost && !approval && order) {
     const amount = unconfirmedPost.action === "pos.refund" ? unconfirmedPost.quote.amountCents / 100 : order.total;
@@ -142,7 +173,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     </Dialog>;
   }
   const ineligible = forVoid && (receipt.data === null || (receipt.error instanceof ApiError && receipt.error.status === 422));
-  if (ineligible || (reversal && access === false)) {
+  if (!approval && (ineligible || (reversal && access === false))) {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent><DialogHeader>
         <DialogTitle>{t("history.detail")}</DialogTitle>
@@ -166,8 +197,8 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   return <>
     {selection.kind === "refund"
       ? <RefundDialog open order={order} sessionId={sessionId} cashierId={user?.id} onClose={close}
-        managerRequired={managerRequired} onCheckpoint={(input, quote) => checkpoint({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })}
-        onSubmit={(input, quote) => request({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })} submitting={submit.isPending} failure={error} />
+        managerRequired={managerRequired}
+        onSubmit={(input, quote) => request({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })} submitting={busy} failure={error} />
       : <Dialog open onOpenChange={open => !open && close()}>
         <DialogContent className="gap-3">
           <DialogHeader className="pe-8">
@@ -191,32 +222,27 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
           </dl>
           <label className="space-y-2 text-sm font-medium">
             <span>{t("orders.void.reason")}</span>
-            <Textarea rows={2} value={reason} maxLength={500} disabled={submit.isPending || terminal.terminalConfirmed} onChange={event => setReason(event.target.value)} />
+            <Textarea rows={2} value={reason} maxLength={500} disabled={busy} onChange={event => setReason(event.target.value)} />
           </label>
-          {card && <fieldset disabled={!reason.trim() || submit.isPending}>
-            <TerminalConfirmation amount={money(cardAmount(order.payments))} value={terminal} onChange={proof => {
-              if (proof.terminalConfirmed && !checkpoint({ action: "pos.void",
-                input: { orderId: order.id, reason: reason.trim(), expectedRegisterId, ...proof } })) return;
-              setTerminal(proof);
-            }} reversal />
-          </fieldset>}
           {!!error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
-            <Button variant="outline" onClick={close} disabled={submit.isPending}>{t("common.cancel")}</Button>
-            <Button variant="destructive" disabled={!reason.trim() || submit.isPending || (card && !terminal.terminalConfirmed)}
-              onClick={() => request({ action: "pos.void", input: { orderId: order.id, reason: reason.trim(), expectedRegisterId,
-                ...(card ? terminal : {}) } })}>{t(managerRequired ? "approval.request" : "orders.void.confirm")}</Button>
+            <Button variant="outline" onClick={close} disabled={busy}>{t("common.cancel")}</Button>
+            <Button variant="destructive" disabled={!reason.trim() || busy} data-testid={card ? "review-card-return" : undefined}
+              onClick={() => request({ action: "pos.void", input: { orderId: order.id, reason: reason.trim(), expectedRegisterId } })}>
+              {t(managerRequired ? "approval.request" : card ? "cardReturn.review" : "orders.void.confirm")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-    {approval && <ReversalApproval command={approval} order={order} busy={submit.isPending} error={error}
+    {approval && <ReversalApproval command={approval} order={order} busy={busy} error={error}
+      direct={direct.data} onReserve={token => reserve(approval, token)}
       invalidGrant={submit.error instanceof ApiError && !!submit.error.fields?.approval}
       onChanged={() => {
         for (const key of ["orders", "receipt", "session"]) void client.invalidateQueries({ queryKey: [key] });
         close();
       }}
       onCheckpoint={proof => checkpoint({ ...approval, proof })}
-      retry={retry} onClose={() => unconfirmedPost ? close() : setApproval(undefined)}
+      retry={retry} onClose={reserved => (reserved || unconfirmedPost) ? close() : setApproval(undefined)}
       onSubmit={(approvalToken, proof) => { setError(""); submit.mutate({ ...approval, proof, approvalToken }); }} />}
   </>;
 }

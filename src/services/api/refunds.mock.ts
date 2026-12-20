@@ -1,3 +1,4 @@
+import { allocateCards, type MockQuote } from "./cardAllocation.mock";
 import { fitsReturnQuantity, toWesternDigits } from "@/utils/numbers";
 import type { Customer, CustomerLabel, Order, PaymentMethod, RefundQuote } from "@/types";
 import { cents } from "@/features/pos/utils/cart";
@@ -53,7 +54,7 @@ function net(item: Order["items"][number]) {
     : cents(item.discountShare));
 }
 
-export function mockQuote(input: CreateRefundInput): RefundQuote {
+export function mockQuote(input: CreateRefundInput): MockQuote {
   const storeId = getCurrentStoreId();
   const sale = orders.find(o => o.storeId === storeId && o.id === input.originalOrderId);
   if (!sale || sale.refundOfOrderId || !["completed", "partially_refunded"].includes(sale.status)) {
@@ -137,8 +138,12 @@ export function mockQuote(input: CreateRefundInput): RefundQuote {
     .map(([key, amountCents]) => ({ method: key as PaymentMethod, amountCents }));
   if (payments.some(p => p.method === "store_credit" && !customer?.active
     || p.method === "debt" && (!customer || p.amountCents > cents(customer.totalDebt)))) throw new Error("Check customer balance");
+  const parts = allocateCards(sale, history, sources.card ?? 0);
+  const cardDestinations = payouts.card ? parts : parts && [];
+  const cardSources = parts?.map(({ paymentId, amountCents }) => ({ paymentId, amountCents }));
   return {
-    quoteId: JSON.stringify([sale.id, input.cashSessionId, history.map(o => o.id), customerId, customerLabel(customer), lines, payments, replacement?.id]),
+    cardDestinations, cardSources,
+    quoteId: JSON.stringify([sale.id, input.cashSessionId, history.map(o => o.id), customerId, customerLabel(customer), lines, payments, replacement?.id, cardSources, cardDestinations]),
     amountCents, lines, payments, sources, alternate, customerId, customerLabel: customerLabel(customer),
     fullyReturned: sale.items.every(i => returned.get(i.id) === units(i.quantity)),
     exchangeOrderId: replacement?.id, replacementReceiptNumber: replacement?.receiptNumber, exchangeDifferenceCents: replacement ? cents(replacement.total) - amountCents : null,

@@ -10,10 +10,26 @@ import { TerminalConfirmation } from "@/features/pos/components/TerminalConfirma
 import { unconfirmed, type TerminalState } from "@/features/pos/types";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cardAmount, receiptCustomer } from "@/features/pos/utils/receipt";
+import { receiptCustomer } from "@/features/pos/utils/receipt";
 import { refundBody } from "@/services/approvalOperation";
 import type { CreateRefundInput, VoidOrderInput } from "@/services/api/orders";
+import { returnDestinations } from "@/utils/cardReturns";
+import type { CardReturnClaim, TerminalReturn } from "@/types/cardReturns";
 import type { ApprovalGrant, Order, RefundQuote } from "@/types";
+
+export type PayoutProof = Partial<TerminalState> & { terminalReturns?: TerminalReturn[] };
+
+function evidence(claim: CardReturnClaim, states: TerminalState[]): PayoutProof {
+  const parts = returnDestinations(claim) ?? [];
+  const terminalConfirmed = parts.length > 0 && parts.every((_, index) => states[index]?.terminalConfirmed);
+  if (!claim.cardDestinations) return { terminalConfirmed, terminalReference: states[0]?.terminalReference.trim() || undefined };
+  return {
+    terminalConfirmed,
+    terminalReturns: parts.flatMap(({ paymentId, amountCents }, index) => states[index]?.terminalConfirmed
+      ? [{ paymentId, amountCents, terminalConfirmed: true as const, terminalReference: states[index].terminalReference.trim() || undefined }]
+      : []),
+  };
+}
 
 export type Reversal = { action: "pos.refund"; input: CreateRefundInput; quote: RefundQuote }
   | { action: "pos.void"; input: VoidOrderInput };
@@ -33,29 +49,32 @@ async function unchanged(command: Reversal, order: Order) {
       part.method === order.payments[i].method && part.amount === order.payments[i].amount);
 }
 
-export function ReversalApproval({ command, order, busy, error, invalidGrant, retry, onClose, onChanged, onSubmit, onCheckpoint }: {
+export function ReversalApproval({ command, order, direct, onReserve, busy, error, invalidGrant, retry, onClose, onChanged, onSubmit, onCheckpoint }: {
   command: Reversal;
   order: Order;
   busy: boolean;
   error: string;
   invalidGrant: boolean;
-  onClose: () => void;
+  direct?: CardReturnClaim;
+  onReserve: (token: string) => Promise<CardReturnClaim>;
+  onClose: (reserved?: boolean) => void;
   onChanged: () => void;
   retry?: () => void;
-  onCheckpoint: (proof: TerminalState) => boolean;
-  onSubmit: (token: string, proof?: Partial<TerminalState>) => void;
+  onCheckpoint: (proof: PayoutProof) => boolean;
+  onSubmit: (token?: string, proof?: PayoutProof) => void;
 }) {
   const { t } = useI18n();
   const money = useMoney();
   const network = useNetworkStatus();
   const check = useMutation({
     networkMode: "always", gcTime: 0,
-    mutationFn: async () => {
+    mutationFn: async (approved: ApprovalGrant) => {
       if (network.status === "offline") await network.retry();
       try {
-        return await unchanged(command, order);
+        if (!await unchanged(command, order)) return null;
+        return await onReserve(approved.token);
       } catch (cause) {
-        if (cause instanceof ApiError && [403, 404, 409, 422].includes(cause.status)) return false;
+        if (cause instanceof ApiError && [403, 404, 409, 422].includes(cause.status)) return null;
         throw cause;
       }
     },
@@ -63,7 +82,18 @@ export function ReversalApproval({ command, order, busy, error, invalidGrant, re
   const [grant, setGrant] = useState<ApprovalGrant>();
   const [renew, setRenew] = useState(false);
   const [expired, setExpired] = useState(false);
-  const [terminal, setTerminal] = useState(unconfirmed);
+  const [terminals, setTerminals] = useState<TerminalState[]>([]);
+  const [reserved, setReserved] = useState(!!direct);
+  const claim = direct ?? check.data;
+  const destinations = claim ? returnDestinations(claim) : null;
+  const proof = claim ? evidence(claim, terminals) : undefined;
+  const updateTerminal = (index: number, value: TerminalState) => {
+    if (!claim) return;
+    const next = [...terminals];
+    next[index] = value;
+    if (value.terminalConfirmed && !onCheckpoint(evidence(claim, next))) return;
+    setTerminals(next);
+  };
   useEffect(() => {
     if (!grant) return;
     const timer = window.setTimeout(() => setExpired(true), Math.max(0, Date.parse(grant.expiresAt) - Date.now()));
@@ -81,19 +111,18 @@ export function ReversalApproval({ command, order, busy, error, invalidGrant, re
     refund && command.quote.replacementReceiptNumber && [t("orders.replacementRecorded"), command.quote.replacementReceiptNumber].join(" · "),
     [refund && t(`orders.return.reason.${command.input.reasonCode}`), command.input.reason].filter(Boolean).join(" · "),
     ...payments.map(part => t(`receipt.method.${part.method}`) + " · " + money(part.amount)),
-    terminal.terminalConfirmed && t("approval.verified"),
+    proof?.terminalConfirmed && t("approval.verified"),
   ].filter(Boolean).join("\n");
   const operation = refund ? { path: "orders/refunds", body: refundBody(command.input) }
     : { path: "orders/" + command.input.orderId + "/void", body: { reason: command.input.reason, expectedRegisterId: command.input.expectedRegisterId } };
-  const submit = (approval: ApprovalGrant) => onSubmit(approval.token, card ? {
-    terminalConfirmed: true, terminalReference: terminal.terminalReference.trim() || undefined,
-  } : undefined);
-  const verify = (approved: ApprovalGrant) => check.mutate(undefined, {
-    onSuccess: matches => {
-      if (matches && terminal.terminalConfirmed && Date.parse(approved.expiresAt) > Date.now()) submit(approved);
+  const submit = (approval?: ApprovalGrant) => onSubmit(approval?.token, proof);
+  const verify = (approved: ApprovalGrant) => check.mutate(approved, {
+    onSuccess: result => {
+      if (result) setReserved(true);
+      if (result && proof?.terminalConfirmed && Date.parse(approved.expiresAt) > Date.now()) submit(approved);
     },
   });
-  if (!grant || renew) return <ManagerApprovalDialog action={command.action} operation={operation} summary={summary}
+  if (!direct && (!grant || renew)) return <ManagerApprovalDialog action={command.action} operation={operation} summary={summary}
     onClose={() => renew ? setRenew(false) : onClose()} onApproved={approved => {
       setGrant(approved);
       setRenew(false);
@@ -101,11 +130,11 @@ export function ReversalApproval({ command, order, busy, error, invalidGrant, re
       if (card) verify(approved);
       else submit(approved);
     }} />;
-  const needsApproval = !retry && (expired || invalidGrant);
+  const needsApproval = !direct && !retry && (expired || invalidGrant);
   const changed = card && check.isSuccess && !check.data;
-  const ready = !card || (check.isSuccess && check.data && !needsApproval);
-  const close = changed ? onChanged : onClose;
-  return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
+  const ready = !card || (!!claim && !!destinations && !needsApproval);
+  const close = () => changed ? onChanged() : onClose(reserved);
+  return <Dialog open onOpenChange={open => { if (!open && !busy && !check.isPending) close(); }}>
     <DialogContent className="max-h-[94dvh] overflow-auto sm:max-w-sm">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
@@ -115,17 +144,26 @@ export function ReversalApproval({ command, order, busy, error, invalidGrant, re
       {(changed || check.isError) && <p role="alert" className="font-medium text-destructive">
         {t(changed ? "approval.changedReceipt" : "approval.cannotVerify")}
       </p>}
-      {card && ready && <fieldset disabled={busy || (!!error && terminal.terminalConfirmed)}>
-        <TerminalConfirmation amount={money(cardAmount(payments))} refund={refund} reversal={!refund} value={terminal} onChange={proof => {
-          if (!proof.terminalConfirmed || onCheckpoint(proof)) setTerminal(proof);
-        }} />
-      </fieldset>}
+      {ready && claim && destinations && <div className="space-y-3">
+        {claim.replayed && <p role="alert" className="text-sm font-medium text-destructive">{t("cardReturn.locked")}</p>}
+        {destinations.map((part, index) => {
+          const original = part.terminalReference || (!claim.cardDestinations && order.payments.find(p => p.method === "card")?.terminalReference);
+          return <fieldset key={part.paymentId || "single"} className="min-w-0 space-y-1" disabled={busy || (!!error && !!terminals[index]?.terminalConfirmed)}>
+            {claim.cardDestinations && <legend className="font-semibold">{t("cardReturn.number", { n: String(index + 1) })}</legend>}
+            {original ? <p className="text-sm [overflow-wrap:anywhere]">{t("cardReturn.original")} · <bdi>{original}</bdi></p>
+              : part.paymentId && <p className="text-sm">{t("cardReturn.payment")} · <bdi dir="ltr">#{part.paymentId.slice(-6).toUpperCase()}</bdi></p>}
+            <TerminalConfirmation amount={money(part.amountCents / 100)} refund={refund} reversal={!refund} value={terminals[index] ?? unconfirmed}
+              onChange={next => updateTerminal(index, next)} />
+          </fieldset>;
+        })}
+        <p className="text-sm text-muted-foreground">{t("cardReturn.leave")}</p>
+      </div>}
       {!changed && !check.isPending && (needsApproval || error) && <p role="alert" className="text-sm text-destructive">{needsApproval ? t("approval.expired") : error}</p>}
       <DialogFooter>
-        <Button variant="outline" onClick={close} disabled={busy}>{t(changed ? "approval.viewReceipts" : "common.cancel")}</Button>
+        <Button variant="outline" onClick={close} disabled={busy || check.isPending}>{t(changed ? "approval.viewReceipts" : "common.cancel")}</Button>
         {changed || check.isPending ? null : needsApproval ? <Button disabled={busy} onClick={() => setRenew(true)}>{t("approval.request")}</Button>
-          : check.isError ? <Button onClick={() => verify(grant)}>{t("common.retry")}</Button>
-          : <Button disabled={!ready || busy || (card && !terminal.terminalConfirmed)} onClick={retry ?? (() => submit(grant))}>
+          : check.isError && grant ? <Button onClick={() => verify(grant)}>{t("common.retry")}</Button>
+          : <Button disabled={!ready || busy || (card && !proof?.terminalConfirmed)} onClick={retry ?? (() => submit(grant))}>
             {t(busy ? "common.loading" : error ? "common.retry" : refund ? "orders.refundDialog.confirm" : "orders.void.confirm")}
           </Button>}
       </DialogFooter>

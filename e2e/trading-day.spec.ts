@@ -48,6 +48,7 @@ for (const locale of ["ar", "en"] as const) {
     await page.locator("main li").filter({ hasText: card.receiptNumber }).getByRole("button", { name: /^(إرجاع|Return)$/ }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByPlaceholder("0", { exact: true }).fill(ar ? "٢" : "2");
+    await dialog.getByTestId("review-card-return").click();
     await dialog.getByRole("checkbox", { name: /10\.00/ }).check();
     await dialog.getByRole("button", { name: ar ? "تأكيد المرتجع" : "Confirm refund" }).click();
     await expect(dialog.locator("[data-receipt]")).toContainText(card.receiptNumber);

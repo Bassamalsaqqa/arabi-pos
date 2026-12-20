@@ -64,8 +64,9 @@ test("a direct split void spells out both reversals on the smallest Arabic phone
   const dialog = page.getByRole("dialog");
   for (const item of ["10.00", "7.00", "3.00", "POS-0300"]) await expect(dialog).toContainText(item);
   await capture(page, "split-void-ar");
-  await expect(dialog.getByRole("checkbox")).toHaveAccessibleName(/3\.00/);
   await dialog.getByLabel("سبب الإلغاء").fill("إدخال بالخطأ");
+  await dialog.getByTestId("review-card-return").click();
+  await expect(dialog.getByRole("checkbox")).toHaveAccessibleName(/3\.00/);
   await dialog.getByRole("checkbox").check();
   await capture(page, "split-void-confirm-ar");
   await dialog.getByRole("button", { name: "تأكيد الإلغاء" }).click();

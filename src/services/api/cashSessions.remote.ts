@@ -1,8 +1,12 @@
+import type { CardReturnClaim, CardReturnDecision } from "@/types/cardReturns";
 import { postDocument, postSaved } from "@/services/documentPost";
 import type { TicketIdentity, TicketMatch, TicketReview, CloseCashSessionInput, CreateCashDrawerEventInput, CashDrawerEvent, CashSession, CashSessionReport, CashSessionStats } from "@/types";
 import { apiRequest } from "@/services/http";
 
 export const remoteCashSessionsApi = {
+  pendingCardReturns: () => apiRequest<CardReturnClaim[]>("cash-sessions/card-returns", { auth: "merchant", cache: "no-store" }),
+  resolveCardReturn: (claimId: string, input: CardReturnDecision) =>
+    postDocument<{ resolutionId: string }>(`cash-sessions/card-returns/${encodeURIComponent(claimId)}/resolve`, input),
   inspectTicket: (body: TicketIdentity) => apiRequest<TicketMatch>("cash-sessions/recoveries/inspect", {
     method: "POST", body, auth: "merchant", cache: "no-store",
   }),

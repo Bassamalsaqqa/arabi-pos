@@ -1,8 +1,10 @@
+import { pendingReservations } from "./cardRecovery.mock";
+import { cardReturnPending, pendingCardReturns } from "./cardReturns.mock";
 import type { CashDrawerEvent, CashDrawerEventType, CashSession, CashSessionReport, CashSessionStats, DrawerAmounts, PaymentMethod } from "@/types";
 import { drawerPending } from "./collectionReturns.mock";
 import { signedMovement } from "../drawerMovement";
 import { heldByKey } from "./heldOrders";
-import { ordersApi } from "./orders";
+import { ordersApi, resolveCardReturn } from "./orders";
 import type { TicketIdentity, TicketMatch, TicketReview, CloseCashSessionInput, CreateCashDrawerEventInput } from "@/types";
 import { users, cashSessions, customerDebts, orders, expenses, supplierBills } from "./mockData";
 import { getCurrentStore, getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
@@ -96,6 +98,8 @@ async function inspectTicket(input: TicketIdentity): Promise<TicketMatch> {
 }
 
 export const cashSessionsApi = {
+  pendingCardReturns,
+  resolveCardReturn,
   inspectTicket,
   resolveTicket: async (input: TicketReview) => {
     if (!["owner", "manager"].includes(getCurrentUser()?.role ?? "")) throw new Error("Access denied");
@@ -106,11 +110,16 @@ export const cashSessionsApi = {
     return { resolutionId };
   },
   current: () => {
+    pendingReservations();
     const s = cashSessions.find(c => c.storeId === getCurrentStoreId() && c.status === "open");
     return ok<CashSession | null>(s ? visible(s) : null);
   },
-  list: () => ok(cashSessions.filter(c => c.storeId === getCurrentStoreId()).map(visible)),
+  list: () => {
+    pendingReservations();
+    return ok(cashSessions.filter(c => c.storeId === getCurrentStoreId()).map(visible));
+  },
   open: (data: { openingFloat: number; openedByUserId: string; notes?: string }) => {
+    pendingReservations();
     if (cashSessions.some(s => s.storeId === getCurrentStoreId() && s.status === "open")) throw new Error("session/open");
     const s: CashSession = {
       id: uid("cs"), storeId: getCurrentStoreId(), ...data, openedByName: getCurrentUser()?.name,
@@ -120,6 +129,7 @@ export const cashSessionsApi = {
     return ok(visible(s));
   },
   close: (id: string, data: CloseCashSessionInput & { approvalToken?: string }) => {
+    if (cardReturnPending(id)) throw new Error("card-return/pending");
     const s = sessionFor(id);
     const count = data.denominations?.length ? sum(data.denominations.map(row => row.value * row.count)) : data.closingAmount;
     if (s.status !== "open" || count === undefined || count < 0 || !Number.isFinite(count)) throw new Error("session/invalid");

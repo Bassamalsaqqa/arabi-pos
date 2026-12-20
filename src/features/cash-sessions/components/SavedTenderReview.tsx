@@ -50,9 +50,12 @@ function Payment({ scope, record, review }: { scope: string; record: SavedTender
   const posted = match?.status === "posted";
   const mismatch = posted && (match.total == null || Math.round(match.total * 100) !== parts.reduce((sum,p) => sum + Math.round(p.amount * 100), 0));
   const reference = (operation.body as { terminalReference?: string }).terminalReference;
+  const cards = (operation.body as { terminalReturns?: import("@/types/cardReturns").TerminalReturn[] }).terminalReturns;
+  const incomplete = !!cards?.length && !(operation.body as { terminalConfirmed?: boolean }).terminalConfirmed;
   const summary = [
     [title, record.number ?? check.data?.customer].filter(Boolean).join(" · "),
     ...parts.map(p => [t(p.method === "transfer" ? "expenses.method.transfer" : `receipt.method.${p.method}`), money(p.amount)].join(" · ")),
+    ...(cards ?? []).map(p => [t("tender.reference"), p.terminalReference || "#" + p.paymentId.slice(-6), money(p.amountCents / 100)].join(" · ")),
     reference && t("tender.reference") + " · " + reference,
     (operation.body as { reason?: string }).reason,
   ].filter(Boolean).join("\n");
@@ -72,13 +75,13 @@ function Payment({ scope, record, review }: { scope: string; record: SavedTender
           {match.number && <bdi className="font-semibold">{match.number}</bdi>}
         </p>
         <Button onClick={finish}>{t("tender.close")}</Button>
-      </> : <>
+      </> : incomplete ? <p role="alert">{t("cardReturn.hint")}</p> : <>
         <p>{t("tender.missing")} {t(guide)}</p>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           {!bookOnly && <Button size="lg" className="h-auto min-h-11 whitespace-normal" onClick={() => setApprove(true)}>
             {t(returnedCashCents ? "tender.verifyPayout" : "access.settle")}
           </Button>}
-          {review && !match.returnClaimId && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={review}>{t("drawer.review")}</Button>}
+          {review && !match.returnClaimId && !match.cardReturnId && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={review}>{t("drawer.review")}</Button>}
         </div>
       </>}
     {approve && match && !match.resolutionId && <ManagerApprovalDialog action="settle" operation={operation}

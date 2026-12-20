@@ -4,8 +4,8 @@ import { base, shop, visit } from "./shop";
 
 async function tradingDay(request: APIRequestContext) {
   const { headers, session, owner } = await shop(request);
-  const post = async (path: string, data: object) => {
-    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+  const post = async (path: string, data: object, key = crypto.randomUUID()) => {
+    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": key }, data });
     expect(response.ok(), await response.text()).toBeTruthy();
     return (await response.json()).data;
   };
@@ -107,6 +107,7 @@ test("voiding a split receipt requires terminal confirmation and restores the dr
   const dialog = page.getByRole("dialog");
   const confirm = dialog.getByRole("button", { name: "Confirm void" });
   await dialog.getByLabel("Void reason").fill("Wrong basket");
+  await dialog.getByTestId("review-card-return").click();
   await expect(confirm).toBeDisabled();
   await dialog.getByRole("checkbox").click();
   await expect(confirm).toBeEnabled();
@@ -337,14 +338,34 @@ for (const at of ["refund", "renewal", "void", "interrupted", "exchange"] as con
       const quote = await post("/orders/refunds/quote", input);
       await post("/orders/refunds", { ...input, quoteId: quote.quoteId });
     } else if (reversing) {
-      await post("/orders/" + sale.id + "/void", { reason: "Voided at original register", terminalConfirmed: true });
+      const key = crypto.randomUUID();
+      const body = { reason: "Voided at original register", expectedRegisterId: null };
+      await post("/orders/" + sale.id + "/card-return", { kind: "void", body }, key);
+      await post("/orders/" + sale.id + "/void", { ...body, terminalConfirmed: true }, key);
     } else if (at === "interrupted") {
       await page.route("**/orders/refunds/quote", route => route.abort("failed"), { times: 1 });
     } else {
       const input = { originalOrderId: sale.id, cashSessionId: drawer.id, mode: "refund", reasonCode: "changed_mind",
         lines: [{ orderItemId: sale.items[0].id, quantity: 1, disposition: "restock" }], refundMethod: "original" };
       const quote = await post("/orders/refunds/quote", input);
-      await post("/orders/refunds", { ...input, quoteId: quote.quoteId, terminalConfirmed: true });
+      const key = crypto.randomUUID();
+      const body = { ...input, quoteId: quote.quoteId, expectedRegisterId: null };
+      if (at === "renewal") {
+        const pending = await request.get(base + "/cash-sessions/card-returns", { headers });
+        const [claim] = (await pending.json()).data;
+        expect(claim.orderId).toBe(sale.id);
+        const other = await request.post(base + "/orders/" + sale.id + "/card-return", {
+          headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { kind: "refund", body },
+        });
+        expect(other.status()).toBe(422);
+        expect((await other.json()).error.fields.cardReturn).toBeTruthy();
+        await post("/cash-sessions/card-returns/" + claim.id + "/resolve", {
+          decision: "cancelled", reason: "Cashier stopped. No payout on the terminal.",
+          stopped: true, verified: true, cardCents: 0, cashCents: 0,
+        });
+      }
+      await post("/orders/" + sale.id + "/card-return", { kind: "refund", body }, key);
+      await post("/orders/refunds", { ...body, terminalConfirmed: true }, key);
     }
     let writes = 0;
     page.on("request", req => { if (req.method() === "POST" && /\/(refunds|void)$/.test(req.url())) writes++; });

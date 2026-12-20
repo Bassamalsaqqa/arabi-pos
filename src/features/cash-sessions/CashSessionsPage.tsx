@@ -10,6 +10,7 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
+import { PendingCardReturns } from "./components/PendingCardReturns";
 import { PendingReturns } from "./components/PendingReturns";
 import { usePendingReturns } from "@/hooks/usePendingReturns";
 import { useLedger } from "@/hooks/useLedger";
@@ -55,7 +56,7 @@ function watchDevice(notify: () => void) {
 export default function CashSessionsPage() {
   const { t } = useI18n();
   const money = useMoney();
-  const { user, register, abilities, restricted } = useAuth();
+  const { user, register, abilities, restricted, selectedStore } = useAuth();
   const supervisor = abilities.includes("pos.void") || abilities.includes("*");
   const { store } = useStore();
   const { refresh, explain } = useLedger();
@@ -64,7 +65,15 @@ export default function CashSessionsPage() {
   const current = shift.data;
   const canReview = abilities.includes("expenses.write") || abilities.includes("*");
   const returns = usePendingReturns(canReview);
-  const returnBlocked = canReview && !!current && (!returns.isSuccess || returns.data.some(c => c.cashSessionId === current.id));
+  const role = selectedStore && (user?.rolesByStore?.[selectedStore.id] ?? user?.role);
+  const reviewCards = supervisor && (role === "owner" || role === "manager");
+  const cardReturns = useQuery({
+    queryKey: ["session", "card-returns", selectedStore?.id, user?.id],
+    queryFn: api.cashSessions.pendingCardReturns, enabled: reviewCards, retry: false, staleTime: 0, gcTime: 0,
+    refetchOnWindowFocus: "always", refetchInterval: 15000,
+  });
+  const cardBlocked = reviewCards && !!current && (!cardReturns.isSuccess || cardReturns.data.some(c => c.cashSessionId === current.id));
+  const returnBlocked = cardBlocked || (canReview && !!current && (!returns.isSuccess || returns.data.some(c => c.cashSessionId === current.id)));
   const storeId = current?.storeId ?? store?.id;
   const { record } = useSavedTender();
   const unresolved = useSyncExternalStore(watchDevice, () => storeId ? unresolvedCount(storeId) : 0);
@@ -119,6 +128,7 @@ export default function CashSessionsPage() {
         return recordMovement(current.storeId, user.id, register?.id, input.id, input.draft, idempotencyKey =>
           api.cashSessions.addEvent(input.id, { ...input.draft, idempotencyKey, approvalToken: input.approvalToken }));
       }
+      if (cardBlocked) throw new Error("card-return/pending");
       if (!current || unresolvedCount(current.storeId) !== 0 || unsettledTicket(ticketScope(current.storeId, user!.id, register?.id))) throw new Error(t("drawer.unsettled"));
       return api.cashSessions.close(input.id, { ...input.draft, approvalToken: input.approvalToken });
     },
@@ -147,6 +157,10 @@ export default function CashSessionsPage() {
           if (storeId && movementSlot(storeId)) setDialog(null);
           else toast.error(explain(error));
         } catch { toast.error(t("pos.storageFailed")); }
+      }
+      if ((error instanceof ApiError && error.fields?.cardReturn) || error.message === "card-return/pending") {
+        toast.error(t("cardReturn.pending"));
+        void refresh();
       }
       if (error instanceof ApiError && (error.fields?.session || error.fields?.returnClaim || error.status === 404)) void refresh();
     },
@@ -192,6 +206,15 @@ export default function CashSessionsPage() {
           <RefreshCw />{t("drawer.refresh")}
         </Button>
       } />
+      {reviewCards && <>
+        {(cardReturns.isPending || cardReturns.isError) && <div className="mb-4">
+          <h2 className="font-semibold">{t("cardReturn.title")}</h2>
+          <QueryState query={cardReturns} />
+        </div>}
+        {!!cardReturns.data?.length && <PendingCardReturns key={[selectedStore?.id, user?.id, register?.id].join("/")}
+          claims={cardReturns.data} unavailable={!cardReturns.isSuccess} checking={cardReturns.isFetching}
+          retry={() => void cardReturns.refetch()} />}
+      </>}
       {canReview && (returns.isError ? <QueryState query={returns} /> : !!returns.data?.length &&
         <PendingReturns claims={returns.data} />)}
       <SavedTenderReview review={supervisor && unresolved === 1 ? () => open("review") : undefined} />
@@ -257,7 +280,7 @@ export default function CashSessionsPage() {
         onSubmit={(openingFloat, notes) => opening.mutate({ openingFloat, notes })} submitting={opening.isPending} />}
       {dialog === "register" && choose && <OpenSessionDialog open onClose={() => open(null)} />}
       {dialog === "close" && current && count?.id === current.id && <CloseDialog key={current.id} stats={count.stats} busy={busy || stats.isFetching} onCancel={() => open(null)}
-        blocked={!!warning || !ready || returnBlocked} error={warning ?? (returnBlocked ? t("collection.pending") : stats.isError ? t("ledger.retry") : post.error
+        blocked={!!warning || !ready || returnBlocked} error={warning ?? (cardBlocked ? t("cardReturn.pending") : returnBlocked ? t("collection.pending") : stats.isError ? t("ledger.retry") : post.error
           ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error)
           : count.changed ? t("drawer.changed") : undefined)}
         onSubmit={draft => submit({ type: "close", draft })} />}

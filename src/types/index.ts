@@ -405,6 +405,7 @@ export type TicketMatch = { status: "active" } | {
   register?: string | null;
   resolutionId?: ID | null;
   returnClaimId?: ID | null;
+  cardReturnId?: ID | null;
   review?: string;
   number?: string | null;
   total?: number | null;
@@ -660,6 +661,7 @@ export interface CustomerLabel {
 }
 
 export interface RefundQuote {
+  cardDestinations?: import("./cardReturns").CardDestination[];
   customerLabel?: CustomerLabel;
   replacementReceiptNumber?: string;
   quoteId: string;
@@ -683,6 +685,7 @@ export interface RefundQuote {
 }
 
 export interface Order {
+  cardDestinations?: import("./cardReturns").CardDestination[];
   id: ID;
   customerLabel?: CustomerLabel | null;
   seller?: {

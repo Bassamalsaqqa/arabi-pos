@@ -177,6 +177,7 @@ for (const flow of ["collection", "reverse", "refund", "void", "cash", "correcte
       await button(flow === "void" ? "Void" : "Return").click();
       if (flow === "refund") await dialog.getByRole("button", { name: /All remaining/ }).click();
       else await dialog.getByLabel("Void reason").fill("Incorrect ticket");
+      await dialog.getByTestId("review-card-return").click();
     }
     if (flow !== "cash") {
       await dialog.getByLabel(/Terminal reference/).fill(ref);
