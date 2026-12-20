@@ -61,6 +61,7 @@ class PlatformBillingController extends Controller
         $action = PlatformAction::record($request, $event, 'subscription', function () use ($request, $operation, $tenantId, $expectedId) {
             $rules = match ($operation) {
                 'change-plan', 'renew' => [
+                    'planRevision' => ['sometimes', 'integer', 'min:1'],
                     'planId' => ['required', 'string', 'max:40'], 'rate' => ['required', 'numeric', Money::AMOUNT, 'min:0'],
                     'billingInterval' => ['required', 'in:monthly,yearly'],
                 ],

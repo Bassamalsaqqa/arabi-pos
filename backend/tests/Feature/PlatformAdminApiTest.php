@@ -324,6 +324,18 @@ class PlatformAdminApiTest extends TestCase
         $this->withToken($token)->getJson('/api/v1/admin/auth/me')->assertUnauthorized();
     }
 
+    public function test_creation_rechecks_the_reviewed_plan_revision_before_assigning_a_shop(): void
+    {
+        $token = $this->adminToken();
+        $plan = $this->withToken($token)->getJson('/api/v1/admin/plans/plan_trial')->assertOk()->json('data');
+        $this->withToken($token)->patchJson('/api/v1/admin/plans/plan_trial', [
+            'revision' => $plan['revision'], 'capabilities' => ['onlineMenu' => false], 'reason' => 'Update trial',
+        ], ['Idempotency-Key' => 'menu-update'])->assertOk();
+        $this->withToken($token)->postJson('/api/v1/admin/tenants', ['planRevision' => $plan['revision']] + $this->tenantPayload())
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['planRevision']]]);
+        $this->assertDatabaseCount('tenants', 0);
+    }
+
     public function test_new_shop_cannot_receive_a_shorter_trial_than_reviewed(): void
     {
         $token = $this->adminToken();

@@ -49,6 +49,18 @@ class PlatformLifecycleTest extends TestCase
         return $op === 'edit' ? $this->patchJson(self::ROOT.$path, $body, $headers) : $this->postJson(self::ROOT.$path, $body, $headers);
     }
 
+    public function test_new_terms_cannot_use_an_outdated_plan_even_when_its_price_is_unchanged(): void
+    {
+        $plan = PlatformPlan::findOrFail('plan_pro');
+        $revision = $plan->revision;
+        $plan->update(['revision' => $revision + 1, 'capabilities' => ['onlineMenu' => false]]);
+        $this->change('renew', ['planRevision' => $revision] + $this->paid())->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['planRevision']]]);
+        $this->assertSame('trialing', $this->sub->fresh()->status);
+        $this->change('renew', ['planRevision' => $revision + 1] + $this->paid())->assertOk();
+        $this->assertSame('active', $this->sub->fresh()->status);
+    }
+
     private function paid(): array
     {
         return ['planId' => 'plan_pro', 'rate' => 99, 'billingInterval' => 'monthly'];

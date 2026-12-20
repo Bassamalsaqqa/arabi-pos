@@ -18,8 +18,12 @@ class PlatformBillingService
         }
     }
 
-    public function initialSubscription(Tenant $tenant, string $interval = 'monthly', float|string|null $confirmedRate = null): PlatformSubscription
-    {
+    public function initialSubscription(
+        Tenant $tenant,
+        string $interval = 'monthly',
+        float|string|null $confirmedRate = null,
+        ?int $planRevision = null
+    ): PlatformSubscription {
         $existing = PlatformSubscription::where('tenant_id', $tenant->id)->first();
         if ($existing) {
             return $existing;
@@ -28,6 +32,7 @@ class PlatformBillingService
         if (! $plan?->active) {
             throw ValidationException::withMessages(['plan' => ['Choose an available plan.']]);
         }
+        $this->checkPlan($plan, $planRevision);
         $now = now()->startOfSecond();
         $trial = $tenant->status === 'trial';
         $day = $now->copy()->setTimezone(StoreTime::DEFAULT_TIMEZONE);
@@ -99,6 +104,7 @@ class PlatformBillingService
         if (! $plan?->active || $plan->currency !== 'ILS') {
             $this->invalid('planId', 'Choose an available ILS plan.');
         }
+        $this->checkPlan($plan, $data['planRevision'] ?? null);
         $interval = $data['billingInterval'];
         $rate = $interval === 'yearly' ? $plan->yearly_price : $plan->monthly_price;
         if ($rate === null || Money::cents($data['rate']) !== Money::cents($rate)) {
@@ -192,6 +198,13 @@ class PlatformBillingService
         }
 
         return $fields;
+    }
+
+    private function checkPlan(PlatformPlan $plan, ?int $revision): void
+    {
+        if ($revision !== null && $revision !== $plan->revision) {
+            $this->invalid('planRevision', 'This plan changed. Review its current terms.');
+        }
     }
 
     private function invalid(string $field, string $message): never

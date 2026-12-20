@@ -62,6 +62,7 @@ class TenantController extends Controller
                     'status' => ['sometimes', Rule::in(['trial', 'active'])],
                     'billingInterval' => ['required_if:status,active', Rule::in(['monthly', 'yearly'])],
                     'rate' => ['required_if:status,active', 'numeric', Money::AMOUNT, 'min:0'],
+                    'planRevision' => ['sometimes', 'integer', 'min:1'],
                     'expectedTrialDurationDays' => ['sometimes', 'integer', 'min:1', 'max:90'],
                     'billingStatus' => ['missing'], 'currency' => ['sometimes', 'in:ILS'],
                     'city' => ['nullable', 'string', 'max:80'],
@@ -76,7 +77,7 @@ class TenantController extends Controller
                     'owner_name' => $data['ownerName'], 'owner_email' => $data['ownerEmail'],
                     'city' => $data['city'] ?? null, 'plan' => $data['plan'] ?? 'trial', 'status' => $data['status'] ?? 'trial',
                 ]);
-                $billing->initialSubscription($tenant, $data['billingInterval'] ?? 'monthly', $data['rate'] ?? null);
+                $billing->initialSubscription($tenant, $data['billingInterval'] ?? 'monthly', $data['rate'] ?? null, $data['planRevision'] ?? null);
                 $owner = $tenant->users()->create([
                     'name' => $data['ownerName'], 'username' => $data['ownerUsername'], 'email' => $data['ownerEmail'],
                     'password' => $data['ownerPassword'], 'active' => true,
