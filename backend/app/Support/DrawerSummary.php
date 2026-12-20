@@ -13,6 +13,12 @@ final class DrawerSummary
         return $session->status === 'open' && (bool) data_get($store->settings, 'cashControl.blindClose', false);
     }
 
+    /** Keep both the expected balance and the event count server-side during a blind count. */
+    public static function approvalAmounts(array $snapshot): array
+    {
+        return [Money::cents($snapshot['expectedCash']), $snapshot['movementCount']];
+    }
+
     public static function for(Store $store, CashSession $session, bool $closing = false): array
     {
         if ($session->closing_snapshot !== null) {

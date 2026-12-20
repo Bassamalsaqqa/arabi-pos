@@ -181,11 +181,12 @@ class CashSessionController extends Controller
                 throw ValidationException::withMessages(['session' => ['Drawer exceeds the closing limit.']]);
             }
             $approval = null;
-            if (abs($difference) > Money::cents($settings['varianceApprovalThreshold'])) {
-                if (empty(trim((string) ($data['varianceReason'] ?? '')))) {
-                    throw ValidationException::withMessages(['varianceReason' => ['A variance reason is required when cash variance exceeds the configured threshold.']]);
-                }
-                $approval = $this->approvals->authorize($request, $store, 'cash.adjust');
+            $requiresApproval = abs($difference) > Money::cents($settings['varianceApprovalThreshold']);
+            if ($requiresApproval && empty(trim((string) ($data['varianceReason'] ?? '')))) {
+                throw ValidationException::withMessages(['varianceReason' => ['A variance reason is required when cash variance exceeds the configured threshold.']]);
+            }
+            if ($requiresApproval || $request->hasHeader('X-Approval-Token')) {
+                $approval = $this->approvals->authorize($request, $store, 'cash.adjust', amounts: DrawerSummary::approvalAmounts($snapshot));
             }
             $expected = Money::decimal($expected);
             $counted = Money::decimal($counted);

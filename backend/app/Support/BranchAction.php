@@ -12,9 +12,9 @@ use Illuminate\Support\Facades\DB;
 final class BranchAction
 {
     /** @param Closure():array{string,array} $write returns the saved document ID and audit details. */
-    public static function record(Request $request, Store $store, string $action, string $targetType, Closure $write): BusinessAuditLog
+    public static function record(Request $request, Store $store, string $action, string $targetType, Closure $write, ?string $reconciledTicket = null): BusinessAuditLog
     {
-        return self::save($request, $store, $action, $targetType, $write, TicketInput::key($request), false);
+        return self::save($request, $store, $action, $targetType, $write, TicketInput::key($request), false, $reconciledTicket);
     }
 
     /** Older staff clients send no key. Still serialize, check the actor again and record the change. */
@@ -26,7 +26,7 @@ final class BranchAction
         return self::save($request, $store, $action, $targetType, $write, $key, true);
     }
 
-    private static function save(Request $request, Store $store, string $action, string $targetType, Closure $write, ?string $key, bool $management): BusinessAuditLog
+    private static function save(Request $request, Store $store, string $action, string $targetType, Closure $write, ?string $key, bool $management, ?string $reconciledTicket = null): BusinessAuditLog
     {
         $hash = $key !== null ? Posting::hash($request, $action.'/'.$request->path(), $request->all()) : null;
         // Staff payloads can contain short PINs. Never store their plain digest in an audit record.
@@ -34,7 +34,7 @@ final class BranchAction
             $hash = hash_hmac('sha256', $hash, config('app.key'));
         }
 
-        return DB::transaction(function () use ($store, $request, $action, $targetType, $write, $key, $hash, $management): BusinessAuditLog {
+        return DB::transaction(function () use ($store, $request, $action, $targetType, $write, $key, $hash, $management, $reconciledTicket): BusinessAuditLog {
             if ($management) {
                 Tenant::whereKey($store->tenant_id)->lockForUpdate()->firstOrFail();
             }
@@ -58,7 +58,7 @@ final class BranchAction
             return BusinessAuditLog::create([
                 'store_id' => $store->id, 'user_id' => $request->user()->id,
                 'action' => $action, 'target_type' => $targetType, 'target_id' => $id,
-                'idempotency_key' => $key, 'request_hash' => $hash, 'metadata' => $details,
+                'idempotency_key' => $key, 'request_hash' => $hash, 'metadata' => $details, 'reconciled_ticket' => $reconciledTicket,
             ]);
         }, 3);
     }

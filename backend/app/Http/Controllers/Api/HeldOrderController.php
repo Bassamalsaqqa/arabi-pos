@@ -14,6 +14,7 @@ use App\Support\PosPayload;
 use App\Support\RegisterContext;
 use App\Support\StoreDefaults;
 use App\Support\TicketInput;
+use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -69,6 +70,7 @@ class HeldOrderController extends Controller
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
         [$order, $created] = DB::transaction(function () use ($request, $store, $checkout, $discounts, $approvals, $data, $key, $hash): array {
             $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            TicketRecovery::ensureOpen($store, 'hold', $request->user()->id, $key);
             // Resolve a committed hold even if the first register was configured after the lost response.
             if ($existing = $store->heldOrders()->where('idempotency_key', $key)->lockForUpdate()->first()) {
                 $originalRegister = array_key_exists('expectedRegisterId', $data)

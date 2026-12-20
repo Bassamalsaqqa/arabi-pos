@@ -19,18 +19,22 @@ class ControlledDiscountApiTest extends TestCase
     public function test_a_fractional_cashier_limit_allows_the_exact_cent_boundary_only(): void
     {
         [$store, , $token, $product] = $this->fixture('cashier');
-        $store->update(['settings' => ['discounts' => ['cashierMaxPercent' => 0.57]]]);
         $product->update(['price' => 50]);
         $input = $this->payload($this->openSession($token), $product);
-        $input['orderDiscount'] = ['type' => 'fixed', 'value' => 0.57, 'reasonCode' => 'promotion'];
-        $input['payments'][0]['amount'] = 99.43;
-        $this->withHeader('Idempotency-Key', 'exact-limit')->postJson('/api/v1/orders', $input)
-            ->assertCreated()->assertJsonPath('data.discount', 0.57);
-        $input['orderDiscount']['value'] = 0.58;
-        $input['payments'][0]['amount'] = 99.42;
-        $this->withHeader('Idempotency-Key', 'over-limit')->postJson('/api/v1/orders', $input)
-            ->assertUnprocessable()->assertJsonValidationErrors('approval', 'error.fields');
-        $this->assertDatabaseCount('orders', 1);
+        foreach ([57, 912] as $limit) {
+            $store->update(['settings' => ['discounts' => ['cashierMaxPercent' => $limit / 100]]]);
+            foreach ([$limit - 1, $limit, $limit + 1] as $cents) {
+                $input['orderDiscount'] = ['type' => 'fixed', 'value' => $cents / 100, 'reasonCode' => 'promotion'];
+                $input['payments'][0]['amount'] = (10000 - $cents) / 100;
+                $result = $this->withHeader('Idempotency-Key', 'limit-'.$cents)->postJson('/api/v1/orders', $input);
+                if ($cents <= $limit) {
+                    $result->assertCreated()->assertJsonPath('data.discount', $cents / 100);
+                } else {
+                    $result->assertUnprocessable()->assertJsonValidationErrors('approval', 'error.fields');
+                }
+            }
+        }
+        $this->assertDatabaseCount('orders', 4);
     }
 
     public function test_line_and_order_discounts_are_recalculated_allocated_and_reported(): void

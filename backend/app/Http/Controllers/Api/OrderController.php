@@ -14,6 +14,7 @@ use App\Support\ReceiptSearch;
 use App\Support\RefundQuote;
 use App\Support\RegisterContext;
 use App\Support\TicketInput;
+use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +52,9 @@ class OrderController extends Controller
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $data = $request->validate(['cashSessionId' => ['required', 'string']]);
-        $order = $store->orders()->where('idempotency_key', TicketInput::key($request))->whereNull('refund_of_order_id')->first();
+        $key = TicketInput::key($request);
+        TicketRecovery::ensureOpen($store, 'sale', $request->user()->id, $key);
+        $order = $store->orders()->where('idempotency_key', $key)->whereNull('refund_of_order_id')->first();
         if ($order) {
             abort_unless($order->cash_session_id === $data['cashSessionId']
                 && $order->cashier_id === $request->user()->id

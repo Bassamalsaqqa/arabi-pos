@@ -3,10 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\BusinessAuditLog;
 use App\Models\Store;
 use App\Support\BranchAction;
 use App\Support\Money;
+use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -44,12 +44,12 @@ final class TicketRecoveryController extends Controller
             }
 
             return [$input['cashierId'], [
-                'commandHash' => $this->identifier($input), 'kind' => $input['kind'],
+                'kind' => $input['kind'],
                 'registerId' => $input['registerId'], 'cashSessionId' => $input['cashSessionId'],
                 'documentId' => $match['documentId'], 'result' => $match['status'],
                 'reason' => $review['reason'], 'observed' => $review['observed'],
             ]];
-        });
+        }, TicketRecovery::key($input['kind'], $input['cashierId'], $input['key']));
 
         return response()->json(['data' => ['resolutionId' => $audit->id]]);
     }
@@ -71,7 +71,11 @@ final class TicketRecoveryController extends Controller
     private function match(Store $store, array $input): array
     {
         $employee = $store->users()->where('users.tenant_id', $store->tenant_id)->whereKey($input['cashierId'])->firstOrFail();
-        if ($employee->active) {
+        $resolution = TicketRecovery::resolution($store, $input['kind'], $employee->id, $input['key']);
+        if ($resolution) {
+            abort_unless($resolution->metadata['registerId'] === $input['registerId']
+                && $resolution->metadata['cashSessionId'] === $input['cashSessionId'], 403);
+        } elseif ($employee->active) {
             return ['status' => 'active'];
         }
         $register = $input['registerId'] ? $store->registers()->whereKey($input['registerId'])->firstOrFail() : null;
@@ -79,27 +83,19 @@ final class TicketRecoveryController extends Controller
         if (! $hold) {
             $store->cashSessions()->whereKey($input['cashSessionId'])->firstOrFail();
         }
-        $document = ($hold ? $store->heldOrders() : $store->orders())->where('idempotency_key', $input['key'])->first();
+        $document = $resolution && $resolution->metadata['result'] === 'unposted' ? null : ($hold ? $store->heldOrders() : $store->orders())->where('idempotency_key', $input['key'])->first();
         if ($document) {
             abort_unless($document->register_id === $input['registerId']
                 && ($hold ? $document->held_by_user_id === $employee->id
                     : $document->cashier_id === $employee->id && ! $document->refund_of_order_id
                         && $document->cash_session_id === $input['cashSessionId']), 403);
         }
-        $resolution = BusinessAuditLog::where('store_id', $store->id)->where('action', 'ticket.reconciled')
-            ->where('target_type', 'user')->where('target_id', $employee->id)
-            ->where('metadata->commandHash', $this->identifier($input))->value('id');
 
         return [
             'status' => $document ? ($hold ? 'held' : 'posted') : 'unposted',
-            'cashier' => $employee->name, 'register' => $register?->name, 'resolutionId' => $resolution,
+            'cashier' => $employee->name, 'register' => $register?->name, 'resolutionId' => $resolution?->id,
             'number' => $hold ? $document?->ticket_label : $document?->receipt_number,
             'total' => $document?->total, 'documentId' => $document?->id,
         ];
-    }
-
-    private function identifier(array $input): string
-    {
-        return hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
     }
 }

@@ -2,12 +2,13 @@
 
 namespace App\Support;
 
+use App\Models\Store;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 final class ApprovalOperation
 {
-    public static function forGrant(string $action, array $operation): string
+    public static function forGrant(Store $store, string $action, array $operation): string
     {
         $path = $operation['path'];
         $allowed = match ($action) {
@@ -24,6 +25,13 @@ final class ApprovalOperation
         $amounts = $action === 'pos.discount'
             ? [Money::cents($operation['total']), Money::cents($operation['discount'])]
             : null;
+
+        if ($action === 'cash.adjust' && str_ends_with($path, '/close')) {
+            $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $session = $store->cashSessions()->whereKey(explode('/', $path)[1])
+                ->where('status', 'open')->lockForUpdate()->firstOrFail();
+            $amounts = DrawerSummary::approvalAmounts(DrawerSummary::for($store, $session, closing: true));
+        }
 
         return self::digest($path, $operation['body'], $amounts);
     }

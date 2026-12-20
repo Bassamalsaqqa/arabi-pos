@@ -85,9 +85,9 @@ class StaffAccessController extends Controller
             'operation.total' => ['required_if:action,pos.discount', 'numeric', Money::AMOUNT],
             'operation.discount' => ['required_if:action,pos.discount', 'numeric', Money::AMOUNT],
         ]);
-        $hash = ApprovalOperation::forGrant($data['action'], $data['operation']);
 
-        return DB::transaction(function () use ($store, $request, $data, $hash) {
+        return DB::transaction(function () use ($store, $request, $data) {
+            $hash = ApprovalOperation::forGrant($store, $data['action'], $data['operation']);
             $approver = $store->users()->whereKey($data['approverUserId'])->where('users.tenant_id', $store->tenant_id)->where('users.active', true)->lockForUpdate()->first();
             $requiredAbility = ApprovalService::ACTION_ABILITIES[$data['action']];
             if (! $approver || ! in_array($requiredAbility, RoleAbilities::for($approver->pivot->role), true)

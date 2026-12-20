@@ -33,6 +33,7 @@ class CheckoutService
 
         return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $hash, $authorizeDiscount): array {
             $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            TicketRecovery::ensureOpen($store, 'sale', $user->id, $idempotencyKey);
             $existing = $store->orders()->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
             if ($existing) {
                 if ($existing->cashier_id !== $user->id || $existing->register_id !== $user->currentAccessToken()?->register_id || ! hash_equals($existing->request_hash, $hash)) {

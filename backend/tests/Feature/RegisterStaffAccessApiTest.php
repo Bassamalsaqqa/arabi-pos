@@ -77,6 +77,86 @@ class RegisterStaffAccessApiTest extends TestCase
         $this->assertDatabaseCount('held_orders', 1);
     }
 
+    public function test_reactivation_cannot_post_a_reconciled_ticket_after_a_lost_review_response(): void
+    {
+        [$store, , $token, , $cashier, $product] = $this->fixture();
+        $product->update(['track_stock' => true, 'stock_qty' => 5]);
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')
+            ->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data.id');
+        $path = '/api/v1/cash-sessions/recoveries';
+        $this->withHeader('Idempotency-Key', 'disable')->patchJson('/api/v1/users/'.$cashier->id, ['active' => false])->assertOk();
+        $resolutions = [];
+        foreach (['sale', 'hold'] as $kind) {
+            $input = ['key' => 'device.'.$kind, 'kind' => $kind, 'cashierId' => $cashier->id,
+                'cashSessionId' => $kind === 'sale' ? $session : null, 'registerId' => null];
+            $review = ['status' => 'unposted', 'reason' => 'Tender returned', 'verified' => true,
+                'observed' => $kind === 'sale' ? [['method' => 'cash', 'amount' => 10]] : []];
+            $id = $this->withHeader('Idempotency-Key', 'decision.'.$kind)->postJson($path, $input + $review)->assertOk()->json('data.resolutionId');
+            $resolutions[] = [$input, $id];
+        }
+        $this->withHeader('Idempotency-Key', 'enable')->patchJson('/api/v1/users/'.$cashier->id, ['active' => true])->assertOk();
+        $signedIn = $this->postJson('/api/v1/staff/switch', ['userId' => $cashier->id, 'pin' => '2468'])->assertOk()->json('data.token');
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $items = [['productId' => $product->id, 'quantity' => 1]];
+        $sale = ['items' => $items, 'cashSessionId' => $session, 'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10]]];
+        $this->withToken($signedIn)->withHeader('Idempotency-Key', 'device.sale')->getJson('/api/v1/orders/checkout-result?cashSessionId='.$session)
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reconciled']]]);
+        $this->postJson('/api/v1/orders', $sale)
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reconciled']]]);
+        $this->withHeader('Idempotency-Key', 'device.hold')->postJson('/api/v1/held-orders', ['items' => $items, 'paymentMethod' => 'cash'])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reconciled']]]);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('held_orders', 0);
+        $this->assertEquals(5, $product->refresh()->stock_qty);
+        $this->getJson('/api/v1/cash-sessions/'.$session.'/stats')->assertOk()->assertJsonPath('data.expectedCash', 100);
+        $owner = $this->postJson('/api/v1/auth/login', ['companyCode' => 'register-shop', 'username' => 'owner', 'password' => 'password123'])->assertOk()->json('data.token');
+        Auth::forgetGuards();
+        $this->withToken($owner);
+        foreach ($resolutions as [$input, $id]) {
+            $this->postJson($path.'/inspect', array_reverse($input, true))->assertOk()
+                ->assertJsonPath('data.resolutionId', $id)->assertJsonPath('data.status', 'unposted');
+        }
+        $this->postJson($path.'/inspect', ['key' => 'new'] + $resolutions[0][0])->assertOk()->assertJsonPath('data.status', 'active');
+        $this->withHeader('Idempotency-Key', 'device.sale')->postJson('/api/v1/orders', $sale)->assertCreated();
+        $this->postJson($path.'/inspect', $resolutions[0][0])->assertOk()->assertJsonPath('data.status', 'unposted')
+            ->assertJsonPath('data.resolutionId', $resolutions[0][1])->assertJsonPath('data.number', null);
+    }
+
+    public function test_blind_close_approval_must_be_renewed_if_cash_moves_before_closing(): void
+    {
+        [$store, , $token, $manager, $cashier, $product] = $this->fixture();
+        $settings = $store->settings;
+        $settings['cashControl']['blindClose'] = true;
+        $settings['cashControl']['varianceApprovalThreshold'] = 0;
+        $store->update(['settings' => $settings]);
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')
+            ->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data.id');
+        $signedIn = $this->postJson('/api/v1/staff/switch', ['userId' => $cashier->id, 'pin' => '2468'])->assertOk()->json('data.token');
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $this->withToken($signedIn);
+        $body = ['closingAmount' => 90, 'varianceReason' => 'Recounted by manager'];
+        $path = 'cash-sessions/'.$session.'/close';
+        $approve = fn () => $this->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'cash.adjust',
+            'operation' => ['path' => $path, 'body' => $body],
+        ])->assertCreated()->assertJsonMissingPath('data.expectedCash')->assertJsonMissingPath('data.difference')->json('data.token');
+        $grant = $approve();
+        $this->withHeader('Idempotency-Key', 'movement')->postJson('/api/v1/orders', [
+            'items' => [['productId' => $product->id, 'quantity' => 5]], 'cashSessionId' => $session,
+            'payments' => [['method' => 'cash', 'amount' => 50, 'tenderedAmount' => 50]],
+        ])->assertCreated();
+        $this->withHeader('X-Approval-Token', $grant)->postJson('/api/v1/'.$path, $body)
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $this->getJson('/api/v1/cash-sessions/'.$session.'/stats')->assertOk()->assertJsonPath('data.expectedCash', null);
+        $this->assertSame('open', $store->cashSessions()->sole()->status);
+        $this->assertSame(0, BusinessAuditLog::where('action', 'approval.used')->count());
+        $this->withHeader('X-Approval-Token', $approve())->postJson('/api/v1/'.$path, $body)->assertOk()
+            ->assertJsonPath('data.expectedCash', 150)->assertJsonPath('data.difference', -60);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'approval.used')->count());
+    }
+
     public function test_staff_pin_is_hashed_and_never_returned(): void
     {
         [$store, , $ownerToken] = $this->fixture();
