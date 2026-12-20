@@ -2,26 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-@media print {
-  body * {
-    visibility: hidden;
-  }
-  #catalog-label-sheet,
-  #catalog-label-sheet * {
-    visibility: visible;
-  }
-  #catalog-label-sheet {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 4mm;
-    max-height: none;
-    overflow: visible;
-    padding: 5mm;
-  }
-}
-
 /* Arabi-POS Design System — Arabic-first, RTL, tablet-friendly.
    Warm modern commerce palette. All colors MUST be HSL. */
 
@@ -318,11 +298,18 @@
 [data-receipt="58mm"] { width: 58mm; }
 [data-receipt="80mm"] { width: 80mm; }
 @media print {
+  @page labels { size: A4; margin: 8mm; }
+  body:has(#catalog-label-sheet) { page: labels; }
+  body:has(#catalog-label-sheet) *:not(:has(#catalog-label-sheet), #catalog-label-sheet, #catalog-label-sheet *) { display: none !important; }
+  #catalog-label-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4mm; }
+  #catalog-label-sheet > div { padding: 3mm; break-inside: avoid; }
+  #catalog-label-sheet svg { height: 15mm; }
   @page receipt { size: auto; margin: 0; }
   body:has([data-receipt]) { page: receipt; }
   body:has([data-receipt]) *:not(:has([data-receipt]), [data-receipt], [data-receipt] *) {
     display: none !important;
   }
+  body:has(#catalog-label-sheet), body *:has(#catalog-label-sheet),
   body:has([data-receipt]), body *:has([data-receipt]) {
     position: static !important;
     display: block !important;

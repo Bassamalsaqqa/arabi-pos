@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { accessibilityFailures } from "./accessibility";
 import { base, shop, visit } from "./shop";
 
 async function prepare(page: Page, request: APIRequestContext, locale: "ar" | "en" = "en") {
@@ -138,3 +139,122 @@ for (const locale of ["ar", "en"] as const) {
     expect((await movements.json()).data).toHaveLength(1);
   });
 }
+
+for (const locale of ["ar", "en"] as const) {
+  test("product editor scans a code, preserves a competing change and records loss · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize(ar ? { width: 320, height: 568 } : { width: 1280, height: 720 });
+    const { headers, open, post } = await prepare(page, request, locale);
+    await open("/products");
+    const rice = page.getByRole("button", { name: ar ? /^أرز/ : /^Rice 1kg/ });
+    await expect(rice).toBeVisible({ timeout: 4000 });
+    await expect(page.locator("main img")).toHaveCount(0);
+    const capture = async (file: string) => {
+      expect(await page.evaluate(() => document.body.scrollWidth <= document.documentElement.clientWidth)).toBeTruthy();
+      if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + file + "-" + locale + ".png" });
+    };
+    await capture("products");
+    expect(await accessibilityFailures(page)).toEqual([]);
+    await page.getByRole("button", { name: ar ? "إضافة منتج" : "Add product" }).click();
+    const dialog = page.getByRole("dialog");
+    const save = dialog.getByRole("button", { name: ar ? "حفظ" : "Save", exact: true });
+    const name = ar ? "زعتر نابلسي" : "Nablus thyme";
+    const nameField = dialog.getByRole("textbox", { name: ar ? "الاسم" : "Name", exact: true });
+    await nameField.fill(name);
+    await dialog.getByRole("textbox", { name: ar ? "السعر" : "Price", exact: true }).fill("١٫٠٥");
+    await expect(save).toBeEnabled();
+    await capture("product-add");
+    const barcode = dialog.getByRole("textbox", { name: ar ? "الباركود" : "Barcode" });
+    await barcode.focus();
+    await page.keyboard.press("F9");
+    await page.keyboard.type("0009000");
+    await page.keyboard.press("Enter");
+    await expect(barcode).toHaveValue("0009000");
+    await dialog.getByRole("switch", { name: ar ? "تتبع المخزون" : "Track stock" }).click();
+    const opening = dialog.getByRole("textbox", { name: ar ? /الكمية الافتتاحية/ : /Opening quantity/ });
+    await opening.fill("٠٫٢٥٠");
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("combobox", { name: ar ? "الوحدة" : "Unit" }).selectOption("kg");
+    await expect(save).toBeEnabled();
+    expect(await accessibilityFailures(page)).toEqual([]);
+    await capture("product-tracked");
+    await save.click();
+    await expect(dialog).toBeHidden();
+    const lookup = async () => (await (await request.get(base + "/products/find-by-code?code=0009000", { headers })).json()).data;
+    const product = await lookup();
+    expect(product).toMatchObject({ price: 1.05, stockQty: 0.25, unit: "kg", categoryId: expect.any(String) });
+    const search = page.locator("main [data-barcode]");
+    await search.fill("٠٠٠٩٠٠٠");
+    await expect(rice).toHaveCount(0);
+    await page.getByRole("button", { name: new RegExp("^" + name) }).click();
+    const url = "/products/" + product.id;
+    await post(url + "/stock-movements", { delta: -0.125, reason: "damage" });
+    const changed = await request.patch(base + url, { headers, data: { price: 2.25 } });
+    expect(changed.ok()).toBeTruthy();
+    await nameField.fill(name + " 2");
+    const change = page.waitForRequest(req => req.method() === "PATCH" && req.url().endsWith(url));
+    await save.click();
+    const patch = (await change).postDataJSON();
+    expect(patch).not.toHaveProperty("stockQty");
+    expect(patch).not.toHaveProperty("price");
+    await expect(dialog).toBeHidden();
+    expect(await lookup()).toMatchObject({ price: 2.25, stockQty: 0.125 });
+    await expect(search).toHaveValue("٠٠٠٩٠٠٠");
+    await page.getByRole("button", { name: new RegExp(ar ? "تعديل المخزون" : "Adjust stock") }).click();
+    await dialog.getByRole("combobox").selectOption("waste");
+    await dialog.getByRole("textbox").first().fill("0.125");
+    await save.click();
+    await expect(dialog).toBeHidden();
+    expect((await lookup()).stockQty).toBe(0);
+    await page.getByRole("button", { name: new RegExp(ar ? "الإجراءات|إجراءات" : "Actions") }).click();
+    await page.getByRole("menuitem", { name: ar ? "سجل الحركة" : "Stock history" }).click();
+    await expect(dialog).toContainText(ar ? "هدر" : "Waste");
+    await expect(dialog).toContainText(ar ? "تلف" : "Damage");
+    await expect(dialog).toContainText(ar ? "250 غ" : "250 g");
+    await capture("movements");
+  });
+}
+
+test("bulk previews whole cents and barcode labels contain only the chosen products", async ({ page, request }) => {
+  const { open, create, headers } = await prepare(page, request);
+  await create("Thyme mix", { barcode: "000517", price: 1.05, cost: 0.5 });
+  await create("Mint mix", { barcode: "000518", price: 2.25, cost: null });
+  await create("Anise mix", { price: 3 });
+  await open("/products");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const select = async () => {
+    for (const name of ["Thyme mix", "Mint mix", "Anise mix"]) await page.getByRole("checkbox", { name }).check();
+  };
+  await select();
+  await button("Bulk edit").click();
+  const dialog = page.getByRole("dialog");
+  const save = dialog.getByRole("button", { name: "Save" });
+  const value = dialog.getByRole("textbox");
+  const operation = dialog.getByRole("combobox").first();
+  await operation.selectOption("adjust_cost_percent", { timeout: 3500 });
+  await value.fill("10");
+  await expect(save).toBeDisabled();
+  await expect(dialog).toContainText("Set a cost");
+  await operation.selectOption("adjust_price_percent");
+  await value.fill("-100.01");
+  await expect(save).toBeDisabled();
+  await value.fill("١٠");
+  await expect(dialog).toContainText("1.16");
+  await expect(dialog).toContainText("2.48");
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const product = await request.get(base + "/products/find-by-code?code=000517", { headers });
+  expect((await product.json()).data.price).toBe(1.16);
+  await select();
+  await button("Barcode labels").click();
+  await expect(dialog).toContainText("Without a printable barcode");
+  await expect(dialog.locator('svg[aria-label="000517"] rect').first()).toBeAttached();
+  await expect(dialog.getByText("000518")).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(dialog.getByRole("button", { name: "Print labels" })).toBeHidden();
+  const sheet = page.locator("#catalog-label-sheet");
+  await expect(sheet).toContainText("1.16");
+  await expect(sheet).toContainText("Mint mix");
+  await expect(sheet).not.toContainText("Anise mix");
+  await page.pdf({ format: "A4", preferCSSPageSize: true, path: process.env.POS_EVIDENCE_DIR && process.env.POS_EVIDENCE_DIR + "/labels.pdf" });
+});

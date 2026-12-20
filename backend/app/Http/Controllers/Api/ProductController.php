@@ -99,6 +99,7 @@ class ProductController extends Controller
             'productIds.*' => ['required', 'ulid', 'distinct'],
             'operation' => ['required', Rule::in(['set_price', 'set_cost', 'adjust_price_percent', 'adjust_cost_percent', 'set_sold_out'])],
             'value' => ['required'],
+            'expectedValues' => ['sometimes', 'array', 'max:500'],
         ]);
         $operation = $data['operation'];
         $percent = str_ends_with($operation, '_percent');
@@ -117,6 +118,17 @@ class ProductController extends Controller
                 throw ValidationException::withMessages(['productIds' => ['Choose active products from this store.']]);
             }
             foreach ($products as $product) {
+                if (isset($data['expectedValues'])) {
+                    $current = match (true) {
+                        $operation === 'set_sold_out' => (bool) $product->sold_out,
+                        str_contains($operation, 'price') => Money::cents($product->price),
+                        default => $product->cost === null ? null : Money::cents($product->cost),
+                    };
+                    if (count($data['expectedValues']) !== count($data['productIds']) || ! array_key_exists($product->id, $data['expectedValues']) ||
+                        $data['expectedValues'][$product->id] !== $current) {
+                        throw ValidationException::withMessages(['expectedValues' => ['Review the latest product values.']]);
+                    }
+                }
                 if ($operation === 'set_sold_out') {
                     $product->update(['sold_out' => $data['value']]);
 
@@ -135,6 +147,8 @@ class ProductController extends Controller
                 }
                 $product->update([$field => Money::decimal($value)]);
             }
+
+            unset($data['expectedValues']);
 
             return [$store->id, [...$data, 'count' => $products->count()]];
         });
@@ -245,8 +259,16 @@ class ProductController extends Controller
         $product = $store->products()->whereKey($productId)->firstOrFail();
         $limit = min(max((int) $request->query('limit', 50), 1), 200);
 
-        return response()->json(['data' => $product->stockMovements()->where('store_id', $store->id)->with(['product:id,name,name_ar,unit', 'user:id,name'])->latest()->orderByDesc('id')->limit($limit)
-            ->get()->map(CatalogPayload::stockMovement(...))->values()]);
+        $query = $product->stockMovements()->where('store_id', $store->id);
+        if ($request->filled('before')) {
+            $request->validate(['before' => ['ulid']]);
+            $cursor = (clone $query)->whereKey($request->string('before')->toString())->firstOrFail();
+            $query->where(fn (Builder $q) => $q->where('created_at', '<', $cursor->created_at)
+                ->orWhere(fn (Builder $q) => $q->where('created_at', $cursor->created_at)->where('id', '<', $cursor->id)));
+        }
+
+        return response()->json(['data' => $query->with(['product:id,name,name_ar,unit', 'user:id,name'])
+            ->latest()->orderByDesc('id')->limit($limit)->get()->map(CatalogPayload::stockMovement(...))->values()]);
     }
 
     public function adjustStock(

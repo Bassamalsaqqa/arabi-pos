@@ -15,3 +15,21 @@ export function catalogDescription(item: LocalizedCatalogText, locale: StoreLoca
   const value = locale === "ar" ? item.descriptionAr || item.description : item.description || item.descriptionAr;
   return value?.trim() || undefined;
 }
+
+export function categoryColor(color?: string | null) {
+  if (color && /^#[0-9a-f]{6}$/i.test(color)) return color;
+  if (color && /^\d{1,3} \d{1,3}% \d{1,3}%$/.test(color)) return "hsl(" + color + ")";
+  return "hsl(var(--primary))";
+}
+
+export function catalogImage(value?: string | null) {
+  const path = value?.trim();
+  if (!path || /[\\\s]/.test(path)) return;
+  if (/^\/[^/]/.test(path)) return path;
+  try {
+    const url = new URL(path);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+  } catch {
+    return;
+  }
+}

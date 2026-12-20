@@ -1,5 +1,5 @@
 import type { Store, Tenant, TenantBillingStatus, TenantPlan, TenantStatus, User, StoreBranchType } from "@/types";
-import { categories, makeStore, orders, products, stores, tenants, users } from "./mockData";
+import { categories, makeStore, openingMovements, orders, products, stockMovements, stores, tenants, users } from "./mockData";
 import { ok, uid } from "./_utils";
 import { buildPresetSeed, type StarterPreset } from "./_starterPresets";
 import {
@@ -183,6 +183,7 @@ export const adminApi = {
     const seed = buildPresetSeed(payload.preset ?? "blank", storeId);
     categories.push(...seed.categories);
     products.push(...seed.products);
+    stockMovements.unshift(...openingMovements(seed.products));
 
     const owner: User = {
       id: uid("u"),
@@ -238,6 +239,7 @@ export const adminApi = {
     const seed = buildPresetSeed(payload.preset ?? "blank", storeId);
     categories.push(...seed.categories);
     products.push(...seed.products);
+    stockMovements.unshift(...openingMovements(seed.products));
     users.forEach((u) => {
       if (u.tenantId === tenantId && (u.role === "owner" || u.role === "manager")) {
         const ids = u.storeIds && u.storeIds.length > 0 ? u.storeIds : [u.storeId];

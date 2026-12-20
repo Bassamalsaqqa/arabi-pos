@@ -236,7 +236,7 @@ export const users: User[] = [
 // ============================================================================
 
 interface Seed {
-  name: string; price: number; cost: number; cat: string; img: string;
+  name: string; price: number; cost: number; cat: string; img?: string;
   mods: string[]; sku: string; barcode: string; trackStock: boolean;
   stockQty: number; lowStockThreshold: number;
   unit: "piece" | "box" | "kg" | "liter";
@@ -302,22 +302,22 @@ const akMainSeed: Seed[] = [
 ];
 
 const akMarketSeed: Seed[] = [
-  { name: "مياه معدنية 1.5لتر", price: 4, cost: 1, cat: "c_akm_bev", img: soda, mods: [], sku: "RTL-100", barcode: "6281007021015", trackStock: true, stockQty: 96, lowStockThreshold: 24, unit: "piece", productType: "retail_item" },
+  { name: "مياه معدنية 1.5لتر", price: 4, cost: 1, cat: "c_akm_bev", mods: [], sku: "RTL-100", barcode: "6281007021015", trackStock: true, stockQty: 96, lowStockThreshold: 24, unit: "piece", productType: "retail_item" },
   { name: "مشروب غازي", price: 6, cost: 2, cat: "c_akm_bev", img: soda, mods: [], sku: "RTL-101", barcode: "5449000000996", trackStock: true, stockQty: 12, lowStockThreshold: 8, unit: "piece", productType: "retail_item" },
-  { name: "عصير معلب", price: 5, cost: 2, cat: "c_akm_bev", img: juice, mods: [], sku: "RTL-102", barcode: "5449000000997", trackStock: true, stockQty: 30, lowStockThreshold: 10, unit: "piece", productType: "retail_item" },
-  { name: "شيبس", price: 5, cost: 2, cat: "c_akm_snck", img: sandwich, mods: [], sku: "SNK-001", barcode: "6281007021022", trackStock: true, stockQty: 50, lowStockThreshold: 15, unit: "piece", productType: "retail_item" },
-  { name: "بسكويت شوكولاتة", price: 7, cost: 3, cat: "c_akm_snck", img: cake, mods: [], sku: "SNK-002", barcode: "6281007021039", trackStock: true, stockQty: 24, lowStockThreshold: 10, unit: "piece", productType: "retail_item" },
-  { name: "أرز كيلو", price: 9, cost: 5, cat: "c_akm_dry", img: salad, mods: [], sku: "DRY-001", barcode: "6281007021046", trackStock: true, stockQty: 40, lowStockThreshold: 12, unit: "kg", productType: "retail_item" },
+  { name: "عصير معلب", price: 5, cost: 2, cat: "c_akm_bev", mods: [], sku: "RTL-102", barcode: "5449000000997", trackStock: true, stockQty: 30, lowStockThreshold: 10, unit: "piece", productType: "retail_item" },
+  { name: "شيبس", price: 5, cost: 2, cat: "c_akm_snck", mods: [], sku: "SNK-001", barcode: "6281007021022", trackStock: true, stockQty: 50, lowStockThreshold: 15, unit: "piece", productType: "retail_item" },
+  { name: "بسكويت شوكولاتة", price: 7, cost: 3, cat: "c_akm_snck", mods: [], sku: "SNK-002", barcode: "6281007021039", trackStock: true, stockQty: 24, lowStockThreshold: 10, unit: "piece", productType: "retail_item" },
+  { name: "أرز كيلو", price: 9, cost: 5, cat: "c_akm_dry", mods: [], sku: "DRY-001", barcode: "6281007021046", trackStock: true, stockQty: 40, lowStockThreshold: 12, unit: "kg", productType: "retail_item" },
 ];
 
 const dcCafeSeed: Seed[] = [
   { name: "Espresso", price: 10, cost: 3, cat: "c_dc_hot", img: coffee, mods: ["mg_dc_size"], sku: "DC-001", barcode: "7290000000011", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
   { name: "Latte",    price: 14, cost: 4, cat: "c_dc_hot", img: coffee, mods: ["mg_dc_size"], sku: "DC-002", barcode: "7290000000028", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
-  { name: "Iced Tea", price: 11, cost: 3, cat: "c_dc_cold", img: juice, mods: ["mg_dc_size"], sku: "DC-010", barcode: "7290000000035", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
+  { name: "Iced Tea", price: 11, cost: 3, cat: "c_dc_cold", mods: ["mg_dc_size"], sku: "DC-010", barcode: "7290000000035", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "prepared_item" },
 ];
 
 const susSeed: Seed[] = [
-  { name: "منتج تجريبي", price: 1, cost: 0, cat: "c_sus_x", img: soda, mods: [], sku: "SUS-001", barcode: "0000000000001", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "retail_item" },
+  { name: "منتج تجريبي", price: 1, cost: 0, cat: "c_sus_x", mods: [], sku: "SUS-001", barcode: "0000000000001", trackStock: false, stockQty: 0, lowStockThreshold: 0, unit: "piece", productType: "retail_item" },
 ];
 
 function expand(seed: Seed[], storeId: string, prefix: string): Product[] {
@@ -348,7 +348,15 @@ export const products: Product[] = [
   ...expand(susSeed, "s_sus_main", "p_sus"),
 ];
 
-export const stockMovements: import("@/types").StockMovement[] = [];
+export function openingMovements(seed: Product[]): import("@/types").StockMovement[] {
+  const createdAt = new Date().toISOString();
+  return seed.filter(p => p.trackStock && p.stockQty).map(p => ({
+    id: "opening_" + p.id, storeId: p.storeId, productId: p.id, productName: p.name, productNameAr: p.nameAr,
+    unit: p.unit, delta: p.stockQty!, balanceAfter: p.stockQty, reason: "correction", createdAt,
+    referenceType: "opening", referenceId: p.id,
+  }));
+}
+export const stockMovements = openingMovements(products);
 export const stockCounts: import("@/types").StockCount[] = [];
 export const purchaseOrders: import("@/types").PurchaseOrder[] = [];
 

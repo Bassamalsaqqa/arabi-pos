@@ -35,6 +35,24 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertDatabaseHas('categories', ['id' => $category['id'], 'active' => false]);
     }
 
+    public function test_stock_history_can_read_older_effects_only_on_the_same_product(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $create = fn ($name) => $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', [
+            'name' => $name, 'trackStock' => true, 'stockQty' => 5, 'price' => 2,
+        ])->assertCreated()->json('data.id');
+        $one = $create('First');
+        $two = $create('Second');
+        $path = '/api/v1/products/'.$one.'/stock-movements';
+        $this->travel(1)->second();
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson($path, ['reason' => 'damage', 'delta' => -1])->assertCreated();
+        $last = $this->getJson($path.'?limit=1')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.balanceAfter', 4)->json('data.0.id');
+        $this->getJson($path.'?limit=1&before='.$last)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.referenceType', 'opening')->assertJsonPath('data.0.balanceAfter', 5);
+        $this->getJson('/api/v1/products/'.$two.'/stock-movements?before='.$last)->assertNotFound();
+    }
+
     public function test_product_relations_codes_and_reads_are_store_scoped(): void
     {
         [$store, , $token] = $this->merchant('owner');
@@ -204,11 +222,13 @@ class CatalogInventoryApiTest extends TestCase
         [$store, , $token] = $this->merchant('owner');
         $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
         $product = $store->products()->create(['category_id' => $category->id, 'name' => 'Water', 'price' => 1.05, 'active' => true]);
-        $operation = ['productIds' => [$product->id], 'operation' => 'adjust_price_percent', 'value' => 10];
+        $operation = ['productIds' => [$product->id], 'expectedValues' => [$product->id => 105], 'operation' => 'adjust_price_percent', 'value' => 10];
         $this->withToken($token)->withHeader('Idempotency-Key', 'ten')->patchJson('/api/v1/products/bulk', $operation)
             ->assertOk()->assertJsonPath('data.0.price', 1.16);
         $this->patchJson('/api/v1/products/bulk', $operation)->assertOk()->assertJsonPath('data.0.price', 1.16);
         $this->patchJson('/api/v1/products/bulk', [...$operation, 'value' => 11])->assertUnprocessable();
+        $this->withHeader('Idempotency-Key', 'old-preview')->patchJson('/api/v1/products/bulk',
+            [...$operation, 'expectedValues' => [$product->id => 105]])->assertUnprocessable()->assertJsonValidationErrors('expectedValues', 'error.fields');
         foreach ([-1, 2.001, '1e3', '99999999999'] as $i => $amount) {
             $this->withHeader('Idempotency-Key', 'bad-price-'.$i)->patchJson('/api/v1/products/bulk',
                 [...$operation, 'operation' => 'set_price', 'value' => $amount])->assertUnprocessable();

@@ -32,8 +32,8 @@ export const remoteProductsApi = {
   },
   adjustStock: (id: string, data: { delta: number; reason: StockMovementReason; note?: string; userId?: string }) =>
     postDocument<StockMovement>("products/" + id + "/stock-movements", { delta: data.delta, reason: data.reason, note: data.note }),
-  movements: (productId?: string) => productId
-    ? apiRequest<StockMovement[]>(`products/${productId}/stock-movements`, { auth: "merchant" })
+  movements: (productId?: string, before?: string) => productId
+    ? apiRequest<StockMovement[]>(`products/${productId}/stock-movements` + (before ? "?before=" + encodeURIComponent(before) : ""), { auth: "merchant" })
     : Promise.resolve([]),
   lowStock: () => apiRequest<Product[]>("products/low-stock", { auth: "merchant" }),
   previewImport: async (rows: CatalogImportRow[], policy: ImportPolicy) => {

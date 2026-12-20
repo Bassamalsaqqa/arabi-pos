@@ -54,6 +54,13 @@ export function useScannerGuard() {
           Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(target, burst.original);
           target.dispatchEvent(new Event("input", { bubbles: true }));
         }
+        if (burst.prefixed && burst.keys && target === burst.target && target instanceof HTMLInputElement &&
+          target.hasAttribute("data-barcode") && !target.closest(".pos-canvas") && !target.disabled && !target.readOnly) {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(target, burst.keys);
+          target.dispatchEvent(new Event("input", { bubbles: true }));
+          target.dispatchEvent(new CustomEvent(scanEvent, { bubbles: false, detail: burst.keys }));
+          return;
+        }
         const canScan = !modal || modal.hasAttribute("data-modifier-options");
         if (burst.keys && canScan && (burst.prefixed || !input(target)) && document.querySelector(".pos-canvas")) {
           window.dispatchEvent(new CustomEvent(scanEvent, { detail: burst.keys }));

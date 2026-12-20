@@ -131,7 +131,9 @@ class PlatformAdminApiTest extends TestCase
         $this->assertDatabaseCount('products', 5);
         $this->assertDatabaseCount('stock_movements', 5);
         $this->assertDatabaseMissing('products', ['store_id' => $storeId, 'stock_qty' => 0]);
-        $this->assertDatabaseHas('stock_movements', ['store_id' => $storeId, 'reason' => 'correction']);
+        $this->assertDatabaseHas('stock_movements', ['store_id' => $storeId, 'reason' => 'correction', 'reference_type' => 'opening']);
+        $this->assertDatabaseHas('products', ['store_id' => $storeId, 'name' => 'Rice 1kg', 'name_ar' => 'أرز 1 كغ']);
+        $this->assertDatabaseHas('categories', ['store_id' => $storeId, 'name' => 'Beverages', 'name_ar' => 'مشروبات']);
     }
 
     public function test_suspending_tenant_revokes_all_merchant_tokens(): void

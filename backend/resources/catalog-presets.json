@@ -1,0 +1,42 @@
+{
+  "cafe": {
+    "categories": [
+      {"name": "Hot drinks", "nameAr": "مشروبات ساخنة", "color": "20 80% 45%"},
+      {"name": "Cold drinks", "nameAr": "مشروبات باردة", "color": "212 90% 50%"},
+      {"name": "Snacks", "nameAr": "وجبات خفيفة", "color": "38 92% 50%"}
+    ],
+    "products": [
+      {"nameAr": "إسبريسو", "name": "Espresso", "price": 8, "cost": 3, "categoryIndex": 0, "sku": "CAFE-001", "barcode": "7290000001011", "trackStock": false, "stockQty": 0, "lowStockThreshold": 0, "productType": "prepared_item"},
+      {"nameAr": "كابتشينو", "name": "Cappuccino", "price": 12, "cost": 4, "categoryIndex": 0, "sku": "CAFE-002", "barcode": "7290000001028", "trackStock": false, "stockQty": 0, "lowStockThreshold": 0, "productType": "prepared_item"},
+      {"nameAr": "قهوة مثلجة", "name": "Iced coffee", "price": 13, "cost": 4, "categoryIndex": 1, "sku": "CAFE-010", "barcode": "7290000001035", "trackStock": false, "stockQty": 0, "lowStockThreshold": 0, "productType": "prepared_item"},
+      {"nameAr": "ساندويش", "name": "Sandwich", "price": 18, "cost": 7, "categoryIndex": 2, "sku": "CAFE-020", "barcode": "7290000001042", "trackStock": false, "stockQty": 0, "lowStockThreshold": 0, "productType": "prepared_item"}
+    ]
+  },
+  "market": {
+    "categories": [
+      {"name": "Beverages", "nameAr": "مشروبات", "color": "212 90% 50%"},
+      {"name": "Snacks", "nameAr": "وجبات خفيفة", "color": "38 92% 50%"},
+      {"name": "Dry goods", "nameAr": "مواد جافة", "color": "168 76% 36%"}
+    ],
+    "products": [
+      {"nameAr": "مياه معبأة", "name": "Bottled water", "price": 4, "cost": 1, "categoryIndex": 0, "sku": "MKT-100", "barcode": "6281007030011", "trackStock": true, "stockQty": 96, "lowStockThreshold": 24, "productType": "retail_item"},
+      {"nameAr": "مشروب غازي", "name": "Soda can", "price": 6, "cost": 2, "categoryIndex": 0, "sku": "MKT-101", "barcode": "6281007030028", "trackStock": true, "stockQty": 60, "lowStockThreshold": 12, "productType": "retail_item"},
+      {"nameAr": "شيبس", "name": "Chips", "price": 5, "cost": 2, "categoryIndex": 1, "sku": "MKT-200", "barcode": "6281007030035", "trackStock": true, "stockQty": 40, "lowStockThreshold": 10, "productType": "retail_item"},
+      {"nameAr": "بسكويت", "name": "Biscuits", "price": 7, "cost": 3, "categoryIndex": 1, "sku": "MKT-201", "barcode": "6281007030042", "trackStock": true, "stockQty": 30, "lowStockThreshold": 10, "productType": "retail_item"},
+      {"nameAr": "أرز 1 كغ", "name": "Rice 1kg", "price": 9, "cost": 5, "categoryIndex": 2, "sku": "MKT-300", "barcode": "6281007030059", "trackStock": true, "stockQty": 24, "lowStockThreshold": 8, "productType": "retail_item"}
+    ]
+  },
+  "bakery": {
+    "categories": [
+      {"name": "Bread", "nameAr": "خبز", "color": "38 92% 50%"},
+      {"name": "Pastries", "nameAr": "معجنات", "color": "20 80% 45%"},
+      {"name": "Cakes", "nameAr": "كيك", "color": "286 70% 50%"}
+    ],
+    "products": [
+      {"nameAr": "رغيف خبز", "name": "Loaf of bread", "price": 6, "cost": 2, "categoryIndex": 0, "sku": "BKY-001", "barcode": "7290000002011", "trackStock": true, "stockQty": 30, "lowStockThreshold": 8, "productType": "retail_item"},
+      {"nameAr": "كرواسون", "name": "Croissant", "price": 9, "cost": 3, "categoryIndex": 1, "sku": "BKY-100", "barcode": "7290000002028", "trackStock": true, "stockQty": 24, "lowStockThreshold": 8, "productType": "retail_item"},
+      {"nameAr": "لفافة قرفة", "name": "Cinnamon roll", "price": 10, "cost": 4, "categoryIndex": 1, "sku": "BKY-101", "barcode": "7290000002035", "trackStock": true, "stockQty": 18, "lowStockThreshold": 6, "productType": "retail_item"},
+      {"nameAr": "كيكة شوكولاتة", "name": "Chocolate cake", "price": 18, "cost": 7, "categoryIndex": 2, "sku": "BKY-200", "barcode": "7290000002042", "trackStock": true, "stockQty": 6, "lowStockThreshold": 3, "productType": "retail_item"}
+    ]
+  }
+}

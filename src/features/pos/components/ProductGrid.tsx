@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import type { Product } from "@/types";
 import { BarcodeScanDialog } from "./BarcodeScanDialog";
 import { scopedPreferenceKey } from "@/services/preferences";
-import { catalogName } from "@/utils/catalog";
+import { catalogImage, catalogName } from "@/utils/catalog";
 
 interface ProductGridProps {
   products: Product[];
@@ -183,6 +183,7 @@ export function ProductGrid({ products, categoryId, search, onSearchChange, onPr
         <div className={cn("grid gap-2 pb-2", !list && "till-grid")}>
           {orderedProducts.slice(0, limit).map(product => {
             const name = catalogName(product, locale);
+            const image = catalogImage(product.imageUrl);
             const stock = getStockState(product);
             const out = stock.state === "out";
             const low = stock.state === "low";
@@ -194,14 +195,14 @@ export function ProductGrid({ products, categoryId, search, onSearchChange, onPr
                   className={cn("flex h-full w-full rounded-xl border bg-card text-start enabled:hover:border-primary enabled:hover:bg-primary/[0.035]",
                     list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-36 flex-col items-stretch gap-2 p-3")}
                 >
-                  {product.imageUrl && <img alt="" loading="lazy" decoding="async" src={product.imageUrl} onError={event => { event.currentTarget.hidden = true; }}
+                  {image && <img alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" src={image} key={image} onError={event => { event.currentTarget.hidden = true; }}
                     className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</div>
-                    {(list || product.imageUrl) && <bdi className="block truncate text-sm text-muted-foreground">{product.sku || product.barcode}</bdi>}
+                    {(list || image) && <bdi className="block truncate text-sm text-muted-foreground">{product.sku || product.barcode}</bdi>}
                     {stockLabel && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockLabel}</span>}
                   </div>
-                  {!list && !product.imageUrl && <div className="order-first flex min-h-7 items-center gap-1 pe-9 text-sm text-muted-foreground">
+                  {!list && !image && <div className="order-first flex min-h-7 items-center gap-1 pe-9 text-sm text-muted-foreground">
                     <bdi className="truncate">{product.sku || product.barcode}</bdi>
                     {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
                   </div>}
@@ -213,7 +214,7 @@ export function ProductGrid({ products, categoryId, search, onSearchChange, onPr
                   onClick={() => togglePin(product.id)}
                   className={cn("absolute end-0.5 grid size-11 place-items-center rounded-lg text-muted-foreground hover:text-primary",
                     list ? "top-1/2 -translate-y-1/2" : "top-0.5")}>
-                  <span className={cn("rounded-md p-1.5", !list && product.imageUrl && "bg-card/95")}>
+                  <span className={cn("rounded-md p-1.5", !list && image && "bg-card/95")}>
                     <Star className={cn("size-[18px]", pinned && "fill-current text-primary")} />
                   </span>
                 </button>

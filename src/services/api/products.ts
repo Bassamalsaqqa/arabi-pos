@@ -49,9 +49,9 @@ export interface CatalogImportPreview {
   summary: { create: number; update: number; invalid: number; total: number };
 }
 
-export type ProductBulkUpdate =
+export type ProductBulkUpdate = { expectedValues?: Record<string, number | boolean | null> } & (
   | { productIds: string[]; operation: "set_price" | "set_cost" | "adjust_price_percent" | "adjust_cost_percent"; value: number }
-  | { productIds: string[]; operation: "set_sold_out"; value: boolean };
+  | { productIds: string[]; operation: "set_sold_out"; value: boolean });
 
 function isLow(p: Product): boolean {
   if (!p.trackStock) return false;
@@ -150,10 +150,11 @@ export const productsApi = {
     if (!allowed) throw new Error("Check movement");
     return ok(recordStock([{ product: item(id), ...data }], "manual", id)[0]);
   },
-  movements: (productId?: string) => {
+  movements: (productId?: string, before?: string) => {
     let arr = stockMovements.filter((m) => m.storeId === getCurrentStoreId());
     if (productId) arr = arr.filter((m) => m.productId === productId);
-    return ok(arr.slice(0, 50).map((m) => ({ ...m })));
+    const start = before ? arr.findIndex(row => row.id === before) + 1 : 0;
+    return ok(arr.slice(start, start + 50).map((m) => ({ ...m })));
   },
   lowStock: () => ok(products.filter((p) => p.storeId === getCurrentStoreId() && p.active && isLow(p)).map((p) => ({ ...p }))),
   previewImport: async (rows: CatalogImportRow[], policy: ImportPolicy) => ok(previewCatalog(rows, policy)),
@@ -163,6 +164,11 @@ export const productsApi = {
     const staged = input.productIds.map(id => {
       const p = item(id);
       if (!p.active) throw new Error("Inactive product");
+      if (input.expectedValues) {
+        const current = input.operation.includes("price") ? p.price : p.cost;
+        const expected = input.operation === "set_sold_out" ? !!p.soldOut : current == null ? null : Math.round(current * 100);
+        if (input.expectedValues[id] !== expected) throw new Error("Review the latest product values");
+      }
       if (input.operation === "set_sold_out") return { ...p, soldOut: input.value };
       const percent = input.operation.startsWith("adjust");
       const key = input.operation.includes("price") ? "price" : "cost";

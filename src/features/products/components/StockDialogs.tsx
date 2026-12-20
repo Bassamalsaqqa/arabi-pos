@@ -1,0 +1,120 @@
+import { useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useStore } from "@/app/StoreProvider";
+import { AmountInput } from "@/components/AmountInput";
+import { QueryState } from "@/components/QueryState";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import type { TranslationKey } from "@/i18n/dictionaries";
+import { api } from "@/services/api";
+import type { Product, StockMovement, StockMovementReason } from "@/types";
+import { catalogName } from "@/utils/catalog";
+import { fitsUnit, formatQuantity, readQuantity } from "@/utils/numbers";
+import { useCatalogSave } from "../utils/catalogSave";
+
+const manual = ["restock", "correction", "damage", "waste"] as const;
+const reasonKeys: Record<StockMovementReason, TranslationKey> = {
+  restock: "products.adjust.reason.restock",
+  correction: "products.adjust.reason.correction",
+  damage: "products.adjust.reason.damage",
+  waste: "products.adjust.reason.waste",
+  return: "products.adjust.reason.return",
+  sale: "products.adjust.reason.sale",
+  purchase_receipt: "catalog.order",
+  supplier_return: "catalog.vendor",
+  transfer_out: "catalog.outbound",
+  transfer_in: "catalog.inbound",
+};
+
+function movementKey(row: StockMovement): TranslationKey {
+  if (row.referenceType === "opening") return "catalog.opening";
+  if (row.referenceType === "stock_count") return "catalog.count";
+  return reasonKeys[row.reason] ?? "products.adjust.reason.correction";
+}
+
+interface Props {
+  product: Product;
+  onClose: () => void;
+}
+
+export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onChanged: () => void }) {
+  const { t, locale } = useI18n();
+  const [quantity, setQuantity] = useState("");
+  const [reason, setReason] = useState<(typeof manual)[number]>("restock");
+  const [note, setNote] = useState("");
+  const correction = reason === "correction";
+  const parsed = readQuantity(quantity, correction);
+  const delta = (parsed ?? 0) * (reason === "damage" || reason === "waste" ? -1 : 1);
+  const current = product.stockQty ?? 0;
+  const after = (Math.round(current * 1000) + Math.round(delta * 1000)) / 1000;
+  const valid = !!delta && fitsUnit(delta, product.unit) && after >= 0 && fitsUnit(after, product.unit);
+  const { submit, error, pending } = useCatalogSave(
+    () => api.products.adjustStock(product.id, { delta, reason, note: note.trim() || undefined }), onChanged,
+  );
+  return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
+    <DialogContent aria-busy={pending}>
+      <DialogHeader><DialogTitle>{t("products.adjustStock")}</DialogTitle>
+        <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
+      <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-3 text-sm">
+        <div>{t("products.stock.current")}<bdi className="block text-lg font-semibold">{formatQuantity(current, product.unit, locale)}</bdi></div>
+        <div>{t("products.stock.preview")}<bdi className="block text-lg font-semibold">{valid ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
+      </div>
+      <fieldset disabled={pending} className="grid min-w-0 gap-3 text-sm font-medium">
+        <label className="grid gap-1">{t("products.adjust.reason")}
+          <NativeSelect value={reason} onChange={event => { setReason(event.target.value as typeof reason); setQuantity(""); }}>
+            {manual.map(key => <option value={key} key={key}>{t(reasonKeys[key])}</option>)}
+          </NativeSelect></label>
+        <div className="grid gap-1">
+          <label htmlFor="adjust-quantity">{t(correction ? "products.adjust.delta" : "products.stockQty")} · {t(`products.unit.${product.unit ?? "piece"}`)}</label>
+          <AmountInput id="adjust-quantity" autoFocus quantity signed={correction} value={quantity} onValueChange={setQuantity} />
+          {after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
+          {!fitsUnit(delta, product.unit) && <span role="alert" className="text-destructive">{t("catalog.whole")}</span>}
+        </div>
+        <label className="grid gap-1">{t("common.note")}<Input value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
+      </fieldset>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <DialogFooter className="flex-row [&>button]:w-auto">
+        <Button variant="outline" onClick={onClose} disabled={pending}>{t("common.cancel")}</Button>
+        <Button disabled={pending || !valid} className="flex-1 sm:flex-none" onClick={() => submit()}>{t(pending ? "common.loading" : "common.save")}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}
+
+export function HistoryDialog({ product, onClose }: Props) {
+  const { t, locale } = useI18n();
+  const { store } = useStore();
+  const query = useInfiniteQuery({
+    queryKey: ["stockMovements", product.id],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => api.products.movements(product.id, pageParam),
+    getNextPageParam: rows => rows.length === 50 ? rows[rows.length - 1].id : undefined,
+  });
+  const rows = query.data?.pages.flat();
+  return <Dialog open onOpenChange={next => { if (!next) onClose(); }}>
+    <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
+      <DialogHeader><DialogTitle>{t("products.history")}</DialogTitle>
+        <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
+      <div className="scroll-soft min-h-0 overflow-y-auto px-1">
+        {rows?.length === 0 && <p className="py-8 text-center text-muted-foreground">{t("common.empty")}</p>}
+        <ol className="divide-y">
+          {rows?.map(row => <li key={row.id} className="grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-1 py-3">
+            <span className="font-semibold">{t(movementKey(row))}</span>
+            <bdi dir="ltr" className="font-semibold tabular-nums">{row.delta > 0 ? "+" : ""}{formatQuantity(row.delta, row.unit, locale)}</bdi>
+            <span className="col-span-full flex flex-wrap justify-between gap-1 text-sm text-muted-foreground">
+              <time dateTime={row.createdAt}>{formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}</time>
+              {row.balanceAfter != null && <span>{t("catalog.after")} <bdi className="font-medium text-foreground">{formatQuantity(row.balanceAfter, row.unit, locale)}</bdi></span>}
+            </span>
+            {row.createdByName && <bdi className="col-span-full text-sm text-muted-foreground">{row.createdByName}</bdi>}
+            {row.note && <bdi className="col-span-full text-sm [overflow-wrap:anywhere]">{row.note}</bdi>}
+          </li>)}
+        </ol>
+        {(query.isPending || query.isError) && <QueryState query={query.isFetchNextPageError ? { isError: true, refetch: () => query.fetchNextPage() } : query} />}
+        {query.hasNextPage && !query.isError && <Button className="w-full" variant="outline" onClick={() => void query.fetchNextPage()} disabled={query.isFetching}>{t("figures.showMore")}</Button>}
+      </div>
+    </DialogContent>
+  </Dialog>;
+}

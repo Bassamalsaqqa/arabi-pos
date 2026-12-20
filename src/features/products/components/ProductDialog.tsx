@@ -1,0 +1,150 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { AmountInput } from "@/components/AmountInput";
+import { QueryState } from "@/components/QueryState";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import type { Category, Product, ProductType, ProductUnit } from "@/types";
+import { catalogImage, catalogName } from "@/utils/catalog";
+import { formatQuantity, measuredUnit } from "@/utils/numbers";
+import { useCatalogSave } from "../utils/catalogSave";
+import { productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
+
+interface Props {
+  product?: Product;
+  categories: Category[];
+  onClose: () => void;
+  onChanged: () => void;
+}
+
+const field = "grid min-w-0 content-start gap-1.5 text-sm font-medium";
+const grid = "grid min-w-0 gap-3 sm:grid-cols-2";
+const toggle = "flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium";
+const disclosure = "cursor-pointer py-3 font-semibold";
+
+export function ProductDialog({ product, categories, onClose, onChanged }: Props) {
+  const { locale, t } = useI18n();
+  const [initial] = useState(() => productDraft(product, locale));
+  const [draft, setDraft] = useState(initial);
+  const groups = useQuery({ queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list() });
+  const [badPhoto, setBadPhoto] = useState("");
+  const image = catalogImage(draft.imageUrl);
+  const invalidPhoto = draft.imageUrl !== initial.imageUrl && !!draft.imageUrl.trim() && (!image || badPhoto === image);
+  const before = readProduct(initial, locale);
+  const data = readProduct(draft, locale);
+  const patch = product && data && before ? productChanges(before, data) : null;
+  const disabled = !data || (product && (!patch || !Object.keys(patch).length)) || invalidPhoto;
+  const { submit, error, pending, resetError } = useCatalogSave(
+    () => product ? api.products.update(product.id, patch!) : api.products.create(data!), onChanged,
+  );
+  const change = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => {
+    if (error) resetError();
+    setDraft(old => ({ ...old, [key]: value }));
+  };
+  const bind = (key: "primary" | "secondary" | "barcode" | "sku" | "imageUrl" | "description" | "descriptionAr" | "menuSortOrder") =>
+    ({ value: draft[key], onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change(key, event.target.value) });
+  const general = categories.find(item => item.active && item.name === "General");
+  const category = <label className={field}>{t("common.category")}
+    <NativeSelect value={draft.categoryId || general?.id || ""} onChange={event => change("categoryId", event.target.value)}>
+      {!product && !general && <option value="">{t("catalog.general")}</option>}
+      {categories.filter(c => c.active || c.id === draft.categoryId).map(c =>
+        <option value={c.id} key={c.id} disabled={!c.active}>{catalogName(c, locale)}{!c.active && " · " + t("common.inactive")}</option>)}
+    </NativeSelect>
+  </label>;
+  const cost = <div className={field}><label htmlFor="product-cost">{t("common.cost")}</label>
+    <AmountInput id="product-cost" value={draft.cost} onValueChange={v => change("cost", v)} placeholder="0.00" /></div>;
+  const unit = <label className={field}>{t("products.unit")}
+    <NativeSelect value={draft.unit} disabled={!!product?.stockQty} onChange={event => change("unit", event.target.value as ProductUnit)}>
+      {units.map(key => <option key={key} value={key}>{t(`products.unit.${key}`)}</option>)}
+    </NativeSelect>
+  </label>;
+  const whole = !measuredUnit(draft.unit) && [draft.opening, draft.threshold].some(raw => raw && Number(raw) % 1 !== 0);
+  return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
+    <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden" aria-busy={pending}>
+      <DialogHeader><DialogTitle>{t(product ? "common.edit" : "products.add")}</DialogTitle></DialogHeader>
+      <div className="scroll-soft min-h-0 overflow-y-auto p-1">
+        <fieldset className="min-w-0 space-y-3" disabled={pending}>
+          <label className={field}>{t("common.name")}
+            <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
+          <div className={grid}>
+            <div className={field}><label htmlFor="product-price">{t("common.price")}</label>
+              <AmountInput id="product-price" value={draft.price} onValueChange={v => change("price", v)} placeholder="0.00" /></div>
+            <label className={field}>{t("products.barcode")}
+              <Input data-barcode="" dir="ltr" autoComplete="off" maxLength={80} {...bind("barcode")} /></label>
+          </div>
+          <div className="border-y py-1">
+            <label className={toggle}>{t("products.trackStock")}
+              <Switch checked={draft.trackStock} disabled={!!product?.stockQty} onCheckedChange={v => change("trackStock", v)} /></label>
+            {!!product?.stockQty && <p className="pb-2 text-sm text-muted-foreground">{t("catalog.trackingLock")}</p>}
+            {draft.trackStock && <div className="space-y-2 pb-3 pt-1">
+              <div className="grid grid-cols-2 gap-3">
+                {unit}
+                {product ? <div className={field}>{t("products.stock.current")}
+                  <bdi className="py-2 text-lg">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> :
+                  <div className={field}><label htmlFor="product-opening">{t("catalog.opening")}</label>
+                    <AmountInput quantity id="product-opening" value={draft.opening} placeholder="0" onValueChange={v => change("opening", v)} /></div>}
+                {cost}
+                <div className={field}><label htmlFor="product-threshold">{t("products.lowStockThreshold")}</label>
+                  <AmountInput quantity id="product-threshold" value={draft.threshold} placeholder="0" onValueChange={v => change("threshold", v)} /></div>
+              </div>
+              {whole && <p role="alert" className="text-sm text-destructive">{t("catalog.whole")}</p>}
+              {category}
+            </div>}
+          </div>
+          <details>
+            <summary className={disclosure}>{t("catalog.other")}</summary>
+            <div className={grid}>
+              <label className={field}>{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
+                <Input dir="auto" maxLength={160} {...bind("secondary")} /></label>
+              <label className={field}>{t("products.sku")}<Input dir="ltr" maxLength={80} {...bind("sku")} /></label>
+              {!draft.trackStock && <>{category}{unit}{cost}</>}
+              <label className={field}>{t("products.type")}
+                <NativeSelect value={draft.productType} onChange={event => change("productType", event.target.value as ProductType)}>
+                  {types.map(key => <option key={key} value={key}>{t(`products.type.${key}`)}</option>)}
+                </NativeSelect></label>
+            </div>
+            <label className={toggle}>{t("products.soldOut")}
+              <Switch checked={draft.soldOut} onCheckedChange={v => change("soldOut", v)} /></label>
+          </details>
+          {groups.isError ? <QueryState query={groups} /> : !!groups.data?.length && <details className="border-t">
+            <summary className={disclosure}>{t("nav.modifiers")} · {draft.modifierGroupIds.length}</summary>
+            {groups.data.map(group => <label key={group.id} className="flex min-h-11 cursor-pointer items-center gap-3">
+              <input type="checkbox" className="size-5 accent-primary" checked={draft.modifierGroupIds.includes(group.id)}
+                onChange={event => change("modifierGroupIds", event.target.checked ?
+                  [...draft.modifierGroupIds, group.id] : draft.modifierGroupIds.filter(id => id !== group.id))} />
+              <bdi>{catalogName(group, locale)}</bdi></label>)}
+          </details>}
+          <details className="border-t">
+            <summary className={disclosure}>{t("catalog.menu")}</summary>
+            <div className={grid}>
+              <label className={field + " sm:col-span-2"}>{t("common.imageUrl")}
+                <Input dir="ltr" placeholder="https://…" maxLength={500} {...bind("imageUrl")} aria-invalid={invalidPhoto} /></label>
+              {image && image !== badPhoto && <img src={image} loading="lazy" key={image} alt="" referrerPolicy="no-referrer"
+                className="size-24 rounded-lg object-contain sm:col-span-2" onError={() => setBadPhoto(image)} />}
+              {invalidPhoto && <p role="alert" className="text-sm text-destructive sm:col-span-2">{t("catalog.photoFailed")}</p>}
+              <label className={field}>{t("catalog.descAr")}<Textarea dir="rtl" maxLength={2000} {...bind("descriptionAr")} /></label>
+              <label className={field}>{t("catalog.desc")}<Textarea dir="ltr" maxLength={2000} {...bind("description")} /></label>
+              <label className={toggle}>{t("catalog.visible")}
+                <Switch checked={draft.menuVisible} onCheckedChange={v => change("menuVisible", v)} /></label>
+              <label className={field}>{t("catalog.position")}<Input dir="ltr" inputMode="numeric" maxLength={9}
+                aria-invalid={!!draft.menuSortOrder && !/^-?[0-9٠-٩۰-۹]+$/.test(draft.menuSortOrder)} {...bind("menuSortOrder")} /></label>
+            </div>
+          </details>
+        </fieldset>
+      </div>
+      <div className="space-y-2 border-t pt-3">
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <DialogFooter className="flex-row [&>button]:w-auto">
+          <Button variant="outline" onClick={onClose} disabled={pending}>{t("common.cancel")}</Button>
+          <Button disabled={pending || disabled} className="flex-1 sm:flex-none sm:min-w-32" onClick={() => submit()}>{t(pending ? "common.loading" : "common.save")}</Button>
+        </DialogFooter>
+      </div>
+    </DialogContent>
+  </Dialog>;
+}

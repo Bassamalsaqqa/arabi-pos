@@ -4,7 +4,7 @@ import type { Category, Product } from "@/types";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { LayoutGrid } from "lucide-react";
-import { catalogName } from "@/utils/catalog";
+import { catalogName, categoryColor } from "@/utils/catalog";
 
 interface CategoryRailProps {
   categories: Category[];
@@ -39,7 +39,7 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
             leading={
               <span
                 className="h-2.5 w-2.5 rounded-full ring-2 ring-white/40"
-                style={{ backgroundColor: category.color?.startsWith("#") ? category.color : "hsl(var(--primary))" }}
+                style={{ backgroundColor: categoryColor(category.color) }}
               />
             }
           />
