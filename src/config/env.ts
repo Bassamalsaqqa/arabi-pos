@@ -26,12 +26,15 @@ function normalizeBaseUrl(value: string | undefined) {
   return baseUrl.replace(/\/$/, "");
 }
 
+const appEnvironment = oneOf(import.meta.env.VITE_APP_ENV, APP_ENVIRONMENTS,
+  import.meta.env.DEV ? "development" : "production", "VITE_APP_ENV");
+
 export const runtimeConfig: RuntimeConfig = Object.freeze({
-  appEnvironment: oneOf(import.meta.env.VITE_APP_ENV, APP_ENVIRONMENTS, import.meta.env.DEV ? "development" : "demo", "VITE_APP_ENV"),
-  apiMode: oneOf(import.meta.env.VITE_API_MODE, API_MODES, "mock", "VITE_API_MODE"),
+  appEnvironment,
+  apiMode: oneOf(import.meta.env.VITE_API_MODE, API_MODES, "remote", "VITE_API_MODE"),
   apiBaseUrl: normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL),
-  isProduction: import.meta.env.VITE_APP_ENV === "production",
-  isDemo: (import.meta.env.VITE_APP_ENV || (import.meta.env.DEV ? "development" : "demo")) === "demo",
+  isProduction: appEnvironment === "production",
+  isDemo: appEnvironment === "demo",
 });
 
 if (runtimeConfig.isProduction && runtimeConfig.apiMode !== "remote") {

@@ -3,6 +3,7 @@ import path from "path";
 
 export default defineConfig({
   test: {
+    env: { VITE_APP_ENV: "test", VITE_API_MODE: "mock" },
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
