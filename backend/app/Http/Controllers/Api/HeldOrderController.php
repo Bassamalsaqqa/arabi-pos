@@ -31,8 +31,20 @@ class HeldOrderController extends Controller
             return response()->json(['data' => $store->heldOrders()->where('status', 'active')->count()]);
         }
 
-        $orders = $store->heldOrders()->with('items.modifiers')
-            ->where('status', 'active')->latest()->limit(250)->get();
+        $query = $store->heldOrders()->with(['items.modifiers', 'activeClaim'])
+            ->where('status', 'active')->orderByDesc('id');
+        if ($request->boolean('page')) {
+            $request->validate(['cursor' => ['nullable', 'ulid']]);
+            if ($request->filled('cursor')) {
+                $query->where('id', '<', $request->input('cursor'));
+            }
+            $batch = $query->limit(26)->get();
+            $page = $batch->take(25);
+
+            return response()->json(['data' => ['rows' => $page->map(PosPayload::heldOrder(...))->values(),
+                'nextCursor' => $batch->count() > 25 ? $page->last()->id : null]]);
+        }
+        $orders = $query->limit(250)->get();
 
         return response()->json(['data' => $orders->map(PosPayload::heldOrder(...))->values()]);
     }
@@ -136,7 +148,7 @@ class HeldOrderController extends Controller
         RegisterContext::requireIfConfigured($request, $store);
         $order = DB::transaction(function () use ($request, $store, $heldOrderId): HeldOrder {
             $order = $store->heldOrders()->whereKey($heldOrderId)->lockForUpdate()->firstOrFail();
-            if ($order->status !== 'active') {
+            if ($order->status !== 'active' || $order->activeClaim()->exists()) {
                 throw ValidationException::withMessages(['heldOrderId' => ['This held order is no longer available.']]);
             }
             $order->update(['status' => 'cancelled', 'cancelled_at' => now()]);

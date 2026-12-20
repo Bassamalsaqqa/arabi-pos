@@ -24,6 +24,8 @@ export interface PosCartSnapshot {
   commandId?: string;
   note?: string;
   heldOrderId?: string;
+  heldClaimKey?: string;
+  heldClaimId?: string;
   heldLabel?: string;
   terminal?: TerminalState;
   orderDiscount?: DiscountInput;

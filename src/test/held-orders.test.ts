@@ -36,8 +36,13 @@ describe("held orders mock contract", () => {
     const resumed = await heldOrdersApi.getById(created.id);
     expect(resumed.status).toBe("active");
     expect(await heldOrdersApi.list()).toHaveLength(1);
+    const claimed = await heldOrdersApi.claim(created.id, "tab-A", null);
+    expect(claimed.claim?.id).toBeTruthy();
+    expect((await heldOrdersApi.claim(created.id, "tab-A", null)).claim?.id).toBe(claimed.claim?.id);
+    expect(() => heldOrdersApi.claim(created.id, "tab-B", null)).toThrow();
+    expect(() => heldOrdersApi.cancel(created.id)).toThrow();
     const sale = await ordersApi.create({
-      heldOrderId: created.id, items: created.items, orderDiscount: created.orderDiscount,
+      heldOrderId: created.id, heldClaimKey: "tab-A", items: created.items, orderDiscount: created.orderDiscount,
       cashierId: "u_2", cashSessionId: "s", payments: [{ method: "cash", amount: created.total }],
     });
     expect(sale.heldOrderId).toBe(created.id);
@@ -58,6 +63,11 @@ describe("held orders mock contract", () => {
       paymentMethod: "card",
     });
 
+    const claimed = await heldOrdersApi.claim(created.id, "cancel-then-release", null);
+    const release = { claimId: claimed.claim!.id, claimKey: "cancel-then-release", expectedRegisterId: null, confirmedUnpaid: true as const };
+    expect(() => heldOrdersApi.release(created.id, { ...release, claimKey: "someone-else" })).toThrow();
+    await heldOrdersApi.release(created.id, release);
+    expect(() => heldOrdersApi.claim(created.id, "cancel-then-release", null)).toThrow();
     const cancelled = await heldOrdersApi.cancel(created.id);
     expect(cancelled.status).toBe("cancelled");
     expect(heldOrders.find((candidate) => candidate.id === created.id)?.status).toBe("cancelled");

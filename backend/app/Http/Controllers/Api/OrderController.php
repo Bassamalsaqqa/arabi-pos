@@ -74,6 +74,7 @@ class OrderController extends Controller
             ...TicketInput::rules(),
             'cashSessionId' => ['required', 'string'],
             'heldOrderId' => ['nullable', 'string'],
+            'heldClaimKey' => ['nullable', 'string', 'max:100'],
             'payments' => ['required', 'array', 'min:1', 'max:10'],
             'payments.*.terminalConfirmed' => ['sometimes', 'boolean'],
             'payments.*.terminalReference' => ['nullable', 'string', 'max:80'],

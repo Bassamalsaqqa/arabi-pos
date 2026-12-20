@@ -116,6 +116,7 @@ export function finishCheckout(scope: string, key: string, posted: boolean) {
   if (posted) {
     // Publish before clearing. The posting tab may have lost the response while a peer recovered it.
     if (original) localStorage.setItem(completionKey(scope), key);
+    if (pending?.heldOrderId && pending.idempotencyKey === key) sessionStorage.removeItem(scope + ".claim." + pending.heldOrderId);
     if (match(ownDraft)) sessionStorage.removeItem(draftKey(scope));
     if (match(accepted)) localStorage.removeItem(acceptedKey(scope));
   }

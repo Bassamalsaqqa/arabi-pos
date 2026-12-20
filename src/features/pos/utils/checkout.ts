@@ -32,6 +32,7 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
     cashierId,
     cashSessionId,
     heldOrderId: cart.heldOrderId,
+    heldClaimKey: cart.heldClaimKey,
     note: cart.note?.trim() || undefined,
     items: cart.lines.map((line) => ({
       productId: line.product.id,

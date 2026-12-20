@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class HeldOrder extends Model
 {
@@ -24,6 +25,11 @@ class HeldOrder extends Model
             'subtotal' => 'float', 'discount' => 'float', 'discount_value' => 'float', 'total' => 'float',
             'consumed_at' => 'datetime', 'cancelled_at' => 'datetime',
         ];
+    }
+
+    public function activeClaim(): HasOne
+    {
+        return $this->hasOne(HeldOrderClaim::class)->where('active', true);
     }
 
     public function items(): HasMany

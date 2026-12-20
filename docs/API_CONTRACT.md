@@ -519,7 +519,7 @@ Invariants:
 
 - Completed POS orders require an open cash session and explicit `cashSessionId`.
 - Only one open cash session per store should be allowed.
-- Backend should calculate `expectedCash = openingFloat + cash payments - cash expenses`.
+- The drawer ledger sums opening float and signed cash events once.
 
 ## Held Orders
 
@@ -530,7 +530,9 @@ Endpoints:
 
 - GET `/api/v1/held-orders` -> active `HeldOrder[]`
 - POST `/api/v1/held-orders` -> `HeldOrder`
-- POST `/api/v1/held-orders/{id}/consume` -> consumed `HeldOrder`
+- GET /api/v1/held-orders?page=true&cursor=… returns 25 active tickets and nextCursor.
+- POST /api/v1/held-orders/{id}/claim reserves the ticket by operator, register and Idempotency-Key. Reuse the same key after a lost response.
+- POST /api/v1/held-orders/{id}/release needs claimId and confirmedUnpaid. Send the original claimKey or a supervisor reason with pos.void. There is no timed release.
 - POST `/api/v1/held-orders/{id}/cancel` -> cancelled `HeldOrder`
 
 Creation request:
@@ -558,9 +560,8 @@ Invariants:
   affect debt, or require an open cash session.
 - The server validates current products/modifiers and recalculates snapshot
   totals when the ticket is held.
-- Tendered cash and provisional split payments are never persisted. Payment is
-  collected and revalidated only during completed checkout.
-- Active tickets are consumed atomically and can be resumed only once.
+- Holds contain no tender. Recorded payments stay on the device until resolved.
+- Checkout validates heldOrderId and heldClaimKey and consumes both in the sale transaction.
 - Cancel and consume are lifecycle transitions; records are never hard deleted.
 - Final checkout still recalculates against the live catalog. Held prices are
   operator-facing snapshots, not authority for a later sale.

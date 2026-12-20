@@ -1,7 +1,15 @@
-import type { DiscountInput, HeldOrder, OrderItem, PaymentMethod } from "@/types";
+import type { DiscountInput, HeldOrder, OrderItem, PageResult, PaymentMethod } from "@/types";
 import { heldOrders, modifierGroups, products } from "./mockData";
 import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
-import { getCurrentStoreId, getCurrentUserId, ok, uid } from "./_utils";
+import { getCurrentUser, getCurrentStoreId, getCurrentUserId, ok, uid } from "./_utils";
+
+export interface ReleaseClaimInput {
+  claimId: string;
+  claimKey?: string;
+  reason?: string;
+  expectedRegisterId: string | null;
+  confirmedUnpaid: true;
+}
 
 export interface CreateHeldOrderInput {
   expectedRegisterId?: string | null;
@@ -32,7 +40,45 @@ function clone(order: HeldOrder): HeldOrder {
 
 const heldKeys = new Map<string, { id: string; payload: string }>();
 
+const claims = new Map<string, { id: string; user: string | null; register: string | null }>();
+
+function activeOrder(id: string) {
+  const order = heldOrders.find(order => order.storeId === getCurrentStoreId() && order.id === id && order.status === "active");
+  if (!order) throw new Error("This held order is no longer available");
+  return order;
+}
+
+export function verifyHeldClaim(order: HeldOrder, key: string | undefined, register: string | null) {
+  const claim = key && claims.get(key);
+  if (!claim || order.claim?.id !== claim.id || claim.user !== getCurrentUserId() || claim.register !== register) {
+    throw new Error("This ticket is already in use");
+  }
+}
+
 export const heldOrdersApi = {
+  page: (cursor?: string): Promise<PageResult<HeldOrder>> => {
+    const active = heldOrders.filter(o => o.storeId === getCurrentStoreId() && o.status === "active");
+    const start = cursor ? active.findIndex(o => o.id === cursor) + 1 : 0;
+    const rows = active.slice(start, start + 25).map(clone);
+    return ok({ rows, nextCursor: active.length > start + 25 ? rows[24].id : null });
+  },
+  claim: (id: string, key: string, register: string | null) => {
+    const order = activeOrder(id);
+    if (order.claim || claims.has(key)) verifyHeldClaim(order, key, register);
+    else {
+      order.claim = { id: uid("claim"), operator: getCurrentUser()?.name ?? "", claimedAt: new Date().toISOString() };
+      claims.set(key, { id: order.claim.id, user: getCurrentUserId(), register });
+    }
+    return ok(clone(order));
+  },
+  release: (id: string, input: ReleaseClaimInput) => {
+    const order = activeOrder(id);
+    if (!input.confirmedUnpaid || input.claimId !== order.claim?.id) throw new Error("Verify the ticket");
+    if (input.claimKey) verifyHeldClaim(order, input.claimKey, input.expectedRegisterId);
+    else if (!input.reason?.trim() || !["owner", "manager"].includes(getCurrentUser()?.role ?? "")) throw new Error("Approval required");
+    order.claim = null;
+    return ok(clone(order));
+  },
   count: () => ok(heldOrders.filter(order => order.storeId === getCurrentStoreId() && order.status === "active").length),
   list: () => ok(heldOrders.filter((order) =>
     order.storeId === getCurrentStoreId() && order.status === "active",
@@ -105,19 +151,11 @@ export const heldOrdersApi = {
     return ok(clone(order));
   },
 
-  getById: (id: string) => {
-    const order = heldOrders.find((candidate) =>
-      candidate.id === id && candidate.storeId === getCurrentStoreId(),
-    );
-    if (!order || order.status !== "active") throw new Error("This held order is no longer available");
-    return ok(clone(order));
-  },
+  getById: (id: string) => ok(clone(activeOrder(id))),
 
   cancel: (id: string) => {
-    const order = heldOrders.find((candidate) =>
-      candidate.id === id && candidate.storeId === getCurrentStoreId(),
-    );
-    if (!order || order.status !== "active") throw new Error("This held order is no longer available");
+    const order = activeOrder(id);
+    if (order.claim) throw new Error("This ticket is already in use");
     order.status = "cancelled";
     order.cancelledAt = new Date().toISOString();
     return ok(clone(order));

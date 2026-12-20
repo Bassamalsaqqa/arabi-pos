@@ -578,6 +578,7 @@ export interface Order {
 export type HeldOrderStatus = "active" | "consumed" | "cancelled";
 
 export interface HeldOrder {
+  claim?: { id: ID; operator: string; register?: string | null; claimedAt: ISODate } | null;
   id: ID;
   storeId: ID;
   ticketLabel: string;

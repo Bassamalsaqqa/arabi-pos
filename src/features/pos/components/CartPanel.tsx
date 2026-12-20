@@ -21,13 +21,14 @@ interface CartPanelProps {
   busy: boolean;
   acceptTender: boolean;
   heldCount?: number;
+  claimEnded?: boolean;
   onHold: () => void;
   onResume: () => void;
   onClear: () => void;
   onComplete: () => void;
 }
 
-export function CartPanel({ cart, busy, acceptTender, heldCount, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "payment" | "note" | "quantity" | "discount">();
@@ -78,7 +79,7 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, onHold, onResum
         {cart.lines.map(line => {
           const name = catalogName(line.product, locale);
           const modifiers = line.modifiers.map(m => catalogName(m, locale)).join(" · ");
-          const remove = () => cart.removeLine(line.key);
+          const remove = () => count === 1 && cart.heldLabel ? setDialog("clear") : cart.removeLine(line.key);
           return (
             <article key={line.key} className="till-line">
               <div className="flex min-w-0 items-center justify-between gap-2">
@@ -159,7 +160,7 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, onHold, onResum
           <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.paidCash || (!cart.locked && (!acceptTender || !cart.enabled.length))}
             onClick={() => setDialog("payment")}><Wallet />{t("pos.otherMethods")}{cart.locked && <bdi>({cart.payments.length})</bdi>}</button>
           <button type="button" className="pos-action-secondary" disabled={!canClear} onClick={() => setDialog("clear")}>
-            <Trash2 />{t(cart.heldLabel ? "pos.returnHeld" : "pos.clearCart")}
+            <Trash2 />{t(claimEnded ? "pos.claim.clear" : cart.heldLabel ? "pos.returnHeld" : "pos.clearCart")}
           </button>
         </div>
       </div>
@@ -192,11 +193,11 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, onHold, onResum
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("pos.unpaid")}</AlertDialogTitle>
-            <AlertDialogDescription>{t(cart.heldLabel ? "pos.removePending" : "pos.void.confirmHint")}</AlertDialogDescription>
+            <AlertDialogDescription>{t(claimEnded ? "pos.claim.ended" : cart.heldLabel ? "pos.removePending" : "pos.void.confirmHint")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{locale === "ar" ? "العودة للفاتورة" : "Back to ticket"}</AlertDialogCancel>
-            <AlertDialogAction onClick={onClear}>{t(cart.heldLabel ? "pos.returnHeld" : "pos.clearCart")}</AlertDialogAction>
+            <AlertDialogAction disabled={!canClear} onClick={onClear}>{t(claimEnded ? "pos.claim.clear" : cart.heldLabel ? "pos.claim.unpaid" : "pos.clearCart")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

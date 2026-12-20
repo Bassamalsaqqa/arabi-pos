@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\CustomerPaymentController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\HeldOrderClaimController;
 use App\Http\Controllers\Api\HeldOrderController;
 use App\Http\Controllers\Api\InventoryTransferController;
 use App\Http\Controllers\Api\ModifierGroupController;
@@ -212,6 +213,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/held-orders', [HeldOrderController::class, 'index']);
             Route::post('/held-orders', [HeldOrderController::class, 'store']);
             Route::get('/held-orders/{heldOrderId}', [HeldOrderController::class, 'show']);
+            Route::post('/held-orders/{heldOrderId}/claim', [HeldOrderClaimController::class, 'claim']);
+            Route::post('/held-orders/{heldOrderId}/release', [HeldOrderClaimController::class, 'release']);
             Route::post('/held-orders/{heldOrderId}/cancel', [HeldOrderController::class, 'cancel']);
         });
     });

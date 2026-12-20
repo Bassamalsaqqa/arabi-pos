@@ -127,10 +127,12 @@ class PosPayload
 
     public static function heldOrder(HeldOrder $order): array
     {
-        $order->loadMissing('items.modifiers');
+        $order->loadMissing(['items.modifiers', 'activeClaim']);
+        $claim = $order->activeClaim;
 
         return [
             'id' => $order->id, 'storeId' => $order->store_id,
+            'claim' => $claim ? ['id' => $claim->id, 'operator' => $claim->operator_name, 'register' => $claim->register_name, 'claimedAt' => $claim->created_at->toISOString()] : null,
             'ticketLabel' => $order->ticket_label, 'heldByUserId' => $order->held_by_user_id,
             'customerId' => $order->customer_id, 'paymentMethod' => $order->payment_method,
             'items' => $order->items->map(fn ($item) => [

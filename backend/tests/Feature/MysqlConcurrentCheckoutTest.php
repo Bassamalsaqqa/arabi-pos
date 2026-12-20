@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\Api\CashSessionController;
+use App\Http\Controllers\Api\HeldOrderClaimController;
 use App\Models\CashSession;
 use App\Models\Category;
+use App\Models\HeldOrder;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\Tenant;
@@ -14,6 +16,8 @@ use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
@@ -46,6 +50,64 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseCount('payments', 1);
         $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 1]);
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id, 'delta' => -1, 'reason' => 'sale']);
+    }
+
+    public function test_two_independent_tills_cannot_sell_the_last_unit(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MySQL-only concurrency test.');
+        }
+        [$store, $user, $session, $product] = $this->fixture();
+        $product->update(['stock_qty' => 1]);
+        $input = [
+            'cashSessionId' => $session->id,
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+        ];
+        $task = function () use ($store, $user, $input): string {
+            try {
+                app(CheckoutService::class)->complete(
+                    Store::findOrFail($store->id), User::findOrFail($user->id), $input, (string) Str::ulid(),
+                );
+
+                return 'sold';
+            } catch (ValidationException) {
+                return 'blocked';
+            }
+        };
+        $this->assertEqualsCanonicalizing(['blocked', 'sold'], Concurrency::driver('process')->run([$task, $task]));
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 0]);
+    }
+
+    public function test_concurrent_claims_reserve_the_hold_once(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MySQL-only concurrency test.');
+        }
+        [$store, $user] = $this->fixture();
+        $held = HeldOrder::create(['store_id' => $store->id, 'held_by_user_id' => $user->id, 'ticket_label' => 'H-1',
+            'payment_method' => 'cash', 'subtotal' => 10, 'total' => 10, 'discount' => 0, 'status' => 'active']);
+        $task = function () use ($store, $user, $held): string {
+            $actor = User::findOrFail($user->id);
+            $actor->withAccessToken($actor->createToken('counter', ['pos.sell'])->accessToken->refresh());
+            $request = Request::create('/', 'POST');
+            $request->setUserResolver(fn () => $actor);
+            $request->headers->set('Idempotency-Key', (string) Str::ulid());
+            try {
+                app(HeldOrderClaimController::class)->claim($request, Store::findOrFail($store->id), $held->id);
+
+                return 'reserved';
+            } catch (ValidationException) {
+                return 'blocked';
+            }
+        };
+        $this->assertEqualsCanonicalizing(['blocked', 'reserved'], Concurrency::driver('process')->run([$task, $task]));
+        $this->assertDatabaseCount('held_order_claims', 1);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('payments', 0);
     }
 
     public function test_drawer_reads_a_single_snapshot_while_a_cashier_commits(): void

@@ -42,7 +42,7 @@ class CheckoutService
                 return [$existing->load(['items.modifiers', 'payments']), false];
             }
 
-            RegisterContext::forTicket($user, $store, $input);
+            $register = RegisterContext::forTicket($user, $store, $input);
             $session = CashSession::query()->where('store_id', $store->id)->whereKey($input['cashSessionId'])
                 ->where('status', 'open')->lockForUpdate()->first();
             if (! $session) {
@@ -51,9 +51,11 @@ class CheckoutService
             $held = null;
             if (isset($input['heldOrderId'])) {
                 $held = $store->heldOrders()->whereKey($input['heldOrderId'])->where('status', 'active')->lockForUpdate()->first();
-                if (! $held) {
-                    throw ValidationException::withMessages(['heldOrderId' => ['This ticket has already been completed or cancelled.']]);
+                $claim = $held?->activeClaim()->lockForUpdate()->first();
+                if (! $claim) {
+                    throw ValidationException::withMessages(['heldOrderId' => ['Resume this ticket again before checkout.']]);
                 }
+                $claim->verify($user, $register?->id, $input['heldClaimKey'] ?? null);
             }
             [$itemSnapshots, $subtotalCents] = $this->snapshotItems($store, $input['items']);
             [$itemSnapshots, $subtotalCents, $discountCents, $totalCents] = $this->discounts->calculate(
@@ -140,6 +142,7 @@ class CheckoutService
             }
 
             if ($held) {
+                $claim->update(['active' => null, 'consumed_at' => now()]);
                 $held->update(['status' => 'consumed', 'consumed_by_user_id' => $user->id, 'consumed_at' => now()]);
                 BusinessAuditLog::create([
                     'store_id' => $store->id, 'user_id' => $user->id, 'action' => 'held_order.consumed',

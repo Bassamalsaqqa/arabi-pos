@@ -1,8 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { base, shop, visit } from "./shop";
+import { base, bearer, shop, visit } from "./shop";
 
 async function prepare(request: APIRequestContext, page: Page, autoPrint = false) {
-  const { headers, session } = await shop(request);
+  const { headers, session, login } = await shop(request);
   const post = async (path: string, data: object) => {
     const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
     expect(response.ok(), await response.text()).toBeTruthy();
@@ -24,7 +24,7 @@ async function prepare(request: APIRequestContext, page: Page, autoPrint = false
   await page.getByRole("button", { name: /^Still water/ }).click();
   await expect(page.locator(".till-lines article")).toHaveCount(1);
   const stats = async () => (await (await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers })).json()).data;
-  return { session, headers, product, stats, post };
+  return { session, headers, product, stats, post, login };
 }
 
 function pause() {
@@ -229,4 +229,88 @@ test("register selection lost after commit refreshes the displayed device and ev
   await expect(page.getByRole("banner", { includeHidden: true })).toContainText("Counter B");
   await peer.bringToFront();
   await expect(peer.getByRole("banner")).toContainText("Counter B");
+});
+
+test("held sale survives a lost claim, bars a second register and can be returned unpaid", async ({ page, context, request }) => {
+  const { login, post, headers, stats } = await prepare(request, page);
+  const a = await post("/registers", { name: "Counter A", code: "A" });
+  const b = await post("/registers", { name: "Counter B", code: "B" });
+  const other = await login();
+  for (const [registerId, auth] of [[a.id, headers], [b.id, bearer(other.token)]]) {
+    const response = await request.post(base + "/registers/select", { headers: auth, data: { registerId } });
+    expect(response.ok()).toBeTruthy();
+  }
+  await page.reload();
+  await expect(page.getByRole("banner")).toContainText("Counter A");
+  await page.getByRole("button", { name: /^Still water/ }).click();
+  await page.getByRole("button", { name: "Hold", exact: true }).click();
+  await page.getByRole("button", { name: /Resume.*1/ }).click();
+  const resume = page.getByRole("dialog").getByRole("button", { name: "Resume" });
+  const keys = new Set<string>();
+  await page.route("**/held-orders/*/claim", async route => {
+    keys.add(route.request().headers()["idempotency-key"]);
+    const response = await route.fetch();
+    expect(response.ok()).toBeTruthy();
+    return route.abort("failed");
+  }, { times: 1 });
+  page.on("request", req => {
+    if (req.url().endsWith("/claim")) keys.add(req.headers()["idempotency-key"]);
+  });
+  await resume.click();
+  await expect(page.getByRole("dialog")).toContainText("Counter A", { timeout: 8000 });
+  await resume.click();
+  await expect(page.locator("#cash-received")).toBeEnabled();
+  expect(keys.size).toBe(1);
+  await page.reload();
+  await expect(page.locator("#cash-received")).toBeEnabled();
+  const peer = await context.newPage();
+  await visit(peer, other.token, "/pos");
+  const open = peer.getByRole("button", { name: /Resume.*1/ });
+  await open.click();
+  const dialog = peer.getByRole("dialog");
+  await expect(dialog).toContainText("Counter A");
+  await expect(dialog.getByRole("button", { name: "Resume" })).toHaveCount(0);
+  await expect(peer.locator(".till-lines article")).toHaveCount(0);
+  await expect(peer.locator("#cash-received")).toHaveCount(0);
+  await expect(peer.locator(".pos-action-primary")).toBeDisabled();
+  await peer.keyboard.press("Escape");
+  await page.bringToFront();
+  await page.getByRole("button", { name: "Delete Still water" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: /unpaid/i }).click();
+  await expect(page.locator(".till-lines article")).toHaveCount(0);
+  await peer.bringToFront();
+  await open.click();
+  await dialog.getByRole("button", { name: "Resume" }).click();
+  await peer.locator("#cash-received").fill("10");
+  await peer.locator(".pos-action-primary").click();
+  await expect(peer.locator("[data-receipt]")).toContainText("7.00");
+  expect(await stats()).toMatchObject({ orders: 1, totalSales: 3 });
+});
+
+test("a supervisor can recover a lost device only after checking payment and the original till stops taking money", async ({ page, context, request }) => {
+  const { login, stats } = await prepare(request, page);
+  await page.getByRole("button", { name: "Hold", exact: true }).click();
+  await page.getByRole("button", { name: /Resume.*1/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
+  await expect(page.locator("#cash-received")).toBeEnabled();
+  const peer = await context.newPage();
+  await visit(peer, (await login()).token, "/pos");
+  await peer.getByRole("button", { name: /Resume.*1/ }).click();
+  await peer.getByRole("button", { name: /Release ticket H-/ }).click();
+  const confirm = peer.getByRole("alertdialog");
+  const release = confirm.getByRole("button", { name: "Release ticket" });
+  await expect(release).toBeDisabled();
+  await confirm.getByRole("textbox").fill("Register unplugged, checked with cashier");
+  await expect(release).toBeDisabled();
+  await confirm.getByRole("checkbox").check();
+  await release.click();
+  await expect(peer.getByRole("dialog").getByRole("button", { name: "Resume" })).toBeEnabled();
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText(/no longer open here/)).toBeVisible();
+  await expect(page.locator("#cash-received")).toBeDisabled();
+  await page.getByRole("button", { name: "Clear this copy" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Clear this copy" }).click();
+  await expect(page.locator(".till-lines article")).toHaveCount(0);
+  expect(await stats()).toMatchObject({ orders: 0, totalSales: 0 });
 });

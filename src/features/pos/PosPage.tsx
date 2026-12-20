@@ -8,6 +8,7 @@ import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useHeldOrders } from "./hooks/useHeldOrders";
 import { useHoldTicket } from "./hooks/useHoldTicket";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -67,8 +68,6 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const [activeCategoryId, setCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
-  const [heldOpen, setHeldOpen] = useState(false);
-  const held = useQuery({ queryKey: ["held-orders", "list"], queryFn: api.heldOrders.list, enabled: heldOpen, staleTime: 0 });
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const [approval, setApproval] = useState<"checkout" | "hold" | null>(null);
   const [scans, setScans] = useState(0);
@@ -92,36 +91,10 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
 
   const hold = useHoldTicket(scope, cart, focusSearch);
 
-  const resume = useMutation({
-    networkMode: "always",
-    mutationFn: (id: string) => api.heldOrders.getById(id),
-    onSuccess: order => {
-      if (cart.lines.length) { toast.error(t("pos.existingDraft")); return; }
-      const lines = order.items.map(item => {
-        const product = catalog.byId.get(item.productId);
-        return {
-          key: item.id, quantity: item.quantity, discount: item.discount, modifiers: item.modifiers,
-          product: {
-            id: item.productId, storeId, categoryId: "", active: false, modifierGroupIds: [],
-            ...product, name: item.name, nameAr: item.nameAr, price: item.unitPrice, unit: item.unit,
-          },
-        };
-      });
-      cart.restoreSnapshot({
-        lines, heldOrderId: order.id, heldLabel: order.ticketLabel, note: order.note, customerId: order.customerId,
-        orderDiscount: order.orderDiscount, paymentMethod: order.paymentMethod, cashReceived: 0, changeDue: 0, payments: [],
-      });
-      setTicketOpen(true);
-      setHeldOpen(false);
-      toast.success(t("pos.cartResumed"));
-    },
-    onError: () => { void held.refetch(); toast.error(t("pos.held.unavailable")); },
-  });
-  const cancel = useMutation({
-    networkMode: "always",
-    mutationFn: api.heldOrders.cancel,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["held-orders"] }),
-    onError: () => toast.error(t("common.error")),
+  const claims = useHeldOrders(scope, cart, catalog.byId, () => setTicketOpen(true), () => {
+    cart.clearCart();
+    checkout.dismissReview();
+    focusSearch();
   });
   const openSession = useMutation({
     networkMode: "always",
@@ -144,7 +117,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     if (term) return products.filter(p => catalog.search.get(p.id)?.includes(term));
     return activeCategoryId ? products.filter(p => p.categoryId === activeCategoryId) : products;
   }, [products, catalog, activeCategoryId, search]);
-  const busy = !ready || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || resume.isPending || !!approval;
+  const busy = !ready || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval || !claims.exclusive;
   const changes = cart.lines.flatMap(line => {
     const product = catalog.byId.get(line.product.id);
     const problem = reviewLine(line, product, cart.lines);
@@ -159,7 +132,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     return problem || missing || updated.some((m, i) => m.priceDelta !== line.modifiers[i].priceDelta)
       ? [{ line, next, unavailable: missing || problem === "unavailable" }] : [];
   });
-  const blocked = busy || scans > 0 || !productQuery.isSuccess || checkout.reviewPrice || changes.length > 0
+  const blocked = busy || !claims.valid || scans > 0 || !productQuery.isSuccess || checkout.reviewPrice || changes.length > 0
     || cart.sessionChanged || cart.storageFailed || network.status === "offline"
     || cart.lines.some(line => line.product.modifierGroupIds.length) && !modifiers.isSuccess;
   const canComplete = cart.canComplete && !blocked;
@@ -236,7 +209,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   };
   const openHeld = () => {
     if (cart.lines.length) { toast.error(t("pos.existingDraft")); return; }
-    if (!busy) setHeldOpen(true);
+    if (!busy) claims.setOpen(true);
   };
   usePosShortcuts({
     focusSearch, openHeldOrders: openHeld, clearSearch: () => setSearch(""),
@@ -274,6 +247,11 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
         {t("pos.otherTab")} <Button onClick={() => window.location.reload()}>{t("pos.reload")}</Button>
       </div>}
       {(cart.storageFailed || hold.corrupt) && <p role="alert">{t("pos.storageFailed")}</p>}
+      {cart.snapshot.heldOrderId && !claims.valid && !claims.current.isFetching && !checkout.busy &&
+        <div role="alert" className="flex flex-wrap items-center justify-center gap-3 p-2">
+          {t(claims.ended ? "pos.claim.ended" : !claims.exclusive ? "pos.claim.otherTab" : "pos.claim.retry")}
+          {!claims.ended && claims.exclusive && <Button onClick={() => void claims.current.refetch()}>{t("common.retry")}</Button>}
+        </div>}
       {cart.sessionChanged && <div role="alert" className="flex flex-wrap items-center justify-center gap-3 p-2">
         {t("pos.sessionChanged")}
         <Button variant="outline" disabled={cart.locked || cart.paidCash} onClick={cart.acceptSession}>{t("pos.resumeShift")}</Button>
@@ -304,23 +282,16 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
             if (needsApproval) setApproval("hold");
             else hold.submit(undefined);
           }}
-          onClear={() => { cart.clearCart(); checkout.dismissReview(); focusSearch(); toast.success(t("pos.cartVoided")); }} />
+          onClear={claims.clear} claimEnded={claims.ended} />
       </div>
       {modifierProduct && <ModifierDialog product={modifierProduct} groups={modifiers.data ?? []} onClose={closeOptions}
         onConfirm={choices => { cart.addProduct(modifierProduct, choices); closeOptions(); }} />}
-      {heldOpen && !held.isSuccess && <Dialog open onOpenChange={setHeldOpen}>
-        <DialogContent>
-          <DialogTitle>{t("pos.heldCarts")}</DialogTitle>
-          {held.isError ? <Button onClick={() => void held.refetch()}>{t("common.retry")}</Button> : <p role="status">{t("common.loading")}</p>}
-        </DialogContent>
-      </Dialog>}
-      {heldOpen && held.isSuccess && <HeldCartsDialog open heldCarts={held.data ?? []} onClose={() => setHeldOpen(false)}
-        onResume={id => { if (!resume.isPending) resume.mutate(id); }} onCancel={id => { if (!cancel.isPending) cancel.mutate(id); }} />}
+      {claims.open && <HeldCartsDialog claims={claims} />}
       {approval && <ManagerApprovalDialog action="pos.discount" summary={[t("pos.discount"), money(discount)].join(" · ")} onClose={() => setApproval(null)}
         onApproved={grant => {
           setApproval(null);
           if (approval === "hold") hold.submit(grant.token);
-          else if (cart.canComplete) checkout.submit(cart.snapshot, grant.token);
+          else if (cart.canComplete && claims.valid && !changes.length && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
         }} />}
       {needsRegister && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")} />}
       {shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}

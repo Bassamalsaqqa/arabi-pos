@@ -1,5 +1,6 @@
 import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { prorate } from "@/features/pos/utils/refundPreview";
+import { verifyHeldClaim } from "./heldOrders";
 import { mockQuote } from "./refunds.mock";
 import type { DiscountInput, Order, OrderItem, Payment, ReceiptFilters, RecordReceiptReprintInput, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { matchingReceipts, mockCsv, receiptPage } from "./receipts.mock";
@@ -9,6 +10,7 @@ import { getCurrentStore, getCurrentUser, getCurrentStoreId, ok, uid } from "./_
 export interface CreateOrderInput {
   expectedRegisterId?: string | null;
   heldOrderId?: string;
+  heldClaimKey?: string;
   idempotencyKey?: string;
   approvalToken?: string;
   cashierId: string;
@@ -113,6 +115,7 @@ export const ordersApi = {
     }
     const held = heldOrders.find(h => h.storeId === getCurrentStoreId() && h.id === input.heldOrderId && h.status === "active");
     if (input.heldOrderId && !held) throw new Error("This held order is no longer available");
+    if (held) verifyHeldClaim(held, input.heldClaimKey, input.expectedRegisterId ?? null);
     const items: OrderItem[] = input.items.map(it => {
       const product = products.find(p => p.storeId === getCurrentStoreId() && p.id === it.productId);
       const price = it.modifiers.reduce((sum, mod) => sum + cents(mod.priceDelta), cents(it.unitPrice));
@@ -192,6 +195,7 @@ export const ordersApi = {
     };
     if (key) completed.set(key, { payload, id: order.id });
     if (held) {
+      held.claim = null;
       held.status = "consumed";
       held.consumedAt = order.createdAt;
     }
