@@ -1,4 +1,5 @@
-import type { PlanDefinition } from "@/types";
+import { storeDay } from "@/utils/storeTime";
+import type { Subscription, Tenant, PlanDefinition } from "@/types";
 import type { BillingInterval } from "@/types/platform";
 
 export function validDay(value: string) {
@@ -22,4 +23,21 @@ export function planRate(plan: PlanDefinition | undefined, interval: BillingInte
   if (!plan?.active || plan.currency !== "ILS") return;
   const price = interval === "yearly" ? plan.yearlyPrice : plan.monthlyPrice;
   return Number.isFinite(price) && price >= 0 ? price : undefined;
+}
+
+export function currentTerms(tenant: Tenant, sub: Subscription | null | undefined, plan?: PlanDefinition) {
+  return !!sub && plan?.id === sub.planId && plan.code === tenant.plan && sub.currency === "ILS"
+    && sub.rate != null && Number.isFinite(sub.rate) && (sub.billingInterval === "monthly" || sub.billingInterval === "yearly");
+}
+
+export function estimated(tenant: Tenant, sub: Subscription | null | undefined, plan?: PlanDefinition) {
+  return currentTerms(tenant, sub, plan) && sub?.status === "active" && ["full", "warning"].includes(sub.access.mode);
+}
+
+export function renewal(sub: Subscription | null, interval: BillingInterval) {
+  const current = sub?.access.serverTime ?? new Date().toISOString();
+  const early = !!sub && ["active", "past_due"].includes(sub.status) && !sub.cancelledAt &&
+    Date.parse(sub.currentPeriodEndsAt) > Date.parse(current);
+  const start = early ? sub.periodEnd ?? "" : storeDay(undefined, current);
+  return { early, start, end: anniversary(start, interval, early ? sub?.anchorDate : null) };
 }

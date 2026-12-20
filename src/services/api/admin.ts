@@ -6,7 +6,9 @@ import {
   cashSessions, categories, makeStore, openingMovements, planDefinitions, products, stockMovements, stores,
   subscriptions, tenants, users,
 } from "./mockData";
-import { appendAuditLog, createInitialSubscription, mockOverview } from "./platformBilling";
+import { mockOverview } from "./platformBilling";
+import { createInitialSubscription } from "./platformTerms";
+import { appendAuditLog } from "./platformActivity";
 import { ok, uid } from "./_utils";
 import { buildPresetSeed } from "./_starterPresets";
 
@@ -99,6 +101,7 @@ export const adminApi = {
       throw new ValidationError("expectedTrialDurationDays");
     const plan = planDefinitions.find(p => p.code === input.plan && p.active && p.currency === "ILS");
     if (!plan) throw new ValidationError("plan");
+    if (input.planRevision != null && input.planRevision !== plan.revision) throw new ValidationError("planRevision");
     const rate = input.billingInterval === "yearly" ? plan.yearlyPrice : plan.monthlyPrice;
     if ((input.status === "active" && !input.billingInterval) || ((input.status === "active" || input.rate != null) && input.rate !== rate))
       throw new ValidationError("rate");
@@ -117,7 +120,7 @@ export const adminApi = {
     tenants.unshift(tenant);
     users.push(owner);
     createInitialSubscription(tenant.id, tenant.plan, tenant.status, policy.trialDurationDays, input.billingInterval);
-    appendAuditLog({ action: "tenant.created", targetType: "tenant", targetId: tenant.id, message: tenant.name });
+    appendAuditLog({ action: "tenant.created", targetType: "tenant", targetId: tenant.id, tenantId: tenant.id, after: tenant, message: tenant.name });
     return ok<CompanySetup>({ tenant: company(tenant.id).tenant, store: { ...store }, owner: { ...owner } });
   },
   updateTenant: async (id: string, patch: CompanyChanges) => {
@@ -140,7 +143,7 @@ export const adminApi = {
       } else throw new ValidationError("status");
     }
     Object.assign(target, next);
-    appendAuditLog({ action: "tenant.updated", targetType: "tenant", targetId: id, message: tenant.name });
+    appendAuditLog({ action: "tenant.updated", targetType: "tenant", targetId: id, tenantId: id, before: tenant, after: next, reason: patch.reason, message: tenant.name });
     return ok(company(id).tenant);
   },
   createTenantStore: async (id: string, input: BranchInput) => {
@@ -148,7 +151,7 @@ export const adminApi = {
     if (!owner) throw new ValidationError("owner");
     const branch = newBranch(id, input);
     owner.storeIds = [...(owner.storeIds ?? [owner.storeId]), branch.id];
-    appendAuditLog({ action: "branch.created", targetType: "branch", targetId: branch.id, message: branch.name });
+    appendAuditLog({ action: "branch.created", targetType: "branch", targetId: branch.id, tenantId: id, after: branch, message: branch.name });
     return ok<Store>({ ...branch });
   },
   // Demo sign-in accepts any non-empty password. It cannot change real credentials.

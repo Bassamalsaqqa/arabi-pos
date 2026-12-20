@@ -1,0 +1,79 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { CalendarPlus, CirclePause, CirclePlay, CircleX, FilePlus2, Pencil, Repeat2 } from "lucide-react";
+import { QueryState } from "@/components/QueryState";
+import { Button } from "@/components/ui/button";
+import type { PlanDefinition, Subscription, Tenant } from "@/types";
+import type { TermsAction } from "@/types/platform";
+import { currentTerms } from "@/utils/billing";
+import { subscriptionQuery } from "../queries";
+import { usePlatform } from "../usePlatform";
+import { Pair } from "./Fields";
+import { TermsForm } from "./TermsForm";
+import { Usage } from "./Usage";
+
+const icons = {
+  renew: Repeat2, "change-plan": Pencil, extend: CalendarPlus, edit: Pencil, pause: CirclePause, resume: CirclePlay, cancel: CircleX,
+};
+function choices(sub: Subscription | null): TermsAction[] {
+  if (!sub || sub.status === "cancelled" || sub.cancelledAt) return ["renew"];
+  if (sub.status === "suspended" || sub.billingStatus === "paused") return ["resume", "cancel"];
+  return ["renew", "extend", "change-plan", "edit", "pause", "cancel"];
+}
+
+export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: PlanDefinition[] }) {
+  const { text, name, time, amount } = usePlatform();
+  const current = useQuery(subscriptionQuery(tenant.id));
+  const [draft, setDraft] = useState<{ operation: TermsAction; sub: Subscription | null; plans: PlanDefinition[] }>();
+  const [saved, setSaved] = useState(false);
+  if (draft) return <TermsForm tenant={tenant} {...draft} close={success => { setDraft(undefined); setSaved(success); }} />;
+  if (!current.isSuccess) return <QueryState query={current} />;
+  const sub = current.data;
+  const plan = plans.find(p => p.id === sub?.planId);
+  const confirmed = currentTerms(tenant, sub, plan);
+  const menu = plan?.active && plan.capabilities.onlineMenu;
+  const billable = confirmed && plan?.active && tenant.status === "active" && sub && sub.rate && sub.rate > 0 &&
+    (sub.status === "active" || sub.status === "past_due");
+  return <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(18rem,1fr)]">
+    <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">{text("subscription")}</h2>
+        {sub && <span className={sub.access.mode === "restricted" ? "font-semibold text-destructive" : "font-semibold text-primary"}>
+          {text(sub.access.mode)}
+        </span>}
+      </div>
+      {saved && <p role="status" className="text-sm font-medium text-primary">{text("termsSaved")}</p>}
+      {!confirmed && <p className="text-sm font-medium">{text(sub ? "reviewTerms" : "noSubscription")}</p>}
+      {sub && <>
+        <dl className="divide-y">
+          <Pair label={text("termsStatus")}>{text(sub.status === "suspended" ? "paused" : sub.status)}</Pair>
+          <Pair label={text("plan")}>{name(plan)} {plan && !plan.active && text("planRetired")}</Pair>
+          <Pair label={text("rate")}>{confirmed && sub.billingInterval ? amount(sub.rate) + " · " + text(sub.billingInterval) : text("unconfirmedPrice")}</Pair>
+          <Pair label={text("validTo")}>{time(sub.access.endsAt)}</Pair>
+          <Pair label={text("billingStatus")}>{text(sub.billingStatus === "overdue" ? "late" : sub.billingStatus)}</Pair>
+          {sub.graceDate && <Pair label={text("graceUntil")}>{time(sub.access.graceEndsAt)}</Pair>}
+          <Pair label={text("onlineMenu")}>{plan ? text(menu && sub.access.mode !== "restricted" ? "available" : "unavailable") : "—"}</Pair>
+          {sub.manualNote && <Pair label={text("internalNote")}>{sub.manualNote}</Pair>}
+        </dl>
+        {sub.access.reason && <p className="text-sm font-medium">{text(sub.access.reason)}</p>}
+      </>}
+      {tenant.status === "suspended" ?
+        <Link className="block text-sm font-medium text-primary underline" to={`?tenant=${tenant.id}&tab=access`}>{text("lockedTerms")}</Link> :
+        <div data-testid="subscription-actions" className="flex flex-wrap gap-2 border-t pt-4">
+          {choices(sub).map((action, index) => {
+            const Icon = icons[action];
+            return <Button key={action} data-testid={"action-" + action} disabled={current.isFetching}
+              variant={index === 0 ? "default" : "outline"} className={action === "cancel" ? "text-destructive" : ""}
+              onClick={() => setDraft({ operation: action, sub, plans })}>
+              <Icon />{text(action === "renew" && (!sub || sub.status === "trialing") ? "activate" : action)}
+            </Button>;
+          })}
+          {!!billable && <Button asChild variant="outline"><Link to={`/admin/invoices?new=1&tenant=${tenant.id}`}>
+            <FilePlus2 />{text("newInvoice")}
+          </Link></Button>}
+        </div>}
+    </section>
+    <Usage tenant={tenant} plan={plan} />
+  </div>;
+}

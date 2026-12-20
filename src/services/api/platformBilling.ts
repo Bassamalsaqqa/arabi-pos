@@ -1,36 +1,9 @@
-import { anniversary } from "@/utils/billing";
-import { addDays, storeDay } from "@/utils/storeTime";
-import type {
-  PlanDefinition,
-  PlatformAuditAction,
-  PlatformAuditLog,
-  PlatformAuditTargetType,
-  PlatformInvoice,
-  PlatformInvoiceStatus,
-  Subscription,
-  SubscriptionStatus,
-  TenantPlan,
-  TenantStatus,
-} from "@/types";
-import {
-  auditLogs,
-  planDefinitions,
-  platformInvoices,
-  subscriptions,
-  tenants,
-} from "./mockData";
+import type { PlatformAuditAction, PlatformAuditLog, PlatformAuditTargetType, PlatformInvoice, PlatformInvoiceStatus } from "@/types";
+import { storeDay } from "@/utils/storeTime";
+import { auditLogs, planDefinitions, platformInvoices, subscriptions, tenants } from "./mockData";
+import { appendAuditLog } from "./platformActivity";
+import { mockTerms } from "./platformTerms";
 import { ok, uid } from "./_utils";
-
-// ---------------------------------------------------------------------------
-// Internals
-// ---------------------------------------------------------------------------
-
-const ACTOR = "admin_1";
-
-function planIdForCode(code: TenantPlan): string {
-  const p = planDefinitions.find((x) => x.code === code);
-  return p?.id ?? "plan_trial";
-}
 
 function nowIso() {
   return new Date().toISOString();
@@ -43,169 +16,6 @@ function nextInvoiceNumber(): string {
   const seq = String(count + 1).padStart(4, "0");
   return `${prefix}${seq}`;
 }
-
-/** Append an audit log entry. Exposed via api as well, but used internally. */
-export function appendAuditLog(entry: {
-  action: PlatformAuditAction;
-  targetType: PlatformAuditTargetType;
-  targetId: string;
-  message: string;
-  actorAdminId?: string;
-}): PlatformAuditLog {
-  const log: PlatformAuditLog = {
-    id: uid("log"),
-    actorAdminId: entry.actorAdminId ?? ACTOR,
-    action: entry.action,
-    targetType: entry.targetType,
-    targetId: entry.targetId,
-    message: entry.message,
-    createdAt: nowIso(),
-  };
-  auditLogs.unshift(log);
-  return log;
-}
-
-// ---------------------------------------------------------------------------
-// Plans
-// ---------------------------------------------------------------------------
-
-const listPlans = () => ok<PlanDefinition[]>(planDefinitions.map((p) => ({ ...p })));
-
-const getPlan = (id: string) => {
-  const p = planDefinitions.find((x) => x.id === id);
-  return ok<PlanDefinition | null>(p ? { ...p } : null);
-};
-
-const updatePlan = async (id: string, patch: Partial<PlanDefinition>) => {
-  const p = planDefinitions.find((x) => x.id === id);
-  if (!p) return ok<PlanDefinition | null>(null);
-  Object.assign(p, patch, { id: p.id, code: p.code });
-  return ok<PlanDefinition>({ ...p });
-};
-
-// ---------------------------------------------------------------------------
-// Subscriptions
-// ---------------------------------------------------------------------------
-
-export interface SubscriptionFilters {
-  status?: SubscriptionStatus | "all";
-  planId?: string | "all";
-  tenantId?: string;
-}
-
-const listSubscriptions = (filters: SubscriptionFilters = {}) => {
-  let list = subscriptions.slice();
-  if (filters.status && filters.status !== "all") list = list.filter((s) => s.status === filters.status);
-  if (filters.planId && filters.planId !== "all") list = list.filter((s) => s.planId === filters.planId);
-  if (filters.tenantId) list = list.filter((s) => s.tenantId === filters.tenantId);
-  return ok<Subscription[]>(list.map((s) => ({ ...s })));
-};
-
-const getSubscriptionByTenant = (tenantId: string) => {
-  const s = subscriptions.find((x) => x.tenantId === tenantId);
-  return ok<Subscription | null>(s ? { ...s } : null);
-};
-
-const updateSubscription = async (id: string, patch: Partial<Subscription>) => {
-  const s = subscriptions.find((x) => x.id === id);
-  if (!s) return ok<Subscription | null>(null);
-  Object.assign(s, patch, { id: s.id, tenantId: s.tenantId });
-  return ok<Subscription>({ ...s });
-};
-
-const changeTenantPlan = async (tenantId: string, planId: string) => {
-  const sub = subscriptions.find((s) => s.tenantId === tenantId);
-  const plan = planDefinitions.find((p) => p.id === planId);
-  const tenant = tenants.find((t) => t.id === tenantId);
-  if (!sub || !plan || !tenant) return ok<Subscription | null>(null);
-  const previous = tenant.plan;
-  sub.planId = plan.id;
-  tenant.plan = plan.code;
-  appendAuditLog({
-    action: "plan.changed",
-    targetType: "tenant",
-    targetId: tenantId,
-    message: `Plan changed: ${previous} → ${plan.code}`,
-  });
-  return ok<Subscription>({ ...sub });
-};
-
-const extendSubscription = async (id: string, newCurrentPeriodEnd: string) => {
-  const s = subscriptions.find((x) => x.id === id);
-  if (!s) return ok<Subscription | null>(null);
-  s.currentPeriodEndsAt = newCurrentPeriodEnd;
-  s.renewsAt = newCurrentPeriodEnd;
-  if (s.status === "expired" || s.status === "past_due") s.status = "active";
-  appendAuditLog({
-    action: "subscription.extended",
-    targetType: "subscription",
-    targetId: id,
-    message: `Period extended to ${newCurrentPeriodEnd.slice(0, 10)}`,
-  });
-  return ok<Subscription>({ ...s });
-};
-
-const pauseSubscription = async (id: string) => {
-  const s = subscriptions.find((x) => x.id === id);
-  if (!s) return ok<Subscription | null>(null);
-  s.status = "suspended";
-  s.billingStatus = "paused";
-  appendAuditLog({
-    action: "subscription.paused",
-    targetType: "subscription",
-    targetId: id,
-    message: "Subscription paused",
-  });
-  return ok<Subscription>({ ...s });
-};
-
-const resumeSubscription = async (id: string) => {
-  const s = subscriptions.find((x) => x.id === id);
-  if (!s) return ok<Subscription | null>(null);
-  s.status = s.trialEndsAt && new Date(s.trialEndsAt) > new Date() ? "trialing" : "active";
-  s.billingStatus = "ok";
-  appendAuditLog({
-    action: "subscription.resumed",
-    targetType: "subscription",
-    targetId: id,
-    message: "Subscription resumed",
-  });
-  return ok<Subscription>({ ...s });
-};
-
-const cancelSubscription = async (id: string) => {
-  const s = subscriptions.find((x) => x.id === id);
-  if (!s) return ok<Subscription | null>(null);
-  s.status = "cancelled";
-  s.cancelledAt = nowIso();
-  appendAuditLog({
-    action: "subscription.cancelled",
-    targetType: "subscription",
-    targetId: id,
-    message: "Subscription cancelled",
-  });
-  return ok<Subscription>({ ...s });
-};
-
-/** Sync subscription status when tenant.status changes from admin lifecycle. */
-export function syncSubscriptionFromTenantStatus(tenantId: string, tenantStatus: TenantStatus) {
-  const s = subscriptions.find((x) => x.tenantId === tenantId);
-  if (!s) return;
-  if (tenantStatus === "suspended") {
-    s.status = "suspended";
-    s.billingStatus = "paused";
-  } else if (tenantStatus === "trial") {
-    s.status = "trialing";
-    s.billingStatus = "ok";
-  } else if (tenantStatus === "active") {
-    s.status = "active";
-    if (s.billingStatus === "paused") s.billingStatus = "ok";
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Invoices
-// ---------------------------------------------------------------------------
 
 export interface InvoiceFilters {
   status?: PlatformInvoiceStatus | "all";
@@ -320,56 +130,8 @@ const listAuditLogs = (filters: AuditFilters = {}) => {
 };
 
 // ---------------------------------------------------------------------------
-// Lifecycle helpers used by adminApi
-// ---------------------------------------------------------------------------
-
-/** Create the initial subscription for a brand-new tenant. Synchronous (no delay). */
-export function createInitialSubscription(
-  tenantId: string,
-  plan: TenantPlan,
-  status: TenantStatus,
-  trialDays = 14,
-  interval: "monthly" | "yearly" = "monthly",
-): Subscription {
-  const startsAt = nowIso();
-  const periodStart = startsAt;
-  const due = status === "trial" ? addDays(storeDay(), trialDays) : anniversary(storeDay(), interval);
-  const periodEnd = due + "T00:00:00.000Z";
-  const trialEndsAt = status === "trial" ? periodEnd : undefined;
-  const sub: Subscription = {
-    id: `sub_${tenantId}`,
-    tenantId,
-    planId: planIdForCode(plan),
-    status: status === "suspended" ? "suspended" : status === "trial" ? "trialing" : "active",
-    startsAt,
-    trialEndsAt,
-    currentPeriodStartsAt: periodStart,
-    currentPeriodEndsAt: periodEnd,
-    renewsAt: periodEnd,
-    billingStatus: status === "suspended" ? "paused" : "ok",
-  };
-  subscriptions.push(sub);
-  return sub;
-}
-
-// ---------------------------------------------------------------------------
-// Public API surface
-// ---------------------------------------------------------------------------
-
 export const platformBillingApi = {
-  // plans
-  listPlans,
-  getPlan,
-  updatePlan,
-  // subscriptions
-  listSubscriptions,
-  getSubscriptionByTenant,
-  updateSubscription,
-  changeTenantPlan,
-  extendSubscription,
-  pauseSubscription,
-  resumeSubscription,
-  cancelSubscription,
+  ...mockTerms,
   // invoices
   listInvoices,
   getInvoicesForTenant,
@@ -378,14 +140,7 @@ export const platformBillingApi = {
   voidInvoice,
   // audit
   listAuditLogs,
-  appendAuditLog: (entry: Parameters<typeof appendAuditLog>[0]) =>
-    ok<PlatformAuditLog>(appendAuditLog(entry)),
-  // helpers
-  syncSubscriptionFromTenantStatus,
-  createInitialSubscription,
 };
-
-export type PlatformBillingApi = typeof platformBillingApi;
 
 export async function mockOverview(): Promise<import("@/types/platform").PlatformOverview> {
   const today = storeDay();

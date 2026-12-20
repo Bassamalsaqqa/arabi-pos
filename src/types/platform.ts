@@ -1,4 +1,4 @@
-import type { Store, User, Tenant, SubscriptionAccess, TenantPlan, TenantStatus } from "./index";
+import type { PlanDefinition, Store, User, Tenant, SubscriptionAccess, TenantBillingStatus, TenantPlan, TenantStatus } from "./index";
 
 export interface AdminUser { id: string; name: string; email: string }
 export interface PlatformPolicy { minimumPasswordLength: number; trialDurationDays: number; revision: string }
@@ -58,8 +58,20 @@ export interface CompanyInput extends BranchInput {
   billingInterval?: BillingInterval;
   rate?: number;
   expectedTrialDurationDays?: number;
+  planRevision?: number;
 }
 export type CompanyChanges = Partial<Pick<Tenant, "name" | "nameAr" | "ownerName" | "ownerEmail" | "city" | "status">> & { reason?: string; revision?: string };
 export interface CompanyDetails { tenant: Tenant; stores: Store[]; users: User[] }
 export interface CompanySetup { tenant: Tenant; store: Store; owner: User }
 export interface ResetOwner { companyCode: string; password: string; reason: string }
+
+export type PlanUpdate = Partial<Omit<PlanDefinition, "id" | "code" | "revision" | "limitsPolicy">> & {
+  reason: string; revision: number;
+};
+export type SubscriptionChange = { reason: string; revision: number } & (
+  | { operation: "renew" | "change-plan"; planId: string; planRevision: number; rate: number; billingInterval: BillingInterval }
+  | { operation: "edit"; billingStatus?: Exclude<TenantBillingStatus, "paused">; graceEndsAt?: string | null; manualNote?: string }
+  | { operation: "extend"; currentPeriodEndsAt: string }
+  | { operation: "pause" | "resume" | "cancel" }
+);
+export type TermsAction = SubscriptionChange["operation"];

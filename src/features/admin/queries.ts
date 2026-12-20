@@ -7,6 +7,11 @@ export const policyQuery = { queryKey: ["admin", "policy"], queryFn: api.admin.g
 export const plansQuery = { queryKey: ["admin", "plans"], queryFn: api.platform.listPlans, staleTime: 0, retry: false } as const;
 export const companiesQuery = { queryKey: ["admin", "tenants"], queryFn: api.admin.listTenants, staleTime: 0, retry: false } as const;
 
+export const subscriptionsQuery = { queryKey: ["admin", "subscriptions"], queryFn: api.platform.listSubscriptions, staleTime: 0, retry: false } as const;
+export const subscriptionQuery = (id: string) => ({
+  queryKey: ["admin", "subscription", id], queryFn: () => api.platform.getSubscriptionByTenant(id), staleTime: 0, retry: false,
+});
+
 export function useAdminWrite<T>(submit: () => Promise<T>, saved?: (result: T) => void) {
   const network = useNetworkStatus();
   const client = useQueryClient();

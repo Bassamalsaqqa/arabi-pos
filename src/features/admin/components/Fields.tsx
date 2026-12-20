@@ -55,7 +55,7 @@ export function Password({ value, update, minimum }: { value: string; update: (v
 
 const fields: Record<string, PlatformKey> = {
   revision: "changed", ownerEmail: "emailUsed", ownerPassword: "passwordRule", password: "passwordRule",
-  companyCode: "codeUsed", plan: "reviewPlan", rate: "reviewPlan", expectedTrialDurationDays: "reviewPlan",
+  companyCode: "codeUsed", planRevision: "reviewPlan", planId: "reviewPlan", plan: "reviewPlan", rate: "reviewPlan", expectedTrialDurationDays: "reviewPlan",
   openShifts: "closeFirst", owner: "noOwner", demoAccess: "disabledDemo",
 };
 

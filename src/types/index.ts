@@ -1134,8 +1134,8 @@ export type SubscriptionStatus =
 export type PlatformInvoiceStatus = "draft" | "issued" | "paid" | "overdue" | "void";
 
 export interface PlanDefinition {
-  revision?: number;
-  limitsPolicy?: "advisory";
+  revision: number;
+  limitsPolicy: "advisory";
   id: ID;
   code: TenantPlan;
   name: string;
@@ -1147,7 +1147,7 @@ export interface PlanDefinition {
   currency: Currency; // default ILS
   maxBranches: number;
   maxUsers: number;
-  maxProducts?: number;
+  maxProducts?: number | null;
   features: string[];
   featuresAr: string[];
   capabilities: { onlineMenu: boolean };
@@ -1157,6 +1157,15 @@ export interface PlanDefinition {
 
 export interface Subscription {
   id: ID;
+  revision: number;
+  billingInterval: "monthly" | "yearly" | null;
+  rate: number | null;
+  currency: string | null;
+  periodStart: string;
+  periodEnd: string | null;
+  graceDate: string | null;
+  anchorDate: string | null;
+  access: SubscriptionAccess;
   tenantId: ID;
   planId: ID;
   status: SubscriptionStatus;
@@ -1195,6 +1204,8 @@ export type PlatformAuditAction =
   | "tenant.suspended"
   | "tenant.activated"
   | "plan.changed"
+  | "subscription.renewed"
+  | "subscription.updated"
   | "subscription.extended"
   | "subscription.paused"
   | "subscription.resumed"
@@ -1214,6 +1225,11 @@ export type PlatformAuditTargetType =
 export interface PlatformAuditLog {
   id: ID;
   actorAdminId: ID;
+  actorName?: string | null;
+  tenantId?: string | null;
+  reason?: string | null;
+  before?: Record<string, string | number | boolean | null> | null;
+  after?: Record<string, string | number | boolean | null> | null;
   action: PlatformAuditAction;
   targetType: PlatformAuditTargetType;
   targetId: ID;

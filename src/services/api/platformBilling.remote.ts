@@ -1,6 +1,8 @@
 import type { PlanDefinition, PlatformAuditLog, PlatformInvoice, Subscription } from "@/types";
-import { apiRequest } from "@/services/http";
-import type { AuditFilters, CreateInvoicePayload, InvoiceFilters, SubscriptionFilters } from "./platformBilling";
+import { ApiError, apiRequest } from "@/services/http";
+import type { PlanUpdate, SubscriptionChange } from "@/types/platform";
+import { platformRead, platformWrite } from "./platformRequest";
+import type { AuditFilters, CreateInvoicePayload, InvoiceFilters } from "./platformBilling";
 
 function query<T extends object>(params: T): string {
   const search = new URLSearchParams();
@@ -11,25 +13,27 @@ function query<T extends object>(params: T): string {
 }
 
 export const remotePlatformBillingApi = {
-  listPlans: () => apiRequest<PlanDefinition[]>("admin/plans", { auth: "admin" }),
-  getPlan: (id: string) => apiRequest<PlanDefinition | null>(`admin/plans/${id}`, { auth: "admin" }),
-  updatePlan: (id: string, patch: Partial<PlanDefinition>) => apiRequest<PlanDefinition | null>(`admin/plans/${id}`, {
-    method: "PATCH", body: patch, auth: "admin",
-  }),
-  listSubscriptions: (filters: SubscriptionFilters = {}) => apiRequest<Subscription[]>(`admin/subscriptions${query(filters)}`, { auth: "admin" }),
-  getSubscriptionByTenant: (tenantId: string) => apiRequest<Subscription | null>(`admin/tenants/${tenantId}/subscription`, { auth: "admin" }),
-  updateSubscription: (id: string, patch: Partial<Subscription>) => apiRequest<Subscription | null>(`admin/subscriptions/${id}`, {
-    method: "PATCH", body: patch, auth: "admin",
-  }),
-  changeTenantPlan: (tenantId: string, planId: string) => apiRequest<Subscription | null>(`admin/tenants/${tenantId}/change-plan`, {
-    method: "POST", body: { planId }, auth: "admin",
-  }),
-  extendSubscription: (id: string, currentPeriodEndsAt: string) => apiRequest<Subscription | null>(`admin/subscriptions/${id}/extend`, {
-    method: "POST", body: { currentPeriodEndsAt }, auth: "admin",
-  }),
-  pauseSubscription: (id: string) => apiRequest<Subscription | null>(`admin/subscriptions/${id}/pause`, { method: "POST", auth: "admin" }),
-  resumeSubscription: (id: string) => apiRequest<Subscription | null>(`admin/subscriptions/${id}/resume`, { method: "POST", auth: "admin" }),
-  cancelSubscription: (id: string) => apiRequest<Subscription | null>(`admin/subscriptions/${id}/cancel`, { method: "POST", auth: "admin" }),
+  listPlans: () => platformRead<PlanDefinition[]>("plans"),
+  getPlan: (id: string) => platformRead<PlanDefinition>("plans/" + id),
+  updatePlan: (id: string, patch: PlanUpdate) => platformWrite<PlanDefinition>("plans/" + id, patch, "PATCH"),
+  listSubscriptions: () => platformRead<Subscription[]>("subscriptions"),
+  getSubscriptionByTenant: async (tenantId: string) => {
+    try {
+      return await platformRead<Subscription>("tenants/" + tenantId + "/subscription");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  },
+  changeSubscription: (tenantId: string, id: string | undefined, change: SubscriptionChange) => {
+    const { operation, ...body } = change;
+    if (operation === "renew" || operation === "change-plan") {
+      return platformWrite<Subscription>("tenants/" + tenantId + "/" + operation, body);
+    }
+    if (!id) throw new Error("Missing subscription");
+    const path = "subscriptions/" + id;
+    return operation === "edit" ? platformWrite<Subscription>(path, body, "PATCH") : platformWrite<Subscription>(path + "/" + operation, body);
+  },
   listInvoices: (filters: InvoiceFilters = {}) => apiRequest<PlatformInvoice[]>(`admin/invoices${query(filters)}`, { auth: "admin" }),
   getInvoicesForTenant: (tenantId: string) => apiRequest<PlatformInvoice[]>(`admin/invoices${query({ tenantId })}`, { auth: "admin" }),
   createInvoice: (payload: CreateInvoicePayload) => apiRequest<PlatformInvoice>("admin/invoices", { method: "POST", body: payload, auth: "admin" }),

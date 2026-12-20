@@ -1,3 +1,4 @@
+import { storeDay } from "@/utils/storeTime";
 // Centralized mock data for the demo store. NEVER imported by UI directly —
 // always go through src/services/api/*.
 // When wiring the Laravel REST API, delete this file and replace
@@ -471,6 +472,7 @@ const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 
 export const planDefinitions: PlanDefinition[] = [
   {
+    revision: 1, limitsPolicy: "advisory",
     id: "plan_trial",
     code: "trial",
     name: "Trial",
@@ -490,6 +492,7 @@ export const planDefinitions: PlanDefinition[] = [
     sortOrder: 1,
   },
   {
+    revision: 1, limitsPolicy: "advisory",
     id: "plan_basic",
     code: "basic",
     name: "Basic",
@@ -509,6 +512,7 @@ export const planDefinitions: PlanDefinition[] = [
     sortOrder: 2,
   },
   {
+    revision: 1, limitsPolicy: "advisory",
     id: "plan_pro",
     code: "pro",
     name: "Pro",
@@ -529,12 +533,14 @@ export const planDefinitions: PlanDefinition[] = [
   },
 ];
 
-function seedSubscription(tenant: Tenant): Subscription {
+export type DemoSubscription = Omit<Subscription, "access"> & { pausedFrom?: Pick<Subscription, "status" | "billingStatus"> };
+
+function seedSubscription(tenant: Tenant): DemoSubscription {
   const planId =
     tenant.plan === "trial" ? "plan_trial" : tenant.plan === "basic" ? "plan_basic" : "plan_pro";
   const startsAt = tenant.createdAt;
   const periodStart = iso(-days(5));
-  const periodEnd = iso(days(25));
+  const periodEnd = tenant.status === "trial" ? iso(days(7)) : iso(days(25));
   let status: Subscription["status"] = "active";
   let trialEndsAt: string | undefined;
   if (tenant.status === "trial") {
@@ -548,7 +554,10 @@ function seedSubscription(tenant: Tenant): Subscription {
   return {
     id: `sub_${tenant.id}`,
     tenantId: tenant.id,
-    planId,
+    planId, revision: 1, billingInterval: "monthly", currency: "ILS",
+    rate: planDefinitions.find(p => p.id === planId)?.monthlyPrice ?? null,
+    periodStart: storeDay(undefined, periodStart), periodEnd: storeDay(undefined, periodEnd),
+    anchorDate: storeDay(undefined, periodStart), graceDate: null,
     status,
     startsAt,
     trialEndsAt,
@@ -559,7 +568,7 @@ function seedSubscription(tenant: Tenant): Subscription {
   };
 }
 
-export const subscriptions: Subscription[] = tenants.map(seedSubscription);
+export const subscriptions: DemoSubscription[] = tenants.map(seedSubscription);
 
 export const platformInvoices: PlatformInvoice[] = [
   {

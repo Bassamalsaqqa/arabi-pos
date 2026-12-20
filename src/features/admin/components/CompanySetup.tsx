@@ -55,13 +55,13 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
   const plan = plans.find(p => p.code === code && p.active);
   const rate = planRate(plan, interval);
   const payload: CompanyInput = {
-    ...branch, ...form, companyCode, plan: code, rate, billingInterval: interval, status: trial ? "trial" : "active",
+    ...branch, ...form, companyCode, plan: code, planRevision: plan?.revision, rate, billingInterval: interval, status: trial ? "trial" : "active",
     branchName: branch.name.trim() || form.name.trim(), branchNameAr: branch.name.trim() ? undefined : form.nameAr.trim(),
     expectedTrialDurationDays: trial ? policy.trialDurationDays : undefined,
   };
   const save = useAdminWrite(() => api.admin.createTenant(payload), done);
   const field = failedField(save.error);
-  const stale = !!field && ["plan", "rate", "expectedTrialDurationDays", "ownerPassword"].includes(field);
+  const stale = !!field && ["plan", "planRevision", "rate", "expectedTrialDurationDays", "ownerPassword"].includes(field);
   const interrupted = save.interrupted;
   const valid = interrupted || (!unavailable && form.name.trim() && form.ownerName.trim() && form.ownerUsername.trim() && /^[a-z0-9_-]{1,80}$/.test(companyCode)
     && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.ownerEmail.trim()) && form.ownerPassword.trim().length >= policy.minimumPasswordLength

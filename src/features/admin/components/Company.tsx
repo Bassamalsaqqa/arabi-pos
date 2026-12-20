@@ -14,7 +14,9 @@ import { plansQuery, useAdminWrite } from "../queries";
 import { failedField, usePlatform } from "../usePlatform";
 import { BranchFields } from "./BranchFields";
 import { Access } from "./CompanyAccess";
-import { Back, Field, Pair, SaveError } from "./Fields";
+import { Back, Field, SaveError } from "./Fields";
+import { SubscriptionPanel } from "./SubscriptionPanel";
+import { Usage } from "./Usage";
 
 const tabs = ["subscription", "branches", "access", "invoices", "activity"] as const;
 
@@ -63,10 +65,7 @@ export function Company({ id }: { id: string }) {
     {plans.isError && <QueryState query={plans} />}
     {tab === "access" && <Access data={current.data} reload={() => void current.refetch()} />}
     {tab === "branches" && <Branches data={current.data} plan={plan} />}
-    {tab === "subscription" && <div className="space-y-4">
-      <Usage tenant={tenant} plan={plan} />
-      <Button asChild><Link to={"/admin/subscriptions?tenant=" + id}>{t("admin.nav.subscriptions")}</Link></Button>
-    </div>}
+    {tab === "subscription" && plans.data && <SubscriptionPanel tenant={tenant} plans={plans.data} />}
     {tab === "invoices" && <Button asChild><Link to={"/admin/invoices?tenant=" + id}>{t("admin.nav.invoices")}</Link></Button>}
     {tab === "activity" && <Button asChild><Link to={"/admin/audit?tenant=" + id}>{t("admin.nav.audit")}</Link></Button>}
   </>;
@@ -99,25 +98,6 @@ function Contact({ tenant, reload, close }: { tenant: Tenant; reload: () => void
     <SaveError error={save.error} reload={stale ? reload : undefined} />
     {save.interrupted && <Button type="submit">{t("common.retry")}</Button>}
   </form>;
-}
-
-export function Usage({ tenant, plan }: { tenant: Tenant; plan?: PlanDefinition }) {
-  const { text, t } = usePlatform();
-  const rows = [
-    [text("branches"), tenant.storesCount, plan?.maxBranches],
-    [text("users"), tenant.activeUsersCount, plan?.maxUsers],
-    [t("products.title"), tenant.productsCount, plan?.maxProducts],
-  ] as const;
-  return <section className="space-y-2 rounded-xl border bg-card p-4 sm:p-5">
-    <h2 className="font-semibold">{text("usage")}</h2>
-    <dl className="divide-y">
-      {rows.map(([label, used, max]) => <Pair label={label} key={label}>
-        <bdi dir="ltr" className="num">{used ?? "—"} / {max ?? "—"}</bdi>
-        {used != null && max != null && used > max && <span className="ms-2 text-sm text-amber-800 dark:text-amber-300">{text("above")}</span>}
-      </Pair>)}
-    </dl>
-    <p className="text-sm text-muted-foreground">{text("advisory")}</p>
-  </section>;
 }
 
 function Branches({ data: { stores, tenant, users }, plan }: { data: CompanyDetails; plan?: PlanDefinition }) {
