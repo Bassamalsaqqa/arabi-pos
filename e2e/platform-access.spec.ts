@@ -142,3 +142,32 @@ test("a brief identity outage keeps the draft until an explicit retry and settin
     await expect(field).toHaveValue(String(days));
   } finally { await update(days, (await get("/settings/security")).revision); }
 });
+
+test("returning to policy shows the saved trial and refetches pristine fields without losing a new edit", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  const { get, change } = await platform(page, request, "/settings");
+  const field = page.locator("#trial-days");
+  const policy = await get("/settings/security");
+  const next = policy.trialDurationDays === 18 ? 19 : 18;
+  const reset = async () => change("/settings/security", { ...policy, revision: (await get("/settings/security")).revision }, "PATCH");
+  try {
+    await field.fill(String(next));
+    await page.getByTestId("save-policy").click();
+    await expect(page.getByRole("status").filter({ hasText: /Saved/ })).toBeVisible();
+    await page.locator('aside nav a[href="/admin/tenants"]').first().click();
+    await expect(field).toHaveCount(0);
+    await page.locator('aside nav a[href="/admin/settings"]').first().click();
+    await expect(field).toHaveValue(String(next), { timeout: 2000 });
+    await reset();
+    const refresh = async () => {
+      const reload = page.waitForResponse(r => r.url().endsWith("/admin/settings/security"));
+      await page.evaluate(() => { window.dispatchEvent(new Event("offline")); window.dispatchEvent(new Event("online")); });
+      await reload;
+    };
+    await refresh();
+    await expect(field).toHaveValue(String(policy.trialDurationDays));
+    await field.fill("40");
+    await refresh();
+    await expect(field).toHaveValue("40");
+  } finally { await reset(); }
+});

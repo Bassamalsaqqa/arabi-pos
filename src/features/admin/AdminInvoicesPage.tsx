@@ -32,7 +32,7 @@ function Invoices() {
     return <InvoiceDetails key={id} row={record.data} tenant={tenant} fromCompany={company === tenant?.id}
       reload={record.refetch} refreshing={record.isFetching} error={record.isError} />;
   }
-  if (create || replace) return <IssueInvoice key={replace ?? company} companies={companies.data} original={replace ? record.data : undefined} />;
+  if (create || replace) return <IssueInvoice key={replace ?? "new"} companies={companies.data} original={replace ? record.data : undefined} />;
   if (company) return <Navigate replace to={`/admin/tenants?tenant=${company}&tab=invoices`} />;
   return <InvoiceList companies={companies.data} />;
 }

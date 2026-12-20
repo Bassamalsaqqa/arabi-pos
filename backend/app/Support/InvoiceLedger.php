@@ -22,17 +22,18 @@ final class InvoiceLedger
     {
         return PlatformInvoice::whereIn('status', self::BILLED)
             ->whereColumn('service_from', '<', 'service_until')->whereExists(fn ($q) => $q
-                ->selectRaw('1')->from('platform_invoices as other')
-                ->whereColumn('other.tenant_id', 'platform_invoices.tenant_id')
-                ->whereColumn('other.id', '!=', 'platform_invoices.id')
-                ->whereIn('other.status', self::BILLED)
-                ->where(fn ($dates) => $dates->whereNull('other.service_from')->orWhereNull('other.service_until')
-                    ->orWhereColumn('other.service_from', '>=', 'other.service_until')
-                    ->orWhere(fn ($range) => $range->whereColumn('other.service_from', '<', 'platform_invoices.service_until')
-                        ->whereColumn('other.service_until', '>', 'platform_invoices.service_from'))));
+            ->selectRaw('1')->from('platform_invoices as other')
+            ->whereColumn('other.tenant_id', 'platform_invoices.tenant_id')
+            ->whereColumn('other.id', '!=', 'platform_invoices.id')
+            ->whereIn('other.status', self::BILLED)
+            ->where(fn ($dates) => $dates->whereNull('other.service_from')->orWhereNull('other.service_until')
+                ->orWhereColumn('other.service_from', '>=', 'other.service_until')
+                ->orWhere(fn ($range) => $range->whereColumn('other.service_from', '<', 'platform_invoices.service_until')
+                    ->whereColumn('other.service_until', '>', 'platform_invoices.service_from'))));
     }
 
-    public function issue(string $actor, array $data): PlatformInvoice
+    /** @return array{PlatformInvoice, ?PlatformInvoice} New invoice and the locked original before any change. */
+    public function issue(string $actor, array $data): array
     {
         $shop = Tenant::whereKey($data['tenantId'])->lockForUpdate()->firstOrFail();
         $terms = PlatformSubscription::whereKey($data['subscriptionId'])->where('tenant_id', $shop->id)->lockForUpdate()->first();
@@ -60,9 +61,11 @@ final class InvoiceLedger
         }
 
         $original = $data['replacesInvoiceId'] ?? null;
+        $replaced = null;
         if ($original) {
             $prior = PlatformInvoice::whereKey($original)->where('tenant_id', $shop->id)->lockForUpdate()->firstOrFail();
             $this->checkRevision($prior, (int) $data['replacesRevision']);
+            $replaced = clone $prior;
             $this->void($actor, $prior, $data['correctionReason']);
         }
         // The tenant lock serializes even two new service periods with no earlier rows to lock.
@@ -89,7 +92,7 @@ final class InvoiceLedger
             'reason' => $data['correctionReason'] ?? $data['overrideReason'] ?? null,
         ]);
 
-        return $invoice;
+        return [$invoice, $replaced];
     }
 
     public function lock(string $id, int $revision): PlatformInvoice

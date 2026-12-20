@@ -10,7 +10,7 @@ const visible = new Set([
   "name", "nameAr", "companyCode", "city", "contactChanged", "storeId", "ownerId", "role", "active", "businessType", "minimumPasswordLength",
   "trialDurationDays", "status", "billingStatus", "billingInterval", "plan", "planId", "rate", "trialEndsAt", "currentPeriodStartsAt",
   "currentPeriodEndsAt", "renewsAt", "graceEndsAt", "cancelledAt", "amount", "currency", "invoiceNumber", "periodStart", "periodEnd",
-  "dueDate", "paidAt", "paymentMethod", "replacesInvoiceId", "monthlyPrice", "yearlyPrice", "maxBranches", "maxUsers", "maxProducts",
+  "dueDate", "paidAt", "paymentMethod", "replacesInvoiceId", "originalNumber", "replacementNumber", "monthlyPrice", "yearlyPrice", "maxBranches", "maxUsers", "maxProducts",
   "onlineMenu", "sortOrder", "interval", "eventId", "reasonCode",
 ]);
 

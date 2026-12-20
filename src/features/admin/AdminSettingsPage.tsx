@@ -29,11 +29,16 @@ export default function AdminSettingsPage() {
 
 function PolicyForm({ policy, reload }: { policy: PlatformPolicy; reload: () => void }) {
   const { t, text } = usePlatform();
-  const [min, setMin] = useState(String(policy.minimumPasswordLength));
-  const [trial, setTrial] = useState(String(policy.trialDurationDays));
+  const [draft, setDraft] = useState<{ initial: PlatformPolicy; min: string; trial: string }>();
+  const initial = draft?.initial ?? policy;
+  const min = draft?.min ?? String(policy.minimumPasswordLength);
+  const trial = draft?.trial ?? String(policy.trialDurationDays);
+  const edit = (nextMin: string, nextTrial: string) => setDraft(
+    nextMin === String(initial.minimumPasswordLength) && nextTrial === String(initial.trialDurationDays)
+      ? undefined : { initial, min: nextMin, trial: nextTrial },
+  );
   const network = useNetworkStatus();
   const client = useQueryClient();
-  const [initial, setInitial] = useState(policy);
   const valid = /^\d{1,2}$/.test(min) && +min >= 6 && +min <= 64 && /^\d{1,2}$/.test(trial) && +trial >= 1 && +trial <= 90;
   const changed = +min !== initial.minimumPasswordLength || +trial !== initial.trialDurationDays;
   const save = useMutation({
@@ -44,14 +49,15 @@ function PolicyForm({ policy, reload }: { policy: PlatformPolicy; reload: () => 
       return saved;
     },
     onSuccess: data => {
-      setInitial(data);
+      client.setQueryData(policyQuery.queryKey, data);
+      setDraft(undefined);
       void client.invalidateQueries({ queryKey: ["admin"], refetchType: "none" });
     },
   });
   const stale = failedField(save.error) === "revision";
   const fields = [
-    ["password-minimum", "passwordMin", "passwordHint", min, setMin, 6, 64],
-    ["trial-days", "trialDays", "trialHint", trial, setTrial, 1, 90],
+    ["password-minimum", "passwordMin", "passwordHint", min, (value: string) => edit(value, trial), 6, 64],
+    ["trial-days", "trialDays", "trialHint", trial, (value: string) => edit(min, value), 1, 90],
   ] as const;
   return <form className="max-w-2xl divide-y rounded-xl border bg-card" onSubmit={e => {
     e.preventDefault();
@@ -75,7 +81,7 @@ function PolicyForm({ policy, reload }: { policy: PlatformPolicy; reload: () => 
       </Button>
       {save.isError && <p role="alert" className="text-sm text-destructive">{text(stale ? "changed" : "noSave")}</p>}
       {stale && <Button type="button" variant="outline" onClick={reload}>{text("reload")}</Button>}
-      {save.isSuccess && !changed && <p role="status" className="flex items-center gap-2 text-sm font-medium text-primary"><Check />{text("policySaved")}</p>}
+      {save.isSuccess && save.data.revision === policy.revision && !changed && <p role="status" className="flex items-center gap-2 text-sm font-medium text-primary"><Check />{text("policySaved")}</p>}
     </div>
   </form>;
 }

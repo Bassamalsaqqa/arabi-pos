@@ -172,6 +172,14 @@ class PlatformInvoiceTest extends TestCase
             ->assertJsonPath('data.replacesInvoiceId', $id)->assertJsonPath('data.invoiceNumber', 'INV-2028-0002')->json('data.id');
         $this->assertSame('void', PlatformInvoice::findOrFail($id)->status);
         $this->invoice($replacement, 'correction')->assertCreated()->assertJsonPath('data.id', $replacementId);
+        $path = self::API.'audit-logs?tenantId='.$this->shop->id;
+        $this->withToken($this->token)->getJson($path.'&action=invoice.voided')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.targetId', $id)->assertJsonPath('data.0.actorName', 'Billing')
+            ->assertJsonPath('data.0.before.status', 'issued')->assertJsonPath('data.0.after.status', 'void')
+            ->assertJsonPath('data.0.after.invoiceNumber', 'INV-2028-0001')->assertJsonPath('data.0.after.replacementNumber', 'INV-2028-0002')
+            ->assertJsonPath('data.0.reason', 'Incorrect service price');
+        $this->getJson($path.'&targetId='.$replacementId)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.after.originalNumber', 'INV-2028-0001');
         $this->pay($id)->assertUnprocessable();
         $this->write('cancel', "invoices/{$replacementId}/void", ['revision' => 1, 'reason' => ''])->assertUnprocessable();
         $this->write('cancel', "invoices/{$replacementId}/void", ['revision' => 1, 'reason' => 'No service'])

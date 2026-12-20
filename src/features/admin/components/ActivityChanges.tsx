@@ -9,6 +9,7 @@ const fields: Record<string, PlatformKey> = {
   rate: "rate", trialEndsAt: "trialEnd", currentPeriodStartsAt: "periodFrom", currentPeriodEndsAt: "periodUntil",
   renewsAt: "lastRenewal", graceEndsAt: "graceUntil", cancelledAt: "cancelTime", amount: "billingAmount", currency: "currency",
   invoiceNumber: "invoiceNo", periodStart: "periodFrom", periodEnd: "periodUntil", dueDate: "dueDate", paidAt: "paymentDate",
+  originalNumber: "oldInvoice", replacementNumber: "replacementInvoice",
   paymentMethod: "method", replacesInvoiceId: "oldInvoice", monthlyPrice: "monthlyPrice", yearlyPrice: "yearlyPrice",
   maxBranches: "maxBranches", maxUsers: "maxStaff", maxProducts: "maxProducts", onlineMenu: "onlineMenu", sortOrder: "sortOrder",
 };
@@ -23,6 +24,7 @@ export function ActivityChanges({ row }: { row: PlatformAuditLog }) {
   const { t, text, time, day, amount } = usePlatform();
   const { before, after } = row;
   const changed = Object.keys(fields).filter(key => {
+    if (key === "replacesInvoiceId" && after?.originalNumber) return false;
     if (key === "currentPeriodStartsAt" && after?.periodStart) return false;
     if (key === "currentPeriodEndsAt" && after?.periodEnd) return false;
     return before?.[key] !== after?.[key] && (before?.[key] != null || after?.[key] != null);

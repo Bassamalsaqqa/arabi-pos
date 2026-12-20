@@ -267,3 +267,55 @@ test("a corrected invoice can reapply a verified receipt only after explicit con
   await expect(details(page)).toContainText(first.invoiceNumber);
   await expect(page.getByRole("link", { name: "View replacement" })).toBeVisible();
 });
+
+test("searching for another company never submits the selected company's invoice", async ({ page, request }) => {
+  const { tenant } = await shop(request, "blank", "basic");
+  const { tenant: other } = await shop(request, "blank", "pro");
+  const posts: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().endsWith("/admin/invoices")) posts.push(req.postDataJSON().tenantId);
+  });
+  // Real companies handle the draft and issue requests. Extra search choices only exercise the long list.
+  await page.route("**/admin/tenants", async route => {
+    const response = await route.fetch();
+    const data = (await response.json()).data;
+    await route.fulfill({ json: { data: [...data, ...Array.from({ length: 21 }, (_, i) =>
+      ({ ...tenant, id: "sample-" + i, companyCode: "sample-" + i }))] } });
+  });
+  const { get } = await platform(page, request, "/invoices?new=1&tenant=" + tenant.id);
+  const date = (await get("/overview")).asOf;
+  await page.locator("#dueDate").fill(date);
+  await expect(issue(page)).toBeEnabled();
+  const filter = page.locator("#companyFilter");
+  await filter.pressSequentially(other.companyCode);
+  await filter.press("Enter");
+  await expect(page.locator("#billCompany")).toHaveValue("", { timeout: 2000 });
+  await expect(form(page)).toHaveCount(0);
+  await expect(filter).toHaveValue(other.companyCode);
+  await page.locator("#billCompany").selectOption(other.id);
+  await expect(page.locator("#dueDate")).toHaveValue("");
+  await expect(page.locator("#billAmount")).toHaveValue("99.00");
+  expect(posts).toEqual([]);
+  expect(await get("/invoices?tenantId=" + tenant.id)).toEqual([]);
+});
+
+test("returning to a company reads renewed terms before starting its draft and keeps edits on refresh", async ({ page, request }) => {
+  const { tenant } = await shop(request, "blank", "basic");
+  const { tenant: other } = await shop(request, "blank", "pro");
+  const { get, change } = await platform(page, request, "/invoices?new=1&tenant=" + tenant.id);
+  const path = "/tenants/" + tenant.id;
+  const sub = await get(path + "/subscription");
+  await expect(page.locator("#serviceStart")).toHaveValue(sub.periodStart);
+  await page.locator("#billCompany").selectOption(other.id);
+  await expect(page.locator("#billAmount")).toHaveValue("99.00");
+  const renewed = await change(path + "/renew", { revision: sub.revision, planId: sub.planId,
+    rate: sub.rate, billingInterval: sub.billingInterval, reason: "Next month" });
+  expect(renewed.periodStart).not.toBe(sub.periodStart);
+  await page.locator("#billCompany").selectOption(tenant.id);
+  await expect(page.locator("#serviceStart")).toHaveValue(renewed.periodStart, { timeout: 2200 });
+  await page.locator("#billNote").fill("Keep this draft");
+  const refreshed = page.waitForResponse(r => r.url().endsWith(path + "/subscription"));
+  await page.evaluate(() => { window.dispatchEvent(new Event("offline")); window.dispatchEvent(new Event("online")); });
+  await refreshed;
+  await expect(page.locator("#billNote")).toHaveValue("Keep this draft");
+});

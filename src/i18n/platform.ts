@@ -344,6 +344,7 @@ export const platformText = {
   "logCity": ["المدينة", "City"],
   "billingAmount": ["المبلغ", "Amount"],
   "platform": ["المنصّة", "Platform"],
+  "replacementInvoice": ["الفاتورة البديلة", "Replacement invoice"],
 } as const;
 
 export type PlatformKey = keyof typeof platformText;

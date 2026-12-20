@@ -86,15 +86,19 @@ async function createInvoice(input: InvoiceInput) {
     planId: plan.id, planName: plan.name, planNameAr: plan.nameAr,
   };
   if (original) {
+    const before = details(original);
     original.status = "void";
     original.replacedById = row.id;
     original.revision++;
     event(original, "void", today, input.correctionReason);
+    appendAuditLog({ tenantId: tenant.id, targetId: original.id, targetType: "invoice", action: "invoice.voided",
+      before, after: { ...original, replacementNumber: row.invoiceNumber }, reason: input.correctionReason });
   }
   const reason = input.correctionReason ?? input.overrideReason;
   event(row, "issued", today, reason);
   platformInvoices.unshift(row);
-  appendAuditLog({ tenantId: tenant.id, targetId: row.id, targetType: "invoice", action: "invoice.created", after: row, reason });
+  appendAuditLog({ tenantId: tenant.id, targetId: row.id, targetType: "invoice", action: "invoice.created",
+    after: { ...row, originalNumber: original?.invoiceNumber }, reason });
   return ok(details(row));
 }
 

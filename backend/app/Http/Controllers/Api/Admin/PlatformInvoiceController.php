@@ -69,10 +69,21 @@ final class PlatformInvoiceController extends Controller
                 'replacesInvoiceId' => ['nullable', 'ulid'], 'replacesRevision' => ['required_with:replacesInvoiceId', 'integer', 'min:1'],
                 'correctionReason' => ['required_with:replacesInvoiceId', 'string', 'max:500'],
             ]);
-            $invoice = $ledger->issue($request->user()->id, $data);
+            [$invoice, $original] = $ledger->issue($request->user()->id, $data);
+            $change = ['target' => $invoice->id, 'tenant' => $invoice->tenant_id, 'after' => $this->summary($invoice),
+                'reason' => $data['overrideReason'] ?? null];
+            if ($original) {
+                $before = $this->summary($original);
+                $change['after']['originalNumber'] = $original->invoice_number;
+                $change['reason'] = $data['correctionReason'];
+                $change['related'] = [
+                    'action' => 'invoice.voided', 'target' => $original->id, 'tenant' => $original->tenant_id,
+                    'reason' => $data['correctionReason'], 'before' => $before,
+                    'after' => [...$before, 'status' => 'void', 'replacementNumber' => $invoice->invoice_number],
+                ];
+            }
 
-            return ['target' => $invoice->id, 'tenant' => $invoice->tenant_id, 'after' => $this->summary($invoice),
-                'reason' => $data['correctionReason'] ?? $data['overrideReason'] ?? null];
+            return $change;
         }, requireKey: true);
 
         return $this->detail($action->target_id, 201);

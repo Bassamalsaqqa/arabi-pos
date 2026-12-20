@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { AmountInput } from "@/components/AmountInput";
@@ -19,17 +19,20 @@ import { failedField, usePlatform } from "../usePlatform";
 import { Back, Choice, Field, Pair, SaveError } from "./Fields";
 
 function CompanyPicker({ companies, value, pick, fixed }: {
-  companies: Tenant[]; value: string; pick: (id: string) => void; fixed: boolean;
+  companies: Tenant[]; value: string; pick: (id?: string) => void; fixed: boolean;
 }) {
   const { name, text } = usePlatform();
   const [search, setSearch] = useState("");
   const term = normalizeSearch(search);
-  const options = term ? companies.filter(c => c.id === value ||
+  const options = term ? companies.filter(c =>
     normalizeSearch([c.name, c.nameAr, c.companyCode].join(" ")).includes(term)) : companies;
   return <div className="grid gap-3">
     {!fixed && companies.length > 20 && <Field type="search" id="companyFilter" label={text("billSelect")}
-      value={search} onChange={e => setSearch(e.target.value)} />}
-    <Choice label={text("company")} id="billCompany" value={value} disabled={fixed} onChange={e => pick(e.target.value)}>
+      value={search} onChange={e => {
+        setSearch(e.target.value);
+        if (value) pick();
+      }} />}
+    <Choice label={text("company")} id="billCompany" value={value} disabled={fixed} onChange={e => { setSearch(""); pick(e.target.value); }}>
       <option value="">{text("pickCompany")}</option>
       {options.map(c => <option value={c.id} key={c.id}>{name(c)} · {c.companyCode}</option>)}
     </Choice>
@@ -40,51 +43,71 @@ export function IssueInvoice({ companies, original }: { companies: Tenant[]; ori
   const { text } = usePlatform();
   const [id, pick] = useRecordParam("tenant");
   const tenant = companies.find(row => row.id === (original?.tenantId ?? id));
-  const current = useQuery({ ...subscriptionQuery(tenant?.id ?? ""), enabled: !!tenant });
-  const plans = useQuery(plansQuery);
-  const client = useQueryClient();
-  const [version, setVersion] = useState(0);
-  const [reloading, setReloading] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const picker = <CompanyPicker companies={companies} value={tenant?.id ?? ""} pick={pick} fixed={!!original} />;
+  const [locked, setLocked] = useState(false);
   const back = original ? "/admin/invoices?invoice=" + original.id
     : tenant ? `/admin/tenants?tenant=${tenant.id}&tab=invoices` : "/admin/invoices";
-  const reload = async () => {
-    if (reloading) return;
-    setReloading(true);
-    try {
-      await Promise.all([
-        client.fetchQuery(subscriptionQuery(tenant!.id)), client.fetchQuery(plansQuery), client.fetchQuery(companiesQuery),
-        original && client.fetchQuery(invoiceQuery(original.id)),
-      ]);
-      setVersion(n => n + 1);
-      setFailed(false);
-    } catch { setFailed(true); }
-    finally { setReloading(false); }
-  };
   return <>
     <Back to={back}>{original ? original.invoiceNumber : text("invoices")}</Back>
     <PageHeader title={text(original ? "replaceBill" : "newInvoice")} divider={false} />
-    {failed && <QueryState query={{ isError: true, refetch: reload }} />}
+    <fieldset disabled={locked} className="mb-4 min-w-0 max-w-2xl">
+      <CompanyPicker companies={companies} value={tenant?.id ?? ""} pick={pick} fixed={!!original} />
+    </fieldset>
     {!tenant ? <div className="max-w-xl space-y-4">
-      {picker}
       {(id || original) && <p role="alert">{text("missingShop")}</p>}
       {!companies.length && <Button asChild><Link to="/admin/tenants?new=1">{text("newShop")}</Link></Button>}
-    </div> : !plans.data || current.data === undefined ? <QueryState query={!plans.data ? plans : current} /> :
-      <InvoiceDraft key={version} snapshot={{ tenant, sub: current.data, plan: plans.data.find(p => p.id === current.data?.planId), original }}
-        picker={picker} reload={reload} reloading={reloading} />}
+    </div> : <InvoiceTerms key={tenant.id} tenant={tenant} original={original} lock={setLocked} />}
   </>;
 }
 
 interface Snapshot { tenant: Tenant; sub: Subscription | null; plan?: PlanDefinition; original?: InvoiceDetails }
 
-function InvoiceDraft({ snapshot, picker, reload, reloading }: {
-  snapshot: Snapshot; picker: ReactNode; reload: () => void; reloading: boolean;
+function InvoiceTerms({ tenant, original, lock }: {
+  tenant: Tenant; original?: InvoiceDetails; lock: (locked: boolean) => void;
+}) {
+  const current = useQuery(subscriptionQuery(tenant.id));
+  const plans = useQuery(plansQuery);
+  const client = useQueryClient();
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [version, setVersion] = useState(0);
+  const [reloading, setReloading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const reload = async () => {
+    if (reloading) return;
+    setReloading(true);
+    try {
+      const [sub, list, shops, prior] = await Promise.all([
+        client.fetchQuery(subscriptionQuery(tenant.id)), client.fetchQuery(plansQuery), client.fetchQuery(companiesQuery),
+        original && client.fetchQuery(invoiceQuery(original.id)),
+      ]);
+      const shop = shops.find(s => s.id === tenant.id);
+      if (!shop) return;
+      setSnapshot({ tenant: shop, sub, plan: list.find(p => p.id === sub?.planId), original: prior });
+      setVersion(n => n + 1);
+      setFailed(false);
+    } catch { setFailed(true); }
+    finally { setReloading(false); }
+  };
+  // Wait for a fresh read even when this company was selected earlier. Once editing
+  // begins, only an explicit reload may replace the terms the operator reviewed.
+  if (!snapshot) {
+    if (!current.isFetchedAfterMount || !current.isSuccess) return <QueryState query={current} />;
+    if (!plans.isFetchedAfterMount || !plans.isSuccess) return <QueryState query={plans} />;
+    setSnapshot({ tenant, sub: current.data, plan: plans.data.find(p => p.id === current.data?.planId), original });
+    return null;
+  }
+  return <>
+    {failed && <QueryState query={{ isError: true, refetch: reload }} />}
+    <InvoiceDraft key={version} snapshot={snapshot} reload={reload} reloading={reloading} lock={lock} />
+  </>;
+}
+
+function InvoiceDraft({ snapshot, lock, reload, reloading }: {
+  snapshot: Snapshot; lock: (locked: boolean) => void; reload: () => void; reloading: boolean;
 }) {
   const { text, t, name, amount, day } = usePlatform();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const [{ tenant, plan, sub, original }] = useState(snapshot);
+  const { tenant, plan, sub, original } = snapshot;
   const interval = sub?.billingInterval;
   const rate = sub?.rate;
   const today = storeDay(undefined, sub?.access.serverTime);
@@ -108,21 +131,24 @@ function InvoiceDraft({ snapshot, picker, reload, reloading }: {
     navigate("/admin/invoices?invoice=" + bill.id + "&tenant=" + tenant.id, { replace: true });
   });
 
+  const stale = ["termsVersion", "rate", "planId", "subscriptionId", "revision", "invoiceId"].includes(failedField(save.error) ?? "");
+  const locked = save.isPending || save.interrupted || reloading || stale;
+  useEffect(() => {
+    lock(locked);
+    return () => lock(false);
+  }, [lock, locked]);
+
   if (original && !["issued", "overdue"].includes(original.status)) return <p role="alert">{text("pastInvoice")}</p>;
   if (!invoiceAllowed(tenant, sub, plan) || !interval || !sub) return <div className="max-w-xl space-y-4">
-    {picker}
     <p data-testid="unbillable" role="status">{text("unbillable")}</p>
     <Button asChild variant="outline"><Link to={`/admin/tenants?tenant=${tenant.id}&tab=subscription`}>{text("manageTerms")}</Link></Button>
   </div>;
 
-  const stale = ["termsVersion", "rate", "planId", "subscriptionId", "revision", "invoiceId"].includes(failedField(save.error) ?? "");
-  const locked = save.isPending || save.interrupted || reloading || stale;
   const ready = !save.isPending && !reloading && !stale && datesValid && validDay(due) && due >= today &&
     price != null && price > 0 && (!different || !!override.trim()) && (!original || !!reason.trim());
   return <form data-testid="issue-bill" className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(19rem,1fr)]"
     onSubmit={e => { e.preventDefault(); if (ready) save.mutate(); }}>
     <fieldset disabled={locked} className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
-      {picker}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b pb-4 text-sm">
         <div><bdi className="font-semibold">{name(plan)}</bdi> · {text(interval)}</div>
         <div className="text-muted-foreground">{text("confirmedRate")} · <bdi className="num font-semibold text-foreground">{amount(rate)}</bdi></div>
