@@ -28,9 +28,12 @@ test("Arabic shared drawer accepts an explicit zero and prints the settled count
   await expect(dialog).toContainText("0.00");
   const history = await request.get(base + "/cash-sessions", { headers });
   expect((await history.json()).data).toMatchObject([{ status: "closed", closingAmount: 0, difference: 0 }]);
+  const printReport = dialog.getByRole("button", { name: "طباعة التقرير", exact: true });
+  await expect(printReport).toBeEnabled();
+  await expect(dialog.locator("[data-receipt]")).toContainText("الدرج مطابق");
   await page.emulateMedia({ media: "print" });
   await expect(dialog.locator("[data-receipt]")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "طباعة الإيصال" })).toBeHidden();
+  await expect(printReport).toBeHidden();
   if (process.env.POS_EVIDENCE_DIR) await page.pdf({ path: process.env.POS_EVIDENCE_DIR + "/drawer-ar.pdf", format: "A4" });
 });
 

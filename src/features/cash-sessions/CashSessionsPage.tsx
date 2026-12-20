@@ -243,7 +243,7 @@ export default function CashSessionsPage() {
           <div className="surface-panel divide-y overflow-hidden">
             {past.map(s => <button key={s.id} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 p-4 text-start hover:bg-muted sm:grid-cols-[1.5fr_1fr_1fr_auto]" onClick={() => setReport(s.id)}>
               <span className="min-w-0"><bdi className="font-semibold">{displayDate(s.closedAt || s.openedAt)}</bdi>
-                <span className="block text-sm text-muted-foreground">{s.closedByName}</span></span>
+                <span className="block text-sm text-muted-foreground"><bdi>{s.closedByName}</bdi> · <bdi dir="ltr" className="num">{s.id.slice(-8)}</bdi></span></span>
               <span className="col-start-2 row-span-3 row-start-1 justify-self-end sm:order-last sm:col-auto sm:row-auto"><ChevronRight className="size-5 rtl:rotate-180" /></span>
               <span className="flex flex-wrap gap-x-2 sm:block"><span className="block text-sm text-muted-foreground">{t("session.closingAmount")}</span>
                 <bdi className="num font-bold">{s.closingAmount == null ? "—" : money(s.closingAmount)}</bdi></span>
