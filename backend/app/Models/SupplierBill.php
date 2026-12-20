@@ -27,4 +27,9 @@ class SupplierBill extends Model
     {
         return $this->hasMany(SupplierBillPayment::class);
     }
+
+    public function credits(): HasMany
+    {
+        return $this->hasMany(SupplierCreditApplication::class);
+    }
 }

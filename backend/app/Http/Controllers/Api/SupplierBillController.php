@@ -9,9 +9,12 @@ use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\SupplierBill;
 use App\Models\SupplierBillPayment;
+use App\Models\SupplierCredit;
 use App\Support\CashDrawerLedger;
+use App\Support\CatalogAction;
 use App\Support\Money;
 use App\Support\Posting;
+use App\Support\SupplierCredits;
 use App\Support\TicketInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -60,7 +63,7 @@ class SupplierBillController extends Controller
     public function bills(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('bills.pay'), 403);
-        $query = $store->supplierBills()->with('payments')->latest()->orderByDesc('id');
+        $query = $store->supplierBills()->with(['payments', 'credits.credit.sourceBill'])->latest()->orderByDesc('id');
         if ($supplierId = $request->query('supplierId')) {
             $query->where('supplier_id', $supplierId);
         }
@@ -76,8 +79,35 @@ class SupplierBillController extends Controller
 
         return response()->json(['data' => [
             'outstanding' => round((float) $row->outstanding, 2), 'paid' => round((float) $row->paid, 2),
-            'credited' => round((float) $row->credited, 2), 'unpaid' => (int) $row->unpaid,
+            'credited' => round((float) $row->credited, 2), 'availableCredit' => SupplierCredits::total($store), 'unpaid' => (int) $row->unpaid,
         ]]);
+    }
+
+    public function credits(Request $request, Store $store): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('bills.pay'), 403);
+        $rows = SupplierCredits::available($store)->with('sourceBill')->orderBy('id')->get();
+
+        return response()->json(['data' => $rows->map(fn ($row) => [
+            'id' => $row->id, 'supplierId' => $row->supplier_id, 'sourceBillId' => $row->source_bill_id, 'returnId' => $row->supplier_return_id,
+            'invoiceNumber' => $row->sourceBill->invoice_number, 'amount' => (float) $row->amount, 'available' => (float) $row->available,
+            'createdAt' => $row->created_at->toISOString(),
+        ])]);
+    }
+
+    public function applyCredit(Request $request, Store $store, string $billId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('bills.pay'), 403);
+        $data = $request->validate(['amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'creditId' => ['required', 'ulid']]);
+        $log = CatalogAction::record($request, $store, 'supplier_bill.credited', 'supplier_bill', function () use ($request, $store, $billId, $data) {
+            $bill = $store->supplierBills()->whereKey($billId)->lockForUpdate()->firstOrFail();
+            $credit = SupplierCredit::where('store_id', $store->id)->whereKey($data['creditId'])->lockForUpdate()->firstOrFail();
+            SupplierCredits::apply($store, $credit, $bill, Money::cents($data['amount']), $request->user());
+
+            return [$billId, $data];
+        });
+
+        return response()->json(['data' => $this->billPayload($store->supplierBills()->whereKey($billId)->firstOrFail())], $log->wasRecentlyCreated ? 201 : 200);
     }
 
     public function createBill(Request $request, Store $store): JsonResponse
@@ -181,7 +211,7 @@ class SupplierBillController extends Controller
 
     private function billPayload(SupplierBill $bill): array
     {
-        $bill->loadMissing('payments');
+        $bill->loadMissing(['payments', 'credits.credit.sourceBill']);
 
         return [
             'id' => $bill->id, 'storeId' => $bill->store_id, 'supplierId' => $bill->supplier_id,
@@ -190,6 +220,11 @@ class SupplierBillController extends Controller
             'totalAmount' => $bill->total_amount, 'paidAmount' => $bill->paid_amount, 'creditedAmount' => $bill->credited_amount,
             'remainingAmount' => $bill->remaining_amount, 'dueDate' => $bill->due_date?->format('Y-m-d'),
             'createdAt' => $bill->created_at->toISOString(), 'status' => $bill->status, 'note' => $bill->note,
+            'credits' => $bill->credits->map(fn ($entry) => [
+                'id' => $entry->id, 'creditId' => $entry->supplier_credit_id, 'amount' => (float) $entry->amount, 'createdAt' => $entry->created_at->toISOString(),
+                'invoiceNumber' => $entry->credit->sourceBill->invoice_number, 'returnId' => $entry->credit->supplier_return_id,
+                'purchaseOrderId' => $entry->credit->sourceBill->purchase_order_id,
+            ])->values(),
             'payments' => $bill->payments->map(fn ($payment) => [
                 'id' => $payment->id, 'billId' => $payment->supplier_bill_id, 'amount' => $payment->amount,
                 'paidAt' => $payment->paid_at->toISOString(), 'method' => $payment->method,

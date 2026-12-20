@@ -11,11 +11,11 @@ class PurchaseOrder extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['store_id', 'supplier_id', 'created_by_user_id', 'order_number', 'supplier_name', 'status', 'expected_date', 'estimated_total', 'note', 'sent_at', 'received_at', 'cancelled_at'];
+    protected $fillable = ['revision', 'close_reason', 'store_id', 'supplier_id', 'created_by_user_id', 'order_number', 'supplier_name', 'status', 'expected_date', 'estimated_total', 'note', 'sent_at', 'received_at', 'cancelled_at'];
 
     protected function casts(): array
     {
-        return ['expected_date' => 'date', 'estimated_total' => 'float', 'sent_at' => 'datetime', 'received_at' => 'datetime', 'cancelled_at' => 'datetime'];
+        return ['revision' => 'integer', 'expected_date' => 'date', 'estimated_total' => 'float', 'sent_at' => 'datetime', 'received_at' => 'datetime', 'cancelled_at' => 'datetime'];
     }
 
     public function supplier(): BelongsTo

@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Api\CashSessionController;
 use App\Http\Controllers\Api\HeldOrderClaimController;
+use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\StockCountController;
+use App\Http\Controllers\Api\SupplierBillController;
 use App\Models\CashSession;
 use App\Models\Category;
 use App\Models\HeldOrder;
@@ -138,6 +140,47 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertSame(1, $product->stock_version);
         $this->assertDatabaseCount('stock_movements', 1);
         $this->assertSame(1, DB::table('business_audit_logs')->where('action', 'stock_count.approved')->count());
+    }
+
+    public function test_concurrent_payment_and_supplier_return_share_the_same_outstanding_balance(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MySQL-only concurrency test.');
+        }
+        [$store,$user,,$product] = $this->fixture();
+        $supplier = $store->suppliers()->create(['name' => 'Supplier']);
+        $order = $store->purchaseOrders()->create(['supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'created_by_user_id' => $user->id, 'status' => 'received', 'order_number' => 'PO-000001']);
+        $item = $order->items()->create(['product_id' => $product->id, 'product_name' => $product->name, 'unit' => 'piece', 'ordered_quantity' => 10, 'accepted_quantity' => 10, 'estimated_unit_cost' => 4]);
+        $receipt = $order->receipts()->create(['store_id' => $store->id, 'received_by_user_id' => $user->id, 'idempotency_key' => 'seed', 'request_hash' => str_repeat('a', 64), 'received_at' => now()]);
+        $receipt->items()->create(['product_id' => $product->id, 'purchase_order_item_id' => $item->id, 'accepted_quantity' => 10, 'unit_cost' => 4, 'net_amount' => 40]);
+        $bill = $store->supplierBills()->create(['supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'purchase_order_id' => $order->id, 'purchase_receipt_id' => $receipt->id, 'total_amount' => 40, 'paid_amount' => 0, 'remaining_amount' => 40, 'status' => 'unpaid']);
+        $pay = function () use ($store, $user, $bill): int {
+            $actor = User::findOrFail($user->id);
+            $actor->withAccessToken($actor->createToken('payout', ['bills.pay'])->accessToken->refresh());
+            $request = Request::create('/', 'POST', ['amount' => 15, 'method' => 'transfer']);
+            $request->setUserResolver(fn () => $actor);
+            $request->headers->set('Idempotency-Key', 'pay');
+
+            return app(SupplierBillController::class)->pay($request, Store::findOrFail($store->id), $bill->id)->getStatusCode();
+        };
+        $return = function () use ($store, $user, $order, $item): int {
+            $actor = User::findOrFail($user->id);
+            $actor->withAccessToken($actor->createToken('stock', ['inventory.adjust', 'bills.pay'])->accessToken->refresh());
+            $request = Request::create('/', 'POST', ['reason' => 'Quality', 'items' => [['itemId' => $item->id, 'quantity' => 2]]]);
+            $request->setUserResolver(fn () => $actor);
+            $request->headers->set('Idempotency-Key', 'return');
+
+            return app(PurchaseOrderController::class)->createReturn($request, Store::findOrFail($store->id), $order->id)->getStatusCode();
+        };
+        $codes = Concurrency::driver('process')->run([$pay, $return, $return]);
+        sort($codes);
+        $this->assertSame([200, 201, 201], $codes);
+        $this->assertSame(17.0, $bill->refresh()->remaining_amount);
+        $this->assertSame(15.0, $bill->paid_amount);
+        $this->assertSame(8.0, $bill->credited_amount);
+        $this->assertSame(0.0, $product->refresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('supplier_credits', 1);
     }
 
     public function test_drawer_reads_a_single_snapshot_while_a_cashier_commits(): void

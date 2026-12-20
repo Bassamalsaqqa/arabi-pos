@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class SupplierReturn extends Model
 {
@@ -20,5 +21,10 @@ class SupplierReturn extends Model
     public function items(): HasMany
     {
         return $this->hasMany(SupplierReturnItem::class);
+    }
+
+    public function credit(): HasOne
+    {
+        return $this->hasOne(SupplierCredit::class);
     }
 }

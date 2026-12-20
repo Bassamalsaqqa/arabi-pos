@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\Supplier;
+use App\Models\SupplierReturnItem;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
 
 class PurchaseOrderApiTest extends TestCase
@@ -22,7 +24,7 @@ class PurchaseOrderApiTest extends TestCase
             'store_id' => $store->id, 'name' => 'Cola', 'price' => 3, 'cost' => 1, 'active' => true,
             'track_stock' => true, 'stock_qty' => 0, 'low_stock_threshold' => 2, 'unit' => 'piece', 'product_type' => 'retail_item',
         ]);
-        $order = $this->withToken($token)->postJson('/api/v1/purchase-orders', [
+        $order = $this->withToken($token)->withHeader('Idempotency-Key', 'draft-1')->postJson('/api/v1/purchase-orders', [
             'supplierId' => $supplier->id, 'items' => [['productId' => $product->id, 'quantity' => 10, 'unitCost' => 1.5]],
         ])->assertCreated()->assertJsonPath('data.status', 'draft')->assertJsonPath('data.orderNumber', 'PO-000001')->json('data');
         $this->withToken($token)->postJson("/api/v1/purchase-orders/{$order['id']}/send")->assertOk()->assertJsonPath('data.status', 'sent');
@@ -66,7 +68,7 @@ class PurchaseOrderApiTest extends TestCase
             'store_id' => $store->id, 'name' => 'Bread', 'price' => 2, 'cost' => 1, 'active' => true,
             'track_stock' => true, 'stock_qty' => 0, 'low_stock_threshold' => 1, 'unit' => 'piece', 'product_type' => 'retail_item',
         ]);
-        $order = $this->withToken($token)->postJson('/api/v1/purchase-orders', [
+        $order = $this->withToken($token)->withHeader('Idempotency-Key', 'draft-1')->postJson('/api/v1/purchase-orders', [
             'supplierId' => $supplier->id, 'items' => [['productId' => $product->id, 'quantity' => 5, 'unitCost' => 1]],
         ])->assertCreated()->json('data');
         $this->withToken($token)->postJson("/api/v1/purchase-orders/{$order['id']}/send")->assertOk();
@@ -89,6 +91,209 @@ class PurchaseOrderApiTest extends TestCase
             ])->assertUnprocessable();
         $this->withToken($token)->getJson('/api/v1/purchase-orders')->assertOk()->assertJsonCount(1, 'data');
         $this->assertDatabaseMissing('purchase_orders', ['store_id' => $foreign->id]);
+    }
+
+    public function test_credit_reduces_outstanding_without_making_a_payment_or_moving_cash(): void
+    {
+        [$store, $product, $path, $line] = $this->purchase(10);
+        $receipt = $this->receive($path, $line, 10, 4, '101');
+        $bill = $store->supplierBills()->sole();
+        $this->withHeader('Idempotency-Key', 'transfer')->postJson("/api/v1/supplier-bills/{$bill->id}/payments", ['method' => 'transfer', 'amount' => 15])->assertCreated();
+        $payload = $this->returnItems($line, $receipt['items'][0]['id'] ?? null, 2);
+        $this->withHeader('Idempotency-Key', 'ret-101')->postJson("$path/returns", $payload)->assertCreated();
+        $this->assertEquals(8, $product->fresh()->stock_qty);
+        $this->assertEquals(17, $bill->fresh()->remaining_amount);
+        $this->postJson("$path/returns", $payload)->assertOk()->assertJsonPath('data.receipts.0.bill.creditedAmount', 8)
+            ->assertJsonPath('data.receipts.0.bill.paidAmount', 15)->assertJsonPath('data.receipts.0.bill.totalAmount', 40);
+        $payload['items'][0]['quantity'] = 1;
+        $this->postJson("$path/returns", $payload)->assertUnprocessable();
+        $this->assertDatabaseCount('cash_drawer_events', 0);
+        $this->assertDatabaseCount('supplier_bill_payments', 1);
+        $this->assertDatabaseCount('supplier_credit_applications', 1);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->withHeader('Idempotency-Key', 'next')->postJson("/api/v1/supplier-bills/{$bill->id}/payments", ['amount' => 18, 'method' => 'card'])->assertUnprocessable();
+        $this->postJson("/api/v1/supplier-bills/{$bill->id}/payments", ['amount' => 17, 'method' => 'card'])->assertCreated()->assertJsonPath('data.paidAmount', 32)->assertJsonPath('data.remainingAmount', 0);
+    }
+
+    public function test_later_delivery_never_reprices_a_return_and_over_return_has_no_effect(): void
+    {
+        [$store, $product, $path, $line] = $this->purchase(12);
+        $first = $this->receive($path, $line, 10, 4, 'A');
+        $this->travel(1)->second();
+        $this->receive($path, $line, 2, 6, 'B');
+        $id = $first['items'][0]['id'] ?? null;
+        $this->withHeader('Idempotency-Key', 'ret')->postJson("$path/returns", $this->returnItems($line, $id, 2))->assertCreated()
+            ->assertJsonPath('data.returns.0.items.0.unitCost', 4)->assertJsonPath('data.returns.0.items.0.amount', 8);
+        $this->assertEquals(6, $product->fresh()->cost);
+        $this->assertDatabaseHas('stock_movements', ['reason' => 'supplier_return', 'unit_cost_snapshot' => 4]);
+        $this->assertDatabaseHas('supplier_bills', ['invoice_number' => 'A', 'credited_amount' => 8, 'remaining_amount' => 32]);
+        $this->assertDatabaseHas('supplier_bills', ['invoice_number' => 'B', 'credited_amount' => 0, 'remaining_amount' => 12]);
+        foreach ([[$id, 9], [null, 1], ['bogus', 1]] as [$source,$qty]) {
+            $this->withHeader('Idempotency-Key', 'ret-fail')->postJson("$path/returns", $this->returnItems($line, $source, $qty))->assertUnprocessable();
+        }
+        $this->assertEquals(10, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('supplier_credits', 1);
+        $this->assertDatabaseCount('supplier_returns', 1);
+        $this->assertDatabaseCount('supplier_return_items', 1);
+    }
+
+    public function test_zero_cost_unbilled_and_fractional_returns_keep_their_source(): void
+    {
+        [, $product, $path, $line] = $this->purchase(0.3, 'kg');
+        $receipt = $this->receive($path, $line, 0.3, 0);
+        foreach ([0.1, 0.2] as $i => $quantity) {
+            $this->withHeader('Idempotency-Key', "ret-$i")->postJson("$path/returns", $this->returnItems($line, $receipt['items'][0]['id'] ?? null, $quantity))
+                ->assertCreated()->assertJsonPath("data.returns.$i.items.0.unitCost", 0)->assertJsonPath("data.returns.$i.items.0.amount", 0);
+        }
+        $this->assertEquals(0, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('supplier_credits', 0);
+        $this->assertDatabaseCount('supplier_bills', 0);
+    }
+
+    public function test_net_discount_returns_round_cumulatively_and_an_excess_credit_can_only_pay_the_same_supplier_once(): void
+    {
+        [$store, , $path,$line] = $this->purchase(3);
+        $receipt = $this->receive($path, $line, 3, 1, 'C', 2);
+        $bill = $store->supplierBills()->sole();
+        $this->assertEquals(1, $bill->total_amount);
+        $this->withHeader('Idempotency-Key', 'card')->postJson("/api/v1/supplier-bills/{$bill->id}/payments", ['method' => 'card', 'amount' => 0.5])->assertCreated();
+        foreach ([0.33, 0.34, 0.33] as $i => $amount) {
+            $this->withHeader('Idempotency-Key', "return-$i")->postJson("$path/returns", $this->returnItems($line, $receipt['items'][0]['id'], 1))
+                ->assertCreated()->assertJsonPath("data.returns.$i.items.0.amount", $amount);
+        }
+        $this->assertDatabaseHas('supplier_bills', ['id' => $bill->id, 'credited_amount' => 0.5, 'paid_amount' => 0.5, 'remaining_amount' => 0]);
+        $this->getJson('/api/v1/supplier-bills/totals')->assertOk()->assertJsonPath('data.availableCredit', 0.5);
+        $credits = $this->getJson('/api/v1/supplier-credits')->assertOk()->assertJsonCount(2, 'data')->json('data');
+        $credit = collect($credits)->firstWhere('available', 0.33);
+        $other = Supplier::create(['store_id' => $store->id, 'name' => 'Other']);
+        foreach ([$other->id, $bill->supplier_id] as $supplier) {
+            $new = $this->withHeader('Idempotency-Key', "bill-$supplier")->postJson('/api/v1/supplier-bills', ['supplierId' => $supplier, 'totalAmount' => 5])->assertCreated()->json('data.id');
+            $data = ['creditId' => $credit['id'], 'amount' => 0.33];
+            $url = "/api/v1/supplier-bills/$new/credits";
+            $this->withHeader('Idempotency-Key', 'use-credit');
+            if ($supplier === $other->id) {
+                $this->postJson($url, $data)->assertUnprocessable();
+
+                continue;
+            }
+            $this->postJson($url, $data)->assertCreated()->assertJsonPath('data.remainingAmount', 4.67);
+            $this->postJson($url, $data)->assertOk()->assertJsonPath('data.paidAmount', 0)->assertJsonPath('data.credits.0.amount', 0.33);
+            $this->withHeader('Idempotency-Key', 'again')->postJson($url, $data)->assertUnprocessable();
+        }
+        $this->getJson('/api/v1/supplier-bills/totals')->assertOk()->assertJsonPath('data.availableCredit', 0.17);
+        $this->assertDatabaseCount('supplier_bill_payments', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 0);
+    }
+
+    public function test_draft_replay_update_cancel_and_summary_stay_scoped(): void
+    {
+        [$store,$product,$path,$line,$draft] = $this->purchase(3, send: false);
+        $this->postJson('/api/v1/purchase-orders', $draft)->assertOk();
+        $this->getJson('/api/v1/purchase-orders?summary=1')->assertOk()->assertJsonCount(1, 'data.rows')->assertJsonMissingPath('data.rows.0.receipts');
+        $draft['items'][0]['quantity'] = 0.5;
+        $this->withHeader('Idempotency-Key', 'bad')->patchJson($path, $draft)->assertUnprocessable();
+        $draft['items'][0]['quantity'] = 4;
+        $this->withHeader('Idempotency-Key', 'good')->patchJson($path, $draft)->assertOk()->assertJsonPath('data.items.0.orderedQuantity', 4);
+        $this->patchJson($path, $draft)->assertOk();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.items.0.productNameAr', 'قهوة');
+        $this->postJson("$path/cancel")->assertOk()->assertJsonPath('data.status', 'cancelled');
+        $this->postJson("$path/cancel")->assertOk();
+        $this->postJson("$path/send")->assertConflict();
+        $this->assertDatabaseCount('purchase_orders', 1);
+        [, $other] = $this->merchant('another');
+        Auth::forgetGuards();
+        $this->withToken($other)->getJson($path)->assertNotFound();
+        $user = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Staff', 'username' => 'staff', 'password' => 'password123', 'active' => true]);
+        $user->stores()->attach($store->id, ['role' => 'cashier']);
+        $cashier = $this->postJson('/api/v1/auth/login', ['companyCode' => 'po-main', 'username' => 'staff', 'password' => 'password123'])->json('data.token');
+        Auth::forgetGuards();
+        foreach (['/api/v1/purchase-orders', $path, '/api/v1/supplier-credits'] as $endpoint) {
+            $this->withToken($cashier)->getJson($endpoint)->assertForbidden();
+        }
+    }
+
+    public function test_rejects_invalid_receipts_and_ordered_units_without_leaving_any_writes(): void
+    {
+        [$store,$product,$path,$line] = $this->purchase(5);
+        $row = ['itemId' => $line, 'acceptedQuantity' => 1, 'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0, 'unitCost' => 4];
+        $this->withHeader('Idempotency-Key', 'bad');
+        foreach ([['items' => [array_replace($row, ['acceptedQuantity' => 0.5])]], ['items' => [array_replace($row, ['backorderedQuantity' => 5])]], ['items' => [$row, $row]], ['items' => [$row], 'discountAmount' => 5], ['items' => [$row], 'billTotal' => 2, 'createBill' => true, 'supplierInvoiceNumber' => '1']] as $input) {
+            $this->postJson("$path/receipts", $input)->assertUnprocessable();
+        }
+        $product->update(['track_stock' => false]);
+        $this->postJson("$path/receipts", ['items' => [$row]])->assertUnprocessable();
+        $this->assertDatabaseCount('purchase_receipt_items', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $product->update(['track_stock' => true]);
+        $this->receive($path, $line, 1, 4, 'same');
+        $this->withHeader('Idempotency-Key', 'second')->postJson("$path/receipts", ['items' => [$row], 'createBill' => true, 'supplierInvoiceNumber' => 'same'])->assertUnprocessable();
+        $this->postJson("$path/cancel")->assertConflict();
+        $this->assertEquals(1, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('supplier_bills', 1);
+    }
+
+    public function test_two_identical_deliveries_can_coexist_and_closing_a_shortage_preserves_stock_and_bills(): void
+    {
+        [$store,$product,$path,$line] = $this->purchase(10);
+        $first = $this->receive($path, $line, 2, 3, '100');
+        $row = ['itemId' => $line, 'acceptedQuantity' => 2, 'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0, 'unitCost' => 3];
+        $this->withHeader('Idempotency-Key', 'r2')->postJson("$path/receipts", ['items' => [$row], 'expectedRevision' => 2])->assertConflict();
+        $this->postJson("$path/receipts", ['items' => [$row], 'expectedRevision' => 3])->assertCreated();
+        $this->postJson("$path/receipts", ['items' => [$row], 'expectedRevision' => 3])->assertOk();
+        $this->withHeader('Idempotency-Key', 'r3')->postJson("$path/receipts", ['items' => [$row], 'expectedRevision' => 4])->assertCreated();
+        $this->postJson("$path/close")->assertUnprocessable();
+        $this->postJson("$path/close", ['reason' => 'No more available', 'expectedRevision' => 5])->assertOk()->assertJsonPath('data.status', 'closed');
+        $this->withHeader('Idempotency-Key', 'r4')->postJson("$path/receipts", ['items' => [$row]])->assertConflict();
+        $this->assertEquals(6, $product->fresh()->stock_qty);
+        $this->postJson("$path/returns", $this->returnItems($line, $first['items'][0]['id'], 1))->assertCreated();
+        $this->assertEquals(5, $product->fresh()->stock_qty);
+        $this->assertEquals(3, $store->supplierBills()->sole()->remaining_amount);
+        $this->assertDatabaseCount('purchase_receipts', 3);
+    }
+
+    public function test_unlinked_historical_returns_cannot_be_credited_against_an_arbitrary_delivery(): void
+    {
+        [$store,$product,$path,$line] = $this->purchase(5);
+        $first = $this->receive($path, $line, 2, 3, 'first');
+        $this->receive($path, $line, 3, 2, 'second');
+        $payload = $this->returnItems($line, $first['items'][0]['id'], 1);
+        $this->withHeader('Idempotency-Key', 'one')->postJson("$path/returns", $payload)->assertCreated();
+        SupplierReturnItem::query()->update(['purchase_receipt_item_id' => null, 'amount' => null]);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.receipts.0.items.0.returnableQuantity', null)
+            ->assertJsonPath('data.receipts.1.items.0.returnableQuantity', null);
+        $this->withHeader('Idempotency-Key', 'two')->postJson("$path/returns", $payload)->assertUnprocessable();
+        $this->assertEquals(4, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('supplier_returns', 1);
+    }
+
+    private function purchase(float $quantity, string $unit = 'piece', bool $send = true): array
+    {
+        [$store,$token] = $this->merchant();
+        $supplier = Supplier::create(['store_id' => $store->id, 'name' => 'Supplier']);
+        $product = Product::create(['store_id' => $store->id, 'name' => 'Coffee', 'name_ar' => 'قهوة', 'price' => 8, 'cost' => 3, 'active' => true, 'track_stock' => true, 'stock_qty' => 0, 'low_stock_threshold' => 0, 'unit' => $unit, 'product_type' => 'retail_item']);
+        $draft = ['supplierId' => $supplier->id, 'items' => [['productId' => $product->id, 'quantity' => $quantity, 'unitCost' => 3]]];
+        $order = $this->withToken($token)->withHeader('Idempotency-Key', 'draft')->postJson('/api/v1/purchase-orders', $draft)->assertCreated()->json('data');
+        $path = '/api/v1/purchase-orders/'.$order['id'];
+        if ($send) {
+            $this->postJson("$path/send")->assertOk();
+        }
+
+        return [$store, $product, $path, $order['items'][0]['id'], $draft];
+    }
+
+    private function receive(string $path, string $line, float $qty, float $cost, ?string $invoice = null, float $discount = 0): array
+    {
+        $payload = ['supplierInvoiceNumber' => $invoice, 'createBill' => $invoice !== null, 'discountAmount' => $discount, 'items' => [[
+            'itemId' => $line, 'acceptedQuantity' => $qty, 'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0, 'unitCost' => $cost,
+        ]]];
+        $response = $this->withHeader('Idempotency-Key', 'receive-'.$invoice)->postJson("$path/receipts", $payload)->assertCreated()->json('data.receipts');
+
+        return end($response);
+    }
+
+    private function returnItems(string $line, ?string $source, float $qty): array
+    {
+        return ['reason' => 'Quality', 'items' => [['itemId' => $line, 'receiptItemId' => $source, 'quantity' => $qty]]];
     }
 
     private function merchant(string $suffix = 'main'): array
