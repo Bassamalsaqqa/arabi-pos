@@ -8,6 +8,6 @@ export function useTicketCustomer(id?: string) {
     queryKey: ["customers", "ticket", store?.id, id],
     queryFn: async () => (await api.customerDebts.listCustomers({ picker: true, id }))[0] ?? null,
     enabled: !!id && !!store?.id,
-    staleTime: 0,
+    staleTime: 0, refetchOnWindowFocus: "always",
   });
 }

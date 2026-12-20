@@ -1,4 +1,4 @@
-import type { DiscountInput, OrderItemModifier, PaymentMethod, Product } from "@/types";
+import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product } from "@/types";
 import { fitsUnit } from "@/utils/numbers";
 import type { CartLine, PosCartSnapshot } from "../types";
 
@@ -119,6 +119,32 @@ type CheckoutPolicy = {
   cardConfirmed?: boolean;
 };
 
+export function accountLimits(customer?: Customer | null) {
+  return {
+    availableCredit: customer?.storeCreditBalance ?? 0,
+    debtCapacity: !customer ? 0 : customer.creditLimit == null ? Number.MAX_SAFE_INTEGER / 100
+      : Math.max(0, cents(customer.creditLimit) - cents(customer.totalDebt)) / 100,
+  };
+}
+
+export function accountIssue(payments: PosCartSnapshot["payments"], customerId?: string,
+  policy?: Pick<CheckoutPolicy, "availableCredit" | "debtCapacity">) {
+  let credit = 0;
+  let debt = 0;
+  let account = customerId;
+  for (const payment of payments) {
+    if (hasDebtCustomerRequirement(payment.method, payment.customerId ?? customerId)) return "customer";
+    if (payment.customerId) {
+      if (account && payment.customerId !== account) return "customer";
+      account = payment.customerId;
+    }
+    if (payment.method === "store_credit") credit += cents(payment.amount);
+    if (payment.method === "debt") debt += cents(payment.amount);
+  }
+  if (policy && credit > cents(policy.availableCredit ?? 0)) return "store_credit";
+  if (policy && debt > cents(policy.debtCapacity ?? 0)) return "debt";
+}
+
 function validAmount(amount: number) {
   return Number.isFinite(amount) && amount >= 0 && amount <= 9999999999.99 && cents(amount) / 100 === amount;
 }
@@ -145,21 +171,14 @@ export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boole
     if (paymentMethod === "card" && policy && !policy.cardConfirmed) return false;
     tenders.push({ method: paymentMethod, amount: remainder, customerId, terminalConfirmed: policy?.cardConfirmed });
   }
-  const customers = new Set(customerId ? [customerId] : []);
-  let credit = 0;
-  let debt = 0;
+  if (accountIssue(tenders, customerId, policy)) return false;
   for (const tender of tenders) {
     if (policy && !policy.enabled.includes(tender.method)) return false;
     if (policy && tender.method === "card" && !tender.terminalConfirmed) return false;
     if (tender.method === "cash" && tender.tenderedAmount != null
       && (!validAmount(tender.tenderedAmount) || !validAmount(tender.changeAmount ?? 0)
         || cents(tender.tenderedAmount) - cents(tender.amount) !== cents(tender.changeAmount ?? 0))) return false;
-    if (!validAmount(tender.amount) || !tender.amount || hasDebtCustomerRequirement(tender.method, tender.customerId ?? customerId)) return false;
-    if (tender.customerId) customers.add(tender.customerId);
-    if (tender.method === "store_credit") credit += cents(tender.amount);
-    if (tender.method === "debt") debt += cents(tender.amount);
+    if (!validAmount(tender.amount) || !tender.amount) return false;
   }
-  if (customers.size > 1) return false;
-  if (policy && (credit > cents(policy.availableCredit ?? 0) || debt > cents(policy.debtCapacity ?? 0))) return false;
   return paymentTotal(tenders) === total;
 }

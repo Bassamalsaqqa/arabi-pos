@@ -15,6 +15,7 @@ import type { PosCart } from "../hooks/usePosCart";
 import type { CartLine } from "../types";
 import { NumericKeypad } from "./NumericKeypad";
 import { DiscountDialog } from "./DiscountDialog";
+import { TicketAccountWarning } from "./CustomerPicker";
 import { PaymentDialog } from "./PaymentDialog";
 
 interface CartPanelProps {
@@ -47,7 +48,7 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
   const hasCash = cart.enabled.includes("cash");
   const disabledMethod = cart.payments.find(p => !cart.enabled.includes(p.method))?.method ??
     (!hasCash && cart.paidCash ? "cash" : undefined);
-  const takePayment = acceptTender && !disabledMethod;
+  const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
   const canClear = !locked && count > 0;
@@ -121,7 +122,17 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
         })}
         {cart.undo && <Button disabled={busy} variant="outline" className="sticky bottom-1 mx-auto flex min-h-11" onClick={cart.undo}><Undo2 />{t("pos.undoRemove")}</Button>}
         {cart.note && <p className="px-3 py-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{cart.note}</p>}
-        {cart.locked && <p className="px-3 py-2 text-sm">{t("pos.split.paid")} <bdi>{money(cart.paidSoFar)}</bdi> · {t("common.total")} <bdi>{money(cart.total)}</bdi></p>}
+        {cart.customerId && <div className="sticky bottom-0 flex items-center gap-2 border-t bg-background px-3 py-1 text-sm">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 break-words font-medium">
+            <bdi>{cart.customer.data?.name ?? t("pos.selectCustomer")}</bdi>
+            {cart.customer.data?.phone && <bdi dir="ltr" className="num text-muted-foreground">{cart.customer.data.phone}</bdi>}
+          </div>
+          {!locked && <Button variant="ghost" className="min-h-11" onClick={() => cart.setCustomerId()}>{t("pos.detachCustomer")}</Button>}
+        </div>}
+        {cart.locked && <div className="flex flex-wrap gap-x-3 gap-y-1 px-3 py-2 text-sm">
+          {cart.payments.map((p, i) => <span key={i}>{t(`receipt.method.${p.method}`)} <bdi>{money(p.amount)}</bdi></span>)}
+          <span className="font-medium">{t("common.total")} <bdi>{money(cart.total)}</bdi></span>
+        </div>}
       </div>
 
       <div className="till-payment">
@@ -135,6 +146,7 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
             <bdi className="num" data-testid="change-due">{cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}</bdi>
           </div>
         </div>
+        {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
         {disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
         {(hasCash || cart.paidCash) && cart.remainingDue > 0 && <>
           <div className="till-cash">
@@ -150,7 +162,7 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
             <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => setDialog("cash")}>{t("pos.clearTender")}</Button>}
           {!disabledMethod && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
-              <button key={amount} type="button" className="cash-chip" disabled={!acceptTender}
+              <button key={amount} type="button" className="cash-chip" disabled={!takePayment}
                 aria-pressed={cart.cashReceived === amount} onClick={() => cart.setCashReceived(amount)}>
                 {index === 0 ? (locale === "ar" ? "بالضبط" : "Exact amount") : <bdi className="num">{money(amount)}</bdi>}
               </button>)}

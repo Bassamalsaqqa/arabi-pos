@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { DiscountInput, OrderItemModifier, PaymentMethod, Product, StoreSettings } from "@/types";
+import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product, StoreSettings } from "@/types";
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
 import { acceptedKey, completed, completionKey, hasTender, loadDraft, pendingCheckout, pendingHold, saveDraft, type TicketDraft } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
-  addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
+  accountIssue, accountLimits, addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
   cartSubtotal, cartTotal, removeCartLine, updateLineQuantity,
 } from "../utils/cart";
 import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
@@ -54,7 +54,11 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   useLayoutEffect(() => {
     if (otherPayment) void checkClosedTerminal(scope).catch(() => setStorageFailed(true));
   }, [scope, otherPayment]);
-  const { lines, orderDiscount, customerId, payments, cashText } = draft;
+  const { lines, orderDiscount, payments, cashText } = draft;
+  // A customer chosen for one part follows that part. Only an explicit ticket
+  // assignment (including a resumed hold) survives removing the last such part.
+  const paymentCustomer = payments.find(p => p.customerId)?.customerId;
+  const customerId = draft.customerId ?? paymentCustomer;
   const enabled = useMemo(() => paymentOptions(settings), [settings]);
   const customer = useTicketCustomer(customerId);
   const subtotal = useMemo(() => cartSubtotal(lines), [lines]);
@@ -66,13 +70,13 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const locked = payments.length > 0;
   const paidCash = !!cashText;
   const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
-  const snapshot: PosCartSnapshot = { ...draft, paymentMethod: "cash", cashReceived, changeDue };
-  const policy = {
-    enabled, availableCredit: customer.data?.storeCreditBalance ?? 0,
-    debtCapacity: !customer.data ? 0 : customer.data.creditLimit == null ? Number.MAX_SAFE_INTEGER
-      : Math.max(0, cents(customer.data.creditLimit) - cents(customer.data.totalDebt)) / 100,
-  };
-  const canComplete = draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && (!customerId || !!customer.data)
+  const snapshot: PosCartSnapshot = { ...draft, customerId, paymentMethod: "cash", cashReceived, changeDue };
+  const policy = { enabled, ...accountLimits(customer.data) };
+  const checkingAccount = !!customerId && (customer.isPending || customer.isFetching);
+  const issue = customerId && (!customer.isSuccess || customer.data?.id !== customerId)
+    ? "customer" : accountIssue(payments, customerId, policy);
+  const accountBlocked = checkingAccount || !!issue;
+  const canComplete = draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && !accountBlocked
     && canCompleteCart(snapshot, !!sessionId, policy);
 
   useLayoutEffect(() => {
@@ -152,16 +156,19 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       return "storage" as const;
     }
   };
-  const addSplitPayment = (payment: PendingPayment, checkpoint = false) => {
+  const addSplitPayment = (payment: PendingPayment, checkpoint = false, selected?: Customer | null) => {
+    const recordingCard = payment.method === "card" && payment.terminalConfirmed && !checkpoint;
+    if (accountBlocked && !recordingCard) return false;
     if (!canEdit() || !enabled.includes(payment.method) || paidCash || payment.amount <= 0 || payment.amount > remainingDue
       || !Number.isFinite(payment.amount) || cents(payment.amount) / 100 !== payment.amount
       || (payment.method === "card" && !payment.terminalConfirmed)
       || (payments.length >= 9 && payment.amount < remainingDue) || payments.length >= 10) return false;
-    const applied = payments.filter(p => p.method === payment.method).reduce((sum, p) => sum + cents(p.amount), 0) + cents(payment.amount);
-    if ((payment.method === "debt" || payment.method === "store_credit")
-      && (!customer.data || payment.customerId !== customer.data.id
-        || applied > cents(payment.method === "debt" ? policy.debtCapacity : policy.availableCredit))) return false;
-    return persistPayment({ payments: [...draft.payments, payment], cashText: "" }, checkpoint);
+    const next = [...payments, payment];
+    if (payment.method === "debt" || payment.method === "store_credit") {
+      const recipient = customerId ? customer.data : selected;
+      if (!recipient || payment.customerId !== recipient.id || accountIssue(next, recipient.id, accountLimits(recipient))) return false;
+    }
+    return persistPayment({ payments: next, cashText: "" }, checkpoint);
   };
   const beginRemoval = (index: number) => {
     if (!canEdit() || !payments[index]) return false;
@@ -180,7 +187,8 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
 
   return {
     scope, otherPayment, lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
-    changeDue, canComplete, stale, snapshot, enabled, customer, policy, locked, paidCash, cashText, sessionChanged,
+    changeDue, canComplete, stale, snapshot, enabled, customer, locked, paidCash, cashText, sessionChanged,
+    accountBlocked, checkingAccount, accountIssue: issue,
     note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
     setNote: (note: string) => mutate(() => ({ note })),
     addProduct: (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, code?: string, choseProduct = false) => editLines(current => addProductLine(current, product, modifiers, quantity, code, choseProduct)),
@@ -195,13 +203,14 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     applyLineDiscount: (key: string, value?: DiscountInput) => editLines(current => current.map(line =>
       line.key === key ? { ...line, discount: value } : line)),
     setCashReceived: (value: number | string) => {
+      if (accountBlocked && value !== "") return;
       try { if (!canTakeTender(scope, draft.commandId)) return; }
       catch { setStorageFailed(true); return; }
       setPrevious(undefined);
       mutate(() => ({ cashText: typeof value === "string" ? moneyText(value) : value.toFixed(2) }));
     },
     setCustomerId: (id?: string) => {
-      if (!payments.some(p => p.customerId)) mutate(() => ({ customerId: id }));
+      if (!paymentCustomer && !paidCash && !locked) mutate(() => ({ customerId: id }));
     },
     addSplitPayment, pendingRemoval: draft.pendingRemoval, beginRemoval, finishRemoval,
     acceptSession: () => {

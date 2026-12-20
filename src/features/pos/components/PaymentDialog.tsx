@@ -12,9 +12,10 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { readMoney } from "@/utils/numbers";
 import type { PaymentMethod } from "@/types";
 import type { PosCart } from "../hooks/usePosCart";
-import { cents } from "../utils/cart";
+import { accountIssue, accountLimits, cents } from "../utils/cart";
+import { useTicketCustomer } from "../hooks/useTicketCustomer";
 import { unconfirmed } from "../types";
-import { CustomerPicker } from "./CustomerPicker";
+import { CustomerPicker, TicketAccountWarning } from "./CustomerPicker";
 import { TerminalConfirmation } from "./TerminalConfirmation";
 
 const icons = { cash: Banknote, card: CreditCard, debt: UserRound, store_credit: Wallet };
@@ -22,6 +23,11 @@ const icons = { cash: Banknote, card: CreditCard, debt: UserRound, store_credit:
 export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { cardApproval?: CardApproval; cart: PosCart; close: () => void; acceptTender: boolean }) {
   const { t } = useI18n();
   const money = useMoney();
+  const [selectedId, setSelectedId] = useState<string>();
+  const [linking, setLinking] = useState(false);
+  const accountId = cart.customerId ?? selectedId;
+  const customer = useTicketCustomer(accountId);
+  const selected = customer.isSuccess && !customer.isFetching && customer.data?.id === accountId ? customer.data : null;
   const [method, setMethod] = useState<PaymentMethod>(cart.enabled.find(m => m !== "cash") ?? "cash");
   const [terminal, setTerminal] = useState(unconfirmed);
   const [draft, setDraft] = useState(cart.remainingDue.toFixed(2));
@@ -35,24 +41,26 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
   useEffect(() => openTender(cart.scope, initial, setAccess), [cart.scope, initial]);
   const amount = readMoney(draft) ?? 0;
   const customerMethod = method === "debt" || method === "store_credit";
-  const applied = cart.payments.filter(p => p.method === method).reduce((sum, p) => sum + cents(p.amount), 0);
-  const exceeds = customerMethod && !!cart.customer.data
-    && applied + cents(amount) > cents(method === "debt" ? cart.policy.debtCapacity : cart.policy.availableCredit);
+  const exceeds = customerMethod && selected && accountIssue(
+    [...cart.payments, { method, amount, customerId: selected.id }], selected.id, accountLimits(selected));
   const needsApproval = method === "card" && cardApproval && !terminal.terminalConfirmed && !cardApproval.allows(amount);
   const exclusive = !!access && !cart.otherPayment && !cart.stale;
   const confirmed = method === "card" && terminal.terminalConfirmed;
-  const eligible = exclusive && remove === undefined && acceptTender && amount > 0 && amount <= cart.remainingDue && !exceeds && (!customerMethod || !!cart.customer.data)
+  const eligible = exclusive && remove === undefined && acceptTender && !linking && amount > 0 && amount <= cart.remainingDue
+    && !exceeds && (!(customerMethod || cart.customerId) || !!selected)
     && cart.enabled.includes(method)
     && cart.payments.length < 10 && (cart.payments.length < 9 || amount === cart.remainingDue);
-  const valid = eligible && (method !== "card" || terminal.terminalConfirmed);
+  // A payment already approved on the terminal must remain recordable even if a
+  // background account refresh later blocks collecting any further funds.
+  const valid = confirmed ? exclusive : eligible && method !== "card";
   const savePayment = (proof = terminal, checkpoint = false) => {
-    if (!eligible || (method === "card" && !proof.terminalConfirmed)) return;
+    if ((!eligible && !(exclusive && confirmed && !checkpoint)) || (method === "card" && !proof.terminalConfirmed)) return;
     const accepted = cart.addSplitPayment({
       method, amount,
-      ...(customerMethod ? { customerId: cart.customerId } : {}),
+      ...(customerMethod ? { customerId: selected?.id } : {}),
       ...(method === "cash" ? { tenderedAmount: amount, changeAmount: 0 } : {}),
       ...(method === "card" ? { ...proof, terminalReference: proof.terminalReference.trim() || undefined } : {}),
-    }, checkpoint);
+    }, checkpoint, selected);
     if (accepted === true) {
       setFailed(false);
       if (!checkpoint) close();
@@ -65,6 +73,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
       else setFailed("storage");
       return;
     }
+    if (reversed) setSelectedId(undefined);
     if (reversed) setDraft(((cents(cart.remainingDue) + cents(removing.amount)) / 100).toFixed(2));
     setRetryRemoval(false);
     setFailed(false);
@@ -91,6 +100,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
             </div>)}
           </div>}
           {access === undefined ? <p role="status">{t("pos.savingTerminal")}</p>
+            : access && cart.accountBlocked ? <TicketAccountWarning cart={cart} />
             : (!access || !acceptTender) && <p role="alert" className="text-sm font-medium text-warning">{t(!access || cart.otherPayment ? "pos.finishOtherTab" : "pos.blockedPayment")}</p>}
           {confirmed && !failed && <p role="status" className="text-sm font-medium">{t("pos.cardPending")} <bdi>{terminal.terminalReference}</bdi></p>}
           {failed && <p role="alert" className="text-sm text-destructive">{t(failed === "storage" ? "pos.storageFailed" : "pos.checkPayment")}</p>}
@@ -99,35 +109,43 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
               {cart.enabled.map(key => {
                 const Icon = icons[key];
                 return <Button key={key} variant="outline" aria-pressed={method === key} className="h-12 justify-start aria-pressed:border-primary aria-pressed:bg-primary/10"
-                  onClick={() => { setMethod(key); setTerminal(unconfirmed); setFailed(false); }}>
+                  onClick={() => { setMethod(key); setTerminal(unconfirmed); setFailed(false); setSelectedId(undefined); setLinking(false); }}>
                   <Icon />{t(`receipt.method.${key}`)}
                 </Button>;
               })}
             </div>
-            {customerMethod && (cart.customerId && !cart.customer.data
-              ? cart.customer.isPending ? <p role="status">{t("common.loading")}</p>
-                : <Button variant="outline" onClick={() => cart.setCustomerId()}>{t("pos.checkCredit")}</Button>
-              : <CustomerPicker customer={cart.customer.data} locked={cart.payments.some(p => !!p.customerId)} onChange={c => cart.setCustomerId(c?.id)} />)}
-            <div className="space-y-1.5">
-              <Label htmlFor="split-amount">{t("pos.split.amount")}</Label>
-              <AmountInput id="split-amount" className="h-12 text-xl font-bold" value={draft}
-                onFocus={e => e.target.select()} onValueChange={next => { setDraft(next); setTerminal(unconfirmed); setFailed(false); }} />
-              <p className="text-sm text-muted-foreground">{t("pos.partsExact")}</p>
-            </div>
-            {method === "card" && access && (acceptTender || terminal.terminalConfirmed) && !needsApproval && <TerminalConfirmation value={terminal} onChange={next => {
-              if (next.terminalConfirmed && !eligible) {
-                setFailed("payment");
-                return;
-              }
-              setTerminal(next);
-              if (next.terminalConfirmed) savePayment(next, true);
-            }} />}
-            {(amount > cart.remainingDue || exceeds) && <p className="text-sm text-destructive" role="alert">{t(exceeds ? "pos.checkCredit" : "pos.checkPayment")}</p>}
+            {!customerMethod && !cart.customerId && !cart.locked && !linking &&
+              <Button variant="ghost" className="min-h-11" onClick={() => setLinking(true)}><UserRound />{t("pos.linkCustomer")}</Button>}
+            {(customerMethod || linking || !!cart.customerId) && (accountId && !selected
+              ? customer.isPending || customer.isFetching ? <p role="status">{t("common.loading")}</p>
+                : !cart.customerId && <Button variant="outline" onClick={() => setSelectedId(undefined)}>{t("pos.checkCredit")}</Button>
+              : <CustomerPicker customer={selected} locked={!!cart.customerId} onChange={c => setSelectedId(c?.id)} />)}
+            {!linking && <>
+              <div className="space-y-1.5">
+                <Label htmlFor="split-amount">{t("pos.split.amount")}</Label>
+                <AmountInput id="split-amount" className="h-12 text-xl font-bold" value={draft}
+                  onFocus={e => e.target.select()} onValueChange={next => { setDraft(next); setTerminal(unconfirmed); setFailed(false); }} />
+                <p className="text-sm text-muted-foreground">{t("pos.partsExact")}</p>
+              </div>
+              {method === "card" && (eligible || confirmed) && !needsApproval && <TerminalConfirmation value={terminal} onChange={next => {
+                if (next.terminalConfirmed && !eligible) {
+                  setFailed("payment");
+                  return;
+                }
+                setTerminal(next);
+                if (next.terminalConfirmed) savePayment(next, true);
+              }} />}
+              {!cart.accountBlocked && (amount > cart.remainingDue || exceeds) && <p className="text-sm text-destructive" role="alert">{t(exceeds ? "pos.checkCredit" : "pos.checkPayment")}</p>}
+            </>}
           </fieldset>}
         </div>
         <DialogFooter>
           {!confirmed && <Button variant="outline" onClick={close}>{t("common.close")}</Button>}
-          {cart.remainingDue > 0 && (needsApproval
+          {linking ? <Button disabled={!selected || !exclusive || !acceptTender} onClick={() => {
+            if (!selected) return;
+            cart.setCustomerId(selected.id);
+            close();
+          }}>{t("pos.attachCustomer")}</Button> : cart.remainingDue > 0 && (needsApproval
             ? <Button disabled={!eligible} onClick={() => cardApproval.request(amount)}>{t("approval.request")}</Button>
             : <Button disabled={!valid} onClick={() => savePayment()}>{t("pos.applyPart")} · <bdi>{money(amount)}</bdi></Button>)}
         </DialogFooter>

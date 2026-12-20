@@ -111,7 +111,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
           void qc.invalidateQueries({ queryKey: ["products"] });
           void qc.invalidateQueries({ queryKey: ["modifierGroups"] });
         }
-        if (Object.keys(fields ?? {}).some(key => /^payments\.\d+\.method$/.test(key))) {
+        if (fields?.approval || Object.keys(fields ?? {}).some(key => /^payments\.\d+\.method$/.test(key))) {
           await refresh().catch(() => undefined);
         }
         if (fields?.register) {

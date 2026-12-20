@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useStore } from "@/app/StoreProvider";
 import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -19,6 +20,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const { register, refreshSession } = useAuth();
+  const { refresh } = useStore();
   const [state, setState] = useState(() => restore(scope));
   const attempted = useRef(false);
   const lock = useRef(false);
@@ -35,7 +37,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
       void qc.invalidateQueries({ queryKey: ["held-orders"] });
       toast.success(t(order.status === "active" ? "pos.cartHeld" : "pos.held.unavailable"));
     },
-    onError: (error, { input }) => {
+    onError: async (error, { input }) => {
       if (error instanceof ApiError && error.code === "subscription_restricted") {
         // A matching hold would have replayed on the server. Keep the basket as an unpaid draft.
         if (pendingHold(scope)?.idempotencyKey === input.idempotencyKey) localStorage.removeItem(holdKey(scope));
@@ -54,6 +56,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
         void qc.invalidateQueries({ queryKey: ["products"] });
         void qc.invalidateQueries({ queryKey: ["registers"] });
         if (error instanceof ApiError && error.fields?.register) void refreshSession().catch(() => undefined);
+        if (error instanceof ApiError && (error.fields?.approval || error.fields?.paymentMethod)) await refresh().catch(() => undefined);
         toast.error(t(error instanceof ApiError && error.fields?.approval ? "pos.checkApproval" : "pos.changedPrice"));
       }
       setState(restore(scope));
