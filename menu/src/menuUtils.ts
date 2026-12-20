@@ -1,4 +1,5 @@
-import { toWesternDigits } from "../../src/utils/digits";
+import { phoneDigits, validMenuPhone } from "../../src/utils/menuContact";
+export { safeTableCode } from "../../src/utils/menuContact";
 import { allowedChoices } from "../../src/utils/modifierLimits";
 export type MenuLocale = "ar" | "en";
 
@@ -31,14 +32,9 @@ export function localizedName(item: { name: string; nameAr?: string }, locale: M
   return locale === "ar" ? item.nameAr || item.name : item.name;
 }
 
-export function safeTableCode(value: string | null): string | undefined {
-  const code = toWesternDigits(value ?? "").trim();
-  return /^[A-Za-z0-9-]{1,20}$/.test(code) ? code : undefined;
-}
-
 export function cappedWhatsAppUrl(phone: string, message: string): string | null {
-  const number = toWesternDigits(phone).trim().replace(/[\s()-]/g, "").replace(/^\+/, "");
-  if (!/^[1-9]\d{7,14}$/.test(number) || !message || message.length > 3500) return null;
+  const number = phoneDigits(phone);
+  if (!validMenuPhone(number) || !message || message.length > 3500) return null;
   const url = "https://wa.me/" + number + "?text=" + encodeURIComponent(message);
   return url.length <= 8000 ? url : null;
 }

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { Palette } from "./basket";
+import type { OnlineMenuAppearance } from "../types";
 
 function luminance(value: string) {
   const rgb = [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16) / 255)
@@ -16,7 +16,7 @@ export function readable(surface: string, preferred?: string) {
   return bg > 0.179 ? "#000000" : "#ffffff";
 }
 
-export function theme(colors: Palette, dark: boolean): CSSProperties {
+export function menuTheme(colors: OnlineMenuAppearance, dark: boolean): CSSProperties {
   const { primary, accent } = colors;
   const page = dark ? "#121814" : colors.background;
   const surface = dark ? "#1c241f" : colors.surface;

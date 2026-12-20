@@ -6,7 +6,7 @@ import { localizedName, safeTableCode, setMenuDocumentMetadata, type MenuLocale 
 import { Picker } from "./Picker";
 import { RequestSheet } from "./RequestSheet";
 import { searchKey } from "../../src/utils/searchKey";
-import { theme } from "./theme";
+import { menuTheme } from "../../src/utils/menuTheme";
 
 const slug = location.pathname.split("/").filter(Boolean)[0] ?? "";
 const table = safeTableCode(new URLSearchParams(location.search).get("table"));
@@ -148,7 +148,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     })).filter(group => group.products.length) });
   };
 
-  return <div className="storefront" style={theme(menu.store.theme, dark)} ref={top}>
+  return <div className="storefront" style={menuTheme(menu.store.theme, dark)} ref={top}>
     <header className="mast">
       <div className="wrap">
         <div className="tools">

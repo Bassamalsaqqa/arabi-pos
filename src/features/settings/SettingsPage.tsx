@@ -60,6 +60,7 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
   const cache = useQueryClient();
   const [params, setParams] = useSearchParams();
   const active = sections.find(([key]) => key === params.get("section"))?.[0] ?? "store";
+  const [menuDirty, setMenuDirty] = useState(false);
   const [base, setBase] = useState(initial);
   const [settings, edit] = useState(initial.settings);
   const [limit, setLimit] = useState(amountText(initial.settings.discounts.cashierMaxPercent));
@@ -129,6 +130,7 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
         onClick={() => setParams({ section: key }, { replace: true })}
         className="flex min-h-11 items-center justify-center gap-2 border-b-2 border-transparent px-1 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:font-bold aria-pressed:text-foreground">
         <Icon aria-hidden className="hidden size-4 sm:inline" />{t(label)}
+        {key === "menu" && menuDirty && <span aria-hidden className="size-2 rounded-full bg-primary" />}
       </button>)}
     </nav>
     <fieldset disabled={busy} className="min-w-0">
@@ -136,9 +138,14 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
       {active === "payments" && <PaymentSettings {...editor} limit={limit} setLimit={setLimit} threshold={threshold} setThreshold={setThreshold} />}
       {active === "receipt" && <ReceiptSettings {...editor} />}
       {active === "staff" && <StaffSettings />}
-      {active === "menu" && <Suspense fallback={<p role="status">{t("common.loading")}</p>}><OnlineMenuSettings /></Suspense>}
     </fieldset>
-    {(dirty || active !== "menu" && active !== "staff") &&
+    {(active === "menu" || menuDirty) && <div hidden={active !== "menu"}>
+      {dirty && <p className="mb-3 text-sm text-muted-foreground">{t("menu.separate")}</p>}
+      <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
+        <OnlineMenuSettings onDirty={setMenuDirty} />
+      </Suspense>
+    </div>}
+    {active !== "menu" && (dirty || active !== "staff") &&
       <div className="sticky bottom-0 z-10 space-y-2 border-t bg-background py-3">
         {(problem || error) && <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-destructive" role="alert">
           {t((problem ?? error)!)}

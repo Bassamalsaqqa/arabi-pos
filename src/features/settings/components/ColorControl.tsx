@@ -13,7 +13,7 @@ export function ColorControl({
   onChange: (hex: string) => void;
 }) {
   const id = useId();
-  const hex = hslStringToHex(value);
+  const hex = /^#[0-9a-f]{6}$/i.test(value) ? value : hslStringToHex(value);
   const [hexDraft, setHexDraft] = useState(hex);
 
   useEffect(() => setHexDraft(hex), [hex]);

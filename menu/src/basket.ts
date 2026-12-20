@@ -1,3 +1,4 @@
+import type { OnlineMenuAppearance, OnlineMenuServiceMode } from "../../src/types";
 import { allowedChoices } from "../../src/utils/modifierLimits";
 import { formatMenuNumber, localizedName, type MenuLocale } from "./menuUtils";
 
@@ -28,11 +29,10 @@ export type Product = Named & {
   imageUrl?: string;
   modifierGroups: Group[];
 };
-export type Service = "pickup" | "delivery" | "dine_in";
-export type Palette = Record<"primary" | "accent" | "background" | "surface" | "text", string>;
+export type Service = OnlineMenuServiceMode;
 export type Menu = {
   slug: string;
-  store: { name: string; nameAr?: string; phone?: string; address?: string; logoUrl?: string; currency: string; theme: Palette };
+  store: { name: string; nameAr?: string; phone?: string; address?: string; logoUrl?: string; currency: string; theme: OnlineMenuAppearance };
   serviceModes: Service[];
   whatsappNumber: string;
   defaultLocale: MenuLocale;

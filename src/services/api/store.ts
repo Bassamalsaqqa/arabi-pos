@@ -11,7 +11,9 @@ import type {
   StoreSettingsDocument,
   User,
 } from "@/types";
-import { currencies, stores, users, cashSessions, orders, expenses, supplierBills, heldOrders } from "./mockData";
+import { validHours, validMenuSlug } from "@/utils/menuSettings";
+import { phoneDigits, validMenuPhone } from "@/utils/menuContact";
+import { currencies, stores, users, tenants, planDefinitions, cashSessions, orders, expenses, supplierBills, heldOrders } from "./mockData";
 import { getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
 
 const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
@@ -217,6 +219,11 @@ function staffInput(username: string, pin: string | null | undefined, except?: s
       u.username.toLowerCase() === username.trim().toLowerCase())) throw new Error("Duplicate username");
 }
 
+function menuIncluded() {
+  const tenant = tenants.find(row => row.id === getActiveStore().tenantId);
+  return planDefinitions.find(plan => plan.code === tenant?.plan)?.capabilities?.onlineMenu === true;
+}
+
 function settingsDocument(): StoreSettingsDocument {
   const branch = cloneStore(syncStoreShape(getActiveStore()));
   const settings = branch.settings!;
@@ -240,18 +247,31 @@ export const storeApi = {
   },
   getOnlineMenu: () => {
     const existing = onlineMenus.get(getActiveStore().id);
-    if (existing) return ok(existing);
+    if (existing) return ok({ ...existing, available: menuIncluded() });
     const schedule = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, [{ open: "09:00", close: "22:00" }]]));
-    return ok<StoreOnlineMenu>({ available: true, slug: "", enabled: false, defaultLocale: "ar", timezone: "Asia/Hebron", serviceModes: ["pickup"], appearance: { primary: "#166534", accent: "#f59e0b", background: "#f4f6f2", surface: "#ffffff", text: "#172019" }, schedule, availabilityOverride: "schedule", publicUrl: "" });
+    return ok<StoreOnlineMenu>({
+      available: menuIncluded(), revision: "", slug: "", enabled: false, defaultLocale: "ar", timezone: "Asia/Hebron",
+      serviceModes: ["pickup"], schedule, availabilityOverride: "schedule", publicUrl: "",
+      appearance: { primary: "#166534", accent: "#f59e0b", background: "#f4f6f2", surface: "#ffffff", text: "#172019" },
+    });
   },
   updateOnlineMenu: (menu: Omit<StoreOnlineMenu, "available" | "publicUrl" | "publishedAt">) => {
     const previous = onlineMenus.get(getActiveStore().id);
+    if (!menuIncluded()) throw new Error("unavailable");
+    if ((!validMenuSlug(menu.slug) || previous?.publishedAt && previous.slug !== menu.slug) ||
+      [...onlineMenus.values()].some(item => item !== previous && item.slug === menu.slug)) throw new Error("slug");
+    if (!validHours(menu.schedule)) throw new Error("schedule");
+    if (!menu.serviceModes.length && menu.enabled) throw new Error("serviceModes");
+    const whatsappNumber = phoneDigits(menu.whatsappNumber ?? "");
+    if ((menu.enabled || whatsappNumber) && !validMenuPhone(whatsappNumber)) throw new Error("whatsappNumber");
     const value: StoreOnlineMenu = {
-      ...menu,
+      ...menu, whatsappNumber, revision: "",
       available: true,
       publicUrl: `https://menu.palsync.net/${menu.slug}`,
       publishedAt: previous?.publishedAt ?? (menu.enabled ? new Date().toISOString() : undefined),
     };
+    value.revision = JSON.stringify(value);
+    if (menu.revision !== (previous?.revision ?? "") && value.revision !== previous?.revision) throw new Error("revision");
     onlineMenus.set(getActiveStore().id, value);
     return ok(value);
   },

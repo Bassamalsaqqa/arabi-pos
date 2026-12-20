@@ -931,6 +931,7 @@ export interface OnlineMenuAppearance {
   text: string;
 }
 export interface StoreOnlineMenu {
+  revision: string;
   available: boolean;
   slug: string;
   enabled: boolean;

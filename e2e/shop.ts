@@ -11,14 +11,14 @@ export async function admin(request: APIRequestContext) {
   return bearer((await login.json()).data.token);
 }
 
-export async function shop(request: APIRequestContext, preset = "market") {
+export async function shop(request: APIRequestContext, preset = "market", plan = "pro") {
   const headers = await admin(request);
   const code = "shop-" + crypto.randomUUID().slice(0, 10);
   const owner = { username: "owner", password: "test-register-54321", companyCode: code };
   const response = await request.post(base + "/admin/tenants", {
     headers, data: { companyCode: code, name: "Palestine Market", nameAr: "سوق فلسطين", ownerName: "Shop Owner",
       ownerUsername: owner.username, ownerPassword: owner.password, ownerEmail: code + "@example.test",
-      branchName: "Ramallah", branchNameAr: "رام الله", plan: "pro", status: "active", preset },
+      branchName: "Ramallah", branchNameAr: "رام الله", plan, status: "active", preset },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
   const created = (await response.json()).data;
