@@ -9,6 +9,7 @@ use App\Models\PlatformSetting;
 use App\Models\PlatformSubscription;
 use App\Models\Tenant;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class PlatformBillingService
 {
@@ -19,7 +20,7 @@ class PlatformBillingService
         }
     }
 
-    public function initialSubscription(Tenant $tenant): PlatformSubscription
+    public function initialSubscription(Tenant $tenant, string $interval = 'monthly'): PlatformSubscription
     {
         $existing = PlatformSubscription::where('tenant_id', $tenant->id)->first();
         if ($existing) {
@@ -27,15 +28,23 @@ class PlatformBillingService
         }
         $plan = PlatformPlan::where('code', $tenant->plan)->lockForUpdate()->first();
         if (! $plan?->active) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['plan' => ['Choose an available plan.']]);
+            throw ValidationException::withMessages(['plan' => ['Choose an available plan.']]);
         }
         $now = now()->startOfSecond();
         $trial = $tenant->status === 'trial';
         $day = $now->copy()->setTimezone(StoreTime::DEFAULT_TIMEZONE);
-        $end = ($trial ? $day->addDays($this->trialDurationDays()) : $day->addMonthNoOverflow())->utc();
+        $end = ($trial ? $day->addDays($this->trialDurationDays()) : ($interval === 'yearly' ? $day->addYearNoOverflow() : $day->addMonthNoOverflow()))->utc();
+        $rate = $interval === 'yearly' ? $plan->yearly_price : $plan->monthly_price;
+        if ($plan->currency !== 'ILS' || $rate === null) {
+            throw ValidationException::withMessages(['plan' => ['Confirm ILS pricing first.']]);
+        }
+
+        $tenant->forceFill(['billing_managed' => true])->save();
+        $tenant->unsetRelation('subscription');
 
         return PlatformSubscription::create([
-            'tenant_id' => $tenant->id, 'plan_id' => $plan->id,
+            'tenant_id' => $tenant->id, 'plan_id' => $plan->id, 'revision' => 1, 'billing_interval' => $interval,
+            'anchor_date' => BillingCalendar::date($now), 'currency' => $plan->currency, 'rate' => $rate,
             'status' => $trial ? 'trialing' : 'active',
             'starts_at' => $now, 'trial_ends_at' => $trial ? $end : null,
             'current_period_starts_at' => $now, 'current_period_ends_at' => $end,

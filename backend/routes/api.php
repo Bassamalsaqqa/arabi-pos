@@ -4,6 +4,8 @@ use App\Http\Controllers\Api\Admin\AdminAuthController;
 use App\Http\Controllers\Api\Admin\OwnerAccessController;
 use App\Http\Controllers\Api\Admin\PlatformActivityController;
 use App\Http\Controllers\Api\Admin\PlatformBillingController;
+use App\Http\Controllers\Api\Admin\PlatformInvoiceController;
+use App\Http\Controllers\Api\Admin\PlatformOverviewController;
 use App\Http\Controllers\Api\Admin\PlatformSettingsController;
 use App\Http\Controllers\Api\Admin\TenantController;
 use App\Http\Controllers\Api\AuthController;
@@ -65,6 +67,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
     Route::prefix('admin')->middleware(['auth:sanctum', 'platform.admin'])->group(function (): void {
         Route::get('/auth/me', [AdminAuthController::class, 'me']);
         Route::post('/auth/logout', [AdminAuthController::class, 'logout']);
+        Route::get('/overview', PlatformOverviewController::class);
         Route::get('/tenants', [TenantController::class, 'index']);
         Route::post('/tenants', [TenantController::class, 'store']);
         Route::get('/tenants/{tenantId}', [TenantController::class, 'show']);
@@ -82,10 +85,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/subscriptions/{subscriptionId}/pause', [PlatformBillingController::class, 'pause']);
         Route::post('/subscriptions/{subscriptionId}/resume', [PlatformBillingController::class, 'resume']);
         Route::post('/subscriptions/{subscriptionId}/cancel', [PlatformBillingController::class, 'cancel']);
-        Route::get('/invoices', [PlatformBillingController::class, 'invoices']);
-        Route::post('/invoices', [PlatformBillingController::class, 'createInvoice']);
-        Route::post('/invoices/{invoiceId}/pay', [PlatformBillingController::class, 'payInvoice']);
-        Route::post('/invoices/{invoiceId}/void', [PlatformBillingController::class, 'voidInvoice']);
+        Route::get('/invoices', [PlatformInvoiceController::class, 'index']);
+        Route::get('/invoices/{invoiceId}', [PlatformInvoiceController::class, 'show']);
+        Route::post('/invoices', [PlatformInvoiceController::class, 'store']);
+        Route::post('/invoices/{invoiceId}/{operation}', [PlatformInvoiceController::class, 'change'])
+            ->whereIn('operation', ['pay', 'void', 'reverse-payment', 'refund']);
         Route::get('/audit-logs', PlatformActivityController::class);
         Route::get('/settings/security', [PlatformSettingsController::class, 'show']);
         Route::patch('/settings/security', [PlatformSettingsController::class, 'update']);

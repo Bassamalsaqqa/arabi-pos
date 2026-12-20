@@ -58,6 +58,7 @@ class TenantController extends Controller
                     'ownerPassword' => ['required', 'string', $passwords->rule(), 'max:255'],
                     'plan' => ['sometimes', Rule::in(['trial', 'basic', 'pro'])],
                     'status' => ['sometimes', Rule::in(['trial', 'active'])],
+                    'billingInterval' => ['sometimes', Rule::in(['monthly', 'yearly'])],
                     'city' => ['nullable', 'string', 'max:80'],
                     ...$this->branchRules('branchName'),
                 ]);
@@ -66,7 +67,7 @@ class TenantController extends Controller
                     'owner_name' => $data['ownerName'], 'owner_email' => $data['ownerEmail'],
                     'city' => $data['city'] ?? null, 'plan' => $data['plan'] ?? 'trial', 'status' => $data['status'] ?? 'trial',
                 ]);
-                $billing->initialSubscription($tenant);
+                $billing->initialSubscription($tenant, $data['billingInterval'] ?? 'monthly');
                 $owner = $tenant->users()->create([
                     'name' => $data['ownerName'], 'username' => $data['ownerUsername'], 'email' => $data['ownerEmail'],
                     'password' => $data['ownerPassword'], 'active' => true,

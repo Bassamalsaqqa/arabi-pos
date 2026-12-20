@@ -1,0 +1,198 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\PlatformInvoice;
+use App\Models\PlatformInvoiceEvent;
+use App\Models\PlatformPlan;
+use App\Models\PlatformSubscription;
+use App\Models\Tenant;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/** Manual SaaS charges. Call only inside the transaction owned by PlatformAction. */
+final class InvoiceLedger
+{
+    public const RECEIVABLES = ['issued', 'overdue'];
+
+    public const BILLED = ['issued', 'overdue', 'paid'];
+
+    public static function conflicts(): Builder
+    {
+        return PlatformInvoice::whereIn('status', self::BILLED)->whereExists(fn ($q) => $q
+            ->selectRaw('1')->from('platform_invoices as other')
+            ->whereColumn('other.tenant_id', 'platform_invoices.tenant_id')
+            ->whereColumn('other.id', '!=', 'platform_invoices.id')
+            ->whereIn('other.status', self::BILLED)
+            ->whereColumn('other.service_from', '<', 'platform_invoices.service_until')
+            ->whereColumn('other.service_until', '>', 'platform_invoices.service_from'));
+    }
+
+    public function issue(string $actor, array $data): PlatformInvoice
+    {
+        $shop = Tenant::whereKey($data['tenantId'])->lockForUpdate()->firstOrFail();
+        $terms = PlatformSubscription::whereKey($data['subscriptionId'])->where('tenant_id', $shop->id)->lockForUpdate()->first();
+        if (! $terms || ! in_array($terms->status, ['active', 'past_due'], true) || $shop->status !== 'active'
+            || $terms->cancelled_at || $terms->currency !== 'ILS' || $terms->rate === null || Money::cents($terms->rate) <= 0) {
+            $this->reject('subscriptionId', 'Confirm a paid subscription for this company first.');
+        }
+        if ($terms->revision !== (int) $data['termsVersion'] || $terms->billing_interval !== $data['billingInterval']
+            || Money::cents($terms->rate) !== Money::cents($data['rate'])) {
+            $this->reject('termsVersion', 'The subscription terms changed. Review the current rate.');
+        }
+        $plan = PlatformPlan::whereKey($terms->plan_id)->lockForUpdate()->first();
+        if (! $plan?->active || $plan->code !== $shop->plan || $plan->currency !== $terms->currency) {
+            $this->reject('planId', 'Confirm the active plan before billing.');
+        }
+        $start = BillingCalendar::day($data['periodStart']);
+        $end = BillingCalendar::day($data['periodEnd']);
+        $due = BillingCalendar::day($data['dueDate']);
+        if ($due->lt(BillingCalendar::today())) {
+            $this->reject('dueDate', 'The due date cannot precede issue.');
+        }
+        $standardEnd = BillingCalendar::next($start, $terms->billing_interval, $terms->anchor_date);
+        if (($end->ne($standardEnd) || Money::cents($data['amount']) !== Money::cents($terms->rate)) && empty($data['overrideReason'])) {
+            $this->reject('overrideReason', 'Explain the different price or service period.');
+        }
+
+        $original = $data['replacesInvoiceId'] ?? null;
+        if ($original) {
+            $prior = PlatformInvoice::whereKey($original)->where('tenant_id', $shop->id)->lockForUpdate()->firstOrFail();
+            $this->checkRevision($prior, (int) $data['replacesRevision']);
+            $this->void($actor, $prior, $data['correctionReason']);
+        }
+        // The tenant lock serializes even two new service periods with no earlier rows to lock.
+        if (PlatformInvoice::where('tenant_id', $shop->id)->whereIn('status', self::BILLED)
+            ->where(fn ($q) => $q->whereNull('service_from')->orWhereNull('service_until')
+                ->orWhereColumn('service_from', '>=', 'service_until')
+                ->orWhere(fn ($range) => $range->where('service_from', '<', $data['periodEnd'])
+                    ->where('service_until', '>', $data['periodStart'])))
+            ->lockForUpdate()->first()) {
+            $this->reject('periodStart', 'A non-void invoice already covers part of this period.');
+        }
+
+        $invoice = PlatformInvoice::create([
+            'tenant_id' => $shop->id, 'subscription_id' => $terms->id, 'terms_version' => $terms->revision,
+            'invoice_number' => $this->nextNumber(), 'plan_id' => $plan->id,
+            'plan_name' => $plan->name, 'plan_name_ar' => $plan->name_ar, 'billing_interval' => $terms->billing_interval,
+            'rate' => $terms->rate, 'amount' => $data['amount'], 'currency' => $terms->currency,
+            'service_from' => $data['periodStart'], 'service_until' => $data['periodEnd'], 'due_on' => $data['dueDate'],
+            'period_start' => $start->utc(), 'period_end' => $end->utc(), 'due_date' => $due->utc(),
+            'issued_at' => now(), 'status' => 'issued', 'revision' => 1,
+            'note' => $data['note'] ?? null, 'replaces_invoice_id' => $original, 'override_reason' => $data['overrideReason'] ?? null,
+        ]);
+        $this->event($actor, $invoice, 'issued', BillingCalendar::today()->toDateString(), [
+            'reason' => $data['correctionReason'] ?? $data['overrideReason'] ?? null,
+        ]);
+
+        return $invoice;
+    }
+
+    public function lock(string $id, int $revision): PlatformInvoice
+    {
+        $tenantId = PlatformInvoice::findOrFail($id, ['tenant_id'])->tenant_id;
+        Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
+        $invoice = PlatformInvoice::where('tenant_id', $tenantId)->whereKey($id)->lockForUpdate()->firstOrFail();
+        $this->checkRevision($invoice, $revision);
+
+        return $invoice;
+    }
+
+    private function checkRevision(PlatformInvoice $invoice, int $revision): void
+    {
+        if ($invoice->revision !== $revision) {
+            $this->reject('revision', 'This invoice changed. Review it before continuing.');
+        }
+    }
+
+    public function pay(string $actor, PlatformInvoice $invoice, array $input): void
+    {
+        if (! in_array($invoice->status, self::RECEIVABLES, true)) {
+            $this->reject('invoiceId', 'Only an unpaid issued invoice can receive payment.');
+        }
+        if ($invoice->currency !== 'ILS' || Money::cents($invoice->amount) !== Money::cents($input['amount'])) {
+            $this->reject('amount', 'Record a single full payment in ILS.');
+        }
+        if (! $invoice->service_from || ! $invoice->service_until || ! $invoice->due_on || $invoice->service_from >= $invoice->service_until
+            || self::conflicts()->whereKey($invoice->id)->lockForUpdate()->first()) {
+            $this->reject('periodStart', 'Resolve the conflicting service period first.');
+        }
+        $paid = BillingCalendar::day($input['paidAt']);
+        if ($input['paidAt'] < BillingCalendar::date($invoice->issued_at) || $paid->gt(BillingCalendar::today())) {
+            $this->reject('paidAt', 'Payment must fall between issue day and today.');
+        }
+        $invoice->update(['status' => 'paid', 'paid_at' => $paid->utc(), 'payment_method' => $input['paymentMethod'],
+            'payment_reference' => $input['paymentReference'], 'revision' => $invoice->revision + 1]);
+        $this->event($actor, $invoice, 'payment', $input['paidAt'], [
+            'payment_method' => $input['paymentMethod'], 'reference' => $input['paymentReference'],
+        ]);
+    }
+
+    public function reverse(string $actor, PlatformInvoice $invoice, array $input, bool $refund): void
+    {
+        if ($invoice->status !== 'paid' || $invoice->currency !== 'ILS') {
+            $this->reject('invoiceId', 'Only a recorded full payment can be corrected.');
+        }
+        $payment = PlatformInvoiceEvent::where('invoice_id', $invoice->id)->where('kind', 'payment')
+            ->orderByDesc('revision')->lockForUpdate()->first();
+        if (! $payment || $payment->revision !== $invoice->revision) {
+            $this->reject('invoiceId', 'Review the original collection first.');
+        }
+        $effective = $payment->effective_date->toDateString();
+        $details = ['reason' => $input['reason'], 'related_payment_id' => $payment->id];
+        if ($refund) {
+            if ($input['refundedAt'] < $effective || $input['refundedAt'] > BillingCalendar::today()->toDateString()) {
+                $this->reject('refundedAt', 'Use the actual refund day between payment and today.');
+            }
+            if (Money::cents($input['amount']) !== Money::cents($payment->amount)) {
+                $this->reject('amount', 'Record the full refund amount.');
+            }
+            $effective = $input['refundedAt'];
+            $details += ['reference' => $input['paymentReference'], 'payment_method' => $input['paymentMethod']];
+            $invoice->update(['status' => 'refunded', 'revision' => $invoice->revision + 1]);
+        } else {
+            // A recording mistake offsets the erroneous posting on its own business day.
+            $invoice->update(['status' => 'issued', 'paid_at' => null, 'payment_method' => null,
+                'payment_reference' => null, 'revision' => $invoice->revision + 1]);
+        }
+        $this->event($actor, $invoice, $refund ? 'refund' : 'payment_reversed', $effective, $details);
+    }
+
+    public function void(string $actor, PlatformInvoice $invoice, string $reason): void
+    {
+        if (! in_array($invoice->status, ['draft', ...self::RECEIVABLES], true)) {
+            $this->reject('invoiceId', 'Only an unpaid invoice can be voided.');
+        }
+        $invoice->update(['status' => 'void', 'revision' => $invoice->revision + 1]);
+        $this->event($actor, $invoice, 'void', BillingCalendar::today()->toDateString(), ['reason' => $reason]);
+    }
+
+    private function nextNumber(): string
+    {
+        $year = BillingCalendar::today()->year;
+        DB::table('platform_invoice_sequences')->insertOrIgnore(['year' => $year, 'next_number' => 1]);
+        $sequence = DB::table('platform_invoice_sequences')->where('year', $year)->lockForUpdate()->first();
+        $next = (int) $sequence->next_number;
+        do {
+            $number = 'INV-'.$year.'-'.str_pad((string) $next++, 4, '0', STR_PAD_LEFT);
+        } while (PlatformInvoice::where('invoice_number', $number)->lockForUpdate()->first());
+        DB::table('platform_invoice_sequences')->where('year', $year)->update(['next_number' => $next]);
+
+        return $number;
+    }
+
+    private function event(string $actor, PlatformInvoice $invoice, string $kind, string $effectiveDate, array $details): void
+    {
+        $invoice->events()->create([
+            'revision' => $invoice->revision, 'kind' => $kind, 'platform_admin_id' => $actor,
+            'amount' => $invoice->amount, 'currency' => $invoice->currency, 'effective_date' => $effectiveDate,
+            'recorded_at' => now(), ...$details,
+        ]);
+    }
+
+    private function reject(string $key, string $message): never
+    {
+        throw ValidationException::withMessages([$key => [$message]]);
+    }
+}

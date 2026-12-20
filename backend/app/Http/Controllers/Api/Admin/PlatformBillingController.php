@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\PlatformInvoice;
 use App\Models\PlatformPlan;
 use App\Models\PlatformSubscription;
 use App\Models\Tenant;
@@ -14,7 +13,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class PlatformBillingController extends Controller
 {
@@ -137,77 +135,6 @@ class PlatformBillingController extends Controller
         return response()->json(['data' => $this->subscriptionPayload($subscription)]);
     }
 
-    public function invoices(Request $request): JsonResponse
-    {
-        $query = PlatformInvoice::query()->latest('issued_at');
-        if (($status = $request->query('status')) && $status !== 'all') {
-            $query->where('status', $status);
-        }
-        if ($tenantId = $request->query('tenantId')) {
-            $query->where('tenant_id', $tenantId);
-        }
-
-        return response()->json(['data' => $query->get()->map($this->invoicePayload(...))->values()]);
-    }
-
-    public function createInvoice(Request $request, PlatformBillingService $billing): JsonResponse
-    {
-        $data = $request->validate([
-            'tenantId' => ['required', 'string'], 'subscriptionId' => ['nullable', 'string'],
-            'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'currency' => ['nullable', 'string', 'size:3'],
-            'periodStart' => ['required', 'date'], 'periodEnd' => ['required', 'date', 'after:periodStart'],
-            'dueDate' => ['required', 'date'], 'status' => ['nullable', Rule::in(['draft', 'issued'])],
-            'note' => ['nullable', 'string', 'max:2000'],
-        ]);
-        $invoice = DB::transaction(function () use ($request, $data, $billing): PlatformInvoice {
-            $tenant = Tenant::query()->whereKey($data['tenantId'])->lockForUpdate()->firstOrFail();
-            $subscription = isset($data['subscriptionId'])
-                ? PlatformSubscription::query()->where('tenant_id', $tenant->id)->whereKey($data['subscriptionId'])->firstOrFail()
-                : $billing->initialSubscription($tenant);
-            $year = (int) now()->format('Y');
-            DB::table('platform_invoice_sequences')->insertOrIgnore(['year' => $year, 'next_number' => 1]);
-            $sequence = DB::table('platform_invoice_sequences')->where('year', $year)->lockForUpdate()->first();
-            $number = 'INV-'.$year.'-'.str_pad((string) $sequence->next_number, 4, '0', STR_PAD_LEFT);
-            DB::table('platform_invoice_sequences')->where('year', $year)->increment('next_number');
-            $invoice = PlatformInvoice::create([
-                'tenant_id' => $tenant->id, 'subscription_id' => $subscription->id, 'invoice_number' => $number,
-                'amount' => round((float) $data['amount'], 2), 'currency' => strtoupper($data['currency'] ?? 'ILS'),
-                'period_start' => $data['periodStart'], 'period_end' => $data['periodEnd'], 'issued_at' => now(),
-                'due_date' => $data['dueDate'], 'status' => $data['status'] ?? 'issued', 'note' => $data['note'] ?? null,
-            ]);
-            $billing->audit($request, 'invoice.created', 'invoice', $invoice->id, "Invoice {$number} created");
-
-            return $invoice;
-        });
-
-        return response()->json(['data' => $this->invoicePayload($invoice)], 201);
-    }
-
-    public function payInvoice(Request $request, string $invoiceId, PlatformBillingService $billing): JsonResponse
-    {
-        $data = $request->validate(['paidAt' => ['nullable', 'date'], 'paymentMethod' => ['nullable', 'string', 'max:80'], 'note' => ['nullable', 'string', 'max:2000']]);
-        $invoice = PlatformInvoice::query()->findOrFail($invoiceId);
-        if ($invoice->status === 'void') {
-            throw ValidationException::withMessages(['invoiceId' => ['A void invoice cannot be paid.']]);
-        }
-        $invoice->update(['status' => 'paid', 'paid_at' => $data['paidAt'] ?? now(), 'payment_method' => $data['paymentMethod'] ?? $invoice->payment_method, 'note' => $data['note'] ?? $invoice->note]);
-        $billing->audit($request, 'invoice.paid', 'invoice', $invoice->id, "Invoice {$invoice->invoice_number} marked paid");
-
-        return response()->json(['data' => $this->invoicePayload($invoice)]);
-    }
-
-    public function voidInvoice(Request $request, string $invoiceId, PlatformBillingService $billing): JsonResponse
-    {
-        $invoice = PlatformInvoice::query()->findOrFail($invoiceId);
-        if ($invoice->status === 'paid') {
-            throw ValidationException::withMessages(['invoiceId' => ['A paid invoice cannot be voided.']]);
-        }
-        $invoice->update(['status' => 'void']);
-        $billing->audit($request, 'invoice.voided', 'invoice', $invoice->id, "Invoice {$invoice->invoice_number} voided");
-
-        return response()->json(['data' => $this->invoicePayload($invoice)]);
-    }
-
     private function setSubscriptionState(Request $request, string $id, PlatformBillingService $billing, string $status, string $billingStatus, string $action): JsonResponse
     {
         $subscription = PlatformSubscription::query()->findOrFail($id);
@@ -225,11 +152,6 @@ class PlatformBillingController extends Controller
     private function subscriptionPayload(PlatformSubscription $subscription): array
     {
         return ['id' => $subscription->id, 'tenantId' => $subscription->tenant_id, 'planId' => $subscription->plan_id, 'status' => $subscription->status, 'startsAt' => $subscription->starts_at->toISOString(), 'trialEndsAt' => $subscription->trial_ends_at?->toISOString(), 'currentPeriodStartsAt' => $subscription->current_period_starts_at->toISOString(), 'currentPeriodEndsAt' => $subscription->current_period_ends_at->toISOString(), 'renewsAt' => $subscription->renews_at?->toISOString(), 'cancelledAt' => $subscription->cancelled_at?->toISOString(), 'graceEndsAt' => $subscription->grace_ends_at?->toISOString(), 'billingStatus' => $subscription->billing_status, 'manualNote' => $subscription->manual_note];
-    }
-
-    private function invoicePayload(PlatformInvoice $invoice): array
-    {
-        return ['id' => $invoice->id, 'tenantId' => $invoice->tenant_id, 'subscriptionId' => $invoice->subscription_id, 'invoiceNumber' => $invoice->invoice_number, 'amount' => $invoice->amount, 'currency' => $invoice->currency, 'periodStart' => $invoice->period_start->toISOString(), 'periodEnd' => $invoice->period_end->toISOString(), 'issuedAt' => $invoice->issued_at->toISOString(), 'dueDate' => $invoice->due_date->toISOString(), 'status' => $invoice->status, 'paidAt' => $invoice->paid_at?->toISOString(), 'paymentMethod' => $invoice->payment_method, 'note' => $invoice->note];
     }
 
     private function snake(array $data): array

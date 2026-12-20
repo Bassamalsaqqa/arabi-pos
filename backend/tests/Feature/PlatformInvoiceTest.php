@@ -1,0 +1,231 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\PlatformAdmin;
+use App\Models\PlatformInvoice;
+use App\Models\PlatformPlan;
+use App\Models\PlatformSubscription;
+use App\Models\Tenant;
+use App\Support\PlatformBillingService;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+class PlatformInvoiceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $token;
+
+    private Tenant $shop;
+
+    private PlatformSubscription $terms;
+
+    private const API = '/api/v1/admin/';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(CarbonImmutable::parse('2028-01-31 08:00:00 UTC'));
+        $admin = PlatformAdmin::create(['name' => 'Billing', 'email' => 'billing@shop.test', 'password' => 'test-password', 'active' => true]);
+        $this->token = $admin->createToken('platform-admin', ['admin.tenants.manage', 'admin.billing.manage'])->plainTextToken;
+        $this->shop = $this->company('pro');
+        $this->terms = app(PlatformBillingService::class)->initialSubscription($this->shop);
+    }
+
+    private function company(string $plan): Tenant
+    {
+        return Tenant::create(['name' => 'Ramallah Market', 'company_code' => 'shop-'.$plan, 'owner_name' => 'Owner',
+            'owner_email' => $plan.'@shop.test', 'plan' => $plan, 'status' => 'active']);
+    }
+
+    private function write(string $key, string $path, array $data): TestResponse
+    {
+        return $this->withToken($this->token)->postJson(self::API.$path, $data, ['Idempotency-Key' => $key]);
+    }
+
+    private function invoice(array $change = [], string $key = 'invoice-1'): TestResponse
+    {
+        return $this->write($key, 'invoices', [
+            'tenantId' => $this->shop->id, 'subscriptionId' => $this->terms->id, 'termsVersion' => 1,
+            'billingInterval' => 'monthly', 'rate' => '99.00', 'amount' => '99.00', 'currency' => 'ILS',
+            'periodStart' => '2028-01-31', 'periodEnd' => '2028-02-29', 'dueDate' => '2028-02-05', 'note' => 'First month',
+            ...$change,
+        ]);
+    }
+
+    private function pay(string $id, array $change = [], string $key = 'payment-1'): TestResponse
+    {
+        return $this->write($key, "invoices/{$id}/pay", [
+            'revision' => 1, 'amount' => '99.00', 'paymentMethod' => 'bank',
+            'paymentReference' => 'BANK-2028-12', 'paidAt' => '2028-01-31', ...$change,
+        ]);
+    }
+
+    public function test_issue_replays_once_blocks_overlaps_and_preserves_month_end_and_plan_rate(): void
+    {
+        $first = $this->invoice()->assertCreated()->assertJsonPath('data.invoiceNumber', 'INV-2028-0001')
+            ->assertJsonPath('data.periodEnd', '2028-02-29')->assertJsonPath('data.dueDate', '2028-02-05')
+            ->assertJsonPath('data.billingInterval', 'monthly')->assertJsonPath('data.rate', 99)
+            ->assertJsonPath('data.revision', 1)->json('data');
+        $this->invoice()->assertCreated()->assertJsonPath('data.id', $first['id']);
+        $this->invoice(['note' => 'another'])->assertUnprocessable();
+        $this->invoice([], 'different-command')->assertUnprocessable();
+        $this->invoice(['periodStart' => '2028-02-28', 'periodEnd' => '2028-03-28', 'overrideReason' => 'Period change'], 'overlap')->assertUnprocessable();
+        PlatformPlan::findOrFail('plan_pro')->update(['monthly_price' => 115]);
+        $this->invoice(['periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31'], 'next-month')
+            ->assertCreated()->assertJsonPath('data.invoiceNumber', 'INV-2028-0002')->assertJsonPath('data.rate', 99);
+        $this->assertDatabaseCount('platform_invoices', 2);
+        $this->assertDatabaseCount('platform_invoice_events', 2);
+        $this->withToken($this->token)->getJson(self::API.'audit-logs?tenantId='.$this->shop->id)
+            ->assertJsonCount(2, 'data')->assertJsonPath('data.0.action', 'invoice.created');
+    }
+
+    public function test_invoice_requires_a_confirmed_matching_subscription_and_an_approved_rate(): void
+    {
+        $other = app(PlatformBillingService::class)->initialSubscription($this->company('basic'));
+        foreach ([
+            ['subscriptionId' => null], ['subscriptionId' => $other->id], ['termsVersion' => 2], ['amount' => '1.001'],
+            ['amount' => 0], ['amount' => 102], ['rate' => 98], ['currency' => 'USD'], ['status' => 'paid'],
+            ['periodStart' => '2028-02-29'], ['periodEnd' => '2028-02-30'], ['periodEnd' => '2028-02-28'],
+            ['dueDate' => '2028-01-30'], ['billingInterval' => 'yearly'], ['billingInterval' => 'weekly'],
+        ] as $index => $invalid) {
+            $this->invoice($invalid, 'invalid-'.$index)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('platform_invoices', 0);
+        $this->invoice(['amount' => 75.25, 'overrideReason' => 'Agreed opening discount'])
+            ->assertCreated()->assertJsonPath('data.rate', 99)->assertJsonPath('data.amount', 75.25)
+            ->assertJsonPath('data.overrideReason', 'Agreed opening discount');
+    }
+
+    public function test_unknown_free_retired_or_unconfirmed_terms_never_get_a_fallback_invoice(): void
+    {
+        $this->terms->update(['rate' => null, 'billing_interval' => null]);
+        $this->invoice()->assertUnprocessable();
+        $this->terms->update(['rate' => 99, 'billing_interval' => 'monthly']);
+        PlatformPlan::findOrFail('plan_pro')->update(['active' => false]);
+        $this->invoice()->assertUnprocessable();
+        $this->shop = $this->company('trial');
+        $this->terms = app(PlatformBillingService::class)->initialSubscription($this->shop);
+        $this->invoice(['rate' => 0, 'amount' => 10, 'overrideReason' => 'Should still be free'])->assertUnprocessable();
+        $this->assertDatabaseCount('platform_invoices', 0);
+    }
+
+    public function test_annual_billing_preserves_leap_day_and_actual_collection_month(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2028-02-29 07:00:00 UTC'));
+        $shop = $this->company('basic');
+        $annual = app(PlatformBillingService::class)->initialSubscription($shop, 'yearly');
+        $this->assertSame('2029-02-28', $annual->current_period_ends_at->toDateString());
+        $id = $this->invoice(['tenantId' => $shop->id, 'subscriptionId' => $annual->id, 'rate' => 490, 'amount' => 490,
+            'billingInterval' => 'yearly', 'periodStart' => '2028-02-29', 'periodEnd' => '2029-02-28', 'dueDate' => '2028-02-29'])
+            ->assertCreated()->json('data.id');
+        $overview = fn () => $this->withToken($this->token)->getJson(self::API.'overview')->assertOk();
+        $overview()->assertJsonPath('data.monthlyEstimate', 139.83)->assertJsonPath('data.issued', 490)->assertJsonPath('data.collected', 0)->assertJsonPath('data.overdue', 0);
+        $this->travelTo(CarbonImmutable::parse('2028-03-01 09:30 UTC'));
+        $overview()->assertJsonPath('data.issued', 0)->assertJsonPath('data.overdue', 490);
+        $this->withToken($this->token)->getJson(self::API.'invoices?status=overdue')->assertOk()->assertJsonPath('data.0.id', $id);
+        $this->pay($id, ['paidAt' => '2028-03-01', 'amount' => 490])->assertOk();
+        $overview()->assertJsonPath('data.collected', 490)->assertJsonPath('data.overdue', 0);
+    }
+
+    public function test_only_full_payment_once_with_reference_then_linked_correction_then_full_payment(): void
+    {
+        $id = $this->invoice()->assertCreated()->json('data.id');
+        foreach ([
+            ['amount' => 50], ['amount' => 100], ['paidAt' => '2028-01-30'], ['paidAt' => '2028-02-01'],
+            ['paymentReference' => ''], ['paymentMethod' => 'unknown'], ['revision' => 2], ['amount' => '99.001'],
+        ] as $invalid) {
+            $this->pay($id, $invalid)->assertUnprocessable();
+        }
+        $this->pay($id)->assertOk()->assertJsonPath('data.note', 'First month')->assertJsonPath('data.status', 'paid')->assertJsonPath('data.revision', 2);
+        $this->pay($id)->assertOk();
+        $this->pay($id, ['paymentReference' => 'changed'])->assertUnprocessable();
+        $this->pay($id, ['revision' => 2], 'other-tab')->assertUnprocessable();
+        $this->write('bad-void', "invoices/{$id}/void", ['revision' => 2, 'reason' => 'Paid'])->assertUnprocessable();
+        $reverse = fn (string $why) => $this->write('reverse', "invoices/{$id}/reverse-payment", ['revision' => 2, 'reason' => $why]);
+        $reverse('')->assertUnprocessable();
+        $reverse('Recorded against wrong transfer')->assertOk()->assertJsonPath('data.status', 'issued')->assertJsonPath('data.revision', 3);
+        $reverse('Recorded against wrong transfer')->assertOk();
+        $this->pay($id, ['revision' => 3, 'paymentReference' => 'BANK-02'], 'new-payment')
+            ->assertOk()->assertJsonCount(4, 'data.events')->assertJsonPath('data.paymentReference', 'BANK-02');
+        $this->assertDatabaseHas('platform_invoice_events', ['kind' => 'payment', 'reference' => 'BANK-2028-12']);
+        $this->assertDatabaseHas('platform_invoice_events', ['kind' => 'payment_reversed', 'reason' => 'Recorded against wrong transfer']);
+        $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.collected', 99);
+        $history = $this->withToken($this->token)->getJson(self::API.'audit-logs?tenantId='.$this->shop->id)->assertOk()->json('data');
+        $this->assertCount(4, $history);
+        $this->assertStringNotContainsString('BANK-2028', json_encode($history));
+    }
+
+    public function test_void_and_replacement_are_atomic_and_do_not_reuse_numbers(): void
+    {
+        $id = $this->invoice()->assertCreated()->json('data.id');
+        $replacement = ['replacesInvoiceId' => $id, 'replacesRevision' => 1, 'correctionReason' => 'Incorrect service price',
+            'amount' => 89, 'overrideReason' => 'Agreed price'];
+        $this->invoice([...$replacement, 'overrideReason' => ''], 'correction')->assertUnprocessable();
+        $this->assertSame('issued', PlatformInvoice::findOrFail($id)->status);
+        $replacementId = $this->invoice($replacement, 'correction')->assertCreated()
+            ->assertJsonPath('data.replacesInvoiceId', $id)->assertJsonPath('data.invoiceNumber', 'INV-2028-0002')->json('data.id');
+        $this->assertSame('void', PlatformInvoice::findOrFail($id)->status);
+        $this->invoice($replacement, 'correction')->assertCreated()->assertJsonPath('data.id', $replacementId);
+        $this->pay($id)->assertUnprocessable();
+        $this->write('cancel', "invoices/{$replacementId}/void", ['revision' => 1, 'reason' => ''])->assertUnprocessable();
+        $this->write('cancel', "invoices/{$replacementId}/void", ['revision' => 1, 'reason' => 'No service'])
+            ->assertOk()->assertJsonPath('data.status', 'void')->assertJsonPath('data.events.1.kind', 'void');
+        $this->assertDatabaseCount('platform_invoices', 2);
+    }
+
+    public function test_only_confirmed_actual_refunds_reduce_collections_on_the_refund_date(): void
+    {
+        $id = $this->invoice()->assertCreated()->json('data.id');
+        $this->pay($id)->assertOk();
+        $this->travelTo(CarbonImmutable::parse('2028-02-01 09:30 UTC'));
+        $post = fn (array $values) => $this->write('refund', "invoices/{$id}/refund", [
+            'revision' => 2, 'reason' => 'Duplicate payment returned', 'paymentReference' => 'R-22',
+            'paymentMethod' => 'bank', 'refundedAt' => '2028-02-01', 'amount' => 99, ...$values,
+        ]);
+        $post([])->assertUnprocessable();
+        $post(['confirmed' => true, 'amount' => 50])->assertUnprocessable();
+        $post(['confirmed' => true])->assertOk()->assertJsonPath('data.status', 'refunded');
+        $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.collected', -99);
+        $this->assertDatabaseCount('platform_invoice_events', 3);
+    }
+
+    public function test_retains_legacy_duplicate_documents_but_stops_conflicting_collection(): void
+    {
+        $id = $this->invoice()->assertCreated()->json('data.id');
+        $copy = PlatformInvoice::findOrFail($id)->replicate();
+        $copy->invoice_number = 'LEGACY-DUPLICATE';
+        $copy->save();
+        $this->pay($id)->assertUnprocessable();
+        $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()
+            ->assertJsonPath('data.incomplete', true)->assertJsonPath('data.invoiceConflicts', 2);
+        $this->write('resolve', 'invoices/'.$copy->id.'/void', ['revision' => 1, 'reason' => 'Duplicate legacy invoice'])->assertOk();
+        $this->pay($id)->assertOk();
+        $this->assertDatabaseCount('platform_invoices', 2);
+    }
+
+    public function test_an_unclassified_legacy_period_or_an_unknown_plan_is_visible_and_not_a_new_charge(): void
+    {
+        $origin = $this->invoice()->assertCreated()->json('data.id');
+        PlatformInvoice::whereKey($origin)->update(['service_from' => null, 'service_until' => null]);
+        $this->invoice([], 'another-tab')->assertUnprocessable();
+        $this->pay($origin)->assertUnprocessable();
+        $this->company('unknown');
+        $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()
+            ->assertJsonPath('data.incomplete', true)->assertJsonPath('data.unknownInvoices', 1)
+            ->assertJsonPath('data.unconfirmedSubscriptions', 1)->assertJsonPath('data.monthlyEstimate', 99);
+    }
+
+    public function test_financial_authorization_and_retry_key_are_required(): void
+    {
+        $this->withToken($this->token)->postJson(self::API.'invoices', [])->assertUnprocessable();
+        $this->token = PlatformAdmin::sole()->createToken('old-admin-session', ['admin.tenants.manage'])->plainTextToken;
+        Auth::forgetGuards();
+        $this->invoice()->assertForbidden();
+        $this->assertDatabaseCount('platform_invoices', 0);
+    }
+}
