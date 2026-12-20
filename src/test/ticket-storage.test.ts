@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
-  prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, saveDraft, startCheckout, ticketScope, unsettledTicket,
+  completionKey, draftKey, finishHold, holdKey, prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, saveDraft, startCheckout, ticketScope, unsettledTicket,
   type TicketDraft,
 } from "@/services/ticketStorage";
 
@@ -92,6 +92,26 @@ describe("register checkout journal", () => {
     expect(unresolvedCount("store")).toBe(1);
     localStorage.setItem(scope + ".hold", "unreadable");
     expect(unresolvedCount("store")).toBe(2);
+  });
+
+  it("does not revive a recovered hold when an unrelated receipt replaces the latest completion", () => {
+    const from = ticketScope("store", "cashier");
+    saveDraft(from, { ...draft, cashText: "" });
+    const own = sessionStorage.getItem(draftKey(from))!;
+    localStorage.setItem(holdKey(from), JSON.stringify({ ...input, paymentMethod: "cash", idempotencyKey: "first" }));
+    sessionStorage.clear();
+    finishHold(from, "first");
+    localStorage.setItem(completionKey(from), "local.second");
+    sessionStorage.setItem(draftKey(from), own);
+    expect(loadDraft(from)).toBeNull();
+    expect(() => prepareAssignment("store", "cashier", "one", "first")).toThrow();
+    expect(() => startCheckout(from, input)).toThrow();
+  });
+
+  it("retains the original payment identity across a review and a reload before first checkout", () => {
+    saveDraft(scope, draft);
+    const [review] = deviceTickets("store");
+    expect(startCheckout(scope, input).idempotencyKey).toBe(review.identity.key);
   });
 
   it("keeps a pending identity until that exact sale is confirmed", () => {

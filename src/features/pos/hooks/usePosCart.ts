@@ -3,7 +3,7 @@ import type { DiscountInput, OrderItemModifier, PaymentMethod, Product, StoreSet
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
-import { acceptedKey, completionKey, hasTender, loadDraft, pendingCheckout, pendingHold, saveDraft, type TicketDraft } from "@/services/ticketStorage";
+import { acceptedKey, completed, completionKey, hasTender, loadDraft, pendingCheckout, pendingHold, saveDraft, type TicketDraft } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
   addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
@@ -72,12 +72,12 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     debtCapacity: !customer.data ? 0 : customer.data.creditLimit == null ? Number.MAX_SAFE_INTEGER
       : Math.max(0, cents(customer.data.creditLimit) - cents(customer.data.totalDebt)) / 100,
   };
-  const canComplete = !stale && !sessionChanged && !storageFailed && (!customerId || !!customer.data)
+  const canComplete = draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && (!customerId || !!customer.data)
     && canCompleteCart(snapshot, !!sessionId, policy);
 
   useLayoutEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.key === completionKey(scope) && paidVersion.current && event.newValue?.endsWith("." + paidVersion.current)) {
+      if (event.key === completionKey(scope) && event.newValue?.endsWith("." + draft.commandId)) {
         paidVersion.current = undefined;
         setDraft(emptyTicket());
         setStale(false);
@@ -88,7 +88,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, [scope]);
+  }, [scope, draft.commandId]);
 
   useLayoutEffect(() => {
     if (initial.invalid || stale || saved.current === draft) return;
@@ -102,7 +102,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
 
   const canEdit = () => {
     try {
-      return !stale && !pendingCheckout(scope) && !pendingHold(scope) && (!paidVersion.current || canTakeTender(scope, draft.commandId));
+      return draft.pendingRemoval === undefined && !stale && !completed(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope) && (!paidVersion.current || canTakeTender(scope, draft.commandId));
     } catch {
       setStorageFailed(true);
       return false;
@@ -130,7 +130,29 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     editLines(current => removeCartLine(current, key));
     setPrevious(draft);
   };
-  const addSplitPayment = (payment: PendingPayment) => {
+  // Store financial edits before acknowledging them. A checked terminal approval is
+  // recoverable even if the tab closes before the cashier returns to the ticket.
+  const persistPayment = (patch: Partial<TicketDraft>, checkpoint = false) => {
+    try {
+      if (stale || !canTakeTender(scope, draft.commandId)) return false;
+      const next = {
+        ...draft, cashSessionId: draft.cashSessionId ?? sessionId, ...patch,
+        previousCommandId: draft.commandId, commandId: checkpoint ? draft.commandId : createClientId(),
+      };
+      saveDraft(scope, next, paidVersion.current);
+      paidVersion.current = hasTender(next) ? next.commandId : undefined;
+      if (!checkpoint) {
+        saved.current = next;
+        setPrevious(undefined);
+        setDraft(next);
+        setStorageFailed(false);
+      }
+      return true;
+    } catch {
+      return "storage" as const;
+    }
+  };
+  const addSplitPayment = (payment: PendingPayment, checkpoint = false) => {
     if (!canEdit() || !enabled.includes(payment.method) || paidCash || payment.amount <= 0 || payment.amount > remainingDue
       || !Number.isFinite(payment.amount) || cents(payment.amount) / 100 !== payment.amount
       || (payment.method === "card" && !payment.terminalConfirmed)
@@ -139,22 +161,16 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     if ((payment.method === "debt" || payment.method === "store_credit")
       && (!customer.data || payment.customerId !== customer.data.id
         || applied > cents(payment.method === "debt" ? policy.debtCapacity : policy.availableCredit))) return false;
-    const next = {
-      ...draft, cashSessionId: draft.cashSessionId ?? sessionId, payments: [...draft.payments, payment],
-      cashText: "", previousCommandId: draft.commandId, commandId: createClientId(),
-    };
-    try {
-      if (!canTakeTender(scope, draft.commandId)) return false;
-      // Keep the reference and confirmation in the dialog until durable storage acknowledges the payment.
-      saveDraft(scope, next, paidVersion.current);
-      saved.current = next;
-      paidVersion.current = next.commandId;
-    } catch {
-      return "storage" as const;
-    }
-    setPrevious(undefined);
-    setDraft(next);
-    return true;
+    return persistPayment({ payments: [...draft.payments, payment], cashText: "" }, checkpoint);
+  };
+  const beginRemoval = (index: number) => {
+    if (!canEdit() || !payments[index]) return false;
+    return persistPayment({ pendingRemoval: index });
+  };
+  const finishRemoval = (reversed: boolean) => {
+    const index = draft.pendingRemoval;
+    if (index === undefined || !payments[index]) return false;
+    return persistPayment({ pendingRemoval: undefined, payments: reversed ? payments.filter((_, i) => i !== index) : payments });
   };
   const restoreSnapshot = (next: PosCartSnapshot) => {
     if (lines.length) return;
@@ -187,8 +203,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     setCustomerId: (id?: string) => {
       if (!payments.some(p => p.customerId)) mutate(() => ({ customerId: id }));
     },
-    addSplitPayment,
-    removeSplitPayment: (index: number) => mutate(d => ({ payments: d.payments.filter((_, i) => i !== index) })),
+    addSplitPayment, pendingRemoval: draft.pendingRemoval, beginRemoval, finishRemoval,
     acceptSession: () => {
       if (!locked && !paidCash) mutate(() => ({ cashSessionId: sessionId }));
     },

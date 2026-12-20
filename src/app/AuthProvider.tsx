@@ -5,7 +5,7 @@ import { ApiError } from "@/services/http";
 import { authTokens } from "@/services/authTokens";
 import { toast } from "sonner";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cancelAssignment, finishAssignment, prepareAssignment, ticketScope, unsettledTicket } from "@/services/ticketStorage";
+import { assignmentKey, cancelAssignment, clearSelectionIntent, finishAssignment, pendingAssignment, prepareAssignment, ticketScope, unsettledTicket } from "@/services/ticketStorage";
 import { setPreferenceScope } from "@/services/preferences";
 
 interface AuthContextValue {
@@ -49,7 +49,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     const id = ++generation.current;
     try {
-      const value = await api.auth.current();
+      let value = await api.auth.current();
+      if (!value?.register && value?.selectedStore && generation.current === id) {
+        const store = value.selectedStore.id;
+        const user = value.user.id;
+        const intent = pendingAssignment(store, user);
+        if (intent && navigator.locks) {
+          await navigator.locks.request(assignmentKey(ticketScope(store, user)), { ifAvailable: true }, async lock => {
+            if (!lock || generation.current !== id || intent !== pendingAssignment(store, user)) return;
+            // The first read may have raced another tab's in-flight register selection.
+            value = await api.auth.current();
+            if (generation.current === id && value?.selectedStore?.id === store && value.user.id === user && !value.register) {
+              clearSelectionIntent(store, user, intent);
+            }
+          });
+        }
+      }
       if (generation.current === id) apply(value);
     } catch (error) {
       if (generation.current === id) setUnavailable(true);
@@ -107,34 +122,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const selectRegister = useCallback(async (registerId: string, commandId?: string) => {
     if (!session?.selectedStore) throw new Error(t("auth.switchFailure"));
-    let claim;
-    if (!session.register && commandId) {
+    const storeId = session.selectedStore.id;
+    const select = async () => {
+      let claim;
+      if (!session.register && commandId) {
+        try {
+          claim = prepareAssignment(storeId, session.user.id, registerId, commandId);
+        } catch { throw new Error(t("team.busyDevice")); }
+      } else protectPayments();
+      const previous = authTokens.get("merchant");
       try {
-        claim = prepareAssignment(session.selectedStore.id, session.user.id, registerId, commandId);
-      } catch { throw new Error(t("team.busyDevice")); }
-    } else protectPayments();
-    const previous = authTokens.get("merchant");
-    try {
-      const register = await api.staffAccess.selectRegister(registerId, claim);
-      if (register.storeId !== session.selectedStore?.id || !register.active || previous !== authTokens.get("merchant")) {
-        throw new Error(t("pos.checkRegister"));
+        const register = await api.staffAccess.selectRegister(registerId, claim);
+        if (register.storeId !== storeId || !register.active || previous !== authTokens.get("merchant")) {
+          throw new Error(t("pos.checkRegister"));
+        }
+        apply({ ...session, register });
+      } catch (error) {
+        if (previous !== authTokens.get("merchant")) throw error;
+        const confirmed = await api.auth.current().catch(() => {
+          setUnavailable(true);
+          throw error;
+        });
+        if (previous !== authTokens.get("merchant")) throw error;
+        if (commandId && !confirmed?.register) {
+          cancelAssignment(storeId, session.user.id, registerId, commandId);
+        }
+        apply(confirmed);
+        if (!confirmed?.register?.active || confirmed.register.id !== registerId) throw error;
+      } finally {
+        if (previous === authTokens.get("merchant")) authTokens.refreshPeers("merchant");
       }
-      apply({ ...session, register });
-    } catch (error) {
-      if (previous !== authTokens.get("merchant")) throw error;
-      const confirmed = await api.auth.current().catch(() => {
-        setUnavailable(true);
-        throw error;
-      });
-      if (previous !== authTokens.get("merchant")) throw error;
-      if (commandId && !confirmed?.register) {
-        cancelAssignment(session.selectedStore.id, session.user.id, registerId, commandId);
-      }
-      apply(confirmed);
-      if (!confirmed?.register?.active || confirmed.register.id !== registerId) throw error;
-    } finally {
-      if (previous === authTokens.get("merchant")) authTokens.refreshPeers("merchant");
-    }
+    };
+    if (!commandId || !navigator.locks) return select();
+    await navigator.locks.request(assignmentKey(ticketScope(storeId, session.user.id)), { ifAvailable: true }, lock => {
+      if (!lock) throw new Error(t("team.busyDevice"));
+      return select();
+    });
   }, [session, t, protectPayments, apply]);
 
   const switchStaff = useCallback(async (userId: string, pin: string) => {

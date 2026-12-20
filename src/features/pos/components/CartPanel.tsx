@@ -165,7 +165,7 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
             <CirclePause />{t("pos.holdCart")}
           </button>
           <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.paidCash || (!cart.locked && (!acceptTender || !cart.enabled.length))}
-            onClick={() => setDialog("payment")}><Wallet />{t("pos.otherMethods")}{cart.locked && <bdi>({cart.payments.length})</bdi>}</button>
+            onClick={() => setDialog("payment")}><Wallet />{t(cart.pendingRemoval === undefined ? "pos.otherMethods" : "pos.reviewPart")}{cart.locked && <bdi>({cart.payments.length})</bdi>}</button>
           <button type="button" className="pos-action-secondary" disabled={!canClear} onClick={() => setDialog("clear")}>
             <Trash2 />{t(claimEnded ? "pos.claim.clear" : cart.heldLabel ? "pos.returnHeld" : "pos.clearCart")}
           </button>

@@ -17,7 +17,7 @@ function initialState(scope: string) {
   catch { return { pending: null, corrupt: true }; }
 }
 
-export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined, onCompleted: (order: Order, clear: boolean) => void) {
+export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined, onCompleted: (order: Order, clear: boolean) => void, onSettled: () => void) {
   const qc = useQueryClient();
   const { register, refreshSession } = useAuth();
   const { refresh } = useStore();
@@ -31,6 +31,21 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const checked = useRef("");
   const completed = useRef(onCompleted);
   completed.current = onCompleted;
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
+  const reviewed = useCallback((command: PendingCheckout, error: unknown) => {
+    if (!(error instanceof ApiError && error.status === 422 && error.fields?.reconciled)) return false;
+    if (pendingCheckout(scope)?.idempotencyKey !== command.idempotencyKey) {
+      setState(initialState(scope));
+      return true;
+    }
+    const { clear } = finishCheckout(scope, command.idempotencyKey, true);
+    if (clear) settled.current();
+    setUnposted(false);
+    setState(initialState(scope));
+    toast.info(t("pos.reconciled"));
+    return true;
+  }, [scope, t]);
 
   const finish = useCallback(async (command: PendingCheckout, order: Order, recovered: boolean) => {
     const claim = () => finishCheckout(scope, command.idempotencyKey, true);
@@ -61,6 +76,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       const order = await api.orders.create({ ...command, approvalToken });
       await finish(command, order, false);
     } catch (error) {
+      if (reviewed(command, error)) return;
       const { fields, status } = error as { status?: number; fields?: Record<string, string[]> };
       if (runtimeConfig.apiMode === "mock" || (error instanceof ApiError && status === 422 && fields && !fields.idempotencyKey)) {
         // A validation response is a definite rejection. An interrupted response is not.
@@ -102,13 +118,13 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       const order = await api.orders.checkoutResult(command.idempotencyKey, command.cashSessionId);
       if (order) await finish(command, order, true);
       else setUnposted(true);
-    } catch {
-      toast.error(t("pos.lookupFailed"));
+    } catch (error) {
+      if (!reviewed(command, error)) toast.error(t("pos.lookupFailed"));
     } finally {
       setBusy(false);
       lock.current = false;
     }
-  }, [finish, t]);
+  }, [finish, reviewed, t]);
 
   useEffect(() => {
     if (pending && !busy && pending.idempotencyKey !== checked.current) void lookup(pending);

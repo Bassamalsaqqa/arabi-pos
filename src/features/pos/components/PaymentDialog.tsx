@@ -25,7 +25,10 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
   const [method, setMethod] = useState<PaymentMethod>(cart.enabled.find(m => m !== "cash") ?? "cash");
   const [terminal, setTerminal] = useState(unconfirmed);
   const [draft, setDraft] = useState(cart.remainingDue.toFixed(2));
-  const [remove, setRemove] = useState<number>();
+  const remove = cart.pendingRemoval;
+  const removing = remove !== undefined ? cart.payments[remove] : undefined;
+  const [interrupted] = useState(remove !== undefined);
+  const [retryRemoval, setRetryRemoval] = useState(false);
   const [failed, setFailed] = useState<false | "storage" | "payment">(false);
   const [access, setAccess] = useState<boolean>();
   const [initial] = useState(cart.commandId);
@@ -36,23 +39,39 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
   const exceeds = customerMethod && !!cart.customer.data
     && applied + cents(amount) > cents(method === "debt" ? cart.policy.debtCapacity : cart.policy.availableCredit);
   const needsApproval = method === "card" && cardApproval && !terminal.terminalConfirmed && !cardApproval.allows(amount);
-  const eligible = access && acceptTender && amount > 0 && amount <= cart.remainingDue && !exceeds && (!customerMethod || !!cart.customer.data)
+  const exclusive = !!access && !cart.otherPayment && !cart.stale;
+  const confirmed = method === "card" && terminal.terminalConfirmed;
+  const eligible = exclusive && remove === undefined && acceptTender && amount > 0 && amount <= cart.remainingDue && !exceeds && (!customerMethod || !!cart.customer.data)
     && cart.enabled.includes(method)
     && cart.payments.length < 10 && (cart.payments.length < 9 || amount === cart.remainingDue);
   const valid = eligible && (method !== "card" || terminal.terminalConfirmed);
-  const record = () => {
-    if (!valid) return;
+  const savePayment = (proof = terminal, checkpoint = false) => {
+    if (!eligible || (method === "card" && !proof.terminalConfirmed)) return;
     const accepted = cart.addSplitPayment({
       method, amount,
       ...(customerMethod ? { customerId: cart.customerId } : {}),
       ...(method === "cash" ? { tenderedAmount: amount, changeAmount: 0 } : {}),
-      ...(method === "card" ? { ...terminal, terminalReference: terminal.terminalReference.trim() || undefined } : {}),
-    });
-    if (accepted === true) close();
-    else setFailed(accepted === "storage" ? "storage" : "payment");
+      ...(method === "card" ? { ...proof, terminalReference: proof.terminalReference.trim() || undefined } : {}),
+    }, checkpoint);
+    if (accepted === true) {
+      setFailed(false);
+      if (!checkpoint) close();
+    } else setFailed(accepted === "storage" ? "storage" : "payment");
+  };
+  const endRemoval = (reversed: boolean) => {
+    if (!exclusive || !removing || (!reversed && retryRemoval)) return;
+    if (cart.finishRemoval(reversed) !== true) {
+      if (reversed) setRetryRemoval(true);
+      else setFailed("storage");
+      return;
+    }
+    if (reversed) setDraft(((cents(cart.remainingDue) + cents(removing.amount)) / 100).toFixed(2));
+    setRetryRemoval(false);
+    setFailed(false);
+    setTerminal(unconfirmed);
   };
   return (
-    <Dialog open onOpenChange={next => { if (!next) close(); }}>
+    <Dialog open onOpenChange={next => { if (!next && !confirmed && remove === undefined) close(); }}>
       <DialogContent className="max-h-[94dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-4 sm:p-6">
         <DialogHeader className="pe-8">
           <DialogTitle>{t("pos.otherMethods")}</DialogTitle>
@@ -66,13 +85,16 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
                 {p.terminalReference && <bdi className="ms-2 text-sm text-muted-foreground">{p.terminalReference}</bdi>}
               </div>
               <bdi className="num">{money(p.amount)}</bdi>
-              <Button variant="ghost" size="icon" className="size-11" onClick={() => setRemove(i)}
+              <Button variant="ghost" size="icon" className="size-11" disabled={!exclusive || confirmed || remove !== undefined}
+                onClick={() => { if (exclusive && cart.beginRemoval(i) !== true) setFailed("storage"); }}
                 aria-label={t("pos.split.remove") + " " + t(`receipt.method.${p.method}`) + " " + money(p.amount)}><Trash2 /></Button>
             </div>)}
           </div>}
           {access === undefined ? <p role="status">{t("pos.savingTerminal")}</p>
             : (!access || !acceptTender) && <p role="alert" className="text-sm font-medium text-warning">{t(!access || cart.otherPayment ? "pos.finishOtherTab" : "pos.blockedPayment")}</p>}
-          {cart.remainingDue > 0 && <fieldset disabled={!acceptTender || !access} className="space-y-4">
+          {confirmed && !failed && <p role="status" className="text-sm font-medium">{t("pos.cardPending")} <bdi>{terminal.terminalReference}</bdi></p>}
+          {failed && <p role="alert" className="text-sm text-destructive">{t(failed === "storage" ? "pos.storageFailed" : "pos.checkPayment")}</p>}
+          {cart.remainingDue > 0 && <fieldset disabled={!acceptTender || !exclusive || confirmed} className="space-y-4">
             <div role="group" aria-label={t("pos.split.method")} className="grid grid-cols-2 gap-2">
               {cart.enabled.map(key => {
                 const Icon = icons[key];
@@ -92,31 +114,40 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
                 onFocus={e => e.target.select()} onValueChange={next => { setDraft(next); setTerminal(unconfirmed); setFailed(false); }} />
               <p className="text-sm text-muted-foreground">{t("pos.partsExact")}</p>
             </div>
-            {method === "card" && access && (acceptTender || terminal.terminalConfirmed) && !needsApproval && <TerminalConfirmation value={terminal} onChange={setTerminal} />}
-            {(amount > cart.remainingDue || exceeds || failed) && <p className="text-sm text-destructive" role="alert">{t(failed === "storage" ? "pos.storageFailed" : exceeds ? "pos.checkCredit" : "pos.checkPayment")}</p>}
+            {method === "card" && access && (acceptTender || terminal.terminalConfirmed) && !needsApproval && <TerminalConfirmation value={terminal} onChange={next => {
+              if (next.terminalConfirmed && !eligible) {
+                setFailed("payment");
+                return;
+              }
+              setTerminal(next);
+              if (next.terminalConfirmed) savePayment(next, true);
+            }} />}
+            {(amount > cart.remainingDue || exceeds) && <p className="text-sm text-destructive" role="alert">{t(exceeds ? "pos.checkCredit" : "pos.checkPayment")}</p>}
           </fieldset>}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={close}>{t("common.close")}</Button>
+          {!confirmed && <Button variant="outline" onClick={close}>{t("common.close")}</Button>}
           {cart.remainingDue > 0 && (needsApproval
             ? <Button disabled={!eligible} onClick={() => cardApproval.request(amount)}>{t("approval.request")}</Button>
-            : <Button disabled={!valid} onClick={record}>{t("pos.applyPart")} · <bdi>{money(amount)}</bdi></Button>)}
+            : <Button disabled={!valid} onClick={() => savePayment()}>{t("pos.applyPart")} · <bdi>{money(amount)}</bdi></Button>)}
         </DialogFooter>
-        <AlertDialog open={remove !== undefined} onOpenChange={open => { if (!open) setRemove(undefined); }}>
+        <AlertDialog open={!!removing && exclusive}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{t("pos.discardPart")}</AlertDialogTitle>
-              <AlertDialogDescription>{t("pos.discardWarning")}</AlertDialogDescription>
+              <AlertDialogDescription className="break-words">
+                {removing && <bdi className="mb-2 block font-semibold text-foreground">
+                  {t(`receipt.method.${removing.method}`)} · {money(removing.amount)} {removing.terminalReference}
+                </bdi>}
+                {retryRemoval ? <span className="text-destructive" role="alert">{t("pos.removeRetry")}</span>
+                  : t(interrupted ? "pos.removeCheck" : "pos.discardWarning")}
+              </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-              <AlertDialogAction onClick={() => {
-                if (remove === undefined) return;
-                const removed = cart.payments[remove];
-                cart.removeSplitPayment(remove);
-                setDraft(((cents(cart.remainingDue) + cents(removed.amount)) / 100).toFixed(2));
-                setTerminal(unconfirmed);
-              }}>{t("pos.split.remove")}</AlertDialogAction>
+              {!retryRemoval && <AlertDialogCancel onClick={() => endRemoval(false)}>
+                {t(interrupted ? "pos.removeKeep" : "common.cancel")}
+              </AlertDialogCancel>}
+              <AlertDialogAction onClick={() => endRemoval(true)}>{t(retryRemoval ? "pos.retrySave" : "pos.split.remove")}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

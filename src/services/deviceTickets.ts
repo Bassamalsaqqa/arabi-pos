@@ -1,6 +1,6 @@
 import type { TicketIdentity } from "@/types";
 import {
-  acceptedKey, assignmentKey, branchTickets, completionKey, holdKey, pendingCheckout, pendingHold,
+  acceptedKey, assignmentKey, branchTickets, completionKey, deviceId, finishHold, holdKey, pendingCheckout, pendingHold,
   pendingKey, readDraft, ticketScope,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
@@ -19,7 +19,7 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   const sessionId = pending?.cashSessionId ?? draft?.cashSessionId;
   if ((!hold && !sessionId) || (hold && (draft || pending)) || (pending && (pending.cashierId !== cashierId
     || (command && !pending.idempotencyKey.endsWith("." + command))))) throw new Error("Inconsistent device ticket");
-  const key = pending?.idempotencyKey ?? hold?.idempotencyKey ?? (localStorage.getItem("pos.v2.device") ?? "local") + "." + command;
+  const key = pending?.idempotencyKey ?? hold?.idempotencyKey ?? deviceId() + "." + command;
   const identity: TicketIdentity = { key, kind: hold ? "hold" : "sale", registerId, cashierId, cashSessionId: sessionId ?? null };
   const ensureCurrent = () => {
     if (keys.some((item, index) => localStorage.getItem(item) !== original[index])) throw new Error("Device ticket changed");
@@ -37,7 +37,8 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
       if (!resolutionId) throw new Error("Review missing");
       ensureCurrent();
       // Make an old tab's matching draft ineligible before clearing only the reviewed records.
-      localStorage.setItem(completionKey(scope), hold ? "review." + key : key);
+      if (hold) finishHold(scope, key);
+      else localStorage.setItem(completionKey(scope), key);
       keys.forEach((item, index) => {
         if (original[index] && localStorage.getItem(item) === original[index]) localStorage.removeItem(item);
       });

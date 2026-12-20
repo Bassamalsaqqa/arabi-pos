@@ -7,7 +7,7 @@ import { api } from "@/services/api";
 import type { CreateHeldOrderInput } from "@/services/api/heldOrders";
 import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
-import { draftKey, holdKey, loadDraft, pendingHold } from "@/services/ticketStorage";
+import { completed, finishHold, holdKey, pendingHold } from "@/services/ticketStorage";
 import type { PosCart } from "./usePosCart";
 
 function restore(scope: string) {
@@ -28,12 +28,8 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
     mutationFn: async ({ input, token }: { input: CreateHeldOrderInput; token?: string }) =>
       api.heldOrders.create({ ...input, approvalToken: token }),
     onSuccess: (order, { input }) => {
-      if (pendingHold(scope)?.idempotencyKey === input.idempotencyKey) localStorage.removeItem(holdKey(scope));
-      const draft = loadDraft(scope);
-      if (draft?.commandId === input.idempotencyKey) {
-        sessionStorage.removeItem(draftKey(scope));
-        cart.clearCart();
-      }
+      finishHold(scope, input.idempotencyKey);
+      if (cart.commandId === input.idempotencyKey) cart.clearCart();
       setState(restore(scope));
       focus();
       void qc.invalidateQueries({ queryKey: ["held-orders"] });
@@ -41,6 +37,13 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
     },
     onError: (error, { input }) => {
       if (runtimeConfig.apiMode === "mock" || (error instanceof ApiError && error.status === 422 && error.fields && !error.fields.idempotencyKey)) {
+        if (error instanceof ApiError && error.fields?.reconciled) {
+          finishHold(scope, input.idempotencyKey);
+          if (cart.commandId === input.idempotencyKey) cart.clearCart();
+          setState(restore(scope));
+          toast.info(t("pos.reconciled"));
+          return;
+        }
         if (pendingHold(scope)?.idempotencyKey === input.idempotencyKey) localStorage.removeItem(holdKey(scope));
         void qc.invalidateQueries({ queryKey: ["products"] });
         void qc.invalidateQueries({ queryKey: ["registers"] });
@@ -51,6 +54,17 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
     },
     onSettled: () => { lock.current = false; },
   });
+
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === holdKey(scope) && !event.newValue) {
+        setState(restore(scope));
+        void qc.invalidateQueries({ queryKey: ["held-orders"] });
+      }
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [scope, qc]);
 
   useEffect(() => {
     if (!attempted.current && state.input) {
@@ -74,7 +88,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
     if (lock.current || state.corrupt) return;
     try {
       const saved = pendingHold(scope);
-      if (!saved && (!cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length)) return;
+      if (!saved && (completed(scope, cart.commandId) || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length)) return;
       const input = saved ?? draft();
       if (!saved) localStorage.setItem(holdKey(scope), JSON.stringify(input));
       attempted.current = true;

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, ChevronRight, RefreshCw, Wallet } from "lucide-react";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
+import { checkBranchTerminals } from "@/services/tenderLock";
 import { reviewEvent } from "@/services/deviceTickets";
 import { DeviceReview } from "./components/DeviceReview";
 import { ticketScope, unsettledTicket, unresolvedCount } from "@/services/ticketStorage";
@@ -30,11 +31,13 @@ type Action = { type: "close"; draft: CloseCashSessionInput } | { type: "movemen
 function watchDevice(notify: () => void) {
   window.addEventListener("storage", notify);
   window.addEventListener(reviewEvent, notify);
+  window.addEventListener("pos:payment-access", notify);
   window.addEventListener("focus", notify);
   window.addEventListener("pageshow", notify);
   return () => {
     window.removeEventListener("storage", notify);
     window.removeEventListener(reviewEvent, notify);
+    window.removeEventListener("pos:payment-access", notify);
     window.removeEventListener("focus", notify);
     window.removeEventListener("pageshow", notify);
   };
@@ -51,6 +54,18 @@ export default function CashSessionsPage() {
   const history = useQuery({ queryKey: ["sessions"], queryFn: api.cashSessions.list, staleTime: 0 });
   const current = shift.data;
   const unresolved = useSyncExternalStore(watchDevice, () => current ? unresolvedCount(current.storeId) : 0);
+  const storeId = current?.storeId;
+  useEffect(() => {
+    if (!storeId || !unresolved) return;
+    const check = () => { void checkBranchTerminals(storeId).catch(() => undefined); };
+    check();
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [storeId, unresolved, shift.dataUpdatedAt]);
   const warning = unresolved == null ? t("pos.storageFailed") : unresolved > 0 ? t("drawer.local") + " · " + unresolved : undefined;
   const stats = useQuery({
     queryKey: ["session", "stats", current?.id], queryFn: () => api.cashSessions.stats(current!.id), enabled: !!current, staleTime: 0,

@@ -95,7 +95,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     }
     if (clear) cart.clearCart();
     setTicketOpen(false);
-  });
+  }, cart.clearCart);
 
   const hold = useHoldTicket(scope, cart, focusSearch);
   const limit = store?.settings?.operations.permissionMode === "cashier_self_service" ? store.settings.discounts?.cashierMaxPercent ?? 10 : 0;

@@ -1,10 +1,10 @@
-import { acceptedCommand, assignmentKey, pendingKey, holdKey, otherTerminal, terminalKey as signal, tenderTab as tab } from "./ticketStorage";
+import { acceptedCommand, branchTickets, completed, assignmentKey, pendingKey, holdKey, otherTerminal, terminalKey as signal, tenderTab as tab } from "./ticketStorage";
 
 // The storage signal disables controls in other tabs. Web Locks serialize admission and
 // let the next tab distinguish a crashed terminal dialog from an active one.
 export function canTakeTender(scope: string, command: string) {
   const paid = acceptedCommand(scope);
-  return (!paid || paid === command) && !otherTerminal(scope) && !localStorage.getItem(assignmentKey(scope))
+  return !completed(scope, command) && (!paid || paid === command) && !otherTerminal(scope) && !localStorage.getItem(assignmentKey(scope))
     && !localStorage.getItem(pendingKey(scope)) && !localStorage.getItem(holdKey(scope));
 }
 
@@ -18,6 +18,14 @@ export async function checkClosedTerminal(scope: string) {
       window.dispatchEvent(new Event("pos:payment-access"));
     }
   });
+}
+
+/** Probe only lock names for this store. Never release another live dialog. */
+export async function checkBranchTerminals(storeId: string) {
+  if (!navigator.locks) return;
+  const prefix = branchTickets(storeId);
+  const keys = Object.keys(localStorage).filter(key => key.startsWith(prefix) && key.endsWith(".taking"));
+  await Promise.all(keys.map(key => checkClosedTerminal(key.slice(0, -".taking".length))));
 }
 
 export function openTender(scope: string, command: string, ready: (result: boolean) => void) {
