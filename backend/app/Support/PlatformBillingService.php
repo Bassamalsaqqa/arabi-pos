@@ -31,7 +31,7 @@ class PlatformBillingService
         $now = now()->startOfSecond();
         $trial = $tenant->status === 'trial';
         $day = $now->copy()->setTimezone(StoreTime::DEFAULT_TIMEZONE);
-        $end = ($trial ? $day->addDays($this->trialDurationDays()) : ($interval === 'yearly' ? $day->addYearNoOverflow() : $day->addMonthNoOverflow()))->utc();
+        $end = ($trial ? $day->addDays(self::trialDurationDays()) : ($interval === 'yearly' ? $day->addYearNoOverflow() : $day->addMonthNoOverflow()))->utc();
         $rate = $interval === 'yearly' ? $plan->yearly_price : $plan->monthly_price;
         if ($plan->currency !== 'ILS' || $rate === null) {
             throw ValidationException::withMessages(['plan' => ['Confirm ILS pricing first.']]);
@@ -208,7 +208,7 @@ class PlatformBillingService
         ];
     }
 
-    private function trialDurationDays(): int
+    public static function trialDurationDays(): int
     {
         $value = PlatformSetting::query()->where('key', 'billing.trial')->value('value');
 

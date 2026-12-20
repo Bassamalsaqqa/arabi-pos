@@ -51,6 +51,7 @@ class TenantController extends Controller
         $this->normalize($request);
         try {
             $action = PlatformAction::record($request, 'tenant.created', 'tenant', function () use ($request, $presets, $billing, $passwords) {
+                $passwords->lockForUpdate();
                 $data = $request->validate([
                     'name' => ['required', 'string', 'max:160'], 'nameAr' => ['nullable', 'string', 'max:160'],
                     'companyCode' => ['required', 'alpha_dash:ascii', 'max:80', 'unique:tenants,company_code'],
@@ -61,10 +62,15 @@ class TenantController extends Controller
                     'status' => ['sometimes', Rule::in(['trial', 'active'])],
                     'billingInterval' => ['required_if:status,active', Rule::in(['monthly', 'yearly'])],
                     'rate' => ['required_if:status,active', 'numeric', Money::AMOUNT, 'min:0'],
+                    'expectedTrialDurationDays' => ['sometimes', 'integer', 'min:1', 'max:90'],
                     'billingStatus' => ['missing'], 'currency' => ['sometimes', 'in:ILS'],
                     'city' => ['nullable', 'string', 'max:80'],
                     ...$this->branchRules('branchName'),
                 ]);
+                if (($data['status'] ?? 'trial') === 'trial' && isset($data['expectedTrialDurationDays'])
+                    && (int) $data['expectedTrialDurationDays'] !== $billing::trialDurationDays()) {
+                    throw ValidationException::withMessages(['expectedTrialDurationDays' => ['Trial length changed. Review the new terms.']]);
+                }
                 $tenant = Tenant::create([
                     'company_code' => $data['companyCode'], 'name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null,
                     'owner_name' => $data['ownerName'], 'owner_email' => $data['ownerEmail'],
@@ -105,9 +111,13 @@ class TenantController extends Controller
                 'city' => ['sometimes', 'nullable', 'string', 'max:80'],
                 'plan' => ['sometimes', Rule::in([$tenant->plan])],
                 'status' => ['sometimes', Rule::in(['trial', 'active', 'suspended'])],
+                'revision' => ['sometimes', 'string', 'size:64'],
                 'reason' => ['nullable', 'string', 'max:500'],
             ]);
             $before = $this->tenantData($tenant);
+            if (isset($data['revision']) && ! hash_equals($before['revision'], $data['revision'])) {
+                throw ValidationException::withMessages(['revision' => ['Company details changed. Reload before editing.']]);
+            }
             $status = $data['status'] ?? $tenant->status;
             if ($status !== $tenant->status) {
                 $request->validate(['reason' => ['required', 'string', 'max:500']]);
@@ -199,11 +209,16 @@ class TenantController extends Controller
 
     private function tenantData(Tenant $tenant): array
     {
-        return [
+        $contact = [
             'id' => $tenant->id, 'companyCode' => $tenant->company_code, 'name' => $tenant->name,
             'nameAr' => $tenant->name_ar, 'ownerName' => $tenant->owner_name,
             'ownerEmail' => $tenant->owner_email, 'city' => $tenant->city,
-            'plan' => $tenant->plan, 'status' => $tenant->status, 'createdAt' => $tenant->created_at?->toIso8601String(),
+            'plan' => $tenant->plan, 'status' => $tenant->status,
+        ];
+
+        return $contact + [
+            'revision' => hash('sha256', json_encode($contact, JSON_THROW_ON_ERROR)),
+            'createdAt' => $tenant->created_at?->toIso8601String(),
             'storesCount' => $tenant->stores_count, 'usersCount' => $tenant->users_count,
             'activeUsersCount' => $tenant->active_users_count, 'productsCount' => $tenant->products_count,
             'openShiftsCount' => $tenant->open_shifts_count,

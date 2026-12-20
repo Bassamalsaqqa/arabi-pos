@@ -307,6 +307,71 @@ class PlatformAdminApiTest extends TestCase
             ->assertJsonPath('data.tenant.status', 'active')->assertJsonPath('data.users.0.role', 'owner');
     }
 
+    public function test_companies_and_plan_details_show_confirmed_counts_until_logout(): void
+    {
+        $token = $this->adminToken();
+        $created = $this->withToken($token)->postJson('/api/v1/admin/tenants', ['city' => null] + $this->tenantPayload())
+            ->assertCreated()->json('data.tenant');
+        $this->withToken($token)->getJson('/api/v1/admin/tenants')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $created['id'])
+            ->assertJsonPath('data.0.city', null)->assertJsonPath('data.0.storesCount', 1)
+            ->assertJsonPath('data.0.usersCount', 1)->assertJsonPath('data.0.activeUsersCount', 1)
+            ->assertJsonPath('data.0.productsCount', 0)->assertJsonPath('data.0.openShiftsCount', 0);
+        $this->withToken($token)->getJson('/api/v1/admin/plans/plan_trial')->assertOk()
+            ->assertJsonPath('data.limitsPolicy', 'advisory')->assertJsonPath('data.code', 'trial');
+        $this->withToken($token)->postJson('/api/v1/admin/auth/logout')->assertNoContent();
+        Auth::forgetGuards();
+        $this->withToken($token)->getJson('/api/v1/admin/auth/me')->assertUnauthorized();
+    }
+
+    public function test_new_shop_cannot_receive_a_shorter_trial_than_reviewed(): void
+    {
+        $token = $this->adminToken();
+        $this->withToken($token)->patchJson('/api/v1/admin/settings/security', ['minimumPasswordLength' => 8, 'trialDurationDays' => 7])->assertOk();
+        $payload = ['status' => 'trial', 'expectedTrialDurationDays' => 14] + $this->tenantPayload();
+        $this->withToken($token)->postJson('/api/v1/admin/tenants', $payload)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['expectedTrialDurationDays']]]);
+        $this->assertDatabaseCount('tenants', 0);
+        $this->withToken($token)->postJson('/api/v1/admin/tenants', ['expectedTrialDurationDays' => 7] + $payload)->assertCreated();
+        $this->assertDatabaseCount('platform_subscriptions', 1);
+    }
+
+    public function test_concurrent_contact_edit_is_not_silently_overwritten_or_audited_twice(): void
+    {
+        $token = $this->adminToken();
+        $company = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())
+            ->assertCreated()->assertJsonStructure(['data' => ['tenant' => ['revision']]])->json('data.tenant');
+        $path = '/api/v1/admin/tenants/'.$company['id'];
+        $patch = ['city' => 'Nablus', 'revision' => $company['revision']];
+        $apply = fn () => $this->withToken($token)->patchJson($path, $patch, ['Idempotency-Key' => 'contact-update']);
+        $apply()->assertOk()->assertJsonPath('data.city', 'Nablus');
+        $apply()->assertOk()->assertJsonPath('data.city', 'Nablus');
+        $this->withToken($token)->patchJson($path, ['city' => 'Jenin'] + $patch)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['revision']]]);
+        $this->assertSame(1, PlatformAuditLog::where('action', 'tenant.updated')->count());
+        $this->assertSame('Nablus', Tenant::firstOrFail()->city);
+    }
+
+    public function test_activity_cursor_is_stable_across_inserts_with_the_same_time(): void
+    {
+        $this->freezeTime();
+        $token = $this->adminToken();
+        $id = $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertCreated()->json('data.tenant.id');
+        $change = fn ($city) => $this->withToken($token)->patchJson('/api/v1/admin/tenants/'.$id, compact('city'))->assertOk();
+        $change('Nablus');
+        $change('Jenin');
+        $path = '/api/v1/admin/audit-logs?tenantId='.$id.'&paged=1&limit=2';
+        $first = $this->withToken($token)->getJson($path)->assertOk()->assertJsonCount(2, 'data.rows')->json('data');
+        $this->assertSame($first['rows'][1]['id'], $first['nextCursor']);
+        $change('Tulkarm');
+        $last = $this->withToken($token)->getJson($path.'&before='.$first['nextCursor'])->assertOk()
+            ->assertJsonCount(1, 'data.rows')->assertJsonPath('data.nextCursor', null)->json('data.rows.0');
+        $this->assertNotContains($last['id'], array_column($first['rows'], 'id'));
+        $this->withToken($token)->getJson($path.'&before=bad-value')->assertUnprocessable();
+        $this->withToken($token)->getJson('/api/v1/admin/audit-logs?limit=2')->assertOk()
+            ->assertJsonCount(2, 'data')->assertJsonPath('meta.hasMore', true);
+    }
+
     private function admin(): PlatformAdmin
     {
         return PlatformAdmin::create([

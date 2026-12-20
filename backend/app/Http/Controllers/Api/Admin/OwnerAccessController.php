@@ -16,6 +16,7 @@ class OwnerAccessController extends Controller
     public function __invoke(Request $request, string $tenantId, string $userId, PasswordPolicy $policy): JsonResponse
     {
         $event = PlatformAction::record($request, 'owner.access_reset', 'user', function () use ($request, $tenantId, $userId, $policy) {
+            $policy->lockForUpdate();
             $tenant = Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
             $owner = $tenant->users()->whereKey($userId)->where('active', true)
                 ->whereHas('stores', fn ($stores) => $stores->where('stores.tenant_id', $tenantId)->where('store_user.role', 'owner'))

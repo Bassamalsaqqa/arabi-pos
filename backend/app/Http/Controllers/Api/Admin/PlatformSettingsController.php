@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\PlatformSetting;
 use App\Support\PasswordPolicy;
 use App\Support\PlatformAction;
+use App\Support\PlatformBillingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -19,10 +20,9 @@ class PlatformSettingsController extends Controller
 
     private function values(PasswordPolicy $policy): array
     {
-        $trial = PlatformSetting::where('key', 'billing.trial')->value('value');
         $values = [
             'minimumPasswordLength' => $policy->minimum(),
-            'trialDurationDays' => min(90, max(1, (int) ($trial['durationDays'] ?? 14))),
+            'trialDurationDays' => PlatformBillingService::trialDurationDays(),
         ];
 
         return $values + ['revision' => hash('sha256', json_encode($values, JSON_THROW_ON_ERROR))];
@@ -36,11 +36,7 @@ class PlatformSettingsController extends Controller
                 'trialDurationDays' => ['sometimes', 'integer', 'min:1', 'max:90'],
                 'revision' => ['sometimes', 'string', 'size:64'],
             ]);
-            PlatformSetting::insertOrIgnore([
-                'key' => 'security.password', 'value' => json_encode(['minimumLength' => PasswordPolicy::DEFAULT_MINIMUM]),
-                'created_at' => now(), 'updated_at' => now(),
-            ]);
-            $security = PlatformSetting::whereKey('security.password')->lockForUpdate()->firstOrFail();
+            $security = $policy->lockForUpdate();
             $before = $this->values($policy);
             if (isset($data['revision']) && ! hash_equals($before['revision'], $data['revision'])) {
                 throw ValidationException::withMessages(['revision' => ['Platform settings changed. Reload before editing.']]);
