@@ -22,7 +22,8 @@ describe("Localized amount drafts", () => {
     expect(readMoney("-0.05", true)).toBe(-.05);
     expect(readQuantity("٠٫١٢٥")).toBe(.125);
     expect(readQuantity("1.1234")).toBeNull();
-    for (let i = 0; i <= 10000; i++) expect(readMoney((i / 100).toFixed(2))).toBe(i / 100);
+    const amounts = Array.from({ length: 10001 }, (_, i) => i / 100);
+    expect(amounts.map(amount => readMoney(amount.toFixed(2)))).toEqual(amounts);
   });
 });
 
@@ -34,11 +35,14 @@ describe("Reconciled tender", () => {
     expect(cartTotal([item(.3)], { type: "fixed", value: .2, reasonCode: "promotion" })).toBe(.1);
     expect(cashChangeDue(.1, .3)).toBe(.2);
     expect(lineTotal({ ...item(.1, .25), modifiers: [{ groupId: "g", optionId: "o", name: "Ice", priceDelta: .2 }] })).toBe(.08);
+    const actual: number[] = [], expected: number[] = [];
     for (let i = 1; i <= 5000; i++) {
       const cents = 1 + (i * 131 % 4999), units = 1 + (i * 17 % 37), pct = i * 7 % 91;
       const gross = cents * units, discount = Math.floor((gross * pct + 50) / 100);
-      expect(cartTotal([item(cents / 100, units, pct)])).toBe((gross - discount) / 100);
+      actual.push(cartTotal([item(cents / 100, units, pct)]));
+      expected.push((gross - discount) / 100);
     }
+    expect(actual).toEqual(expected);
   });
   it("does not round a fractional legacy receipt into a whole piece", () => {
     expect(fitsReturnQuantity(.125, { quantity: .375 })).toBe(true);

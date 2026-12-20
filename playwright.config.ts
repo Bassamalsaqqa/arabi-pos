@@ -17,7 +17,7 @@ export default defineConfig({
     launchOptions: { chromiumSandbox: true },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    video: "retain-on-failure",
+    video: process.env.E2E_VIDEO === "1" ? "retain-on-failure" : "off",
     ...devices["Desktop Chrome"],
     channel: process.env.CI ? undefined : "chrome",
   },
