@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
 import { useLedger } from "@/hooks/useLedger";
+import { useRecordParam } from "@/hooks/useRecordParam";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -40,7 +41,7 @@ export default function CashSessionsPage() {
   const choose = !!devices.data?.length && !devices.data.some(r => r.id === register?.id && r.active);
   const [dialog, setDialog] = useState<"open" | "close" | "movement" | "register" | null>(null);
   const [approval, setApproval] = useState<(Action & { id: string }) | null>(null);
-  const [report, setReport] = useState<string>();
+  const [report, setReport] = useRecordParam("session");
   const opening = useMutation({
     mutationFn: (data: { openingFloat: number; notes?: string }) => api.cashSessions.open({ ...data, openedByUserId: user!.id }),
     onSuccess: s => {

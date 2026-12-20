@@ -9,6 +9,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate, useI18n } from "@/i18n/I18nProvider";
+import { useRecordParam } from "@/hooks/useRecordParam";
 import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
 import type { Supplier, SupplierBill } from "@/types";
@@ -27,6 +28,7 @@ export default function SupplierBillsPage() {
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
   const totals = useQuery({ queryKey: ["bills", "totals"], queryFn: api.supplierBills.totals, staleTime: 0 });
   const [search, setSearch] = useState("");
+  const [bill, focusBill] = useRecordParam("bill");
   const [unpaid, setUnpaid] = useState(false);
   const [selected, setSelected] = useState<Supplier>();
   const [editor, edit] = useState<Supplier | "new">();
@@ -39,7 +41,7 @@ export default function SupplierBillsPage() {
     return sums;
   }, [bills.data]);
   const matches = (...parts: Array<string | undefined>) => parts.some(s => s?.toLocaleLowerCase().includes(needle));
-  const rows = bills.data?.filter(b => (!selected || selected.id === b.supplierId) &&
+  const rows = bills.data?.filter(b => (!bill || b.id === bill) && (!selected || selected.id === b.supplierId) &&
     (!unpaid || b.remainingAmount > 0) && matches(b.invoiceNumber, b.supplierName));
   const vendors = suppliers.data?.filter(s => matches(s.name, s.phone));
 
@@ -69,6 +71,7 @@ export default function SupplierBillsPage() {
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="min-w-0">
+          {bill && <Button variant="outline" className="mb-3" onClick={() => focusBill()}>{t("history.clear")}</Button>}
           {selected && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
             <div><strong>{selected.name}</strong><p className="text-sm text-muted-foreground">{[selected.phone, selected.note].filter(Boolean).join(" · ")}</p></div>
             <Button variant="outline" onClick={() => setSelected(undefined)}>{t("ledger.previous")}</Button>
@@ -118,7 +121,7 @@ export default function SupplierBillsPage() {
             <p className="p-4 text-sm text-muted-foreground">{t("common.empty")}</p> : vendors.map(s =>
               <div key={s.id} className="flex min-w-0 items-center gap-1 pe-2">
                 <button className="flex min-w-0 flex-1 items-center justify-between gap-2 p-3 text-start hover:bg-muted" onClick={() => {
-                  setSelected(s); setSearch(""); setUnpaid(false);
+                  focusBill(); setSelected(s); setSearch(""); setUnpaid(false);
                   document.querySelector("main")?.scrollTo({ top: 0 });
                 }}>
                   <span className="min-w-0"><span className="block truncate font-medium">{s.name}</span>

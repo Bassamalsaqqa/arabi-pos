@@ -1,9 +1,10 @@
 import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { prorate } from "@/features/pos/utils/refundPreview";
 import { mockQuote } from "./refunds.mock";
-import type { DiscountInput, Order, OrderItem, Payment, RecordReceiptReprintInput, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
-import { orders, heldOrders, customers, customerDebts, customerStoreCreditMovements } from "./mockData";
-import { getCurrentStore, getCurrentUser, getCurrentStoreId, isToday, ok, uid } from "./_utils";
+import type { DiscountInput, Order, OrderItem, Payment, ReceiptFilters, RecordReceiptReprintInput, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
+import { matchingReceipts, mockCsv, receiptPage } from "./receipts.mock";
+import { orders, products, categories, heldOrders, customers, customerDebts, customerStoreCreditMovements } from "./mockData";
+import { getCurrentStore, getCurrentUser, getCurrentStoreId, ok, uid } from "./_utils";
 
 export interface CreateOrderInput {
   heldOrderId?: string;
@@ -49,6 +50,8 @@ export interface CreateRefundInput {
 }
 
 export interface VoidOrderInput {
+  terminalConfirmed?: boolean;
+  terminalReference?: string;
   orderId: string;
   reason: string;
   userId?: string;
@@ -71,22 +74,12 @@ export const ordersApi = {
     const result = completed.get(receiptKey(key));
     return ok(orders.find(o => o.storeId === getCurrentStoreId() && o.id === result?.id && o.cashSessionId === cashSessionId) ?? null);
   },
-  list: (params?: { today?: boolean; limit?: number; search?: string }) => {
-    let arr = orders.filter((o) => o.storeId === getCurrentStoreId());
-    if (params?.today) arr = arr.filter((o) => isToday(o.createdAt));
-    if (params?.search) {
-      const q = params.search.trim().toLowerCase();
-      if (q) {
-        arr = arr.filter((o) =>
-          o.receiptNumber.toLowerCase().includes(q) ||
-          o.items.some((it) => it.name.toLowerCase().includes(q)),
-        );
-      }
-    }
-    arr = [...arr].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
-    if (params?.limit) arr = arr.slice(0, params.limit);
-    return ok(arr.map((o) => ({ ...o })));
-  },
+  list: (filters?: ReceiptFilters) => ok(matchingReceipts(filters).slice(0, filters?.limit).map(o => ({ ...o }))),
+  page: (filters: ReceiptFilters, cursor?: string) => ok(receiptPage(filters, cursor)),
+  csv: (filters: ReceiptFilters) => ok(mockCsv("receipts.csv", [
+    ["receiptNumber", "postedAt", "status", "total", "matchedAmount"],
+    ...receiptPage({ ...filters, limit: orders.length }).rows.map(o => [o.receiptNumber, o.postedAt, o.status, o.total.toFixed(2), o.matchedAmount.toFixed(2)]),
+  ])),
   getById: (id: string) => {
     const order = orders.find((o) => o.id === id && o.storeId === getCurrentStoreId());
     return ok(order ? { ...order } : null);
@@ -120,10 +113,13 @@ export const ordersApi = {
     const held = heldOrders.find(h => h.storeId === getCurrentStoreId() && h.id === input.heldOrderId && h.status === "active");
     if (input.heldOrderId && !held) throw new Error("This held order is no longer available");
     const items: OrderItem[] = input.items.map(it => {
+      const product = products.find(p => p.storeId === getCurrentStoreId() && p.id === it.productId);
       const price = it.modifiers.reduce((sum, mod) => sum + cents(mod.priceDelta), cents(it.unitPrice));
       const lineTotal = extendedPrice(price / 100, it.quantity);
       return {
-        ...it, id: uid("oi"), modifiers: it.modifiers.map(mod => ({ ...mod })), lineTotal,
+        ...it, id: uid("oi"), unitCostSnapshot: product?.cost ?? null, categoryIdSnapshot: product?.categoryId,
+        categoryNameSnapshot: categories.find(c => c.storeId === getCurrentStoreId() && c.id === product?.categoryId)?.name,
+        modifiers: it.modifiers.map(mod => ({ ...mod })), lineTotal,
         lineDiscount: discountAmount(lineTotal, it.discount),
       };
     });
@@ -239,6 +235,7 @@ export const ordersApi = {
       const item = original.items.find(i => i.id === line.orderItemId)!;
       return {
         id: uid("oi"), productId: item.productId, name: item.name, nameAr: item.nameAr, unit: item.unit,
+        unitCostSnapshot: item.unitCostSnapshot, categoryIdSnapshot: item.categoryIdSnapshot, categoryNameSnapshot: item.categoryNameSnapshot,
         unitPrice: item.unitPrice, modifiers: item.modifiers.map(m => ({ ...m })),
         quantity: -line.quantity, lineTotal: -line.amountCents / 100,
         refundOfOrderItemId: item.id, returnDisposition: line.disposition,
@@ -302,6 +299,7 @@ export const ordersApi = {
     if (o.status === "refunded" || o.status === "partially_refunded") {
       throw new Error("cannot void a refunded order");
     }
+    if (o.payments.some(p => p.method === "card") && !input.terminalConfirmed) throw new Error("Confirm terminal reversal");
     o.status = "voided";
     o.voidReason = input.reason;
     o.voidedAt = new Date().toISOString();

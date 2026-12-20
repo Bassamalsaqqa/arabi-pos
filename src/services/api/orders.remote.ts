@@ -1,30 +1,24 @@
-import type { Order, RecordReceiptReprintInput, RefundQuote } from "@/types";
+import type { Order, ReceiptFilters, ReceiptPage, RecordReceiptReprintInput, RefundQuote } from "@/types";
 import { apiRequest } from "@/services/http";
-import { createClientId } from "@/utils/runtime";
+import { postDocument } from "@/services/documentPost";
+import type { ReportCsvExport } from "./reports";
 import type { CreateOrderInput, CreateRefundInput, VoidOrderInput } from "./orders";
 
-function queryString(params?: { today?: boolean; limit?: number; search?: string }): string {
+function queryString(params: ReceiptFilters & { page?: boolean; cursor?: string; download?: boolean } = {}) {
   const query = new URLSearchParams();
-  if (params?.today !== undefined) query.set("today", String(params.today));
-  if (params?.limit !== undefined) query.set("limit", String(params.limit));
-  if (params?.search) query.set("search", params.search);
-  return query.size ? `?${query}` : "";
-}
-
-const refundKeys = new Map<string, string>();
-
-function refundKey(input: CreateRefundInput): string {
-  const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined, approvalToken: undefined });
-  const existing = refundKeys.get(fingerprint);
-  if (existing) return existing;
-  const key = input.idempotencyKey ?? createClientId();
-  refundKeys.set(fingerprint, key);
-  return key;
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  return query.size ? "?" + query : "";
 }
 
 export const remoteOrdersApi = {
-  list: (params?: { today?: boolean; limit?: number; search?: string }) =>
-    apiRequest<Order[]>(`orders${queryString(params)}`, { auth: "merchant" }),
+  list: (params?: ReceiptFilters) =>
+    apiRequest<Order[]>("orders" + queryString(params), { auth: "merchant" }),
+  page: (filters: ReceiptFilters, cursor?: string, signal?: AbortSignal) =>
+    apiRequest<ReceiptPage>("orders" + queryString({ ...filters, cursor, page: true }), { auth: "merchant", signal }),
+  csv: (filters: ReceiptFilters) => apiRequest<ReportCsvExport>("orders.csv" + queryString({ ...filters, download: true }),
+    { auth: "merchant", csv: true }),
   getById: (id: string) => apiRequest<Order | null>(`orders/${id}`, { auth: "merchant" }),
   refundedByItem: (id: string) => apiRequest<Record<string, number>>(`orders/${id}/refunded-by-item`, { auth: "merchant" }),
   checkoutResult: (key: string, cashSessionId: string) =>
@@ -48,20 +42,13 @@ export const remoteOrdersApi = {
   },
   quoteRefund: (input: CreateRefundInput, signal?: AbortSignal) =>
     apiRequest<RefundQuote>("orders/refunds/quote", { method: "POST", body: input, auth: "merchant", signal }),
-  refund: async (input: CreateRefundInput): Promise<Order> => {
-    const fingerprint = JSON.stringify({ ...input, idempotencyKey: undefined, approvalToken: undefined });
-    const { idempotencyKey: _idempotencyKey, approvalToken, cashierId: _cashierId, ...body } = input;
-    const result = await apiRequest<Order>("orders/refunds", {
-      method: "POST", body, auth: "merchant",
-      headers: { "Idempotency-Key": refundKey(input), ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
-    });
-    refundKeys.delete(fingerprint);
-    return result;
-  },
-  voidCompleted: ({ orderId, reason, approvalToken }: VoidOrderInput): Promise<Order> => apiRequest<Order>(`orders/${orderId}/void`, {
-    method: "POST", body: { reason }, auth: "merchant",
-    headers: approvalToken ? { "X-Approval-Token": approvalToken } : undefined,
-  }),
+  refund: ({ approvalToken, idempotencyKey: _id, cashierId: _actor, ...body }: CreateRefundInput) =>
+    postDocument<Order>("orders/refunds", body, approvalToken),
+  voidCompleted: ({ orderId, reason, approvalToken, terminalConfirmed, terminalReference }: VoidOrderInput) =>
+    apiRequest<Order>(`orders/${orderId}/void`, {
+      method: "POST", body: { reason, terminalConfirmed, terminalReference }, auth: "merchant",
+      headers: approvalToken ? { "X-Approval-Token": approvalToken } : undefined,
+    }),
   recordReprint: (orderId: string, input: RecordReceiptReprintInput) => apiRequest<{ recorded: true }>(`orders/${orderId}/reprints`, {
     method: "POST", body: input, auth: "merchant",
   }),

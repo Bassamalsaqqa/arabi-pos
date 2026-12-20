@@ -1,17 +1,23 @@
-import type { DailySalesSummary, SalesRangeReport } from "@/types";
+import type { DailySalesSummary, PageResult, ReportEntry, ReportEntryType, SalesRangeReport } from "@/types";
 import { apiRequest } from "@/services/http";
 import type { ReportCsvExport } from "./reports";
 
-function localDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+function exportCsv(name: string, filters: Record<string, string>) {
+  const query = new URLSearchParams({ ...filters, download: "1" });
+  return apiRequest<ReportCsvExport>(`reports/${name}.csv?${query}`, { auth: "merchant", csv: true });
 }
 
 export const remoteReportsApi = {
-  daily: (date?: Date) => apiRequest<DailySalesSummary>(`reports/daily${date ? `?date=${localDate(date)}` : ""}`, { auth: "merchant" }),
-  csv: (date?: Date) => apiRequest<ReportCsvExport>(`reports/daily.csv${date ? `?date=${localDate(date)}` : ""}`, { auth: "merchant" }),
-  range: (from: string, to: string) => apiRequest<SalesRangeReport>(`reports/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { auth: "merchant" }),
-  rangeCsv: (from: string, to: string) => apiRequest<ReportCsvExport>(`reports/range.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { auth: "merchant" }),
+  daily: (date?: string) => apiRequest<DailySalesSummary>("reports/daily" + (date ? "?date=" + encodeURIComponent(date) : ""), { auth: "merchant" }),
+  csv: (date?: string) => exportCsv("daily", date ? { date } : {}),
+  range: (from: string, to: string, signal?: AbortSignal) =>
+    apiRequest<SalesRangeReport>("reports/range?" + new URLSearchParams({ from, to }), { auth: "merchant", signal }),
+  entries: (from: string, to: string, type: ReportEntryType, cursor?: string, signal?: AbortSignal) => {
+    const filters = new URLSearchParams({ from, to, type });
+    if (cursor) filters.set("cursor", cursor);
+    return apiRequest<PageResult<ReportEntry>>("reports/entries?" + filters, { auth: "merchant", signal });
+  },
+  rangeCsv: (from: string, to: string) => exportCsv("range", { from, to }),
+  accountantCsv: (from: string, to: string, controls = false) =>
+    exportCsv("accountant", { from, to, controls: controls ? "1" : "0" }),
 };

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
 import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
+import { useRecordParam } from "@/hooks/useRecordParam";
 import { useMoney } from "@/hooks/useMoney";
 import { useAuth } from "@/app/AuthProvider";
 import { PageContainer, PageHeader, EmptyState, FilterBar } from "@/components/PageHeader";
@@ -68,17 +69,19 @@ export default function ProductsPage() {
   const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: () => api.categories.list() });
   const { data: groups = [] } = useQuery({ queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list() });
 
+  const [itemId, focusItem] = useRecordParam("product");
+  const [lowStock, showLowStock] = useRecordParam("lowStock");
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState<string>("");
-  const [activeFilter, setActiveFilter] = useState<"all" | "active" | "inactive">("active");
-  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<"all" | "active" | "inactive">(itemId ? "all" : "active");
+  const lowStockOnly = lowStock === "1";
   const [edit, setEdit] = useState<Product | null>(null);
   const [openAdd, setOpenAdd] = useState(false);
   const [adjustFor, setAdjustFor] = useState<Product | null>(null);
   const [historyFor, setHistoryFor] = useState<Product | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const { data: products = [] } = useQuery({
+  const { data: matches = [] } = useQuery({
     queryKey: ["products", { activeFilter, categoryId, lowStockOnly, search }],
     queryFn: () => api.products.list({
       active: activeFilter,
@@ -88,6 +91,7 @@ export default function ProductsPage() {
     }),
   });
 
+  const products = itemId ? matches.filter(p => p.id === itemId) : matches;
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["products"] });
     qc.invalidateQueries({ queryKey: ["stockMovements"] });
@@ -128,6 +132,7 @@ export default function ProductsPage() {
         actions={<AnimatedButton variant="sweep" onClick={() => setOpenAdd(true)}>{t("products.add")}</AnimatedButton>}
       />
 
+      {itemId && <Button variant="outline" onClick={() => focusItem()}>{t("history.clear")}</Button>}
       <FilterBar label={t("common.search")}>
         <div className="relative flex-1">
           <Search className="absolute top-1/2 -translate-y-1/2 start-3 h-4 w-4 text-muted-foreground pointer-events-none" />
@@ -149,7 +154,7 @@ export default function ProductsPage() {
           </SelectContent>
         </Select>
         <label className="inline-flex items-center gap-2 text-sm h-10 px-3 rounded-md border bg-card cursor-pointer">
-          <Checkbox checked={lowStockOnly} onCheckedChange={(v) => setLowStockOnly(!!v)} />
+          <Checkbox checked={lowStockOnly} onCheckedChange={(v) => showLowStock(v ? "1" : undefined)} />
           {t("products.lowStockOnly")}
         </label>
       </FilterBar>

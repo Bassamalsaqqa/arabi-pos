@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { AmountInput } from "@/components/AmountInput";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -28,6 +28,7 @@ interface RefundDialogProps {
   cashierId?: string;
   onSubmit: (input: CreateRefundInput) => void;
   submitting?: boolean;
+  failure?: string;
 }
 
 export function RefundDialog(props: RefundDialogProps) {
@@ -35,7 +36,7 @@ export function RefundDialog(props: RefundDialogProps) {
   return <ReturnForm key={props.order.id} {...props} order={props.order} />;
 }
 
-function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting }: RefundDialogProps & { order: Order }) {
+function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting, failure }: RefundDialogProps & { order: Order }) {
   const { t, locale } = useI18n();
   const { store } = useStore();
   const money = useMoney();
@@ -45,7 +46,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting
   const [reason, setReason] = useState("");
   const [reasonCode, setReasonCode] = useState<ReturnReasonCode>("changed_mind");
   const [mode, setMode] = useState<ReturnMode>("refund");
-  const [replacement, setReplacement] = useState<Order>();
+  const [replacement, setReplacement] = useState<Pick<Order, "id" | "receiptNumber" | "total">>();
   const [customer, setCustomer] = useState<Customer>();
   const [terminal, setTerminal] = useState({ ...unconfirmed, quoteId: "" });
   const [receiptSearch, setReceiptSearch] = useState("");
@@ -55,12 +56,14 @@ function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting
     queryFn: () => api.orders.refundedByItem(order.id),
     staleTime: 0,
   });
-  const candidates = useQuery({
-    queryKey: ["orders", "exchange-candidates", order.storeId, search],
-    queryFn: () => api.orders.list({ today: false, search, limit: 20 }),
+  const candidates = useInfiniteQuery({
+    queryKey: ["orders", "exchange-candidates", order.storeId, order.id, search],
+    queryFn: ({ pageParam, signal }) => api.orders.page({ exchangeFor: order.id, search, limit: 25 }, pageParam, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: page => page.nextCursor ?? undefined,
     enabled: mode === "exchange",
-    select: rows => rows.filter(row => row.id !== order.id && row.status === "completed" && !row.refundOfOrderId),
   });
+  const choices = candidates.data?.pages.flatMap(page => page.rows);
   const rows = useMemo(() => order.items.map(item => {
     const already = returned.data?.[item.id] ?? 0;
     const remaining = Math.round((item.quantity - already) * 1000) / 1000;
@@ -186,15 +189,18 @@ function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting
             <p className="text-sm text-muted-foreground">{t("orders.return.exchangeHint")}</p>
             <Input value={receiptSearch} onChange={event => { setReceiptSearch(event.target.value); setReplacement(undefined); }}
               aria-label={t("orders.return.replacementReceipt")} placeholder={t("receipt.number")} />
-            <Select value={replacement?.id ?? ""} onValueChange={id => setReplacement(candidates.data?.find(c => c.id === id))}>
+            <Select value={replacement?.id ?? ""} onValueChange={id => setReplacement(choices?.find(c => c.id === id))}>
               <SelectTrigger aria-label={t("orders.return.replacementPlaceholder")}><SelectValue placeholder={t("orders.return.replacementPlaceholder")} /></SelectTrigger>
-              <SelectContent>{candidates.data?.map(c => <SelectItem key={c.id} value={c.id}><bdi>{c.receiptNumber}</bdi> · {money(c.total)}</SelectItem>)}</SelectContent>
+              <SelectContent>{choices?.map(c => <SelectItem key={c.id} value={c.id}><bdi>{c.receiptNumber}</bdi> · {money(c.total)}</SelectItem>)}</SelectContent>
             </Select>
+            {candidates.hasNextPage && <Button variant="outline" disabled={candidates.isFetchingNextPage}
+              onClick={() => void candidates.fetchNextPage()}>{t("history.more")}</Button>}
             {candidates.isError && <Button variant="outline" onClick={() => void candidates.refetch()}>{t("common.retry")}</Button>}
           </div>}
           {card && result && <TerminalConfirmation refund value={verified} onChange={v => setTerminal({ ...v, quoteId: result.quoteId })} />}
         </fieldset>
         <div className="space-y-2 border-t pt-3">
+          {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
           {current && quote.isError && <p role="alert" className="text-sm text-destructive">{error} <Button variant="link" onClick={() => void quote.refetch()}>{t("common.retry")}</Button></p>}
           <div aria-live="polite">
             <div className="flex items-center justify-between gap-3 font-bold">

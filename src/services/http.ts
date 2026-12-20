@@ -26,6 +26,7 @@ export class ApiError extends Error {
 interface RequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   auth?: AuthScope | false;
+  csv?: boolean;
 }
 
 function requestUrl(path: string) {
@@ -59,7 +60,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const { auth: _auth, body, ...fetchOptions } = options;
+  const { auth: _auth, body, csv, ...fetchOptions } = options;
 
   let response: Response;
   try {
@@ -74,6 +75,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (options.signal?.aborted) throw error;
     reportApiReachability("offline");
     throw new ApiError(0, "API_UNAVAILABLE", "The API could not be reached. Changes remain blocked.");
+  }
+  if (csv && response.ok && response.headers.get("Content-Type")?.startsWith("text/csv")) {
+    const name = response.headers.get("Content-Disposition")?.match(/filename="?([\w.-]+\.csv)"?/i)?.[1];
+    return { filename: name ?? "export.csv", content: await response.blob() } as T;
   }
   const payload = await parseResponse(response);
   const reason = (payload as ApiErrorBody | null)?.error?.code;

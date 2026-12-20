@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useLedger } from "@/hooks/useLedger";
+import { useRecordParam } from "@/hooks/useRecordParam";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -28,7 +29,7 @@ export default function CustomerDebtsPage() {
   const [draft, setDraft] = useState("");
   const search = useDebouncedValue(draft.trim());
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [selectedId, select] = useState<string>();
+  const [selectedId, select] = useRecordParam("customer");
   const [editing, setEditing] = useState<Customer | null>();
   const [action, setAction] = useState<AccountAction>();
   const [receipt, setReceipt] = useState<{ customer: Customer; movement: CustomerDebt; copy?: boolean } | null>(null);

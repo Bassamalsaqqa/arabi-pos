@@ -5,10 +5,11 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 
-export function TerminalConfirmation({ value, onChange, refund = false }: {
+export function TerminalConfirmation({ value, onChange, refund = false, reversal = false }: {
   value: TerminalState;
   onChange: (value: TerminalState) => void;
   refund?: boolean;
+  reversal?: boolean;
 }) {
   const { t } = useI18n();
   const id = useId();
@@ -22,7 +23,7 @@ export function TerminalConfirmation({ value, onChange, refund = false }: {
       <Label className="flex min-h-11 cursor-pointer items-center gap-3 leading-6">
         <Checkbox className="size-5" checked={value.terminalConfirmed}
           onCheckedChange={checked => onChange({ ...value, terminalConfirmed: checked === true })} />
-        {t(refund ? "pos.terminalRefunded" : "pos.terminalApproved")}
+        {t(reversal ? "history.terminalVoid" : refund ? "pos.terminalRefunded" : "pos.terminalApproved")}
       </Label>
     </fieldset>
   );

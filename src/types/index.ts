@@ -434,6 +434,9 @@ export interface DiscountInput {
 }
 
 export interface OrderItem {
+  unitCostSnapshot?: number | null;
+  categoryIdSnapshot?: ID;
+  categoryNameSnapshot?: string;
   id: ID;
   productId: ID;
   name: string;
@@ -469,6 +472,36 @@ export interface Payment {
   /** Amount returned to the customer; normally only present for cash payments. */
   changeAmount?: number;
   customerId?: ID; // when method = "debt"
+}
+
+export interface ReceiptFilters {
+  id?: string;
+  today?: boolean;
+  from?: string;
+  to?: string;
+  kind?: "posted" | "sale" | "return" | "discount";
+  status?: Exclude<OrderStatus, "held">;
+  search?: string;
+  exchangeFor?: ID;
+  method?: PaymentMethod;
+  productId?: ID;
+  categoryId?: ID;
+  cashierId?: ID;
+  customerId?: ID;
+  sessionId?: ID;
+  limit?: number;
+}
+
+export type ReceiptRow = Pick<Order, "id" | "receiptNumber" | "createdAt" | "cashierName" | "status" | "cashSessionId" |
+  "refundOfOrderId" | "total" | "refundedAmount"> & {
+  methods: PaymentMethod[];
+  postedAt: ISODate;
+  matchedAmount: number;
+  customerName?: string | null;
+};
+
+export interface ReceiptPage extends PageResult<ReceiptRow> {
+  control: { receipts: number; netSales: number; matchedAmount: number } | null;
 }
 
 export interface RefundQuote {
@@ -822,7 +855,18 @@ export interface CustomerStoreCreditMovement {
   note?: string;
 }
 
+export interface CurrentBalances {
+  activeProducts: number;
+  outstandingBills: number;
+  customerDebt: number;
+  lowStock: number;
+}
+
 export interface DailySalesSummary {
+  summary: ReportSummary;
+  current: CurrentBalances | null;
+  asOf: ISODate;
+  totalCredit: number;
   date: ISODate;
   totalSales: number;
   totalOrders: number;
@@ -831,9 +875,9 @@ export interface DailySalesSummary {
   totalDebt: number;
   totalDiscount: number;
   totalExpenses: number;
-  estimatedProfit: number;
-  topProducts: Array<{ productId: ID; name: string; quantity: number; total: number }>;
-  discountBreakdown: Array<{ reasonCode: DiscountReasonCode; amount: number; count: number }>;
+  estimatedProfit: number | null;
+  topProducts: Array<{ productId: ID; name: string; nameAr?: string; unit?: ProductUnit; quantity: number; total: number }>;
+  discountBreakdown: Array<{ reasonCode: DiscountReasonCode | "unclassified"; amount: number; count: number | null }>;
 }
 
 export type TenantPlan = "trial" | "basic" | "pro";
@@ -979,7 +1023,22 @@ export interface ReportRange {
   days: number;
 }
 
+export type ReportEntryType = "supplier" | "collection" | "expense";
+
+export interface ReportEntry {
+  id: ID;
+  documentId: ID;
+  label?: string | null;
+  reference?: string | null;
+  postedAt: ISODate;
+  method?: ExpensePaymentMethod | null;
+  amount: number;
+  reversed: boolean;
+}
+
 export interface ReportSummary {
+  expenseCount: number;
+  collectionCount: number;
   netSales: number;
   grossSales: number;
   orderCount: number;
@@ -990,13 +1049,30 @@ export interface ReportSummary {
   voidAmount: number;
   voidCount: number;
   expenseAmount: number;
-  grossMargin: number;
-  estimatedProfit: number;
+  cashReceived: number;
+  cashReturned: number;
+  creditRedeemed: number;
+  creditIssued: number;
+  debtAdded: number;
+  debtReturned: number;
+  collections: number;
+  cashCollected: number;
+  cardCollected: number;
+  transferCollected: number;
+  unclassifiedCollected: number;
+  supplierPayments: number;
+  priorVoidAmount: number;
+  costLines: number;
+  costKnownLines: number;
+  grossMargin: number | null;
+  estimatedProfit: number | null;
 }
 
 export type ReportSummaryMetric = keyof ReportSummary;
 
 export interface ReportException {
+  label?: string;
+  scope: "current" | "period";
   id: string;
   type: "cash_variance" | "negative_stock" | "high_discount" | "refund" | "customer_debt" | "overdue_bill" | "integration_failure";
   severity: "high" | "medium";
@@ -1009,6 +1085,8 @@ export interface ReportException {
 }
 
 export interface SalesRangeReport {
+  current: CurrentBalances | null;
+  asOf: ISODate;
   range: ReportRange;
   summary: ReportSummary;
   comparison: {
@@ -1017,11 +1095,11 @@ export interface SalesRangeReport {
     changes: Record<ReportSummaryMetric, number | null>;
   };
   payments: Array<{ method: PaymentMethod; amount: number }>;
-  products: Array<{ id?: ID; name: string; quantity: number; sales: number; margin: number }>;
-  categories: Array<{ id?: ID; name: string; quantity: number; sales: number; margin: number }>;
+  products: Array<{ id?: ID; name: string; nameAr?: string; unit?: ProductUnit; quantity: number; sales: number; margin: number | null }>;
+  categories: Array<{ id?: ID; name: string; nameAr?: string; unit?: ProductUnit; quantity: number; sales: number; margin: number | null }>;
   hours: Array<{ hour: string; sales: number; orders: number }>;
   cashiers: Array<{ cashierId: ID; name: string; sales: number; orders: number; refunds: number; discountAmount: number }>;
-  discounts: Array<{ reasonCode: DiscountReasonCode; amount: number; count: number }>;
+  discounts: Array<{ reasonCode: DiscountReasonCode | "unclassified"; amount: number; count: number | null }>;
   exceptions: {
     items: ReportException[];
     counts: { high: number; medium: number; total: number };

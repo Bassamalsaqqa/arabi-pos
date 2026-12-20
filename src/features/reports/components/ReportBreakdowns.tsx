@@ -1,77 +1,72 @@
+import { useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatNumber, useI18n } from "@/i18n/I18nProvider";
+import { receiptLink } from "@/features/orders/receiptLinks";
 import { useMoney } from "@/hooks/useMoney";
-import type { SalesRangeReport } from "@/types";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { ReceiptFilters, SalesRangeReport } from "@/types";
+import { catalogName } from "@/utils/catalog";
+import { formatQuantity } from "@/utils/numbers";
 
-export function ReportBreakdowns({ report }: { report?: SalesRangeReport }) {
-  const { locale, t } = useI18n();
+const tabs = ["products", "categories", "hours", "cashiers", "discountReasons"] as const;
+type Group = typeof tabs[number];
+type Row = { label: string; info: string; value: number; filter?: ReceiptFilters };
+
+export function ReportBreakdowns({ report }: { report: SalesRangeReport }) {
+  const { t, locale, dir } = useI18n();
   const money = useMoney();
-  const arabic = locale === "ar";
-
-  return (
-    <div className="surface-panel min-w-0 p-4">
-      <Tabs defaultValue="products">
-        <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
-          <TabsTrigger value="products">{arabic ? "المنتجات" : "Products"}</TabsTrigger>
-          <TabsTrigger value="categories">{arabic ? "الفئات" : "Categories"}</TabsTrigger>
-          <TabsTrigger value="hours">{arabic ? "الساعات" : "Hours"}</TabsTrigger>
-          <TabsTrigger value="cashiers">{arabic ? "الموظفون" : "Cashiers"}</TabsTrigger>
-          <TabsTrigger value="discounts">{arabic ? "الخصومات" : "Discounts"}</TabsTrigger>
-        </TabsList>
-        <TabsContent value="products">
-          <MetricTable
-            headers={[arabic ? "المنتج" : "Product", arabic ? "الكمية" : "Qty", arabic ? "المبيعات" : "Sales", arabic ? "الهامش" : "Margin"]}
-            rows={(report?.products ?? []).map((row) => [row.name, formatNumber(row.quantity, locale), money(row.sales), money(row.margin)])}
-          />
-        </TabsContent>
-        <TabsContent value="categories">
-          <MetricTable
-            headers={[arabic ? "الفئة" : "Category", arabic ? "الكمية" : "Qty", arabic ? "المبيعات" : "Sales", arabic ? "الهامش" : "Margin"]}
-            rows={(report?.categories ?? []).map((row) => [row.name, formatNumber(row.quantity, locale), money(row.sales), money(row.margin)])}
-          />
-        </TabsContent>
-        <TabsContent value="hours">
-          <MetricTable
-            headers={[arabic ? "الساعة" : "Hour", arabic ? "الطلبات" : "Orders", arabic ? "المبيعات" : "Sales"]}
-            rows={(report?.hours ?? []).map((row) => [row.hour, formatNumber(row.orders, locale), money(row.sales)])}
-          />
-        </TabsContent>
-        <TabsContent value="cashiers">
-          <MetricTable
-            headers={[arabic ? "الموظف" : "Cashier", arabic ? "الطلبات" : "Orders", arabic ? "المبيعات" : "Sales", arabic ? "المرتجعات" : "Refunds", arabic ? "الخصومات" : "Discounts"]}
-            rows={(report?.cashiers ?? []).map((row) => [row.name, formatNumber(row.orders, locale), money(row.sales), formatNumber(row.refunds, locale), money(row.discountAmount)])}
-          />
-        </TabsContent>
-        <TabsContent value="discounts">
-          <MetricTable
-            headers={[arabic ? "السبب" : "Reason", arabic ? "العدد" : "Count", arabic ? "القيمة" : "Amount"]}
-            rows={(report?.discounts ?? []).map((row) => [t(`discount.reason.${row.reasonCode}` as "discount.reason.promotion"), formatNumber(row.count, locale), money(row.amount)])}
-          />
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
-}
-
-function MetricTable({ headers, rows }: { headers: string[]; rows: string[][] }) {
-  const { locale } = useI18n();
-  if (rows.length === 0) {
-    return <div className="py-12 text-center text-sm text-muted-foreground">{locale === "ar" ? "لا توجد بيانات لهذه الفترة" : "No data for this period"}</div>;
+  const [limit, setLimit] = useState(8);
+  const { from, to } = report.range;
+  function records(group: Group): Row[] {
+    switch (group) {
+      case "products":
+      case "categories": return report[group].slice(0, limit).map(row => ({
+        label: catalogName(row, locale) || t("figures.uncategorized"),
+        info: [group === "products" && formatQuantity(row.quantity, row.unit, locale),
+          row.margin != null && t("figures.margin") + " " + money(row.margin)].filter(Boolean).join(" · "),
+        value: row.sales, filter: row.id ? { [group === "products" ? "productId" : "categoryId"]: row.id } : undefined,
+      }));
+      case "hours": return report.hours.map(row => ({ label: t("figures.time", { hour: row.hour }),
+        info: t("figures.orderCount", { count: row.orders }), value: row.sales }));
+      case "cashiers": return report.cashiers.map(row => ({
+        label: row.name || t("figures.unknownUser"), value: row.sales, filter: { cashierId: row.cashierId },
+        info: [t("figures.orderCount", { count: row.orders }), t("figures.refundCount", { count: row.refunds }),
+          row.discountAmount > 0 && t("figures.discount") + " " + money(row.discountAmount)].filter(Boolean).join(" · "),
+      }));
+      case "discountReasons": return report.discounts.map(row => ({
+        label: row.reasonCode === "unclassified" ? t("figures.unknown") : t(`discount.reason.${row.reasonCode}`),
+        info: row.count == null ? "" : String(row.count), value: row.amount,
+      }));
+    }
   }
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[520px] text-sm">
-        <thead className="border-b text-xs text-muted-foreground">
-          <tr>{headers.map((header) => <th key={header} className="p-3 text-start font-medium">{header}</th>)}</tr>
-        </thead>
-        <tbody className="divide-y">
-          {rows.map((row, index) => (
-            <tr key={`${row[0]}-${index}`} className="hover:bg-muted/30">
-              {row.map((value, cell) => <td key={`${cell}-${value}`} className={`p-3 ${cell > 0 ? "num text-end" : ""}`}>{value}</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  const [group, setGroup] = useState<Group>("products");
+  const rows = records(group);
+  const count = group === "discountReasons" ? report.discounts.length : report[group].length;
+  return <section className="space-y-3">
+    <h2 className="text-lg font-bold">{t("figures.trend")}</h2>
+    <Tabs dir={dir} value={group} onValueChange={value => { setGroup(value as Group); setLimit(8); }}>
+      <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-5">
+        {tabs.map(tab => <TabsTrigger key={tab} value={tab} className="min-h-11 whitespace-normal px-2 last:col-span-2 sm:last:col-span-1">{t(`figures.${tab}`)}</TabsTrigger>)}
+      </TabsList>
+      <TabsContent value={group} className="rounded-2xl border bg-card px-4">
+        {!rows.length ? <p className="py-6 text-muted-foreground">{t("common.empty")}</p> : <ul className="divide-y">
+          {rows.slice(0,limit).map(({label, info, value, filter}, index) => {
+            const display = <>
+              <span className="min-w-0 break-words font-semibold">{label}
+                {info && <span className="mt-0.5 block text-sm font-normal text-muted-foreground">{info}</span>}
+              </span>
+              <bdi className="num ms-auto font-semibold">{money(value)}</bdi>
+              {filter && <ChevronRight className="size-4 shrink-0 rtl:rotate-180" />}
+            </>;
+            return <li key={index}>{filter
+              ? <Link to={receiptLink({ from, to, kind: "posted", ...filter })} className="flex min-h-12 items-center gap-3 py-3 hover:text-primary">{display}</Link>
+              : <div className="flex min-h-12 items-center justify-between gap-3 py-3">{display}</div>}</li>;
+          })}
+        </ul>}
+        {count > limit && <Button variant="ghost" className="mb-2 w-full" onClick={() => setLimit(current => current + 40)}>{t("figures.showMore")}</Button>}
+      </TabsContent>
+    </Tabs>
+  </section>;
 }
