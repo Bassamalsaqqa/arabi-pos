@@ -31,6 +31,8 @@ class RegisterStaffAccessApiTest extends TestCase
         $member = $store->users()->whereKey($created['id'])->firstOrFail();
         $this->assertNotSame('9876', $member->pivot->pin);
         $this->assertTrue(Hash::check('9876', $member->pivot->pin));
+        $this->getJson('/api/v1/staff/pin-users')->assertOk()
+            ->assertJsonFragment(['id' => $member->id, 'username' => 'cashier-two'])->assertJsonMissing(['pin' => '9876']);
     }
 
     public function test_owner_manages_registers_and_pos_requires_selection_once_configured(): void
@@ -43,6 +45,8 @@ class RegisterStaffAccessApiTest extends TestCase
             ->assertJsonPath('data.code', 'POS-1')
             ->json('data');
 
+        $this->withToken($ownerToken)->getJson('/api/v1/registers')->assertOk()
+            ->assertJsonPath('data.0.id', $register['id'])->assertJsonPath('data.0.code', 'POS-1');
         $this->withToken($ownerToken)->postJson('/api/v1/held-orders', [
             'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
             'discount' => 0, 'paymentMethod' => 'cash',

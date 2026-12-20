@@ -64,6 +64,9 @@ class CatalogInventoryApiTest extends TestCase
         foreach (['damage' => -.125, 'restock' => .75, 'waste' => -.25, 'correction' => -.5] as $reason => $delta) {
             $this->withHeader('Idempotency-Key', $reason)->postJson($base.'/stock-movements', compact('delta', 'reason'))->assertCreated();
         }
+        $store->products()->whereKey($id)->update(['low_stock_threshold' => 1]);
+        $this->getJson('/api/v1/products/low-stock')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.stockQty', 1);
         $this->getJson($base.'/stock-balance')->assertOk()->assertJsonPath('data.stockQty', 1)
             ->assertJsonPath('data.net', 1)->assertJsonPath('data.unexplained', 0)
             ->assertJsonPath('data.missingSources', 0)->assertJsonPath('data.changes.opening', 1.125)
@@ -188,6 +191,8 @@ class CatalogInventoryApiTest extends TestCase
             'name' => 'Size', 'selectionType' => 'single', 'required' => true,
             'minSelect' => 1, 'maxSelect' => 1, 'options' => [['name' => 'Large', 'priceDelta' => 2]],
         ])->assertCreated()->assertJsonCount(1, 'data.options')->json('data');
+        $this->getJson('/api/v1/modifier-groups')->assertOk()->assertJsonPath('data.0.id', $group['id'])
+            ->assertJsonPath('data.0.options.0.priceDelta', 2);
 
         $payload = $this->productPayload($category->id);
         $payload['modifierGroupIds'] = [$group['id']];
@@ -217,6 +222,9 @@ class CatalogInventoryApiTest extends TestCase
         $product = $store->products()->create(['name' => 'Rice', 'price' => 2]);
         $this->withToken($token)->getJson("/api/v1/products/{$product->id}/stock-movements")->assertForbidden();
         $this->getJson("/api/v1/products/{$product->id}/stock-balance")->assertForbidden();
+        $this->getJson('/api/v1/products/low-stock')->assertForbidden();
+        $this->getJson('/api/v1/suppliers')->assertForbidden();
+        $this->getJson('/api/v1/customers/total-outstanding')->assertForbidden();
         $this->withToken($token)->postJson('/api/v1/categories', ['name' => 'Blocked'])->assertForbidden();
         $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))->assertForbidden();
     }

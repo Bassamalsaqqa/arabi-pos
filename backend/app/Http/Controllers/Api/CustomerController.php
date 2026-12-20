@@ -118,7 +118,7 @@ class CustomerController extends Controller
     {
         $customer = $store->customers()->whereKey($customerId)->firstOrFail();
 
-        return response()->json(['data' => $customer->debtMovements()->with('customer:id,name')->latest()->orderByDesc('id')->get()->map(PosPayload::debt(...))->values()]);
+        return response()->json(['data' => $customer->debtMovements()->where('store_id', $store->id)->with('customer:id,name')->latest()->orderByDesc('id')->get()->map(PosPayload::debt(...))->values()]);
     }
 
     public function balances(Request $request, Store $store, CustomerAccountService $accounts): JsonResponse
@@ -134,8 +134,10 @@ class CustomerController extends Controller
         ]]);
     }
 
-    public function total(Store $store): JsonResponse
+    public function total(Request $request, Store $store): JsonResponse
     {
+        abort_unless($request->user()->tokenCan('reports.read'), 403);
+
         return response()->json(['data' => round((float) $store->customers()->sum('total_debt'), 2)]);
     }
 

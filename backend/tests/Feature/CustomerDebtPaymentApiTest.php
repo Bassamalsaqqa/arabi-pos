@@ -30,6 +30,9 @@ class CustomerDebtPaymentApiTest extends TestCase
             ->postJson($url, ['method' => 'transfer', 'amount' => 5, 'note' => 'Collected'])->assertOk()->json('data');
 
         $this->assertSame($first['id'], $retry['id']);
+        $this->getJson('/api/v1/customers/total-outstanding')->assertOk()->assertJsonPath('data', 15);
+        $this->getJson('/api/v1/customers/'.$customer->id.'/debts')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $first['id'])->assertJsonPath('data.0.balanceAfter', 15);
         $this->assertDatabaseHas('customers', ['id' => $customer->id, 'total_debt' => 15]);
         $this->assertDatabaseCount('customer_debt_movements', 1);
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'customer_debt.payment', 'target_id' => $customer->id]);

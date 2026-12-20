@@ -28,6 +28,12 @@ class SupplierBillApiTest extends TestCase
             ->postJson('/api/v1/supplier-bills/'.$bill['id'].'/payments', $payment)->assertOk()->json('data');
 
         $this->assertSame($first['payments'][0]['id'], $retry['payments'][0]['id']);
+        $this->getJson('/api/v1/suppliers')->assertOk()->assertJsonPath('data.0.id', $supplier['id']);
+        $this->getJson('/api/v1/cash-sessions')->assertOk()->assertJsonPath('data.0.id', $session['id']);
+        $this->getJson('/api/v1/cash-sessions/current')->assertOk()->assertJsonPath('data.id', $session['id']);
+        $this->getJson('/api/v1/cash-sessions/'.$session['id'].'/events')->assertOk()->assertJsonFragment([
+            'type' => 'supplier_payment', 'amount' => -10, 'sourceId' => $first['payments'][0]['id'],
+        ]);
         $this->assertDatabaseCount('supplier_bill_payments', 1);
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'supplier_bill.paid', 'target_id' => $bill['id']]);
         $this->withToken($token)->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')
