@@ -121,7 +121,11 @@ class OrderController extends Controller
         }
         $sale = $store->orders()->with(['items', 'payments'])->whereKey($data['originalOrderId'])->firstOrFail();
 
-        return response()->json(['data' => $quotes->calculate($store, $sale, $data)]);
+        $quote = $quotes->calculate($store, $sale, $data);
+        // Even a zero-cent allocation is a method-to-cents map on the wire.
+        $quote['sources'] = (object) $quote['sources'];
+
+        return response()->json(['data' => $quote]);
     }
 
     private function refundInput(Request $request, bool $commit): array

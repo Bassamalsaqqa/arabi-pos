@@ -437,7 +437,12 @@ class CashControlApiTest extends TestCase
             'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
             'refundMethod' => 'original', 'reasonCode' => 'wrong_item', 'mode' => 'refund'];
         foreach ([0, 1, 0] as $i => $cent) {
-            $this->withHeader('Idempotency-Key', 'cent-'.$i)->postJson('/api/v1/orders/refunds', $this->quotedRefund($input))
+            $preview = $this->postJson('/api/v1/orders/refunds/quote', $input)
+                ->assertOk()->assertJsonPath('data.amountCents', $cent);
+            $sources = $preview->getData()->data->sources;
+            $this->assertIsObject($sources);
+            $this->assertSame($cent ? ['cash' => 1] : [], (array) $sources);
+            $this->withHeader('Idempotency-Key', 'cent-'.$i)->postJson('/api/v1/orders/refunds', $input + ['quoteId' => $preview->json('data.quoteId')])
                 ->assertCreated()->assertJsonCount($cent, 'data.payments');
         }
         $this->assertDatabaseCount('payments', 2);
