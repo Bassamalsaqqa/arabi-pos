@@ -139,6 +139,10 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       </Dialog>}
     {approval && <ReversalApproval command={approval} order={order} busy={submit.isPending} error={error}
       invalidGrant={submit.error instanceof ApiError && !!submit.error.fields?.approval}
+      onChanged={() => {
+        for (const key of ["orders", "receipt", "session"]) void client.invalidateQueries({ queryKey: [key] });
+        close();
+      }}
       retry={retry} onClose={() => unconfirmedPost ? close() : setApproval(undefined)}
       onSubmit={(approvalToken, proof) => { setError(""); submit.mutate({ ...approval, proof, approvalToken }); }} />}
   </>;

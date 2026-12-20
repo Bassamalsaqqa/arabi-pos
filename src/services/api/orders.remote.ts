@@ -20,7 +20,7 @@ export const remoteOrdersApi = {
     apiRequest<ReceiptPage>("orders" + queryString({ ...filters, cursor, page: true }), { auth: "merchant", signal }),
   csv: (filters: ReceiptFilters) => apiRequest<ReportCsvExport>("orders.csv" + queryString({ ...filters, download: true }),
     { auth: "merchant", csv: true }),
-  getById: (id: string) => apiRequest<Order | null>(`orders/${id}`, { auth: "merchant" }),
+  getById: (id: string) => apiRequest<Order | null>(`orders/${id}`, { auth: "merchant", cache: "no-store" }),
   refundedByItem: (id: string) => apiRequest<Record<string, number>>(`orders/${id}/refunded-by-item`, { auth: "merchant" }),
   checkoutResult: (key: string, cashSessionId: string) =>
     apiRequest<Order | null>("orders/checkout-result?" + new URLSearchParams({ cashSessionId }), {

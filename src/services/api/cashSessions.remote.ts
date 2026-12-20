@@ -7,7 +7,7 @@ export const remoteCashSessionsApi = {
     method: "POST", body, auth: "merchant", cache: "no-store",
   }),
   resolveTicket: (body: TicketReview) => postDocument<{ resolutionId: string }>("cash-sessions/recoveries", body),
-  current: () => apiRequest<CashSession | null>("cash-sessions/current", { auth: "merchant" }),
+  current: () => apiRequest<CashSession | null>("cash-sessions/current", { auth: "merchant", cache: "no-store" }),
   list: () => apiRequest<CashSession[]>("cash-sessions", { auth: "merchant" }),
   open: (data: { openingFloat: number; openedByUserId: string; notes?: string }) =>
     postDocument<CashSession>("cash-sessions", { openingFloat: data.openingFloat, notes: data.notes }),
