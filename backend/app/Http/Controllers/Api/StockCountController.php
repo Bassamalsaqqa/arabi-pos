@@ -7,7 +7,7 @@ use App\Models\BusinessAuditLog;
 use App\Models\StockCount;
 use App\Models\Store;
 use App\Support\ApprovalService;
-use App\Support\CatalogAction;
+use App\Support\BranchAction;
 use App\Support\Money;
 use App\Support\StockCountPayload;
 use App\Support\StockCountService;
@@ -52,7 +52,7 @@ class StockCountController extends Controller
             'notes' => ['nullable', 'string', 'max:1000'], 'productIds' => ['required_if:type,cycle', 'array'],
             'productIds.*' => ['ulid', 'distinct'],
         ]);
-        $log = CatalogAction::record($request, $store, 'stock_count.started', 'stock_count', function () use ($request, $store, $data) {
+        $log = BranchAction::record($request, $store, 'stock_count.started', 'stock_count', function () use ($request, $store, $data) {
             $count = $this->counts->begin($store, $data, $request->user());
 
             return [$count->id, ['type' => $count->type]];
@@ -70,7 +70,7 @@ class StockCountController extends Controller
             'countedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'],
             'revision' => ['required', 'integer', 'min:0'], 'stockVersion' => ['required', 'integer', 'min:0'],
         ]);
-        CatalogAction::record($request, $store, 'stock_count.observed', 'stock_count_item', function () use ($store, $request, $countId, $itemId, $data) {
+        BranchAction::record($request, $store, 'stock_count.observed', 'stock_count_item', function () use ($store, $request, $countId, $itemId, $data) {
             $count = $store->stockCounts()->whereKey($countId)->lockForUpdate()->firstOrFail();
             abort_unless($count->status === 'counting', 409);
             $item = $count->items()->whereKey($itemId)->lockForUpdate()->firstOrFail();

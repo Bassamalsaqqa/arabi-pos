@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Models\User;
+use App\Support\BranchAction;
 use App\Support\PasswordPolicy;
 use App\Support\RoleAbilities;
+use App\Support\StaffMembership;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
@@ -17,141 +19,98 @@ class UserController extends Controller
 {
     public function capabilities(Request $request): JsonResponse
     {
-        $this->authorizeManagement($request);
+        abort_unless($request->user()->tokenCan('users.manage'), 403);
 
         return response()->json(['data' => collect(['owner', 'manager', 'cashier'])
             ->mapWithKeys(fn (string $role) => [$role => RoleAbilities::for($role)])]);
     }
 
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, Store $store): JsonResponse
     {
-        $this->authorizeManagement($request);
-        $store = $this->currentStore($request);
+        $actor = $request->user();
+        abort_unless($actor->tokenCan('users.manage'), 403);
+        $owned = StaffMembership::ownerBranches($actor, $store);
 
-        return response()->json([
-            'data' => $store->users()->orderBy('name')->get()->map(fn (User $user) => $this->data($user))->values(),
-        ]);
+        return response()->json(['data' => $this->members($store)->orderBy('users.name')->orderBy('users.id')->get()
+            ->map(fn (User $user) => $this->data($user, $actor, $owned))->values()]);
     }
 
     public function store(Request $request, PasswordPolicy $passwords): JsonResponse
     {
-        $this->authorizeManagement($request);
-        $store = $this->currentStore($request);
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'username' => [
-                'required', 'string', 'max:80',
-                Rule::unique('users')->where(fn ($query) => $query->where('tenant_id', $store->tenant_id)),
-            ],
-            'email' => ['nullable', 'email', 'max:190'],
-            'password' => ['required', 'string', $passwords->rule(), 'max:255'],
-            'role' => ['required', Rule::in(['owner', 'manager', 'cashier'])],
-            'pin' => ['nullable', 'string', 'regex:/^[0-9]{4,6}$/'],
-        ]);
-
-        $user = DB::transaction(function () use ($validated, $store): User {
+        $store = $request->attributes->get('store');
+        $audit = BranchAction::manage($request, $store, 'staff.created', 'user', function () use ($store, $request, $passwords) {
+            $input = $this->validateMember($request, $store, $passwords);
             $user = User::create([
-                'tenant_id' => $store->tenant_id,
-                'name' => $validated['name'],
-                'username' => mb_strtolower(trim($validated['username'])),
-                'email' => $validated['email'] ?? null,
-                'password' => $validated['password'],
-                'active' => true,
+                'tenant_id' => $store->tenant_id, 'name' => $input['name'], 'username' => $input['username'],
+                'email' => $input['email'] ?? null, 'password' => $input['password'], 'active' => $input['active'] ?? true,
             ]);
-            $user->stores()->attach($store->id, ['role' => $validated['role']]);
-            if (! empty($validated['pin'])) {
-                $store->users()->updateExistingPivot($user->id, ['pin' => Hash::make($validated['pin'])]);
-            }
+            $store->users()->attach($user->id, [
+                'role' => $input['role'], 'pin' => isset($input['pin']) ? Hash::make($input['pin']) : null,
+            ]);
 
-            return $user;
+            return [$user->id, ['after' => ['role' => $input['role'], 'active' => $user->active, 'pinConfigured' => isset($input['pin'])]]];
         });
 
-        $member = $store->users()->whereKey($user->id)->firstOrFail();
-
-        return response()->json(['data' => $this->data($member)], 201);
+        return $this->saved($store, $request->user(), $audit->target_id, 201);
     }
 
     public function update(Request $request, string $userId, PasswordPolicy $passwords): JsonResponse
     {
-        $this->authorizeManagement($request);
-        $store = $this->currentStore($request);
-        $user = $store->users()->whereKey($userId)->firstOrFail();
-        $validated = $request->validate([
-            'name' => ['sometimes', 'required', 'string', 'max:120'],
-            'username' => [
-                'sometimes', 'required', 'string', 'max:80',
-                Rule::unique('users')->where(fn ($query) => $query->where('tenant_id', $store->tenant_id))->ignore($user),
-            ],
-            'role' => ['sometimes', Rule::in(['owner', 'manager', 'cashier'])],
-            'active' => ['sometimes', 'boolean'],
-            'password' => ['sometimes', 'required', 'string', $passwords->rule(), 'max:255'],
-            'pin' => ['sometimes', 'nullable', 'string', 'regex:/^[0-9]{4,6}$/'],
-        ]);
+        $store = $request->attributes->get('store');
+        $audit = BranchAction::manage($request, $store, 'staff.updated', 'user', function () use ($store, $request, $passwords, $userId) {
+            $member = $this->members($store)->whereKey($userId)->lockForUpdate()->firstOrFail();
+            $input = $this->validateMember($request, $store, $passwords, $member);
 
-        if (($validated['active'] ?? true) === false && $user->is($request->user())) {
-            return response()->json([
-                'error' => ['code' => 'cannot_deactivate_self', 'message' => 'You cannot deactivate your own account.'],
-            ], 409);
-        }
-
-        $currentRole = $user->pivot->role;
-        $removesOwner = $currentRole === 'owner'
-            && (($validated['role'] ?? 'owner') !== 'owner' || ($validated['active'] ?? $user->active) === false);
-        if ($removesOwner && ! $this->hasAnotherActiveOwner($store, $user)) {
-            return response()->json([
-                'error' => ['code' => 'last_owner_required', 'message' => 'The store must retain an active owner.'],
-            ], 409);
-        }
-
-        DB::transaction(function () use ($validated, $store, $user): void {
-            $user->update(collect($validated)->only(['name', 'username', 'active', 'password'])->all());
-            if (isset($validated['role'])) {
-                $store->users()->updateExistingPivot($user->id, ['role' => $validated['role']]);
-            }
-            if (array_key_exists('pin', $validated)) {
-                $store->users()->updateExistingPivot($user->id, [
-                    'pin' => $validated['pin'] ? Hash::make($validated['pin']) : null,
-                ]);
-            }
-            if (array_intersect(['role', 'active', 'password'], array_keys($validated))) {
-                $user->tokens()->delete();
-            }
+            return [$member->id, StaffMembership::update($store, $request->user(), $member, $input)];
         });
 
-        return response()->json(['data' => $this->data($store->users()->whereKey($user->id)->firstOrFail())]);
+        return $this->saved($store, $request->user(), $audit->target_id, 200);
     }
 
-    private function authorizeManagement(Request $request): void
+    private function validateMember(Request $request, Store $store, PasswordPolicy $passwords, ?User $user = null): array
     {
-        abort_unless($request->user()->tokenCan('users.manage'), 403);
+        if (is_string($request->input('username'))) {
+            $request->merge(['username' => mb_strtolower(trim($request->input('username')))]);
+        }
+        $required = $user ? ['sometimes', 'required'] : ['required'];
+        $unique = Rule::unique('users', 'username')->where('tenant_id', $store->tenant_id);
+        if ($user) {
+            $unique->ignore($user);
+        }
+
+        return $request->validate([
+            'name' => [...$required, 'string', 'max:120'],
+            'username' => [...$required, 'string', 'max:80', $unique],
+            'email' => $user ? ['prohibited'] : ['nullable', 'email', 'max:190', Rule::unique('users', 'email')->where('tenant_id', $store->tenant_id)],
+            'password' => [...$required, 'string', $passwords->rule(), 'max:255'],
+            'role' => [...$required, Rule::in(['owner', 'manager', 'cashier'])],
+            'active' => ['sometimes', 'boolean'],
+            'pin' => ['sometimes', 'nullable', 'string', 'regex:/^[0-9]{4,6}$/D'],
+        ]);
     }
 
-    private function currentStore(Request $request): Store
+    private function members(Store $store): BelongsToMany
     {
-        return $request->attributes->get('store');
+        return $store->users()->where('users.tenant_id', $store->tenant_id)->with([
+            'stores' => fn ($stores) => $stores->where('stores.tenant_id', $store->tenant_id)->select('stores.id'),
+        ]);
     }
 
-    private function hasAnotherActiveOwner(Store $store, User $excluded): bool
+    private function saved(Store $store, User $actor, string $id, int $status): JsonResponse
     {
-        return $store->users()
-            ->where('users.id', '!=', $excluded->id)
-            ->where('users.active', true)
-            ->wherePivot('role', 'owner')
-            ->exists();
+        $member = $this->members($store)->whereKey($id)->firstOrFail();
+
+        return response()->json(['data' => $this->data($member, $actor, StaffMembership::ownerBranches($actor, $store))], $status);
     }
 
-    private function data(User $user): array
+    private function data(User $user, User $actor, array $owned): array
     {
         return [
-            'id' => $user->id,
-            'tenantId' => $user->tenant_id,
-            'storeId' => $user->pivot->store_id,
-            'name' => $user->name,
-            'username' => $user->username,
-            'email' => $user->email,
-            'role' => $user->pivot->role,
-            'active' => $user->active,
-            'pinConfigured' => (bool) $user->pivot->pin,
+            'id' => $user->id, 'tenantId' => $user->tenant_id, 'storeId' => $user->pivot->store_id,
+            'name' => $user->name, 'username' => $user->username, 'email' => $user->email,
+            'branchCount' => $user->stores->count(),
+            'canManageAccount' => StaffMembership::canManageAccount($user, $actor, $owned),
+            ...StaffMembership::snapshot($user),
             'createdAt' => $user->created_at?->toIso8601String(),
         ];
     }

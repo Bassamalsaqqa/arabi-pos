@@ -11,7 +11,7 @@ use App\Models\SupplierBill;
 use App\Models\SupplierBillPayment;
 use App\Models\SupplierCredit;
 use App\Support\CashDrawerLedger;
-use App\Support\CatalogAction;
+use App\Support\BranchAction;
 use App\Support\Money;
 use App\Support\Posting;
 use App\Support\PurchaseBills;
@@ -46,7 +46,7 @@ class SupplierBillController extends Controller
     {
         abort_unless($request->user()->tokenCan('bills.pay'), 403);
         $data = $request->validate(['name' => ['required', 'string', 'max:160'], 'phone' => ['nullable', 'string', 'max:40'], 'note' => ['nullable', 'string', 'max:2000']]);
-        $log = CatalogAction::record($request, $store, 'supplier.created', 'supplier', function () use ($store, $data) {
+        $log = BranchAction::record($request, $store, 'supplier.created', 'supplier', function () use ($store, $data) {
             return [$store->suppliers()->create($data)->id, []];
         });
         $supplier = $store->suppliers()->whereKey($log->target_id)->firstOrFail();
@@ -103,7 +103,7 @@ class SupplierBillController extends Controller
     {
         abort_unless($request->user()->tokenCan('bills.pay'), 403);
         $data = $request->validate(['amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'creditId' => ['required', 'ulid']]);
-        $log = CatalogAction::record($request, $store, 'supplier_bill.credited', 'supplier_bill', function () use ($request, $store, $billId, $data) {
+        $log = BranchAction::record($request, $store, 'supplier_bill.credited', 'supplier_bill', function () use ($request, $store, $billId, $data) {
             $bill = $store->supplierBills()->whereKey($billId)->lockForUpdate()->firstOrFail();
             $credit = SupplierCredit::where('store_id', $store->id)->whereKey($data['creditId'])->lockForUpdate()->firstOrFail();
             SupplierCredits::apply($store, $credit, $bill, Money::cents($data['amount']), $request->user());

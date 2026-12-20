@@ -8,6 +8,8 @@ use App\Http\Controllers\Api\InventoryTransferController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\StockCountController;
 use App\Http\Controllers\Api\SupplierBillController;
+use App\Http\Controllers\Api\UserController;
+use App\Models\BusinessAuditLog;
 use App\Models\CashSession;
 use App\Models\Category;
 use App\Models\HeldOrder;
@@ -19,8 +21,10 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Support\ApprovalService;
 use App\Support\CheckoutService;
+use App\Support\PasswordPolicy;
 use App\Support\SupplierCredits;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
@@ -294,6 +298,37 @@ class MysqlConcurrentCheckoutTest extends TestCase
     }
 
     /** @return array{Store, User, CashSession, Product} */
+    public function test_two_owners_demoting_themselves_cannot_remove_the_last_active_owner(): void
+    {
+        [$store, $owner] = $this->fixture();
+        $second = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Second', 'username' => 'second',
+            'password' => 'password123', 'active' => true]);
+        $second->stores()->attach($store->id, ['role' => 'owner']);
+        $task = function (string $id) use ($store): int {
+            $actor = User::findOrFail($id);
+            $actor->withAccessToken($actor->createToken('staff', ['users.manage', 'store:'.$store->id])->accessToken->refresh());
+            $request = Request::create('/api/v1/users/'.$id, 'PATCH', ['role' => 'manager']);
+            $request->setUserResolver(fn () => $actor);
+            $request->attributes->set('store', $store);
+            $request->headers->set('Idempotency-Key', 'demote-'.$id);
+            try {
+                return app(UserController::class)
+                    ->update($request, $id, app(PasswordPolicy::class))->getStatusCode();
+            } catch (HttpResponseException $e) {
+                return $e->getResponse()->getStatusCode();
+            } catch (HttpException $e) {
+                return $e->getStatusCode();
+            }
+        };
+        $a = fn (): int => $task($owner->id);
+        $b = fn (): int => $task($second->id);
+        $codes = Concurrency::driver('process')->run([$a, $b]);
+        sort($codes);
+        $this->assertSame([200, 409], $codes);
+        $this->assertSame(1, $store->users()->wherePivot('role', 'owner')->where('users.active', true)->count());
+        $this->assertSame(1, BusinessAuditLog::where('action', 'staff.updated')->count());
+    }
+
     private function fixture(): array
     {
         $tenant = Tenant::create(['company_code' => 'race-shop', 'name' => 'Race', 'owner_name' => 'Owner', 'owner_email' => 'race@test.local', 'plan' => 'trial', 'status' => 'active']);

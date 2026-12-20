@@ -7,7 +7,7 @@ use App\Models\BusinessAuditLog;
 use App\Models\Product;
 use App\Models\Store;
 use App\Support\ApprovalService;
-use App\Support\CatalogAction;
+use App\Support\BranchAction;
 use App\Support\CatalogPayload;
 use App\Support\ModifierRules;
 use App\Support\Money;
@@ -114,7 +114,7 @@ class ProductController extends Controller
                 $percent ? 'min:-100' : 'min:0', $percent ? 'max:10000' : 'max:9999999999.99']]);
         }
 
-        $log = CatalogAction::record($request, $store, 'catalog.products_bulk_updated', 'catalog', function () use ($store, $data, $percent, $operation): array {
+        $log = BranchAction::record($request, $store, 'catalog.products_bulk_updated', 'catalog', function () use ($store, $data, $percent, $operation): array {
             $products = $store->products()->whereKey($data['productIds'])->where('active', true)->orderBy('id')->lockForUpdate()->get();
             if ($products->count() !== count($data['productIds'])) {
                 throw ValidationException::withMessages(['productIds' => ['Choose active products from this store.']]);
@@ -162,7 +162,7 @@ class ProductController extends Controller
     public function store(Request $request, Store $store, StockService $stock): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $log = CatalogAction::record($request, $store, 'catalog.product_created', 'product', function () use ($store, $request, $stock): array {
+        $log = BranchAction::record($request, $store, 'catalog.product_created', 'product', function () use ($store, $request, $stock): array {
             $data = $this->validated($request, $store);
             if (empty($data['categoryId'])) {
                 $data['categoryId'] = $store->categories()->firstOrCreate(['name' => 'General', 'active' => true], ['name_ar' => 'عام', 'sort_order' => 0])->id;
@@ -221,7 +221,7 @@ class ProductController extends Controller
     public function duplicate(Request $request, Store $store, string $productId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $log = CatalogAction::record($request, $store, 'catalog.product_duplicated', 'product', function () use ($store, $productId): array {
+        $log = BranchAction::record($request, $store, 'catalog.product_duplicated', 'product', function () use ($store, $productId): array {
             $source = $store->products()->with('modifierGroups:id')->whereKey($productId)->lockForUpdate()->firstOrFail();
             $copy = $source->replicate(['sku', 'barcode', 'stock_qty']);
             $copy->name = mb_substr($source->name, 0, 153).' (Copy)';
@@ -299,7 +299,7 @@ class ProductController extends Controller
             (in_array($data['reason'], ['damage', 'waste'], true) && $delta > 0)) {
             throw ValidationException::withMessages(['delta' => ['The sign must match the movement type.']]);
         }
-        $log = CatalogAction::record($request, $store, 'stock.adjusted', 'stock_movement', function () use ($request, $store, $productId, $stock, $approvals, $data, $delta): array {
+        $log = BranchAction::record($request, $store, 'stock.adjusted', 'stock_movement', function () use ($request, $store, $productId, $stock, $approvals, $data, $delta): array {
             $grant = $approvals->authorize($request, $store, 'inventory.adjust');
             $product = $store->products()->whereKey($productId)->firstOrFail();
             $movement = $stock->adjust($product, $delta / 1000, $data['reason'], $data['note'] ?? null, $request->user(), 'manual', $product->id);

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BusinessAuditLog;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
@@ -307,6 +308,81 @@ class IdentityApiTest extends TestCase
     }
 
     /** @return array{Tenant, User, Store, Store} */
+    public function test_staff_creation_respects_inactive_and_retries_without_exposing_credentials(): void
+    {
+        [$tenant, $owner, $store] = $this->identity('owner');
+        $input = ['name' => 'Cashier', 'username' => 'TILL', 'role' => 'cashier', 'password' => 'private-pass', 'pin' => '1234', 'active' => false];
+        $this->withToken($this->login($tenant, $owner))->withHeader('Idempotency-Key', 'staff-inactive');
+        $first = $this->postJson('/api/v1/users', $input)->assertCreated()->assertJsonPath('data.active', false)
+            ->assertJsonPath('data.username', 'till')->assertJsonPath('data.pinConfigured', true)->json('data.id');
+        $this->postJson('/api/v1/users', $input)->assertCreated()->assertJsonPath('data.id', $first);
+        $this->postJson('/api/v1/users', ['pin' => '9876'] + $input)->assertUnprocessable()->assertJsonValidationErrors(['idempotencyKey'], 'error.fields');
+        $this->assertSame(2, $store->users()->count());
+        $audit = BusinessAuditLog::where('action', 'staff.created')->sole();
+        $this->assertSame($first, $audit->target_id);
+        $this->assertSame($owner->id, $audit->user_id);
+        $this->assertSame($store->id, $audit->store_id);
+        $this->assertStringNotContainsString('1234', json_encode($audit->metadata));
+        $this->assertStringNotContainsString('private-pass', json_encode($audit->metadata));
+        $this->withHeader('Idempotency-Key', 'different-staff')->postJson('/api/v1/users', $input)->assertUnprocessable()
+            ->assertJsonValidationErrors(['username'], 'error.fields');
+        $this->patchJson('/api/v1/users/'.$first, ['pin' => '1234X'])->assertUnprocessable();
+    }
+
+    public function test_a_name_edit_preserves_the_session_but_role_changes_revoke_access_and_are_audited(): void
+    {
+        [$tenant, $owner, $store] = $this->identity('owner');
+        $token = $this->login($tenant, $owner);
+        $this->withToken($token)->patchJson('/api/v1/users/'.$owner->id,
+            ['name' => 'New display name', 'active' => true, 'role' => 'owner'])->assertOk();
+        Auth::forgetGuards();
+        $this->withToken($token)->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.user.name', 'New display name');
+        $other = User::create(['tenant_id' => $tenant->id, 'name' => 'Employee', 'username' => 'other', 'password' => 'password', 'active' => true]);
+        $other->stores()->attach($store, ['role' => 'manager']);
+        $other->createToken('other', ['store:'.$store->id]);
+        $patch = ['role' => 'cashier', 'pin' => '5678'];
+        $this->withHeader('Idempotency-Key', 'change-role');
+        $this->patchJson('/api/v1/users/'.$other->id, $patch)->assertOk()->assertJsonPath('data.role', 'cashier');
+        $this->assertSame(0, $other->tokens()->count());
+        $other->createToken('fresh', ['store:'.$store->id]);
+        $this->patchJson('/api/v1/users/'.$other->id, $patch)->assertOk();
+        $this->assertSame(1, $other->tokens()->count());
+        $audit = BusinessAuditLog::where('action', 'staff.updated')->where('target_id', $other->id)->sole();
+        $this->assertSame('manager', $audit->metadata['before']['role']);
+        $this->assertSame('cashier', $audit->metadata['after']['role']);
+        $this->assertStringNotContainsString('5678', json_encode($audit->metadata));
+    }
+
+    public function test_disabling_a_shared_user_cannot_leave_another_branch_without_an_active_owner(): void
+    {
+        [$tenant, $owner, $a, $b] = $this->identity('owner');
+        $shared = User::create(['tenant_id' => $tenant->id, 'name' => 'Branch lead', 'username' => 'shared', 'password' => 'password', 'active' => true]);
+        $shared->stores()->attach($a, ['role' => 'cashier']);
+        $shared->stores()->attach($b, ['role' => 'owner']);
+        $this->withToken($this->login($tenant, $owner));
+        $url = '/api/v1/users/'.$shared->id;
+        $this->patchJson($url, ['active' => false])->assertConflict()->assertJsonPath('error.code', 'last_owner_required');
+        $this->assertTrue($shared->refresh()->active);
+        $this->patchJson($url, ['role' => 'manager'])->assertOk();
+        $this->assertSame('owner', $b->users()->findOrFail($shared->id)->pivot->role);
+        $this->patchJson($url, ['password' => 'new-password'])->assertForbidden();
+        $owner->stores()->attach($b, ['role' => 'owner']);
+        $this->patchJson($url, ['active' => false])->assertOk()->assertJsonPath('data.active', false);
+        $this->assertSame(0, $shared->tokens()->count());
+    }
+
+    public function test_staff_list_and_update_ignore_a_bad_cross_company_link(): void
+    {
+        [$tenant, $owner, $store] = $this->identity('owner');
+        [, $foreign] = $this->identity('owner', 'foreign-company');
+        $foreign->stores()->attach($store, ['role' => 'owner']);
+        $this->withToken($this->login($tenant, $owner));
+        $this->getJson('/api/v1/users')->assertOk()->assertJsonCount(1, 'data');
+        $this->patchJson('/api/v1/users/'.$foreign->id, ['active' => false])->assertNotFound();
+        $this->patchJson('/api/v1/users/'.$owner->id, ['role' => 'manager'])->assertConflict();
+        $this->assertTrue($foreign->refresh()->active);
+    }
+
     private function identity(string $role, string $code = 'demo-company'): array
     {
         $tenant = Tenant::create([

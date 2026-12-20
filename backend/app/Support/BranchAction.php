@@ -1,0 +1,65 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\BusinessAuditLog;
+use App\Models\Store;
+use App\Models\Tenant;
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+final class BranchAction
+{
+    /** @param Closure():array{string,array} $write returns the saved document ID and audit details. */
+    public static function record(Request $request, Store $store, string $action, string $targetType, Closure $write): BusinessAuditLog
+    {
+        return self::save($request, $store, $action, $targetType, $write, TicketInput::key($request), false);
+    }
+
+    /** Older staff clients send no key. Still serialize, check the actor again and record the change. */
+    public static function manage(Request $request, Store $store, string $action, string $targetType, Closure $write): BusinessAuditLog
+    {
+        abort_unless($request->user()->tokenCan('users.manage'), 403);
+        $key = $request->hasHeader('Idempotency-Key') ? TicketInput::key($request) : null;
+
+        return self::save($request, $store, $action, $targetType, $write, $key, true);
+    }
+
+    private static function save(Request $request, Store $store, string $action, string $targetType, Closure $write, ?string $key, bool $management): BusinessAuditLog
+    {
+        $hash = $key !== null ? Posting::hash($request, $action.'/'.$request->path(), $request->all()) : null;
+        // Staff payloads can contain short PINs. Never store their plain digest in an audit record.
+        if ($management && $hash) {
+            $hash = hash_hmac('sha256', $hash, config('app.key'));
+        }
+
+        return DB::transaction(function () use ($store, $request, $action, $targetType, $write, $key, $hash, $management): BusinessAuditLog {
+            if ($management) {
+                Tenant::whereKey($store->tenant_id)->lockForUpdate()->firstOrFail();
+            }
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            if ($management) {
+                $owner = $store->users()->where('users.tenant_id', $store->tenant_id)
+                    ->whereKey($request->user()->id)->where('users.active', true)->wherePivot('role', 'owner')
+                    ->lockForUpdate()->first();
+                abort_unless($owner, 403);
+            }
+            if ($key !== null) {
+                $prior = BusinessAuditLog::where('store_id', $store->id)->where('idempotency_key', $key)->first();
+                if ($prior) {
+                    Posting::assertRetry($prior->request_hash, $hash);
+
+                    return $prior;
+                }
+            }
+            [$id, $details] = $write();
+
+            return BusinessAuditLog::create([
+                'store_id' => $store->id, 'user_id' => $request->user()->id,
+                'action' => $action, 'target_type' => $targetType, 'target_id' => $id,
+                'idempotency_key' => $key, 'request_hash' => $hash, 'metadata' => $details,
+            ]);
+        }, 3);
+    }
+}

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BusinessAuditLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Store;
@@ -33,6 +34,20 @@ class RegisterStaffAccessApiTest extends TestCase
         $this->assertTrue(Hash::check('9876', $member->pivot->pin));
         $this->getJson('/api/v1/staff/pin-users')->assertOk()
             ->assertJsonFragment(['id' => $member->id, 'username' => 'cashier-two'])->assertJsonMissing(['pin' => '9876']);
+    }
+
+    public function test_register_retries_return_one_device_and_one_audited_change(): void
+    {
+        [$store, , $ownerToken] = $this->fixture();
+        $create = ['name' => 'North', 'code' => 'n-01'];
+        $this->withToken($ownerToken)->withHeader('Idempotency-Key', 'north');
+        $id = $this->postJson('/api/v1/registers', $create)->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/registers', $create)->assertCreated()->assertJsonPath('data.id', $id);
+        $this->assertSame(1, $store->registers()->count());
+        $this->withHeader('Idempotency-Key', 'disable')->patchJson('/api/v1/registers/'.$id, ['active' => false])->assertOk();
+        $this->patchJson('/api/v1/registers/'.$id, ['active' => false])->assertOk();
+        $this->patchJson('/api/v1/registers/'.$id, ['active' => true])->assertUnprocessable();
+        $this->assertSame(1, BusinessAuditLog::where('action', 'register.updated')->count());
     }
 
     public function test_owner_manages_registers_and_pos_requires_selection_once_configured(): void

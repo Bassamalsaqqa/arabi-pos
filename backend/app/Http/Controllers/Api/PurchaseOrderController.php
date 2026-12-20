@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
 use App\Models\PurchaseOrder;
 use App\Models\Store;
-use App\Support\CatalogAction;
+use App\Support\BranchAction;
 use App\Support\Money;
 use App\Support\Posting;
 use App\Support\PurchaseAmounts;
@@ -68,7 +68,7 @@ class PurchaseOrderController extends Controller
             'items.*.unitCost' => ['required', 'numeric', Money::AMOUNT],
         ]);
         $action = $orderId ? 'purchase_order.updated' : 'purchase_order.created';
-        $log = CatalogAction::record($request, $store, $action, 'purchase_order', function () use ($request, $store, $orderId, $data) {
+        $log = BranchAction::record($request, $store, $action, 'purchase_order', function () use ($request, $store, $orderId, $data) {
             $supplier = $store->suppliers()->whereKey($data['supplierId'])->firstOrFail();
             $values = ['supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'expected_date' => $data['expectedDate'] ?? null, 'note' => $data['note'] ?? null];
             if ($orderId) {
@@ -171,7 +171,7 @@ class PurchaseOrderController extends Controller
             'invoiceNumber' => ['required', 'string', 'max:120'], 'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'],
             'billDueDate' => ['nullable', 'date_format:Y-m-d'],
         ]);
-        $log = CatalogAction::record($request, $store, 'purchase_order.billed', 'purchase_order', function () use ($store, $orderId, $receiptId, $data) {
+        $log = BranchAction::record($request, $store, 'purchase_order.billed', 'purchase_order', function () use ($store, $orderId, $receiptId, $data) {
             $order = $store->purchaseOrders()->whereKey($orderId)->lockForUpdate()->firstOrFail();
             $this->checkRevision($order, $data);
             $bill = PurchaseBills::attach($store, $order, $receiptId, $data);

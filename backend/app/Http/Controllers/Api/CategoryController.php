@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
-use App\Support\CatalogAction;
+use App\Support\BranchAction;
 use App\Support\CatalogPayload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,7 +41,7 @@ class CategoryController extends Controller
             'sortOrder' => ['sometimes', 'integer', 'between:-999999999,999999999'], 'active' => ['sometimes', 'boolean'],
             'menuVisible' => ['sometimes', 'boolean'], 'menuSortOrder' => ['sometimes', 'integer', 'between:-999999999,999999999'],
         ]);
-        $log = CatalogAction::record($request, $store, 'catalog.category_created', 'category', function () use ($store, $data) {
+        $log = BranchAction::record($request, $store, 'catalog.category_created', 'category', function () use ($store, $data) {
             $category = $store->categories()->create([
                 'name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null, 'color' => $data['color'] ?? null,
                 'sort_order' => $data['sortOrder'] ?? 0, 'active' => $data['active'] ?? true,

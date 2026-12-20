@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
 use App\Models\InventoryTransfer;
 use App\Models\Store;
-use App\Support\CatalogAction;
+use App\Support\BranchAction;
 use App\Support\Money;
 use App\Support\Posting;
 use App\Support\StockService;
@@ -74,7 +74,7 @@ class InventoryTransferController extends Controller
             'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
         ]);
         $action = $id ? 'inventory_transfer.updated' : 'inventory_transfer.created';
-        $log = CatalogAction::record($request, $store, $action, 'inventory_transfer', function () use ($request, $store, $id, $data) {
+        $log = BranchAction::record($request, $store, $action, 'inventory_transfer', function () use ($request, $store, $id, $data) {
             $destination = $this->destination($request, $store, $data['destinationStoreId']);
             $values = ['destination_store_id' => $destination->id, 'note' => $data['note'] ?? null];
             $outgoing = $this->visible($store)->where('source_store_id', $store->id);
@@ -170,7 +170,7 @@ class InventoryTransferController extends Controller
             'action' => ['required', Rule::in(['returned', 'damaged', 'rejected', 'missing'])], 'fromRejected' => ['sometimes', 'boolean'],
             'reason' => ['required', 'string', 'max:300'], 'expectedRevision' => ['required', 'integer', 'min:1'],
         ]);
-        $log = CatalogAction::record($request, $store, 'inventory_transfer.'.$data['action'], 'inventory_transfer', function () use ($request, $store, $transferId, $data) {
+        $log = BranchAction::record($request, $store, 'inventory_transfer.'.$data['action'], 'inventory_transfer', function () use ($request, $store, $transferId, $data) {
             $transfer = $this->visible($store)->whereKey($transferId)->lockForUpdate()->firstOrFail();
             abort_unless(in_array($transfer->status, ['sent', 'partially_received'], true), 409);
             $this->check($transfer, $data);

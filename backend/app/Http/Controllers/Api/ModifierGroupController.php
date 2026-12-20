@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ModifierGroup;
 use App\Models\Store;
-use App\Support\CatalogAction;
+use App\Support\BranchAction;
 use App\Support\CatalogPayload;
 use App\Support\ModifierRules;
 use App\Support\Money;
@@ -51,7 +51,7 @@ class ModifierGroupController extends Controller
             ...$this->optionRules('options.*.'),
         ]);
         $action = $groupId ? 'catalog.modifiers_updated' : 'catalog.modifiers_created';
-        $log = CatalogAction::record($request, $store, $action, 'modifier_group', function () use ($store, $data, $groupId) {
+        $log = BranchAction::record($request, $store, $action, 'modifier_group', function () use ($store, $data, $groupId) {
             $group = $groupId ? $store->modifierGroups()->whereKey($groupId)->lockForUpdate()->firstOrFail() : $store->modifierGroups()->make();
             if ($groupId && isset($data['options']) && ($data['version'] ?? null) !== CatalogPayload::modifierGroup($group)['version']) {
                 throw ValidationException::withMessages(['version' => ['The group changed. Review the latest choices.']]);
@@ -109,7 +109,7 @@ class ModifierGroupController extends Controller
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
         $fields = $this->optionFields($request->validate($this->optionRules()));
-        $log = CatalogAction::record($request, $store, 'catalog.option_created', 'modifier_option', function () use ($store, $groupId, $fields) {
+        $log = BranchAction::record($request, $store, 'catalog.option_created', 'modifier_option', function () use ($store, $groupId, $fields) {
             $group = $store->modifierGroups()->whereKey($groupId)->lockForUpdate()->firstOrFail();
             if ($group->options()->count() >= 100) {
                 throw ValidationException::withMessages(['options' => ['Use at most 100 choices per group.']]);

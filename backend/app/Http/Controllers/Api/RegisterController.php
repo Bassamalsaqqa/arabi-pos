@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
 use App\Models\Register;
 use App\Models\Store;
+use App\Support\BranchAction;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,47 +21,43 @@ class RegisterController extends Controller
 
     public function store(Request $request, Store $store): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('users.manage'), 403);
-        $request->merge([
-            'name' => trim((string) $request->input('name')),
-            'code' => mb_strtoupper(trim((string) $request->input('code'))),
-        ]);
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'code' => ['required', 'string', 'max:40', Rule::unique('registers')->where('store_id', $store->id)],
-        ]);
-        $register = $store->registers()->create([
-            'name' => trim($data['name']), 'code' => mb_strtoupper(trim($data['code'])), 'active' => true,
-        ]);
-        $this->audit($request, $store, 'register.created', $register);
-
-        return response()->json(['data' => $this->data($register)], 201);
+        return $this->save($request, $store);
     }
 
     public function update(Request $request, Store $store, string $registerId): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('users.manage'), 403);
-        $register = $store->registers()->whereKey($registerId)->firstOrFail();
-        if ($request->has('name')) {
-            $request->merge(['name' => trim((string) $request->input('name'))]);
-        }
-        if ($request->has('code')) {
-            $request->merge(['code' => mb_strtoupper(trim((string) $request->input('code')))]);
-        }
-        $data = $request->validate([
-            'name' => ['sometimes', 'required', 'string', 'max:120'],
-            'code' => ['sometimes', 'required', 'string', 'max:40',
-                Rule::unique('registers')->where('store_id', $store->id)->ignore($register)],
-            'active' => ['sometimes', 'boolean'],
-        ]);
-        $register->update([
-            ...$data,
-            ...(isset($data['code']) ? ['code' => mb_strtoupper(trim($data['code']))] : []),
-            ...(isset($data['name']) ? ['name' => trim($data['name'])] : []),
-        ]);
-        $this->audit($request, $store, 'register.updated', $register);
+        return $this->save($request, $store, $registerId);
+    }
 
-        return response()->json(['data' => $this->data($register)]);
+    private function save(Request $request, Store $store, ?string $id = null): JsonResponse
+    {
+        $action = $id ? 'register.updated' : 'register.created';
+        $audit = BranchAction::manage($request, $store, $action, 'register', function () use ($request, $store, $id) {
+            $register = $id ? $store->registers()->whereKey($id)->lockForUpdate()->firstOrFail() : null;
+            $unique = Rule::unique('registers', 'code')->where('store_id', $store->id);
+            if ($register) {
+                $unique->ignore($register);
+            }
+            if (is_string($request->input('code'))) {
+                $request->merge(['code' => mb_strtoupper(trim($request->input('code')))]);
+            }
+            $required = $id ? ['sometimes', 'required'] : ['required'];
+            $data = $request->validate([
+                'name' => [...$required, 'string', 'max:120'],
+                'code' => [...$required, 'string', 'max:40', $unique],
+                'active' => ['sometimes', 'boolean'],
+            ]);
+            $before = $register?->only('name', 'code', 'active');
+            if ($register) {
+                $register->update($data);
+            } else {
+                $register = $store->registers()->create($data + ['active' => true]);
+            }
+
+            return [$register->id, ['before' => $before, 'after' => $register->only('name', 'code', 'active')]];
+        });
+
+        return response()->json(['data' => $this->data($store->registers()->findOrFail($audit->target_id))], $id ? 200 : 201);
     }
 
     public function select(Request $request, Store $store): JsonResponse
