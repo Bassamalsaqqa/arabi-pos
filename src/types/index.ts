@@ -357,13 +357,58 @@ export interface CashSession {
 
 export type StockCountStatus = "counting" | "review" | "approved" | "cancelled";
 export interface StockCountItem {
-  id: ID; productId: ID; productName: string; sku?: string; barcode?: string; unit: ProductUnit;
-  expectedQuantity: number; countedQuantity?: number; variance?: number;
+  id: ID;
+  productId: ID;
+  productName: string;
+  productNameAr?: string | null;
+  sku?: string;
+  barcode?: string;
+  unit: ProductUnit;
+  expectedQuantity: number;
+  currentQuantity: number;
+  countedQuantity: number | null;
+  variance: number | null;
+  atCount: number | null;
+  countedAt: ISODate | null;
+  countedVersion: number | null;
+  approvedQuantity?: number | null;
+  stockVersion: number;
+  revision: number;
+  available: boolean;
 }
-export interface StockCount {
-  id: ID; storeId: ID; name: string; type: "full" | "cycle"; status: StockCountStatus;
-  notes?: string; createdAt: ISODate; startedAt?: ISODate; submittedAt?: ISODate; approvedAt?: ISODate;
+
+export interface StockCountSummary {
+  id: ID;
+  storeId: ID;
+  name: string;
+  type: "full" | "cycle";
+  status: StockCountStatus;
+  notes?: string;
+  createdAt: ISODate;
+  startedAt?: ISODate;
+  submittedAt?: ISODate;
+  approvedAt?: ISODate;
+  cancelledAt?: ISODate;
+  totalLines: number;
+  countedLines: number;
+  reviewVersion: number;
+}
+
+export interface StockCount extends StockCountSummary {
   items: StockCountItem[];
+}
+
+export interface CountInput {
+  name: string;
+  type: "full" | "cycle";
+  notes?: string;
+  productIds?: string[];
+}
+
+export interface CountObservation {
+  countedQuantity: number;
+  revision: number;
+  stockVersion: number;
 }
 
 export type CashDrawerEventType =

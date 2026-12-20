@@ -65,6 +65,7 @@ class StockCountApiTest extends TestCase
         $sell(1);
         $this->postJson($count.'/approve')->assertOk();
         $this->assertSame(7.0, $p->refresh()->stock_qty);
+        $this->getJson($count)->assertJsonPath('data.items.0.approvedQuantity', 7);
         $saved->assertJsonPath('data.items.0.expectedQuantity', 10)->assertJsonPath('data.items.0.atCount', 8)
             ->assertJsonPath('data.items.0.variance', 0)->assertJsonPath('data.items.0.countedVersion', 1);
         $this->assertDatabaseCount('stock_movements', 2);

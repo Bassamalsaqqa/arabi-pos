@@ -1,0 +1,174 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Check, RefreshCw, ScanBarcode } from "lucide-react";
+import { toast } from "sonner";
+import { useNetworkStatus } from "@/app/NetworkStatusProvider";
+import { PageHeader } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { normalizeSearch } from "@/features/pos/utils/catalog";
+import { scanEvent } from "@/hooks/useScannerGuard";
+import { useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import type { StockCount } from "@/types";
+import { measuredUnit } from "@/utils/numbers";
+import { blocked, code, countError, itemName, needsCount } from "./counts";
+import { CountRow, CountStatus } from "./CountRow";
+import { useCountDrafts } from "./useCountDrafts";
+
+type Action = "submit" | "cancel" | "approve" | "reopen";
+
+export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
+  count: StockCount; canAdjust: boolean; onSaved: (c: StockCount) => void; onClose: () => void; refresh: () => Promise<void>;
+}) {
+  const { t, locale } = useI18n();
+  const client = useQueryClient();
+  const network = useNetworkStatus();
+  const [confirm, setConfirm] = useState<Exclude<Action, "submit">>();
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [first, setFirst] = useState("");
+  const [limit, setLimit] = useState(40);
+  const [refreshing, setRefreshing] = useState(false);
+  const scanner = useRef<HTMLInputElement>(null);
+  const edits = useCountDrafts(count, onSaved, refresh);
+  const { save, drafts, dirty } = edits;
+  const editing = count.status === "counting";
+  const reviewing = count.status === "review";
+  const action = useMutation({
+    mutationFn: async (next: Action) => {
+      if (network.status === "offline") await network.retry();
+      return api.stockCounts.transition(count.id, next, count.reviewVersion);
+    },
+    onSuccess: result => {
+      onSaved(result);
+      setConfirm(undefined);
+      setFilter("all");
+      setFirst("");
+      setSearch("");
+      if (result.status === "approved") {
+        for (const key of ["products", "stockMovements", "report", "reports"]) void client.invalidateQueries({ queryKey: [key] });
+      }
+    },
+  });
+  const busy = save.isPending || action.isPending || refreshing;
+  const reload = () => {
+    setRefreshing(true);
+    void refresh().then(() => { save.reset(); action.reset(); })
+      .catch(() => toast.error(t("common.loadError"))).finally(() => setRefreshing(false));
+  };
+  const index = useMemo(() => count.items.map(item => ({
+    item, terms: normalizeSearch([item.productName, item.productNameAr, item.barcode, item.sku].join(" ")),
+  })), [count.items]);
+  const needle = normalizeSearch(search);
+  const filtered = index.filter(({ item, terms }) => (!needle || terms.includes(needle)) &&
+    (filter === "all" || (filter === "pending" ? needsCount(item) : filter === "dirty" ? drafts[item.id] : item.variance)));
+  const rows = first ? [...filtered.filter(i => i.item.id === first), ...filtered.filter(i => i.item.id !== first)] : filtered;
+  const missing = count.items.filter(needsCount).length;
+  const errors = count.items.some(blocked);
+  const changedCount = count.items.filter(row => row.variance).length;
+
+  const scan = (raw: string) => {
+    const key = code(raw);
+    if (!key || busy || !editing) return;
+    const matches = count.items.filter(row => [code(row.sku), code(row.barcode)].includes(key));
+    if (matches.length !== 1) {
+      toast.warning(t(matches.length ? "count.several" : "count.unknown"));
+      setSearch(key);
+      scanner.current?.select();
+      return;
+    }
+    const row = matches[0];
+    setFilter("all");
+    setSearch("");
+    setFirst(row.id);
+    if (!row.available) return toast.error(t("count.unavailable"));
+    if (measuredUnit(row.unit) || (!needsCount(row) && row.countedVersion !== row.stockVersion && !drafts[row.id])) {
+      toast.info(t(measuredUnit(row.unit) ? "count.weigh" : "count.changed"));
+      requestAnimationFrame(() => document.getElementById("count-" + row.id)?.focus());
+      return;
+    }
+    edits.scan(row);
+  };
+  useEffect(() => {
+    const input = scanner.current;
+    const receive = (event: Event) => scan((event as CustomEvent<string>).detail);
+    input?.addEventListener(scanEvent, receive);
+    return () => input?.removeEventListener(scanEvent, receive);
+  });
+  const status = <CountStatus status={count.status} />;
+  const error = editing && save.error && !edits.conflicts ? save.error : !confirm && action.error;
+  return <>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <Button size="sm" variant="ghost" onClick={onClose} disabled={busy}><ArrowRight className="ltr:rotate-180" />{t("count.back")}</Button>
+      <div className="flex items-center gap-1">{status}
+        <Button size="icon" variant="ghost" disabled={busy} onClick={reload} aria-label={t("drawer.refresh")}><RefreshCw /></Button></div>
+    </div>
+    <PageHeader title={count.name} divider={false} subtitle={t("count.progress", { done: count.items.length - missing, all: count.totalLines }) +
+      " · " + t("count.onlyChanged") + " " + changedCount} />
+    {count.notes && <p className="mb-3 text-muted-foreground [overflow-wrap:anywhere]">{count.notes}</p>}
+    {(editing || count.items.length > 5) && <div className="mb-3 grid min-w-0 gap-2 sm:grid-cols-[1fr_12rem]">
+      <div className="relative min-w-0">
+        <ScanBarcode className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground" />
+        <Input ref={scanner} className="ps-10" data-barcode="" disabled={busy} value={search} autoComplete="off"
+          aria-label={t("count.scan")} placeholder={t("count.scan")} onChange={e => { setSearch(e.target.value); setLimit(40); }}
+          onKeyDown={e => {
+            if (editing && e.key === "Enter") {
+              e.preventDefault();
+              scan(search);
+            }
+          }} />
+      </div>
+      <NativeSelect aria-label={t("common.status")} value={filter} onChange={event => { setFilter(event.target.value); setLimit(40); }}>
+        <option value="all">{t("common.all")}</option>
+        {editing && <option value="pending">{t("count.onlyPending")}</option>}
+        {editing && <option value="dirty">{t("count.waiting")}</option>}
+        <option value="delta">{t("count.onlyChanged")}</option>
+      </NativeSelect>
+    </div>}
+    {editing && <p className="mb-3 text-sm text-muted-foreground">{t("count.scanHint")}</p>}
+    <ul className="surface-panel divide-y">
+      {rows.slice(0, limit).map(({ item }) => <CountRow key={item.id} row={item} draft={drafts[item.id]}
+        busy={busy} status={count.status} onChange={value => edits.update(item, value)} onRecount={() => {
+          edits.clear([item.id]);
+          save.reset();
+          requestAnimationFrame(() => document.getElementById("count-" + item.id)?.focus());
+        }} />)}
+      {!rows.length && <li className="p-6 text-center text-muted-foreground">{t("catalog.none")}</li>}
+    </ul>
+    {rows.length > limit && <Button className="mt-3 w-full" variant="outline" onClick={() => setLimit(n => n + 40)}>{t("figures.showMore")}</Button>}
+    {(editing || (reviewing && canAdjust)) && <div className="sticky bottom-0 z-10 max-h-[42dvh] overflow-y-auto mt-4 grid gap-2 border-t bg-background py-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]">
+      {error && <p role="alert" className="text-sm text-destructive">{t(countError(error))}</p>}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {canAdjust && !dirty && <Button size="sm" variant="ghost" className="me-auto" disabled={busy}
+          onClick={() => { action.reset(); setConfirm("cancel"); }}>{t("count.cancel")}</Button>}
+        {editing && <>
+          {dirty && <Button variant="ghost" size="sm" disabled={busy} onClick={() => { edits.clear(); save.reset(); setFilter("all"); }}>{t("count.discard")}</Button>}
+          <Button variant={dirty ? "outline" : "default"} disabled={busy || dirty || !!missing || errors} onClick={() => action.mutate("submit")}>{t("count.submit")}</Button>
+          {dirty && <Button disabled={!edits.valid || busy} onClick={() => save.mutate()}><Check />{t(save.isPending ? "common.loading" : "count.save")}</Button>}
+        </>}
+        {reviewing && canAdjust && <>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => { action.reset(); setConfirm("reopen"); }}>{t("count.reopen")}</Button>
+          <Button disabled={busy || errors} onClick={() => { action.reset(); setConfirm("approve"); }}><Check />{t("count.approve")}</Button>
+        </>}
+      </div>
+    </div>}
+    {confirm && <Dialog open onOpenChange={v => { if (!v && !action.isPending) { setConfirm(undefined); action.reset(); } }}>
+      <DialogContent aria-busy={action.isPending}>
+        <DialogHeader>
+          <DialogTitle>{t(`count.${confirm}`)} · <bdi>{count.name}</bdi></DialogTitle>
+          <DialogDescription>{t(confirm === "approve" ? "count.final" : confirm === "reopen" ? "count.reopenHint" : "count.cancelHint")}</DialogDescription>
+        </DialogHeader>
+        <p>{t("count.onlyChanged")} · {changedCount}</p>
+        {action.error && <p role="alert" className="text-sm text-destructive">{t(countError(action.error))}</p>}
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={() => { setConfirm(undefined); action.reset(); }}>{t("common.close")}</Button>
+          <Button variant={confirm === "cancel" ? "destructive" : "default"} disabled={busy} onClick={() => action.mutate(confirm)}>
+            {t(`count.${confirm}`)}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>}
+  </>;
+}

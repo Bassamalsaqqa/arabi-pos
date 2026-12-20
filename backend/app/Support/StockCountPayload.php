@@ -51,6 +51,7 @@ final class StockCountPayload
             'productNameAr' => $row->product_name_ar, 'sku' => $row->sku, 'barcode' => $row->barcode, 'unit' => $row->unit,
             'expectedQuantity' => (float) $row->expected_quantity,
             'countedQuantity' => $row->counted_quantity === null ? null : (float) $row->counted_quantity,
+            'approvedQuantity' => $row->approved_quantity === null ? null : (float) $row->approved_quantity,
             'variance' => $row->variance === null ? null : (float) $row->variance,
             'atCount' => $row->stock_at_count === null ? null : (float) $row->stock_at_count,
             'countedAt' => $row->counted_at ? str_replace(' ', 'T', $row->counted_at).'Z' : null,

@@ -19,6 +19,7 @@ return new class extends Migration
             $table->unsignedInteger('revision')->default(0);
             // Do not infer a physical observation from an old count's opening snapshot.
             $table->decimal('stock_at_count', 12, 3)->nullable();
+            $table->decimal('approved_quantity', 12, 3)->nullable();
             $table->unsignedBigInteger('counted_version')->nullable();
             $table->timestamp('counted_at')->nullable();
             $table->foreignUlid('counted_by_user_id')->nullable()->constrained('users')->nullOnDelete();
@@ -29,7 +30,7 @@ return new class extends Migration
     {
         Schema::table('stock_count_items', function (Blueprint $table) {
             $table->dropConstrainedForeignId('counted_by_user_id');
-            $table->dropColumn(['product_name_ar', 'revision', 'stock_at_count', 'counted_version', 'counted_at']);
+            $table->dropColumn(['product_name_ar', 'revision', 'stock_at_count', 'approved_quantity', 'counted_version', 'counted_at']);
         });
         Schema::table('stock_counts', fn (Blueprint $table) => $table->dropColumn('review_version'));
         Schema::table('products', fn (Blueprint $table) => $table->dropColumn('stock_version'));

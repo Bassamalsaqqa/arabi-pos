@@ -93,6 +93,9 @@ final class StockCountService
                 $this->stock->adjust($p, $delta / 1000, 'correction', $count->name, $operator, 'stock_count', $count->id);
             }
         }
+        $balance = DB::table('products')->select('stock_qty')->where('store_id', $store->id)
+            ->whereColumn('products.id', 'stock_count_items.product_id');
+        DB::table('stock_count_items')->where('stock_count_id', $count->id)->update(['approved_quantity' => $balance]);
     }
 
     private function available(StockCountItem $line, ?Product $product): void
