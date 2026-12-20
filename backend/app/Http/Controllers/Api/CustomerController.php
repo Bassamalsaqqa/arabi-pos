@@ -5,8 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
 use App\Models\Customer;
-use App\Models\CustomerDebtMovement;
-use App\Models\CustomerPaymentSequence;
 use App\Models\Store;
 use App\Support\CustomerAccountService;
 use App\Support\Money;
@@ -14,7 +12,6 @@ use App\Support\PosPayload;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CustomerController extends Controller
@@ -64,7 +61,7 @@ class CustomerController extends Controller
 
         return response()->json(['data' => [
             'customer' => PosPayload::customer($customer),
-            'movements' => $customer->debtMovements()->with('customer:id,name')->latest()->limit(500)->get()->map(PosPayload::debt(...))->values(),
+            'movements' => $customer->debtMovements()->with('customer:id,name')->latest()->orderByDesc('id')->limit(500)->get()->map(PosPayload::debt(...))->values(),
             'storeCreditMovements' => $customer->storeCreditMovements()->latest()->limit(500)->get()->map(PosPayload::storeCredit(...))->values(),
             'orders' => $orders->map(PosPayload::order(...))->values(),
         ]]);
@@ -108,55 +105,20 @@ class CustomerController extends Controller
     {
         $customer = $store->customers()->whereKey($customerId)->firstOrFail();
 
-        return response()->json(['data' => $customer->debtMovements()->with('customer:id,name')->latest()->get()->map(PosPayload::debt(...))->values()]);
+        return response()->json(['data' => $customer->debtMovements()->with('customer:id,name')->latest()->orderByDesc('id')->get()->map(PosPayload::debt(...))->values()]);
     }
 
-    public function payment(Request $request, Store $store, string $customerId): JsonResponse
+    public function balances(Request $request, Store $store, CustomerAccountService $accounts): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        $key = trim((string) $request->header('Idempotency-Key'));
-        if ($key === '' || strlen($key) > 100) {
-            throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
-        }
-        $data = $request->validate(['amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'note' => ['nullable', 'string', 'max:2000']]);
-        $hash = hash('sha256', json_encode(['customerId' => $customerId, ...$data], JSON_THROW_ON_ERROR));
-        [$movement, $created] = DB::transaction(function () use ($store, $customerId, $request, $data, $key, $hash): array {
-            if ($existing = CustomerDebtMovement::query()->where('store_id', $store->id)->where('idempotency_key', $key)->first()) {
-                if (! hash_equals((string) $existing->request_hash, $hash)) {
-                    throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different debt payment.']]);
-                }
+        abort_unless($request->user()->tokenCan('reports.read'), 403);
+        $totals = $store->customers()->selectRaw('COUNT(*) AS customers, SUM(total_debt) AS debt, SUM(store_credit_balance) AS credit,
+            COUNT(CASE WHEN total_debt > 0 THEN 1 END) AS debtors')->first();
 
-                return [$existing, false];
-            }
-            $customer = Customer::query()->where('store_id', $store->id)->whereKey($customerId)->lockForUpdate()->firstOrFail();
-            $amount = round((float) $data['amount'], 2);
-            if ($amount > $customer->total_debt) {
-                throw ValidationException::withMessages(['amount' => ['Payment exceeds the outstanding debt.']]);
-            }
-            $balance = round($customer->total_debt - $amount, 2);
-            $customer->update(['total_debt' => $balance]);
-            CustomerPaymentSequence::query()->firstOrCreate(['store_id' => $store->id], ['next_number' => 1]);
-            $sequence = CustomerPaymentSequence::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $reference = 'CP-'.str_pad((string) $sequence->next_number, 6, '0', STR_PAD_LEFT);
-            $sequence->increment('next_number');
-
-            $movement = CustomerDebtMovement::create([
-                'store_id' => $store->id, 'customer_id' => $customer->id,
-                'created_by_user_id' => $request->user()->id, 'idempotency_key' => $key, 'request_hash' => $hash,
-                'reference_number' => $reference, 'type' => 'payment',
-                'amount' => $amount, 'balance_after' => $balance, 'note' => $data['note'] ?? null,
-            ]);
-            BusinessAuditLog::create([
-                'store_id' => $store->id, 'user_id' => $request->user()->id,
-                'action' => 'customer_debt.payment', 'target_type' => 'customer', 'target_id' => $customer->id,
-                'metadata' => ['amount' => $amount, 'balanceAfter' => $balance],
-                'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
-            ]);
-
-            return [$movement, true];
-        });
-
-        return response()->json(['data' => PosPayload::debt($movement)], $created ? 201 : 200);
+        return response()->json(['data' => [
+            'debt' => round((float) $totals->debt, 2), 'credit' => round((float) $totals->credit, 2),
+            'debtors' => (int) $totals->debtors, 'customers' => (int) $totals->customers,
+            'overdue' => $accounts->overdue($store),
+        ]]);
     }
 
     public function total(Store $store): JsonResponse

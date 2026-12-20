@@ -205,21 +205,21 @@ class CashControlApiTest extends TestCase
     {
         [, , $token] = $this->fixture();
         $session = $this->openSession($token);
-        $this->withToken($token)->postJson('/api/v1/expenses', [
+        $this->withToken($token)->withHeader('Idempotency-Key', 'expense-0')->postJson('/api/v1/expenses', [
             'category' => 'Supplies', 'amount' => 5, 'paymentMethod' => 'cash',
         ])->assertUnprocessable();
-        $cashExpense = $this->withToken($token)->postJson('/api/v1/expenses', [
+        $cashExpense = $this->withToken($token)->withHeader('Idempotency-Key', 'expense-1')->postJson('/api/v1/expenses', [
             'category' => 'Supplies', 'amount' => 5, 'paymentMethod' => 'cash', 'cashSessionId' => $session['id'],
         ])->assertCreated()->assertJsonPath('data.cashSessionId', $session['id'])->json('data');
-        $this->withToken($token)->postJson('/api/v1/expenses', [
-            'category' => 'Hosting', 'amount' => 3, 'paymentMethod' => 'card', 'cashSessionId' => $session['id'],
+        $this->withToken($token)->withHeader('Idempotency-Key', 'expense-2')->postJson('/api/v1/expenses', [
+            'category' => 'Hosting', 'reference' => 'H-1', 'amount' => 3, 'paymentMethod' => 'card', 'cashSessionId' => $session['id'],
         ])->assertCreated()->assertJsonPath('data.cashSessionId', null);
 
         $this->withToken($token)->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')
             ->assertOk()->assertJsonPath('data.expenses', 5)->assertJsonPath('data.expectedCash', 95);
         $this->withToken($token)->postJson('/api/v1/cash-sessions/'.$session['id'].'/close', ['closingAmount' => 95])
             ->assertOk()->assertJsonPath('data.expectedCash', 95)->assertJsonPath('data.difference', 0);
-        $this->withToken($token)->deleteJson('/api/v1/expenses/'.$cashExpense['id'])->assertUnprocessable();
+        $this->withToken($token)->deleteJson('/api/v1/expenses/'.$cashExpense['id'], ['reason' => 'Entered twice'])->assertUnprocessable();
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'cash_session.closed', 'target_id' => $session['id']]);
     }
 

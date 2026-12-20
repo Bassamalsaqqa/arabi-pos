@@ -35,8 +35,8 @@ class ReportApiTest extends TestCase
             'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']], 'refundMethod' => 'cash',
             'reasonCode' => 'changed_mind', 'mode' => 'refund',
         ]))->assertCreated();
-        $this->withToken($token)->postJson('/api/v1/expenses', [
-            'category' => 'Internet', 'amount' => 3, 'paymentMethod' => 'card',
+        $this->withToken($token)->withHeader('Idempotency-Key', 'expense-report')->postJson('/api/v1/expenses', [
+            'category' => 'Internet', 'amount' => 3, 'paymentMethod' => 'card', 'reference' => 'CARD1',
         ])->assertCreated();
 
         $date = now()->toDateString();

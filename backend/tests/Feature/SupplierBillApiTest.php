@@ -17,7 +17,7 @@ class SupplierBillApiTest extends TestCase
         [, $token] = $this->fixture('owner');
         $session = $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');
         $supplier = $this->withToken($token)->postJson('/api/v1/suppliers', ['name' => 'Coffee Supply'])->assertCreated()->json('data');
-        $bill = $this->withToken($token)->postJson('/api/v1/supplier-bills', [
+        $bill = $this->withToken($token)->withHeader('Idempotency-Key', 'vendor-bill')->postJson('/api/v1/supplier-bills', [
             'supplierId' => $supplier['id'], 'supplierName' => 'Forged', 'invoiceNumber' => 'INV-1', 'totalAmount' => 30,
         ])->assertCreated()->assertJsonPath('data.supplierName', 'Coffee Supply')->json('data');
         $payment = ['amount' => 10, 'method' => 'cash', 'cashSessionId' => $session['id']];
@@ -31,7 +31,7 @@ class SupplierBillApiTest extends TestCase
         $this->assertDatabaseCount('supplier_bill_payments', 1);
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'supplier_bill.paid', 'target_id' => $bill['id']]);
         $this->withToken($token)->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')
-            ->assertOk()->assertJsonPath('data.expenses', 10)->assertJsonPath('data.expectedCash', 90);
+            ->assertOk()->assertJsonPath('data.expenses', 0)->assertJsonPath('data.supplierPayments', 10)->assertJsonPath('data.expectedCash', 90);
 
         $this->withToken($token)->withHeader('Idempotency-Key', 'bill-overpay')
             ->postJson('/api/v1/supplier-bills/'.$bill['id'].'/payments', ['amount' => 21, 'method' => 'card'])->assertUnprocessable();
@@ -41,7 +41,7 @@ class SupplierBillApiTest extends TestCase
     {
         [, $token] = $this->fixture('owner');
         $supplier = $this->withToken($token)->postJson('/api/v1/suppliers', ['name' => 'Packaging'])->assertCreated()->json('data');
-        $bill = $this->withToken($token)->postJson('/api/v1/supplier-bills', [
+        $bill = $this->withToken($token)->withHeader('Idempotency-Key', 'vendor-bill')->postJson('/api/v1/supplier-bills', [
             'supplierId' => $supplier['id'], 'totalAmount' => 12,
         ])->assertCreated()->json('data');
         $this->withToken($token)->withHeader('Idempotency-Key', 'bill-card')
@@ -53,7 +53,7 @@ class SupplierBillApiTest extends TestCase
     {
         [, $token] = $this->fixture('cashier');
         $this->withToken($token)->postJson('/api/v1/suppliers', ['name' => 'Blocked'])->assertForbidden();
-        $this->withToken($token)->postJson('/api/v1/supplier-bills', ['supplierId' => 'none', 'totalAmount' => 1])->assertForbidden();
+        $this->withToken($token)->withHeader('Idempotency-Key', 'vendor-bill')->postJson('/api/v1/supplier-bills', ['supplierId' => 'none', 'totalAmount' => 1])->assertForbidden();
     }
 
     /** @return array{Store, string} */

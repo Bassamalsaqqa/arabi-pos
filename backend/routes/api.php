@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashSessionController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\CustomerPaymentController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\HeldOrderController;
 use App\Http\Controllers\Api\InventoryTransferController;
@@ -171,6 +172,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/suppliers', [SupplierBillController::class, 'createSupplier']);
             Route::get('/suppliers/{supplierId}', [SupplierBillController::class, 'supplier']);
             Route::patch('/suppliers/{supplierId}', [SupplierBillController::class, 'updateSupplier']);
+            Route::get('/supplier-bills/totals', [SupplierBillController::class, 'totals']);
             Route::get('/supplier-bills', [SupplierBillController::class, 'bills']);
             Route::post('/supplier-bills', [SupplierBillController::class, 'createBill']);
             Route::post('/supplier-bills/{billId}/payments', [SupplierBillController::class, 'pay']);
@@ -180,6 +182,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/reports/range', [ReportController::class, 'range']);
             Route::get('/reports/range.csv', [ReportController::class, 'rangeCsv']);
 
+            Route::get('/customers/balances', [CustomerController::class, 'balances']);
             Route::get('/customers/total-outstanding', [CustomerController::class, 'total']);
             Route::get('/customers', [CustomerController::class, 'index']);
             Route::post('/customers', [CustomerController::class, 'store']);
@@ -188,7 +191,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/customers/{customerId}/archive', [CustomerController::class, 'archive']);
             Route::post('/customers/{customerId}/restore', [CustomerController::class, 'restore']);
             Route::get('/customers/{customerId}/debts', [CustomerController::class, 'history']);
-            Route::post('/customers/{customerId}/payments', [CustomerController::class, 'payment']);
+            Route::post('/customers/{customerId}/opening-balance', [CustomerPaymentController::class, 'opening']);
+            Route::post('/customers/{customerId}/payments', [CustomerPaymentController::class, 'payment']);
+            Route::post('/customers/{customerId}/payments/{movementId}/reverse', [CustomerPaymentController::class, 'reverse']);
 
             Route::get('/orders', [OrderController::class, 'index']);
             Route::post('/orders', [OrderController::class, 'store']);

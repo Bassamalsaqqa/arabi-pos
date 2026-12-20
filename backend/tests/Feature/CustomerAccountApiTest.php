@@ -64,10 +64,10 @@ class CustomerAccountApiTest extends TestCase
             ->assertJsonCount(3, 'data.movements');
 
         $first = $this->withToken($token)->withHeader('Idempotency-Key', 'account-payment')
-            ->postJson('/api/v1/customers/'.$customer->id.'/payments', ['amount' => 10, 'note' => 'Cash'])
+            ->postJson('/api/v1/customers/'.$customer->id.'/payments', ['amount' => 10, 'method' => 'transfer', 'note' => 'Bank'])
             ->assertCreated()->assertJsonPath('data.referenceNumber', 'CP-000001')->assertJsonPath('data.balanceAfter', 60)->json('data');
         $retry = $this->withToken($token)->withHeader('Idempotency-Key', 'account-payment')
-            ->postJson('/api/v1/customers/'.$customer->id.'/payments', ['amount' => 10, 'note' => 'Cash'])
+            ->postJson('/api/v1/customers/'.$customer->id.'/payments', ['amount' => 10, 'method' => 'transfer', 'note' => 'Bank'])
             ->assertOk()->json('data');
         $this->assertSame($first['id'], $retry['id']);
         $this->assertDatabaseCount('customer_payment_sequences', 1);

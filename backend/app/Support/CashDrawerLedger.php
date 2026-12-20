@@ -4,41 +4,21 @@ namespace App\Support;
 
 use App\Models\CashDrawerEvent;
 use App\Models\CashSession;
+use App\Models\Store;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CashDrawerLedger
 {
-    public function synchronize(CashSession $session): void
+    public function active(Store $store, User $user, ?string $sessionId): CashSession
     {
-        $this->record($session, 'opening_float', (float) $session->opening_float, 'cash_session', $session->id);
-
-        $payments = DB::table('payments')
-            ->join('orders', 'orders.id', '=', 'payments.order_id')
-            ->where('orders.cash_session_id', $session->id)
-            ->whereIn('orders.status', ['completed', 'refunded', 'partially_refunded'])
-            ->where('payments.method', 'cash')
-            ->select('payments.id', 'payments.amount', 'orders.refund_of_order_id')
-            ->get();
-        foreach ($payments as $payment) {
-            $this->record(
-                $session, $payment->refund_of_order_id ? 'refund' : 'sale',
-                (float) $payment->amount, 'payment', $payment->id,
-            );
+        RegisterContext::forUser($user, $store, true);
+        $session = $store->cashSessions()->whereKey($sessionId ?? '')->where('status', 'open')->lockForUpdate()->first();
+        if (! $session) {
+            throw ValidationException::withMessages(['cashSessionId' => ['Select the open drawer for this cash payment.']]);
         }
 
-        $expenses = DB::table('expenses')->where('cash_session_id', $session->id)
-            ->where('payment_method', 'cash')->get(['id', 'amount', 'category']);
-        foreach ($expenses as $expense) {
-            $this->record($session, 'expense', -(float) $expense->amount, 'expense', $expense->id, reasonCode: 'business_expense', reasonNote: $expense->category);
-        }
-
-        $supplierPayments = DB::table('supplier_bill_payments')
-            ->where('cash_session_id', $session->id)->where('method', 'cash')
-            ->get(['id', 'amount']);
-        foreach ($supplierPayments as $payment) {
-            $this->record($session, 'supplier_payment', -(float) $payment->amount, 'supplier_bill_payment', $payment->id, reasonCode: 'supplier_bill');
-        }
+        return $session;
     }
 
     public function record(
@@ -74,12 +54,5 @@ class CashDrawerLedger
                 'request_hash' => $requestHash,
             ],
         );
-    }
-
-    public function expected(CashSession $session): float
-    {
-        return round((float) CashDrawerEvent::query()
-            ->where('cash_session_id', $session->id)
-            ->sum('amount'), 2);
     }
 }

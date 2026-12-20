@@ -150,7 +150,6 @@ class OrderReversalService
             if (! $session || $session->status !== 'open') {
                 throw ValidationException::withMessages(['orderId' => ['Orders from a closed cash session cannot be voided. Use a refund.']]);
             }
-            $this->cashLedger->synchronize($session);
 
             foreach ($order->items as $item) {
                 $this->restoreStock($store, $user, $item, $item->quantity, 'order_void', $order->id, 'Void '.$order->receipt_number);

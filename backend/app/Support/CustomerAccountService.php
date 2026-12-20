@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Customer;
+use App\Models\Store;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -60,7 +61,11 @@ class CustomerAccountService
             ? $customer->debtMovements
             : $customer->debtMovements()->with('order:id,refund_of_order_id')->orderBy('created_at')->orderBy('id')->get();
         $charges = [];
+        $reversed = $rows->pluck('reversal_of_id')->filter()->flip();
         foreach ($rows as $row) {
+            if ($row->reversal_of_id || $reversed->has($row->id)) {
+                continue;
+            }
             $amount = Money::cents($row->amount);
             if ($row->type === 'charge') {
                 $key = $row->order_id ?? $row->id;
@@ -104,12 +109,28 @@ class CustomerAccountService
         return $charges;
     }
 
+    public function overdue(Store $store): float
+    {
+        $total = 0;
+        $store->customers()->where('total_debt', '>', 0)->select(['id', 'total_debt'])
+            ->chunkById(250, function ($rows) use (&$total): void {
+                foreach ($this->enrich($rows) as $row) {
+                    $total += Money::cents($row->aging['overdue']);
+                }
+            });
+
+        return Money::decimal($total);
+    }
+
     public function enrich(Collection $customers): Collection
     {
-        $customers->load(['debtMovements' => fn ($q) => $q->orderBy('created_at')->orderBy('id'), 'debtMovements.order:id,refund_of_order_id']);
+        $indebted = $customers->filter(fn (Customer $customer) => $customer->total_debt > 0);
+        $indebted->load(['debtMovements' => fn ($q) => $q->orderBy('created_at')->orderBy('id'), 'debtMovements.order:id,refund_of_order_id']);
 
         return $customers->map(function (Customer $customer): Customer {
-            $customer->setAttribute('aging', $this->aging($customer));
+            if ($customer->total_debt > 0) {
+                $customer->setAttribute('aging', $this->aging($customer));
+            }
 
             return $customer;
         });

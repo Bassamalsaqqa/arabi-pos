@@ -24,18 +24,18 @@ class CustomerDebtPaymentApiTest extends TestCase
         $url = '/api/v1/customers/'.$customer->id.'/payments';
 
         $first = $this->withToken($token)->withHeader('Idempotency-Key', 'debt-payment-1')
-            ->postJson($url, ['amount' => 5, 'note' => 'Collected'])->assertCreated()
+            ->postJson($url, ['method' => 'transfer', 'amount' => 5, 'note' => 'Collected'])->assertCreated()
             ->assertJsonPath('data.amount', 5)->json('data');
         $retry = $this->withToken($token)->withHeader('Idempotency-Key', 'debt-payment-1')
-            ->postJson($url, ['amount' => 5, 'note' => 'Collected'])->assertOk()->json('data');
+            ->postJson($url, ['method' => 'transfer', 'amount' => 5, 'note' => 'Collected'])->assertOk()->json('data');
 
         $this->assertSame($first['id'], $retry['id']);
         $this->assertDatabaseHas('customers', ['id' => $customer->id, 'total_debt' => 15]);
         $this->assertDatabaseCount('customer_debt_movements', 1);
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'customer_debt.payment', 'target_id' => $customer->id]);
         $this->withToken($token)->withHeader('Idempotency-Key', 'debt-payment-1')
-            ->postJson($url, ['amount' => 6, 'note' => 'Collected'])->assertUnprocessable();
+            ->postJson($url, ['method' => 'transfer', 'amount' => 6, 'note' => 'Collected'])->assertUnprocessable();
         $this->withToken($token)->withHeader('Idempotency-Key', 'debt-overpay')
-            ->postJson($url, ['amount' => 16])->assertUnprocessable();
+            ->postJson($url, ['method' => 'transfer', 'amount' => 16])->assertUnprocessable();
     }
 }

@@ -15,8 +15,9 @@ class PosPayload
     {
         return [
             'id' => $session->id, 'storeId' => $session->store_id,
+            'openedByName' => $session->opened_by_name, 'closedByName' => $session->closed_by_name, 'approvedByName' => $session->approved_by_name,
             'openedByUserId' => $session->opened_by_user_id, 'openedAt' => $session->opened_at->toISOString(),
-            'closedAt' => $session->closed_at?->toISOString(), 'openingFloat' => $session->opening_float,
+            'closedByUserId' => $session->closed_by_user_id, 'closedAt' => $session->closed_at?->toISOString(), 'openingFloat' => $session->opening_float,
             'closingAmount' => $session->closing_amount, 'expectedCash' => $session->expected_cash,
             'difference' => $session->difference, 'status' => $session->status, 'notes' => $session->notes,
             'denominationCounts' => $session->denomination_counts,
@@ -51,6 +52,10 @@ class PosPayload
             'amount' => $movement->amount, 'orderId' => $movement->order_id,
             'balanceAfter' => $movement->balance_after,
             'referenceNumber' => $movement->reference_number,
+            'source' => $movement->source ?? ($movement->order_id ? ($movement->type === 'charge' ? 'sale' : 'order_reversal') : 'legacy'),
+            'method' => $movement->method, 'cashSessionId' => $movement->cash_session_id,
+            'effectiveDate' => $movement->effective_date, 'reversalOfId' => $movement->reversal_of_id,
+            'terminalReference' => $movement->terminal_reference, 'createdByUserId' => $movement->created_by_user_id,
             'dueAt' => $movement->due_at?->toISOString(),
             'createdAt' => $movement->created_at->toISOString(), 'note' => $movement->note,
         ];

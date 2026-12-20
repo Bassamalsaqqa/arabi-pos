@@ -9,10 +9,13 @@ use App\Models\CashSession;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CashDrawerLedger;
+use App\Support\DrawerSummary;
 use App\Support\Money;
 use App\Support\PosPayload;
+use App\Support\Posting;
 use App\Support\RegisterContext;
 use App\Support\StoreDefaults;
+use App\Support\TicketInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,28 +33,35 @@ class CashSessionController extends Controller
     {
         $session = $store->cashSessions()->where('status', 'open')->first();
 
-        return response()->json(['data' => $session ? PosPayload::cashSession($session) : null]);
+        return response()->json(['data' => $session ? $this->sessionPayload($store, $session) : null]);
     }
 
     public function index(Store $store): JsonResponse
     {
-        return response()->json(['data' => $store->cashSessions()->latest('opened_at')->get()->map(PosPayload::cashSession(...))->values()]);
+        return response()->json(['data' => $store->cashSessions()->latest('opened_at')->get()->map(fn ($session) => $this->sessionPayload($store, $session))->values()]);
     }
 
     public function store(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $data = $request->validate(['openingFloat' => ['required', 'numeric', Money::AMOUNT, 'min:0'], 'notes' => ['nullable', 'string', 'max:2000']]);
-        $session = DB::transaction(function () use ($store, $request, $data): CashSession {
+        $key = $request->hasHeader('Idempotency-Key') ? TicketInput::key($request) : null;
+        $hash = Posting::hash($request, 'opening', $data);
+        [$session, $created] = DB::transaction(function () use ($store, $request, $data, $key, $hash): array {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             $register = RegisterContext::forUser($request->user(), $store, true);
+            if ($key !== null && ($existing = $store->cashSessions()->where('opening_key', $key)->first())) {
+                Posting::assertRetry($existing->opening_hash, $hash);
+
+                return [$existing, false];
+            }
             if ($store->cashSessions()->where('status', 'open')->exists()) {
                 throw ValidationException::withMessages(['session' => ['This store already has an open cash session.']]);
             }
             $session = $store->cashSessions()->create([
-                'opened_by_user_id' => $request->user()->id, 'opened_at' => now(),
+                'opened_by_name' => $request->user()->name, 'opened_by_user_id' => $request->user()->id, 'opened_at' => now(),
                 'opening_float' => round((float) $data['openingFloat'], 2), 'status' => 'open',
-                'open_key' => $store->id, 'notes' => $data['notes'] ?? null,
+                'opening_key' => $key, 'opening_hash' => $hash, 'open_key' => $store->id, 'notes' => $data['notes'] ?? null,
             ]);
             $this->ledger->record(
                 $session, 'opening_float', (float) $session->opening_float,
@@ -59,35 +69,31 @@ class CashSessionController extends Controller
                 registerId: $register?->id,
             );
 
-            return $session;
-        });
+            return [$session, true];
+        }, 3);
 
-        return response()->json(['data' => PosPayload::cashSession($session)], 201);
+        return response()->json(['data' => $this->sessionPayload($store, $session)], $created ? 201 : 200);
     }
 
     public function stats(Request $request, Store $store, string $sessionId): JsonResponse
     {
         $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
-        $this->ledger->synchronize($session);
 
-        return response()->json(['data' => $this->statsPayload($request, $store, $session)]);
+        return response()->json(['data' => DrawerSummary::for($store, $session)]);
     }
 
     public function events(Request $request, Store $store, string $sessionId): JsonResponse
     {
         $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
-        $this->ledger->synchronize($session);
+        abort_if(DrawerSummary::blind($store, $session), 403);
 
-        return response()->json(['data' => $session->drawerEvents()->oldest()->get()->map($this->eventPayload(...))->values()]);
+        return response()->json(['data' => $session->drawerEvents()->where('store_id', $store->id)->oldest()->orderBy('id')->get()->map($this->eventPayload(...))->values()]);
     }
 
     public function addEvent(Request $request, Store $store, string $sessionId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        $key = trim((string) $request->header('Idempotency-Key'));
-        if ($key === '' || strlen($key) > 100) {
-            throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
-        }
+        $key = TicketInput::key($request);
         $data = $request->validate([
             'type' => ['required', Rule::in(['pay_in', 'pay_out', 'safe_drop', 'correction'])],
             'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'],
@@ -98,27 +104,17 @@ class CashSessionController extends Controller
         if ($data['type'] === 'correction' && empty($data['direction'])) {
             throw ValidationException::withMessages(['direction' => ['Corrections require an in or out direction.']]);
         }
-        $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
-        if ($existing = CashDrawerEvent::query()->where('store_id', $store->id)->where('idempotency_key', $key)->first()) {
-            if (! $existing->request_hash || ! hash_equals($existing->request_hash, $hash)) {
-                throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different cash movement.']]);
-            }
-
-            return response()->json(['data' => $this->eventPayload($existing)]);
-        }
-        $approval = $this->approvals->authorize($request, $store, 'cash.adjust');
-
-        $event = DB::transaction(function () use ($request, $store, $sessionId, $key, $hash, $data, $approval): CashDrawerEvent {
+        $hash = Posting::hash($request, $sessionId, $data);
+        [$event, $created] = DB::transaction(function () use ($request, $store, $sessionId, $key, $hash, $data): array {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             $register = RegisterContext::forUser($request->user(), $store, true);
             if ($existing = CashDrawerEvent::query()->where('store_id', $store->id)->where('idempotency_key', $key)->first()) {
-                if (! $existing->request_hash || ! hash_equals($existing->request_hash, $hash)) {
-                    throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different cash movement.']]);
-                }
+                Posting::assertRetry($existing->request_hash, $hash);
 
-                return $existing;
+                return [$existing, false];
             }
             $session = $store->cashSessions()->whereKey($sessionId)->where('status', 'open')->lockForUpdate()->firstOrFail();
+            $approval = $this->approvals->authorize($request, $store, 'cash.adjust');
             $out = in_array($data['type'], ['pay_out', 'safe_drop'], true)
                 || ($data['type'] === 'correction' && $data['direction'] === 'out');
             $event = $this->ledger->record(
@@ -132,33 +128,38 @@ class CashSessionController extends Controller
                 'type' => $event->type, 'amount' => $event->amount, 'reasonCode' => $event->reason_code,
             ]);
 
-            return $event;
+            return [$event, true];
         }, 3);
 
-        return response()->json(['data' => $this->eventPayload($event)], 201);
+        return response()->json(['data' => $this->eventPayload($event)], $created ? 201 : 200);
     }
 
     public function close(Request $request, Store $store, string $sessionId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $data = $request->validate([
-            'closingAmount' => ['nullable', 'numeric', Money::AMOUNT, 'min:0', 'required_without:denominations'],
-            'denominations' => ['nullable', 'array', 'min:1', 'required_without:closingAmount'],
-            'denominations.*.value' => ['required_with:denominations', 'numeric', 'gt:0'],
-            'denominations.*.count' => ['required_with:denominations', 'integer', 'min:0'],
+            'closingAmount' => ['nullable', 'numeric', Money::AMOUNT, 'min:0', 'required_without:denominations', 'prohibits:denominations'],
+            'denominations' => ['nullable', 'array', 'min:1', 'max:32', 'required_without:closingAmount'],
+            'denominations.*.value' => ['required', 'numeric', Money::AMOUNT, 'distinct', 'gt:0', 'max:100000'],
+            'denominations.*.count' => ['required', 'integer', 'min:0', 'max:1000000'],
             'varianceReason' => ['nullable', 'string', 'max:500'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
         $counted = isset($data['denominations'])
-            ? round(collect($data['denominations'])->sum(fn (array $row): float => (float) $row['value'] * (int) $row['count']), 2)
-            : round((float) $data['closingAmount'], 2);
-
-        $session = DB::transaction(function () use ($store, $sessionId, $request, $data, $counted): CashSession {
+            ? collect($data['denominations'])->sum(fn (array $row): int => Money::cents($row['value']) * (int) $row['count'])
+            : Money::cents($data['closingAmount']);
+        if ($counted > Money::MAX_CENTS) {
+            throw ValidationException::withMessages(['closingAmount' => ['Count exceeds the drawer limit.']]);
+        }
+        $hash = Posting::hash($request, $sessionId, $data);
+        $session = DB::transaction(function () use ($store, $sessionId, $request, $data, $counted, $hash): CashSession {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             RegisterContext::forUser($request->user(), $store, true);
             $session = $store->cashSessions()->whereKey($sessionId)->lockForUpdate()->firstOrFail();
             if ($session->status !== 'open') {
-                throw ValidationException::withMessages(['session' => ['Cash session is already closed.']]);
+                Posting::assertRetry($session->closing_hash, $hash);
+
+                return $session;
             }
             $settings = $this->cashSettings($store);
             if (isset($data['denominations']) && ! $settings['denominationCountEnabled']) {
@@ -167,18 +168,27 @@ class CashSessionController extends Controller
             if ($settings['blockCloseWithHeldOrders'] && $store->heldOrders()->where('status', 'active')->exists()) {
                 throw ValidationException::withMessages(['session' => ['Resolve active held tickets before closing this cash session.']]);
             }
-            $this->ledger->synchronize($session);
-            $expected = $this->ledger->expected($session);
-            $difference = round($counted - $expected, 2);
+            $snapshot = DrawerSummary::for($store, $session, closing: true);
+            $expected = Money::cents($snapshot['expectedCash']);
+            $difference = $counted - $expected;
+            if (max(abs($difference), abs($expected)) > Money::MAX_CENTS) {
+                throw ValidationException::withMessages(['session' => ['Drawer exceeds the closing limit.']]);
+            }
             $approval = null;
-            if (abs($difference) > (float) $settings['varianceApprovalThreshold']) {
+            if (abs($difference) > Money::cents($settings['varianceApprovalThreshold'])) {
                 if (empty(trim((string) ($data['varianceReason'] ?? '')))) {
                     throw ValidationException::withMessages(['varianceReason' => ['A variance reason is required when cash variance exceeds the configured threshold.']]);
                 }
                 $approval = $this->approvals->authorize($request, $store, 'cash.adjust');
             }
+            $expected = Money::decimal($expected);
+            $counted = Money::decimal($counted);
+            $difference = Money::decimal($difference);
             $notes = $data['notes'] ?? null;
             $session->update([
+                'closing_hash' => $hash, 'closing_snapshot' => $snapshot,
+                'closed_by_name' => $request->user()->name,
+                'approved_by_name' => $approval ? $store->users()->whereKey($approval->approved_by_user_id)->value('users.name') : null,
                 'closed_by_user_id' => $request->user()->id, 'closed_at' => now(),
                 'closing_amount' => $counted, 'expected_cash' => $expected, 'difference' => $difference,
                 'denomination_counts' => $data['denominations'] ?? null,
@@ -196,39 +206,29 @@ class CashSessionController extends Controller
             return $session->refresh();
         }, 3);
 
-        return response()->json(['data' => PosPayload::cashSession($session)]);
+        return response()->json(['data' => $this->sessionPayload($store, $session)]);
     }
 
     public function report(Request $request, Store $store, string $sessionId): JsonResponse
     {
         $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
-        $this->ledger->synchronize($session);
+        abort_if(DrawerSummary::blind($store, $session), 403);
 
         return response()->json(['data' => [
-            'session' => PosPayload::cashSession($session),
-            'stats' => $this->statsPayload($request, $store, $session, false),
-            'events' => $session->drawerEvents()->oldest()->get()->map($this->eventPayload(...))->values(),
+            'session' => $this->sessionPayload($store, $session),
+            'stats' => DrawerSummary::for($store, $session),
+            'events' => $session->drawerEvents()->where('store_id', $store->id)->oldest()->orderBy('id')->get()->map($this->eventPayload(...))->values(),
         ]]);
     }
 
-    private function statsPayload(Request $request, Store $store, CashSession $session, bool $respectBlindClose = true): array
+    private function sessionPayload(Store $store, CashSession $session): array
     {
-        $orders = $session->orders()->whereIn('status', ['completed', 'refunded', 'partially_refunded'])->get();
-        $payments = DB::table('payments')->whereIn('order_id', $orders->pluck('id'))->get();
-        $sum = fn (string $method): float => round((float) $payments->where('method', $method)->sum('amount'), 2);
-        $events = $session->drawerEvents()->get();
-        $cashOut = abs(round((float) $events
-            ->whereIn('type', ['expense', 'supplier_payment', 'pay_out', 'safe_drop'])
-            ->sum('amount'), 2));
-        $expected = $this->ledger->expected($session);
-        $blind = $respectBlindClose && $session->status === 'open' && $this->cashSettings($store)['blindClose'];
+        $payload = PosPayload::cashSession($session);
+        if (DrawerSummary::blind($store, $session)) {
+            $payload['openingFloat'] = $payload['notes'] = null;
+        }
 
-        return [
-            'orders' => $orders->count(), 'totalSales' => round((float) $orders->sum('total'), 2),
-            'cashSales' => $sum('cash'), 'cardSales' => $sum('card'), 'debtSales' => $sum('debt'),
-            'expenses' => $cashOut, 'expectedCash' => $blind ? null : $expected,
-            'movementCount' => $events->count(), 'blindClose' => $blind,
-        ];
+        return $payload;
     }
 
     private function cashSettings(Store $store): array

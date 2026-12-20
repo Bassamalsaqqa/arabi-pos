@@ -4,12 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
-use App\Models\CashSession;
 use App\Models\Expense;
 use App\Models\Store;
 use App\Support\CashDrawerLedger;
 use App\Support\Money;
+use App\Support\Posting;
 use App\Support\StoreTime;
+use App\Support\TicketInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,9 +19,15 @@ use Illuminate\Validation\ValidationException;
 
 class ExpenseController extends Controller
 {
+    public function __construct(private readonly CashDrawerLedger $ledger) {}
+
     public function index(Request $request, Store $store): JsonResponse
     {
-        $query = $store->expenses()->latest();
+        abort_unless($request->user()->tokenCan('expenses.write'), 403);
+        $query = $store->expenses()->latest()->orderByDesc('id');
+        if ($request->boolean('includeReversed')) {
+            $query->withTrashed();
+        }
         if ($request->boolean('today')) {
             $query->whereBetween('created_at', StoreTime::todayBoundsUtc($store));
         }
@@ -35,31 +42,32 @@ class ExpenseController extends Controller
             'category' => ['required', 'string', 'max:120'],
             'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'],
             'paymentMethod' => ['required', Rule::in(['cash', 'card', 'transfer', 'other'])],
-            'cashSessionId' => ['nullable', 'string'],
+            'cashSessionId' => ['exclude_unless:paymentMethod,cash', 'required', 'string'],
+            'reference' => ['nullable', 'required_if:paymentMethod,card,transfer', 'string', 'max:120'],
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $expense = DB::transaction(function () use ($request, $store, $data): Expense {
-            $sessionId = null;
-            if ($data['paymentMethod'] === 'cash') {
-                $session = CashSession::query()->where('store_id', $store->id)
-                    ->whereKey($data['cashSessionId'] ?? '')->where('status', 'open')->lockForUpdate()->first();
-                if (! $session) {
-                    throw ValidationException::withMessages(['cashSessionId' => ['Cash expenses require the current open cash session.']]);
-                }
-                $sessionId = $session->id;
-            }
+        $key = TicketInput::key($request);
+        $hash = Posting::hash($request, 'expense', $data);
+        [$expense, $created] = DB::transaction(function () use ($request, $store, $data, $key, $hash): array {
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            if ($existing = $store->expenses()->withTrashed()->where('idempotency_key', $key)->first()) {
+                Posting::assertRetry($existing->request_hash, $hash);
 
+                return [$existing, false];
+            }
+            $session = $data['paymentMethod'] === 'cash' ? $this->ledger->active($store, $request->user(), $data['cashSessionId']) : null;
             $expense = $store->expenses()->create([
-                'cash_session_id' => $sessionId,
+                'cash_session_id' => $session?->id,
+                'idempotency_key' => $key, 'request_hash' => $hash, 'reference' => $data['reference'] ?? null,
                 'created_by_user_id' => $request->user()->id,
                 'category' => trim($data['category']),
                 'amount' => round((float) $data['amount'], 2),
                 'payment_method' => $data['paymentMethod'],
                 'note' => $data['note'] ?? null,
             ]);
-            if ($sessionId) {
-                app(CashDrawerLedger::class)->record(
+            if ($session) {
+                $this->ledger->record(
                     $session, 'expense', -(float) $expense->amount,
                     'expense', $expense->id, $request->user(),
                     reasonCode: 'business_expense', reasonNote: $expense->category,
@@ -68,33 +76,42 @@ class ExpenseController extends Controller
             }
             $this->audit($request, $store, 'expense.created', $expense, ['amount' => $expense->amount]);
 
-            return $expense;
-        });
+            return [$expense, true];
+        }, 3);
 
-        return response()->json(['data' => $this->payload($expense)], 201);
+        return response()->json(['data' => $this->payload($expense)], $created ? 201 : 200);
     }
 
     public function destroy(Request $request, Store $store, string $expenseId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('expenses.write'), 403);
-        DB::transaction(function () use ($request, $store, $expenseId): void {
-            $expense = $store->expenses()->whereKey($expenseId)->lockForUpdate()->firstOrFail();
-            if ($expense->payment_method === 'cash') {
-                $session = CashSession::query()->whereKey($expense->cash_session_id)->lockForUpdate()->first();
-                if (! $session || $session->status !== 'open') {
-                    throw ValidationException::withMessages(['expenseId' => ['Cash expenses cannot be removed after the cash session closes.']]);
+        $reason = $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
+        DB::transaction(function () use ($request, $store, $expenseId, $reason): void {
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $expense = $store->expenses()->withTrashed()->whereKey($expenseId)->lockForUpdate()->firstOrFail();
+            if ($expense->trashed()) {
+                if ($expense->reversed_by_user_id !== $request->user()->id || $expense->reversal_reason !== $reason) {
+                    throw ValidationException::withMessages(['expenseId' => ['This expense has already been reversed.']]);
                 }
-                app(CashDrawerLedger::class)->synchronize($session);
-                app(CashDrawerLedger::class)->record(
+
+                return;
+            }
+            if ($expense->payment_method === 'cash') {
+                $session = $this->ledger->active($store, $request->user(), $expense->cash_session_id);
+                $this->ledger->record(
                     $session, 'correction', (float) $expense->amount,
                     'expense_reversal', $expense->id, $request->user(),
-                    reasonCode: 'expense_removed', reasonNote: $expense->category,
+                    reasonCode: 'expense_reversed', reasonNote: $reason,
                     registerId: $request->user()->currentAccessToken()?->register_id,
                 );
+            } elseif ($expense->created_at->lt(StoreTime::todayBoundsUtc($store)[0]) ||
+                $store->cashSessions()->where('closed_at', '>=', $expense->created_at)->exists()) {
+                throw ValidationException::withMessages(['expenseId' => ['This expense belongs to a closed period.']]);
             }
+            $expense->update(['reversal_reason' => $reason, 'reversed_by_user_id' => $request->user()->id]);
             $expense->delete();
-            $this->audit($request, $store, 'expense.removed', $expense, ['amount' => $expense->amount]);
-        });
+            $this->audit($request, $store, 'expense.reversed', $expense, ['amount' => $expense->amount, 'reason' => $reason]);
+        }, 3);
 
         return response()->json(['data' => ['ok' => true]]);
     }
@@ -107,6 +124,8 @@ class ExpenseController extends Controller
             'amount' => $expense->amount, 'paymentMethod' => $expense->payment_method,
             'note' => $expense->note, 'createdAt' => $expense->created_at->toISOString(),
             'createdByUserId' => $expense->created_by_user_id,
+            'reference' => $expense->reference, 'reversalReason' => $expense->reversal_reason,
+            'reversedAt' => $expense->deleted_at?->toISOString(), 'reversedByUserId' => $expense->reversed_by_user_id,
         ];
     }
 

@@ -11,11 +11,11 @@ class SupplierBill extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['store_id', 'supplier_id', 'purchase_order_id', 'purchase_receipt_id', 'supplier_name', 'invoice_number', 'total_amount', 'paid_amount', 'remaining_amount', 'due_date', 'status', 'note'];
+    protected $fillable = ['credited_amount', 'idempotency_key', 'request_hash', 'store_id', 'supplier_id', 'purchase_order_id', 'purchase_receipt_id', 'supplier_name', 'invoice_number', 'total_amount', 'paid_amount', 'remaining_amount', 'due_date', 'status', 'note'];
 
     protected function casts(): array
     {
-        return ['total_amount' => 'float', 'paid_amount' => 'float', 'remaining_amount' => 'float', 'due_date' => 'date'];
+        return ['credited_amount' => 'float', 'total_amount' => 'float', 'paid_amount' => 'float', 'remaining_amount' => 'float', 'due_date' => 'date'];
     }
 
     public function supplier(): BelongsTo
