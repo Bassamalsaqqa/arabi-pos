@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { anniversary } from "@/utils/billing";
+import type { Subscription } from "@/types";
+import { anniversary, renewal } from "@/utils/billing";
 
 describe("contract anniversaries in the platform calendar", () => {
   it("keeps the intended day in the months after a short February", () => {
@@ -16,5 +17,19 @@ describe("contract anniversaries in the platform calendar", () => {
   it("leaves empty or impossible dates unquoted", () => {
     expect(anniversary("", "monthly")).toBe("");
     expect(anniversary("2025-02-29", "monthly")).toBe("");
+  });
+
+  it("starts manual renewals today but preserves future deadlines even when pricing is missing", () => {
+    const sub: Subscription = {
+      id: "sub", tenantId: "shop", planId: "plan_pro", revision: 1, status: "active", billingStatus: "ok",
+      rate: null, currency: null, billingInterval: null, graceDate: null, anchorDate: null,
+      startsAt: "2028-01-02T07:00:00Z", trialEndsAt: "2028-01-16T07:00:00Z",
+      currentPeriodStartsAt: "2028-01-02T07:00:00Z", currentPeriodEndsAt: "2028-02-01T07:00:00Z",
+      periodStart: "2028-01-02", periodEnd: "2028-02-01",
+      access: { mode: "review", reason: "legacy_terms", endsAt: null, graceEndsAt: null, serverTime: "2028-01-30T23:00:00Z" },
+    };
+    expect(renewal(sub, "monthly")).toEqual({ early: false, start: "2028-01-31", end: "2028-02-29" });
+    const dated = { ...sub, access: { ...sub.access, endsAt: sub.currentPeriodEndsAt } };
+    expect(renewal(dated, "monthly")).toEqual({ early: true, start: "2028-02-01", end: "2028-03-01" });
   });
 });

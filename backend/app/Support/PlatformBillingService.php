@@ -122,12 +122,12 @@ class PlatformBillingService
             'plan_id' => $plan->id, 'billing_interval' => $interval, 'rate' => $rate,
             'currency' => $plan->currency, 'revision' => ($sub?->revision ?? 0) + 1,
         ];
-        $tenant->plan = $plan->code;
-        $tenant->billing_managed = true;
         if ($renew) {
             $now = CarbonImmutable::now()->startOfSecond();
+            // Evaluate the existing assignment before applying the newly confirmed plan.
             $early = $sub && in_array($sub->status, ['active', 'past_due'], true)
-                && ! $sub->cancelled_at && $sub->current_period_ends_at->gt($now);
+                && ! $sub->cancelled_at && $sub->current_period_ends_at->gt($now)
+                && ! SubscriptionAccess::hasManualAccess($tenant, $sub, $now);
             if ($early && ($sub->plan_id !== $plan->id || $sub->billing_interval !== $interval
                 || $sub->rate === null || Money::cents($sub->rate) !== Money::cents($rate) || $sub->currency !== $plan->currency)) {
                 $this->invalid('planId', 'Renew with the same terms or confirm an immediate plan change separately.');
@@ -149,6 +149,8 @@ class PlatformBillingService
             // A plan switch takes effect now, with no automated proration, restart or payment.
             $changes['anchor_date'] = $sub->anchor_date ?? BillingCalendar::date($sub->current_period_starts_at);
         }
+        $tenant->plan = $plan->code;
+        $tenant->billing_managed = true;
         $tenant->save();
         if ($sub) {
             $sub->legacy_manual_access = false;

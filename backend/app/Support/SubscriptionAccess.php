@@ -2,12 +2,28 @@
 
 namespace App\Support;
 
+use App\Models\PlatformSubscription;
 use App\Models\Tenant;
 use Carbon\CarbonImmutable;
 
 final class SubscriptionAccess
 {
     public const WARNING_DAYS = 7;
+
+    /** Only eligible upgrade snapshots have a recorded period without a service deadline. */
+    public static function hasManualAccess(Tenant $shop, PlatformSubscription $sub, CarbonImmutable $now): bool
+    {
+        $end = $sub->current_period_ends_at;
+
+        return $sub->legacy_manual_access && $shop->billing_managed
+            && $shop->status === 'active' && in_array($shop->plan, ['basic', 'pro'], true)
+            && $sub->status === 'active' && $sub->billing_status === 'ok'
+            && ! $sub->cancelled_at && ! $sub->grace_ends_at && $end
+            && (! $sub->trial_ends_at || ($sub->trial_ends_at->lt($now) && $sub->trial_ends_at->lt($end)))
+            && $sub->billing_interval === null && $sub->rate === null
+            && $sub->currency === null && $sub->anchor_date === null
+            && $sub->plan?->active && $sub->plan->code === $shop->plan;
+    }
 
     /** No reads here create a subscription, extend a trial or infer a billing rate. */
     public static function for(Tenant $shop, ?CarbonImmutable $now = null): array
@@ -18,14 +34,7 @@ final class SubscriptionAccess
         $end = $trial ? $sub?->trial_ends_at : $sub?->current_period_ends_at;
         $grace = $sub?->grace_ends_at;
         // The recorded period remains in the admin payload. It is not a client-side cutoff.
-        $manual = $sub?->legacy_manual_access && $shop->billing_managed
-            && $shop->status === 'active' && in_array($shop->plan, ['basic', 'pro'], true)
-            && $sub->status === 'active' && $sub->billing_status === 'ok'
-            && ! $sub->cancelled_at && ! $grace && $end
-            && (! $sub->trial_ends_at || ($sub->trial_ends_at->lt($now) && $sub->trial_ends_at->lt($end)))
-            && $sub->billing_interval === null && $sub->rate === null
-            && $sub->currency === null && $sub->anchor_date === null
-            && $sub->plan?->active && $sub->plan->code === $shop->plan;
+        $manual = $sub && self::hasManualAccess($shop, $sub, $now);
         [$mode, $reason] = match (true) {
             $shop->status === 'suspended' => ['restricted', 'account_locked'],
             ! $sub && $shop->billing_managed => ['restricted', 'missing_subscription'],

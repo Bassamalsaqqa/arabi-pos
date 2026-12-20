@@ -195,6 +195,8 @@ export const platformText = {
   "planRetired": ["متوقفة", "Retired"],
   "planImpact": ["يسري التعديل فورًا. يحتفظ كل اشتراك بسعره حتى تؤكَّد شروط جديدة.", "Changes take effect immediately. Existing subscriptions keep their rates until new terms are confirmed."],
   "planDisable": ["يتوقف إسناد الخطة وإصدار فواتير جديدة لها. تحتاج الشركات الحالية إلى مراجعة قبل التجديد.", "New assignments and invoices for this plan stop. Review current companies before renewal."],
+  "retirementImpact": ["راجع الاشتراكات التي لم يُؤكَّد موعد انتهائها. عند إيقاف الخطة، قد يتوقف البيع فورًا إذا انتهت الفترة المسجّلة. وإذا كانت سارية، فقد يتوقف البيع عند انتهائها.", "Review subscriptions with unconfirmed expiry dates. Retiring this plan can stop sales immediately if the recorded period has ended. Otherwise, sales may stop at the end of that period."],
+  "confirmRetirement": ["أؤكد إيقاف الخطة رغم احتمال توقف البيع", "I understand sales may stop and want to retire this plan"],
   "planSaved": ["حُفظت الخطة", "Plan saved"],
   "advice": ["الأعداد الإرشادية", "Advisory limits"],
   "arName": ["الاسم بالعربية", "Arabic name"],

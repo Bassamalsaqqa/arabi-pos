@@ -3,6 +3,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PlatformOverview } from "../src/types/platform";
+import { addDays } from "../src/utils/storeTime";
 import { capture, platform } from "./platform";
 import { base, shop, visit } from "./shop";
 
@@ -16,26 +17,84 @@ function guardFixture(baseURL: string | undefined) {
 }
 
 // Simulate the snapshot after migration, including the leftover trial date. Never run a bulk import here.
-function markConvertedShop(tenantId: string, code: string, id: string) {
+function markConvertedShop(tenantId: string, code: string, id: string, end = "2020-01-31") {
   expect(code).toMatch(/^shop-[a-f0-9]{8}-[a-f0-9]$/);
+  const until = end + " 10:00:00";
   const db = new DatabaseSync(fixture);
   try {
     const result = db.prepare(`
       UPDATE platform_subscriptions
       SET legacy_manual_access = 1, rate = NULL, currency = NULL, billing_interval = NULL, anchor_date = NULL,
-          starts_at = '2020-01-01 10:00:00', current_period_starts_at = '2020-01-01 10:00:00',
-          trial_ends_at = '2020-01-15 10:00:00', current_period_ends_at = '2020-01-31 10:00:00',
-          renews_at = '2020-01-31 10:00:00'
-      WHERE id = ? AND tenant_id = ? AND revision = 1 AND legacy_manual_access = 0
+          starts_at = datetime(:until, '-30 days'), current_period_starts_at = datetime(:until, '-30 days'),
+          trial_ends_at = datetime(:until, '-16 days'), current_period_ends_at = :until, renews_at = :until
+      WHERE id = :id AND tenant_id = :tenant AND revision = 1 AND legacy_manual_access = 0
         AND plan_id = 'plan_pro' AND status = 'active' AND billing_status = 'ok' AND billing_interval = 'monthly'
         AND EXISTS (SELECT 1 FROM tenants WHERE id = platform_subscriptions.tenant_id
-          AND company_code = ? AND owner_email = ? AND billing_managed = 1 AND status = 'active' AND plan = 'pro')
-    `).run(id, tenantId, code, code + "@example.test");
+          AND company_code = :code AND owner_email = :email AND billing_managed = 1 AND status = 'active' AND plan = 'pro')
+    `).run({ ":until": until, ":id": id, ":tenant": tenantId, ":code": code, ":email": code + "@example.test" });
     expect(result.changes).toBe(1);
   } finally { db.close(); }
 }
 
 for (const locale of ["ar", "en"] as const) {
+  test("renewal replaces tomorrow's automatic end on confirmation · " + locale, async ({ page, request, baseURL }) => {
+    guardFixture(baseURL);
+    const ar = locale === "ar";
+    await page.setViewportSize({ width: ar ? 390 : 1280, height: 844 });
+    const { tenant } = await shop(request, "blank");
+    const { get } = await platform(page, request, "/tenants", locale);
+    const current = () => get("/tenants/" + tenant.id + "/subscription");
+    const original = await current();
+    const today = (await get("/overview")).asOf;
+    const tomorrow = addDays(today, 1);
+    markConvertedShop(tenant.id, tenant.companyCode, original.id, tomorrow);
+    expect(await current()).toMatchObject({ periodEnd: tomorrow, access: { mode: "review", endsAt: null } });
+    await page.goto("/admin/tenants?tenant=" + tenant.id + "&tab=subscription");
+    await page.getByTestId("action-renew").click();
+    const preview = page.getByTestId("terms-preview");
+    await expect(preview).toContainText(ar ? "فور التأكيد" : "On confirmation");
+    await page.locator("#termsReason").fill(ar ? "تأكيد التجديد" : "Confirm renewal");
+    const confirm = page.getByTestId("confirm-terms");
+    await expect(confirm).toBeEnabled();
+    const sent = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/tenants/" + tenant.id + "/renew"));
+    await confirm.click();
+    const payload = (await sent).postDataJSON();
+    expect(payload).toMatchObject({ expectedEarly: false, expectedPeriodStart: today, rate: original.rate });
+    await expect(preview).toHaveCount(0);
+    expect(await current()).toMatchObject({ periodStart: today, periodEnd: payload.expectedPeriodEnd, access: { mode: "full" } });
+    expect(await get("/invoices?tenantId=" + tenant.id)).toHaveLength(0);
+  });
+
+  test("retiring an assigned plan requires acknowledging the risk to sales · " + locale, async ({ page, request, baseURL }) => {
+    guardFixture(baseURL);
+    const ar = locale === "ar";
+    await page.setViewportSize({ width: ar ? 390 : 1280, height: 844 });
+    const { tenant } = await shop(request, "blank");
+    const { get } = await platform(page, request, "/tenants", locale);
+    const sub = await get("/tenants/" + tenant.id + "/subscription");
+    markConvertedShop(tenant.id, tenant.companyCode, sub.id);
+    await page.goto("/admin/plans");
+    await page.getByTestId("edit-plan_pro").click();
+    const active = page.locator("#planActive");
+    const save = page.getByTestId("save-plan");
+    const review = page.getByTestId("review-plan");
+    const acknowledge = review.getByRole("checkbox", { name: ar ? /إيقاف الخطة/ : /retire this plan/i });
+    await page.locator("#planReason").fill(ar ? "مراجعة الخطة" : "Review plan");
+    await active.uncheck();
+    await expect(save).toBeDisabled();
+    await expect(review.getByRole("alert")).toContainText(ar ? "البيع فورًا" : "sales immediately");
+    await acknowledge.check();
+    await expect(save).toBeEnabled();
+    await active.check();
+    await expect(acknowledge).toHaveCount(0);
+    await active.uncheck();
+    await expect(acknowledge).not.toBeChecked();
+    await expect(save).toBeDisabled();
+    await capture(page, "retire-plan-" + locale);
+    await review.getByRole("button", { name: ar ? "إلغاء" : "Cancel", exact: true }).click();
+    expect(await get("/plans/plan_pro")).toMatchObject({ active: true });
+  });
+
   test("converted shop keeps its open till through review and confirmed renewal · " + locale, async ({ page, context, request, baseURL }) => {
     test.setTimeout(60_000);
     guardFixture(baseURL);

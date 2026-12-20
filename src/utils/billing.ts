@@ -36,7 +36,9 @@ export function estimated(tenant: Tenant, sub: Subscription | null | undefined, 
 
 export function renewal(sub: Subscription | null, interval: BillingInterval) {
   const current = sub?.access.serverTime ?? new Date().toISOString();
-  const early = !!sub && ["active", "past_due"].includes(sub.status) && !sub.cancelledAt &&
+  // A dated review still protects its deadline. Only manual access has no cutoff.
+  const manual = sub?.access.mode === "review" && sub.access.reason === "legacy_terms" && sub.access.endsAt === null;
+  const early = !!sub && !manual && ["active", "past_due"].includes(sub.status) && !sub.cancelledAt &&
     Date.parse(sub.currentPeriodEndsAt) > Date.parse(current);
   const start = early ? sub.periodEnd ?? "" : storeDay(undefined, current);
   return { early, start, end: anniversary(start, interval, early ? sub?.anchorDate : null) };

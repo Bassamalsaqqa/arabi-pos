@@ -299,6 +299,31 @@ class PlatformLifecycleTest extends TestCase
         $this->assertDatabaseCount('platform_invoice_events', 0);
     }
 
+    public function test_renewal_starts_now_even_if_the_manual_access_window_ends_tomorrow(): void
+    {
+        $this->legacyPeriod();
+        $this->sub->update(['trial_ends_at' => '2027-07-15']);
+        $this->travelTo(CarbonImmutable::parse('2027-07-30 07:00 UTC'));
+        $terms = ['planId' => 'plan_basic', 'billingInterval' => 'monthly', 'rate' => 49,
+            'expectedPeriodStart' => '2027-07-30', 'expectedPeriodEnd' => '2027-08-30', 'expectedEarly' => false];
+
+        // Missing pricing alone cannot displace an existing deadline.
+        $this->change('renew', $terms, 'unmarked')->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['planId']]]);
+        $this->snapshotManualAccess();
+        $this->assertSame('review', $this->state()['mode']);
+        $this->assertNull($this->state()['endsAt']);
+        $this->change('renew', ['expectedEarly' => true] + $terms, 'stale')->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['expectedPeriodStart']]]);
+        $this->change('renew', $terms)->assertOk()->assertJsonPath('data.access.mode', 'full')
+            ->assertJsonPath('data.periodStart', '2027-07-30')->assertJsonPath('data.periodEnd', '2027-08-30')
+            ->assertJsonPath('data.anchorDate', '2027-07-30')->assertJsonPath('data.trialEndsAt', null)
+            ->assertJsonPath('data.planId', 'plan_basic')->assertJsonPath('data.rate', 49);
+        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+        $this->change('renew', $this->paid())->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['planId']]]);
+        $this->assertDatabaseCount('platform_invoices', 0);
+        $this->assertDatabaseCount('platform_invoice_events', 0);
+    }
+
     public function test_manual_access_never_masks_an_explicit_restriction_or_a_missing_managed_row(): void
     {
         $this->legacyPeriod();

@@ -39,6 +39,8 @@ export function PlanEditor({ plan, affected, close }: {
   const [initial] = useState(() => editPlan(plan));
   const [form, update] = useState(initial);
   const [reason, setReason] = useState("");
+  const [retirementConfirmed, setRetirementConfirmed] = useState(false);
+  const retiringAssignedPlan = plan.active && !form.active && affected.length > 0;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   const monthlyPrice = readMoney(form.monthlyPrice);
@@ -58,7 +60,8 @@ export function PlanEditor({ plan, affected, close }: {
     && validCount(form.maxUsers, 1e6) && validCount(form.maxBranches, 1e6) && validCount(form.sortOrder, 1e6, 0)
     && (!form.maxProducts || validCount(form.maxProducts, 1e9))
     && [features, featuresAr].every(rows => rows.length <= 40 && rows.every(line => line.length <= 120));
-  const ready = valid && !!reason.trim() && !save.isPending && !stale;
+  const ready = valid && !!reason.trim() && !save.isPending && !stale
+    && (!retiringAssignedPlan || retirementConfirmed || save.interrupted);
   const limits = [
     ["maxBranches", text("branches")], ["maxUsers", text("activeUsers")], ["maxProducts", t("products.title")],
   ] as const;
@@ -78,7 +81,10 @@ export function PlanEditor({ plan, affected, close }: {
         <div className="grid gap-1">
           {(["menu", "active"] as const).map(key => <label key={key} className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium">
             <input type="checkbox" id={key === "menu" ? "planMenu" : "planActive"} checked={form[key]} className="size-5 accent-primary"
-              onChange={e => update({ ...form, [key]: e.target.checked })} />
+              onChange={e => {
+                if (key === "active") setRetirementConfirmed(false);
+                update({ ...form, [key]: e.target.checked });
+              }} />
             {text(key === "menu" ? "onlineMenu" : "planActive")}
           </label>)}
         </div>
@@ -125,6 +131,15 @@ export function PlanEditor({ plan, affected, close }: {
       {plan.active && plan.capabilities.onlineMenu && (!form.active || !form.menu) &&
         <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
       {!form.active && <p className="text-sm">{text("planDisable")}</p>}
+      {retiringAssignedPlan && <div className="space-y-2 rounded-lg border border-destructive p-3 text-sm font-medium">
+        <p role="alert" id="retirementImpact" className="text-destructive">{text("retirementImpact")}</p>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5">
+          <input type="checkbox" required disabled={locked} aria-describedby="retirementImpact"
+            className="size-5 shrink-0 accent-destructive" checked={retirementConfirmed}
+            onChange={e => setRetirementConfirmed(e.target.checked)} />
+          {text("confirmRetirement")}
+        </label>
+      </div>}
       <Field label={text("manualConfirm")} id="planReason" value={reason} required maxLength={500} disabled={locked}
         onChange={e => setReason(e.target.value)} />
       {changed && !valid && <p role="alert" className="text-sm text-destructive">{text("invalid")}</p>}
@@ -133,7 +148,9 @@ export function PlanEditor({ plan, affected, close }: {
         close(false);
       } : undefined} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" data-testid="save-plan" disabled={!ready}>{t(save.interrupted ? "common.retry" : "common.save")}</Button>
+        <Button type="submit" data-testid="save-plan" disabled={!ready} variant={retiringAssignedPlan ? "destructive" : "default"}>
+          {t(save.interrupted ? "common.retry" : "common.save")}
+        </Button>
         <Button type="button" variant="outline" disabled={save.isPending} onClick={() => close(false)}>{t("common.cancel")}</Button>
       </div>
     </section>
