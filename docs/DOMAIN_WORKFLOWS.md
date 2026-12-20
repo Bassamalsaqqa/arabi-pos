@@ -1,61 +1,35 @@
-# Domain Workflows
+# POS posting rules
 
-This is the operational summary for implemented business workflows. Endpoint payloads and validation details belong in `API_CONTRACT.md`; database migrations and tests are the implementation source of truth.
+[API and recovery](API_CONTRACT.md) · [Menu](ONLINE_MENU_SPEC.md) · [Laravel calculations](../backend/app/Support) · [Feature tests](../backend/tests/Feature)
 
-## POS And Cash
+## Tickets
 
-- A sale requires an open cash session. Cash tender must cover the total; debt requires a customer.
-- Checkout recalculates totals server-side and atomically records order/payment snapshots, stock/debt effects, receipt sequence, cash events, and audit data. Retryable writes use idempotency keys.
-- Holds persist complete cart snapshots and are consumed or cancelled, never silently discarded.
-- Discounts capture type, value, reason, and approval. Cashier thresholds come from store settings; manager approval is scoped to one action.
-- Drawer pay-ins, pay-outs, safe drops, refunds, expenses, supplier cash payments, and corrections use the append-only drawer ledger.
-- Closing snapshots expected cash and variance. Blind close and variance approval follow store settings.
+- One open drawer per branch. Holds reserve no stock. Checkout atomically consumes any claimed hold, numbers the receipt, snapshots seller, cashier, items, codes, modifiers, costs and prices, and posts tenders, stock and customer entries. Retain history.
+- Round extended lines half-up in cents. `ControlledDiscounts` applies line discounts first, then apportions the order discount over remaining values in ticket order. Subtract prior allocations from each rounded cumulative target, capped at line value. Fully discounted lines receive zero. Require reasons and a note for `other`. Cashiers need approval above `cashierMaxPercent` of gross subtotal across all discounts, or for any discount outside self-service.
+- Applied payments equal subtotal less discounts, without added tax. Cash change equals tendered minus applied. Debt and store credit require one active customer. Check credit limit and redeemable balance independently. Store credit is a liability.
 
-## Orders, Returns, And Receipts
+## Returns
 
-- Order items and modifiers are immutable sale-time price/name snapshots.
-- Refunds reference original order-item IDs, support partial quantities, and require reason/disposition. Only `restock` returns sellable inventory.
-- Exchanges are a linked return plus a new completed sale. Store credit uses an append-only customer ledger.
-- Completed orders are never hard deleted. Void/refund status and audit history remain queryable.
-- Browser printing supports 58 mm and 80 mm layouts. Reprints require a reason and copy count. Hardware still requires physical certification.
+- `RefundQuote` checks unique original lines, units and remaining quantities. Round the cumulative returned fraction of each discounted line, then deduct prior credits. Thirds of 10.00 return 3.33, 3.34, 3.33. Quantities determine completion even on zero-cent returns.
+- Deduct previous **sources** from original tenders. Use a specific tender within its remaining balance. For `original` or alternate allocation, prorate remaining sources cumulatively by sorted method. Cancel only that sale’s unpaid debt. Return collected debt by cash or store credit. Non-debt sources may convert to credit. Credit requires an active customer and enabled tender. Explain alternate payouts and record actual **payments** separately. Stop on ambiguous history.
+- Post a signed return with reason against an open session. Only `restock` restores tracked inventory and recovers cost. Use `damaged`, `waste` or `no_restock` otherwise. Exchange links an unused completed replacement sale in the branch with compatible customer. Its quoted difference posts nothing.
+- Void only completed sales in their original open session. Exclude returned sales, linked replacements and collected debt. Reverse cash, stock and debt and restore redeemed credit.
 
-## Catalog And Inventory
+## Accounts and close
 
-- Categories, products, modifiers, and options are store-scoped and archived rather than destroyed when historically referenced.
-- Product import is previewed before an idempotent apply. Bulk price/cost and sold-out operations are audited.
-- Tracked stock changes only through transactional movements. Prepared items may intentionally avoid finished-goods tracking.
-- Stock counts move through counting, review, approval, or cancellation; approval posts variance movements once.
-- Purchase orders support partial receiving, accepted/damaged/rejected quantities, cost snapshots, supplier returns, and bill linkage.
-- Transfers use source/destination stores, explicit product matching, sent/received quantities, and movements at each side.
+- Opening debt must come first. Collections reduce oldest charges first. Snapshot due dates at sale. Missing due dates age as current. Debt, credit or pending returns block archival.
+- Reverse only the latest eligible collection with unchanged balance and invoice returns. Cash requires the original open drawer. Claims never expire. Stop the originating till and verify funds before supervisor resolution.
+- Sum signed drawer events once, including float, cash sales, collections, reversals, expenses, supplier payments, pay-ins, payouts, drops and corrections. Blind close hides open totals and events. Variance equals counted minus expected. Above the absolute threshold require reason and authority.
 
-## Customers, Suppliers, And Reporting
+## Inventory and payables
 
-- Customer debt and store credit are append-only ledgers; balances are derived and store-scoped.
-- Supplier bills and payments are append-only. Drawer cash payments require an open session.
-- Cash expenses require `cashSessionId`; non-cash expenses may omit it.
-- Reports derive persisted sales, refunds, discounts, tenders, expenses, margins, cashiers, and exceptions. CSV export neutralizes spreadsheet formulas.
-- Business dates use the store's configured IANA timezone while persisted
-  timestamps remain UTC. Daily reports and `today` order/expense views use the
-  same converted boundaries.
+- Post movements without negative stock. Count every line explicitly, including zero. Approval applies physical minus stock **at observation** once, preserving subsequent movements.
+- Transfer active tracked SKU/barcode matches with identical units between accessible branches. Dispatch deducts source stock. Receipt adds destination stock. Only physical return restores source stock.
+- Accepted, damaged and rejected units consume purchase orders. Backorders remain open. Only accepted units increase stock. Allocate discounts cumulatively by accepted gross value and update last net cost.
+- Return up to remaining accepted units from one delivery at cumulative rounded net value. Unbilled returns create no credit. Match any invoice to receipt net before returning. Credit the linked bill first. Apply excess only within branch, supplier and currency. **Outstanding = total − payments − applied credits.** Credits move no cash.
 
-## Identity And Administration
+## Reports
 
-- Merchant users belong to a tenant and explicit stores. Backend authorization derives store scope from the authenticated session, never request `storeId`.
-- Registers identify terminals. Staff PIN switching and manager grants are time/action scoped and audited.
-- Owner, manager, and cashier are fixed MVP role templates. The permissions
-  matrix is read from Laravel's enforced ability definitions; store settings
-  cannot enable, disable, or elevate authorization.
-- Platform administrators use separate authentication to manage tenants, branches, plans, subscriptions, invoices, policy, and audit records.
+`PeriodLedger` uses after-discount `grossSales`. Deduct returns and prior-period voids once. Same-period voids cancel. Date reversals when posted. Collections and supplier payments stay separate. Estimated profit deducts signed snapshot cost and net expenses. Missing cost or unreconciled lines suppress profit. Compare the preceding equal-length period. Live balances appear only for periods ending today.
 
-## Deliberate Boundaries
-
-No card-terminal authorization, offline financial queue, tax engine, e-invoicing, silent ESC/POS printing, ingredient recipes, kitchen display, table service, delivery, scale integration, loyalty, or gift cards are included in the current MVP.
-# Online Menu And WhatsApp Request
-
-1. Owner configures a globally unique slug, WhatsApp destination, service modes, schedule, notes, and locale in Store Settings.
-2. First enable publishes the menu and locks the slug through normal owner APIs.
-3. Owner controls category/product public visibility separately from POS active status; sold-out products are omitted.
-4. Customer scans a general or table-specific QR, browses in Arabic RTL or English LTR, chooses valid modifiers, and builds a session-only cart.
-5. Closed availability blocks handoff. Open availability composes a bounded Western-digit message and opens `wa.me`.
-6. The request is not confirmed until staff replies. Staff records accepted sales through the normal POS flow; the menu never changes inventory, cash, or orders.
-7. System admin controls availability per platform plan. Downgrade blocks owner mutation and public access without destroying the store's menu; upgrade restores it.
+`InvoiceLedger` tracks platform billing separately in ILS using Asia/Hebron dates and exclusive service ends. Explain overrides. Resolve overlapping or unknown billed periods before charging. Void unpaid invoices only. Distinguish full payment correction from actual full refund. Renewal never settles invoices. An upgraded shop with an automatically assigned period and no verified terms keeps its existing manual access pending review. Never bill from that placeholder date. A confirmed renewal starts on the confirmation date. Review affected shops before retiring a plan.

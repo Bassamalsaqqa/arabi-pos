@@ -1,35 +1,18 @@
 # Roadmap
 
-Completed MVP capabilities are summarized in `PRODUCTION_READINESS.md`. This file contains only unfinished work, ordered by release impact.
+## Before the first shop
 
-## Pilot Gates
+Use the [checklist](PRODUCTION_CHECKLIST.md) for status and evidence.
 
-1. Rotate all exposed setup credentials before accepting client data.
-2. Configure an external uptime monitor for the six production health surfaces,
-   prove failure notification, assign primary/backup owners, and establish the
-   log-review routine. Restore hosted CI later if its cost is justified.
-3. Configure the implemented encrypted backup tooling with an independent
-   destination, observe scheduled/alerted execution, then run isolated restore
-   and rollback drills.
-4. Certify the intended tablet/browser, receipt printer, scanner, labels, and cash drawer in Arabic and English.
-5. Confirm local receipt, tax, privacy, retention, and fiscal requirements with qualified advisers.
-6. Complete `PILOT_RUNBOOK.md`: operate one store for seven consecutive days
-   with every shift reconciled and no unresolved money, stock, tenant, or receipt defects.
+1. **Operator** — Rotate setup credentials. Assign primary and backup responders, schedule and test external alerts for all seven [monitoring checks](PRODUCTION_MONITORING.md) and review logs daily. Observe scheduled encrypted off-site backups, verify alerts and rehearse [restore and rollback](DISASTER_RECOVERY.md).
+2. **Merchant** — Certify the actual browser, touchscreen, keyboard scanner, 58/80 mm printer and any label printer or drawer in [Arabic and English](UI_BILINGUAL_ACCEPTANCE.md). Test the menu QR on Android and iOS if offered. Agree how staff handle outages and interrupted payments.
+3. **Owner and local advisers** — Confirm receipt, tax, fiscal, privacy and retention obligations. Approve the store currency, business timezone, opening balances, staff access, payment methods and subscription terms before trading.
+4. **Pilot lead** — Run [one store for seven consecutive operating days](PILOT_RUNBOOK.md). Reconcile every shift and follow the stop and restart rules for discrepancies.
 
-## Product Follow-Up
+## Decide from pilot evidence
 
-Build only from observed pilot demand:
+- Food service may need recipes, ingredient depletion, waste and kitchen tickets together. Table service, delivery and tips remain separate decisions.
+- Retail may need separately stocked variants, batches, expiry, loyalty, gift cards or promotions. Select hardware and providers before integrating scales, printers or payment terminals.
+- Assess offline sales, external providers, custom menu domains, analytics and confirmed online ordering separately. Keep WhatsApp requests distinct from booked sales.
 
-1. For food-service pilots, design ingredient recipes, waste, and kitchen workflow as one transactional phase.
-2. For retail pilots, evaluate variants/units, weighted sales, batches, and expiry.
-3. Consider direct printer/card/scale integrations only after selecting supported hardware and providers.
-4. Consider menu custom domains, analytics, or confirmed online ordering only from demonstrated commercial demand and as separate capabilities.
-
-## Engineering Follow-Up
-
-- Keep npm and Composer audits clean; no advisory is currently accepted.
-- Keep Laravel, Composer, npm, browsers data, and CI images on supported patched versions. Official checkout/setup-node actions are currently pinned to v7.
-
-Do not expand scope ahead of pilot evidence. New financial or inventory features require API contracts, transactional/idempotent backend behavior, tests, documentation, and deployment evidence.
-
-Online Menu with WhatsApp Handoff is implemented as an optional plan capability; do not blur WhatsApp requests into confirmed POS orders.
+Maintain [dependency reviews](DEPENDENCY_SECURITY.md) and revisit hosted automation when billing permits. Changes affecting money or stock require an API contract, transactional retry protection, tests, updated runbooks and release evidence.

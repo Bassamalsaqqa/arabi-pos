@@ -1,101 +1,52 @@
-# Local Development
+# Local development
 
-The repository stays at `C:\Users\bassa\Documents\arabi-pos`. Do not move it
-to XAMPP `htdocs`. XAMPP Apache is not used. Laravel runs on port 8000 and Vite
-runs on port 8080 with `/api` proxied to Laravel.
+Use Node 24, PHP 8.2+ with mbstring and PDO SQLite, Composer and Bash. Start in a fresh checkout without database overrides.
 
-## Development Accounts
-
-These credentials are local development fixtures only. The seeding command
-refuses to run when `APP_ENV=production`.
-
-| Area | Login | Password |
-|---|---|---|
-| Platform admin | `admin@palsync.test` | `admin123` |
-| Merchant | company `demo-shop`, user `owner` | `owner123` |
-
-Recreate or reset them safely with:
-
-```cmd
-cd C:\Users\bassa\Documents\arabi-pos\backend
+```bash
+set -e
+test ! -e backend/.env
+npm ci
+cd backend
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
 php artisan migrate
 php artisan app:seed-dev
-```
-
-## Start Services
-
-Backend:
-
-```cmd
-cd C:\Users\bassa\Documents\arabi-pos\backend
 php artisan serve --host=127.0.0.1 --port=8000
 ```
 
-Frontend in remote mode:
+Migrations alone create no demo accounts. `app:seed-dev` resets both logins, revokes their tokens and adds a café catalog if the demo store has no categories. Never deploy these accounts or SQLite files.
 
-```cmd
-cd C:\Users\bassa\Documents\arabi-pos
-set "VITE_APP_ENV=development"
-set "VITE_API_MODE=remote"
-set "VITE_API_BASE_URL=/api/v1"
-npm run dev
-```
+## Start Vite
 
-Open `http://localhost:8080/login` or `http://localhost:8080/admin/login`.
+Run each command in a separate terminal at the repository root. Restart the API with the last command above from `backend/`. Both servers proxy `/api` to `http://127.0.0.1:8000`. Set `VITE_DEV_API_PROXY` in the shell to override it.
 
-## Database
+- `npm run dev` serves the POS at `http://localhost:8080`. Defaults are `VITE_APP_ENV=development`, `VITE_API_MODE=remote` and `VITE_API_BASE_URL=/api/v1`.
+- `npm run dev -- --config menu/vite.config.ts` serves `http://localhost:8081/<published-slug>`. The menu always calls the same-origin Laravel API.
+- For a browser-only POS demo, run `VITE_APP_ENV=demo VITE_API_MODE=mock npm run dev` instead. Copying the root `.env.example` to `.env.local` also selects this mode.
 
-The default local integration uses ignored SQLite file
-`backend/database/database.sqlite`. The full identity migration and development
-seed have also been verified against the isolated XAMPP database
-`arabi_pos_dev`. This XAMPP installation reports MariaDB 10.4.32; it is useful
-for local compatibility checks, but staging must still run the migrations and
-tests against Hostinger's actual MySQL version. The `app:seed-dev` command now
-adds a small cafe catalog when the development store is empty. Apache remains
-unnecessary.
+| Local login | Company | User | Password |
+|---|---|---|---|
+| [Merchant](http://localhost:8080/login) | `demo-shop` | `owner` | `owner123` |
+| [Admin](http://localhost:8080/admin/login) | — | `admin@palsync.test` | `admin123` |
 
-An additional local MariaDB test database, `arabi_pos_test`, is used for
-MySQL-family transaction checks. CI also runs the Laravel suite against MySQL
-8.4 in addition to SQLite. The MySQL job intentionally runs ordinary feature
-tests and the process-concurrency checkout test separately because they require
-different database isolation:
+## Checks
 
 ```bash
-php artisan test --exclude-group=mysql-concurrency
-php artisan test --group=mysql-concurrency
-```
-
-Never deploy these development credentials or copy the local SQLite database to
-Hostinger. Production credentials are created interactively and require at
-least 6 characters by default. The platform administrator can change this
-policy under Admin Security settings.
-
-## Verification
-
-Run all current checks from Command Prompt:
-
-```cmd
-cd C:\Users\bassa\Documents\arabi-pos
-npm run typecheck
-npm run lint
-npm test
+npm run typecheck && npm run lint && npm test
+VITE_APP_ENV=production VITE_API_MODE=remote VITE_API_BASE_URL=/api/v1 npm run build
+npm run build:menu
+(cd backend && vendor/bin/pint --test && php artisan test)
 npm run test:e2e
-npm run build
-cd backend
-vendor\bin\pint --test
-php artisan test
 ```
 
-The default local `php artisan test` uses SQLite and skips the MySQL-only
-concurrency case. Use the split commands above with a dedicated MySQL test
-database when validating process concurrency.
+`npm test` runs Vitest and Node script tests. From a clean commit, `npm run build:hostinger-shared` checks both production builds and packages them locally.
 
-The development seed is idempotent and revokes existing tokens for its fixture
-accounts. Run it again whenever those local accounts need to be reset.
+Laravel tests default to in-memory SQLite. Only on a disposable MySQL test database, run `php artisan test --exclude-group=mysql-concurrency` then `php artisan test --group=mysql-concurrency` from `backend/`.
 
-`npm run test:e2e` owns disposable services on ports `8001` and `4173`, rebuilds
-`backend/database/e2e.sqlite`, seeds development fixtures, runs the critical
-merchant/admin browser paths against Laravel, and then terminates both process
-trees. It uses the installed Google Chrome channel, so Chrome must be available
-on the development workstation. It does not use XAMPP Apache or the normal
-development database.
+E2E requires uncached Laravel config. Each run resets and seeds `backend/database/e2e.sqlite` and starts Laravel (8001), POS (4173) and the built menu (4174). Keep those ports free.
+
+- Local runs use installed Chrome and the Vite dev server. Run `E2E_BUILD=1 npm run test:e2e` to preview the production POS build.
+- Manual CI uses Playwright Chromium and the production build. Reproduce with `npx playwright install chromium` then `CI=1 npm run test:e2e`. Use `CI=1 E2E_BUILD=0 npm run test:e2e` for Chromium with the dev server.
+- Video is off by default. Install Playwright’s FFmpeg with `npx playwright install ffmpeg` and set `E2E_VIDEO=1` to retain failed runs only.

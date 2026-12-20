@@ -1,119 +1,23 @@
-# Online Menu And WhatsApp Handoff
+# Online menu and WhatsApp requests
 
-Status: deployed and production-smoke-tested, including per-store appearance
-and shared app icons. The owner completed an initial
-physical menu test; broader Android/iOS device acceptance remains an
-operational release check.
+A QR opens `https://menu.palsync.net/{slug}`. **Only the store can confirm price, availability and delivery.** Opening WhatsApp proves neither sending nor acceptance. Staff enter accepted sales at the POS. Browsing, checking and copying a request create no order, reservation, payment, stock movement or drawer entry.
 
-## Product Boundary
+## Publishing
 
-The MVP is a public online menu with a WhatsApp handoff. It is not confirmed online ordering:
+Owners use `GET` and `PATCH /api/v1/store/online-menu` with `StoreOnlineMenu`. Send the saved `revision` with edits. Reload on a conflicting revision. The private GET exposes `available` even when the plan excludes menus. Laravel checks the active plan’s `onlineMenu` flag (initially Trial and Pro on, Basic off), tenant status and subscription access. Loss of entitlement preserves configuration, blocks edits (403 for plan exclusion, 409 for restricted trading) and hides both public routes (404). Disabled menus, archived stores and suspended tenants give the same 404.
 
-1. Customer scans a QR and browses a bilingual menu.
-2. Customer builds a session-only cart with modifiers.
-3. The app opens WhatsApp with a formatted request.
-4. The request is not confirmed until the store replies.
-5. Staff records a confirmed purchase through normal POS checkout.
+- First enable locks the globally unique slug even after unpublishing. Use 3–60 lowercase ASCII letters or digits with single internal hyphens. See `OnlineMenuController::RESERVED`.
+- Enable with a WhatsApp number (8–15 normalized international digits, first nonzero) and at least one of `pickup`, `delivery`, `dine_in`. Set AR/EN default, bilingual notes and five `#RRGGBB` colors. Primary and accent fall back to branch colors.
+- `open` and `closed` override `schedule` independently of the drawer. In the menu timezone, start up to four intervals per weekday, inclusive open and exclusive close. Overnight hours carry into the next day, even if empty. Reject equal endpoints and overlaps, including Sunday into Monday.
 
-The menu does not create POS orders, move stock, affect cash sessions, accept payment, reserve inventory, or claim that a WhatsApp message was sent. There is no `menu_orders` table in MVP.
+## Public requests
 
-## Commercial Entitlement
+[PublicMenuController](../backend/app/Http/Controllers/Api/PublicMenuController.php) serves anonymous requests under `/api/v1/public/menu/{slug}` with a shared 60/minute IP limit.
 
-Online Menu is an explicit platform-plan capability named `onlineMenu`. Trial and Pro include it by default; Basic does not. System administrators can change the capability on any plan from Admin > Plans. Owner configuration and anonymous public access are both enforced by Laravel, not only hidden in the frontend. Removing entitlement returns public 404 and blocks changes without deleting menu configuration; restoring entitlement restores the existing menu.
+1. GET revalidates via ETag (`public, no-cache`, 304 on match). It exposes contact, theme, availability and nonempty active visible categories with active visible products, POS prices, units and modifiers. Omit sold-out items and tracked stock below one. Keep catalog keys public and exclude tenant/store IDs, costs, stock counts, SKU/barcode, settings and staff data.
+2. Before WhatsApp or copy, POST to `/check` under that slug with `{"lines":[{"key":"<product ULID>","quantity":2}]}`. Send 1–30 lines of 1–99 whole units. The read-only response (`no-store`) includes the requested catalog subset and `unavailable` keys after summing quantities across option variants.
+3. [The menu client](../menu/src/RequestSheet.tsx) rechecks service, recipient, currency, names, units, prices and modifier limits against fresh data. Stop on errors, closure or unresolved changes. Keep the session basket for review. Each table has a separate basket. Visits without a table keep their own basket. Compose in Arabic RTL or English LTR with Western digits. Use the table code from a QR such as `?table=A-2` only for dine-in (1–20 ASCII letters, digits or hyphens). Offer manual copy when the message exceeds 3,500 characters or the encoded `wa.me` URL exceeds 8,000.
 
-## URL And Hosting
+## Release checks
 
-- Canonical URL: `https://menu.palsync.net/{slug}`.
-- One Hostinger subdomain and SSL certificate are configured manually once.
-- Store onboarding after that is data-only; no per-store DNS or deployment.
-- `/api` on the menu host routes to the same Laravel application, keeping the menu same-origin and avoiding broad CORS permissions.
-- Per-store subdomains, custom domains, wildcard DNS, and VPS routing are deferred.
-
-## Data Contract
-
-`store_online_menus` owns public-menu configuration:
-
-- `store_id` unique and tenant-derived through authenticated settings endpoints.
-- globally unique URL-safe `slug`; immutable after first publish through normal owner APIs.
-- `enabled`, `whatsapp_number` in E.164 format, `default_locale`, `timezone`.
-- `service_modes`: any of `pickup`, `delivery`, `dine_in`.
-- bilingual menu and ordering notes.
-- store-specific appearance: primary, accent, page background, card surface, and text colors.
-- weekly schedule plus `schedule`, `open`, or `closed` availability override.
-- zero to four non-overlapping intervals per day; an empty day is closed.
-- `published_at` and timestamps.
-
-Categories and products add `menu_visible` and `menu_sort_order`. Existing POS price remains authoritative; no separate menu price exists in MVP.
-
-## API
-
-Authenticated owner endpoints:
-
-```text
-GET   /api/v1/store/online-menu
-PATCH /api/v1/store/online-menu
-```
-
-Public endpoint:
-
-```text
-GET /api/v1/public/menu/{slug}
-```
-
-The public endpoint returns only public store identity/theme, availability, service modes, visible active categories, visible active/non-sold-out products, and modifier selection data. It never returns store/tenant IDs, cost, margin, stock quantity, SKU/barcode, internal settings, user/session data, or audit data.
-
-Disabled menus, archived stores, and inactive/suspended tenants return the same JSON 404. Public traffic is independently rate-limited and responses use short cache/ETag semantics.
-
-## Availability
-
-Menu availability is independent of POS cash sessions. It is calculated from store timezone, weekly schedule, and manual override. `open` and `closed` force the state; `schedule` follows configured intervals. The public response includes a customer-safe status and next informational note, never register/session state.
-
-## Frontend
-
-A lightweight second Vite entry is built from `menu/`. It includes only public-menu API access, localization/direction, Western-digit formatting, catalog browsing, modifiers, session cart, and WhatsApp composition. It does not import POS auth, React Query business mutations, admin routes, or cash/inventory providers.
-
-Owner Store Settings includes menu configuration, store-scoped color pickers with hex inputs and live preview, publish controls, public URL, QR preview/download, and optional table QR (`?table=N`). Product/category screens expose menu visibility and ordering controls. The menu build copies the canonical main-app favicon, SVG icon, app icon, and manifest so both hosts share product identity.
-
-Social crawlers receive escaped, store-specific title, description, canonical
-URL, locale and shared preview-image metadata from the lightweight `social.php`
-wrapper. Normal customers continue to receive the static SPA. The wrapper has a
-short timeout and generic fallback so API trouble cannot expose an error page.
-
-Customer-facing wording uses “Continue on WhatsApp” and always states that the request is not confirmed until the store replies.
-
-## Validation And Limits
-
-- Slug: lowercase ASCII letters, digits, and hyphens; 3-60 characters; reserved names rejected.
-- WhatsApp: E.164 digits, stored without a leading `+` for `wa.me` composition.
-- Table identifier: optional, 1-20 safe letters/digits/hyphen.
-- Cart: maximum 30 lines, quantity 1-99, message length capped before redirect.
-- Modifier required/min/max rules enforced in the menu UI; API values remain authoritative.
-- Product image URLs are rendered defensively; no HTML from notes/descriptions is interpreted.
-- Menu colors must be six-digit hex values. Public action/header foregrounds are derived for readable contrast.
-
-## Delivery Plan
-
-1. Schema, models, public payload service, owner API, rate limiter, and backend tests.
-2. Owner controls, catalog visibility, slug publication protection, and QR download.
-3. Lightweight bilingual menu, cart, modifiers, availability, and WhatsApp handoff.
-4. Hostinger package/routing, local and production verification, documentation, commit, and deployment.
-
-## Acceptance
-
-- Backend tests prove anonymous access, disabled/suspended 404 behavior, field allow-listing, slug immutability, schedule/override behavior, and cross-store isolation.
-- Arabic RTL and English LTR use Western digits on phone layouts.
-- Required modifiers, cart totals, table QR, message encoding, closed menu, API failure, and WhatsApp fallback are tested.
-- Full existing frontend, Laravel, and Playwright gates remain green.
-- Physical phone QR-to-WhatsApp testing remains a release gate after deployment.
-
-## Implementation Record
-
-- Laravel migration/model/controllers implement owner configuration and the anonymous allow-listed menu payload.
-- Store Settings provides publication, WhatsApp, locale, availability, service-mode, schedule, note, QR download, and table-QR controls.
-- Store Settings supports closed days, split shifts, bilingual ordering instructions, and a plan-upgrade state.
-- Category and product dialogs provide explicit public-menu visibility switches.
-- `menu/` is a separate Vite app with Arabic RTL, English LTR, Western digits, product/modifier selection, bounded session cart, availability blocking, and WhatsApp request composition.
-- `npm run build:hostinger-shared` builds both `public_html/` and `menu_public_html/` packages plus the shared Laravel backend.
-- No online order record, payment, stock reservation, or implied confirmation was introduced.
-
-Production evidence: both migrations completed; API/database health is `ok`; `test-store` is published under the Pro showcase tenant; Trial/Basic/Pro entitlement defaults resolve as enabled/disabled/enabled; internal acceptance categories are excluded; unpublished or unentitled menus return JSON 404. Remaining operational evidence is broader QR-to-WhatsApp acceptance on supported Android and iOS devices.
+`npm run build:hostinger-shared` packages the separate [menu app](../menu/src/menuApi.ts) in `menu_public_html/` with shared icons, same-origin Laravel `/api` and [escaped crawler previews](../deploy/hostinger-shared/menu-social.php). One HTTPS host serves all slugs. Check `OnlineMenuApiTest`, [editor](../e2e/menu-editor.spec.ts) and [customer](../e2e/menu.spec.ts) flows, then verify general and table QR handoff on actual Android and iOS phones.

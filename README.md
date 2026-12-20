@@ -1,64 +1,15 @@
-# Arabi POS
+# عربي · Arabi POS
 
-Arabic-first, multi-store point-of-sale software for retail, food-service, and
-hybrid businesses. The app supports Arabic RTL and English LTR while rendering
-all numbers with Western digits.
+نقطة بيع وإدارة مخزون بالعربية والإنجليزية. افتح الصندوق، بع نقدًا أو بالبطاقة أو على الحساب، وراجع المبيعات والمخزون قبل إغلاق الوردية.
 
-## Status
+[دليل الكاشير](docs/PILOT_RUNBOOK.md) · [تجربة المحل](docs/UI_BILINGUAL_ACCEPTANCE.md) · [جاهزية التشغيل](docs/PRODUCTION_CHECKLIST.md)
 
-The React frontend and Laravel JSON API are implemented for the current MVP
-contract. Remote mode covers identity, tenant/store administration, catalog,
-inventory, cash sessions, POS checkout, refunds/voids, customers/debts,
-expenses, suppliers/bills, daily reports, and platform billing administration.
+## Run locally
 
-Production runtime is deployed on Hostinger and the software/CI baseline is
-green. The app is approved for demos and internal acceptance, and is ready for
-a controlled one-store pilot after the credential, monitoring, restore,
-hardware, legal, and bilingual device gates in
-`docs/PRODUCTION_CHECKLIST.md` pass. Broad client onboarding remains blocked
-until seven operating days reconcile. No Supabase is used.
+Use Node 24, Composer and PHP 8.2+ with mbstring and PDO SQLite. [Start the Laravel API and Vite](docs/LOCAL_DEVELOPMENT.md) for the [till](http://localhost:8080/login), [platform](http://localhost:8080/admin/login) and public menu. The root `.env.example` selects the separate mock demo.
 
-## Stack
+## Work on the app
 
-- React 18, Vite 7, TypeScript 5
-- Tailwind CSS 3 and shadcn/Radix primitives
-- TanStack Query, React Router, Vitest, Playwright
-- Laravel 12, Sanctum, MySQL-compatible persistence
-- Hostinger shared Web hosting: Apache/PHP per request and MySQL
-
-## Local Development
-
-The repository does not belong in XAMPP `htdocs`. Run Laravel and Vite directly;
-XAMPP is useful only for local MariaDB compatibility checks.
-
-```bash
-npm ci
-cd backend && composer install && cd ..
-npm run typecheck
-npm run lint
-npm test
-npm run test:e2e
-npm run build
-```
-
-See `docs/LOCAL_DEVELOPMENT.md` for database setup, service commands, and local
-development credentials. Mock mode remains available only when explicitly
-selected for demos/tests; production remote mode fails closed.
-
-## Architecture
-
-- UI business data is accessed only through `src/services/api`.
-- Shared contracts live in `src/types`.
-- Laravel derives tenant/store scope from the authenticated token.
-- Checkout and financial retries use transactional idempotency controls.
-- Order items and costs are immutable sale-time snapshots.
-- Direction is centralized in `src/i18n/I18nProvider.tsx`.
-- Browser preferences are scoped by tenant/store/user.
-
-Read `AGENTS.md` before changing architecture or production behavior.
-
-## Documentation
-
-Start with [`docs/README.md`](docs/README.md). It links the canonical readiness,
-roadmap, API, workflow, development, deployment, security, and acceptance
-documents. Historical implementation detail is available through Git history.
+- [Project rules](AGENTS.md) cover React, TypeScript, TanStack Query, Tailwind and shadcn/ui. Access business data through `src/services/api`. Keep contracts in `src/types` and direction in `src/i18n/I18nProvider.tsx`.
+- [Verification](docs/NEXT_SESSION.md) covers the local checks. The [hosting guide](docs/HOSTINGER_DEPLOYMENT.md) covers both sites and their shared Laravel API.
+- [Operating limits](docs/PRODUCTION_READINESS.md) and the [documentation index](docs/README.md) cover trading, release and pilot decisions.

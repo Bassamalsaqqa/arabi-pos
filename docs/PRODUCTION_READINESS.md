@@ -1,114 +1,23 @@
-# Production Readiness
+# Production readiness
 
-Last reviewed: 2026-08-16.
+Use test stores for internal acceptance. A client-data pilot requires every pre-pilot gate in the [release checklist](PRODUCTION_CHECKLIST.md). Wider onboarding requires [seven consecutive reconciled operating days](PILOT_RUNBOOK.md) and owner sign-off.
 
-## Decision
+## Runtime
 
-Arabi POS software is **ready for controlled one-store acceptance**. Starting a
-client-data pilot is not approved until the external release gates in
-`PRODUCTION_CHECKLIST.md` pass. General onboarding additionally requires the
-seven-day reconciled pilot.
+The Hostinger package targets `https://pos.palsync.net/` and `https://menu.palsync.net/{slug}`. Both use same-origin `/api/v1`. The web server invokes Laravel 12 per request outside the web roots. MySQL is authoritative. `QUEUE_CONNECTION=sync` requires no worker or persistent Node service. Production builds exclude demo services and fail closed if the API is unavailable.
 
-## Production Topology
+Sanctum identifies the merchant, tenant and selected branch. Laravel enforces staff roles, register access and operation-specific approvals. Branch switches replace the token. Platform administrators sign in separately.
 
-- React/Vite static application at `https://pos.palsync.net/`.
-- Laravel JSON API at same-origin `/api/v1`.
-- Hostinger MySQL is the durable source of truth.
-- Laravel executes per request on Hostinger shared hosting; no daemon is needed.
-- Mock mode is explicit demo/test behavior and production fails closed.
-- Supabase is not used.
+## Business rules
 
-## Implemented
+- **Till.** Open a shift, scan items, select modifiers, hold or resume a ticket and split cash, card, debt or store credit. The server calculates totals in minor units and posts payment, stock and account changes together. Only one register can claim a held ticket at a time.
+- **Returns.** Sale snapshots preserve seller, item, price and cost details. The server quotes partial refunds using the original discount and prior returns. Voids and exchanges retain links to the sale. The audit records print requests. Verify delivery on paper.
+- **Stock and accounts.** Import opening stock for new tracked items only. Record changes through movements, counts, receiving, supplier returns and transfers. Kilograms and liters allow three decimal places. Use shift reports, CSV postings and control totals to reconcile cash, customer accounts, supplier bills and expenses.
+- **Dates and billing.** Choose currency before the first posting. Branch reports use local calendar days over UTC timestamps. Platform subscriptions use Asia/Hebron and agreed monthly or yearly terms. Invoices and collections are manual. A subscription restriction pauses new trade while allowing limited recovery and closing. Account suspension blocks access.
+- **Optional services.** Plans can include a [menu](ONLINE_MENU_SPEC.md) that rechecks availability before composing a WhatsApp request. Staff confirm requests and ring up sales separately. Owner questions require store opt-in and server permission (`POS_OWNER_QUESTIONS`). Laravel reads branch sales, refunds, drawer, low stock and debtor counts without exposing customer details, changing records or calling a model provider.
 
-| Area | Status | Scope |
-|---|---|---|
-| Tenant security | DONE | Sanctum, tenant/store scope, server-driven fixed RBAC templates, registers, staff PIN, manager approvals |
-| Arabic/English | DONE | Provider-owned RTL/LTR, bilingual navigation and workflows, Western digits |
-| Store controls | DONE | Identity, logo, theme, sidebar, language, business timezone, currency, payment and receipt settings |
-| Catalog | DONE | Categories, products, modifiers, SKU/barcode, archive, import and labels |
-| Inventory | DONE | Ledger, adjustments, counts, purchasing, receiving, returns and transfers |
-| POS | DONE | Cart, modifiers, discounts, holds, cash tender, split payment and checkout |
-| Cash control | DONE | Sessions, drawer movements, close, variance and shift reporting |
-| Orders | DONE | Snapshot contracts, receipts, void, refund, partial refund and exchange |
-| Customers | DONE | Profiles, debt, aging, payments and store-credit ledger |
-| Back office | DONE | Suppliers, bills, expenses, store-local daily/range reports and CSV |
-| Platform admin | DONE | Tenants, branches, plans, subscriptions, invoices, policy and audit |
-| Deployment | DONE | Shared-host package, same-origin POS/menu routing and live health checks |
-| Receipt software | DONE | 58/80 mm layout, browser print, audited reprints and scanner diagnostics |
-| Performance and compatibility | DONE | ES2020 target, route splitting, stable vendor chunks and legacy runtime fallbacks |
-| Social sharing | DONE | Canonical Open Graph/Twitter preview plus per-store menu crawler metadata |
-| Theme quality | DONE | Accessible defaults, bounded persisted colors, contrast correction and live preview |
-| Browser security | DONE | Restrictive same-origin scripts/API CSP, HSTS, framing/plugin denial and package/live-monitor enforcement |
-| Runtime fonts | DONE | OS Arabic/Latin stacks; no third-party font fetch; package rejects external font dependencies |
+## Operating limits
 
-## Not Complete
+Sales require connectivity. There is no offline queue. Staff operate card terminals separately and confirm the outcome in POS. Printing uses the browser and OS driver. Enter final selling prices. There is no tax calculation, fiscal certification or electronic invoicing.
 
-| Area | Status | Required action |
-|---|---|---|
-| Secret hygiene | BLOCKED | Rotate all setup credentials before client data is accepted |
-| Synthetic monitoring | BLOCKED | Six checks pass live on demand; use an external monitor because paid GitHub scheduling is intentionally paused |
-| Hosted CI | PAUSED | Automatic triggers are disabled while Actions billing is unavailable; local gates are authoritative |
-| Alert ownership | BLOCKED | Prove notification delivery and assign primary/backup escalation owners |
-| Disaster recovery | BLOCKED | Backup and guarded restore tooling are tested; configure off-host scheduling and complete real isolated restore plus rollback drills |
-| Physical acceptance | BLOCKED | Certify target tablet, scanner, printer, labels and cash drawer |
-| Legal/accounting | BLOCKED | Confirm local receipt, tax and fiscal obligations with an accountant |
-| Pilot evidence | BLOCKED | One store, every shift reconciled for seven consecutive operating days |
-
-## Deliberate MVP Boundaries
-
-- Card records bookkeeping tender only; it does not authorize a card terminal.
-- Prices are tax-inclusive/tax-neutral; there is no tax engine or e-invoicing.
-- Writes are blocked offline; there is no financial replay queue.
-- Printing uses the browser and OS driver, not silent/raw ESC/POS.
-- No recipes/ingredient depletion, KDS, tables, delivery, tips, scale integration,
-  loyalty, gift cards, advanced promotions, or independent inventory variants.
-
-Ingredient inventory and kitchen workflow are the highest-value next product
-scope for pizza and sandwich businesses. They are not required for a packaged-
-goods kiosk pilot.
-
-## Verified Baseline
-
-Latest complete checkpoint:
-
-- Deployed source checkpoint: `9ed1947` (Hostinger, 2026-08-16; compatible
-  dependency refresh plus self-contained POS/menu font rendering and tightened
-  CSP). Backend `REVISION` matches the checkpoint.
-
-- Frontend and menu strict TypeScript passed.
-- Vitest: 80 tests passed; 8 recovery/production-monitor tests passed,
-  including guarded empty-target import and production-target refusal.
-- ESLint: zero errors and zero warnings; reviewed provider and UI primitive
-  exports use narrow rule exceptions while feature code remains checked.
-- Production build passed; the latest Hostinger package is deployed.
-- Laravel SQLite: 86 passed tests and 878 assertions with one intentional MySQL-only skip.
-- Local MariaDB 10.4: 86 passed tests/878 assertions plus the separately
-  isolated process-concurrency checkout test/5 assertions.
-- GitHub MySQL 8.4: transaction-isolated suite and process-concurrency checkout
-  suite both passed.
-- Eleven real-API Playwright workflows passed, including persisted
-  theme/timezone controls, enforced role capability display, register lifecycle,
-  and Arabic/English phone/tablet overflow checks.
-- Live health/database, JSON 404, SPA routing, authentication, settings and
-  public-menu routing checks passed. All six anonymous surfaces retain CSP,
-  HSTS and `nosniff`; POS browser execution produced no CSP, page, or
-  failed-resource errors. Deployed HTML, CSS, and CSP contain no font-CDN URL.
-- The deployed transactional path passed a controlled Acceptance Branch sale:
-  register selection, fresh cash session, receipt `R-000001`, server-priced
-  1 ILS cash checkout, stock decrement from 10 to 9, session reporting, exact
-  101 ILS close, zero variance, persisted receipt, and no dangling open session.
-- npm and Composer audits report zero advisories. The production build has no
-  oversized-chunk warning; its former monolithic entry is split into cacheable
-  React, UI, query, route and feature chunks.
-- Compatible August maintenance updates pass the full SQLite, MariaDB 10.4,
-  browser and package matrix; major React/Vite/Tailwind/Zod migrations remain
-  intentionally outside this production checkpoint.
-- GitHub Actions run `30739467844` passed frontend, SQLite backend, MySQL
-  backend, and E2E jobs at checkpoint `24ddb89`. Runs `31935320500` and
-  `31935320530`, followed by `31935780130` and `31935780038`, were refused
-  before job startup due to account billing/spending limits; they are not code
-  failures.
-
-Use `PRODUCTION_CHECKLIST.md` for current release gates and
-`UI_BILINGUAL_ACCEPTANCE.md` for visual/device acceptance. Use
-`PILOT_RUNBOOK.md` to collect the final seven-day operating evidence.
+See [domain workflows](DOMAIN_WORKFLOWS.md), the [API contract](API_CONTRACT.md) and [roadmap](ROADMAP.md) for procedures and remaining decisions.

@@ -1,52 +1,33 @@
-# Controlled Store Pilot
+# دليل الكاشير السريع
 
-Use this runbook only after every prerequisite marked before-pilot in
-`PRODUCTION_CHECKLIST.md` passes. The objective is seven consecutive operating
-days with traceable opening, trading, closing, and reconciliation evidence.
+**إذا مش متأكد إنّ الدفعة تمّت، وقّف ونادِ المسؤول. لا تقبض ولا ترجّع المصاري مرّتين.**
 
-## Before Day One
+- **أول الوردية** تأكّد من اسمك والفرع والجهاز. من **الصندوق** اختار **فتح جلسة صندوق**. عدّ الفِكّة مع زميلك وسجّلها، حتى لو صفر.
+- **البيع** امسح الباركود أو اضغط عالصنف. راجع الكمية و**المطلوب**. اكتب قديش قبضت في **استلمت** أو اختار **بالضبط**. الحساب 3.00 شيكل وقبضت 10.00؟ لازم تشوف 7.00 عند **رجّع للزبون**. اضغط **إتمام البيع** مرّة واستنّى الإيصال.
+- **الزبون راجع بعد شوي؟** قبل الدفع اختار **تعليق**. رجّع الفاتورة من **المعلّقة**. خلص الورق بعد البيع؟ من **الفواتير** اختار **إعادة الطباعة** لنفس الإيصال.
+- **بطاقة** من **طرق أخرى** اختار **بطاقة** وطابق المبلغ بالشيكل عالجهاز. بعد القبول بس، اكتب المرجع إن وُجد، أكّد القبول واضغط **تسجيل الدفعة** ثم **إتمام البيع**. علّق الجهاز؟ راجع سجلّه مع المسؤول قبل ما تقبض بأي طريقة.
+- **قطع النت؟** خليك عالجهاز نفسه. إذا البطاقة انقبلت وظهر **مراجعة الفاتورة**، اختاره وكمّل بس يرجع النت. إذا ظهر **بانتظار تأكيد البيع**، اختار **التحقق من البيع** بعد رجوع النت. طلع الإيصال؟ خلص البيع. إذا ما لقاه وظهر **إعادة إرسال البيع نفسه**، طابق الدفعة واختاره. لا تعمل فاتورة جديدة.
+- **مرتجع** من **الفواتير** لاقي الإيصال واختار **إرجاع**. حدّد الكمية والسبب وحالة الصنف، مثل **إعادة للمخزون** أو **تالف**. راجع المبلغ بعد الخصم وطريقة الردّ والموافقة المطلوبة. للبطاقة تأكّد من الردّ عالجهاز قبل **تأكيد المرتجع**.
+- **آخر الوردية** سوّي الدفعات والفواتير المعلّقة. من **الصندوق** اختار **إغلاق الجلسة**. عدّ اللي بالدرج وسجّله حتى لو 0.00. في فرق؟ عدّ كمان مرّة وسجّل السبب مع المسؤول. ما تضيف حركة عشان يزبط الحساب.
 
-1. Rotate setup credentials and record named primary/backup incident owners.
-2. Prove external monitoring alerts and one off-host backup restore.
-3. Certify the actual tablet, scanner, receipt printer, and cash drawer.
-4. Obtain required local tax, receipt, privacy, and retention sign-off.
-5. Set the store business timezone before the first transaction. Do not change
-   it during the pilot; sales, expenses, reports, and overdue dates use this
-   timezone while persisted timestamps remain UTC.
-6. Confirm store identity, currency, payment methods, receipt details, users,
-   permissions, opening stock, suppliers, and customer balances.
+## One supervised shop · real money on hold
 
-## Daily Procedure
+One fixed-price online counter, one shared branch drawer, working fallback till. If outage sales are essential, defer until a separate offline trial proves durable replay, conflict handling, closure and approved provisional receipts.
 
-1. Confirm API/database health and no unresolved alert or previous open session.
-2. Open the assigned register with a witnessed opening cash count.
-3. Exercise normal cash/card/debt sales, modifiers, hold/resume, receipts, and
-   inventory movements. Record any exceptional void, refund, expense, payout,
-   debt payment, or stock adjustment with its business reason.
-4. Before close, resolve held tickets and review receipt sequence, tender totals,
-   refunds, voids, expenses, debts, negative stock, and integration incidents.
-5. Count the drawer, close the session, and reconcile expected versus counted
-   cash. A variance requires a written explanation and owner sign-off.
-6. Export or capture the shift and daily reports, confirm the off-host backup and
-   monitoring checks, then record the evidence privately without customer PII.
+**Before trading** pass all pre-pilot [release gates](PRODUCTION_CHECKLIST.md) and [device and operator checks](UI_BILINGUAL_ACCEPTANCE.md). Rotate setup credentials and secrets before client data. Prove seven external checks, alerts to named primary/backup responders, scheduled encrypted off-host backup, isolated restore and rollback. Obtain written local privacy, retention and tax sign-off against actual prints, covering merchant status, numbering, fields, timing and adjustments. Separate platform invoices.
 
-## Stop Conditions
+Verify branch identity, receipts, ILS, tenders, users, permissions, opening stock, suppliers and customer balances. Fix the business timezone (normally `Asia/Hebron`) before trading. UTC records use local days for sales, expenses, reports and overdue dates.
 
-Stop trading on the pilot tenant and escalate when any of these remains
-unexplained: tenant data exposure, duplicate/missing receipt, incorrect total or
-change, unreconciled cash, duplicated write after retry, corrupt inventory,
-failed backup, unavailable API/database, or inability to reproduce a refund or
-void audit trail. Fixing a severity-one financial, security, or tenant-isolation
-defect restarts the seven-day evidence window.
+**Daily** require a healthy API/database, no unresolved alerts and no open prior shift. Witness opening cash on the assigned register. Trace cash/card/account sales, modifiers, holds, receipts and stock movements. Log reasons and documents for voids, refunds, expenses, payouts, debt payments and stock adjustments. Resolve holds and pending payments. Check receipt sequence, voids, refunds, terminal batch by reference, debts, negative stock and integration incidents.
 
-## Evidence Record
+**Expected drawer** = opening + cash sales after change + cash collections + pay-ins − cash refunds − cash expenses − supplier cash payments − safe drops − payouts. Count each once. Compare actual cash, explain every variance in writing and obtain owner approval.
 
-Keep the following outside the repository in an access-controlled location:
+**Stop and escalate** for tenant exposure, missing/duplicate receipts or writes, wrong totals/change, unexplained cash or stock, missing refund/void audit, failed backup or API/database outage. Preserve the original device. Match receipt, drawer and terminal. Use **Check sale** before **Retry the same sale**. **Review tickets on this device** records a review only. Never repeat uncertain payments on the fallback till.
 
-| Day | Date | Register/shift | Opening/closing evidence | Variance | Exceptions resolved | Backup/monitor green | Owner sign-off |
-|---|---|---|---|---|---|---|---|
-| 1-7 |  |  |  |  |  |  |  |
+**Private log** — save reports and verify backup and monitoring daily. Keep one restricted row per day outside Git, without customer data.
 
-General onboarding is approved only when all seven rows are complete, no stop
-condition remains open, and the final owner review confirms money, stock,
-receipts, and audit history agree.
+| Day/date | Register/shift | Witnessed open, close and shift/daily reports | Variance/reason | Exceptions resolved | Backup/monitor | Owner sign-off |
+|---|---|---|---|---|---|---|
+| 1–7 | | | | | | |
+
+Restart after any severity-one financial, security or tenant-isolation fix. General onboarding requires seven consecutive reconciled days, seven signed rows, no open stop condition and final owner agreement on money, stock, receipts and audit history.

@@ -1,81 +1,42 @@
-# Production Monitoring
+# Production monitoring
 
-Updated: 2026-08-16.
+`npm run check:production-health` runs seven anonymous GET checks in parallel.
+Each request has a 15-second timeout and one retry after two seconds. Each
+response must match its status, content type, CSP, HSTS and `nosniff` checks.
 
-## Automated Checks
+1. POS `/api/v1/health` returns API and database status `ok` and version 1.
+2. POS `/` serves the React shell.
+3. POS `/products` serves the shell on a direct visit.
+4. POS `/api/monitoring-not-found` returns JSON 404 with code `not_found`.
+5. Menu `/{slug}` serves the React shell.
+6. **Published menu API contract** checks the legacy cache key
+   `/api/v1/public/menu/{slug}?contract=2026-08` for the expected slug,
+   store name and a nonempty categories array.
+7. **Browser menu API contract** checks `/api/v1/public/menu/{slug}` without
+   a query. It also requires currency, a primary theme color, a nonempty
+   service mode list, a WhatsApp number, boolean `availability.isOpen`
+   and a products array per category with at least one visible priced item overall.
 
-GitHub workflow `.github/workflows/production-health.yml` is available on
-manual dispatch only while Actions billing is unavailable. It executes `npm run check:production-health`
-with a 15-second request timeout and one bounded retry. Checks run in parallel
-and fail closed.
+Both menu APIs must return JSON 200 independently. Closed hours are valid. Use a populated smoke fixture even though
+the merchant can publish an empty catalog. The checks never submit a basket or contact WhatsApp.
+Set `POS_BASE_URL`, `MENU_BASE_URL` and `MENU_SMOKE_SLUG` for the target.
+Use a stable, published, non-client fixture on an eligible plan. A disabled
+or suspended fixture returns 404 and fails. For POS-only deployments,
+monitor checks 1–4 separately and record menu coverage as unavailable.
 
-Current operational status: **blocked** until an independent scheduled monitor
-and alert owner are configured. The script itself passes against production.
-Do not treat a manual GitHub run or an operator laptop as continuous monitoring.
+## Operations
 
-The monitor validates:
+The GitHub workflow is manual. Continuous monitoring remains **blocked**
+until an external schedule and tested alerts reach primary and backup owners.
+Keep escalation contacts private. Review failures immediately and Laravel
+logs daily during the pilot.
 
-1. POS API and MySQL health contract at `/api/v1/health`.
-2. POS root React application shell.
-3. POS `/products` deep-link fallback.
-4. JSON `not_found` behavior for unknown `/api/*` routes.
-5. Published menu React application shell.
-6. Published menu API slug, store identity, and non-empty visible catalog.
+Confirm failures from another network. Check Hostinger status, DNS/TLS,
+disk and PHP logs. If database health fails, stop financial writes and put
+Laravel in maintenance mode. Follow [rollback](HOSTINGER_DEPLOYMENT.md#recovery)
+for release regressions or [isolated restore](DISASTER_RECOVERY.md) for
+data loss. Preserve evidence and avoid blind schema reversals. Before
+reopening, rerun checks and verify an acceptance transaction.
 
-Every response must also retain the reviewed Content Security Policy, HSTS,
-`nosniff`, self-only scripts, disabled plugins, and framing protection. A
-missing or weakened browser boundary fails the monitor after one bounded retry.
-The public-menu request uses the same contract-version cache key as the menu
-frontend so the monitor validates the representation clients actually consume.
-
-HTTPS certificate validity, DNS, redirects, HTTP status, content type, and the
-minimum response contract are exercised by the same requests. The workflow has
-read-only repository permissions and contains no production credentials.
-
-Run the identical monitor locally:
-
-```bash
-npm run check:production-health
-```
-
-Override `POS_BASE_URL`, `MENU_BASE_URL`, or `MENU_SMOKE_SLUG` only for an
-intentional environment. The menu slug must remain a published, stable,
-non-client acceptance fixture with at least one visible category.
-
-## Alert Ownership
-
-Before accepting client data, the operator must:
-
-1. Configure an external HTTPS monitor to run the six checks or equivalent.
-2. Subscribe named primary and backup owners to failure notifications.
-3. Prove delivery with an intentionally failing test monitor.
-4. Record the primary owner, backup owner, and escalation contact outside the
-   public repository.
-5. Review failed runs immediately and Laravel `storage/logs` at least daily
-   during the pilot.
-
-Do not commit personal phone numbers, email addresses, tokens, or Hostinger
-credentials to encode ownership.
-
-## Incident Runbook
-
-1. Confirm the failure from another network and open the failed workflow step.
-2. Check Hostinger service status, DNS/TLS, disk quota, and PHP error logs.
-3. Run `/api/v1/health`; if database health fails, stop financial writes and
-   place Laravel in maintenance mode.
-4. For a release regression, follow `HOSTINGER_QUICK_UPDATE.md` and restore the
-   previous known-good code package. Never reverse schema blindly.
-5. For database loss or corruption, preserve evidence and follow the isolated
-   restore procedure in `HOSTINGER_DEPLOYMENT.md`.
-6. After recovery, rerun the workflow and one acceptance transaction before
-   reopening the store.
-
-## Limits
-
-- GitHub Actions is not currently an automatic monitoring or CI dependency.
-- This is availability and contract monitoring, not full observability. It does
-  not replace Hostinger resource alerts, centralized logs, backup checks, or
-  business reconciliation.
-- A green anonymous monitor does not prove authenticated checkout, browser CSP
-  rendering, or hardware;
-  those remain covered by CI, acceptance tests, and the pilot checklist.
+Anonymous probes cannot verify browser rendering, checkout, hardware,
+backup recovery or reconciliation.
