@@ -70,6 +70,62 @@ async function inspect(page: Page, name: string) {
 }
 
 for (const locale of ["ar", "en"] as const) {
+  test("same-tab baskets stay separate for each table and the plain menu · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { address, slug } = await menuFixture(request, locale);
+    const { urls } = await intercept(page);
+    await page.setViewportSize({ width: 360, height: 740 });
+    const water = ar ? "مياه معدنية" : "Spring water";
+    const tea = ar ? "شاي بالميرمية" : "Sage tea";
+    const juice = ar ? "عصير برتقال" : "Orange juice";
+    const delivery = ar ? "توصيل" : "Delivery";
+    const table = ar ? "طاولة " : "Table ";
+    const cart = page.getByRole("button", { name: ar ? /مراجعة الطلب/ : /Review request/ });
+    const dialog = page.getByRole("dialog");
+    const visitEmpty = async (code: string) => {
+      await page.goto(address + "?table=" + code);
+      await expect(page.getByText(table + code, { exact: true })).toBeVisible();
+      await expect(cart).toHaveCount(0);
+    };
+    const add = async (name: string) => {
+      await page.getByRole("button", { name }).click();
+      await dialog.getByRole("button", { name: ar ? /أضف للطلب/ : /Add to request/ }).click();
+      await expect(cart).toContainText("(1)");
+    };
+    const review = async (method: string, item: string) => {
+      await cart.click();
+      await expect(dialog).toContainText(method);
+      await expect(dialog.getByRole("article")).toHaveCount(1);
+      await expect(dialog.getByRole("article")).toContainText(item);
+    };
+
+    await page.goto(address);
+    await page.getByRole("button", { name: delivery, exact: true }).click();
+    await add(water);
+    await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), "request." + slug)).toContain(water);
+    await visitEmpty("12");
+    await add(tea);
+    await visitEmpty("13");
+    await add(juice);
+    await page.reload();
+    await review(table + "13", juice);
+    await dialog.getByRole("button", { name: /WhatsApp|واتساب/ }).click();
+    await expect.poll(() => urls.length).toBe(1);
+    const message = urls[0].searchParams.get("text");
+    expect(message).toContain(table + "13");
+    expect(message).toContain(juice);
+    expect(message).not.toContain(tea);
+    expect(message).not.toContain(water);
+    await dialog.getByRole("button", { name: (ar ? "حذف " : "Remove ") + juice }).click();
+    await expect(cart).toHaveCount(0);
+
+    await page.goto(address + "?table=١٢");
+    await review(table + "12", tea);
+    await page.goto(address);
+    await review(delivery, water);
+    await visitEmpty("13");
+  });
+
   test("public menu checks modifiers, table, locale, total and request only · " + locale, async ({ page, request }) => {
     const ar = locale === "ar";
     const { address, slug, ledger } = await menuFixture(request, locale);

@@ -10,6 +10,9 @@ import { menuTheme } from "../../src/utils/menuTheme";
 
 const slug = location.pathname.split("/").filter(Boolean)[0] ?? "";
 const table = safeTableCode(new URLSearchParams(location.search).get("table"));
+const serviceKey = "service." + slug + "." + (table ?? "");
+// Keep the original key for visits without a table. Never copy it into a table request.
+const requestKey = "request." + slug + (table ? "." + table : "");
 const preference = (key: string) => {
   try { return localStorage.getItem(key); } catch { return null; }
 };
@@ -19,7 +22,7 @@ const remember = (key: string, value: string) => {
 
 function initialService(menu: Menu) {
   try {
-    const saved = sessionStorage.getItem("service." + slug + "." + (table ?? ""));
+    const saved = sessionStorage.getItem(serviceKey);
     const choice = menu.serviceModes.find(mode => mode === saved);
     if (choice) return choice;
   } catch { /* Use the table or shop default. */ }
@@ -28,7 +31,7 @@ function initialService(menu: Menu) {
 
 function savedRequest(): Line[] {
   try {
-    const rows: Line[] = JSON.parse(sessionStorage.getItem("request." + slug) || "[]");
+    const rows: Line[] = JSON.parse(sessionStorage.getItem(requestKey) || "[]");
     if (Array.isArray(rows) && rows.length <= lineLimit && rows.every(row => row?.product?.key && row.product.name
       && row.id && Array.isArray(row.choices) && row.choices.every(choice => typeof choice.name === "string")
       && typeof row.product.name === "string" && validLine(row))) return rows;
@@ -127,12 +130,11 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
 
   useEffect(() => {
     try {
-      const serviceKey = "service." + slug + "." + (table ?? "");
       if (lines.length) {
-        sessionStorage.setItem("request." + slug, JSON.stringify(lines));
+        sessionStorage.setItem(requestKey, JSON.stringify(lines));
         sessionStorage.setItem(serviceKey, mode);
       } else {
-        sessionStorage.removeItem("request." + slug);
+        sessionStorage.removeItem(requestKey);
         sessionStorage.removeItem(serviceKey);
       }
     } catch { /* Retain the live in-memory request. */ }
