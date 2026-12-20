@@ -41,12 +41,16 @@ class MysqlConcurrentCheckoutTest extends TestCase
 {
     use DatabaseTruncation;
 
-    public function test_concurrent_duplicate_checkout_commits_once(): void
+    protected function beforeTruncatingDatabase(): void
     {
+        // A skipped race must not flag a temporary SQLite connection as migrated.
         if (config('database.default') !== 'mysql') {
             $this->markTestSkipped('MySQL-only concurrency test.');
         }
+    }
 
+    public function test_concurrent_duplicate_checkout_commits_once(): void
+    {
         [$store, $user, $session, $product] = $this->fixture();
         $input = [
             'cashSessionId' => $session->id,
@@ -69,9 +73,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_two_independent_tills_cannot_sell_the_last_unit(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MySQL-only concurrency test.');
-        }
         [$store, $user, $session, $product] = $this->fixture();
         $product->update(['stock_qty' => 1]);
         $input = [
@@ -99,9 +100,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_concurrent_claims_reserve_the_hold_once(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MySQL-only concurrency test.');
-        }
         [$store, $user] = $this->fixture();
         $held = HeldOrder::create(['store_id' => $store->id, 'held_by_user_id' => $user->id, 'ticket_label' => 'H-1',
             'payment_method' => 'cash', 'subtotal' => 10, 'total' => 10, 'discount' => 0, 'status' => 'active']);
@@ -127,9 +125,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_two_managers_approving_a_physical_count_apply_one_correction(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MySQL-only concurrency test.');
-        }
         [$store, $user, , $product] = $this->fixture();
         $count = $store->stockCounts()->create(['name' => 'Count', 'type' => 'full', 'status' => 'review', 'review_version' => 1]);
         $count->items()->create([
@@ -155,9 +150,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_concurrent_payment_and_supplier_return_share_the_same_outstanding_balance(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MySQL-only concurrency test.');
-        }
         [$store,$user,,$product] = $this->fixture();
         $supplier = $store->suppliers()->create(['name' => 'Supplier']);
         $order = $store->purchaseOrders()->create(['supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'created_by_user_id' => $user->id, 'status' => 'received', 'order_number' => 'PO-000001']);
@@ -196,9 +188,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_supplier_totals_read_one_snapshot_during_credit_application(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MySQL-only concurrency test.');
-        }
         [$store,$user] = $this->fixture();
         $supplier = $store->suppliers()->create(['name' => 'Supplier']);
         $bill = $store->supplierBills()->create(['supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'total_amount' => 40, 'paid_amount' => 0, 'remaining_amount' => 40, 'status' => 'unpaid']);
@@ -234,9 +223,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_discrepancy_and_receipt_cannot_both_take_the_last_units_in_transit(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MySQL-only concurrency test.');
-        }
         [$source,$user,,$product] = $this->fixture();
         $destination = Store::create(['tenant_id' => $source->tenant_id, 'name' => 'Second', 'currency' => 'ILS']);
         $user->stores()->attach($destination->id, ['role' => 'manager']);
@@ -272,9 +258,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_drawer_reads_a_single_snapshot_while_a_cashier_commits(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MySQL-only concurrency test.');
-        }
         [$store, $user, $session, $product] = $this->fixture();
         $input = [
             'cashSessionId' => $session->id,
@@ -333,9 +316,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_waiting_receiver_reads_the_latest_resolution_even_from_an_older_transaction_snapshot(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MariaDB row-lock test.');
-        }
         [$source,$user,,$product] = $this->fixture();
         $destination = Store::create(['tenant_id' => $source->tenant_id, 'name' => 'Second', 'currency' => 'ILS']);
         $user->stores()->attach($destination->id, ['role' => 'manager']);
@@ -373,9 +353,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_lock_timeout_during_return_cannot_commit_a_partial_receipt(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MariaDB row-lock test.');
-        }
         [$store, $user, $session, $product] = $this->fixture();
         $token = $user->createToken('register', ['pos.sell', 'pos.refund', 'store:'.$store->id])->plainTextToken;
         $sale = $this->withToken($token)->postJson('/api/v1/orders', [
@@ -421,9 +398,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
     #[DataProvider('closingOrder')]
     public function test_cash_collection_and_drawer_close_have_one_consistent_order(bool $collectFirst): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MariaDB row-lock test.');
-        }
         [$store,$user,$session] = $this->fixture();
         $customer = $store->customers()->create(['name' => 'Shopper', 'total_debt' => 20, 'active' => true]);
         $token = $user->createToken('desk', ['pos.sell', 'expenses.write', 'store:'.$store->id])->plainTextToken;
@@ -464,9 +438,6 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_two_tills_can_never_both_receive_permission_to_return_the_same_collection(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MariaDB row-lock test.');
-        }
         [$store, $user, $session] = $this->fixture();
         $customer = $store->customers()->create(['name' => 'Customer', 'total_debt' => 10, 'active' => true]);
         $abilities = ['pos.sell', 'expenses.write', 'store:'.$store->id];

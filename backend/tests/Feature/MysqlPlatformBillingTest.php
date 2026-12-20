@@ -21,11 +21,16 @@ class MysqlPlatformBillingTest extends TestCase
 {
     use DatabaseTruncation;
 
+    protected function beforeTruncatingDatabase(): void
+    {
+        // A skipped race must not flag a temporary SQLite connection as migrated.
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MySQL-only concurrency test.');
+        }
+    }
+
     public function test_independent_administrators_cannot_double_invoice_or_pay_and_void_together(): void
     {
-        if (config('database.default') !== 'mysql') {
-            $this->markTestSkipped('MariaDB row-lock test.');
-        }
         $admin = fn (string $name) => PlatformAdmin::create(['name' => $name, 'email' => $name.'@example.test',
             'password' => 'test-only', 'active' => true])->id;
         $a = $admin('First');
