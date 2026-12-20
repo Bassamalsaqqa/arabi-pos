@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\PlatformAdmin;
 use App\Models\PlatformInvoice;
+use App\Models\PlatformInvoiceEvent;
 use App\Models\PlatformPlan;
 use App\Models\PlatformSubscription;
 use App\Models\Tenant;
@@ -227,5 +228,39 @@ class PlatformInvoiceTest extends TestCase
         Auth::forgetGuards();
         $this->invoice()->assertForbidden();
         $this->assertDatabaseCount('platform_invoices', 0);
+    }
+
+    public function test_one_unreversed_bank_transfer_cannot_pay_two_invoices(): void
+    {
+        $first = $this->invoice()->assertCreated()->json('data.id');
+        $next = $this->invoice(['periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31'], 'feb')->assertCreated()->json('data.id');
+        $this->pay($first)->assertOk();
+        $this->pay($next, ['paymentReference' => ' bank-2028-12 '], 'second')->assertUnprocessable();
+        $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.collected', 99);
+        $this->write('reverse-it', "invoices/{$first}/reverse-payment", ['revision' => 2, 'reason' => 'Wrong invoice'])->assertOk();
+        $this->pay($next, [], 'correct')->assertOk();
+        $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.collected', 99);
+    }
+
+    public function test_legacy_impossible_dates_stay_visible_and_never_become_collections_on_their_own(): void
+    {
+        $first = $this->invoice()->assertCreated()->json('data.id');
+        $second = $this->invoice(['periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31'], 'feb')->assertCreated()->json('data.id');
+        PlatformInvoiceEvent::query()->delete();
+        PlatformInvoice::whereKey($first)->update(['terms_version' => null, 'paid_at' => '2028-02-05', 'status' => 'paid']);
+        PlatformInvoice::whereKey($second)->update(['terms_version' => null, 'paid_at' => '2028-01-01', 'status' => 'paid']);
+        $migration = require database_path('migrations/2026_12_20_170300_preserve_platform_terms_and_collections.php');
+        $migration->importCollections();
+        $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()
+            ->assertJsonPath('data.unknownInvoices', 2)->assertJsonPath('data.collected', 0);
+        $this->travelTo(CarbonImmutable::parse('2028-02-15'));
+        $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()
+            ->assertJsonPath('data.unknownInvoices', 2)->assertJsonPath('data.collected', 0);
+        $this->getJson(self::API.'invoices/'.$first)->assertOk()->assertJsonPath('data.collectionReview', true)
+            ->assertJsonPath('data.paidAt', '2028-02-05')->assertJsonPath('data.events.0.kind', 'payment_review');
+        $this->write('wrong-date', "invoices/{$first}/reverse-payment", ['revision' => 1, 'reason' => 'Date not confirmed'])
+            ->assertOk()->assertJsonPath('data.collectionReview', false);
+        $this->pay($first, ['revision' => 2, 'paidAt' => '2028-02-07'])->assertOk();
+        $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.unknownInvoices', 1)->assertJsonPath('data.collected', 99);
     }
 }

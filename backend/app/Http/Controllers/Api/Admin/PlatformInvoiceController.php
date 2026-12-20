@@ -26,7 +26,7 @@ final class PlatformInvoiceController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = PlatformInvoice::orderByDesc('issued_at')->orderByDesc('id');
+        $query = PlatformInvoice::withExists(['events as recorded_payment' => fn ($q) => $q->where('kind', 'payment')])->orderByDesc('issued_at')->orderByDesc('id');
         $conflicts = InvoiceLedger::conflicts();
         $status = $request->query('status');
         if (in_array($status, InvoiceLedger::RECEIVABLES, true)) {
@@ -116,6 +116,7 @@ final class PlatformInvoiceController extends Controller
             'amount' => (float) $invoice->amount, 'currency' => $invoice->currency, 'status' => $status,
             'periodStart' => $invoice->service_from, 'periodEnd' => $invoice->service_until, 'dueDate' => $invoice->due_on,
             'issuedAt' => $invoice->issued_at->toISOString(), 'paidAt' => BillingCalendar::date($invoice->paid_at),
+            'collectionReview' => $status === 'paid' && ! ($invoice->recorded_payment ?? $invoice->events->contains('kind', 'payment')),
             'paymentMethod' => $invoice->payment_method, 'planId' => $invoice->plan_id, 'planName' => $invoice->plan_name,
             'planNameAr' => $invoice->plan_name_ar, 'termsVersion' => $invoice->terms_version,
             'billingInterval' => $invoice->billing_interval, 'rate' => $invoice->rate === null ? null : (float) $invoice->rate,

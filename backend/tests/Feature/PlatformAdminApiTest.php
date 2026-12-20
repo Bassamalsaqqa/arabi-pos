@@ -347,7 +347,22 @@ class PlatformAdminApiTest extends TestCase
             'name' => 'New Shop', 'companyCode' => 'new-shop', 'ownerName' => 'New Owner',
             'ownerUsername' => 'owner', 'ownerEmail' => 'owner@new-shop.test',
             'ownerPassword' => 'owner-password', 'branchName' => 'Main branch',
-            'plan' => 'trial', 'status' => 'active', 'city' => 'Ramallah',
+            'plan' => 'trial', 'status' => 'active', 'city' => 'Ramallah', 'billingInterval' => 'monthly', 'rate' => 0,
         ];
+    }
+
+    public function test_active_onboarding_requires_explicit_terms_and_rejects_unhandled_status_fields(): void
+    {
+        $token = $this->adminToken();
+        $create = fn (array $input) => $this->withToken($token)->postJson('/api/v1/admin/tenants', $input);
+        $shop = ['plan' => 'pro', 'status' => 'active'] + $this->tenantPayload();
+        unset($shop['billingInterval'], $shop['rate']);
+        $create($shop)->assertUnprocessable();
+        $create($shop + ['billingInterval' => 'monthly', 'rate' => 98])->assertUnprocessable();
+        $current = $shop + ['billingInterval' => 'monthly', 'rate' => 99];
+        $create($current + ['billingStatus' => 'paused'])->assertUnprocessable();
+        $this->assertDatabaseCount('tenants', 0);
+        $create($current)->assertCreated();
+        $this->assertDatabaseHas('platform_subscriptions', ['rate' => 99, 'billing_interval' => 'monthly']);
     }
 }

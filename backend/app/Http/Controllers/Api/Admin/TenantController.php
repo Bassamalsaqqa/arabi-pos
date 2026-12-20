@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CatalogPresetService;
+use App\Support\Money;
 use App\Support\PasswordPolicy;
 use App\Support\PlatformAction;
 use App\Support\PlatformBillingService;
@@ -58,7 +59,9 @@ class TenantController extends Controller
                     'ownerPassword' => ['required', 'string', $passwords->rule(), 'max:255'],
                     'plan' => ['sometimes', Rule::in(['trial', 'basic', 'pro'])],
                     'status' => ['sometimes', Rule::in(['trial', 'active'])],
-                    'billingInterval' => ['sometimes', Rule::in(['monthly', 'yearly'])],
+                    'billingInterval' => ['required_if:status,active', Rule::in(['monthly', 'yearly'])],
+                    'rate' => ['required_if:status,active', 'numeric', Money::AMOUNT, 'min:0'],
+                    'billingStatus' => ['missing'], 'currency' => ['sometimes', 'in:ILS'],
                     'city' => ['nullable', 'string', 'max:80'],
                     ...$this->branchRules('branchName'),
                 ]);
@@ -67,7 +70,7 @@ class TenantController extends Controller
                     'owner_name' => $data['ownerName'], 'owner_email' => $data['ownerEmail'],
                     'city' => $data['city'] ?? null, 'plan' => $data['plan'] ?? 'trial', 'status' => $data['status'] ?? 'trial',
                 ]);
-                $billing->initialSubscription($tenant, $data['billingInterval'] ?? 'monthly');
+                $billing->initialSubscription($tenant, $data['billingInterval'] ?? 'monthly', $data['rate'] ?? null);
                 $owner = $tenant->users()->create([
                     'name' => $data['ownerName'], 'username' => $data['ownerUsername'], 'email' => $data['ownerEmail'],
                     'password' => $data['ownerPassword'], 'active' => true,

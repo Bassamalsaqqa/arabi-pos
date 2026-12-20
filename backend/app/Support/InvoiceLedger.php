@@ -118,6 +118,13 @@ final class InvoiceLedger
             || self::conflicts()->whereKey($invoice->id)->lockForUpdate()->first()) {
             $this->reject('periodStart', 'Resolve the conflicting service period first.');
         }
+        // The tenant lock also serializes two different invoices paid from the same bank transfer.
+        if ($input['paymentMethod'] === 'bank' && PlatformInvoice::where('tenant_id', $invoice->tenant_id)
+            ->whereIn('status', ['paid', 'refunded'])->where('payment_method', 'bank')
+            ->whereRaw('LOWER(payment_reference) = ?', [mb_strtolower($input['paymentReference'])])
+            ->lockForUpdate()->first()) {
+            $this->reject('paymentReference', 'This transfer was already recorded for this company.');
+        }
         $paid = BillingCalendar::day($input['paidAt']);
         if ($input['paidAt'] < BillingCalendar::date($invoice->issued_at) || $paid->gt(BillingCalendar::today())) {
             $this->reject('paidAt', 'Payment must fall between issue day and today.');
@@ -136,6 +143,14 @@ final class InvoiceLedger
         }
         $payment = PlatformInvoiceEvent::where('invoice_id', $invoice->id)->where('kind', 'payment')
             ->orderByDesc('revision')->lockForUpdate()->first();
+        if (! $payment && ! $refund && $invoice->revision === 1 && $invoice->terms_version === null) {
+            // A disputed legacy date was never counted. Retain its evidence without posting a negative collection.
+            $invoice->update(['status' => 'issued', 'paid_at' => null, 'payment_method' => null,
+                'payment_reference' => null, 'revision' => 2]);
+            $this->event($actor, $invoice, 'legacy_payment_removed', BillingCalendar::today()->toDateString(), ['reason' => $input['reason']]);
+
+            return;
+        }
         if (! $payment || $payment->revision !== $invoice->revision) {
             $this->reject('invoiceId', 'Review the original collection first.');
         }

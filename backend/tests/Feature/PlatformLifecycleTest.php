@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\PlatformAdmin;
+use App\Models\PlatformAuditLog;
 use App\Models\PlatformPlan;
 use App\Models\PlatformSubscription;
 use App\Models\Store;
@@ -140,5 +141,53 @@ class PlatformLifecycleTest extends TestCase
             ['Idempotency-Key' => 'repair'])->assertOk();
         $this->assertSame('full', $response->json('data.access.mode'));
         $this->assertDatabaseCount('platform_subscriptions', 1);
+    }
+
+    public function test_renewal_cannot_replace_unexpired_billing_terms_or_skip_a_pause(): void
+    {
+        $this->change('renew', $this->paid())->assertOk();
+        $this->travelTo(CarbonImmutable::parse('2028-02-10 07:00 UTC'));
+        $this->change('renew', ['planId' => 'plan_basic', 'billingInterval' => 'monthly', 'rate' => 49])->assertUnprocessable();
+        $this->change('renew', ['planId' => 'plan_pro', 'billingInterval' => 'yearly', 'rate' => 990])->assertUnprocessable();
+        PlatformPlan::findOrFail('plan_pro')->update(['monthly_price' => 115]);
+        $this->change('renew', ['rate' => 115] + $this->paid())->assertUnprocessable();
+        $this->assertSame('pro', $this->tenant->fresh()->plan);
+        $this->assertSame('99.00', $this->sub->fresh()->rate);
+        $this->travelTo($this->sub->fresh()->current_period_ends_at);
+        $this->change('renew', ['rate' => 115] + $this->paid())->assertOk();
+    }
+
+    public function test_a_paused_annual_subscription_cannot_be_shortened_by_a_new_monthly_renewal(): void
+    {
+        $this->change('renew', ['planId' => 'plan_pro', 'billingInterval' => 'yearly', 'rate' => 990])->assertOk();
+        $this->change('pause')->assertOk();
+        $this->change('renew', $this->paid())->assertUnprocessable();
+        $this->change('change-plan', $this->paid())->assertUnprocessable();
+        $this->change('resume')->assertOk()->assertJsonPath('data.periodEnd', '2029-01-31');
+    }
+
+    public function test_extension_preserves_a_later_grace_deadline(): void
+    {
+        $this->change('edit', ['graceEndsAt' => '2028-03-01'])->assertOk();
+        $this->change('extend', ['currentPeriodEndsAt' => '2028-02-18'])->assertOk()->assertJsonPath('data.graceDate', '2028-03-01');
+        $this->travelTo(CarbonImmutable::parse('2028-02-20'));
+        $this->assertSame('grace', $this->state()['mode']);
+        $this->change('extend', ['currentPeriodEndsAt' => '2028-04-01'])->assertOk()->assertJsonPath('data.graceDate', null);
+    }
+
+    public function test_upgrade_preserves_audited_trial_extensions_without_inventing_an_extra_month(): void
+    {
+        $this->sub->update(['rate' => null, 'billing_interval' => null, 'current_period_ends_at' => '2028-03-01', 'renews_at' => '2028-03-01']);
+        $migration = require database_path('migrations/2026_12_20_170300_preserve_platform_terms_and_collections.php');
+        $migration->reconcileTrials();
+        $this->travelTo(CarbonImmutable::parse('2028-02-20'));
+        $this->assertSame('restricted', $this->state()['mode']);
+        PlatformAuditLog::create(['platform_admin_id' => PlatformAdmin::sole()->id, 'action' => 'subscription.extended',
+            'target_type' => 'subscription', 'target_id' => $this->sub->id]);
+        $this->sub->update(['current_period_ends_at' => '2028-03-10', 'renews_at' => '2028-03-10']);
+        $migration->reconcileTrials();
+        $this->assertSame('review', $this->state()['mode']);
+        $this->assertSame('2028-03-10', $this->sub->fresh()->trial_ends_at->toDateString());
+        $this->assertDatabaseHas('platform_subscriptions', ['id' => $this->sub->id, 'original_trial_end' => $this->sub->trial_ends_at]);
     }
 }

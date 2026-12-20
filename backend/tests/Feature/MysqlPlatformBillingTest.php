@@ -44,7 +44,7 @@ class MysqlPlatformBillingTest extends TestCase
             $actor->withAccessToken($actor->createToken('test', ['admin.billing.manage'])->accessToken->refresh());
             $request = Request::create('/api/v1/admin/invoices/'.$kind, 'POST', $data);
             $request->setUserResolver(fn () => $actor);
-            $request->headers->set('Idempotency-Key', $kind.'-'.$adminId);
+            $request->headers->set('Idempotency-Key', $kind.'-'.$adminId.'-'.$id);
             $controller = app(PlatformInvoiceController::class);
             try {
                 $result = $id ? $controller->change($request, $id, $kind, app(InvoiceLedger::class))
@@ -70,5 +70,22 @@ class MysqlPlatformBillingTest extends TestCase
         $this->assertDatabaseCount('platform_audit_logs', 2);
         $this->assertDatabaseHas('platform_invoice_sequences', ['next_number' => 2]);
         $this->assertContains(PlatformInvoice::sole()->status, ['void', 'paid']);
+
+        $next = BillingCalendar::day($body['periodEnd']);
+        $third = BillingCalendar::next($next, 'monthly', $today);
+        $ids = [];
+        foreach ([$next, $third] as $index => $start) {
+            $payload = ['periodStart' => $start->toDateString(),
+                'periodEnd' => BillingCalendar::next($start, 'monthly', $today)->toDateString()] + $body;
+            $this->assertSame(201, $write($a, 'issue-next-'.$index, $payload));
+            $ids[] = PlatformInvoice::where('service_from', $payload['periodStart'])->sole()->id;
+        }
+        $transfer = ['paidAt' => $today, 'amount' => 99, 'paymentReference' => 'TRANSFER', 'paymentMethod' => 'bank', 'revision' => 1];
+        $bankA = fn () => $write($a, 'pay', $transfer, $ids[0]);
+        $bankB = fn () => $write($b, 'pay', $transfer, $ids[1]);
+        $results = Concurrency::driver('process')->run([$bankA, $bankB]);
+        sort($results);
+        $this->assertSame([200, 422], $results);
+        $this->assertSame(1, PlatformInvoice::where('payment_reference', 'TRANSFER')->count());
     }
 }

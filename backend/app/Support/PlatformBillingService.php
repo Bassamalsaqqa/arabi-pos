@@ -18,7 +18,7 @@ class PlatformBillingService
         }
     }
 
-    public function initialSubscription(Tenant $tenant, string $interval = 'monthly'): PlatformSubscription
+    public function initialSubscription(Tenant $tenant, string $interval = 'monthly', float|string|null $confirmedRate = null): PlatformSubscription
     {
         $existing = PlatformSubscription::where('tenant_id', $tenant->id)->first();
         if ($existing) {
@@ -35,6 +35,10 @@ class PlatformBillingService
         $rate = $interval === 'yearly' ? $plan->yearly_price : $plan->monthly_price;
         if ($plan->currency !== 'ILS' || $rate === null) {
             throw ValidationException::withMessages(['plan' => ['Confirm ILS pricing first.']]);
+        }
+
+        if ($confirmedRate !== null && Money::cents($rate) !== Money::cents($confirmedRate)) {
+            $this->invalid('rate', 'The plan price changed. Confirm the current rate.');
         }
 
         $tenant->forceFill(['billing_managed' => true])->save();
@@ -62,14 +66,14 @@ class PlatformBillingService
         if ($tenant->status === 'suspended') {
             $this->invalid('status', 'Resolve the company account lock first.');
         }
+        if ($sub?->status === 'suspended' && ! in_array($operation, ['resume', 'cancel'], true)) {
+            $this->invalid('status', 'Resume the subscription first.');
+        }
         if (in_array($operation, ['change-plan', 'renew'], true)) {
             return $this->acceptTerms($tenant, $sub, $operation === 'renew', $data);
         }
         if (! $sub) {
             $this->invalid('status', 'Subscription required.');
-        }
-        if ($sub->status === 'suspended' && ! in_array($operation, ['resume', 'cancel'], true)) {
-            $this->invalid('status', 'Resume the subscription first.');
         }
         $values = match ($operation) {
             'pause' => [
@@ -110,13 +114,17 @@ class PlatformBillingService
             $now = CarbonImmutable::now()->startOfSecond();
             $early = $sub && in_array($sub->status, ['active', 'past_due'], true)
                 && ! $sub->cancelled_at && $sub->current_period_ends_at->gt($now);
+            if ($early && ($sub->plan_id !== $plan->id || $sub->billing_interval !== $interval
+                || $sub->rate === null || Money::cents($sub->rate) !== Money::cents($rate) || $sub->currency !== $plan->currency)) {
+                $this->invalid('planId', 'Renew with the same terms or confirm an immediate plan change separately.');
+            }
             $start = ($early ? $sub->current_period_ends_at->toImmutable() : $now)->setTimezone(StoreTime::DEFAULT_TIMEZONE);
             $anchor = ($early ? $sub->anchor_date : null) ?? $start->toDateString();
             $until = BillingCalendar::next($start, $interval, $anchor)->setTimeFrom($start)->utc();
             $changes += [
                 'status' => 'active', 'billing_status' => 'ok', 'anchor_date' => $anchor,
                 'current_period_starts_at' => $start->utc(), 'current_period_ends_at' => $until, 'renews_at' => $until,
-                'trial_ends_at' => null, 'cancelled_at' => null, 'grace_ends_at' => null, 'paused_from' => null,
+                'trial_ends_at' => null, 'cancelled_at' => null, 'grace_ends_at' => $sub?->grace_ends_at?->gt($until) ? $sub->grace_ends_at : null, 'paused_from' => null,
             ];
             $tenant->status = 'active';
         } elseif ($sub) {
@@ -155,7 +163,8 @@ class PlatformBillingService
         }
 
         return [
-            'current_period_ends_at' => $end, 'renews_at' => $end, 'grace_ends_at' => null,
+            'current_period_ends_at' => $end, 'renews_at' => $end,
+            'grace_ends_at' => $sub->grace_ends_at?->gt($end) ? $sub->grace_ends_at : null,
             'trial_ends_at' => $trial ? $end : $sub->trial_ends_at,
             'status' => $sub->status === 'expired' ? 'active' : $sub->status,
         ];

@@ -20,6 +20,7 @@ return new class extends Migration
             // A legacy plan code alone cannot prove the original price or cadence.
             $table->string('billing_interval', 12)->nullable();
             $table->date('anchor_date')->nullable();
+            $table->dateTime('original_trial_end')->nullable();
             $table->decimal('rate', 12, 2)->nullable();
             $table->string('currency', 3)->nullable();
             $table->unsignedInteger('revision')->default(1);
@@ -68,16 +69,39 @@ return new class extends Migration
                 ]);
             }
         });
-        // Import only evidenced collections. Unknown payment dates stay unknown for review.
+        $this->reconcileTrials();
+        $this->importCollections();
+    }
+
+    public function reconcileTrials(): void
+    {
+        // The old client extended only the period and renewal, leaving the original trial expiry behind.
+        // An unaudited 30-day billing period is not evidence of an extension.
+        DB::table('platform_subscriptions')->where('status', 'trialing')->whereNull('billing_interval')
+            ->whereColumn('current_period_ends_at', '>', 'trial_ends_at')->whereColumn('renews_at', 'current_period_ends_at')
+            ->whereIn('id', DB::table('platform_audit_logs')->select('target_id')
+                ->where('action', 'subscription.extended')->where('target_type', 'subscription'))
+            ->update(['original_trial_end' => DB::raw('trial_ends_at'), 'trial_ends_at' => DB::raw('current_period_ends_at')]);
+    }
+
+    public function importCollections(): void
+    {
+        $today = CarbonImmutable::now('Asia/Hebron')->toDateString();
+        $day = fn ($date) => CarbonImmutable::parse($date, 'UTC')->setTimezone('Asia/Hebron')->toDateString();
         DB::table('platform_invoices')->where('status', 'paid')->whereNotNull('paid_at')
-            ->chunkById(250, function ($batch): void {
-                DB::table('platform_invoice_events')->insert($batch->map(fn ($row) => [
-                    'id' => (string) Str::ulid(), 'invoice_id' => $row->id, 'revision' => 1, 'kind' => 'payment',
-                    'amount' => $row->amount, 'currency' => $row->currency,
-                    'effective_date' => CarbonImmutable::parse($row->paid_at, 'UTC')->setTimezone('Asia/Hebron')->toDateString(),
-                    'recorded_at' => $row->updated_at ?? $row->paid_at,
-                    'payment_method' => $row->payment_method,
-                ])->all());
+            ->chunkById(250, function ($batch) use ($today, $day): void {
+                DB::table('platform_invoice_events')->insert($batch->map(function ($row) use ($today, $day) {
+                    $paid = $day($row->paid_at);
+                    $valid = $paid >= $day($row->issued_at) && $paid <= $today
+                        && (! $row->updated_at || $paid <= $day($row->updated_at));
+
+                    return [
+                        'id' => (string) Str::ulid(), 'invoice_id' => $row->id, 'revision' => 1,
+                        'kind' => $valid ? 'payment' : 'payment_review', 'amount' => $row->amount,
+                        'currency' => $row->currency, 'effective_date' => $paid,
+                        'recorded_at' => $row->updated_at ?? $row->paid_at, 'payment_method' => $row->payment_method,
+                    ];
+                })->all());
             });
     }
 
@@ -88,6 +112,8 @@ return new class extends Migration
             || DB::table('platform_subscriptions')->whereNotNull('billing_interval')->exists()) {
             throw new RuntimeException('Retain financial history. Roll back code or restore a matching database archive.');
         }
+        DB::table('platform_subscriptions')->whereNotNull('original_trial_end')
+            ->update(['trial_ends_at' => DB::raw('original_trial_end')]);
         Schema::table('tenants', fn (Blueprint $table) => $table->dropColumn('billing_managed'));
         Schema::dropIfExists('platform_invoice_events');
         Schema::table('platform_invoices', function (Blueprint $table): void {
@@ -98,7 +124,7 @@ return new class extends Migration
                 'override_reason', 'replaces_invoice_id', 'payment_reference', 'revision']);
         });
         Schema::table('platform_subscriptions', function (Blueprint $table): void {
-            $table->dropColumn(['billing_interval', 'anchor_date', 'rate', 'currency', 'revision']);
+            $table->dropColumn(['billing_interval', 'anchor_date', 'original_trial_end', 'rate', 'currency', 'revision']);
         });
         Schema::table('platform_plans', fn (Blueprint $table) => $table->dropColumn('revision'));
     }

@@ -46,7 +46,7 @@ final class PlatformOverviewController extends Controller
         $conflicts = InvoiceLedger::conflicts()->pluck('tenant_id');
         $unknown = PlatformInvoice::where(fn ($q) => $q->where('currency', '!=', 'ILS')->orWhereNull('due_on')
             ->orWhereNull('service_from')->orWhereNull('service_until')->orWhereColumn('service_from', '>=', 'service_until')
-            ->orWhere(fn ($query) => $query->where('status', 'paid')->whereNull('paid_at')))
+            ->orWhere(fn ($query) => $query->where('status', 'paid')->whereDoesntHave('events', fn ($events) => $events->where('kind', 'payment'))))
             ->pluck('tenant_id');
         $exceptions = $conflicts->merge($unknown)->flip();
         $monthly = $yearly = $uncertain = $active = 0;

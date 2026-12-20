@@ -82,6 +82,7 @@ class PlatformBillingApiTest extends TestCase
             'name' => 'Billing Client', 'companyCode' => 'billing-client', 'ownerName' => 'Owner',
             'ownerUsername' => 'owner', 'ownerEmail' => 'owner@billing.test', 'ownerPassword' => 'owner123',
             'branchName' => 'Main', 'plan' => $plan, 'status' => $status, 'preset' => 'blank',
+            ...($status === 'active' ? ['billingInterval' => 'monthly', 'rate' => 49] : []),
         ])->assertCreated()->json('data.tenant');
     }
 }
