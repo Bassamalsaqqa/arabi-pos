@@ -1,4 +1,5 @@
-import type { DailySalesSummary, PageResult, ReportEntry, ReportEntryType, SalesRangeReport } from "@/types";
+import type { ShopAnswer } from "@/types/shopQuestions";
+import type { StoreLocale, DailySalesSummary, PageResult, ReportEntry, ReportEntryType, SalesRangeReport } from "@/types";
 import { apiRequest } from "@/services/http";
 import type { ReportCsvExport } from "./reports";
 
@@ -8,6 +9,8 @@ function exportCsv(name: string, filters: Record<string, string>) {
 }
 
 export const remoteReportsApi = {
+  ask: (question: string, locale: StoreLocale, signal: AbortSignal) =>
+    apiRequest<ShopAnswer>("reports/questions", { auth: "merchant", method: "POST", cache: "no-store", body: { question, locale }, signal }),
   daily: (date?: string) => apiRequest<DailySalesSummary>("reports/daily" + (date ? "?date=" + encodeURIComponent(date) : ""), { auth: "merchant" }),
   csv: (date?: string) => exportCsv("daily", date ? { date } : {}),
   range: (from: string, to: string, signal?: AbortSignal) =>

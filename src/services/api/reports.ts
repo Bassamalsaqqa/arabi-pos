@@ -182,6 +182,7 @@ function summaryCsv(from: string, to: string) {
 }
 
 export const reportsApi = {
+  ask: async (): Promise<never> => { throw new Error("Questions require a connected branch"); },
   daily: (date = branchDay()) => {
     const { summary, products, payments, discounts } = period(date, date);
     return ok<DailySalesSummary>({

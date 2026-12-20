@@ -30,6 +30,7 @@ export interface StoreAppearanceSettings {
 export type StoreBranchType = "main" | "market" | "cafe" | "warehouse" | "other";
 
 export interface Store {
+  questionsAvailable?: boolean;
   id: ID;
   /** Tenant (company) this branch belongs to. Optional only for legacy mock seeds. */
   tenantId?: ID;
@@ -138,6 +139,7 @@ export type InputMode = "touch_first" | "barcode_first" | "keyboard_mouse" | "hy
 export type PermissionMode = "cashier_self_service" | "manager_pin_optional";
 
 export interface StoreOperationsSettings {
+  ownerQuestions?: boolean;
   operatingMode: OperatingMode;
   inventoryMode: InventoryMode;
   inputMode: InputMode;
@@ -156,6 +158,7 @@ export interface StoreCashControlSettings {
 }
 
 export interface StoreSettingsDocument {
+  questionsAvailable?: boolean;
   settings: StoreSettings;
   currencyLocked: boolean;
   revision: string;

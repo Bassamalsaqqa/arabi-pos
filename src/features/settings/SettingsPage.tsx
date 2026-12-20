@@ -91,7 +91,7 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
     cache.setQueryData(queryKey(store.id), doc);
     const { storeName, storeNameAr, address, phone, businessType, taxNumber } = next.profile;
     setStore({ ...store, name: storeName, nameAr: storeNameAr, address, phone, businessType, taxNumber,
-      logoUrl: next.sidebar.logoUrl, currency: next.currency.code, settings: next });
+      logoUrl: next.sidebar.logoUrl, currency: next.currency.code, settings: next, questionsAvailable: doc.questionsAvailable });
   };
   const reload = useMutation({ mutationFn: api.store.getStoreSettings, onSuccess: load });
   const save = useMutation({
@@ -134,7 +134,7 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
       </button>)}
     </nav>
     <fieldset disabled={busy} className="min-w-0">
-      {active === "store" && <ShopSettings {...editor} locked={base.currencyLocked} />}
+      {active === "store" && <ShopSettings {...editor} locked={base.currencyLocked} questionsAvailable={base.questionsAvailable} />}
       {active === "payments" && <PaymentSettings {...editor} limit={limit} setLimit={setLimit} threshold={threshold} setThreshold={setThreshold} />}
       {active === "receipt" && <ReceiptSettings {...editor} />}
       {active === "staff" && <StaffSettings />}

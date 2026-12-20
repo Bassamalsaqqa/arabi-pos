@@ -8,12 +8,12 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { themeContrastIssues } from "@/utils/theme";
 import { ColorControl } from "./ColorControl";
 import { hexToThemePatch } from "./themeColors";
-import { Choice, Field, type Editor } from "./SettingsControls";
+import { Choice, Field, SettingToggle, type Editor } from "./SettingsControls";
 import { SettingsSection } from "./SettingsSection";
 
 const zones = ["Asia/Hebron", "Asia/Gaza", "Asia/Jerusalem", "Asia/Amman", "Asia/Riyadh", "Asia/Dubai", "Africa/Cairo", "UTC"];
 
-export function ShopSettings({ settings, patch, locked }: Editor & { locked: boolean }) {
+export function ShopSettings({ settings, patch, locked, questionsAvailable }: Editor & { locked: boolean; questionsAvailable?: boolean }) {
   const { locale, t } = useI18n();
   const { profile, localization, currency } = settings;
   const zoneOptions = Array.from(new Set([...zones, localization.timezone])).map(zone => [zone, zone] as const);
@@ -43,6 +43,9 @@ export function ShopSettings({ settings, patch, locked }: Editor & { locked: boo
             onChange={defaultLocale => patch("localization", {
               defaultLocale, availableLocales: Array.from(new Set([...localization.availableLocales, defaultLocale])),
             })} hint={t("settings.localeHint")} />
+          {questionsAvailable && <SettingToggle label={t("questions.title")} hint={t("questions.optIn")}
+            checked={settings.operations.ownerQuestions === true}
+            onChange={ownerQuestions => patch("operations", { ownerQuestions })} />}
         </div>
       </SettingsSection>
     </div>

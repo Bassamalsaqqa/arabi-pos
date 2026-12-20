@@ -28,6 +28,7 @@ export default function ProductsPage() {
   const qc = useQueryClient();
   const [itemId, focusItem] = useRecordParam("product");
   const [low, setLow] = useRecordParam("lowStock");
+  const limited = low === "sellable" || low === "1";
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState(itemId ? "all" : "active");
@@ -36,7 +37,7 @@ export default function ProductsPage() {
   const [limit, setLimit] = useState(pageSize);
   const [selection, setSelection] = useState(new Set<string>());
   const products = useQuery({
-    queryKey: ["products", "catalog", selectedStore?.id], queryFn: () => api.products.list({ active: "all" }),
+    queryKey: ["products", "catalog", selectedStore?.id], queryFn: () => api.products.list({ active: "all" }), staleTime: limited ? 0 : undefined,
   });
   const categories = useQuery({ queryKey: ["categories"], queryFn: api.categories.list });
   const byId = useMemo(() => new Map(categories.data?.map(c => [c.id, c])), [categories.data]);
@@ -44,10 +45,11 @@ export default function ProductsPage() {
   const filtered = useMemo(() => {
     const needle = normalizeSearch(search);
     return (products.data ?? []).filter(p => (!itemId || p.id === itemId) &&
-      (!category || p.categoryId === category) && (status === "all" || p.active === (status === "active")) &&
-      (low !== "1" || (p.trackStock && (p.stockQty ?? 0) <= (p.lowStockThreshold ?? 0))) &&
+      (!category || p.categoryId === category) && (limited ? p.active : status === "all" || p.active === (status === "active")) &&
+      (!limited || (p.trackStock && p.stockQty != null && p.lowStockThreshold != null && p.stockQty <= p.lowStockThreshold)) &&
+      (low !== "sellable" || !p.soldOut) &&
       (!needle || lookup.search.get(p.id)?.includes(needle)));
-  }, [category, itemId, low, search, status, products.data, lookup]);
+  }, [category, itemId, limited, low, search, status, products.data, lookup]);
   const shown = filtered.slice(0, limit);
   const selected = filtered.filter(p => p.active && selection.has(p.id));
   const visible = shown.filter(p => p.active);
@@ -92,14 +94,15 @@ export default function ProductsPage() {
         <option value="">{t("pos.allCategories")}</option>
         {categories.data?.map(c => <option value={c.id} key={c.id}>{catalogName(c, locale)}</option>)}
       </NativeSelect>
-      <NativeSelect value={low === "1" ? "low" : status} aria-label={t("common.status")} onChange={event => {
+      <NativeSelect value={low === "1" ? "low" : low === "sellable" ? low : status} aria-label={t("common.status")} onChange={event => {
         reset();
         const value = event.target.value;
-        setLow(value === "low" ? "1" : undefined);
-        setStatus(value === "low" ? "active" : value);
+        setLow(value === "low" ? "1" : value === "sellable" ? value : undefined);
+        setStatus(value === "low" || value === "sellable" ? "active" : value);
       }}>
         <option value="active">{t("products.activeOnly")}</option>
         <option value="low">{t("products.lowStockOnly")}</option>
+        <option value="sellable">{t("products.lowAvailable")}</option>
         <option value="inactive">{t("products.inactiveOnly")}</option>
         <option value="all">{t("common.all")}</option>
       </NativeSelect>
