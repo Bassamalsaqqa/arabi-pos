@@ -38,6 +38,64 @@ class CustomerAccountApiTest extends TestCase
         $this->assertDatabaseHas('business_audit_logs', ['store_id' => $store->id, 'action' => 'customer.archived']);
     }
 
+    public function test_cashier_can_create_contacts_but_cannot_grant_credit_or_defer_payment(): void
+    {
+        [, $token] = $this->fixture(role: 'cashier');
+        $url = '/api/v1/customers';
+        foreach ([['creditLimit' => 0.01], ['creditLimit' => null], ['paymentTermsDays' => 1]] as $terms) {
+            $this->withToken($token)->postJson($url, $terms + ['name' => 'Denied', 'paymentTermsDays' => 0])
+                ->assertForbidden();
+        }
+        $this->assertDatabaseCount('customers', 0);
+
+        $this->withToken($token)->postJson($url, ['name' => 'Contact', 'phone' => '0500000000'])
+            ->assertCreated()->assertJsonPath('data.creditLimit', 0)->assertJsonPath('data.paymentTermsDays', 0);
+        $this->withToken($token)->postJson($url, ['name' => 'Contact B', 'creditLimit' => 0, 'paymentTermsDays' => 0])
+            ->assertCreated()->assertJsonPath('data.creditLimit', 0);
+    }
+
+    public function test_cashier_can_update_contacts_and_collect_without_changing_account_terms(): void
+    {
+        [$store, $token] = $this->fixture(role: 'cashier');
+        $customer = $store->customers()->create([
+            'name' => 'Account', 'total_debt' => 10, 'credit_limit' => 30.25, 'payment_terms_days' => 7, 'active' => true,
+        ]);
+        $url = '/api/v1/customers/'.$customer->id;
+        foreach ([['creditLimit' => null], ['creditLimit' => 30.26], ['creditLimit' => 0], ['paymentTermsDays' => 0]] as $terms) {
+            $this->withToken($token)->patchJson($url, $terms + ['name' => 'Denied', 'paymentTermsDays' => 7])
+                ->assertForbidden();
+        }
+        $this->assertDatabaseHas('customers', [
+            'id' => $customer->id, 'name' => 'Account', 'credit_limit' => 30.25, 'payment_terms_days' => 7,
+        ]);
+        $this->assertDatabaseMissing('business_audit_logs', ['target_id' => $customer->id, 'action' => 'customer.updated']);
+
+        foreach ([[], ['paymentTermsDays' => 7], ['creditLimit' => '30.25', 'paymentTermsDays' => '7']] as $terms) {
+            $this->withToken($token)->patchJson($url, ['name' => 'Contact', 'phone' => '0555555555'] + $terms)
+                ->assertOk()->assertJsonPath('data.phone', '0555555555')->assertJsonPath('data.creditLimit', 30.25)
+                ->assertJsonPath('data.paymentTermsDays', 7);
+        }
+        $this->withToken($token)->withHeader('Idempotency-Key', 'contact-transfer')
+            ->postJson($url.'/payments', ['method' => 'transfer', 'amount' => 2.25])
+            ->assertCreated()->assertJsonPath('data.balanceAfter', 7.75);
+        $this->withToken($token)->postJson($url.'/opening-balance')->assertForbidden();
+    }
+
+    public function test_manager_can_change_terms_independently_and_explicitly_remove_a_limit(): void
+    {
+        [, $token] = $this->fixture(role: 'manager');
+        $id = $this->withToken($token)->postJson('/api/v1/customers', [
+            'name' => 'Account', 'creditLimit' => 12.50, 'paymentTermsDays' => 7,
+        ])->assertCreated()->json('data.id');
+        $url = '/api/v1/customers/'.$id;
+        $this->withToken($token)->patchJson($url, ['name' => 'Contact', 'paymentTermsDays' => 14])
+            ->assertOk()->assertJsonPath('data.creditLimit', 12.5)->assertJsonPath('data.paymentTermsDays', 14);
+        $this->withToken($token)->patchJson($url, ['name' => 'Contact', 'creditLimit' => null])
+            ->assertOk()->assertJsonPath('data.creditLimit', null)->assertJsonPath('data.paymentTermsDays', 14);
+        $this->withToken($token)->patchJson($url, ['name' => 'Contact', 'creditLimit' => 0])
+            ->assertOk()->assertJsonPath('data.creditLimit', 0)->assertJsonPath('data.paymentTermsDays', 14);
+    }
+
     public function test_statement_reports_fifo_aging_and_numbered_payment_receipt(): void
     {
         [$store, $token] = $this->fixture();
@@ -86,12 +144,12 @@ class CustomerAccountApiTest extends TestCase
     }
 
     /** @return array{Store, string} */
-    private function fixture(string $code = 'customer-shop'): array
+    private function fixture(string $code = 'customer-shop', string $role = 'owner'): array
     {
         $tenant = Tenant::create(['company_code' => $code, 'name' => 'POS', 'owner_name' => 'Owner', 'owner_email' => $code.'@example.test', 'plan' => 'trial', 'status' => 'active']);
         $store = Store::create(['tenant_id' => $tenant->id, 'name' => 'Store', 'currency' => 'ILS']);
         $user = User::create(['tenant_id' => $tenant->id, 'name' => 'Owner', 'username' => 'owner', 'password' => 'password123', 'active' => true]);
-        $user->stores()->attach($store->id, ['role' => 'owner']);
+        $user->stores()->attach($store->id, ['role' => $role]);
         $token = $this->postJson('/api/v1/auth/login', ['companyCode' => $code, 'username' => 'owner', 'password' => 'password123'])->assertOk()->json('data.token');
 
         return [$store, $token];

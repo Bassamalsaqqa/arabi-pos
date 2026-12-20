@@ -1,8 +1,25 @@
 import { collectionReturns, returnable, returnPending } from "./collectionReturns.mock";
 import type { Customer, CustomerAccount, CustomerDebt, CustomerDebtAging, CustomerInput, CustomerOpeningInput, PageResult, CustomerPaymentInput } from "@/types";
 import { cashSessions, customers, customerDebts, customerStoreCreditMovements, orders } from "./mockData";
-import { getCurrentStore, getCurrentStoreId, ok, uid } from "./_utils";
+import { getCurrentStore, getCurrentStoreId, getCurrentUser, ok, SESSION_KEYS, uid } from "./_utils";
 import { defaultTimeZone } from "@/utils/storeTime";
+import { readMoney } from "@/utils/numbers";
+
+function customerFields(data: CustomerInput, customer?: Customer) {
+  const user = getCurrentUser();
+  const store = getCurrentStore();
+  const branches = user?.storeIds?.length ? user.storeIds : [user?.storeId];
+  if (user && (!user.active || !store || store.id !== localStorage.getItem(SESSION_KEYS.store) ||
+    store.tenantId !== user.tenantId || !branches.includes(store.id))) throw new Error("Access denied");
+  const canManage = user?.role === "owner" || user?.role === "manager";
+  const limit = customer ? customer.creditLimit ?? null : canManage ? null : 0;
+  const days = customer?.paymentTermsDays ?? 0;
+  const { name, phone, email, address, note, creditLimit = limit, paymentTermsDays = days } = data;
+  if ((creditLimit !== null && readMoney(String(creditLimit)) !== creditLimit) ||
+    !Number.isInteger(paymentTermsDays) || paymentTermsDays < 0 || paymentTermsDays > 365) throw new Error("Invalid terms");
+  if (!canManage && (creditLimit !== limit || paymentTermsDays !== days)) throw new Error("Access denied");
+  return { name, phone, email, address, note, creditLimit, paymentTermsDays };
+}
 
 export const customerDebtsApi = {
   page: async ({ search, includeArchived, cursor }: { search: string; includeArchived: boolean; cursor?: string }): Promise<PageResult<Customer>> => {
@@ -16,7 +33,7 @@ export const customerDebtsApi = {
       (!search || [c.name, c.phone, c.email].some((value) => value?.toLocaleLowerCase().includes(search)));
   }).slice(0, options?.picker ? 20 : undefined).map((c) => ({ ...c, aging: options?.picker ? undefined : mockAging(c.id) }))),
   createCustomer: (data: CustomerInput) => {
-    const c: Customer = { ...data, id: uid("cu"), storeId: getCurrentStoreId(), totalDebt: 0, storeCreditBalance: 0, active: true };
+    const c: Customer = { ...customerFields(data), id: uid("cu"), storeId: getCurrentStoreId(), totalDebt: 0, storeCreditBalance: 0, active: true };
     customers.push(c);
     return ok(c);
   },
@@ -35,7 +52,7 @@ export const customerDebtsApi = {
   updateCustomer: (customerId: string, data: CustomerInput) => {
     const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
     if (!customer) throw new Error("customer/not-found");
-    Object.assign(customer, data);
+    Object.assign(customer, customerFields(data, customer));
     return ok({ ...customer });
   },
   archiveCustomer: (customerId: string) => {

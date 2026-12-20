@@ -12,12 +12,13 @@ interface Props {
   open: boolean;
   customer: Customer | null;
   pending: boolean;
+  canManageTerms: boolean;
   onClose: () => void;
   onSubmit: (data: CustomerInput) => void;
 }
 
-export function CustomerFormDialog({ open, customer, pending, onClose, onSubmit }: Props) {
-  const { t } = useI18n();
+export function CustomerFormDialog({ open, customer, pending, canManageTerms, onClose, onSubmit }: Props) {
+  const { t, locale } = useI18n();
   const [form, setForm] = useState({ name: "", phone: "", email: "", address: "", note: "", creditLimit: "", paymentTermsDays: "0" });
 
   useEffect(() => {
@@ -34,14 +35,19 @@ export function CustomerFormDialog({ open, customer, pending, onClose, onSubmit 
   }, [customer, open]);
 
   const update = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const creditLimit = readMoney(form.creditLimit);
+  const paymentTermsDays = Number(form.paymentTermsDays);
+  const invalidTerms = canManageTerms && (
+    (form.creditLimit !== "" && creditLimit === null) || !/^\d{1,3}$/.test(form.paymentTermsDays) || paymentTermsDays > 365
+  );
   const submit = () => onSubmit({
     name: form.name.trim(),
     phone: form.phone.trim() || undefined,
     email: form.email.trim() || undefined,
     address: form.address.trim() || undefined,
     note: form.note.trim() || undefined,
-    creditLimit: form.creditLimit === "" ? undefined : readMoney(form.creditLimit) ?? undefined,
-    paymentTermsDays: Number(form.paymentTermsDays),
+    ...(canManageTerms && creditLimit !== (customer?.creditLimit ?? null) && { creditLimit }),
+    ...(canManageTerms && paymentTermsDays !== (customer?.paymentTermsDays ?? 0) && { paymentTermsDays }),
   });
 
   return (
@@ -49,25 +55,30 @@ export function CustomerFormDialog({ open, customer, pending, onClose, onSubmit 
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{customer ? t("debts.editCustomer") : t("debts.addCustomer")}</DialogTitle>
-          <DialogDescription className="sr-only">{t("debts.customerFormDescription")}</DialogDescription>
+          <DialogDescription className="sr-only">{t(canManageTerms ? "debts.customerFormDescription" : "debts.profile")}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("common.name")}><Input autoFocus required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></Field>
           <Field label={t("common.phone")}><Input inputMode="tel" dir="ltr" maxLength={40} value={form.phone} onChange={(event) => update("phone", toWesternDigits(event.target.value))} /></Field>
         </div>
+        {!canManageTerms && !customer && <p className="text-sm text-muted-foreground">
+          {locale === "ar" ? "يمكن للمدير أو المالك السماح بالبيع الآجل بعد حفظ العميل." : "A manager or owner can enable credit after you save this customer."}
+        </p>}
         <details open={!!customer || undefined}>
-          <summary className="min-h-11 cursor-pointer py-2 font-medium">{t("debts.profile")} · {t("debts.creditLimit")}</summary>
+          <summary className="min-h-11 cursor-pointer py-2 font-medium">{t("debts.profile")}{canManageTerms && <> · {t("debts.creditLimit")}</>}</summary>
           <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("debts.email")}><Input type="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></Field>
           <Field label={t("debts.address")}><Input value={form.address} onChange={(event) => update("address", event.target.value)} /></Field>
-          <Field label={t("debts.creditLimit")}><AmountInput aria-label={t("debts.creditLimit")} value={form.creditLimit} placeholder={t("debts.unlimited")} onValueChange={(draft) => update("creditLimit", draft)} /></Field>
-          <Field label={t("debts.paymentTerms")}><Input inputMode="numeric" value={form.paymentTermsDays} onChange={(event) => update("paymentTermsDays", toWesternDigits(event.target.value))} /></Field>
+          {canManageTerms && <>
+            <Field label={t("debts.creditLimit")}><AmountInput aria-label={t("debts.creditLimit")} value={form.creditLimit} placeholder={t("debts.unlimited")} onValueChange={(draft) => update("creditLimit", draft)} /></Field>
+            <Field label={t("debts.paymentTerms")}><Input inputMode="numeric" value={form.paymentTermsDays} onChange={(event) => update("paymentTermsDays", toWesternDigits(event.target.value))} /></Field>
+          </>}
           <div className="sm:col-span-2"><Field label={t("common.note")}><Textarea value={form.note} onChange={(event) => update("note", event.target.value)} /></Field></div>
           </div>
         </details>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={pending || !form.name.trim() || (form.creditLimit !== "" && readMoney(form.creditLimit) === null) || !/^\d{1,3}$/.test(form.paymentTermsDays) || Number(form.paymentTermsDays) > 365} onClick={submit}>{t("common.save")}</Button>
+          <Button disabled={pending || !form.name.trim() || invalidTerms} onClick={submit}>{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

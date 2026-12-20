@@ -14,6 +14,7 @@ use App\Support\PosPayload;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CustomerController extends Controller
@@ -85,12 +86,14 @@ class CustomerController extends Controller
     public function update(Request $request, Store $store, string $customerId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        $customer = $store->customers()->whereKey($customerId)->firstOrFail();
-        $before = $customer->only(['name', 'phone', 'email', 'address', 'note', 'credit_limit', 'payment_terms_days']);
-        $customer->update($this->validateCustomer($request));
-        $this->audit($request, $store, $customer, 'customer.updated', ['before' => $before]);
+        return DB::transaction(function () use ($request, $store, $customerId) {
+            $customer = $store->customers()->whereKey($customerId)->lockForUpdate()->firstOrFail();
+            $before = $customer->only(['name', 'phone', 'email', 'address', 'note', 'credit_limit', 'payment_terms_days']);
+            $customer->update($this->validateCustomer($request, $customer));
+            $this->audit($request, $store, $customer, 'customer.updated', ['before' => $before]);
 
-        return response()->json(['data' => PosPayload::customer($customer->fresh())]);
+            return response()->json(['data' => PosPayload::customer($customer)]);
+        });
     }
 
     public function archive(Request $request, Store $store, string $customerId): JsonResponse
@@ -143,7 +146,7 @@ class CustomerController extends Controller
         return response()->json(['data' => round((float) $store->customers()->sum('total_debt'), 2)]);
     }
 
-    private function validateCustomer(Request $request): array
+    private function validateCustomer(Request $request, ?Customer $customer = null): array
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:160'],
@@ -152,21 +155,39 @@ class CustomerController extends Controller
             'address' => ['nullable', 'string', 'max:500'],
             'note' => ['nullable', 'string', 'max:2000'],
             'creditLimit' => ['nullable', 'numeric', Money::AMOUNT, 'min:0'],
-            'paymentTermsDays' => ['required', 'integer', 'min:0', 'max:365'],
+            'paymentTermsDays' => ['sometimes', 'required', 'integer', 'min:0', 'max:365'],
         ], [], [
             'creditLimit' => 'credit limit',
             'paymentTermsDays' => 'payment terms',
         ]);
 
-        return [
+        $contact = [
             'name' => $data['name'],
             'phone' => $data['phone'] ?? null,
             'email' => $data['email'] ?? null,
             'address' => $data['address'] ?? null,
             'note' => $data['note'] ?? null,
-            'credit_limit' => $data['creditLimit'] ?? null,
-            'payment_terms_days' => (int) $data['paymentTermsDays'],
         ];
+
+        // Null grants unlimited credit. A cashier-created contact starts with no credit.
+        $canManage = $request->user()->tokenCan('expenses.write');
+        $limit = $customer ? $customer->credit_limit : ($canManage ? null : 0);
+        $days = $customer?->payment_terms_days ?? 0;
+        $terms = [];
+        if (array_key_exists('creditLimit', $data)) {
+            $current = $limit === null ? null : Money::cents($limit);
+            $requested = $data['creditLimit'] === null ? null : Money::cents($data['creditLimit']);
+            if ($requested !== $current) {
+                abort_unless($canManage, 403);
+                $terms['credit_limit'] = $data['creditLimit'];
+            }
+        }
+        if (isset($data['paymentTermsDays']) && (int) $data['paymentTermsDays'] !== $days) {
+            abort_unless($canManage, 403);
+            $terms['payment_terms_days'] = (int) $data['paymentTermsDays'];
+        }
+
+        return $contact + $terms + ($customer ? [] : ['credit_limit' => $limit, 'payment_terms_days' => $days]);
     }
 
     private function audit(Request $request, Store $store, Customer $customer, string $action, array $metadata = []): void

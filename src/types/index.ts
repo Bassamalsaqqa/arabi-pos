@@ -957,7 +957,7 @@ export interface Customer {
   note?: string;
   totalDebt: number;
   storeCreditBalance: number;
-  creditLimit?: number;
+  creditLimit?: number | null;
   paymentTermsDays: number;
   active: boolean;
   aging?: CustomerDebtAging;
@@ -1091,8 +1091,8 @@ export interface CustomerDebt {
   note?: string;
 }
 
-export type CustomerInput = Pick<Customer, "name" | "paymentTermsDays"> &
-  Partial<Pick<Customer, "phone" | "email" | "address" | "note" | "creditLimit">>;
+export type CustomerInput = Pick<Customer, "name"> &
+  Partial<Pick<Customer, "phone" | "email" | "address" | "note" | "creditLimit" | "paymentTermsDays">>;
 
 export interface PageResult<T> {
   rows: T[];

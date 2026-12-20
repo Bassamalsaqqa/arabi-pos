@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
+import { hasAbility } from "@/app/abilities";
 import { useAuth } from "@/app/AuthProvider";
 import { AccountSummary } from "@/components/AccountSummary";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
@@ -24,6 +25,7 @@ import { CustomerPaymentReceiptDialog } from "./components/CustomerPaymentReceip
 export default function CustomerDebtsPage() {
   const { t } = useI18n();
   const { abilities, restricted } = useAuth();
+  const canManage = hasAbility(abilities, "expenses.write");
   const money = useMoney();
   const { refresh, explain } = useLedger();
   const [draft, setDraft] = useState("");
@@ -111,12 +113,12 @@ export default function CustomerDebtsPage() {
         <div className={selectedId ? "min-w-0" : "hidden min-w-0 lg:block"}>
           <Button className="mb-2 lg:hidden" variant="ghost" onClick={() => select(undefined)}><ArrowLeft className="rtl:rotate-180" />{t("ledger.previous")}</Button>
           {selectedId && (account.isError || account.isPending) ? <QueryState query={account} /> :
-            <CustomerAccountPanel key={selectedId} account={account.data} canManage={abilities.includes("expenses.write")}
+            <CustomerAccountPanel key={selectedId} account={account.data} canManage={canManage}
               onEdit={setEditing} onEntry={setAction} onReceipt={(customer, movement) => setReceipt({ customer, movement, copy: true })}
               onLifecycle={customer => lifecycle.mutate(customer)} lifecyclePending={lifecycle.isPending} />}
         </div>
       </div>
-      <CustomerFormDialog open={!restricted && editing !== undefined} customer={editing ?? null} pending={save.isPending}
+      <CustomerFormDialog canManageTerms={canManage} open={!restricted && editing !== undefined} customer={editing ?? null} pending={save.isPending}
         onClose={() => setEditing(undefined)} onSubmit={data => save.mutate(data)} />
       {!restricted && action && <CustomerPaymentDialog action={action} onClose={() => setAction(undefined)} onRecorded={movement => {
         setReceipt({ customer: action.customer, movement });
