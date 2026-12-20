@@ -9,7 +9,7 @@ import { api } from "@/services/api";
 import type { Category, Product } from "@/types";
 import { catalogImage, catalogName, categoryColor } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
-import { useCatalogSave } from "../utils/catalogSave";
+import { useCatalogSave } from "@/hooks/useCatalogSave";
 
 export type ProductAction = "edit" | "adjust" | "history" | "archive" | "restore" | "duplicate";
 interface Props {

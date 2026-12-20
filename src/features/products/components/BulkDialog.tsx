@@ -13,7 +13,7 @@ import type { ProductBulkUpdate } from "@/services/api/products";
 import type { Product } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { readMoney } from "@/utils/numbers";
-import { useCatalogSave } from "../utils/catalogSave";
+import { useCatalogSave } from "@/hooks/useCatalogSave";
 
 type Operation = ProductBulkUpdate["operation"];
 const names: Record<Operation, TranslationKey> = {

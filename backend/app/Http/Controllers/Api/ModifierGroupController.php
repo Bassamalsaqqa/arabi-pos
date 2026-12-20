@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ModifierGroup;
 use App\Models\Store;
+use App\Support\CatalogAction;
 use App\Support\CatalogPayload;
+use App\Support\ModifierRules;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,38 +29,75 @@ class ModifierGroupController extends Controller
 
     public function store(Request $request, Store $store): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $data = $this->validated($request);
-        $group = DB::transaction(function () use ($store, $data): ModifierGroup {
-            $group = $store->modifierGroups()->create($this->attributes($data));
-            foreach ($data['options'] ?? [] as $option) {
-                $group->options()->create(['name' => $option['name'], 'name_ar' => $option['nameAr'] ?? null, 'price_delta' => $option['priceDelta']]);
-            }
-
-            return $group->load('options');
-        });
-
-        return response()->json(['data' => CatalogPayload::modifierGroup($group)], 201);
+        return $this->save($request, $store);
     }
 
     public function update(Request $request, Store $store, string $groupId): JsonResponse
     {
-        abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $group = $store->modifierGroups()->whereKey($groupId)->firstOrFail();
-        $data = $this->validated($request, true);
-        $group->update($this->attributes($data));
+        return $this->save($request, $store, $groupId);
+    }
 
-        return response()->json(['data' => CatalogPayload::modifierGroup($group->refresh()->load('options'))]);
+    private function save(Request $request, Store $store, ?string $groupId = null): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('catalog.write'), 403);
+        $required = $groupId ? 'sometimes' : 'required';
+        $data = $request->validate([
+            'name' => [$required, 'string', 'max:120'], 'nameAr' => ['nullable', 'string', 'max:120'],
+            'selectionType' => [$required, Rule::in(['single', 'multiple'])],
+            'required' => [$required, 'boolean'], 'minSelect' => ['nullable', 'integer', 'between:0,100'],
+            'maxSelect' => ['nullable', 'integer', 'between:1,100'],
+            'version' => [$groupId ? 'required_with:options' : 'prohibited', 'string', 'size:64'],
+            'options' => ['sometimes', 'array', 'max:100'], 'options.*.id' => ['sometimes', 'ulid', 'distinct'],
+            ...$this->optionRules('options.*.'),
+        ]);
+        $action = $groupId ? 'catalog.modifiers_updated' : 'catalog.modifiers_created';
+        $log = CatalogAction::record($request, $store, $action, 'modifier_group', function () use ($store, $data, $groupId) {
+            $group = $groupId ? $store->modifierGroups()->whereKey($groupId)->lockForUpdate()->firstOrFail() : $store->modifierGroups()->make();
+            if ($groupId && isset($data['options']) && ($data['version'] ?? null) !== CatalogPayload::modifierGroup($group)['version']) {
+                throw ValidationException::withMessages(['version' => ['The group changed. Review the latest choices.']]);
+            }
+            $group->fill(collect($data)->except(['version', 'options'])->mapWithKeys(fn ($v, $k) => [str($k)->snake()->toString() => $v])->all());
+            ModifierRules::check($group, isset($data['options']) ? count($data['options']) : ($groupId ? $group->options()->count() : 0));
+            $group->save();
+            if (isset($data['options'])) {
+                $this->replaceOptions($group, $data['options']);
+            }
+
+            return [$group->id, ['name' => $group->name]];
+        });
+        $group = $store->modifierGroups()->whereKey($log->target_id)->firstOrFail();
+
+        return response()->json(['data' => CatalogPayload::modifierGroup($group)], ! $groupId && $log->wasRecentlyCreated ? 201 : 200);
+    }
+
+    // Keeping IDs stable lets a held ticket recheck the original choices and prices.
+    private function replaceOptions(ModifierGroup $group, array $rows): void
+    {
+        $previous = $group->options()->lockForUpdate()->get()->keyBy('id');
+        foreach ($rows as $row) {
+            $attributes = $this->optionFields($row);
+            if (! isset($row['id'])) {
+                $group->options()->create($attributes);
+            } elseif ($option = $previous->pull($row['id'])) {
+                $option->update($attributes);
+            } else {
+                throw ValidationException::withMessages(['options' => ['Choose options belonging to this group.']]);
+            }
+        }
+        foreach ($previous as $option) {
+            $option->delete();
+        }
     }
 
     public function destroy(Request $request, Store $store, string $groupId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $group = $store->modifierGroups()->whereKey($groupId)->firstOrFail();
-        if ($group->products()->exists()) {
-            throw ValidationException::withMessages(['group' => ['Archive products or unlink this modifier group first.']]);
-        }
-        DB::transaction(function () use ($group): void {
+        DB::transaction(function () use ($store, $groupId) {
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $group = $store->modifierGroups()->whereKey($groupId)->lockForUpdate()->firstOrFail();
+            if ($group->products()->exists()) {
+                throw ValidationException::withMessages(['group' => ['Unlink this group from all products first.']]);
+            }
             $group->options()->delete();
             $group->delete();
         });
@@ -69,50 +108,46 @@ class ModifierGroupController extends Controller
     public function addOption(Request $request, Store $store, string $groupId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $group = $store->modifierGroups()->whereKey($groupId)->firstOrFail();
-        $data = $request->validate(['name' => ['required', 'string', 'max:120'], 'nameAr' => ['nullable', 'string', 'max:120'], 'priceDelta' => ['required', 'numeric', Money::SIGNED]]);
-        $option = $group->options()->create(['name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null, 'price_delta' => $data['priceDelta']]);
+        $fields = $this->optionFields($request->validate($this->optionRules()));
+        $log = CatalogAction::record($request, $store, 'catalog.option_created', 'modifier_option', function () use ($store, $groupId, $fields) {
+            $group = $store->modifierGroups()->whereKey($groupId)->lockForUpdate()->firstOrFail();
+            if ($group->options()->count() >= 100) {
+                throw ValidationException::withMessages(['options' => ['Use at most 100 choices per group.']]);
+            }
+            $option = $group->options()->create($fields);
 
-        return response()->json(['data' => CatalogPayload::modifierOption($option)], 201);
+            return [$option->id, ['groupId' => $groupId]];
+        });
+        $option = $store->modifierGroups()->whereKey($groupId)->firstOrFail()->options()->whereKey($log->target_id)->firstOrFail();
+
+        return response()->json(['data' => CatalogPayload::modifierOption($option)], $log->wasRecentlyCreated ? 201 : 200);
     }
 
     public function removeOption(Request $request, Store $store, string $groupId, string $optionId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $group = $store->modifierGroups()->whereKey($groupId)->firstOrFail();
-        $option = $group->options()->whereKey($optionId)->firstOrFail();
-        $option->delete();
+        DB::transaction(function () use ($store, $groupId, $optionId) {
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $group = $store->modifierGroups()->whereKey($groupId)->lockForUpdate()->firstOrFail();
+            $option = $group->options()->whereKey($optionId)->firstOrFail();
+            ModifierRules::check($group, $group->options()->count() - 1);
+            $option->delete();
+        });
 
         return response()->json(['data' => ['ok' => true]]);
     }
 
-    private function validated(Request $request, bool $partial = false): array
+    private function optionRules(string $prefix = ''): array
     {
-        $required = $partial ? 'sometimes' : 'required';
-        $data = $request->validate([
-            'name' => [$required, 'string', 'max:120'],
-            'nameAr' => ['nullable', 'string', 'max:120'],
-            'selectionType' => [$required, Rule::in(['single', 'multiple'])],
-            'required' => [$required, 'boolean'], 'minSelect' => ['nullable', 'integer', 'min:0'],
-            'maxSelect' => ['nullable', 'integer', 'min:1'], 'options' => ['sometimes', 'array'],
-            'options.*.name' => ['required', 'string', 'max:120'], 'options.*.nameAr' => ['nullable', 'string', 'max:120'], 'options.*.priceDelta' => ['required', 'numeric', Money::SIGNED],
-        ]);
-        if (isset($data['minSelect'], $data['maxSelect']) && $data['minSelect'] > $data['maxSelect']) {
-            throw ValidationException::withMessages(['maxSelect' => ['Maximum selections must be at least the minimum.']]);
-        }
-
-        return $data;
+        return [
+            $prefix.'name' => ['required', 'string', 'max:120'],
+            $prefix.'nameAr' => ['nullable', 'string', 'max:120'],
+            $prefix.'priceDelta' => ['required', 'numeric', Money::SIGNED],
+        ];
     }
 
-    private function attributes(array $data): array
+    private function optionFields(array $data): array
     {
-        $attributes = [];
-        foreach (collect($data)->except('options') as $key => $value) {
-            $attributes[match ($key) {
-                'selectionType' => 'selection_type', 'nameAr' => 'name_ar', 'minSelect' => 'min_select', 'maxSelect' => 'max_select', default => $key
-            }] = $value;
-        }
-
-        return $attributes;
+        return ['name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null, 'price_delta' => $data['priceDelta']];
     }
 }

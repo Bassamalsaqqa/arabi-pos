@@ -3,7 +3,7 @@ import { categories, categoryColors, products } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
 export const categoriesApi = {
-  list: () => ok<Category[]>(categories.filter((c) => c.storeId === getCurrentStoreId()).map((c) => ({ ...c }))),
+  list: () => ok<Category[]>(categories.filter((c) => c.storeId === getCurrentStoreId()).sort((a, b) => a.sortOrder - b.sortOrder).map((c) => ({ ...c }))),
   listColors: () => ok<string[]>([...categoryColors]),
   create: (data: Omit<Category, "id" | "storeId">) => {
     const cat: Category = { ...data, id: uid("c"), storeId: getCurrentStoreId() };

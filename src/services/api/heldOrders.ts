@@ -1,5 +1,7 @@
+import { selectedOptions } from "./modifiers";
+import { fitsUnit } from "@/utils/numbers";
 import type { DiscountInput, HeldOrder, OrderItem, PageResult, PaymentMethod } from "@/types";
-import { heldOrders, modifierGroups, products } from "./mockData";
+import { heldOrders, products } from "./mockData";
 import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { getCurrentUser, getCurrentStoreId, getCurrentUserId, ok, uid } from "./_utils";
 
@@ -100,19 +102,8 @@ export const heldOrdersApi = {
         candidate.active,
       );
       if (!product || product.soldOut || (line.expectedUnitPrice != null && product.price !== line.expectedUnitPrice)) throw new Error("Product is unavailable");
-      const modifiers = line.modifiers.map((selection) => {
-        const group = modifierGroups.find((candidate) =>
-          candidate.id === selection.groupId && product.modifierGroupIds.includes(candidate.id),
-        );
-        const option = group?.options.find((candidate) => candidate.id === selection.optionId);
-        if (!group || !option) throw new Error("Modifier is unavailable");
-        return {
-          groupId: group.id,
-          optionId: option.id,
-          name: option.name, nameAr: option.nameAr,
-          priceDelta: option.priceDelta,
-        };
-      });
+      if (line.quantity <= 0 || !fitsUnit(line.quantity, product.unit)) throw new Error("Check quantity");
+      const modifiers = selectedOptions(product, line.modifiers);
       const lineTotal = extendedPrice(modifiers.reduce((sum, m) => sum + cents(m.priceDelta), cents(product.price)) / 100, line.quantity);
       const lineDiscount = discountAmount(lineTotal, line.discount);
       return {

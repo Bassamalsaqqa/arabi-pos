@@ -298,7 +298,8 @@ describe("Store credit mock contract", () => {
       cashierId: "u_2",
       cashSessionId: "cs_open_1",
       customerId: customer.id,
-      items: [{ productId: "p_ak_1", name: "Coffee", unitPrice: 8, quantity: 1, modifiers: [] }],
+      items: [{ productId: "p_ak_1", name: "Coffee", unitPrice: 8, quantity: 1,
+        modifiers: [{ groupId: "mg_ak_size", optionId: "mo_ak_s1", name: "صغير", priceDelta: 0 }] }],
       payments: [{ method: "store_credit", amount: 8, customerId: customer.id }],
     });
 

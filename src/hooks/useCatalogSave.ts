@@ -10,7 +10,8 @@ function failure(error: unknown): TranslationKey {
   if (error.status === 403) return "catalog.denied";
   if (!error.status || error.status >= 500) return "catalog.noSave";
   const fields = error.fields;
-  if (fields?.expectedValues) return "catalog.stale";
+  if (fields?.group) return "modifiers.linked";
+  if (fields?.version || fields?.expectedValues) return "catalog.stale";
   if (fields?.barcode || fields?.sku) return "catalog.duplicate";
   if (fields?.unit) return "catalog.unitLock";
   if (fields?.trackStock) return "catalog.trackingLock";

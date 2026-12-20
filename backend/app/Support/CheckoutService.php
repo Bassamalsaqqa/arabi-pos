@@ -190,8 +190,7 @@ class CheckoutService
             $modifierSnapshots = [];
             foreach ($product->modifierGroups as $group) {
                 $selected = $group->options->whereIn('id', $selectedIds);
-                $minimum = $group->required ? max(1, $group->min_select ?? 0) : ($group->min_select ?? 0);
-                $maximum = $group->selection_type === 'single' ? 1 : $group->max_select;
+                [$minimum, $maximum] = ModifierRules::limits($group);
                 if ($selected->count() < $minimum || ($maximum !== null && $selected->count() > $maximum)) {
                     throw ValidationException::withMessages(["items.$index.modifiers" => ['Modifier selections do not satisfy the product rules.']]);
                 }

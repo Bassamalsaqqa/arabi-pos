@@ -24,3 +24,9 @@ describe("online menu boundary helpers", () => {
     expect(modifierSelectionsValid(groups, { size: [{}], toppings: [{}, {}] })).toBe(true);
   });
 });
+
+it("blocks extra options beyond the same single and multiple limits as the till", () => {
+  const groups = [{ key: "size", required: true, selectionType: "single" as const }, { key: "toppings", required: false, maxSelect: 1 }];
+  expect(modifierSelectionsValid(groups, { size: [{}], toppings: [{}, {}] })).toBe(false);
+  expect(modifierSelectionsValid(groups, { size: [{}, {}] })).toBe(false);
+});

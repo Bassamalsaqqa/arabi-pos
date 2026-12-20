@@ -1,131 +1,142 @@
-import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/services/api";
-import { useI18n } from "@/i18n/I18nProvider";
-import { PageContainer, PageHeader, EmptyState } from "@/components/PageHeader";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Archive, ArchiveRestore, Check, Pencil, Plus } from "lucide-react";
+import { PageHeader, PageContainer, EmptyState } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Trash2, Pencil } from "lucide-react";
+import { useCatalogSave } from "@/hooks/useCatalogSave";
+import { useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
 import type { Category } from "@/types";
-import { toast } from "sonner";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { catalogName, categoryColor, localizedFields, nameDraft } from "@/utils/catalog";
+import { toWesternDigits } from "@/utils/numbers";
 
 export default function CategoriesPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const qc = useQueryClient();
-  const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: () => api.categories.list() });
-  const { data: colors = [] } = useQuery({ queryKey: ["categories", "colors"], queryFn: () => api.categories.listColors() });
-  const [edit, setEdit] = useState<Category | null>(null);
-  const [openAdd, setOpenAdd] = useState(false);
-
-  const createMut = useMutation({
-    mutationFn: (data: Omit<Category, "id" | "storeId">) => api.categories.create(data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["categories"] }); toast.success(t("common.save")); setOpenAdd(false); },
-  });
-  const updateMut = useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: Partial<Category> }) => api.categories.update(id, patch),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["categories"] }); setEdit(null); },
-  });
-  const removeMut = useMutation({
-    mutationFn: (id: string) => api.categories.remove(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["categories"] }),
-  });
-
-  return (
-    <PageContainer>
-      <PageHeader
-        title={t("categories.title")}
-        actions={<Button onClick={() => setOpenAdd(true)}>{t("categories.add")}</Button>}
-      />
-
-      {categories.length === 0 ? (
-        <EmptyState title={t("common.empty")} />
-      ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-          {categories.map((c) => (
-            <div key={c.id} className="card-surface p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="h-3 w-3 rounded-full" style={{ backgroundColor: c.color ? `hsl(${c.color})` : "hsl(var(--primary))" }} />
-                <div className="font-semibold flex-1 truncate">{c.name}</div>
-              </div>
-              <div className="flex items-center justify-end gap-1">
-                <Button size="icon" variant="ghost" onClick={() => setEdit(c)}><Pencil className="h-4 w-4" /></Button>
-                <Button size="icon" variant="ghost" className="text-destructive" onClick={() => removeMut.mutate(c.id)}><Trash2 className="h-4 w-4" /></Button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <CategoryDialog
-        open={openAdd}
-        colors={colors}
-        onClose={() => setOpenAdd(false)}
-        onSubmit={(data) => createMut.mutate({ ...data, sortOrder: categories.length + 1, active: true })}
-      />
-      <CategoryDialog
-        open={!!edit}
-        colors={colors}
-        initial={edit ?? undefined}
-        onClose={() => setEdit(null)}
-        onSubmit={(data) => edit && updateMut.mutate({ id: edit.id, patch: data })}
-      />
-    </PageContainer>
-  );
+  const query = useQuery({ queryKey: ["categories"], queryFn: api.categories.list });
+  const [edit, setEdit] = useState<Category | "add">();
+  const [archive, setArchive] = useState<Category>();
+  const changed = () => {
+    void qc.invalidateQueries({ queryKey: ["categories"] });
+    void qc.invalidateQueries({ queryKey: ["products"] });
+    setEdit(undefined);
+    setArchive(undefined);
+  };
+  const categories = query.data ?? [];
+  return <PageContainer>
+    <PageHeader title={t("categories.title")} divider={false}
+      actions={<Button size="lg" disabled={!query.data} onClick={() => setEdit("add")}><Plus />{t("categories.add")}</Button>} />
+    {(query.isPending || query.isError) && <QueryState query={query} />}
+    {query.data && !categories.length && <EmptyState title={t("categories.first")} />}
+    {!!categories.length && <ul className="surface-panel divide-y">
+      {categories.map(category => <CategoryRow key={category.id} category={category} onRestore={changed}
+        onEdit={() => setEdit(category)} onArchive={() => setArchive(category)} />)}
+    </ul>}
+    {edit && <CategoryDialog initial={edit === "add" ? undefined : edit} position={Math.max(0, ...categories.map(c => c.sortOrder)) + 1}
+      onClose={() => setEdit(undefined)} onChanged={changed} />}
+    {archive && <ArchiveDialog category={archive} name={catalogName(archive, locale)} onClose={() => setArchive(undefined)} onChanged={changed} />}
+  </PageContainer>;
 }
 
-function CategoryDialog({
-  open, onClose, onSubmit, initial, colors,
-}: { open: boolean; onClose: () => void; onSubmit: (d: { name: string; nameAr?: string; color: string; menuVisible: boolean; menuSortOrder: number }) => void; initial?: Category; colors: string[] }) {
+function CategoryRow({ category, onEdit, onArchive, onRestore }: {
+  category: Category; onEdit: () => void; onArchive: () => void; onRestore: () => void;
+}) {
   const { t, locale } = useI18n();
-  const [name, setName] = useState(initial?.name ?? "");
-  const [nameAr, setNameAr] = useState(initial?.nameAr ?? "");
-  const [color, setColor] = useState(initial?.color ?? colors[0] ?? "168 76% 36%");
-  const [menuVisible, setMenuVisible] = useState(initial?.menuVisible ?? true);
-  const [menuSortOrder, setMenuSortOrder] = useState(initial?.menuSortOrder ?? 0);
+  const name = catalogName(category, locale);
+  const restore = useCatalogSave(() => api.categories.update(category.id, { active: true }), onRestore);
+  return <li className="flex flex-wrap items-center gap-1 p-2 sm:gap-3 sm:px-4">
+    <button className="group flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring sm:gap-4"
+      onClick={onEdit}>
+      <span className="sr-only">{t("common.edit")} · {t("categories.order")}</span>
+      <span className="grid min-w-9 place-items-center text-sm tabular-nums text-muted-foreground" title={t("categories.order")}>{category.sortOrder}</span>
+      <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: categoryColor(category.color) }} />
+      <span className="min-w-0 flex-1"><bdi className="font-semibold group-hover:text-primary [overflow-wrap:anywhere]">{name}</bdi>
+        {!category.active && <span className="block text-sm text-muted-foreground">{t("common.inactive")}</span>}
+      </span>
+      <Pencil className="mx-2 size-4 shrink-0 text-muted-foreground" />
+    </button>
+    {category.active ?
+      <Button size="icon" variant="ghost" title={t("products.archive")} aria-label={t("products.archive") + " " + name} onClick={onArchive}><Archive /></Button> :
+      <Button size="sm" variant="outline" disabled={restore.pending} aria-label={t("products.restore") + " " + name} onClick={() => restore.submit()}>
+        <ArchiveRestore />{t("products.restore")}</Button>}
+    {restore.error && <p role="alert" className="w-full text-sm text-destructive">{restore.error}</p>}
+  </li>;
+}
 
-  useEffect(() => {
-    setName(initial?.name ?? "");
-    setNameAr(initial?.nameAr ?? "");
-    setColor(initial?.color ?? colors[0] ?? "168 76% 36%");
-    setMenuVisible(initial?.menuVisible ?? true);
-    setMenuSortOrder(initial?.menuSortOrder ?? 0);
-  }, [initial, colors]);
+type Actions = { onClose: () => void; onChanged: () => void };
 
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>{initial ? t("common.edit") : t("categories.add")}</DialogTitle></DialogHeader>
-        <div className="space-y-4">
-          <div>
-            <Label className="mb-1.5 block">{t("common.name")}</Label>
-            <Input autoFocus dir="ltr" value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div><Label className="mb-1.5 block">{locale === "ar" ? "الاسم بالعربية" : "Arabic name"}</Label><Input dir="rtl" value={nameAr} onChange={(e) => setNameAr(e.target.value)} /></div>
-          <label className="flex items-center justify-between gap-4 rounded-md border p-3">
-            <span className="text-sm font-medium">{locale === "ar" ? "إظهار في القائمة الإلكترونية" : "Show on online menu"}</span>
-            <Switch checked={menuVisible} onCheckedChange={setMenuVisible} />
-          </label>
-          <div><Label className="mb-1.5 block">{locale === "ar" ? "ترتيب القائمة" : "Menu order"}</Label><Input type="text" inputMode="numeric" value={menuSortOrder} onChange={(e) => setMenuSortOrder(Math.max(0, Math.trunc(parseLocalizedNumber(e.target.value) || 0)))} className="num" /></div>
-          <div>
-            <Label className="mb-1.5 block">Color</Label>
-            <div className="flex gap-2 flex-wrap">
-              {colors.map((c) => (
-                <button key={c} onClick={() => setColor(c)}
-                  className={`h-9 w-9 rounded-lg border-2 ${color === c ? "border-foreground" : "border-transparent"}`}
-                  style={{ backgroundColor: `hsl(${c})` }} />
-              ))}
+function ArchiveDialog({ category, name, onClose, onChanged }: Actions & { category: Category; name: string }) {
+  const { t } = useI18n();
+  const { submit, error, pending } = useCatalogSave(() => api.categories.update(category.id, { active: false }), onChanged);
+  return <Dialog open onOpenChange={v => { if (!v && !pending) onClose(); }}>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{t("products.archive")} · <bdi>{name}</bdi></DialogTitle>
+        <DialogDescription>{t("categories.hide")}</DialogDescription>
+      </DialogHeader>
+      {error && <p role="alert" className="text-sm text-destructive">{error === t("catalog.choose") || error === t("catalog.saveFailed") ? t("categories.linked") : error}</p>}
+      <DialogFooter>
+        <Button variant="outline" disabled={pending} onClick={onClose}>{t("common.cancel")}</Button>
+        <Button disabled={pending} onClick={() => submit()}>{t("products.archive")}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}
+
+function CategoryDialog({ initial, position, onClose, onChanged }: Actions & { initial?: Category; position: number }) {
+  const { t, locale } = useI18n();
+  const colors = useQuery({ queryKey: ["categories", "colors"], queryFn: api.categories.listColors });
+  const [name, setName] = useState(() => nameDraft(initial, locale));
+  const [color, setColor] = useState(initial?.color);
+  const [sort, setSort] = useState(String(initial?.sortOrder ?? position));
+  const [visible, setVisible] = useState(initial?.menuVisible ?? true);
+  const [menuOrder, setMenuOrder] = useState(String(initial?.menuSortOrder ?? 0));
+  const choices = [...new Set([...(initial?.color ? [initial.color] : []), ...colors.data ?? []])];
+  const valid = name.primary.trim() && [sort, menuOrder].every(s => /^-?\d{1,9}$/.test(s));
+  const { submit, pending, error } = useCatalogSave(() => {
+    const data = { ...localizedFields(name, locale), color, sortOrder: Number(sort), menuVisible: visible, menuSortOrder: Number(menuOrder) };
+    return initial ? api.categories.update(initial.id, data) : api.categories.create({ ...data, active: true });
+  }, onChanged);
+  return <Dialog open onOpenChange={v => { if (!v && !pending) onClose(); }}>
+    <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
+      <DialogHeader><DialogTitle>{t(initial ? "common.edit" : "categories.add")}</DialogTitle></DialogHeader>
+      <div className="min-h-0 overflow-y-auto p-1">
+        <fieldset disabled={pending} className="grid min-w-0 gap-3 text-sm font-medium">
+          <label className="grid gap-1">{t("common.name")}
+            <Input autoFocus dir="auto" maxLength={120} value={name.primary} onChange={event => setName({ ...name, primary: event.target.value })} /></label>
+          <fieldset><legend>{t("common.color")}</legend>
+            <div className="flex flex-wrap">
+              {choices.map((value, index) => <button key={value} className="grid size-11 place-items-center rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label={t("common.color") + " " + (index + 1)} aria-pressed={color === value} onClick={() => setColor(value)}>
+                <span className="grid size-8 place-items-center rounded-full" style={{ backgroundColor: categoryColor(value) }}>
+                  {color === value && <Check className="size-5 rounded-full bg-card p-0.5 text-foreground" />}
+                </span></button>)}
             </div>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), nameAr: nameAr.trim() || undefined, color, menuVisible, menuSortOrder }); setName(""); }}>{t("common.save")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
+          </fieldset>
+          <label className="grid gap-1">{t("categories.order")}
+            <Input dir="ltr" inputMode="numeric" maxLength={9} value={sort} onChange={event => setSort(toWesternDigits(event.target.value))} /></label>
+          <p className="text-muted-foreground">{t("categories.hint")}</p>
+          <details className="border-t">
+            <summary className="cursor-pointer py-3 text-base font-semibold">{t("catalog.other")}</summary>
+            <label className="grid gap-1">{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
+              <Input maxLength={120} dir="auto" value={name.secondary} onChange={event => setName({ ...name, secondary: event.target.value })} /></label>
+            <label className="flex min-h-12 items-center justify-between">{t("catalog.visible")}<Switch checked={visible} onCheckedChange={setVisible} /></label>
+            <label className="grid gap-1">{t("categories.menuOrder")}
+              <Input inputMode="numeric" dir="ltr" maxLength={9} value={menuOrder} onChange={event => setMenuOrder(toWesternDigits(event.target.value))} /></label>
+          </details>
+        </fieldset>
+      </div>
+      <div className="space-y-2">
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <DialogFooter className="flex-row [&>button]:w-auto">
+        <Button variant="outline" onClick={onClose} disabled={pending}>{t("common.cancel")}</Button>
+        <Button className="flex-1 sm:flex-none" disabled={pending || !valid} onClick={() => submit()}>{t(pending ? "common.loading" : "common.save")}</Button>
+      </DialogFooter>
+      </div>
+    </DialogContent>
+  </Dialog>;
 }

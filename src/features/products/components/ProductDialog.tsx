@@ -13,7 +13,7 @@ import { api } from "@/services/api";
 import type { Category, Product, ProductType, ProductUnit } from "@/types";
 import { catalogImage, catalogName } from "@/utils/catalog";
 import { formatQuantity, measuredUnit } from "@/utils/numbers";
-import { useCatalogSave } from "../utils/catalogSave";
+import { useCatalogSave } from "@/hooks/useCatalogSave";
 import { productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
 
 interface Props {

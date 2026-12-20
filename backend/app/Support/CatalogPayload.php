@@ -62,12 +62,14 @@ class CatalogPayload
     {
         $group->loadMissing('options');
 
-        return [
+        $data = [
             'id' => $group->id, 'storeId' => $group->store_id, 'name' => $group->name, 'nameAr' => $group->name_ar,
             'selectionType' => $group->selection_type, 'required' => $group->required,
             'minSelect' => $group->min_select, 'maxSelect' => $group->max_select,
-            'options' => $group->options->map(self::modifierOption(...))->values()->all(),
+            'options' => $group->options->sortBy('id')->map(self::modifierOption(...))->values()->all(),
         ];
+
+        return [...$data, 'version' => hash('sha256', json_encode($data, JSON_THROW_ON_ERROR))];
     }
 
     public static function modifierOption(ModifierOption $option): array

@@ -33,3 +33,17 @@ export function catalogImage(value?: string | null) {
     return;
   }
 }
+
+export function nameDraft(item: LocalizedCatalogText | undefined, locale: StoreLocale) {
+  const primary = item ? catalogName(item, locale) : "";
+  const english = item?.name ?? "";
+  const secondary = locale === "en" ? item?.nameAr ?? "" :
+    primary === english && /[\u0600-\u06ff]/.test(primary) ? "" : english;
+  return { primary, secondary };
+}
+
+export function localizedFields(draft: ReturnType<typeof nameDraft>, locale: StoreLocale) {
+  const name = (locale === "ar" && draft.secondary.trim()) || draft.primary.trim();
+  const nameAr = (locale === "ar" ? draft.primary : draft.secondary).trim();
+  return { name, nameAr };
+}

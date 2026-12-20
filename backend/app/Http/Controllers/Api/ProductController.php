@@ -9,6 +9,7 @@ use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CatalogAction;
 use App\Support\CatalogPayload;
+use App\Support\ModifierRules;
 use App\Support\Money;
 use App\Support\ProductCode;
 use App\Support\StockQuantity;
@@ -327,7 +328,7 @@ class ProductController extends Controller
             'imageUrl' => ['nullable', 'string', 'max:500'], 'active' => ['sometimes', 'boolean'],
             'menuVisible' => ['sometimes', 'boolean'], 'menuSortOrder' => ['sometimes', 'integer'],
             'soldOut' => ['sometimes', 'boolean'],
-            'modifierGroupIds' => ['sometimes', 'array'], 'modifierGroupIds.*' => ['string'],
+            'modifierGroupIds' => ['sometimes', 'array'], 'modifierGroupIds.*' => ['string', 'ulid', 'distinct'],
             'trackStock' => ['sometimes', 'boolean'], 'stockQty' => ['sometimes', 'numeric', Money::QUANTITY],
             'lowStockThreshold' => ['sometimes', 'numeric', Money::QUANTITY, 'min:0'],
             'unit' => ['sometimes', Rule::in(['piece', 'box', 'kg', 'liter'])],
@@ -355,8 +356,11 @@ class ProductController extends Controller
             throw ValidationException::withMessages(['categoryId' => ['The selected category is invalid for this store.']]);
         }
         if (isset($data['modifierGroupIds'])) {
-            $count = $store->modifierGroups()->whereKey($data['modifierGroupIds'])->count();
-            if ($count !== count(array_unique($data['modifierGroupIds']))) {
+            $groups = $store->modifierGroups()->whereKey($data['modifierGroupIds'])->withCount('options')->get();
+            foreach ($groups as $group) {
+                ModifierRules::check($group, $group->options_count);
+            }
+            if ($groups->count() !== count($data['modifierGroupIds'])) {
                 throw ValidationException::withMessages(['modifierGroupIds' => ['A selected modifier group is invalid for this store.']]);
             }
         }

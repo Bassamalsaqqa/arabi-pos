@@ -1,3 +1,4 @@
+import { minimum, maximum, allowedChoices } from "@/utils/modifierLimits";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,9 +18,6 @@ interface ModifierDialogProps {
   available?: number;
   onConfirm: (modifiers: OrderItemModifier[], quantity: number) => void;
 }
-
-const minimum = (group: ModifierGroup) => Math.max(group.required ? 1 : 0, group.minSelect ?? 0);
-const maximum = (group: ModifierGroup) => group.selectionType === "single" ? 1 : group.maxSelect ?? group.options.length;
 
 export function ModifierDialog({ product, groups, onClose, onConfirm, available }: ModifierDialogProps) {
   const { t, locale } = useI18n();
@@ -48,7 +46,7 @@ export function ModifierDialog({ product, groups, onClose, onConfirm, available 
   const total = quantity && price >= 0 ? extendedPrice(price / 100, quantity) : null;
   const valid = !missing && !!quantity && enough && total != null && Number.isFinite(total) && price >= 0 && choices.every(group => {
     const count = modifiers.filter(option => option.groupId === group.id).length;
-    return count >= minimum(group) && count <= maximum(group);
+    return allowedChoices(group, count);
   });
 
   return (

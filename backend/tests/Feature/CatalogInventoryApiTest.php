@@ -19,7 +19,7 @@ class CatalogInventoryApiTest extends TestCase
         [$store, $owner, $token] = $this->merchant('owner');
         [$otherStore] = $this->merchant('owner', 'other');
 
-        $category = $this->withToken($token)->postJson('/api/v1/categories', [
+        $category = $this->withToken($token)->withHeader('Idempotency-Key', 'new-category')->postJson('/api/v1/categories', [
             'name' => 'Coffee', 'color' => '#123456', 'sortOrder' => 2,
         ])->assertCreated()->json('data');
 
@@ -96,11 +96,69 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product['id'], 'delta' => 5, 'balance_after' => 7]);
     }
 
+    public function test_modifier_rules_cannot_strand_sellers_or_remove_required_choices(): void
+    {
+        [, , $token] = $this->merchant('owner');
+        $group = ['name' => 'Size', 'selectionType' => 'single', 'required' => true,
+            'options' => [['name' => 'Small', 'priceDelta' => -1.05]]];
+        $path = '/api/v1/modifier-groups';
+        $this->withToken($token)->withHeader('Idempotency-Key', 'new')->postJson($path,
+            [...$group, 'minSelect' => 2])->assertUnprocessable();
+        $created = $this->postJson($path, $group)->assertCreated()->json('data');
+        $this->postJson($path, $group)->assertOk()->assertJsonPath('data.id', $created['id']);
+        $path .= '/'.$created['id'];
+        $option = $created['options'][0]['id'];
+        $this->deleteJson($path.'/options/'.$option)->assertUnprocessable();
+        $this->withHeader('Idempotency-Key', 'option')->postJson($path.'/options', ['name' => 'Large', 'priceDelta' => 1.25])
+            ->assertCreated();
+        $this->postJson($path.'/options', ['name' => 'Large', 'priceDelta' => 1.25])->assertOk();
+        $this->withHeader('Idempotency-Key', 'update')->patchJson($path, ['selectionType' => 'multiple', 'minSelect' => 2, 'maxSelect' => 2])->assertOk();
+        $this->withHeader('Idempotency-Key', 'bad')->patchJson($path, ['maxSelect' => 1])->assertUnprocessable();
+        $this->deleteJson($path.'/options/'.$option)->assertUnprocessable();
+        $this->withHeader('Idempotency-Key', 'lower')->patchJson($path, ['minSelect' => 1, 'maxSelect' => 1])->assertOk();
+        $this->deleteJson($path.'/options/'.$option)->assertOk();
+        $this->assertSoftDeleted('modifier_options', ['id' => $option]);
+    }
+
+    public function test_replacing_options_preserves_existing_ids_and_guards_against_competing_edits(): void
+    {
+        [, , $token] = $this->merchant('owner');
+        $path = '/api/v1/modifier-groups';
+        $group = $this->withToken($token)->withHeader('Idempotency-Key', 'create')->postJson($path, [
+            'name' => 'Milk', 'selectionType' => 'single', 'required' => true, 'options' => [['name' => 'Oat', 'priceDelta' => 2]],
+        ])->assertCreated()->json('data');
+        $path .= '/'.$group['id'];
+        $choice = $group['options'][0];
+        $patch = ['version' => $group['version'] ?? '', 'options' => [
+            ['id' => $choice['id'], 'name' => 'Oats', 'nameAr' => 'شوفان', 'priceDelta' => 1.05],
+            ['name' => 'Almond', 'priceDelta' => -1],
+        ]];
+        $this->withHeader('Idempotency-Key', 'patch')->patchJson($path, $patch)->assertOk()->assertJsonCount(2, 'data.options');
+        $this->patchJson($path, $patch)->assertOk()->assertJsonCount(2, 'data.options');
+        $this->assertDatabaseHas('modifier_options', ['id' => $choice['id'], 'price_delta' => 1.05, 'name_ar' => 'شوفان']);
+        $this->withHeader('Idempotency-Key', 'stale')->patchJson($path, [...$patch, 'name' => 'Stale'])->assertUnprocessable();
+        $this->assertDatabaseMissing('modifier_groups', ['name' => 'Stale']);
+    }
+
+    public function test_category_create_retries_once_and_sort_and_archive_are_visible_on_read(): void
+    {
+        [, , $token] = $this->merchant('owner');
+        $this->withToken($token)->withHeader('Idempotency-Key', 'add');
+        $path = '/api/v1/categories';
+        $fields = ['name' => 'Fruit', 'nameAr' => 'فواكه', 'color' => '#ef4444', 'sortOrder' => 25];
+        $id = $this->postJson($path, $fields)->assertCreated()->json('data.id');
+        $this->postJson($path, $fields)->assertOk()->assertJsonPath('data.id', $id);
+        $this->getJson($path.'/colors')->assertOk()->assertJsonFragment(['#ef4444']);
+        $this->patchJson($path.'/'.$id, ['sortOrder' => 4, 'active' => false])->assertOk();
+        $this->getJson($path.'?active=inactive')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.sortOrder', 4);
+        $this->patchJson($path.'/'.$id, ['active' => true])->assertOk();
+    }
+
     public function test_modifier_groups_options_and_product_links_are_preserved(): void
     {
         [$store, , $token] = $this->merchant('owner');
         $category = Category::create(['store_id' => $store->id, 'name' => 'Food', 'sort_order' => 0, 'active' => true]);
-        $group = $this->withToken($token)->postJson('/api/v1/modifier-groups', [
+        $group = $this->withToken($token)->withHeader('Idempotency-Key', 'new-group')->postJson('/api/v1/modifier-groups', [
             'name' => 'Size', 'selectionType' => 'single', 'required' => true,
             'minSelect' => 1, 'maxSelect' => 1, 'options' => [['name' => 'Large', 'priceDelta' => 2]],
         ])->assertCreated()->assertJsonCount(1, 'data.options')->json('data');

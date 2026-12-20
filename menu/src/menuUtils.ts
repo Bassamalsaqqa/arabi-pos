@@ -1,3 +1,4 @@
+import { allowedChoices } from "../../src/utils/modifierLimits";
 export type MenuLocale = "ar" | "en";
 
 export function createMenuLineId(): string {
@@ -29,10 +30,10 @@ export function cappedWhatsAppUrl(phone: string, message: string): string {
 }
 
 export function modifierSelectionsValid(
-  groups: Array<{ key: string; required: boolean; minSelect?: number }>,
+  groups: Array<{ key: string; required: boolean; minSelect?: number; maxSelect?: number; selectionType?: 'single' | 'multiple' }>,
   selected: Record<string, unknown[]>,
 ): boolean {
-  return groups.every((group) => (selected[group.key]?.length ?? 0) >= (group.required ? Math.max(1, group.minSelect ?? 1) : group.minSelect ?? 0));
+  return groups.every(group => allowedChoices(group, selected[group.key]?.length ?? 0));
 }
 
 export function setMenuDocumentMetadata(input: { title: string; description: string; slug: string; themeColor: string }): void {

@@ -1,5 +1,6 @@
 import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { prorate } from "@/features/pos/utils/refundPreview";
+import { selectedOptions } from "./modifiers";
 import { recordStock } from "./stock.mock";
 import { fitsUnit } from "@/utils/numbers";
 import { verifyHeldClaim } from "./heldOrders";
@@ -122,12 +123,14 @@ export const ordersApi = {
       const product = products.find(p => p.storeId === getCurrentStoreId() && p.id === it.productId);
       if (!product?.active || product.soldOut || cents(product.price) !== cents(it.unitPrice) ||
           !fitsUnit(it.quantity, product.unit) || it.quantity <= 0) throw new Error("Review the item, quantity and price");
-      const price = it.modifiers.reduce((sum, mod) => sum + cents(mod.priceDelta), cents(it.unitPrice));
+      const modifiers = selectedOptions(product, it.modifiers);
+      const price = modifiers.reduce((sum, mod) => sum + cents(mod.priceDelta), cents(it.unitPrice));
+      if (price < 0) throw new Error("Review price");
       const lineTotal = extendedPrice(price / 100, it.quantity);
       return {
         ...it, id: uid("oi"), unit: product.unit, stockTracked: product.trackStock, unitCostSnapshot: product?.cost ?? null, categoryIdSnapshot: product?.categoryId,
         categoryNameSnapshot: categories.find(c => c.storeId === getCurrentStoreId() && c.id === product?.categoryId)?.name,
-        modifiers: it.modifiers.map(mod => ({ ...mod })), lineTotal,
+        modifiers, lineTotal,
         lineDiscount: discountAmount(lineTotal, it.discount),
       };
     });

@@ -293,6 +293,7 @@ export interface StockMovement {
 export type ModifierSelectionType = "single" | "multiple";
 
 export interface ModifierGroup {
+  version?: string;
   id: ID;
   storeId: ID;
   name: string;
@@ -303,6 +304,10 @@ export interface ModifierGroup {
   maxSelect?: number;
   options: ModifierOption[];
 }
+
+export type ModifierGroupInput = Omit<ModifierGroup, "id" | "storeId" | "options"> & {
+  options?: Array<Omit<ModifierOption, "id" | "groupId"> & { id?: string }>;
+};
 
 export interface ModifierOption {
   id: ID;

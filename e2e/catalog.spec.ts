@@ -258,3 +258,61 @@ test("bulk previews whole cents and barcode labels contain only the chosen produ
   await expect(sheet).not.toContainText("Anise mix");
   await page.pdf({ format: "A4", preferCSSPageSize: true, path: process.env.POS_EVIDENCE_DIR && process.env.POS_EVIDENCE_DIR + "/labels.pdf" });
 });
+
+for (const locale of ["ar", "en"] as const) {
+  test("category and modifier forms enforce dependencies and support signed prices · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize(ar ? { width: 360, height: 740 } : { width: 1280, height: 720 });
+    const { open, headers } = await prepare(page, request, locale);
+    const dialog = page.getByRole("dialog");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const save = dialog.getByRole("button", { name: ar ? "حفظ" : "Save", exact: true });
+    const name = dialog.getByRole("textbox", { name: ar ? "الاسم" : "Name", exact: true });
+    const check = async (label: string) => {
+      expect(await accessibilityFailures(page)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+      if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + label + "-" + locale + ".png" });
+    };
+    await open("/categories");
+    await button(ar ? "إضافة قسم" : "Add category").click();
+    const fruit = ar ? "فواكه" : "Fruit";
+    await name.fill(fruit, { timeout: 4000 });
+    await dialog.getByRole("textbox", { name: ar ? "ترتيب البيع" : "Till order" }).fill("٠");
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await button((ar ? "أرشفة " : "Archive ") + fruit).click();
+    await dialog.getByRole("button", { name: ar ? "أرشفة" : "Archive", exact: true }).click();
+    await button((ar ? "استعادة " : "Restore ") + fruit).click();
+    await expect(button((ar ? "أرشفة " : "Archive ") + fruit)).toBeVisible();
+    await check("categories");
+    await button((ar ? "أرشفة مشروبات" : "Archive Beverages")).click();
+    await dialog.getByRole("button", { name: ar ? "أرشفة" : "Archive", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText(ar ? "انقل" : "Move");
+    await page.keyboard.press("Escape");
+    await open("/modifiers");
+    await button(ar ? "مجموعة جديدة" : "New group").click();
+    await name.fill(ar ? "حجم العبوّة" : "Pack size");
+    await expect(save).toBeDisabled();
+    const option = (n: number) => dialog.getByRole("textbox", { name: (ar ? "الخيار " : "Option ") + n, exact: true });
+    const delta = (n: number) => dialog.getByRole("textbox", { name: (ar ? "فرق السعر " : "Price change ") + n, exact: true });
+    await option(1).fill(ar ? "صغير" : "Small");
+    await delta(1).fill("-١٫٠٥");
+    await button(ar ? "إضافة خيار" : "Add option").click();
+    await option(2).fill(ar ? "كبير" : "Large");
+    await delta(2).fill("٢٫٣٠٥");
+    await expect(save).toBeDisabled();
+    await delta(2).fill("٢٫٣٠");
+    await check("group-add");
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("main")).toContainText("1.05");
+    await check("groups");
+    await page.getByRole("button", { name: new RegExp(ar ? "تعديل حجم" : "Edit Pack") }).click();
+    await delta(1).fill("0.75");
+    await save.click();
+    await expect(dialog).toBeHidden();
+    const result = await request.get(base + "/modifier-groups", { headers });
+    const [group] = (await result.json()).data;
+    expect(group.options.map((opt: { priceDelta: number }) => opt.priceDelta).sort()).toEqual([0.75, 2.3]);
+  });
+}

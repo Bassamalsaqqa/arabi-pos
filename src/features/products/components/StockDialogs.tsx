@@ -13,7 +13,7 @@ import { api } from "@/services/api";
 import type { Product, StockMovement, StockMovementReason } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, readQuantity } from "@/utils/numbers";
-import { useCatalogSave } from "../utils/catalogSave";
+import { useCatalogSave } from "@/hooks/useCatalogSave";
 
 const manual = ["restock", "correction", "damage", "waste"] as const;
 const reasonKeys: Record<StockMovementReason, TranslationKey> = {

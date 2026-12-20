@@ -1,41 +1,71 @@
-import type { ModifierGroup, ModifierOption } from "@/types";
-import { modifierGroups } from "./mockData";
+import type { ModifierGroup, ModifierGroupInput, ModifierOption, Product } from "@/types";
+import { allowedChoices, maximum, minimum } from "@/utils/modifierLimits";
+import { readMoney } from "@/utils/numbers";
+import { modifierGroups, products } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
+const current = () => modifierGroups.filter(group => group.storeId === getCurrentStoreId());
+const snapshot = (g: ModifierGroup) => ({ ...g, options: g.options.map(option => ({ ...option })) });
+function lookup(id: string) {
+  const group = current().find(item => item.id === id);
+  if (!group) throw new Error("Modifier unavailable");
+  return group;
+}
+
+function save(input: ModifierGroupInput, previous?: ModifierGroup) {
+  const id = previous?.id ?? uid("mg");
+  if (previous && previous.version !== input.version) throw new Error("Review latest choices");
+  const options = (input.options ?? []).map(option => {
+    if (!option.name.trim() || readMoney(String(option.priceDelta), true) == null ||
+      (option.id && !previous?.options.some(item => item.id === option.id))) throw new Error("Check option");
+    return { ...option, id: option.id ?? uid("mo"), groupId: id };
+  });
+  const next: ModifierGroup = { ...input, options, id, storeId: getCurrentStoreId(), version: uid("v") };
+  if (options.length > 100 || new Set(options.map(o => o.id)).size !== options.length ||
+    minimum(next) > options.length || minimum(next) > maximum(next)) throw new Error("Check selection limits");
+  if (previous) Object.assign(previous, next);
+  else modifierGroups.push(next);
+  return snapshot(next);
+}
+
+type Choice = { groupId: string; optionId: string; priceDelta?: number; expectedDelta?: number };
+
+export function selectedOptions(product: Product, choices: Choice[]) {
+  const groups = product.modifierGroupIds.map(lookup);
+  const unique = new Set(choices.map(choice => choice.optionId));
+  if (unique.size !== choices.length || groups.some(g => !allowedChoices(g, choices.filter(c => c.groupId === g.id).length))) {
+    throw new Error("Check modifier selections");
+  }
+  return choices.map(choice => {
+    const option = groups.find(group => group.id === choice.groupId)?.options.find(o => o.id === choice.optionId);
+    const expected = choice.expectedDelta ?? choice.priceDelta;
+    if (!option || (expected != null && option.priceDelta !== expected)) throw new Error("Review modifier price");
+    return { groupId: option.groupId, optionId: option.id, name: option.name, nameAr: option.nameAr, priceDelta: option.priceDelta };
+  });
+}
+
 export const modifiersApi = {
-  list: () => ok<ModifierGroup[]>(modifierGroups.filter((g) => g.storeId === getCurrentStoreId()).map((g) => ({ ...g, options: g.options.map((o) => ({ ...o })) }))),
-  byIds: (ids: string[]) => ok<ModifierGroup[]>(modifierGroups.filter((g) => ids.includes(g.id)).map((g) => ({ ...g, options: g.options.map((o) => ({ ...o })) }))),
-  createGroup: (data: Omit<ModifierGroup, "id" | "storeId" | "options"> & { options?: Omit<ModifierOption, "id" | "groupId">[] }) => {
-    const id = uid("mg");
-    const g: ModifierGroup = {
-      id, storeId: getCurrentStoreId(),
-      name: data.name, selectionType: data.selectionType, required: data.required,
-      minSelect: data.minSelect, maxSelect: data.maxSelect,
-      options: (data.options ?? []).map((o) => ({ id: uid("mo"), groupId: id, name: o.name, priceDelta: o.priceDelta })),
-    };
-    modifierGroups.push(g);
-    return ok(g);
-  },
-  updateGroup: (id: string, patch: Partial<ModifierGroup>) => {
-    const g = modifierGroups.find((x) => x.id === id);
-    if (g) Object.assign(g, patch);
-    return ok(g ? { ...g } : null);
+  list: () => ok(current().map(snapshot)),
+  byIds: (ids: string[]) => ok(current().filter(group => ids.includes(group.id)).map(snapshot)),
+  createGroup: (data: ModifierGroupInput) => ok(save(data)),
+  updateGroup: (id: string, patch: Partial<ModifierGroupInput>) => {
+    const previous = lookup(id);
+    return ok(save({ ...previous, ...patch }, previous));
   },
   removeGroup: (id: string) => {
-    const idx = modifierGroups.findIndex((x) => x.id === id);
-    if (idx >= 0) modifierGroups.splice(idx, 1);
+    const group = lookup(id);
+    if (products.some(p => p.storeId === group.storeId && p.modifierGroupIds.includes(id))) throw new Error("Unlink products");
+    modifierGroups.splice(modifierGroups.indexOf(group), 1);
     return ok({ ok: true });
   },
-  addOption: (groupId: string, opt: Omit<ModifierOption, "id" | "groupId">) => {
-    const g = modifierGroups.find((x) => x.id === groupId);
-    if (!g) return ok(null);
-    const o: ModifierOption = { id: uid("mo"), groupId, ...opt };
-    g.options.push(o);
-    return ok(o);
+  addOption: (groupId: string, option: Omit<ModifierOption, "id" | "groupId">) => {
+    const group = lookup(groupId);
+    const updated = save({ ...group, options: [...group.options, option] }, group);
+    return ok(updated.options[updated.options.length - 1]);
   },
   removeOption: (groupId: string, optionId: string) => {
-    const g = modifierGroups.find((x) => x.id === groupId);
-    if (g) g.options = g.options.filter((o) => o.id !== optionId);
+    const group = lookup(groupId);
+    save({ ...group, options: group.options.filter(o => o.id !== optionId) }, group);
     return ok({ ok: true });
   },
 };
