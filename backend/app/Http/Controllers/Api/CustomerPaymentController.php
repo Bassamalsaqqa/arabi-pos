@@ -16,6 +16,7 @@ use App\Support\Posting;
 use App\Support\StoreDefaults;
 use App\Support\StoreTime;
 use App\Support\TicketInput;
+use App\Support\TicketRecovery;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -95,6 +96,10 @@ final class CustomerPaymentController extends Controller
             }
 
             $user = $request->user();
+            $kind = $source === 'collection' ? 'collection' : 'reversal';
+            if ($source !== 'opening') {
+                TicketRecovery::ensureOpen($store, $kind, $user->id, $key);
+            }
             $customer = $store->customers()->whereKey($customerId)->where('active', true)->lockForUpdate()->firstOrFail();
             $original = $movementId ? $this->reversible($store, $customer, $movementId, $request) : null;
             $method = $original?->method ?? $data['method'] ?? null;
@@ -147,7 +152,10 @@ final class CustomerPaymentController extends Controller
             BusinessAuditLog::create([
                 'store_id' => $store->id, 'user_id' => $user->id, 'action' => 'customer_debt.'.($collect ? 'payment' : $source),
                 'target_type' => 'customer', 'target_id' => $customer->id,
+                'reconciled_ticket' => $opening ? null : TicketRecovery::key($kind, $user->id, $key),
                 'metadata' => ['amount' => $entry->amount, 'balanceAfter' => $entry->balance_after, 'method' => $method,
+                    'subjectId' => $customer->id, 'result' => 'posted', 'documentId' => $entry->id, 'number' => $entry->reference_number,
+                    'registerId' => $user->currentAccessToken()?->register_id,
                     'movementId' => $entry->id, 'reversalOfId' => $movementId, 'cashSessionId' => $session?->id],
                 'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
             ]);

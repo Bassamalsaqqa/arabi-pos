@@ -39,6 +39,7 @@ class OrderReversalService
 
                 return [$existing->load(['items.modifiers', 'payments']), false];
             }
+            TicketRecovery::ensureOpen($store, 'refund', $user->id, $key);
             $original = $store->orders()->whereKey($input['originalOrderId'])->with(['items.modifiers', 'payments'])->lockForUpdate()->firstOrFail();
             if ($original->refund_of_order_id || ! in_array($original->status, ['completed', 'partially_refunded'], true)) {
                 throw ValidationException::withMessages(['originalOrderId' => ['This order cannot be refunded.']]);
@@ -129,12 +130,14 @@ class OrderReversalService
             ]);
             $this->audit($store, $user, $input['mode'] === 'exchange' ? 'order.exchanged' : 'order.refunded', $refund->id, [
                 'originalOrderId' => $original->id,
+                'registerId' => $user->currentAccessToken()?->register_id, 'cashSessionId' => $session->id,
+                'subjectId' => $original->id, 'number' => $receipt, 'documentId' => $refund->id, 'result' => 'posted',
                 'exchangeOrderId' => $quote['exchangeOrderId'],
                 'amount' => Money::decimal($refundCents),
                 'sources' => $quote['sources'], 'payments' => $quote['payments'],
                 'alternate' => $quote['alternate'], 'reason' => $input['reason'] ?? null,
                 'reasonCode' => $input['reasonCode'],
-            ], $requestMeta);
+            ], $requestMeta, TicketRecovery::key('refund', $user->id, $key));
 
             return [$refund->load(['items.modifiers', 'payments']), true];
         }, 3);
@@ -167,16 +170,22 @@ class OrderReversalService
     {
         return DB::transaction(function () use ($store, $user, $order, $input, $requestMeta): Order {
             $reason = $input['reason'];
+            $key = $requestMeta['key'] ?? null;
+            $ticket = $key !== null ? TicketRecovery::key('void', $user->id, $key) : null;
             $order = $store->orders()->whereKey($order->id)->with(['items', 'payments'])->lockForUpdate()->firstOrFail();
             if ($order->status === 'voided') {
                 $prior = BusinessAuditLog::where('store_id', $store->id)->where('action', 'order.voided')->where('target_id', $order->id)->first();
-                if ($order->voided_by_user_id !== $user->id || $order->void_reason !== $reason
+                if (($ticket && $prior?->reconciled_ticket && ($ticket !== $prior->reconciled_ticket
+                    || $prior->metadata['registerId'] !== $user->currentAccessToken()?->register_id)) || $order->voided_by_user_id !== $user->id || $order->void_reason !== $reason
                     || ($prior?->metadata['terminalReference'] ?? null) !== ($input['terminalReference'] ?? null)
                     || ($prior?->metadata['terminalConfirmed'] ?? false) !== ($input['terminalConfirmed'] ?? false)) {
                     throw ValidationException::withMessages(['orderId' => ['This order was already voided with different details.']]);
                 }
 
                 return $order;
+            }
+            if ($key !== null && TicketRecovery::resolution($store, 'void', $user->id, $key)) {
+                throw ValidationException::withMessages(['reconciled' => ['The terminal action is already settled.']]);
             }
             [$session, $debtCents, $customer] = $this->voidContext($store, $order, lock: true);
             $card = $order->payments->contains('method', 'card');
@@ -206,9 +215,11 @@ class OrderReversalService
                 );
             }
             $this->audit($store, $user, 'order.voided', $order->id, [
+                'registerId' => $user->currentAccessToken()?->register_id, 'cashSessionId' => $session->id,
+                'subjectId' => $order->id, 'documentId' => $order->id, 'result' => 'posted', 'number' => $order->receipt_number, 'amount' => $order->total,
                 'reason' => $reason, 'terminalConfirmed' => $card ? true : null,
                 'terminalReference' => $card ? ($input['terminalReference'] ?? null) : null,
-            ], $requestMeta);
+            ], $requestMeta, $ticket);
 
             return $order->refresh()->load(['items.modifiers', 'payments']);
         }, 3);
@@ -250,11 +261,11 @@ class OrderReversalService
         return $receipt;
     }
 
-    private function audit(Store $store, User $user, string $action, string $targetId, array $metadata, array $requestMeta): void
+    private function audit(Store $store, User $user, string $action, string $targetId, array $metadata, array $requestMeta, ?string $ticket): void
     {
         BusinessAuditLog::create([
             'store_id' => $store->id, 'user_id' => $user->id, 'action' => $action,
-            'target_type' => 'order', 'target_id' => $targetId, 'metadata' => $metadata,
+            'target_type' => 'order', 'target_id' => $targetId, 'metadata' => $metadata, 'reconciled_ticket' => $ticket,
             'ip_address' => $requestMeta['ip'] ?? null, 'user_agent' => $requestMeta['userAgent'] ?? null,
         ]);
     }

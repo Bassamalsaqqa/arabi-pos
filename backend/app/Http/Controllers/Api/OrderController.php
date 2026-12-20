@@ -204,6 +204,7 @@ class OrderController extends Controller
             }
 
             return $reversal->void($store, $request->user(), $order, $data, [
+                'key' => $request->hasHeader('Idempotency-Key') ? TicketInput::key($request) : null,
                 'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
                 'settlement' => $request->attributes->has('settlement'),
             ]);

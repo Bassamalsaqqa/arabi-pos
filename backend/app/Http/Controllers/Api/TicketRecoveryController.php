@@ -18,9 +18,11 @@ use Illuminate\Validation\ValidationException;
 
 final class TicketRecoveryController extends Controller
 {
+    private const TENDERS = ['refund', 'void', 'collection', 'reversal'];
+
     public function inspect(Request $request, Store $store): JsonResponse
     {
-        $input = $this->validateIdentity($request);
+        $input = $this->validateIdentity($request, true);
         $match = $this->match($store, $input);
         if ($match['status'] !== 'active' && ! isset($match['resolutionId'])) {
             // A subscription can renew while the supervisor is still checking the till.
@@ -51,13 +53,16 @@ final class TicketRecoveryController extends Controller
                 ->where('users.tenant_id', $store->tenant_id)->wherePivotIn('role', ['owner', 'manager'])->lockForUpdate()->first();
             abort_unless($manager, 403);
             $inspected = isset($review['review']) && $this->reviewed($request, $store, $input, $review);
+            if (in_array($input['kind'], self::TENDERS, true) && (! $inspected || ! $review['observed'])) {
+                throw ValidationException::withMessages(['review' => ['Inspect the original payment and verify the funds first.']]);
+            }
             $match = $this->match($store, $input, $inspected);
             if ($match['status'] !== $review['status'] || isset($match['resolutionId'])) {
                 throw ValidationException::withMessages(['status' => ['Check the employee and original receipt again.']]);
             }
 
             return [$input['cashierId'], [
-                'kind' => $input['kind'],
+                'kind' => $input['kind'], 'subjectId' => $input['subjectId'] ?? null,
                 'registerId' => $input['registerId'], 'cashSessionId' => $input['cashSessionId'],
                 'documentId' => $match['documentId'], 'result' => $match['status'],
                 'reason' => $review['reason'], 'observed' => $review['observed'],
@@ -79,16 +84,20 @@ final class TicketRecoveryController extends Controller
         return ($proof['until'] ?? 0) > now()->timestamp && hash_equals($identity, $proof['ticket'] ?? '');
     }
 
-    private function validateIdentity(Request $request): array
+    private function validateIdentity(Request $request, bool $inspect = false): array
     {
-        abort_unless($request->user()->tokenCan('pos.void'), 403);
+        $own = $inspect && in_array($request->input('kind'), self::TENDERS, true)
+            && $request->user()->tokenCan('pos.sell') && $request->input('cashierId') === $request->user()->id
+            && $request->input('registerId') === $request->user()->currentAccessToken()->register_id;
+        abort_unless($own || $request->user()->tokenCan('pos.void'), 403);
 
         return $request->validate([
             'key' => ['required', 'string', 'max:100'],
-            'kind' => ['required', Rule::in(['hold', 'sale'])],
+            'kind' => ['required', Rule::in(['hold', 'sale', ...self::TENDERS])],
             'cashierId' => ['required', 'ulid'],
             'registerId' => ['present', 'nullable', 'ulid'],
-            'cashSessionId' => ['present', 'required_if:kind,sale', 'nullable', 'ulid'],
+            'cashSessionId' => ['present', 'required_if:kind,sale,refund,void', 'nullable', 'ulid'],
+            'subjectId' => ['exclude_unless:kind,'.implode(',', self::TENDERS), 'required', 'ulid'],
         ]);
     }
 
@@ -96,6 +105,9 @@ final class TicketRecoveryController extends Controller
     private function match(Store $store, array $input, bool $inspected = false): array
     {
         $employee = $store->users()->where('users.tenant_id', $store->tenant_id)->whereKey($input['cashierId'])->firstOrFail();
+        if (in_array($input['kind'], self::TENDERS, true)) {
+            return $this->tender($store, $employee->name, $input);
+        }
         $resolution = TicketRecovery::resolution($store, $input['kind'], $employee->id, $input['key']);
         if ($resolution) {
             abort_unless($resolution->metadata['registerId'] === $input['registerId']
@@ -121,6 +133,31 @@ final class TicketRecoveryController extends Controller
             'cashier' => $employee->name, 'register' => $register?->name, 'resolutionId' => $resolution?->id,
             'number' => $hold ? $document?->ticket_label : $document?->receipt_number,
             'total' => $document?->total, 'documentId' => $document?->id,
+        ];
+    }
+
+    // The original posting and a supervisor correction compete for the same unique audit slot.
+    // A lookup never invokes the payment controller or returns customer details.
+    private function tender(Store $store, string $cashier, array $input): array
+    {
+        $record = TicketRecovery::resolution($store, $input['kind'], $input['cashierId'], $input['key']);
+        $meta = $record?->metadata;
+        if ($record) {
+            abort_unless($meta['registerId'] === $input['registerId'] && $meta['cashSessionId'] === $input['cashSessionId']
+                && $meta['subjectId'] === $input['subjectId'], 403);
+        } else {
+            $subject = in_array($input['kind'], ['refund', 'void'], true) ? $store->orders() : $store->customers();
+            $subject->whereKey($input['subjectId'])->firstOrFail(['id']);
+            if ($input['cashSessionId']) {
+                $store->cashSessions()->whereKey($input['cashSessionId'])->firstOrFail(['id']);
+            }
+        }
+        $register = $input['registerId'] ? $store->registers()->whereKey($input['registerId'])->firstOrFail() : null;
+
+        return [
+            'status' => $meta['result'] ?? 'unposted', 'cashier' => $cashier, 'register' => $register?->name,
+            'resolutionId' => $record?->id, 'documentId' => $meta['documentId'] ?? null,
+            'number' => $meta['number'] ?? null, 'total' => isset($meta['amount']) ? (float) $meta['amount'] : null,
         ];
     }
 }

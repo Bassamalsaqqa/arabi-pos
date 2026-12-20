@@ -239,6 +239,10 @@ final class SubscriptionContinuityTest extends TestCase
         $this->verify($path, $correction, 'correct')
             ->assertCreated()->assertJsonPath('data.balanceAfter', 32);
         $this->postJson(self::API.$path, $correction, ['Idempotency-Key' => 'correct'])->assertOk();
+        $this->postJson(self::API.'cash-sessions/recoveries/inspect', [
+            'kind' => 'reversal', 'key' => 'correct', 'registerId' => null, 'cashSessionId' => null,
+            'subjectId' => $customer->id, 'cashierId' => $this->owner->id,
+        ])->assertOk()->assertJsonPath('data.number', 'CR-000003')->assertJsonPath('data.status', 'posted');
         $this->assertDatabaseCount('customer_debt_movements', 3);
         $this->assertDatabaseCount('orders', 0);
         $this->assertSame(2, BusinessAuditLog::where('action', 'settlement.recorded')->count());
@@ -291,5 +295,94 @@ final class SubscriptionContinuityTest extends TestCase
         $this->postJson($path, $ticket + $review, ['Idempotency-Key' => 'posted'])->assertUnprocessable();
         $this->assertSame(0, BusinessAuditLog::where('action', 'ticket.reconciled')->count());
         $this->assertDatabaseCount('orders', 1);
+    }
+
+    public function test_lookup_finds_interrupted_collections_without_writing_and_only_for_the_right_employee_and_account(): void
+    {
+        $customer = $this->store->customers()->create(['name' => 'Private name', 'active' => true, 'total_debt' => 50]);
+        $path = self::API."customers/{$customer->id}/payments";
+        $lookup = self::API.'cash-sessions/recoveries/inspect';
+        $ticket = ['key' => 'card-p', 'kind' => 'collection', 'registerId' => null, 'cashSessionId' => null, 'cashierId' => $this->cashier->id, 'subjectId' => $customer->id];
+        $this->signIn('cashier');
+        $this->postJson($lookup, $ticket)->assertOk()->assertJsonPath('data.status', 'unposted');
+        $this->postJson($lookup, ['cashierId' => $this->owner->id] + $ticket)->assertForbidden();
+        $this->postJson($lookup, ['kind' => 'sale', 'cashSessionId' => $this->id] + $ticket)->assertForbidden();
+        $pay = ['amount' => 15.30, 'method' => 'card', 'terminalConfirmed' => true, 'terminalReference' => 'a11'];
+        $this->postJson($path, $pay, ['Idempotency-Key' => 'card-p'])->assertCreated();
+        $this->pause();
+        $found = $this->postJson($lookup, $ticket)->assertOk()->assertJsonPath('data.status', 'posted')
+            ->assertJsonPath('data.number', 'CP-000001')->assertJsonPath('data.total', 15.3)->assertDontSee('Private name');
+        $this->assertNotEmpty($found->json('data.resolutionId'));
+        $this->postJson($lookup, ['subjectId' => $this->store->id] + $ticket)->assertForbidden();
+        $this->postJson($lookup, ['cashSessionId' => $this->id] + $ticket)->assertForbidden();
+        $this->assertSame(34.7, (float) $customer->refresh()->total_debt);
+        $this->assertDatabaseCount('customer_debt_movements', 1);
+    }
+
+    public function test_a_supervisor_can_reconcile_an_unposted_collection_and_reject_late_delivery_even_after_renewal(): void
+    {
+        $customer = $this->store->customers()->create(['name' => 'A', 'active' => true, 'total_debt' => 50]);
+        $path = "customers/{$customer->id}/payments";
+        $ticket = ['key' => 'cash-c', 'kind' => 'collection', 'registerId' => null, 'cashSessionId' => $this->id, 'cashierId' => $this->cashier->id, 'subjectId' => $customer->id];
+        $save = self::API.'cash-sessions/recoveries';
+        $review = $this->postJson($save.'/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'unposted')->json('data.review');
+        $ticket += ['status' => 'unposted', 'verified' => true, 'observed' => [['method' => 'cash', 'amount' => 5]], 'reason' => 'Returned 5'];
+        $this->postJson($save, $ticket, ['Idempotency-Key' => 'blind'])->assertUnprocessable();
+        $this->signIn('cashier');
+        $this->postJson($save, $ticket + ['review' => $review], ['Idempotency-Key' => 'cashier'])->assertForbidden();
+        $this->signIn();
+        $this->postJson($save, $ticket + ['review' => $review], ['Idempotency-Key' => 'fix'])->assertOk();
+        $this->signIn('cashier');
+        $pay = ['method' => 'cash', 'amount' => 5, 'cashSessionId' => $this->id];
+        $this->postJson(self::API.$path, $pay, ['Idempotency-Key' => 'cash-c'])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reconciled']]]);
+        $this->verify($path, $pay, 'cash-c')->assertUnprocessable();
+        $this->assertSame(50.0, (float) $customer->refresh()->total_debt);
+        $this->assertDatabaseCount('customer_debt_movements', 0);
+    }
+
+    public function test_void_and_refund_results_are_readable_after_the_browser_loses_the_terminal_reply(): void
+    {
+        $card = ['payments' => [['method' => 'card', 'amount' => 10, 'terminalConfirmed' => true]]] + $this->sale;
+        $lookup = self::API.'cash-sessions/recoveries/inspect';
+        foreach (['void', 'refund'] as $kind) {
+            $sale = $this->postJson(self::API.'orders', $card, ['Idempotency-Key' => 'order-'.$kind])->assertCreated()->json('data');
+            $ticket = ['key' => 'result-'.$kind, 'kind' => $kind, 'cashierId' => $this->owner->id, 'subjectId' => $sale['id'], 'registerId' => null, 'cashSessionId' => $this->id];
+            $headers = ['Idempotency-Key' => $ticket['key']];
+            $this->postJson($lookup, $ticket)->assertOk()->assertJsonPath('data.status', 'unposted');
+            $proof = ['reason' => 'Incorrect item', 'terminalConfirmed' => true, 'terminalReference' => 'test-'.$kind];
+            if ($kind === 'void') {
+                $this->postJson(self::API.'orders/'.$sale['id'].'/void', $proof, $headers)->assertOk();
+            } else {
+                $refund = ['originalOrderId' => $sale['id'], 'cashSessionId' => $this->id, 'mode' => 'refund', 'refundMethod' => 'original', 'reasonCode' => 'wrong_item',
+                    'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']]];
+                $refund['quoteId'] = $this->postJson(self::API.'orders/refunds/quote', $refund)->assertOk()->json('data.quoteId');
+                $this->postJson(self::API.'orders/refunds', $proof + $refund, $headers)->assertCreated();
+            }
+            $this->postJson($lookup, $ticket)->assertOk()->assertJsonPath('data.status', 'posted')->assertJsonPath('data.total', 10);
+        }
+        $this->assertDatabaseCount('orders', 3);
+        $this->assertSame(4.0, (float) $this->store->products()->sole()->stock_qty);
+    }
+
+    public function test_refund_and_void_cannot_arrive_late_once_a_supervisor_has_corrected_the_terminal(): void
+    {
+        $card = ['payments' => [['method' => 'card', 'amount' => 10, 'terminalConfirmed' => true]]] + $this->sale;
+        $lookup = self::API.'cash-sessions/recoveries';
+        $sale = $this->postJson(self::API.'orders', $card, ['Idempotency-Key' => 'sale'])->assertCreated()->json('data');
+        $refund = ['originalOrderId' => $sale['id'], 'cashSessionId' => $this->id, 'mode' => 'refund', 'refundMethod' => 'original', 'reasonCode' => 'wrong_item',
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']]];
+        $refund['quoteId'] = $this->postJson(self::API.'orders/refunds/quote', $refund)->assertOk()->json('data.quoteId');
+        $proof = ['reason' => 'Incorrect item', 'terminalConfirmed' => true, 'terminalReference' => 'test-terminal'];
+        foreach (['void', 'refund'] as $kind) {
+            $ticket = ['key' => 'result-'.$kind, 'kind' => $kind, 'cashierId' => $this->owner->id, 'subjectId' => $sale['id'], 'registerId' => null, 'cashSessionId' => $this->id];
+            $review = $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'unposted')->json('data.review');
+            $this->postJson($lookup, $ticket + ['review' => $review, 'status' => 'unposted', 'verified' => true, 'observed' => [['method' => 'card', 'amount' => 10]], 'reason' => 'Reconciled before retry'],
+                ['Idempotency-Key' => 'review-'.$kind])->assertOk();
+            $command = $kind === 'void' ? 'orders/'.$sale['id'].'/void' : 'orders/refunds';
+            $this->postJson(self::API.$command, $proof + $refund, ['Idempotency-Key' => $ticket['key']])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reconciled']]]);
+            $this->verify($command, $proof + $refund, $ticket['key'])->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertSame('completed', $this->store->orders()->sole()->status);
     }
 }
