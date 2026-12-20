@@ -12,8 +12,10 @@ export interface TicketDraft extends PosCartSnapshot {
   cashSessionId?: string;
 }
 
+const branchTickets = (storeId: string) => ["pos.v2", runtimeConfig.apiMode, storeId, ""].join(".");
+
 export const ticketScope = (storeId: string, userId: string, registerId?: string) =>
-  ["pos.v2", runtimeConfig.apiMode, storeId, userId, registerId || "counter"].join(".");
+  branchTickets(storeId) + [userId, registerId || "counter"].join(".");
 export const pendingKey = (scope: string) => scope + ".pending";
 export const holdKey = (scope: string) => scope + ".hold";
 export const draftKey = (scope: string) => scope + ".draft";
@@ -128,4 +130,18 @@ export function unsettledTicket(scope: string) {
   const draft = loadDraft(scope);
   return !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(acceptedKey(scope))
     || !!draft?.payments.length || !!draft?.terminal?.terminalConfirmed || !!draft?.cashText;
+}
+
+/** Store-wide drawer, local browser only. Count keys, never open a colleague's journal. */
+export function unresolvedCount(storeId: string): number | null {
+  const prefix = branchTickets(storeId);
+  const scopes = new Set<string>();
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(prefix) || !/\.(accepted|pending|hold)$/.test(key)) continue;
+      scopes.add(key.slice(0, key.lastIndexOf(".")));
+    }
+    return scopes.size;
+  } catch { return null; }
 }

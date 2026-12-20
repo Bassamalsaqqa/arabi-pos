@@ -136,6 +136,9 @@ class StoreController extends Controller
             $store = Store::whereKey($request->attributes->get('store')->id)->lockForUpdate()->firstOrFail();
             $settings = array_replace_recursive(StoreDefaults::settings($store), $validated['settings']);
             unset($settings['operations']['managerPin']);
+            if (! array_filter($settings['payments'])) {
+                throw ValidationException::withMessages(['settings.payments' => ['Enable at least one payment method.']]);
+            }
             if ($settings['currency']['code'] !== $store->currency && $this->hasPostings($store)) {
                 throw ValidationException::withMessages(['settings.currency.code' => ['Currency is fixed after the first posting.']]);
             }

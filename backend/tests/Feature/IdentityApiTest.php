@@ -258,6 +258,25 @@ class IdentityApiTest extends TestCase
         $this->assertDatabaseHas('stores', ['id' => $store->id, 'name' => 'Configured Store']);
     }
 
+    public function test_settings_cannot_remove_the_last_tender_or_drop_decimal_precision(): void
+    {
+        [$tenant, $user, $store] = $this->identity('owner');
+        $settings = $this->withToken($this->login($tenant, $user))->getJson('/api/v1/store/settings')->json('data');
+        $settings['payments'] = array_map(fn () => false, $settings['payments']);
+        $this->patchJson('/api/v1/store/settings', compact('settings'))->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['settings.payments']]]);
+        $this->assertNull($store->fresh()->settings);
+        $settings['payments']['cardEnabled'] = true;
+        $settings['discounts']['cashierMaxPercent'] = '1.055';
+        $settings['cashControl']['varianceApprovalThreshold'] = '1.005';
+        $this->patchJson('/api/v1/store/settings', compact('settings'))->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['settings.discounts.cashierMaxPercent', 'settings.cashControl.varianceApprovalThreshold']]]);
+        $settings['discounts']['cashierMaxPercent'] = 1.05;
+        $settings['cashControl']['varianceApprovalThreshold'] = 0;
+        $this->patchJson('/api/v1/store/settings', compact('settings'))->assertOk()->assertJsonPath('data.payments.cashEnabled', false);
+        $this->getJson('/api/v1/store/settings')->assertOk()->assertJsonPath('data.discounts.cashierMaxPercent', 1.05)
+            ->assertJsonPath('data.cashControl.varianceApprovalThreshold', 0);
+    }
+
     public function test_store_settings_reject_unknown_keys_and_invalid_theme_values(): void
     {
         [$tenant, $user, $store] = $this->identity('owner');

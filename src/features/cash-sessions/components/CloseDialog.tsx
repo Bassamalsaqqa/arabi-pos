@@ -15,9 +15,10 @@ import { DrawerBreakdown } from "./DrawerBreakdown";
 
 const ils = [200, 100, 50, 20, 10, 5, 2, 1, 0.50, 0.10];
 
-export function CloseDialog({ stats, busy, error, onCancel, onSubmit }: {
+export function CloseDialog({ stats, busy, blocked, error, onCancel, onSubmit }: {
   stats: CashSessionStats;
   busy: boolean;
+  blocked?: boolean;
   error?: string;
   onCancel: () => void;
   onSubmit: (draft: CloseCashSessionInput) => void;
@@ -92,7 +93,7 @@ export function CloseDialog({ stats, busy, error, onCancel, onSubmit }: {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter className="sticky bottom-0 bg-card pt-2">
           <Button variant="outline" onClick={onCancel} disabled={busy}>{t("common.cancel")}</Button>
-          <Button size="lg" disabled={busy || amount === null || (needsReason && !reason.trim())}
+          <Button size="lg" disabled={busy || blocked || amount === null || (needsReason && !reason.trim())}
             onClick={() => onSubmit({
               closingAmount: denominations ? undefined : amount ?? undefined,
               denominations: denominations ? rows : undefined,

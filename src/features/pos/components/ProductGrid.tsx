@@ -15,6 +15,7 @@ interface ProductGridProps {
   categoryId?: string | null;
   search: string;
   onSearchChange: (value: string) => void;
+  unavailable?: boolean;
   onProductClick: (product: Product) => void;
   /** Called when the cashier presses Enter or submits the manual barcode dialog. */
   onScanCode?: (code: string) => void;
@@ -70,7 +71,7 @@ function getStockState(product: Product): { state: StockState; qty?: number } {
   return { state: "in", qty };
 }
 
-export function ProductGrid({ products, categoryId, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
+export function ProductGrid({ unavailable, products, categoryId, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [view, setView] = useState<"all" | "favorites" | "recent">("all");
@@ -191,7 +192,7 @@ export function ProductGrid({ products, categoryId, search, onSearchChange, onPr
             const stockLabel = out ? t("pos.stock.out") : low ? t("pos.stock.low") + " · " + formatQuantity(stock.qty!, product.unit, locale) : "";
             return (
               <div key={product.id} className="relative min-w-0">
-                <button type="button" disabled={out} onClick={() => chooseProduct(product)}
+                <button type="button" disabled={unavailable || out} onClick={() => chooseProduct(product)}
                   className={cn("flex h-full w-full rounded-xl border bg-card text-start enabled:hover:border-primary enabled:hover:bg-primary/[0.035]",
                     list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-36 flex-col items-stretch gap-2 p-3")}
                 >

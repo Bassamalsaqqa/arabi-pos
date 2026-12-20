@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, ChevronRight, RefreshCw, Wallet } from "lucide-react";
 import { toast } from "sonner";
@@ -16,7 +16,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
-import { ticketScope, unsettledTicket } from "@/services/ticketStorage";
+import { ticketScope, unsettledTicket, unresolvedCount } from "@/services/ticketStorage";
 import type { CloseCashSessionInput } from "@/types";
 import { CloseDialog } from "./components/CloseDialog";
 import { DrawerBreakdown } from "./components/DrawerBreakdown";
@@ -24,6 +24,17 @@ import { DrawerEventDialog, type DrawerEventDraft } from "./components/DrawerEve
 import { ShiftReportDialog } from "./components/ShiftReportDialog";
 
 type Action = { type: "close"; draft: CloseCashSessionInput } | { type: "movement"; draft: DrawerEventDraft };
+
+function watchDevice(notify: () => void) {
+  window.addEventListener("storage", notify);
+  window.addEventListener("focus", notify);
+  window.addEventListener("pageshow", notify);
+  return () => {
+    window.removeEventListener("storage", notify);
+    window.removeEventListener("focus", notify);
+    window.removeEventListener("pageshow", notify);
+  };
+}
 
 export default function CashSessionsPage() {
   const { t, locale } = useI18n();
@@ -34,6 +45,8 @@ export default function CashSessionsPage() {
   const shift = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, staleTime: 0 });
   const history = useQuery({ queryKey: ["sessions"], queryFn: api.cashSessions.list, staleTime: 0 });
   const current = shift.data;
+  const unresolved = useSyncExternalStore(watchDevice, () => current ? unresolvedCount(current.storeId) : 0);
+  const warning = unresolved == null ? t("pos.storageFailed") : unresolved > 0 ? t("drawer.local") + " · " + unresolved : undefined;
   const stats = useQuery({
     queryKey: ["session", "stats", current?.id], queryFn: () => api.cashSessions.stats(current!.id), enabled: !!current, staleTime: 0,
   });
@@ -54,7 +67,7 @@ export default function CashSessionsPage() {
   const post = useMutation({
     mutationFn: async (input: Action & { id: string; approvalToken?: string }) => {
       if (input.type === "movement") return api.cashSessions.addEvent(input.id, { ...input.draft, approvalToken: input.approvalToken });
-      if (unsettledTicket(ticketScope(current!.storeId, user!.id, register?.id))) throw new Error(t("drawer.unsettled"));
+      if (!current || unresolvedCount(current.storeId) !== 0 || unsettledTicket(ticketScope(current.storeId, user!.id, register?.id))) throw new Error(t("drawer.unsettled"));
       return api.cashSessions.close(input.id, { ...input.draft, approvalToken: input.approvalToken });
     },
     onSuccess: (_, action) => {
@@ -100,6 +113,10 @@ export default function CashSessionsPage() {
           <RefreshCw />{t("drawer.refresh")}
         </Button>
       } />
+      {warning && <div role="alert" className="mb-4 space-y-1 rounded-lg border border-warning/60 bg-card p-3">
+        <strong>{warning}</strong>
+        <p className="text-sm">{t("drawer.resolveLocal")}</p>
+      </div>}
       {shift.isError || shift.isPending ? <QueryState query={shift} /> : !current ? (
         <EmptyState title={t("dashboard.noSession")} hint={t("dashboard.startSession")} icon={<Wallet />}
           action={<Button size="lg" onClick={() => open("open")}>{t("session.open")}</Button>} />
@@ -115,7 +132,7 @@ export default function CashSessionsPage() {
             <div className="flex flex-wrap gap-2">
               {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
                 <Button variant="outline" disabled={!ready || busy} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>
-                <Button size="lg" disabled={!ready || busy} onClick={() => open("close")}>{t("session.close")}</Button>
+                <Button size="lg" disabled={!ready || busy || !!warning} onClick={() => open("close")}>{t("session.close")}</Button>
               </>}
             </div>
           </div>
@@ -153,7 +170,7 @@ export default function CashSessionsPage() {
         onSubmit={(openingFloat, notes) => opening.mutate({ openingFloat, notes })} submitting={opening.isPending} />}
       {dialog === "register" && choose && <OpenSessionDialog open onClose={() => open(null)} />}
       {dialog === "close" && current && figures && <CloseDialog key={current.id} stats={figures} busy={busy} onCancel={() => open(null)}
-        error={post.error ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error) : undefined}
+        blocked={!!warning} error={warning ?? (post.error ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error) : undefined)}
         onSubmit={draft => submit({ type: "close", draft })} />}
       {dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}

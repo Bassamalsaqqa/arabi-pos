@@ -184,6 +184,7 @@ function applyStorePatch(patch: Partial<Store>) {
   const target = getActiveStore();
   const settingsBase = target.settings ?? createDefaultSettings(target);
   const nextSettings = mergeSettings(settingsBase, patch.settings);
+  if (!Object.values(nextSettings.payments).some(Boolean)) throw new Error("settings.payments");
 
   if (patch.theme) nextSettings.appearance = { ...nextSettings.appearance, ...patch.theme };
   if (patch.sidebar) nextSettings.sidebar = { ...nextSettings.sidebar, ...patch.sidebar };

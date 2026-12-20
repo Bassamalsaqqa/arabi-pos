@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
-  finishCheckout, loadDraft, pendingCheckout, saveDraft, startCheckout, ticketScope, unsettledTicket,
+  unresolvedCount, finishCheckout, loadDraft, pendingCheckout, saveDraft, startCheckout, ticketScope, unsettledTicket,
   type TicketDraft,
 } from "@/services/ticketStorage";
 
@@ -19,6 +19,22 @@ const input = buildPosOrderInput(draft, "cashier", "morning", draft.commandId);
 
 describe("register checkout journal", () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
+
+  it("counts one payment per local operator/register without reading another cashier's ticket", () => {
+    const two = ticketScope("store", "other", "disabled");
+    saveDraft(scope, draft);
+    startCheckout(scope, input);
+    saveDraft(two, draft);
+    saveDraft(ticketScope("store-x", "other", "two"), draft);
+    expect(unresolvedCount("store")).toBe(2);
+    expect(unresolvedCount("elsewhere")).toBe(0);
+    localStorage.setItem(two + ".accepted", "unreadable");
+    expect(unresolvedCount("store")).toBe(2);
+    finishCheckout(scope, pendingCheckout(scope)!.idempotencyKey, true);
+    expect(unresolvedCount("store")).toBe(1);
+    localStorage.setItem(scope + ".hold", "unreadable");
+    expect(unresolvedCount("store")).toBe(2);
+  });
 
   it("keeps a pending identity until that exact sale is confirmed", () => {
     saveDraft(scope, draft);

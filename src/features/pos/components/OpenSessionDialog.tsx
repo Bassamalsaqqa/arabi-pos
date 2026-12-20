@@ -35,6 +35,7 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting }: OpenS
     try { return !!user && !!selectedStore && unsettledTicket(ticketScope(selectedStore.id, user.id, id)); }
     catch { return true; }
   };
+  const waiting = (devices.data ?? []).filter(device => !device.active && recover(device.id));
   const [chosen, setChosen] = useState(register?.id ?? "");
   const selected = active.length === 1 ? active[0] : active.find(r => r.id === chosen);
   const [selecting, setSelecting] = useState(false);
@@ -78,7 +79,10 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting }: OpenS
           <p>{t(inactive ? "pos.inactiveRegister" : "common.loadError")}</p>
           <Button variant="outline" onClick={() => void devices.refetch()}>{t("common.retry")}</Button>
         </div>}
-        {active.length === 1 && <p>{t("staff.register")} · <bdi>{active[0].name}</bdi></p>}
+        {waiting.map(device => <p key={device.id} role="alert">
+          <strong><bdi>{device.name}</bdi> · <bdi>{device.code}</bdi></strong> {t("pos.reactivate")}
+        </p>)}
+        {active.length === 1 && <p>{t("staff.register")} · <bdi>{active[0].name}</bdi> · <bdi>{active[0].code}</bdi></p>}
         {active.length > 1 && <label className="block">{t("staff.register")}
           <select className="mt-1 block min-h-12 w-full rounded-lg border bg-background px-3"
             value={selected?.id ?? ""} disabled={busy} onChange={e => { setChosen(e.target.value); setError(""); }}>

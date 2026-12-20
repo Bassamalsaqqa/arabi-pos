@@ -290,7 +290,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       </div>
       <div className="till-workspace" data-pane={ticketOpen ? "ticket" : "products"}>
         <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
-        <ProductGrid categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
+        <ProductGrid unavailable={busy} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
           onScanCode={handleScanCode} searchInputRef={searchInputRef} money={money} />
         <CartPanel cart={{ ...cart, canComplete }} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete}
           onHold={() => {

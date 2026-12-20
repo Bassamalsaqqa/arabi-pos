@@ -31,7 +31,7 @@ interface CartPanelProps {
 export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const [dialog, setDialog] = useState<"clear" | "payment" | "note" | "quantity" | "discount">();
+  const [dialog, setDialog] = useState<"clear" | "cash" | "payment" | "note" | "quantity" | "discount">();
   const [target, setTarget] = useState<CartLine>();
   const [draft, setDraft] = useState("");
   const list = useRef<HTMLDivElement>(null);
@@ -43,6 +43,9 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onH
   const quantity = value && fitsUnit(value, target?.product.unit) ? value : null;
   const outstanding = cashRemaining(cart.remainingDue, cart.cashReceived);
   const hasCash = cart.enabled.includes("cash");
+  const disabledMethod = cart.payments.find(p => !cart.enabled.includes(p.method))?.method ??
+    (!hasCash && cart.paidCash ? "cash" : undefined);
+  const takePayment = acceptTender && !disabledMethod;
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
   const canClear = !locked && count > 0;
@@ -130,25 +133,26 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onH
             <bdi className="num" data-testid="change-due">{cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}</bdi>
           </div>
         </div>
-        {hasCash && cart.remainingDue > 0 && <>
+        {disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
+        {(hasCash || cart.paidCash) && cart.remainingDue > 0 && <>
           <div className="till-cash">
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
               <Banknote className="size-5" />{t("pos.cashTender")}
             </label>
             <AmountInput id="cash-received" className="h-12 text-xl font-semibold" value={cart.cashText} placeholder="0.00"
-              disabled={!acceptTender} onValueChange={cart.setCashReceived} onFocus={event => event.target.select()}
+              disabled={!takePayment} onValueChange={cart.setCashReceived} onFocus={event => event.target.select()}
               onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
-            <NumericKeypad disabled={!acceptTender} value={cart.cashText} onChange={cart.setCashReceived} triggerClassName="size-11" />
+            <NumericKeypad disabled={!takePayment} value={cart.cashText} onChange={cart.setCashReceived} triggerClassName="size-11" />
           </div>
-          {!acceptTender && !busy && cart.paidCash &&
-            <Button variant="outline" className="whitespace-normal" onClick={() => cart.setCashReceived("")}>{t("pos.clearTender")}</Button>}
-          <div className="till-notes">
+          {!takePayment && !busy && cart.paidCash &&
+            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => setDialog("cash")}>{t("pos.clearTender")}</Button>}
+          {!disabledMethod && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
               <button key={amount} type="button" className="cash-chip" disabled={!acceptTender}
                 aria-pressed={cart.cashReceived === amount} onClick={() => cart.setCashReceived(amount)}>
                 {index === 0 ? (locale === "ar" ? "بالضبط" : "Exact amount") : <bdi className="num">{money(amount)}</bdi>}
               </button>)}
-          </div>
+          </div>}
         </>}
         {!cart.enabled.length && <p className="text-sm text-destructive">{t("pos.noEnabled")}</p>}
         <div className="till-actions">
@@ -166,7 +170,7 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onH
         </div>
       </div>
 
-      {dialog === "payment" && <PaymentDialog cart={cart} acceptTender={acceptTender && !busy} close={close} />}
+      {dialog === "payment" && <PaymentDialog cart={cart} acceptTender={takePayment && !busy} close={close} />}
       {dialog === "discount" && <DiscountDialog open title={key ? t("pos.discount") + " · " + catalogName(target!.product, locale) : t("pos.discount")}
         current={key ? target?.discount : cart.orderDiscount} maximumFixed={target ? lineTotal(target) : cart.lines.reduce((sum, line) => sum + cents(lineNetTotal(line)), 0) / 100}
         onClose={close} onApply={value => {
@@ -191,6 +195,18 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onH
           </DialogFooter>
         </DialogContent>
       </Dialog>}
+      <AlertDialog open={dialog === "cash"} onOpenChange={open => { if (!open) close(); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("pos.clearTender")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("pos.cashInHand")} <bdi className="num font-semibold">{validCash ? money(cart.cashReceived) : cart.cashText}</bdi></AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction disabled={busy || !cart.paidCash} onClick={() => cart.setCashReceived("")}>{t("pos.returnedTender")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={dialog === "clear"} onOpenChange={open => { if (!open) close(); }}>
         <AlertDialogContent>
           <AlertDialogHeader>

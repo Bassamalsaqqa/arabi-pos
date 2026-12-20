@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { base, bearer, shop, visit } from "./shop";
 
 async function prepare(request: APIRequestContext, page: Page, autoPrint = false) {
-  const { headers, session, login } = await shop(request);
+  const { headers, session, login, owner } = await shop(request);
   const post = async (path: string, data: object) => {
     const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
     expect(response.ok(), await response.text()).toBeTruthy();
@@ -24,7 +24,7 @@ async function prepare(request: APIRequestContext, page: Page, autoPrint = false
   await page.getByRole("button", { name: /^Still water/ }).click();
   await expect(page.locator(".till-lines article")).toHaveCount(1);
   const stats = async () => (await (await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers })).json()).data;
-  return { session, headers, product, stats, post, login };
+  return { session, headers, product, stats, post, login, owner };
 }
 
 function pause() {
@@ -313,4 +313,92 @@ test("a supervisor can recover a lost device only after checking payment and the
   await page.getByRole("alertdialog").getByRole("button", { name: "Clear this copy" }).click();
   await expect(page.locator(".till-lines article")).toHaveCount(0);
   expect(await stats()).toMatchObject({ orders: 0, totalSales: 0 });
+});
+
+for (const scenario of ["cash", "part", "reload"] as const) {
+  test("disabled tender stays visible until physically reconciled · " + scenario, async ({ page, request }) => {
+    const { headers, stats } = await prepare(request, page);
+    const methods = page.getByRole("button", { name: "Other methods" });
+    const cash = page.locator("#cash-received");
+    const dialog = page.getByRole("dialog");
+    const confirm = page.getByRole("alertdialog");
+    const complete = page.locator(".pos-action-primary");
+    const split = scenario !== "cash";
+    if (split) {
+      await methods.click();
+      await dialog.locator("#split-amount").fill("1.00");
+      await dialog.getByRole("checkbox").check();
+      await dialog.getByRole("button", { name: /Record payment/ }).click();
+    }
+    await cash.fill("10.00");
+    const settings = (await (await request.get(base + "/store/settings", { headers })).json()).data;
+    if (scenario === "part") settings.payments.cardEnabled = false;
+    else settings.payments.cashEnabled = false;
+    expect((await request.patch(base + "/store/settings", { data: { settings }, headers })).ok()).toBeTruthy();
+    if (scenario === "reload") await page.reload({ waitUntil: "domcontentloaded" });
+    else {
+      const rejected = page.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
+      await complete.click();
+      expect((await rejected).status()).toBe(422);
+    }
+    await expect(page.getByRole("main")).toContainText("Payment method disabled", { timeout: 6500 });
+    await expect(cash).toHaveValue("10.00");
+    await expect(cash).toBeDisabled();
+    await expect(complete).toBeDisabled();
+    const correct = page.getByRole("button", { name: "Return cash and clear the amount" });
+    await correct.click();
+    await expect(confirm).toContainText("10.00");
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(cash).toHaveValue("10.00");
+    await correct.click();
+    await confirm.getByRole("button", { name: "Cash returned" }).click();
+    await expect(confirm).toBeHidden();
+    await expect(methods).toBeEnabled();
+    if (split) {
+      await methods.click();
+      await expect(dialog).toContainText("1.00");
+      await dialog.getByRole("button", { name: /Remove.*Card/ }).click();
+      await confirm.getByRole("button", { name: /Remove/ }).click();
+      await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
+    }
+    await expect(page.getByRole("button", { name: /Increase quantity Still water/ })).toBeEnabled();
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+}
+
+test("a counted ticket on a disabled register blocks another employee from closing the shared drawer", async ({ page, request, context }) => {
+  const { post, owner, headers, session } = await prepare(request, page);
+  const one = await post("/registers", { name: "Window", code: "WIN" });
+  const two = await post("/registers", { name: "Door", code: "DR" });
+  const user = { username: "till", password: "sample-987654" };
+  await post("/users", { ...user, role: "cashier", name: "Other staff" });
+  const other = await post("/auth/login", { ...user, companyCode: owner.companyCode });
+  await post("/registers/select", { registerId: one.id });
+  expect((await request.post(base + "/registers/select", { headers: bearer(other.token), data: { registerId: two.id } })).ok()).toBeTruthy();
+  await visit(page, session.token, "/pos");
+  await page.getByRole("button", { name: /^Still water/ }).click();
+  await page.locator("#cash-received").fill("10.00");
+  await page.close();
+  const toggle = async (active: boolean) => {
+    const response = await request.patch(base + "/registers/" + one.id, { headers, data: { active } });
+    expect(response.ok(), await response.text()).toBeTruthy();
+  };
+  await toggle(false);
+  const peer = await context.newPage();
+  await visit(peer, other.token, "/cash-sessions");
+  const close = peer.getByRole("button", { name: "Close session", exact: true });
+  await expect(peer.getByRole("main")).toContainText("Tickets to resolve on this device · 1");
+  await expect(close).toBeDisabled();
+  await expect(peer.getByRole("main")).not.toContainText("Still water");
+  await expect(peer.getByRole("main")).not.toContainText("10.00");
+  const original = await context.newPage();
+  await visit(original, session.token, "/pos");
+  await expect(original.getByRole("dialog")).toContainText("WIN");
+  await expect(original.getByRole("dialog")).toContainText("Reactivate");
+  await toggle(true);
+  await original.reload({ waitUntil: "domcontentloaded" });
+  await expect(original.locator("#cash-received")).toHaveValue("10.00");
+  await original.locator(".pos-action-primary").click();
+  await expect(original.getByRole("dialog")).toBeVisible();
+  await expect(close).toBeEnabled();
 });

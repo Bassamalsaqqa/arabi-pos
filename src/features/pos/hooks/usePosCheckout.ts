@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useStore } from "@/app/StoreProvider";
 import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/services/http";
@@ -19,6 +20,7 @@ function initialState(scope: string) {
 export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined, onCompleted: (order: Order, clear: boolean) => void) {
   const qc = useQueryClient();
   const { register, refreshSession } = useAuth();
+  const { refresh } = useStore();
   const { t } = useI18n();
   const [state, setState] = useState(() => initialState(scope));
   const { pending, corrupt } = state;
@@ -69,6 +71,9 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         if (stale) {
           void qc.invalidateQueries({ queryKey: ["products"] });
           void qc.invalidateQueries({ queryKey: ["modifierGroups"] });
+        }
+        if (Object.keys(fields ?? {}).some(key => /^payments\.\d+\.method$/.test(key))) {
+          await refresh().catch(() => undefined);
         }
         if (fields?.register) {
           void qc.invalidateQueries({ queryKey: ["registers"] });
