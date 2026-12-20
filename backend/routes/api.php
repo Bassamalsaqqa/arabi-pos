@@ -197,6 +197,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/customers/{customerId}/payments/{movementId}/reprints', [CustomerPaymentController::class, 'reprint']);
             Route::post('/customers/{customerId}/payments/{movementId}/reverse', [CustomerPaymentController::class, 'reverse']);
 
+            Route::get('/orders.csv', [OrderController::class, 'csv']);
             Route::get('/orders', [OrderController::class, 'index']);
             Route::post('/orders', [OrderController::class, 'store']);
             Route::post('/orders/refunds/quote', [OrderController::class, 'quote']);

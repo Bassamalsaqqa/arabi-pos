@@ -33,7 +33,7 @@ class OrderReversalService
         return DB::transaction(function () use ($store, $user, $input, $key, $hash, $requestMeta): array {
             $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             if ($existing = $store->orders()->where('idempotency_key', $key)->first()) {
-                if ($existing->cashier_id !== $user->id || ! hash_equals($existing->request_hash, $hash)) {
+                if ($existing->cashier_id !== $user->id || $existing->register_id !== $user->currentAccessToken()?->register_id || ! hash_equals($existing->request_hash, $hash)) {
                     throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different request.']]);
                 }
 
@@ -136,9 +136,10 @@ class OrderReversalService
         }, 3);
     }
 
-    public function void(Store $store, User $user, Order $order, string $reason, array $requestMeta): Order
+    public function void(Store $store, User $user, Order $order, array $input, array $requestMeta): Order
     {
-        return DB::transaction(function () use ($store, $user, $order, $reason, $requestMeta): Order {
+        return DB::transaction(function () use ($store, $user, $order, $input, $requestMeta): Order {
+            $reason = $input['reason'];
             $order = $store->orders()->whereKey($order->id)->with(['items', 'payments'])->lockForUpdate()->firstOrFail();
             if ($order->status === 'voided') {
                 return $order;
@@ -151,6 +152,10 @@ class OrderReversalService
                 throw ValidationException::withMessages(['orderId' => ['Orders from a closed cash session cannot be voided. Use a refund.']]);
             }
 
+            $card = $order->payments->contains('method', 'card');
+            if ($card && ($input['terminalConfirmed'] ?? false) !== true) {
+                throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm reversal on the card terminal first.']]);
+            }
             foreach ($order->items as $item) {
                 $this->restoreStock($store, $user, $item, $item->quantity, 'order_void', $order->id, 'Void '.$order->receipt_number);
             }
@@ -175,7 +180,10 @@ class OrderReversalService
                     reasonNote: $reason, registerId: $user->currentAccessToken()?->register_id,
                 );
             }
-            $this->audit($store, $user, 'order.voided', $order->id, ['reason' => $reason], $requestMeta);
+            $this->audit($store, $user, 'order.voided', $order->id, [
+                'reason' => $reason, 'terminalConfirmed' => $card ? true : null,
+                'terminalReference' => $card ? ($input['terminalReference'] ?? null) : null,
+            ], $requestMeta);
 
             return $order->refresh()->load(['items.modifiers', 'payments']);
         }, 3);

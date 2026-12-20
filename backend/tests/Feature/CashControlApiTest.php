@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BusinessAuditLog;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Product;
@@ -162,7 +163,7 @@ class CashControlApiTest extends TestCase
 
         $this->withToken($token)->postJson('/api/v1/customers/'.$customer->id.'/archive')->assertOk();
 
-        $this->withToken($token)->postJson('/api/v1/orders/'.$redeemedSale['id'].'/void', ['reason' => 'Correction'])
+        $this->withToken($token)->postJson('/api/v1/orders/'.$redeemedSale['id'].'/void', ['reason' => 'Correction', 'terminalConfirmed' => true])
             ->assertOk()->assertJsonPath('data.status', 'voided');
         $this->assertDatabaseHas('customers', ['id' => $customer->id, 'store_credit_balance' => 8]);
         $this->assertDatabaseHas('customer_store_credit_movements', [
@@ -383,6 +384,25 @@ class CashControlApiTest extends TestCase
         $input['refundMethod'] = 'original';
         $this->postJson('/api/v1/orders/refunds/quote', $input)->assertOk()->assertJsonPath('data.sources.cash', 900);
         $this->assertDatabaseHas('orders', ['id' => $refund['id'], 'refund_sources' => null]);
+    }
+
+    public function test_card_void_requires_a_terminal_reversal_and_preserves_the_audit_record(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $sale = $this->sale($token, $session['id'], $product, 'card', 1);
+        $target = '/api/v1/orders/'.$sale['id'].'/void';
+        $reason = ['reason' => 'Duplicate ticket'];
+        $this->postJson($target, $reason)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['terminalConfirmed']]]);
+        $this->assertEquals(9, $product->refresh()->stock_qty);
+        $input = $reason + ['terminalConfirmed' => true, 'terminalReference' => 'C89'];
+        $this->postJson($target, $input)->assertOk()->assertJsonPath('data.status', 'voided');
+        $this->postJson($target, $input)->assertOk()->assertJsonPath('data.status', 'voided');
+        $this->assertEquals(10, $product->refresh()->stock_qty);
+        $audit = BusinessAuditLog::where('store_id', $store->id)->where('action', 'order.voided')->sole();
+        $this->assertSame('C89', $audit->metadata['terminalReference']);
+        $this->assertTrue($audit->metadata['terminalConfirmed']);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.totalSales', 0)->assertJsonPath('data.summary.voidAmount', 8);
     }
 
     private function sale(string $token, string $sessionId, Product $product, string $method, int $quantity, ?string $customerId = null): array

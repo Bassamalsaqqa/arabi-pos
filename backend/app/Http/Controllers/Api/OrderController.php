@@ -10,11 +10,10 @@ use App\Support\CheckoutService;
 use App\Support\Money;
 use App\Support\OrderReversalService;
 use App\Support\PosPayload;
+use App\Support\ReceiptSearch;
 use App\Support\RefundQuote;
 use App\Support\RegisterContext;
-use App\Support\StoreTime;
 use App\Support\TicketInput;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,17 +24,19 @@ class OrderController extends Controller
 {
     public function index(Request $request, Store $store): JsonResponse
     {
-        $query = $store->orders()->with(['items.modifiers', 'payments'])->latest();
-        if ($request->boolean('today')) {
-            $query->whereBetween('created_at', StoreTime::todayBoundsUtc($store));
+        $query = ReceiptSearch::query($store, $request);
+        if ($request->boolean('page')) {
+            return response()->json(['data' => DB::transaction(fn () => ReceiptSearch::page($query, $request))]);
         }
-        if ($search = trim((string) $request->query('search'))) {
-            $query->where(fn (Builder $builder) => $builder->where('receipt_number', 'like', "%{$search}%")
-                ->orWhereHas('items', fn (Builder $items) => $items->where('name', 'like', "%{$search}%")));
-        }
-        $limit = min(max((int) $request->query('limit', 100), 1), 250);
+        $orders = $query->with(['items.modifiers', 'payments'])->latest()->orderByDesc('id')
+            ->limit((int) $request->query('limit', 100))->get();
 
-        return response()->json(['data' => $query->limit($limit)->get()->map(PosPayload::order(...))->values()]);
+        return response()->json(['data' => $orders->map(PosPayload::order(...))->values()]);
+    }
+
+    public function csv(Request $request, Store $store): JsonResponse
+    {
+        return DB::transaction(fn () => ReceiptSearch::csv(ReceiptSearch::query($store, $request), $store, $request));
     }
 
     public function show(Store $store, string $orderId): JsonResponse
@@ -171,7 +172,11 @@ class OrderController extends Controller
         OrderReversalService $reversal,
         ApprovalService $approvals,
     ): JsonResponse {
-        $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'terminalConfirmed' => ['sometimes', 'boolean'],
+            'terminalReference' => ['nullable', 'string', 'max:80'],
+        ]);
         $order = DB::transaction(function () use (
             $request,
             $store,
@@ -182,10 +187,12 @@ class OrderController extends Controller
         ) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             RegisterContext::forUser($request->user(), $store, true);
-            $approvals->authorize($request, $store, 'pos.void');
             $order = $store->orders()->whereKey($orderId)->firstOrFail();
+            if ($order->status !== 'voided' || $order->voided_by_user_id !== $request->user()->id) {
+                $approvals->authorize($request, $store, 'pos.void');
+            }
 
-            return $reversal->void($store, $request->user(), $order, $data['reason'], [
+            return $reversal->void($store, $request->user(), $order, $data, [
                 'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
             ]);
         }, 3);
