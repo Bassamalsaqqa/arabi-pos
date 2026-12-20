@@ -35,7 +35,7 @@ class StockService
                 throw ValidationException::withMessages(['delta' => ['The stock movement would make inventory negative.']]);
             }
 
-            $locked->update(['stock_qty' => $balance]);
+            $locked->forceFill(['stock_qty' => $balance, 'stock_version' => $locked->stock_version + 1])->save();
 
             return StockMovement::create([
                 'store_id' => $locked->store_id, 'product_id' => $locked->id,

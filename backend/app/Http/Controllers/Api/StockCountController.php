@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Product;
+use App\Models\BusinessAuditLog;
 use App\Models\StockCount;
 use App\Models\Store;
 use App\Support\ApprovalService;
+use App\Support\CatalogAction;
 use App\Support\Money;
-use App\Support\StockService;
+use App\Support\StockCountPayload;
+use App\Support\StockCountService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,11 +19,29 @@ use Illuminate\Validation\ValidationException;
 
 class StockCountController extends Controller
 {
+    public function __construct(private StockCountService $counts) {}
+
     public function index(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('inventory.read'), 403);
+        $query = $store->stockCounts()->latest()->orderByDesc('id');
+        if (! $request->boolean('summary')) {
+            return response()->json(['data' => $query->get()->map(StockCountPayload::detail(...))->values()]);
+        }
+        $page = $query->withCount(['items as total_lines', 'items as counted_lines' => fn ($q) => $q->whereNotNull('counted_quantity')])
+            ->cursorPaginate(25);
 
-        return response()->json(['data' => $store->stockCounts()->with('items')->latest()->get()->map($this->payload(...))->values()]);
+        return response()->json(['data' => [
+            'rows' => $page->getCollection()->map(fn (StockCount $row) => StockCountPayload::summary($row))->values(),
+            'nextCursor' => $page->nextCursor()?->encode(),
+        ]]);
+    }
+
+    public function show(Request $request, Store $store, string $countId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('inventory.read'), 403);
+
+        return $this->detail($store->stockCounts()->whereKey($countId)->firstOrFail());
     }
 
     public function store(Request $request, Store $store): JsonResponse
@@ -29,120 +49,110 @@ class StockCountController extends Controller
         abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:160'], 'type' => ['required', Rule::in(['full', 'cycle'])],
-            'notes' => ['nullable', 'string', 'max:1000'], 'productIds' => ['array'], 'productIds.*' => ['string'],
+            'notes' => ['nullable', 'string', 'max:1000'], 'productIds' => ['required_if:type,cycle', 'array'],
+            'productIds.*' => ['ulid', 'distinct'],
         ]);
-        $count = DB::transaction(function () use ($store, $request, $data) {
-            $query = $store->products()->where('active', true)->where('track_stock', true);
-            if ($data['type'] === 'cycle') {
-                $query->whereKey($data['productIds'] ?? []);
-            }
-            $products = $query->orderBy('name')->get();
-            if ($products->isEmpty()) {
-                throw ValidationException::withMessages(['productIds' => ['Select at least one tracked product.']]);
-            }
-            $count = $store->stockCounts()->create([
-                'name' => $data['name'], 'type' => $data['type'], 'status' => 'counting',
-                'notes' => $data['notes'] ?? null, 'created_by_user_id' => $request->user()->id, 'started_at' => now(),
-            ]);
-            foreach ($products as $product) {
-                $count->items()->create([
-                    'product_id' => $product->id, 'product_name' => $product->name, 'sku' => $product->sku,
-                    'barcode' => $product->barcode, 'unit' => $product->unit, 'expected_quantity' => $product->stock_qty,
-                ]);
-            }
+        $log = CatalogAction::record($request, $store, 'stock_count.started', 'stock_count', function () use ($request, $store, $data) {
+            $count = $this->counts->begin($store, $data, $request->user());
 
-            return $count->load('items');
+            return [$count->id, ['type' => $count->type]];
         });
 
-        return response()->json(['data' => $this->payload($count)], 201);
+        return $this->detail($store->stockCounts()->whereKey($log->target_id)->firstOrFail(), $log->wasRecentlyCreated ? 201 : 200);
     }
 
     public function updateItem(Request $request, Store $store, string $countId, string $itemId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('inventory.read'), 403);
-        $data = $request->validate(['countedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0']]);
-        $count = DB::transaction(function () use ($store, $countId, $itemId, $data) {
+        $data = $request->validate([
+            'countedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'],
+            'revision' => ['required', 'integer', 'min:0'], 'stockVersion' => ['required', 'integer', 'min:0'],
+        ]);
+        CatalogAction::record($request, $store, 'stock_count.observed', 'stock_count_item', function () use ($store, $request, $countId, $itemId, $data) {
             $count = $store->stockCounts()->whereKey($countId)->lockForUpdate()->firstOrFail();
-            abort_unless($count->status === 'counting', 409, 'Stock count is no longer editable.');
+            abort_unless($count->status === 'counting', 409);
             $item = $count->items()->whereKey($itemId)->lockForUpdate()->firstOrFail();
-            $quantity = round((float) $data['countedQuantity'], 3);
-            $item->update(['counted_quantity' => $quantity, 'variance' => round($quantity - $item->expected_quantity, 3)]);
+            $this->counts->observe($store, $item, $data, $request->user());
 
-            return $count->load('items');
-        }, 3);
+            return [$item->id, [
+                'countId' => $count->id, 'revision' => $item->revision, 'atCount' => $item->stock_at_count,
+                'observed' => $item->counted_quantity, 'stockVersion' => $item->counted_version,
+            ]];
+        });
+        $count = $store->stockCounts()->whereKey($countId)->firstOrFail();
+        if ($request->boolean('line')) {
+            return response()->json(['data' => StockCountPayload::line($count, $itemId)]);
+        }
 
-        return response()->json(['data' => $this->payload($count)]);
+        return $this->detail($count);
     }
 
     public function submit(Request $request, Store $store, string $countId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('inventory.read'), 403);
-        $count = DB::transaction(function () use ($request, $store, $countId) {
-            $count = $store->stockCounts()->with('items')->whereKey($countId)->lockForUpdate()->firstOrFail();
-            abort_unless($count->status === 'counting', 409, 'Stock count is no longer editable.');
-            if ($count->items->contains(fn ($item) => $item->counted_quantity === null)) {
-                throw ValidationException::withMessages(['items' => ['Every item must be counted before review.']]);
-            }
-            $count->update(['status' => 'review', 'submitted_by_user_id' => $request->user()->id, 'submitted_at' => now()]);
 
-            return $count->fresh('items');
-        }, 3);
+        return $this->transition($request, $store, $countId, 'review', ['counting'], function (StockCount $count) use ($request) {
+            $this->counts->complete($count);
 
-        return response()->json(['data' => $this->payload($count)]);
+            return ['submitted_by_user_id' => $request->user()->id, 'submitted_at' => now(), 'review_version' => $count->review_version + 1];
+        });
     }
 
-    public function approve(Request $request, Store $store, string $countId, ApprovalService $approvals, StockService $stock): JsonResponse
+    public function approve(Request $request, Store $store, string $countId, ApprovalService $approvals): JsonResponse
     {
-        $count = DB::transaction(function () use ($request, $store, $countId, $approvals, $stock) {
-            $count = $store->stockCounts()->with('items')->whereKey($countId)->lockForUpdate()->firstOrFail();
-            if ($count->status === 'approved') {
-                return $count;
-            }
-            if ($count->status !== 'review') {
-                abort(409, 'Stock count is not ready for approval.');
-            }
+        abort_unless($request->user()->tokenCan('inventory.read'), 403);
+
+        return $this->transition($request, $store, $countId, 'approved', ['review'], function (StockCount $count) use ($request, $store, $approvals) {
             $grant = $approvals->authorize($request, $store, 'inventory.adjust');
-            foreach ($count->items as $item) {
-                $delta = round((float) $item->counted_quantity - (float) $item->expected_quantity, 3);
-                if ($delta === 0.0) {
-                    continue;
-                }
-                $product = Product::query()->where('store_id', $store->id)->whereKey($item->product_id)->firstOrFail();
-                $stock->adjust($product, $delta, 'correction', 'Stock count: '.$count->name, $request->user(), 'stock_count', $count->id);
-            }
-            $count->update(['status' => 'approved', 'approved_by_user_id' => $grant?->approved_by_user_id ?? $request->user()->id, 'approved_at' => now()]);
+            $this->counts->apply($store, $count, $request->user());
 
-            return $count->fresh('items');
-        }, 3);
+            return ['approved_by_user_id' => $grant?->approved_by_user_id ?? $request->user()->id, 'approved_at' => now()];
+        });
+    }
 
-        return response()->json(['data' => $this->payload($count)]);
+    public function reopen(Request $request, Store $store, string $countId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
+
+        return $this->transition($request, $store, $countId, 'counting', ['review'], fn () => [
+            'submitted_by_user_id' => null, 'submitted_at' => null,
+        ]);
     }
 
     public function cancel(Request $request, Store $store, string $countId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
-        $count = DB::transaction(function () use ($store, $countId) {
-            $count = $store->stockCounts()->whereKey($countId)->lockForUpdate()->firstOrFail();
-            abort_unless(in_array($count->status, ['counting', 'review'], true), 409, 'Stock count cannot be cancelled.');
-            $count->update(['status' => 'cancelled', 'cancelled_at' => now()]);
 
-            return $count->fresh('items');
-        }, 3);
-
-        return response()->json(['data' => $this->payload($count)]);
+        return $this->transition($request, $store, $countId, 'cancelled', ['counting', 'review'], fn () => ['cancelled_at' => now()]);
     }
 
-    private function payload(StockCount $count): array
+    private function transition(Request $request, Store $store, string $id, string $status, array $from, callable $changes): JsonResponse
     {
-        return [
-            'id' => $count->id, 'storeId' => $count->store_id, 'name' => $count->name, 'type' => $count->type,
-            'status' => $count->status, 'notes' => $count->notes, 'createdAt' => $count->created_at->toISOString(),
-            'startedAt' => $count->started_at?->toISOString(), 'submittedAt' => $count->submitted_at?->toISOString(),
-            'approvedAt' => $count->approved_at?->toISOString(), 'items' => $count->items->map(fn ($item) => [
-                'id' => $item->id, 'productId' => $item->product_id, 'productName' => $item->product_name,
-                'sku' => $item->sku, 'barcode' => $item->barcode, 'unit' => $item->unit,
-                'expectedQuantity' => $item->expected_quantity, 'countedQuantity' => $item->counted_quantity, 'variance' => $item->variance,
-            ])->values(),
-        ];
+        $count = DB::transaction(function () use ($request, $store, $id, $status, $from, $changes) {
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $count = $store->stockCounts()->whereKey($id)->lockForUpdate()->firstOrFail();
+            if ($count->status === $status) {
+                return $count;
+            }
+            abort_unless(in_array($count->status, $from, true), 409);
+            if (($count->review_version > 1 || $request->has('reviewVersion')) && $request->integer('reviewVersion', -1) !== $count->review_version) {
+                throw ValidationException::withMessages(['reviewVersion' => ['Review the latest submission.']]);
+            }
+            $count->update(['status' => $status, ...$changes($count)]);
+            BusinessAuditLog::create([
+                'store_id' => $store->id, 'user_id' => $request->user()->id, 'target_type' => 'stock_count',
+                'target_id' => $id, 'action' => 'stock_count.'.$status,
+                'metadata' => ['version' => $count->review_version, 'approvedByUserId' => $count->approved_by_user_id],
+            ]);
+
+            return $count;
+        }, 3);
+
+        return $this->detail($count);
+    }
+
+    private function detail(StockCount $count, int $status = 200): JsonResponse
+    {
+        return response()->json(['data' => StockCountPayload::detail($count)], $status);
     }
 }

@@ -131,6 +131,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/products/{productId}/stock-movements', [ProductController::class, 'movements']);
             Route::post('/products/{productId}/stock-movements', [ProductController::class, 'adjustStock']);
             Route::get('/stock-counts', [StockCountController::class, 'index']);
+            Route::get('/stock-counts/{countId}', [StockCountController::class, 'show']);
+            Route::post('/stock-counts/{countId}/reopen', [StockCountController::class, 'reopen']);
             Route::post('/stock-counts', [StockCountController::class, 'store']);
             Route::patch('/stock-counts/{countId}/items/{itemId}', [StockCountController::class, 'updateItem']);
             Route::post('/stock-counts/{countId}/submit', [StockCountController::class, 'submit']);

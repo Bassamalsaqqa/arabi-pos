@@ -11,11 +11,11 @@ class StockCount extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['store_id', 'type', 'status', 'name', 'notes', 'created_by_user_id', 'submitted_by_user_id', 'approved_by_user_id', 'started_at', 'submitted_at', 'approved_at', 'cancelled_at'];
+    protected $fillable = ['store_id', 'type', 'status', 'name', 'notes', 'created_by_user_id', 'submitted_by_user_id', 'approved_by_user_id', 'started_at', 'submitted_at', 'approved_at', 'cancelled_at', 'review_version'];
 
     protected function casts(): array
     {
-        return ['started_at' => 'datetime', 'submitted_at' => 'datetime', 'approved_at' => 'datetime', 'cancelled_at' => 'datetime'];
+        return ['review_version' => 'integer', 'started_at' => 'datetime', 'submitted_at' => 'datetime', 'approved_at' => 'datetime', 'cancelled_at' => 'datetime'];
     }
 
     public function store(): BelongsTo

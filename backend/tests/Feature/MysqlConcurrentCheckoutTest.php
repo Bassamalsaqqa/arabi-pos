@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Api\CashSessionController;
 use App\Http\Controllers\Api\HeldOrderClaimController;
+use App\Http\Controllers\Api\StockCountController;
 use App\Models\CashSession;
 use App\Models\Category;
 use App\Models\HeldOrder;
@@ -11,6 +12,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\ApprovalService;
 use App\Support\CheckoutService;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Http\Request;
@@ -108,6 +110,34 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseCount('held_order_claims', 1);
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_two_managers_approving_a_physical_count_apply_one_correction(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MySQL-only concurrency test.');
+        }
+        [$store, $user, , $product] = $this->fixture();
+        $count = $store->stockCounts()->create(['name' => 'Count', 'type' => 'full', 'status' => 'review', 'review_version' => 1]);
+        $count->items()->create([
+            'product_id' => $product->id, 'product_name' => $product->name, 'unit' => 'piece', 'expected_quantity' => 2,
+            'stock_at_count' => 2, 'counted_quantity' => 1, 'variance' => -1, 'counted_at' => now(),
+            'counted_version' => 0, 'revision' => 1, 'counted_by_user_id' => $user->id,
+        ]);
+        $task = function () use ($store, $user, $count): string {
+            $actor = User::findOrFail($user->id);
+            $actor->withAccessToken($actor->createToken('manager', ['inventory.adjust', 'inventory.read'])->accessToken->refresh());
+            $request = Request::create('/', 'POST', ['reviewVersion' => 1]);
+            $request->setUserResolver(fn () => $actor);
+
+            return app(StockCountController::class)->approve($request, Store::findOrFail($store->id), $count->id, app(ApprovalService::class))
+                ->getData(true)['data']['status'];
+        };
+        $this->assertSame(['approved', 'approved'], Concurrency::driver('process')->run([$task, $task]));
+        $this->assertSame(1.0, $product->refresh()->stock_qty);
+        $this->assertSame(1, $product->stock_version);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertSame(1, DB::table('business_audit_logs')->where('action', 'stock_count.approved')->count());
     }
 
     public function test_drawer_reads_a_single_snapshot_while_a_cashier_commits(): void

@@ -22,7 +22,7 @@ class Product extends Model
     {
         return [
             'price' => 'float', 'cost' => 'float', 'active' => 'boolean', 'menu_visible' => 'boolean', 'menu_sort_order' => 'integer', 'sold_out' => 'boolean', 'track_stock' => 'boolean',
-            'stock_qty' => 'float', 'low_stock_threshold' => 'float', 'recipe' => 'array',
+            'stock_version' => 'integer', 'stock_qty' => 'float', 'low_stock_threshold' => 'float', 'recipe' => 'array',
         ];
     }
 
