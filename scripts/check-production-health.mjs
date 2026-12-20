@@ -48,8 +48,22 @@ function assertSecurityHeaders(headers, label) {
   assert(headers.get("x-content-type-options")?.toLowerCase() === "nosniff", `${label} is missing nosniff.`);
 }
 
+function hasText(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function publishedMenu(body, slug) {
+  const data = parseJson(body, "Published menu API")?.data;
+  assert(data?.slug === slug, "Published menu returned the wrong slug.");
+  assert(hasText(data.store?.name), "Published menu store identity is missing.");
+  assert(Array.isArray(data.categories), "Published menu categories are missing.");
+  assert(data.categories.length > 0, "Published acceptance menu has no visible categories.");
+  return data;
+}
+
 export function productionChecks(config) {
   const { posBaseUrl, menuBaseUrl, menuSlug } = config;
+  const menuUrl = `${menuBaseUrl}/api/v1/public/menu/${menuSlug}`;
 
   return [
     {
@@ -97,15 +111,28 @@ export function productionChecks(config) {
     },
     {
       name: "Published menu API contract",
-      url: `${menuBaseUrl}/api/v1/public/menu/${menuSlug}?contract=2026-08`,
+      url: `${menuUrl}?contract=2026-08`,
+      status: 200,
+      contentType: "application/json",
+      validate: (body) => publishedMenu(body, menuSlug),
+    },
+    {
+      name: "Browser menu API contract",
+      url: menuUrl,
       status: 200,
       contentType: "application/json",
       validate(body) {
-        const payload = parseJson(body, "Published menu API");
-        assert(payload?.data?.slug === menuSlug, "Published menu returned the wrong slug.");
-        assert(typeof payload?.data?.store?.name === "string", "Published menu store identity is missing.");
-        assert(Array.isArray(payload?.data?.categories), "Published menu categories are missing.");
-        assert(payload.data.categories.length > 0, "Published acceptance menu has no visible categories.");
+        // Keep in sync with menu/src/menuApi.ts and the fields App.tsx reads on render.
+        const data = publishedMenu(body, menuSlug);
+        assert(hasText(data.store.currency), "Menu currency is missing.");
+        assert(hasText(data.store.theme?.primary), "Menu theme is missing.");
+        assert(Array.isArray(data.serviceModes) && data.serviceModes.length > 0
+          && data.serviceModes.every(hasText), "Menu service modes are missing or invalid.");
+        assert(hasText(data.whatsappNumber), "Menu WhatsApp number is missing.");
+        assert(typeof data.availability?.isOpen === "boolean", "Menu availability is invalid.");
+        assert(data.categories.every((category) => Array.isArray(category?.products)), "Menu products array is missing.");
+        assert(data.categories.some(category => category.products.some(item => hasText(item?.key) && Number.isFinite(item.price))),
+          "Published acceptance menu has no visible priced product.");
       },
     },
   ];

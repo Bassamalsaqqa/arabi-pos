@@ -11,6 +11,17 @@ const env = {
   MENU_SMOKE_SLUG: "demo-store",
 };
 
+const menuUrl = "https://menu.example/api/v1/public/menu/demo-store";
+const legacyUrl = menuUrl + "?contract=2026-08";
+const published = { slug: "demo-store", store: { name: "Demo" }, categories: [{ key: "food", name: "Food", products: [{ key: "apple", price: 1 }] }] };
+const current = {
+  ...published,
+  store: { ...published.store, currency: "ILS", theme: { primary: "#166534" } },
+  serviceModes: ["pickup"],
+  whatsappNumber: "12025550123",
+  availability: { isOpen: false },
+};
+
 function responseFor(url, headerOverrides = {}) {
   const headers = {
     "Content-Security-Policy": "default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'",
@@ -24,18 +35,19 @@ function responseFor(url, headerOverrides = {}) {
   if (url.endsWith("/api/monitoring-not-found")) {
     return Response.json({ error: { code: "not_found" } }, { status: 404, headers });
   }
-  if (url.includes("/api/v1/public/menu/")) {
-    return Response.json({ data: { slug: "demo-store", store: { name: "Demo" }, categories: [{}] } }, { headers });
-  }
+  if (url === legacyUrl) return Response.json({ data: published }, { headers });
+  if (url === menuUrl) return Response.json({ data: current }, { headers });
   return new Response('<div id="root"></div>', { headers: { ...headers, "Content-Type": "text/html" } });
 }
 
 test("production monitor validates every expected surface and retries once", async () => {
+  const requests = [];
   let healthAttempts = 0;
   const results = await runProductionHealthChecks({
     env,
     retryDelayMs: 0,
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, options) => {
+      requests.push([url, options.method ?? "GET"]);
       if (url.endsWith("/api/v1/health") && healthAttempts++ === 0) {
         throw new Error("temporary network failure");
       }
@@ -43,7 +55,18 @@ test("production monitor validates every expected surface and retries once", asy
     },
   });
 
-  assert.equal(results.length, 6);
+  assert.equal(results.length, 7);
+  assert.ok(requests.every(([, method]) => method === "GET"));
+  assert.deepEqual(requests.map(([url]) => url).sort(), [
+    "https://pos.example/api/v1/health",
+    "https://pos.example/api/v1/health", // one retry
+    "https://pos.example/",
+    "https://pos.example/products",
+    "https://pos.example/api/monitoring-not-found",
+    "https://menu.example/demo-store",
+    menuUrl,
+    legacyUrl,
+  ].sort());
   assert.equal(results.find((result) => result.name === "API and database health")?.attempts, 2);
   assert.ok(results.every((result) => result.status === 200 || result.status === 404));
 });
@@ -78,4 +101,48 @@ test("production monitor rejects missing or weakened security headers", async ()
     }),
     /failed twice: .*CSP/,
   );
+});
+
+async function assertMenuFailure(target, body, expected, status = 200) {
+  let attempts = 0;
+  await assert.rejects(
+    runProductionHealthChecks({
+      env,
+      retryDelayMs: 0,
+      fetchImpl: async (url) => {
+        const response = responseFor(url);
+        if (url !== target) return response;
+        attempts++;
+        return Response.json(body, { status, headers: response.headers });
+      },
+    }),
+    expected,
+  );
+  assert.equal(attempts, 2);
+}
+
+for (const [field, patch] of [
+  ["slug", { slug: "another-store" }],
+  ["currency", { store: { ...current.store, currency: "" } }],
+  ["theme", { store: { ...current.store, theme: null } }],
+  ["categories", { categories: null }],
+  ["empty catalog", { categories: [] }],
+  ["missing price", { categories: [{ key: "food", products: [{ key: "apple" }] }] }],
+  ["products", { categories: [{ key: "food", name: "Food" }] }],
+  ["serviceModes", { serviceModes: [] }],
+  ["serviceModes type", { serviceModes: "pickup" }],
+  ["whatsappNumber", { whatsappNumber: null }],
+  ["availability", { availability: { isOpen: "false" } }],
+]) {
+  test(`browser menu rejects invalid ${field} even when the legacy URL passes`, async () => {
+    await assertMenuFailure(menuUrl, { data: { ...current, ...patch } }, /Browser menu API contract failed twice/);
+  });
+}
+
+test("a healthy browser response cannot hide a broken legacy URL", async () => {
+  await assertMenuFailure(legacyUrl, { data: { ...published, store: {} } }, /Published menu API contract failed twice: .*store identity/);
+});
+
+test("an unpublished menu fails the browser check even if the legacy URL still responds", async () => {
+  await assertMenuFailure(menuUrl, { error: { code: "not_found" } }, /Browser menu API contract failed twice: .*HTTP 404/, 404);
 });
