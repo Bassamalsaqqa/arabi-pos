@@ -13,7 +13,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/services/api";
 import type { CreateRefundInput } from "@/services/api/orders";
-import type { Customer, Order, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
+import type { Customer, Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, readQuantity } from "@/utils/numbers";
 import { unconfirmed } from "../types";
@@ -26,7 +26,8 @@ interface RefundDialogProps {
   onClose: () => void;
   sessionId?: string;
   cashierId?: string;
-  onSubmit: (input: CreateRefundInput, amount: number) => void;
+  managerRequired?: boolean;
+  onSubmit: (input: CreateRefundInput, quote: RefundQuote) => void;
   submitting?: boolean;
   failure?: string;
 }
@@ -36,7 +37,7 @@ export function RefundDialog(props: RefundDialogProps) {
   return <ReturnForm key={props.order.id} {...props} order={props.order} />;
 }
 
-function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting, failure }: RefundDialogProps & { order: Order }) {
+function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onSubmit, submitting, failure }: RefundDialogProps & { order: Order }) {
   const { t, locale } = useI18n();
   const { store } = useStore();
   const money = useMoney();
@@ -95,7 +96,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting
   });
   const current = input && input === settled && detail === reason.trim();
   const result = current && !quote.isFetching && quote.isSuccess ? quote.data : null;
-  const card = result?.payments.some(p => p.method === "card");
+  const card = !managerRequired && result?.payments.some(p => p.method === "card");
   const verified = terminal.quoteId === result?.quoteId ? terminal : unconfirmed;
   const fields = (quote.error as { fields?: Record<string, string[]> } | null)?.fields;
   const error = fields?.reason ? t("orders.alternate") : fields?.refundMethod && order.payments.some(p => p.method === "debt")
@@ -106,7 +107,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting
     onSubmit({
       ...input, quoteId: result.quoteId,
       ...(card ? { terminalConfirmed: true, terminalReference: verified.terminalReference.trim() || undefined } : {}),
-    }, result.amountCents / 100);
+    }, result);
   };
   return (
     <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
@@ -214,7 +215,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, onSubmit, submitting
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={onClose} disabled={submitting}>{t("common.cancel")}</Button>
-            <Button onClick={submit} disabled={submitting || !result || (!!card && !verified.terminalConfirmed)}>{t("orders.refundDialog.confirm")}</Button>
+            <Button onClick={submit} disabled={submitting || !result || (!!card && !verified.terminalConfirmed)}>{t(managerRequired ? "approval.request" : "orders.refundDialog.confirm")}</Button>
           </DialogFooter>
         </div>
       </DialogContent>

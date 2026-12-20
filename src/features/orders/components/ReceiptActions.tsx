@@ -1,26 +1,27 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useNetworkStatus } from "@/app/NetworkStatusProvider";
+import { runtimeConfig } from "@/config/env";
 import { useAuth } from "@/app/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { QueryState } from "@/components/QueryState";
-import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
+import { ReversalApproval, type Reversal } from "./ReversalApproval";
 import { ReceiptDialog } from "@/features/pos/components/ReceiptDialog";
 import { RefundDialog } from "@/features/pos/components/RefundDialog";
 import { TerminalConfirmation } from "@/features/pos/components/TerminalConfirmation";
-import { unconfirmed } from "@/features/pos/types";
+import { unconfirmed, type TerminalState } from "@/features/pos/types";
 import { useLedger } from "@/hooks/useLedger";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import type { CreateRefundInput, VoidOrderInput } from "@/services/api/orders";
 import { ApiError } from "@/services/http";
 import type { Order } from "@/types";
 import type { ReceiptAction } from "./ReceiptList";
 
-type Command = { action: "pos.refund"; input: CreateRefundInput; amount: number } | { action: "pos.void"; input: VoidOrderInput };
+type Post = Reversal & { approvalToken?: string; proof?: Partial<TerminalState> };
 
 export function ReceiptActions({ selection, sessionId, onClose }: {
   selection: ReceiptAction;
@@ -32,8 +33,11 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const money = useMoney();
   const client = useQueryClient();
   const ledger = useLedger();
+  const network = useNetworkStatus();
+  const [unconfirmedPost, setUnconfirmedPost] = useState<Post>();
   const [refund, setRefund] = useState<Order>();
-  const [approval, setApproval] = useState<Command>();
+  const [approval, setApproval] = useState<Reversal>();
+  const managerRequired = !abilities.includes("*") && !abilities.includes(selection.kind === "void" ? "pos.void" : "pos.refund");
   const [reason, setReason] = useState("");
   const [terminal, setTerminal] = useState(unconfirmed);
   const [error, setError] = useState("");
@@ -45,10 +49,14 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     enabled: !!order?.refundOfOrderId && !order.originalReceiptNumber,
   });
   const submit = useMutation({
-    mutationFn: (command: Command & { approvalToken?: string }) => command.action === "pos.refund"
-      ? api.orders.refund({ ...command.input, approvalToken: command.approvalToken })
-      : api.orders.voidCompleted({ ...command.input, approvalToken: command.approvalToken }),
+    mutationFn: async (command: Post) => {
+      if (network.status === "offline") await network.retry();
+      return command.action === "pos.refund"
+        ? api.orders.refund({ ...command.input, ...command.proof, approvalToken: command.approvalToken })
+        : api.orders.voidCompleted({ ...command.input, ...command.proof, approvalToken: command.approvalToken });
+    },
     onSuccess: (document, command) => {
+      setUnconfirmedPost(undefined);
       void ledger.refresh();
       for (const key of ["products", "receipt", "inventory"]) void client.invalidateQueries({ queryKey: [key], refetchType: "none" });
       if (command.action === "pos.void") {
@@ -60,20 +68,37 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       }
     },
     onError: (cause, command) => {
+      const rejected = cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408;
+      setUnconfirmedPost(runtimeConfig.apiMode === "remote" && !rejected ? command : undefined);
       if (cause instanceof ApiError && cause.status === 422 && command.action === "pos.refund" && !cause.fields?.approval) {
         setError(t("orders.returnChange"));
         void client.invalidateQueries({ queryKey: ["orders"] });
       } else setError(ledger.explain(cause));
     },
   });
-  const request = (command: Command) => {
+  const request = (command: Reversal) => {
     if (submit.isPending) return;
     setError("");
-    if (abilities.includes("*") || abilities.includes(command.action)) submit.mutate(command);
-    else setApproval(command);
+    if (managerRequired) { submit.reset(); setApproval(command); }
+    else submit.mutate(command);
   };
   const close = () => { if (!submit.isPending) onClose(); };
-  if (receipt.isError || !order || receipt.isFetching) {
+  const retry = unconfirmedPost ? () => submit.mutate(unconfirmedPost) : undefined;
+  if (unconfirmedPost && !approval && order) {
+    const amount = unconfirmedPost.action === "pos.refund" ? unconfirmedPost.quote.amountCents / 100 : order.total;
+    return <Dialog open onOpenChange={open => !open && close()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t(unconfirmedPost.action === "pos.refund" ? "orders.return.mode.refund" : "orders.void")} · <bdi>{order.receiptNumber}</bdi></DialogTitle>
+          <DialogDescription>{error}</DialogDescription>
+        </DialogHeader>
+        <bdi className="num font-bold">{money(amount)}</bdi>
+        {unconfirmedPost.input.terminalConfirmed && <p>{t("approval.verified")} <bdi>{unconfirmedPost.input.terminalReference}</bdi></p>}
+        <Button disabled={submit.isPending} onClick={retry}>{t(submit.isPending ? "common.loading" : "common.retry")}</Button>
+      </DialogContent>
+    </Dialog>;
+  }
+  if (!order || (!approval && (receipt.isFetching || receipt.isError))) {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent><DialogHeader><DialogTitle>{t("history.detail")}</DialogTitle></DialogHeader>
         <QueryState query={{ isError: receipt.isError || receipt.data === null, refetch: receipt.refetch }} />
@@ -84,11 +109,11 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     return <ReceiptDialog key={(refund ?? order).id} order={refund ?? order} isReprint={!refund} onClose={close}
       originalReceiptNumber={refund ? order.receiptNumber : order.originalReceiptNumber ?? original.data?.receiptNumber} />;
   }
-  const card = order.payments.some(p => p.method === "card");
+  const card = !managerRequired && order.payments.some(p => p.method === "card");
   return <>
     {selection.kind === "refund"
       ? <RefundDialog open order={order} sessionId={sessionId} cashierId={user?.id} onClose={close}
-        onSubmit={(input, amount) => request({ action: "pos.refund", input, amount })} submitting={submit.isPending} failure={error} />
+        managerRequired={managerRequired} onSubmit={(input, quote) => request({ action: "pos.refund", input, quote })} submitting={submit.isPending} failure={error} />
       : <Dialog open onOpenChange={open => !open && close()}>
         <DialogContent>
           <DialogHeader>
@@ -108,16 +133,13 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
             <Button variant="outline" onClick={close} disabled={submit.isPending}>{t("common.cancel")}</Button>
             <Button variant="destructive" disabled={!reason.trim() || submit.isPending || (card && !terminal.terminalConfirmed)}
               onClick={() => request({ action: "pos.void", input: { orderId: order.id, reason: reason.trim(),
-                ...(card ? terminal : {}) } })}>{t("orders.void.confirm")}</Button>
+                ...(card ? terminal : {}) } })}>{t(managerRequired ? "approval.request" : "orders.void.confirm")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-    {approval && <ManagerApprovalDialog action={approval.action}
-      summary={approval.action === "pos.refund" ? [t("orders.return.mode.refund"), order.receiptNumber, money(approval.amount)].join(" · ") :
-        [t("orders.void"), order.receiptNumber, money(order.total), approval.input.reason].join(" · ")} onClose={() => setApproval(undefined)}
-      onApproved={grant => {
-        if (approval.action === grant.action) submit.mutate({ ...approval, approvalToken: grant.token });
-        setApproval(undefined);
-      }} />}
+    {approval && <ReversalApproval command={approval} order={order} busy={submit.isPending} error={error}
+      invalidGrant={submit.error instanceof ApiError && !!submit.error.fields?.approval}
+      retry={retry} onClose={() => unconfirmedPost ? close() : setApproval(undefined)}
+      onSubmit={(approvalToken, proof) => { setError(""); submit.mutate({ ...approval, proof, approvalToken }); }} />}
   </>;
 }

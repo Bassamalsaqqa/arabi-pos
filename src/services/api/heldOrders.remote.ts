@@ -1,3 +1,4 @@
+import { holdBody } from "@/services/approvalOperation";
 import type { HeldOrder, PageResult } from "@/types";
 import { apiRequest } from "@/services/http";
 import type { CreateHeldOrderInput, ReleaseClaimInput } from "./heldOrders";
@@ -14,9 +15,9 @@ export const remoteHeldOrdersApi = {
   }),
   count: () => apiRequest<number>("held-orders?count=1", { auth: "merchant" }),
   list: () => apiRequest<HeldOrder[]>("held-orders", { auth: "merchant" }),
-  create: ({ approvalToken, idempotencyKey, ...body }: CreateHeldOrderInput) => apiRequest<HeldOrder>("held-orders", {
-    method: "POST", body, auth: "merchant",
-    headers: { "Idempotency-Key": idempotencyKey, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
+  create: (input: CreateHeldOrderInput) => apiRequest<HeldOrder>("held-orders", {
+    method: "POST", body: holdBody(input), auth: "merchant",
+    headers: { "Idempotency-Key": input.idempotencyKey, ...(input.approvalToken ? { "X-Approval-Token": input.approvalToken } : {}) },
   }),
   getById: (id: string) => apiRequest<HeldOrder>(`held-orders/${id}`, { auth: "merchant", cache: "no-store" }),
   cancel: (id: string) => apiRequest<HeldOrder>(`held-orders/${id}/cancel`, {

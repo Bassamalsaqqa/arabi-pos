@@ -216,6 +216,13 @@ export type ApprovalAction =
   | "inventory.adjust"
   | "cash.adjust";
 
+export interface ApprovalOperation {
+  path: string;
+  body: object;
+  total?: number;
+  discount?: number;
+}
+
 export interface ApprovalGrant {
   token: string;
   action: ApprovalAction;

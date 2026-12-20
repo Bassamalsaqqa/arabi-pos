@@ -100,9 +100,9 @@ export default function CashSessionsPage() {
       const amount = closingAmount ?? (denominations ?? []).reduce((n, d) => n + Math.round(d.value * 100) * d.count, 0) / 100;
       return [t("session.close"), money(amount), varianceReason].filter(Boolean).join(" · ");
     }
-    const { type, direction, amount, reasonCode } = approval.draft;
+    const { type, direction, amount, reasonCode, reasonNote } = approval.draft;
     const label = ({ pay_in: "ledger.payIn", pay_out: "ledger.payOut", correction: "ledger.correction", safe_drop: "ledger.drop" }) as const;
-    return [t(label[type]), money(type === "correction" && direction === "out" ? -amount : amount), reasonCode].join(" · ");
+    return [t(label[type]), money(type === "correction" && direction === "out" ? -amount : amount), reasonCode, reasonNote].filter(Boolean).join(" · ");
   };
   const busy = post.isPending || !!approval;
   const ready = figures && !stats.isError && !devices.isError && devices.isSuccess && !choose;
@@ -174,7 +174,9 @@ export default function CashSessionsPage() {
         onSubmit={draft => submit({ type: "close", draft })} />}
       {dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}
-      {approval && <ManagerApprovalDialog summary={approvalText()} action="cash.adjust" onClose={() => setApproval(null)} onApproved={grant => {
+      {approval && <ManagerApprovalDialog summary={approvalText()} action="cash.adjust"
+        operation={{ path: "cash-sessions/" + approval.id + (approval.type === "close" ? "/close" : "/events"), body: approval.draft }}
+        onClose={() => setApproval(null)} onApproved={grant => {
         if (approval && current?.id === approval.id) post.mutate({ ...approval, approvalToken: grant.token });
         setApproval(null);
       }} />}

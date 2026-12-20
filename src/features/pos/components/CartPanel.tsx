@@ -1,3 +1,4 @@
+import type { CardApproval } from "../hooks/useDiscountApproval";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ interface CartPanelProps {
   cart: PosCart;
   busy: boolean;
   acceptTender: boolean;
+  cardApproval?: CardApproval;
   heldCount?: number;
   claimEnded?: boolean;
   onHold: () => void;
@@ -28,7 +30,7 @@ interface CartPanelProps {
   onComplete: () => void;
 }
 
-export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "cash" | "payment" | "note" | "quantity" | "discount">();
@@ -170,7 +172,7 @@ export function CartPanel({ cart, busy, acceptTender, heldCount, claimEnded, onH
         </div>
       </div>
 
-      {dialog === "payment" && <PaymentDialog cart={cart} acceptTender={takePayment && !busy} close={close} />}
+      {dialog === "payment" && <PaymentDialog cardApproval={cardApproval} cart={cart} acceptTender={takePayment && !busy} close={close} />}
       {dialog === "discount" && <DiscountDialog open title={key ? t("pos.discount") + " · " + catalogName(target!.product, locale) : t("pos.discount")}
         current={key ? target?.discount : cart.orderDiscount} maximumFixed={target ? lineTotal(target) : cart.lines.reduce((sum, line) => sum + cents(lineNetTotal(line)), 0) / 100}
         onClose={close} onApply={value => {

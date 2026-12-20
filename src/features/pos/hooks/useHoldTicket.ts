@@ -60,20 +60,22 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
     }
   }, [state.input, mutate]);
 
+  const draft = (): CreateHeldOrderInput => ({
+    idempotencyKey: cart.commandId, expectedRegisterId: register?.id ?? null,
+    items: cart.lines.map(({ product, quantity, modifiers, discount, scannedCodes, chosenCodes }) => ({
+      productId: product.id, expectedUnitPrice: product.price, expectedUnit: product.unit, scannedCodes, chosenCodes, quantity, discount,
+      modifiers: modifiers.map(m => ({ groupId: m.groupId, optionId: m.optionId, expectedDelta: m.priceDelta })),
+    })),
+    orderDiscount: cart.orderDiscount, note: cart.note || undefined,
+    paymentMethod: cart.enabled[0], customerId: cart.customerId,
+  });
+
   function submit(token?: string) {
     if (lock.current || state.corrupt) return;
     try {
       const saved = pendingHold(scope);
       if (!saved && (!cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length)) return;
-      const input: CreateHeldOrderInput = saved ?? {
-        idempotencyKey: cart.commandId, expectedRegisterId: register?.id ?? null,
-        items: cart.lines.map(({ product, quantity, modifiers, discount, scannedCodes, chosenCodes }) => ({
-          productId: product.id, expectedUnitPrice: product.price, expectedUnit: product.unit, scannedCodes, chosenCodes, quantity, discount,
-          modifiers: modifiers.map(m => ({ groupId: m.groupId, optionId: m.optionId, expectedDelta: m.priceDelta })),
-        })),
-        orderDiscount: cart.orderDiscount, note: cart.note || undefined,
-        paymentMethod: cart.enabled[0], customerId: cart.customerId,
-      };
+      const input = saved ?? draft();
       if (!saved) localStorage.setItem(holdKey(scope), JSON.stringify(input));
       attempted.current = true;
       lock.current = true;
@@ -83,5 +85,5 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
       toast.error(t("pos.storageFailed"));
     }
   }
-  return { submit, isPending, unresolved: !!state.input, corrupt: state.corrupt };
+  return { draft, submit, isPending, unresolved: !!state.input, corrupt: state.corrupt };
 }

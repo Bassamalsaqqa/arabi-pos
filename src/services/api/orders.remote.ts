@@ -1,3 +1,4 @@
+import { orderBody, refundBody } from "@/services/approvalOperation";
 import type { Order, ReceiptFilters, ReceiptPage, RecordReceiptReprintInput, RefundQuote } from "@/types";
 import { apiRequest } from "@/services/http";
 import { postDocument } from "@/services/documentPost";
@@ -27,23 +28,17 @@ export const remoteOrdersApi = {
     }),
   create: (input: CreateOrderInput) => {
     if (!input.idempotencyKey) throw new Error("Checkout idempotency key is required");
-    const { idempotencyKey, approvalToken, cashierId: _cashierId, ...body } = input;
+    const { idempotencyKey, approvalToken } = input;
     return apiRequest<Order>("orders", {
       method: "POST", auth: "merchant",
-      body: {
-        ...body,
-        items: input.items.map(({ productId, unitPrice, unit, scannedCodes, chosenCodes, quantity, modifiers, discount }) => ({
-          productId, expectedUnitPrice: unitPrice, expectedUnit: unit, scannedCodes, chosenCodes, quantity, discount,
-          modifiers: modifiers.map(({ optionId, groupId, priceDelta }) => ({ optionId, groupId, expectedDelta: priceDelta })),
-        })),
-      },
+      body: orderBody(input),
       headers: { "Idempotency-Key": idempotencyKey, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
     });
   },
   quoteRefund: (input: CreateRefundInput, signal?: AbortSignal) =>
     apiRequest<RefundQuote>("orders/refunds/quote", { method: "POST", body: input, auth: "merchant", signal }),
-  refund: ({ approvalToken, idempotencyKey: _id, cashierId: _actor, ...body }: CreateRefundInput) =>
-    postDocument<Order>("orders/refunds", body, approvalToken),
+  refund: (input: CreateRefundInput) =>
+    postDocument<Order>("orders/refunds", refundBody(input), input.approvalToken),
   voidCompleted: ({ orderId, reason, approvalToken, terminalConfirmed, terminalReference }: VoidOrderInput) =>
     apiRequest<Order>(`orders/${orderId}/void`, {
       method: "POST", body: { reason, terminalConfirmed, terminalReference }, auth: "merchant",

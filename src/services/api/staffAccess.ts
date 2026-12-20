@@ -1,4 +1,4 @@
-import type { ApprovalAction, ApprovalGrant, AuthSession, PinUser, Register } from "@/types";
+import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, PinUser, Register } from "@/types";
 import { users } from "./mockData";
 import { getCurrentStoreId, ok, SESSION_KEYS, uid } from "./_utils";
 import { assignHeldClaim } from "./heldOrders";
@@ -43,7 +43,7 @@ export const staffAccessApi = {
     localStorage.setItem(SESSION_KEYS.user, userId);
     return authApi.current() as Promise<AuthSession>;
   },
-  approve: async (approverUserId: string, pin: string, action: ApprovalAction) => {
+  approve: async (approverUserId: string, pin: string, action: ApprovalAction, _operation: ApprovalOperation) => {
     const approver = users.find((user) => user.id === approverUserId && ["owner", "manager"].includes(user.role));
     if (!approver || !/^[0-9]{4,6}$/.test(pin)) throw new Error("Manager approval credentials are invalid");
     return ok<ApprovalGrant>({

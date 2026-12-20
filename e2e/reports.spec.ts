@@ -133,13 +133,15 @@ test("cashier keeps the return quote after cancelling a manager PIN and can auth
   await dialog.getByRole("button", { name: /All remaining/ }).click();
   await expect(dialog).toContainText("7.00");
   await expect(dialog).toContainText("3.00");
-  await dialog.getByRole("checkbox", { name: /verified the refund/ }).click();
-  const confirm = dialog.getByRole("button", { name: "Confirm refund" });
+  await expect(dialog.getByRole("checkbox", { name: /verified the refund/ })).toHaveCount(0);
+  const confirm = dialog.getByRole("button", { name: "Request approval" });
   await confirm.click();
   const auth = page.getByRole("dialog", { name: "Manager approval" });
   await expect(auth).toBeVisible();
   await expect(auth).toContainText("10.00");
   await expect(auth).toContainText("Refund");
+  await expect(auth).toContainText("Customer changed mind");
+  await expect(auth).toContainText("3.00");
   await page.keyboard.press("F2");
   await page.keyboard.press("F8");
   await expect(auth).toBeVisible();
@@ -155,7 +157,145 @@ test("cashier keeps the return quote after cancelling a manager PIN and can auth
   await auth.locator("#approval-pin").fill("٤٨٤٨");
   await auth.getByRole("button", { name: "Approve this action" }).click();
   await expect(auth).toHaveCount(0);
+  const terminal = page.getByRole("dialog").filter({ has: page.getByRole("checkbox", { name: /verified the refund/ }) });
+  const record = terminal.getByRole("button", { name: "Confirm refund" });
+  await expect(record).toBeDisabled();
+  const keys = new Set<string>();
+  await page.route("**/orders/refunds", async route => {
+    const req = route.request();
+    keys.add(req.headers()["idempotency-key"]);
+    expect(req.postDataJSON().terminalReference).toBe("fixture-300");
+    const response = await route.fetch();
+    if (response.status() === 201) return route.abort("failed");
+    return route.fulfill({ response });
+  });
+  await terminal.getByLabel(/Terminal reference/).fill("fixture-300");
+  await terminal.getByRole("checkbox", { name: /verified the refund/ }).check();
+  await record.click();
+  await expect(terminal.getByRole("checkbox")).toBeChecked();
+  await terminal.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("dialog").filter({ hasText: "RF-" })).toBeVisible();
+  expect(keys.size).toBe(1);
   const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
   expect((await stats.json()).data.expectedCash).toBe(100);
+});
+
+async function reviewDay(request: APIRequestContext, page: Page, route: string, locale: "ar" | "en" = "en", manager = true) {
+  const day = await tradingDay(request);
+  const password = "fixture-user-54321";
+  await day.post("/users", { name: "Cashier", username: "till", role: "cashier", password });
+  if (manager) await day.post("/users", { name: "Team lead", username: "lead", role: "manager", password, pin: "4848" });
+  const login = await request.post(base + "/auth/login", { data: { companyCode: day.owner.companyCode, username: "till", password } });
+  await visit(page, (await login.json()).data.token, route, locale);
+  return day;
+}
+
+test("card void shows the reason, amount and split to the manager before any terminal step", async ({ page, request }) => {
+  const { drawer, headers } = await reviewDay(request, page, "/orders");
+  await page.getByRole("button", { name: "Void", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Void reason").fill("Wrong basket");
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Request approval" }).click();
+  const auth = page.getByRole("dialog", { name: "Manager approval" });
+  for (const text of ["Wrong basket", "10.00", "7.00", "3.00"]) await expect(auth).toContainText(text);
+  await auth.locator("#approval-pin").fill("4848");
+  await auth.getByRole("button", { name: "Approve this action" }).click();
+  const confirm = dialog.getByRole("button", { name: "Confirm void" });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("checkbox").check();
+  await confirm.click();
+  await expect(page.getByRole("main")).toContainText("Voided");
+  const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
+  expect((await stats.json()).data.expectedCash).toBe(100);
+});
+
+for (const scenario of ["missing", "changed", "split"] as const) {
+  test("a discounted card sale requires approval before the terminal · " + scenario, async ({ page, request }) => {
+    const ar = scenario === "split";
+    await page.setViewportSize(ar ? { width: 360, height: 740 } : { width: 1280, height: 768 });
+    const { drawer, headers } = await reviewDay(request, page, "/pos", ar ? "ar" : "en", scenario !== "missing");
+    await page.getByRole("button", { name: ar ? /^حليب طازج/ : /^Fresh milk/ }).click();
+    if (ar) await page.getByTestId("show-ticket").click();
+    await page.getByRole("button", { name: ar ? "خصم" : "Discount", exact: true }).last().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("#controlled-discount-value").fill("٢٫٠٠");
+    await dialog.getByRole("button", { name: ar ? "تطبيق الخصم" : "Apply discount" }).click();
+    await page.getByRole("button", { name: ar ? "طرق أخرى" : "Other methods" }).click();
+    await expect(dialog.locator("#split-amount")).toHaveValue("8.00");
+    await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+    const approval = dialog.getByRole("button", { name: ar ? "طلب موافقة المدير" : "Request approval" });
+    const auth = page.getByRole("dialog", { name: ar ? "موافقة المدير" : "Manager approval" });
+    const requestApproval = async () => {
+      await approval.click();
+      await expect(auth).toContainText("8.00");
+      await expect(auth).toContainText("2.00");
+      await expect(auth).toContainText(ar ? "عرض ترويجي" : "Promotion");
+    };
+    if (ar) await dialog.locator("#split-amount").fill("3");
+    await requestApproval();
+    if (scenario === "missing") {
+      await expect(auth).toContainText("No manager");
+      await page.keyboard.press("Escape");
+      await expect(approval).toBeEnabled();
+      await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+      return;
+    }
+    const confirm = async () => {
+      await auth.locator("#approval-pin").fill("٤٨٤٨");
+      await auth.getByRole("button", { name: ar ? "موافقة لهذا الإجراء" : "Approve this action" }).click();
+      await expect(auth).toHaveCount(0);
+      await expect(dialog.getByRole("checkbox")).toBeVisible();
+    };
+    if (ar) {
+      await expect(auth).toContainText("3.00");
+      await expect(auth).toContainText("5.00");
+      await fit(page, "preterminal-discount-ar");
+    }
+    await confirm();
+    if (scenario === "changed") {
+      await dialog.locator("#split-amount").fill("6.00");
+      await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+      await requestApproval();
+      await expect(auth).toContainText("6.00");
+      await confirm();
+    }
+    await dialog.getByRole("checkbox").check();
+    await dialog.getByRole("button", { name: ar ? /تسجيل الدفعة/ : /Record payment/ }).click();
+    await page.locator("#cash-received").fill(ar ? "5.00" : "2.00");
+    const saved = page.waitForResponse(r => r.url().endsWith("/orders") && r.request().method() === "POST", { timeout: 5000 });
+    await page.locator(".pos-action-primary").click();
+    const result = await saved;
+    expect(result.status(), await result.text()).toBe(201);
+    expect((await result.json()).data).toMatchObject({ discount: 2, total: 8, payments: [{ method: "card", amount: ar ? 3 : 6 }, { method: "cash", amount: ar ? 5 : 2 }] });
+    const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
+    expect((await stats.json()).data.expectedCash).toBe(ar ? 112 : 109);
+  });
+}
+
+test("cashier requests one-use approval to hold a discounted sale, then add cash to the drawer", async ({ page, request }) => {
+  const { headers, drawer } = await reviewDay(request, page, "/pos");
+  const buttons = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByRole("button", { name: /^Fresh milk/ }).click();
+  await buttons("Discount").last().click();
+  await page.locator("#controlled-discount-value").fill("2");
+  await buttons("Apply discount").click();
+  await buttons("Hold").click();
+  const auth = page.getByRole("dialog", { name: "Manager approval" });
+  for (const item of ["Hold", "8.00", "2.00", "Promotion"]) await expect(auth).toContainText(item);
+  await auth.locator("#approval-pin").fill("٤٨٤٨");
+  await buttons("Approve this action").click();
+  await expect(page.getByRole("button", { name: /Resume.*1/ })).toBeEnabled();
+  await page.goto("/cash-sessions");
+  await buttons("Cash movement").click();
+  await page.locator("#drawer-event-amount").fill("۱٫۰۵");
+  await page.locator("#drawer-event-reason").fill("Petty cash");
+  await page.locator("#drawer-event-note").fill("Coins for change");
+  await buttons("Record movement").click();
+  for (const item of ["Cash in", "1.05", "Petty cash", "Coins for change"]) await expect(auth).toContainText(item);
+  await auth.locator("#approval-pin").fill("4848");
+  await buttons("Approve this action").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
+  expect((await stats.json()).data.expectedCash).toBe(108.05);
 });
