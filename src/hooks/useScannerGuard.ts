@@ -1,12 +1,28 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/i18n/I18nProvider";
+import { moneyText, readQuantity, toWesternDigits } from "@/utils/numbers";
 
 export const scanEvent = "pos:barcode";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 const input = (target: EventTarget | null): target is Field =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+
+// Only for fast, unprefixed bursts. A wedge can also type a perfectly ordinary amount or PIN.
+function looksLikeScan(field: Field, keys: string, numpad: boolean) {
+  const normalized = toWesternDigits(keys);
+  if (field.type === "password" && field.inputMode === "numeric" &&
+    /^\d{4,6}$/.test(normalized) && toWesternDigits(field.value) === normalized) return false;
+  if (field.inputMode === "decimal") {
+    const amount = moneyText(keys);
+    // Allow the fractional tail of a paused entry such as 1. followed by 05.
+    if (/^0\d$/.test(amount)) return moneyText(field.value) === amount;
+    // AmountInput also handles measured quantities. Leave scale validation to the field.
+    if (!/^0\d/.test(amount) && (numpad || amount.includes(".")) && readQuantity(amount, true) !== null) return false;
+  }
+  return keys.length >= 4 || /^0\d{2}$/.test(normalized);
+}
 
 /**
  * A scanner configured with an F9 prefix is isolated from the first byte.
@@ -16,7 +32,7 @@ const input = (target: EventTarget | null): target is Field =>
 export function useScannerGuard() {
   const { t } = useI18n();
   useEffect(() => {
-    let capture: { prefixed: boolean; target: EventTarget | null; original: string; keys: string; time: number } | undefined;
+    let capture: { prefixed: boolean; target: EventTarget | null; original: string; keys: string; numpad: boolean; time: number } | undefined;
     let timer: number;
     const reset = () => {
       capture = undefined;
@@ -33,7 +49,7 @@ export function useScannerGuard() {
       if (event.key === "F9") {
         reset();
         consume();
-        capture = { prefixed: true, target, original: "", keys: "", time };
+        capture = { prefixed: true, target, original: "", keys: "", numpad: false, time };
         timer = window.setTimeout(reset, 1500);
         return;
       }
@@ -45,8 +61,11 @@ export function useScannerGuard() {
       if (event.key === "Enter" || event.key === "Tab") {
         const burst = capture;
         reset();
-        if (!burst || (!burst.prefixed && (burst.target !== target || time - burst.time > 55 ||
-          !burst.keys || (input(target) && burst.keys.length < 4)))) return;
+        if (!burst) return;
+        if (!burst.prefixed) {
+          if (burst.target !== target || time - burst.time > 55 || !burst.keys) return;
+          if (input(target) && !looksLikeScan(target, burst.keys, burst.numpad)) return;
+        }
         consume();
         const modal = document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"]');
         if (!burst.prefixed && input(target)) {
@@ -72,8 +91,9 @@ export function useScannerGuard() {
       if (event.key.length !== 1) { reset(); return; }
       if (capture?.prefixed) consume();
       else if (!capture || capture.target !== target || time - capture.time > 55) {
-        capture = { prefixed: false, target, original: input(target) ? target.value : "", keys: "", time };
+        capture = { prefixed: false, target, original: input(target) ? target.value : "", keys: "", numpad: true, time };
       }
+      capture.numpad &&= event.code.startsWith("Numpad");
       capture.keys += event.key;
       capture.time = time;
       window.clearTimeout(timer);
