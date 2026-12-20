@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashSessionController;
 use App\Http\Controllers\Api\CatalogImportController;
 use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\CollectionReturnController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\CustomerPaymentController;
 use App\Http\Controllers\Api\ExpenseController;
@@ -183,6 +184,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
             Route::post('/cash-sessions/recoveries/inspect', [TicketRecoveryController::class, 'inspect']);
             Route::post('/cash-sessions/recoveries', [TicketRecoveryController::class, 'confirm']);
+            Route::get('/cash-sessions/collection-returns', [CollectionReturnController::class, 'index']);
+            Route::post('/cash-sessions/collection-returns/{claimId}/resolve', [CollectionReturnController::class, 'resolve']);
             Route::get('/cash-sessions/current', [CashSessionController::class, 'current']);
             Route::get('/cash-sessions', [CashSessionController::class, 'index']);
             Route::post('/cash-sessions', [CashSessionController::class, 'store']);
@@ -226,6 +229,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/customers/{customerId}/opening-balance', [CustomerPaymentController::class, 'opening']);
             Route::post('/customers/{customerId}/payments', [CustomerPaymentController::class, 'payment']);
             Route::post('/customers/{customerId}/payments/{movementId}/reprints', [CustomerPaymentController::class, 'reprint']);
+            Route::post('/customers/{customerId}/payments/{movementId}/reserve-return', [CollectionReturnController::class, 'reserve']);
             Route::post('/customers/{customerId}/payments/{movementId}/reverse', [CustomerPaymentController::class, 'reverse']);
 
             Route::get('/orders.csv', [OrderController::class, 'csv']);

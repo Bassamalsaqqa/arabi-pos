@@ -278,7 +278,10 @@ class ShopQuestionsTest extends TestCase
         ])->assertCreated();
         $this->ask('كم بالصندوق؟')->assertOk()->assertJsonPath('data.value', 12000);
         $this->deleteJson("/api/v1/expenses/$expense", ['reason' => 'Duplicate'])->assertOk();
-        $this->withHeader('Idempotency-Key', 'undo')->postJson("$url/$collection/reverse", ['reason' => 'Wrong person'])->assertCreated();
+        $claim = $this->withHeader('Idempotency-Key', 'undo')->postJson("$url/$collection/reserve-return", [
+            'reason' => 'Wrong person', 'expectedRegisterId' => null,
+        ])->assertCreated()->json('data.id');
+        $this->postJson("$url/$collection/reverse", ['reason' => 'Wrong person', 'claimId' => $claim, 'fundsReturned' => true])->assertCreated();
         $this->ask('كم بالصندوق؟')->assertOk()->assertJsonPath('data.value', 12000);
         // Even if the balance agrees, the two missing entries must be detected.
         $paired = DB::table('cash_drawer_events')->whereIn('source_id', [$expense, $collection])->get();

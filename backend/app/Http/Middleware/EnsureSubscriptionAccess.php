@@ -21,6 +21,7 @@ final class EnsureSubscriptionAccess
 {
     private const RECOVERY = [
         'registers/select', 'staff/switch', 'staff/settlements', 'cash-sessions/{sessionId}/close',
+        'cash-sessions/collection-returns/{claimId}/resolve',
         'cash-sessions/recoveries', 'cash-sessions/recoveries/inspect',
         'orders/refunds/quote', 'orders/{orderId}/reprints',
         'customers/{customerId}/payments/{movementId}/reprints',

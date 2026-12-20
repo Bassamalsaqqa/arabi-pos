@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
 use App\Models\CashDrawerEvent;
 use App\Models\CashSession;
+use App\Models\CollectionReturnClaim;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CashDrawerLedger;
@@ -179,6 +180,9 @@ class CashSessionController extends Controller
                 return $session;
             }
             RegisterContext::forUser($request->user(), $store, true);
+            if (CollectionReturnClaim::where('store_id', $store->id)->where('active', true)->where('cash_session_id', $sessionId)->exists()) {
+                CollectionReturnClaim::conflict();
+            }
             $settings = $this->cashSettings($store);
             if (isset($data['denominations']) && ! $settings['denominationCountEnabled']) {
                 throw ValidationException::withMessages(['denominations' => ['Denomination counting is disabled for this store.']]);

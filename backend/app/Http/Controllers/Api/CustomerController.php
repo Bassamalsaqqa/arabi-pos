@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
+use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
 use App\Models\Store;
 use App\Support\CustomerAccountService;
@@ -69,12 +70,13 @@ class CustomerController extends Controller
         $orders = $customer->orders()->where('store_id', $store->id)->with(['items.modifiers', 'payments'])->latest()->limit(100)->get();
         $entries = $customer->debtMovements()->where('store_id', $store->id)->with('customer:id,name')->latest()->orderByDesc('id')->limit(500)->get();
         $latest = $entries->first();
-        $reversible = $latest && $request->user()->tokenCan('expenses.write') && $accounts->canReverse($store, $customer, $latest);
+        $pending = $latest && CollectionReturnClaim::pending($store, $customerId);
+        $reversible = ! $pending && $latest && $request->user()->tokenCan('expenses.write') && $accounts->canReverse($store, $customer, $latest);
 
         return response()->json(['data' => [
             'customer' => PosPayload::customer($customer),
             'movements' => $entries->map(PosPayload::debt(...))->values(),
-            'reversibleId' => $reversible ? $latest->id : null,
+            'reversibleId' => $reversible ? $latest->id : null, 'returnPending' => $pending,
             'storeCreditMovements' => $customer->storeCreditMovements()->latest()->limit(500)->get()->map(PosPayload::storeCredit(...))->values(),
             'orders' => $orders->map(PosPayload::order(...))->values(),
         ]]);
@@ -95,6 +97,7 @@ class CustomerController extends Controller
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $customer = $store->customers()->whereKey($customerId)->firstOrFail();
+        CollectionReturnClaim::ensureClear($store, $customerId);
         if (Money::cents($customer->total_debt) > 0 || Money::cents($customer->store_credit_balance) > 0) {
             throw ValidationException::withMessages(['customer' => ['A customer with outstanding debt or store credit cannot be archived.']]);
         }

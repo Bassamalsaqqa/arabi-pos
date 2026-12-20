@@ -221,6 +221,47 @@ final class SubscriptionContinuityTest extends TestCase
         $this->assertSame(1, BusinessAuditLog::where('action', 'settlement.recorded')->count());
     }
 
+    public function test_another_supervisor_can_record_a_verified_payout_after_the_operator_loses_access(): void
+    {
+        $this->cashier->stores()->updateExistingPivot($this->store->id, ['role' => 'manager']);
+        $this->signIn('cashier');
+        $buyer = $this->store->customers()->create(['name' => 'Customer', 'active' => true, 'total_debt' => 25]);
+        $path = self::API."customers/{$buyer->id}/payments";
+        $paid = $this->postJson($path, ['amount' => 12.35, 'method' => 'card', 'terminalConfirmed' => true],
+            ['Idempotency-Key' => 'paid'])->assertCreated()->json('data.id');
+        $input = ['reason' => 'Wrong account', 'expectedRegisterId' => null];
+        $held = $this->postJson("$path/$paid/reserve-return", $input, ['Idempotency-Key' => 'started'])->assertCreated()->json('data.id');
+        $this->cashier->stores()->updateExistingPivot($this->store->id, ['role' => 'cashier']);
+        $this->signIn('cashier');
+        $open = self::API.'cash-sessions/collection-returns';
+        $resolve = "$open/$held/resolve";
+        $this->getJson($open)->assertForbidden();
+        $this->postJson($resolve, [])->assertForbidden();
+        $this->postJson("$path/$paid/reserve-return", $input, ['Idempotency-Key' => 'again'])->assertForbidden();
+        $this->cashier->update(['active' => false]);
+        $this->signIn();
+        $this->pause();
+        $this->getJson($open)->assertOk()->assertJsonPath('data.0.operator', 'cashier');
+        $decision = ['stopped' => true, 'verified' => true, 'reason' => 'Matched with processor ledger', 'decision' => 'returned'];
+        $confirm = ['Idempotency-Key' => 'verified'];
+        $this->postJson($resolve, $decision, $confirm)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['terminalConfirmed']]]);
+        $decision += ['terminalConfirmed' => true, 'terminalReference' => 'BANK-300'];
+        $this->postJson($resolve, $decision, $confirm)->assertOk();
+        $this->postJson($resolve, $decision, $confirm)->assertOk();
+        $this->postJson($resolve, $decision, ['Idempotency-Key' => 'late'])->assertUnprocessable();
+        $this->getJson($open)->assertJsonCount(0, 'data');
+        $this->assertEquals(25, $buyer->fresh()->total_debt);
+        $this->assertDatabaseCount('customer_debt_movements', 2);
+        $this->assertDatabaseHas('customer_debt_movements', ['reversal_of_id' => $paid, 'terminal_reference' => 'BANK-300',
+            'created_by_user_id' => $this->owner->id, 'amount' => 12.35]);
+        $this->postJson(self::API.'cash-sessions/recoveries/inspect', [
+            'kind' => 'reversal', 'key' => 'started', 'subjectId' => $buyer->id,
+            'registerId' => null, 'cashierId' => $this->cashier->id, 'cashSessionId' => null,
+        ])->assertOk()->assertJsonPath('data.status', 'posted')->assertJsonPath('data.total', 12.35);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'collection_return.resolved')->count());
+        $this->assertDatabaseCount('cash_drawer_events', 1);
+    }
+
     public function test_a_terminal_collection_and_a_reversal_match_the_verified_evidence_and_are_replayable(): void
     {
         $customer = $this->store->customers()->create(['name' => 'Customer', 'active' => true, 'total_debt' => 0]);
@@ -234,8 +275,15 @@ final class SubscriptionContinuityTest extends TestCase
         $id = $this->verify($path, $pay, 'pay')->assertCreated()->assertJsonPath('data.balanceAfter', 19.65)->json('data.id');
         $this->verify($path, ['terminalReference' => 'changed'] + $pay, 'pay')->assertUnprocessable();
         $this->postJson(self::API.$path, $pay, ['Idempotency-Key' => 'pay'])->assertOk()->assertJsonPath('data.id', $id);
+        $reserve = self::API.$path.'/'.$id.'/reserve-return';
+        $input = ['reason' => 'Wrong account', 'expectedRegisterId' => null];
+        $this->postJson($reserve, $input, ['Idempotency-Key' => 'correct'])->assertConflict();
+        $this->sub->update(['status' => 'trialing', 'billing_status' => 'ok']);
+        $held = $this->postJson($reserve, $input, ['Idempotency-Key' => 'correct'])->assertCreated()->json('data.id');
+        $this->pause();
         $path .= '/'.$id.'/reverse';
-        $correction = ['terminalConfirmed' => true, 'terminalReference' => '1002', 'reason' => 'Wrong account'];
+        $correction = ['terminalConfirmed' => true, 'terminalReference' => '1002', 'reason' => 'Wrong account',
+            'fundsReturned' => true, 'claimId' => $held];
         $this->verify($path, $correction, 'correct')
             ->assertCreated()->assertJsonPath('data.balanceAfter', 32);
         $this->postJson(self::API.$path, $correction, ['Idempotency-Key' => 'correct'])->assertOk();

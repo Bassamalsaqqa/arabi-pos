@@ -17,6 +17,99 @@ class DrawerAccountingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_only_one_till_can_prepare_a_collection_return_and_nothing_changes_until_confirmation(): void
+    {
+        [$store, $owner, $token, $product] = $this->fixture();
+        $id = $this->openSession($token)['id'];
+        $buyer = $store->customers()->create(['name' => 'Leen', 'active' => true]);
+        $sale = $this->sale($token, $id, $product, 'debt', 2, $buyer->id);
+        $account = "/api/v1/customers/{$buyer->id}";
+        $paid = $this->postJson($account.'/payments', ['amount' => 18, 'method' => 'cash', 'cashSessionId' => $id],
+            ['Idempotency-Key' => 'payment'])->assertCreated()->json('data.id');
+        $path = "$account/payments/$paid";
+        $drawer = "/api/v1/cash-sessions/$id";
+        $first = ['Idempotency-Key' => 'one'];
+        $other = ['Idempotency-Key' => 'two'];
+        $input = ['reason' => 'Wrong collection', 'expectedRegisterId' => null];
+        $this->postJson($path.'/reverse', $input, $other)->assertUnprocessable();
+        $held = $this->postJson($path.'/reserve-return', $input, $first)->assertCreated()->assertJsonPath('data.amount', 18)
+            ->assertJsonPath('data.method', 'cash')->assertJsonPath('data.movementId', $paid)->json('data.id');
+        $this->postJson($path.'/reserve-return', $input, $first)->assertOk()->assertJsonPath('data.id', $held);
+        $this->postJson($path.'/reserve-return', $input, $other)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['returnClaim']]]);
+        $this->getJson($account)->assertJsonPath('data.reversibleId', null)->assertJsonPath('data.returnPending', true);
+        $this->getJson('/api/v1/cash-sessions/collection-returns')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.number', $store->customers()->first()->debtMovements()->find($paid)->reference_number)
+            ->assertJsonMissingPath('data.0.commandKey');
+        $this->postJson($account.'/archive')->assertUnprocessable();
+        $this->postJson($drawer.'/close', ['review' => $this->drawerReview($id), 'closingAmount' => 118])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['returnClaim']]]);
+        $this->postJson('/api/v1/orders', ['cashSessionId' => $id, 'customerId' => $buyer->id,
+            'items' => [['productId' => $product->id, 'quantity' => 1]],
+            'payments' => [['method' => 'debt', 'amount' => 10, 'customerId' => $buyer->id]],
+        ], ['Idempotency-Key' => 'new-debt'])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['returnClaim']]]);
+        $this->postJson('/api/v1/orders/refunds/quote', [
+            'originalOrderId' => $sale['id'], 'cashSessionId' => $id,
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+            'refundMethod' => 'store_credit', 'mode' => 'refund', 'reason' => 'Changed mind', 'reasonCode' => 'changed_mind',
+        ])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['returnClaim']]]);
+        $this->assertEquals(0, $buyer->fresh()->total_debt);
+        $this->assertEquals(8, $product->fresh()->stock_qty);
+        $this->getJson($drawer.'/stats')->assertJsonPath('data.expectedCash', 118);
+        $confirm = $input + ['claimId' => $held, 'fundsReturned' => true];
+        $this->postJson($path.'/reverse', $confirm, $other)->assertUnprocessable();
+        $this->postJson($path.'/reverse', ['reason' => 'Changed'] + $confirm, $first)->assertUnprocessable();
+        $this->postJson($path.'/reverse', $input + ['claimId' => $held], $first)->assertUnprocessable();
+        $this->postJson($path.'/reverse', $confirm, $first)->assertCreated()->assertJsonPath('data.balanceAfter', 18);
+        $this->postJson($path.'/reverse', $confirm, $first)->assertOk();
+        $this->postJson($path.'/reserve-return', $input, $first)->assertUnprocessable();
+        $this->postJson($path.'/reserve-return', $input, $other)->assertUnprocessable();
+        $this->getJson('/api/v1/cash-sessions/collection-returns')->assertJsonCount(0, 'data');
+        $this->getJson($drawer.'/stats')->assertJsonPath('data.expectedCash', 100);
+        $this->assertEquals(18, $buyer->fresh()->total_debt);
+        $this->assertEquals(8, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('customer_debt_movements', 3);
+        $this->assertDatabaseCount('cash_drawer_events', 3);
+    }
+
+    public function test_a_missing_payout_is_never_released_by_timeout_or_a_stale_browser(): void
+    {
+        [$store, $owner, $token] = $this->fixture();
+        $id = $this->openSession($token)['id'];
+        $buyer = $store->customers()->create(['name' => 'Samer', 'active' => true, 'total_debt' => 25]);
+        $payments = "/api/v1/customers/{$buyer->id}/payments";
+        $paid = $this->postJson($payments, ['amount' => 10, 'method' => 'transfer'], ['Idempotency-Key' => 'paid'])
+            ->assertCreated()->json('data.id');
+        $path = "$payments/$paid";
+        $first = ['Idempotency-Key' => 'original'];
+        $input = ['reason' => 'Duplicate', 'expectedRegisterId' => null];
+        $held = $this->postJson($path.'/reserve-return', $input, $first)->assertCreated()->json('data.id');
+        $this->travel(12)->hours();
+        $this->postJson($payments, ['amount' => 1, 'method' => 'transfer'], ['Idempotency-Key' => 'extra'])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['returnClaim']]]);
+        $this->postJson($path.'/reserve-return', $input, ['Idempotency-Key' => 'other'])->assertUnprocessable();
+        $ticket = ['kind' => 'reversal', 'key' => 'original', 'registerId' => null, 'cashSessionId' => null,
+            'subjectId' => $buyer->id, 'cashierId' => $owner->id];
+        $lookup = '/api/v1/cash-sessions/recoveries';
+        $proof = $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.returnClaimId', $held)->json('data.review');
+        $this->postJson($lookup, $ticket + ['status' => 'unposted', 'verified' => true, 'reason' => 'Bypass', 'review' => $proof,
+            'observed' => [['method' => 'transfer', 'amount' => 10]]], ['Idempotency-Key' => 'bypass'])->assertUnprocessable();
+        $resolve = "/api/v1/cash-sessions/collection-returns/$held/resolve";
+        $cancel = ['decision' => 'cancelled', 'reason' => 'Confirmed bank has no refund', 'verified' => true];
+        $this->postJson($resolve, $cancel, ['Idempotency-Key' => 'cancel'])->assertUnprocessable();
+        $cancel['stopped'] = true;
+        $this->postJson($resolve, $cancel, ['Idempotency-Key' => 'cancel'])->assertOk();
+        $this->postJson($resolve, $cancel, ['Idempotency-Key' => 'cancel'])->assertOk();
+        $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'unposted')
+            ->assertJsonPath('data.returnClaimId', null)->assertJsonStructure(['data' => ['resolutionId']]);
+        $this->postJson($path.'/reverse', $input + ['claimId' => $held, 'fundsReturned' => true], $first)->assertUnprocessable();
+        $this->postJson($path.'/reserve-return', $input, $first)->assertUnprocessable();
+        $this->postJson($path.'/reserve-return', $input, ['Idempotency-Key' => 'fresh'])->assertCreated();
+        $this->assertEquals(15, $buyer->fresh()->total_debt);
+        $this->assertDatabaseCount('customer_debt_movements', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 1);
+    }
+
     public function test_expense_history_and_reversal_both_observe_the_same_closed_period(): void
     {
         [$store, , $token] = $this->fixture();
@@ -283,6 +376,9 @@ class DrawerAccountingTest extends TestCase
         $reverse = $path.'/payments/'.$receipt['id'].'/reverse';
         $reason = ['reason' => 'Wrong customer'];
         $this->withHeader('Idempotency-Key', 'undo')->postJson($reverse, [])->assertUnprocessable();
+        $claim = $this->postJson($path.'/payments/'.$receipt['id'].'/reserve-return', $reason + ['expectedRegisterId' => null])
+            ->assertCreated()->json('data.id');
+        $reason += ['claimId' => $claim, 'fundsReturned' => true];
         $this->postJson($reverse, $reason)->assertCreated()->assertJsonPath('data.reversalOfId', $receipt['id']);
         $this->postJson($reverse, $reason)->assertOk();
         $this->withHeader('Idempotency-Key', 'twice')->postJson($reverse, $reason)->assertUnprocessable();
@@ -361,7 +457,10 @@ class DrawerAccountingTest extends TestCase
                 'refundMethod' => $method, 'mode' => 'refund', 'reason' => 'Customer paid debt', 'reasonCode' => 'changed_mind',
             ]);
             $this->withHeader('Idempotency-Key', 'refund-'.$method)->postJson('/api/v1/orders/refunds', $refund)->assertCreated();
-            $this->withHeader('Idempotency-Key', 'second-'.$method)->postJson($url.'/'.$payment.'/reverse', ['reason' => 'Delayed correction'])->assertUnprocessable();
+            $this->withHeader('Idempotency-Key', 'second-'.$method)->postJson($url.'/'.$payment.'/reserve-return', [
+                'reason' => 'Delayed correction', 'expectedRegisterId' => null,
+            ])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['movement']]]);
+            $this->postJson($url.'/'.$payment.'/reverse', ['reason' => 'Delayed correction'])->assertUnprocessable();
             $expected += $method === 'cash' ? 0 : 20;
             $this->getJson("/api/v1/cash-sessions/$session/stats")->assertJsonPath('data.expectedCash', $expected);
             $this->assertDatabaseHas('customers', ['id' => $customer->id, 'total_debt' => 0, 'store_credit_balance' => $method === 'cash' ? 0 : 10]);

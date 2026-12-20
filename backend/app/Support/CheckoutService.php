@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\BusinessAuditLog;
 use App\Models\CashSession;
+use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
 use App\Models\Order;
@@ -116,6 +117,7 @@ class CheckoutService
 
             $debtCents = collect($input['payments'])->where('method', 'debt')->sum(fn (array $payment) => Money::cents($payment['amount']));
             if ($debtCents > 0 && $customer) {
+                CollectionReturnClaim::ensureClear($store, $customer->id);
                 $lockedCustomer = $customer;
                 $balanceCents = Money::cents($lockedCustomer->total_debt) + $debtCents;
                 if ($balanceCents > Money::MAX_CENTS || ($lockedCustomer->credit_limit !== null && $balanceCents > Money::cents($lockedCustomer->credit_limit))) {

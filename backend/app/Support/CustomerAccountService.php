@@ -85,10 +85,22 @@ class CustomerAccountService
         return $invoices;
     }
 
+    /** The affected invoices and latest balance are checked again under the branch lock. */
+    public function returnable(Store $store, Customer $customer, string $movementId): CustomerDebtMovement
+    {
+        $last = $customer->debtMovements()->where('store_id', $store->id)->latest()->orderByDesc('id')->lockForUpdate()->first();
+        if ($last?->id !== $movementId || ! $this->canReverse($store, $customer, $last)) {
+            throw ValidationException::withMessages(['movement' => ['The collection is closed or another entry depends on it.']]);
+        }
+
+        return $last;
+    }
+
     public function canReverse(Store $store, Customer $customer, CustomerDebtMovement $latest): bool
     {
         $invoices = $latest->receipt_snapshot['invoices'] ?? null;
-        if ($latest->source !== 'collection' || $invoices === null || ! $customer->active
+        if ($latest->source !== 'collection' || ! in_array($latest->method, ['cash', 'card', 'transfer'], true)
+            || Money::cents($latest->amount) <= 0 || $invoices === null || ! $customer->active
             || Money::cents($latest->balance_after) !== Money::cents($customer->total_debt)) {
             return false;
         }

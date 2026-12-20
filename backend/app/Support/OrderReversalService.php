@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\BusinessAuditLog;
 use App\Models\CashSession;
+use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
 use App\Models\Order;
@@ -160,6 +161,7 @@ class OrderReversalService
         $debtCents = $order->payments->where('method', 'debt')->sum(fn ($payment) => Money::cents($payment->amount));
         if ($debtCents > 0) {
             $customer = Customer::query()->where('store_id', $store->id)->whereKey($order->customer_id)->when($lock, fn ($q) => $q->lockForUpdate())->firstOrFail();
+            CollectionReturnClaim::ensureClear($store, $customer->id);
             if ($this->accounts->outstandingFor($customer, $order->id, $debtCents) < $debtCents) {
                 throw ValidationException::withMessages(['orderId' => ['Part of the debt was collected. Use a refund.']]);
             }

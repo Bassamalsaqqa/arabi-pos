@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\Store;
@@ -18,6 +19,9 @@ final class RefundQuote
             $this->reject('originalOrderId', 'This sale cannot be returned.');
         }
 
+        if ($sale->customer_id && $sale->payments->contains('method', 'debt')) {
+            CollectionReturnClaim::ensureClear($store, $sale->customer_id);
+        }
         $replacement = null;
         if ($input['mode'] === 'exchange') {
             $replacement = $store->orders()->whereKey($input['exchangeOrderId'])->when($lock, fn ($q) => $q->lockForUpdate())->first();

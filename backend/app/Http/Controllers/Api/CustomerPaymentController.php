@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
-use App\Models\Customer;
+use App\Models\CollectionReturnClaim;
 use App\Models\CustomerDebtMovement;
 use App\Models\CustomerPaymentSequence;
 use App\Models\Store;
@@ -77,6 +77,7 @@ final class CustomerPaymentController extends Controller
         abort_unless($request->user()->tokenCan('expenses.write'), 403);
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:500'],
+            'claimId' => ['sometimes', 'ulid'], 'fundsReturned' => ['sometimes', 'accepted'],
             'expectedRegisterId' => ['sometimes', 'nullable', 'ulid'],
             'terminalConfirmed' => ['sometimes', 'accepted'],
             'terminalReference' => ['nullable', 'string', 'max:100'],
@@ -85,11 +86,19 @@ final class CustomerPaymentController extends Controller
         return $this->post($request, $store, $customerId, 'collection_reversal', $data, $movementId);
     }
 
-    private function post(Request $request, Store $store, string $customerId, string $source, array $data, ?string $movementId = null): JsonResponse
+    public function recordVerifiedReturn(Request $request, Store $store, CollectionReturnClaim $claim, ?string $reference): void
     {
-        $key = TicketInput::key($request);
+        $this->post($request, $store, $claim->customer_id, 'collection_reversal', [
+            'claimId' => $claim->id, 'reason' => $claim->reason, 'fundsReturned' => true,
+            'terminalConfirmed' => $claim->snapshot['method'] === 'card', 'terminalReference' => $reference,
+        ], $claim->movement_id, $claim);
+    }
+
+    private function post(Request $request, Store $store, string $customerId, string $source, array $data, ?string $movementId = null, ?CollectionReturnClaim $recovery = null): JsonResponse
+    {
+        $key = $recovery?->command_key ?? TicketInput::key($request);
         $hash = Posting::hash($request, "$source/$customerId/$movementId", $data);
-        [$entry, $created] = DB::transaction(function () use ($request, $store, $customerId, $source, $movementId, $data, $key, $hash) {
+        [$entry, $created] = DB::transaction(function () use ($request, $store, $customerId, $source, $movementId, $data, $key, $hash, $recovery) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $existing = CustomerDebtMovement::where('store_id', $store->id)->where('idempotency_key', $key)->first();
             if ($existing) {
@@ -100,13 +109,30 @@ final class CustomerPaymentController extends Controller
 
             $user = $request->user();
             $kind = $source === 'collection' ? 'collection' : 'reversal';
+            $operatorId = $recovery?->user_id ?? $user->id;
             if ($source !== 'opening') {
-                TicketRecovery::ensureOpen($store, $kind, $user->id, $key);
+                TicketRecovery::ensureOpen($store, $kind, $operatorId, $key);
                 RegisterContext::forTicket($user, $store, $data);
             }
+            $claim = $recovery;
+            if ($movementId && ! $claim) {
+                $claim = CollectionReturnClaim::where('store_id', $store->id)->whereKey($data['claimId'] ?? '')->lockForUpdate()->first();
+                if (! $claim || empty($data['fundsReturned'])) {
+                    CollectionReturnClaim::conflict();
+                }
+                $claim->verify($user->id, $user->currentAccessToken()?->register_id, $customerId, $movementId, $key, $data['reason']);
+            } elseif (! $movementId) {
+                CollectionReturnClaim::ensureClear($store, $customerId);
+                if (CollectionReturnClaim::where('store_id', $store->id)->where('command_key', $key)->exists()) {
+                    CollectionReturnClaim::conflict();
+                }
+            }
             $customer = $store->customers()->whereKey($customerId)->where('active', true)->lockForUpdate()->firstOrFail();
-            $original = $movementId ? $this->reversible($store, $customer, $movementId, $request) : null;
+            $original = $movementId ? $this->accounts->returnable($store, $customer, $movementId) : null;
             $method = $original?->method ?? $data['method'] ?? null;
+            if ($original && $method === 'card' && empty($data['terminalConfirmed'])) {
+                throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm the refund on the card terminal.']]);
+            }
             if ($request->attributes->has('settlement') && ! in_array($method, ['cash', 'card', 'transfer'], true)) {
                 throw ValidationException::withMessages(['method' => ['Check the original collection or return.']]);
             }
@@ -153,13 +179,17 @@ final class CustomerPaymentController extends Controller
                     'customer_debt_movement', $entry->id, $user, reasonNote: $entry->reference_number,
                     registerId: $user->currentAccessToken()?->register_id);
             }
+            if ($claim) {
+                $claim->update(['active' => null, 'resolved_by_user_id' => $user->id, 'reversal_id' => $entry->id]);
+            }
             BusinessAuditLog::create([
                 'store_id' => $store->id, 'user_id' => $user->id, 'action' => 'customer_debt.'.($collect ? 'payment' : $source),
                 'target_type' => 'customer', 'target_id' => $customer->id,
-                'reconciled_ticket' => $opening ? null : TicketRecovery::key($kind, $user->id, $key),
+                'reconciled_ticket' => $opening ? null : TicketRecovery::key($kind, $operatorId, $key),
                 'metadata' => ['amount' => $entry->amount, 'balanceAfter' => $entry->balance_after, 'method' => $method,
                     'subjectId' => $customer->id, 'result' => 'posted', 'documentId' => $entry->id, 'number' => $entry->reference_number,
-                    'registerId' => $user->currentAccessToken()?->register_id,
+                    'registerId' => $claim ? $claim->register_id : $user->currentAccessToken()?->register_id,
+                    'returnClaimId' => $claim?->id, 'originalOperatorId' => $operatorId,
                     'movementId' => $entry->id, 'reversalOfId' => $movementId, 'cashSessionId' => $session?->id],
                 'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
             ]);
@@ -168,20 +198,6 @@ final class CustomerPaymentController extends Controller
         }, 3);
 
         return response()->json(['data' => PosPayload::debt($entry)], $created ? 201 : 200);
-    }
-
-    private function reversible(Store $store, Customer $customer, string $id, Request $request): CustomerDebtMovement
-    {
-        // A later settlement or linked refund may already rely on this FIFO allocation.
-        $last = $customer->debtMovements()->where('store_id', $store->id)->latest()->orderByDesc('id')->lockForUpdate()->first();
-        if ($last?->id !== $id || ! $this->accounts->canReverse($store, $customer, $last)) {
-            throw ValidationException::withMessages(['movement' => ['The collection is closed or another entry depends on it.']]);
-        }
-        if ($last->method === 'card' && ! $request->boolean('terminalConfirmed')) {
-            throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm the refund on the card terminal.']]);
-        }
-
-        return $last;
     }
 
     private function nextReference(Store $store, string $source): string

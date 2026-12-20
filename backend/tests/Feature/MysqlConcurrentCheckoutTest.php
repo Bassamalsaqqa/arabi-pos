@@ -462,6 +462,35 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseCount('customer_debt_movements', $collectFirst ? 1 : 0);
     }
 
+    public function test_two_tills_can_never_both_receive_permission_to_return_the_same_collection(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MariaDB row-lock test.');
+        }
+        [$store, $user, $session] = $this->fixture();
+        $customer = $store->customers()->create(['name' => 'Customer', 'total_debt' => 10, 'active' => true]);
+        $abilities = ['pos.sell', 'expenses.write', 'store:'.$store->id];
+        $first = $user->createToken('first', $abilities)->plainTextToken;
+        $second = $user->createToken('second', $abilities)->plainTextToken;
+        $path = '/api/v1/customers/'.$customer->id.'/payments';
+        $payment = $this->withToken($first)->postJson($path, [
+            'method' => 'cash', 'amount' => 10, 'cashSessionId' => $session->id,
+        ], ['Idempotency-Key' => 'paid'])->assertCreated()->json('data.id');
+        $url = "$path/$payment/reserve-return";
+        $reserve = static function (string $token, string $key) use ($url) {
+            $request = Request::create($url, 'POST', ['expectedRegisterId' => null, 'reason' => 'Wrong account'], [], [], [
+                'HTTP_AUTHORIZATION' => 'Bearer '.$token, 'HTTP_ACCEPT' => 'application/json', 'HTTP_IDEMPOTENCY_KEY' => $key,
+            ]);
+
+            return app(Kernel::class)->handle($request)->getStatusCode();
+        };
+        $statuses = Concurrency::driver('process')->run([static fn () => $reserve($first, 'one'), static fn () => $reserve($second, 'two')]);
+        $this->assertEqualsCanonicalizing([201, 422], $statuses);
+        $this->assertDatabaseCount('collection_return_claims', 1);
+        $this->assertDatabaseCount('customer_debt_movements', 1);
+        $this->assertEquals(0, $customer->fresh()->total_debt);
+    }
+
     public static function closingOrder(): array
     {
         return ['payment before count' => [true], 'count before payment' => [false]];

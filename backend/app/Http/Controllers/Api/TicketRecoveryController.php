@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
 use App\Models\CashDrawerEvent;
+use App\Models\CollectionReturnClaim;
 use App\Models\CustomerDebtMovement;
 use App\Models\Store;
 use App\Support\BranchAction;
@@ -66,6 +67,9 @@ final class TicketRecoveryController extends Controller
                 throw ValidationException::withMessages(['review' => ['Inspect the original payment and verify the funds first.']]);
             }
             $match = $this->match($store, $input, $inspected);
+            if (isset($match['returnClaimId'])) {
+                CollectionReturnClaim::conflict();
+            }
             if ($match['status'] !== $review['status'] || isset($match['resolutionId'])) {
                 throw ValidationException::withMessages(['status' => ['Check the employee and original receipt again.']]);
             }
@@ -182,6 +186,14 @@ final class TicketRecoveryController extends Controller
     {
         $record = TicketRecovery::resolution($store, $input['kind'], $input['cashierId'], $input['key']);
         $meta = $record?->metadata;
+        $claim = null;
+        if (! $record && $input['kind'] === 'reversal') {
+            $claim = CollectionReturnClaim::where('store_id', $store->id)->where('command_key', $input['key'])->where('active', true)->first();
+            if ($claim) {
+                abort_unless($claim->user_id === $input['cashierId'] && $claim->register_id === $input['registerId']
+                    && $claim->customer_id === $input['subjectId'] && $claim->cash_session_id === $input['cashSessionId'], 403);
+            }
+        }
         if ($record) {
             abort_unless($meta['registerId'] === $input['registerId'] && $meta['cashSessionId'] === $input['cashSessionId']
                 && $meta['subjectId'] === $input['subjectId'], 403);
@@ -198,6 +210,7 @@ final class TicketRecoveryController extends Controller
         return [
             'status' => $meta['result'] ?? 'unposted', 'cashier' => $cashier, 'register' => $register?->name,
             'resolutionId' => $record?->id ?? $meta['documentId'] ?? null, 'documentId' => $meta['documentId'] ?? null,
+            'returnClaimId' => $claim?->id,
             'number' => $meta['number'] ?? null, 'total' => isset($meta['amount']) ? (float) $meta['amount'] : null,
         ];
     }
