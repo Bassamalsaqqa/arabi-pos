@@ -1,6 +1,7 @@
 import type { ApprovalAction, ApprovalGrant, AuthSession, PinUser, Register } from "@/types";
 import { users } from "./mockData";
 import { getCurrentStoreId, ok, SESSION_KEYS, uid } from "./_utils";
+import { assignHeldClaim } from "./heldOrders";
 import { authApi } from "./auth";
 
 const registers: Register[] = [{
@@ -27,9 +28,10 @@ export const staffAccessApi = {
     if (!register.active && JSON.parse(sessionStorage.getItem("pos.mock.register") ?? "null")?.id === id) sessionStorage.removeItem("pos.mock.register");
     return ok({ ...register });
   },
-  selectRegister: (registerId: string) => {
+  selectRegister: (registerId: string, claim?: { heldOrderId: string; heldClaimKey?: string }) => {
     const register = registers.find((item) => item.id === registerId && item.storeId === getCurrentStoreId() && item.active);
     if (!register) throw new Error("Register not found");
+    if (claim) assignHeldClaim(claim.heldOrderId, claim.heldClaimKey, register);
     sessionStorage.setItem("pos.mock.register", JSON.stringify(register));
     return ok({ ...register });
   },

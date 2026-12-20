@@ -1,130 +1,75 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Monitor, UserRoundCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
+import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import { toWesternDigits } from "@/utils/numbers";
 
-export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function StaffSwitchDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
-  const { user, register, selectRegister, switchStaff } = useAuth();
-  const [registerId, setRegisterId] = useState(register?.id ?? "");
+  const { user, register, switchStaff } = useAuth();
   const [userId, setUserId] = useState("");
   const [pin, setPin] = useState("");
+  const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const devices = useQuery({
-    queryKey: ["registers"],
-    queryFn: () => api.staffAccess.listRegisters(),
-    enabled: open,
-  });
-  const members = useQuery({
-    queryKey: ["staff", "pin-users"],
-    queryFn: () => api.staffAccess.listPinUsers(),
-    enabled: open,
-  });
-
-  const registers = devices.data ?? [];
-  const staff = members.data ?? [];
-  const changingRegister = !!registerId && registerId !== register?.id;
-  useEffect(() => {
-    if (!open) return;
-    setRegisterId(register?.id ?? "");
-    setUserId(user?.id ?? "");
-    setPin("");
-  }, [open, register?.id, user?.id]);
-
-  const switchingUser = userId !== "" && userId !== user?.id;
-  const invalidPin = !!pin && !/^[0-9]{1,6}$/.test(pin);
-  const ready = changingRegister
-    ? devices.isSuccess && registers.some(item => item.id === registerId && item.active)
-    : members.isSuccess && switchingUser && staff.some(item => item.id === userId) && /^[0-9]{4,6}$/.test(pin);
+  const members = useQuery({ queryKey: ["staff", "pin-users"], queryFn: api.staffAccess.listPinUsers, staleTime: 0 });
+  const staff = (members.data ?? []).filter(item => item.id !== user?.id);
+  const invalidPin = !!pin && !/^\d{1,6}$/.test(pin);
+  const ready = members.isSuccess && staff.some(item => item.id === userId) && /^\d{4,6}$/.test(pin);
   const submit = async () => {
     if (!ready || submitting) return;
     setSubmitting(true);
+    setError("");
     try {
-      if (changingRegister) await selectRegister(registerId);
-      else if (userId && userId !== user?.id) await switchStaff(userId, pin);
-      else return;
+      await switchStaff(userId, pin);
       toast.success(t("staff.ready"));
       onClose();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "";
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "";
       setPin("");
-      toast.error([t("auth.counted"), t("pos.storageFailed")].includes(message) ? message :
-        t(changingRegister ? "auth.switchFailure" : "staff.wrongPin"));
+      setError([t("auth.counted"), t("pos.storageFailed")].includes(message) ? message :
+        cause instanceof ApiError && cause.status === 429 ? t("login.attempts") :
+          cause instanceof ApiError && cause.status === 422 ? t("staff.wrongPin") : t("login.offline"));
+      if (cause instanceof ApiError && cause.status === 422) void members.refetch();
     } finally {
       setSubmitting(false);
     }
   };
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && !submitting && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader><DialogTitle>{t("staff.title")}</DialogTitle></DialogHeader>
-        <div className="space-y-4">
-          {(devices.isError || members.isError) && <Button variant="outline" onClick={() => {
-            void devices.refetch();
-            void members.refetch();
-          }}>{t("common.retry")}</Button>}
-          {(devices.isPending || members.isPending) && <p role="status">{t("common.loading")}</p>}
-          {registers.some(r => r.active) && <div className="space-y-1.5">
-            <Label htmlFor="register-choice">{t("staff.register")}</Label>
-            <Select disabled={submitting} value={registerId} onValueChange={id => { setRegisterId(id); setPin(""); setUserId(user?.id ?? ""); }}>
-              <SelectTrigger id="register-choice"><SelectValue placeholder={t("staff.selectRegister")} /></SelectTrigger>
-              <SelectContent>
-                {registers.filter((item) => item.active).map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    <span className="inline-flex items-center gap-2"><Monitor className="h-4 w-4" />{item.name}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>}
-          <div className="space-y-1.5">
-            <Label htmlFor="staff-choice">{t("staff.changeEmployee")}</Label>
-            <Select disabled={changingRegister || submitting} value={userId} onValueChange={(value) => { setUserId(value); setPin(""); }}>
-              <SelectTrigger id="staff-choice"><SelectValue placeholder={t("staff.changeEmployee")} /></SelectTrigger>
-              <SelectContent>
-                {staff.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    <span className="inline-flex items-center gap-2">
-                      <UserRoundCheck className="h-4 w-4" />{item.name}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {switchingUser && !changingRegister && (
-            <div className="space-y-1.5">
-              <Label htmlFor="staff-pin">{t("staff.pin")}</Label>
-              <Input
-                id="staff-pin"
-                value={pin}
-                aria-invalid={invalidPin}
-                disabled={submitting}
-                onChange={(event) => setPin(toWesternDigits(event.target.value))}
-                inputMode="numeric"
-                autoComplete="off"
-                type="password"
-                className="h-14 text-center text-2xl"
-                dir="ltr"
-              />
-              {invalidPin && <p role="alert" className="text-sm text-destructive">{t("staff.pinLength")}</p>}
-            </div>
-          )}
-          <Button className="w-full h-12" disabled={!ready || submitting} onClick={submit}>
-            {t(changingRegister ? "staff.useRegister" : "staff.continue")}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
+  return <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
+    <DialogContent className="sm:max-w-md" aria-busy={submitting}>
+      <DialogHeader>
+        <DialogTitle>{t("staff.changeEmployee")}</DialogTitle>
+        <DialogDescription className="[overflow-wrap:anywhere]">
+          {t("staff.employee")} · <bdi>{user?.name}</bdi> · <bdi>{user?.username}</bdi>
+          {register && <> · <bdi>{register.name}</bdi> · <bdi>{register.code}</bdi></>}
+        </DialogDescription>
+      </DialogHeader>
+      {members.isPending || members.isError ? <QueryState query={members} /> : !staff.length ?
+        <p className="text-sm">{t("team.noSwitch")}</p> :
+        <form className="grid min-w-0 gap-4" onSubmit={e => { e.preventDefault(); void submit(); }}>
+          <label className="grid min-w-0 gap-1 text-sm">{t("team.next")}
+            <NativeSelect id="staff-choice" disabled={submitting} value={userId} onChange={event => {
+              setUserId(event.target.value); setPin(""); setError("");
+            }}>
+              <option value="">{t("team.next")}</option>
+              {staff.map(item => <option key={item.id} value={item.id}>{item.name} · {item.username}</option>)}
+            </NativeSelect>
+          </label>
+          {userId && <label className="grid min-w-0 gap-1 text-sm">{t("staff.pin")}
+            <Input autoFocus id="staff-pin" value={pin} aria-invalid={invalidPin} disabled={submitting}
+              onChange={e => { setPin(toWesternDigits(e.target.value)); setError(""); }}
+              inputMode="numeric" autoComplete="off" type="password" className="h-14 text-center text-2xl" dir="ltr" />
+          </label>}
+          {(invalidPin || error) && <p role="alert" className="text-sm text-destructive">{invalidPin ? t("staff.pinLength") : error}</p>}
+          <Button className="h-12" disabled={!ready || submitting} type="submit">{t(submitting ? "common.loading" : "staff.continue")}</Button>
+        </form>}
+    </DialogContent>
+  </Dialog>;
 }

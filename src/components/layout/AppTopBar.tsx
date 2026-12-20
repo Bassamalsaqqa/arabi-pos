@@ -1,4 +1,4 @@
-import { LogOut, PanelLeftClose, PanelLeftOpen, Repeat2 } from "lucide-react";
+import { LogOut, Monitor, PanelLeftClose, PanelLeftOpen, Repeat2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SunMoonSwitch } from "@/components/SunMoonSwitch";
 import { LangSwitch } from "@/components/LangSwitch";
@@ -9,9 +9,9 @@ import { useSidebarVisibility } from "@/app/SidebarVisibility";
 import { useTopBarSlot } from "@/app/TopBarSlot";
 import { useI18n } from "@/i18n/I18nProvider";
 
-export function AppTopBar({ onStaff, onLogout }: { onStaff: () => void; onLogout: () => void }) {
+export function AppTopBar({ onStaff, onRegister, onLogout }: { onRegister: () => void; onStaff: () => void; onLogout: () => void }) {
   const { t } = useI18n();
-  const { user, abilities } = useAuth();
+  const { user, register, abilities } = useAuth();
   const { visible, toggle } = useSidebarVisibility();
   const { actions } = useTopBarSlot();
   const label = visible ? t("sidebar.hide") : t("sidebar.show");
@@ -25,8 +25,12 @@ export function AppTopBar({ onStaff, onLogout }: { onStaff: () => void; onLogout
       <div className="flex min-w-0 flex-1 items-center">{actions}</div>
       <LangSwitch />
       <SunMoonSwitch />
+      {register && hasAbility(abilities, "pos.sell") && <Button variant="ghost" onClick={onRegister}
+        title={t("team.changeDevice")} aria-label={[register.name, register.code, t("team.changeDevice")].join(" · ")}>
+        <Monitor /><bdi className="max-w-36 truncate">{register.name}</bdi><bdi className="max-w-16 truncate text-muted-foreground">{register.code}</bdi>
+      </Button>}
       {hasAbility(abilities, "pos.sell") && (
-        <Button variant="outline" onClick={onStaff} title={t("staff.title")} aria-label={user?.name + " · " + t("staff.title")}>
+        <Button variant="outline" onClick={onStaff} title={t("staff.changeEmployee")} aria-label={user?.name + " · " + t("staff.changeEmployee")}>
           <Repeat2 /><span className="max-w-44 truncate">{user?.name}</span>
         </Button>
       )}

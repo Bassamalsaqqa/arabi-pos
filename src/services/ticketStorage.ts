@@ -145,3 +145,53 @@ export function unresolvedCount(storeId: string): number | null {
     return scopes.size;
   } catch { return null; }
 }
+
+type Assignment = { registerId: string; commandId: string };
+
+function moveCandidate(from: string, to: string, commandId: string) {
+  if (pendingCheckout(from) || pendingHold(from) || pendingCheckout(to) || pendingHold(to)) throw new Error("Ticket is posting");
+  const draft = loadDraft(from);
+  const other = loadDraft(to);
+  const sourceTender = acceptedCommand(from);
+  const targetTender = acceptedCommand(to);
+  if (!draft?.lines.length || draft.commandId !== commandId || (other && other.commandId !== commandId) ||
+    (sourceTender && sourceTender !== commandId) ||
+    (targetTender && targetTender !== commandId) || completed(to, commandId)) throw new Error("Check tickets first");
+  return draft;
+}
+
+/** A register is being added to a branch that already has a sale in progress. */
+export function prepareAssignment(storeId: string, userId: string, registerId: string, commandId: string) {
+  const from = ticketScope(storeId, userId);
+  const to = ticketScope(storeId, userId, registerId);
+  const draft = moveCandidate(from, to, commandId);
+  const storage = hasTender(draft) ? localStorage : sessionStorage;
+  storage.setItem(from + ".assign", JSON.stringify({ registerId, commandId }));
+  return draft.heldOrderId ? { heldOrderId: draft.heldOrderId, heldClaimKey: draft.heldClaimKey } : undefined;
+}
+
+/** Executed on confirmed selection or session refresh. Never overwrite a different sale. */
+export function finishAssignment(storeId: string, userId: string, registerId: string) {
+  const from = ticketScope(storeId, userId);
+  const to = ticketScope(storeId, userId, registerId);
+  for (const storage of [localStorage, sessionStorage]) {
+    const key = from + ".assign";
+    const raw = storage.getItem(key);
+    if (!raw) continue;
+    const assignment: Assignment = JSON.parse(raw);
+    if (assignment.registerId !== registerId) continue;
+    const { commandId } = assignment;
+    const source = readDraft(storage.getItem(storage === localStorage ? acceptedKey(from) : draftKey(from)));
+    if (source?.commandId === commandId) {
+      const draft = moveCandidate(from, to, commandId);
+      saveDraft(to, draft);
+      if (draft.heldOrderId && draft.heldClaimKey && !hasTender(draft)) {
+        sessionStorage.setItem(to + ".claim." + draft.heldOrderId, draft.heldClaimKey);
+        sessionStorage.removeItem(from + ".claim." + draft.heldOrderId);
+      }
+      if (hasTender(draft)) localStorage.removeItem(acceptedKey(from));
+      else sessionStorage.removeItem(draftKey(from));
+    }
+    storage.removeItem(key);
+  }
+}

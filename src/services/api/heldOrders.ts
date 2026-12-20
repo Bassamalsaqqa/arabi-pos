@@ -1,7 +1,7 @@
 import { selectedOptions } from "./modifiers";
 import { scanStillMatches } from "./stock.mock";
 import { fitsUnit } from "@/utils/numbers";
-import type { DiscountInput, HeldOrder, OrderItem, PageResult, PaymentMethod } from "@/types";
+import type { DiscountInput, HeldOrder, OrderItem, PageResult, PaymentMethod, Register } from "@/types";
 import { heldOrders, products } from "./mockData";
 import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { getCurrentUser, getCurrentStoreId, getCurrentUserId, ok, uid } from "./_utils";
@@ -59,6 +59,15 @@ export function verifyHeldClaim(order: HeldOrder, key: string | undefined, regis
   if (!claim || order.claim?.id !== claim.id || claim.user !== getCurrentUserId() || claim.register !== register) {
     throw new Error("This ticket is already in use");
   }
+}
+
+export function assignHeldClaim(id: string, key: string | undefined, register: Register) {
+  const order = activeOrder(id);
+  const claim = key && claims.get(key);
+  if (!claim) throw new Error("Select the original claim");
+  verifyHeldClaim(order, key, claim.register === register.id ? register.id : null);
+  claim.register = register.id;
+  order.claim!.register = register.name;
 }
 
 export const heldOrdersApi = {

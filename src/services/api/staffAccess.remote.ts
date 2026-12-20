@@ -9,8 +9,8 @@ export const remoteStaffAccessApi = {
     postDocument<Register>("registers", input),
   updateRegister: (id: string, patch: Partial<Pick<Register, "name" | "code" | "active">>) =>
     postDocument<Register>("registers/" + id, patch, undefined, "PATCH"),
-  selectRegister: (registerId: string) =>
-    apiRequest<Register>("registers/select", { method: "POST", body: { registerId }, auth: "merchant" }),
+  selectRegister: (registerId: string, claim?: { heldOrderId: string; heldClaimKey?: string }) =>
+    apiRequest<Register>("registers/select", { method: "POST", body: { registerId, ...claim }, auth: "merchant" }),
   listPinUsers: () => apiRequest<PinUser[]>("staff/pin-users", { auth: "merchant" }),
   switchUser: async (userId: string, pin: string) => {
     const previous = authTokens.get("merchant");

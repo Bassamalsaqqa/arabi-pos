@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
-  unresolvedCount, finishCheckout, loadDraft, pendingCheckout, saveDraft, startCheckout, ticketScope, unsettledTicket,
+  prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, saveDraft, startCheckout, ticketScope, unsettledTicket,
   type TicketDraft,
 } from "@/services/ticketStorage";
 
@@ -19,6 +19,32 @@ const input = buildPosOrderInput(draft, "cashier", "morning", draft.commandId);
 
 describe("register checkout journal", () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
+
+  it("only assigns a counter ticket with the confirmed register, preserving cash and its original command", () => {
+    const from = ticketScope("store", "cashier");
+    saveDraft(from, draft);
+    expect(() => prepareAssignment("store", "cashier", "one", "different")).toThrow();
+    prepareAssignment("store", "cashier", "one", "first");
+    finishAssignment("store", "cashier", "two");
+    expect(loadDraft(scope)).toBeNull();
+    expect(loadDraft(from)).toMatchObject({ commandId: "first" });
+    finishAssignment("store", "cashier", "one");
+    finishAssignment("store", "cashier", "one");
+    expect(loadDraft(from)).toBeNull();
+    expect(loadDraft(scope)).toMatchObject({ commandId: "first", cashText: "1.05" });
+    expect(unresolvedCount("store")).toBe(1);
+  });
+
+  it("will not overwrite another sale or transfer an unconfirmed checkout", () => {
+    const from = ticketScope("store", "cashier");
+    saveDraft(from, draft);
+    saveDraft(scope, { ...draft, commandId: "existing", cashText: "" });
+    expect(() => prepareAssignment("store", "cashier", "one", "first")).toThrow();
+    startCheckout(from, input);
+    expect(() => prepareAssignment("store", "cashier", "two", "first")).toThrow();
+    expect(loadDraft(scope)?.commandId).toEqual("existing");
+    expect(loadDraft(from)?.cashText).toEqual("1.05");
+  });
 
   it("counts one payment per local operator/register without reading another cashier's ticket", () => {
     const two = ticketScope("store", "other", "disabled");

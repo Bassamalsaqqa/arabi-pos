@@ -329,7 +329,8 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
           if (approval === "hold") hold.submit(grant.token);
           else if (cart.canComplete && claims.valid && !changes.length && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
         }} />}
-      {needsRegister && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")} />}
+      {needsRegister && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
+        assign={!register && cart.lines.length ? cart.snapshot : undefined} />}
       {shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         submitting={openSession.isPending} onSubmit={(openingFloat, note) => openSession.mutate({ openingFloat, note })} />}
       {lastReceipt && store && <ReceiptDialog key={lastReceipt.id} order={lastReceipt} autoPrint={store?.settings?.receipt.autoPrint ?? false}

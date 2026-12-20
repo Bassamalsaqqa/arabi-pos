@@ -120,6 +120,34 @@ class HeldOrderApiTest extends TestCase
         $this->getJson('/api/v1/held-orders')->assertOk()->assertJsonCount(0, 'data');
     }
 
+    public function test_first_register_can_bind_an_unassigned_claim_only_with_its_operator_and_original_key(): void
+    {
+        [$store, , $token, $product] = $this->fixture('held-first');
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'drawer')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data.id');
+        $items = [['productId' => $product->id, 'quantity' => 1]];
+        $id = $this->withHeader('Idempotency-Key', 'hold')->postJson('/api/v1/held-orders', [
+            'items' => $items, 'paymentMethod' => 'cash',
+        ])->assertCreated()->json('data.id');
+        $path = '/api/v1/held-orders/'.$id;
+        $this->withHeader('Idempotency-Key', 'claim-start')->postJson($path.'/claim', ['expectedRegisterId' => null])->assertOk();
+        $a = $store->registers()->create(['name' => 'Counter A', 'code' => 'A', 'active' => true]);
+        $b = $store->registers()->create(['name' => 'Counter B', 'code' => 'B', 'active' => true]);
+        $select = ['registerId' => $a->id, 'heldOrderId' => $id, 'heldClaimKey' => 'claim-start'];
+        $this->postJson('/api/v1/registers/select', ['heldClaimKey' => 'wrong'] + $select)->assertUnprocessable();
+        $this->getJson('/api/v1/auth/me')->assertJsonPath('data.register', null);
+        $this->postJson('/api/v1/registers/select', $select)->assertOk();
+        $this->postJson('/api/v1/registers/select', $select)->assertOk();
+        $this->postJson('/api/v1/registers/select', ['registerId' => $b->id] + $select)->assertUnprocessable();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.claim.register', 'Counter A');
+        $this->withHeader('Idempotency-Key', 'checkout')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => $items, 'expectedRegisterId' => $a->id,
+            'heldOrderId' => $id, 'heldClaimKey' => 'claim-start',
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+        ])->assertCreated();
+        $this->assertDatabaseHas('business_audit_logs', ['action' => 'held_order.assigned', 'target_id' => $id]);
+        $this->assertSame(1, $store->orders()->count());
+    }
+
     public function test_claim_is_resumable_only_on_its_own_till_and_release_does_not_collect_money(): void
     {
         [$store, , $token, $product] = $this->fixture('held-claim');

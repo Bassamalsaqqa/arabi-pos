@@ -77,3 +77,56 @@ for (const locale of ["ar", "en"] as const) {
     await check("staff-permissions");
   });
 }
+
+for (const locale of ["ar", "en"] as const) {
+  test("the active branch, employee and register stay distinct on a small till · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { session, headers } = await shop(request, "blank");
+    const post = async (path: string, data: object) => {
+      const result = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+      expect(result.ok(), await result.text()).toBeTruthy();
+      return (await result.json()).data;
+    };
+    const first = await post("/registers", { name: "Front", code: "REG-1" });
+    const second = await post("/registers", { name: "Front", code: "REG-2" });
+    for (const username of ["till1", "till2"]) {
+      await post("/users", { name: "Rana", username, role: "cashier", password: "Password111", pin: "6214" });
+    }
+    await post("/registers/select", { registerId: first.id });
+    await post("/cash-sessions", { openingFloat: 0 });
+    await visit(page, session.token, "/pos", locale);
+    for (const width of [1024, 768, 360]) {
+      await page.setViewportSize({ width, height: 740 });
+      const context = page.getByTestId("counter-identity");
+      await expect(context).toBeVisible();
+      await expect(context).toContainText(ar ? "رام الله" : "Ramallah");
+      await expect(context).toContainText("Shop Owner");
+      await expect(context).toContainText("REG-1");
+      expect(await page.evaluate(() => innerWidth >= document.documentElement.scrollWidth)).toBeTruthy();
+      if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/context-" + locale + width + ".png" });
+    }
+    const dialog = page.getByRole("dialog");
+    const more = page.getByRole("button", { name: ar ? "المزيد" : "More", exact: true });
+    await more.click();
+    await dialog.getByRole("button", { name: ar ? "تغيير الجهاز" : "Switch register" }).click();
+    await expect(dialog.locator("#staff-choice")).toHaveCount(0);
+    await dialog.locator("#register-choice").selectOption(second.id);
+    await expect(dialog.locator("option:checked")).toContainText("Front · REG-2");
+    expect(await accessibilityFailures(page)).toEqual([]);
+    await dialog.getByRole("button", { name: ar ? "استخدام الجهاز" : "Use register" }).click();
+    await expect(page.getByTestId("counter-identity")).toContainText("REG-2");
+    await more.click();
+    await dialog.getByRole("button", { name: ar ? "تغيير الموظف" : "Switch employee" }).click();
+    await expect(dialog.locator("#register-choice")).toHaveCount(0);
+    await dialog.locator("#staff-choice").selectOption({ label: "Rana · till2" });
+    await dialog.locator("#staff-pin").fill("1111");
+    await dialog.getByRole("button", { name: ar ? "تأكيد" : "Confirm" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(ar ? "الرمز" : "PIN");
+    await dialog.locator("#staff-pin").fill("٦٢١٤");
+    expect(await accessibilityFailures(page)).toEqual([]);
+    await dialog.locator("#staff-pin").press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("counter-identity")).toContainText("Rana");
+    await expect(page.getByTestId("counter-identity")).toContainText("REG-2");
+  });
+}

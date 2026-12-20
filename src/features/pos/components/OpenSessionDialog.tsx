@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
+import { useMoney } from "@/hooks/useMoney";
+import type { PosCartSnapshot } from "../types";
 import { readMoney } from "@/utils/numbers";
 
 interface OpenSessionDialogProps {
@@ -18,10 +20,13 @@ interface OpenSessionDialogProps {
   /** An already open, shared shift only needs an active register. */
   onSubmit?: (openingFloat: number, note?: string) => void;
   submitting?: boolean;
+  switching?: boolean;
+  assign?: PosCartSnapshot;
 }
 
-export function OpenSessionDialog({ open, onClose, onSubmit, submitting }: OpenSessionDialogProps) {
+export function OpenSessionDialog({ open, onClose, onSubmit, submitting, switching, assign }: OpenSessionDialogProps) {
   const { t } = useI18n();
+  const money = useMoney();
   const { register, user, selectedStore, selectRegister } = useAuth();
   const devices = useQuery({
     queryKey: ["registers"],
@@ -51,15 +56,16 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting }: OpenS
       setSelecting(true);
       setError("");
       try {
-        await selectRegister(selected.id);
+        await selectRegister(selected.id, assign?.commandId);
       } catch (cause) {
-        setError(cause instanceof Error && cause.message === t("auth.counted") ? cause.message : t("auth.switchFailure"));
+        setError(cause instanceof Error && [t("auth.counted"), t("team.busyDevice")].includes(cause.message) ? cause.message : t("auth.switchFailure"));
         void devices.refetch();
         return;
       } finally {
         setSelecting(false);
       }
     }
+    if (switching) onClose();
     onSubmit?.(value, note.trim() || undefined);
   };
 
@@ -84,13 +90,19 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting }: OpenS
         </p>)}
         {active.length === 1 && <p>{t("staff.register")} · <bdi>{active[0].name}</bdi> · <bdi>{active[0].code}</bdi></p>}
         {active.length > 1 && <label className="block">{t("staff.register")}
-          <select className="mt-1 block min-h-12 w-full rounded-lg border bg-background px-3"
+          <select id="register-choice" className="mt-1 block min-h-12 w-full rounded-lg border bg-background px-3"
             value={selected?.id ?? ""} disabled={busy} onChange={e => { setChosen(e.target.value); setError(""); }}>
             <option value="">{t("staff.selectRegister")}</option>
             {active.map(r => <option key={r.id} value={r.id}>{r.name} · {r.code}{recover(r.id) && " · " + t("pos.recoverRegister")}</option>)}
           </select>
         </label>}
+        {switching && selected?.id === register?.id && <p role="status">{t("team.deviceSame")}</p>}
         {selected && recover(selected.id) && <p role="status">{t("pos.recoverRegister")}</p>}
+        {assign && <div className="space-y-1 border-y py-3 text-sm">
+          <p className="font-medium">{t("team.carry")}</p>
+          {assign.cashReceived > 0 && <p>{t("pos.cashTender")} · <bdi>{money(assign.cashReceived)}</bdi></p>}
+          {assign.payments.map((payment, index) => <p key={index}>{t(`receipt.method.${payment.method}`)} · <bdi>{money(payment.amount)}</bdi></p>)}
+        </div>}
         {onSubmit && <>
           <div className="space-y-2">
             <Label htmlFor="opening-float">{t("session.openingFloat")}</Label>
@@ -106,7 +118,7 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting }: OpenS
         </>}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button size="lg" onClick={start} disabled={busy || !ready || value === null}>
+          <Button size="lg" onClick={start} disabled={busy || !ready || value === null || (switching && selected?.id === register?.id)}>
             {t(busy ? "common.loading" : onSubmit ? "session.open" : "staff.useRegister")}
           </Button>
         </DialogFooter>

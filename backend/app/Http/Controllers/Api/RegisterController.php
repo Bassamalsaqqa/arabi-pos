@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class RegisterController extends Controller
 {
@@ -62,12 +63,19 @@ class RegisterController extends Controller
 
     public function select(Request $request, Store $store): JsonResponse
     {
-        $data = $request->validate(['registerId' => ['required', 'string', 'ulid']]);
+        $data = $request->validate([
+            'registerId' => ['required', 'string', 'ulid'],
+            'heldOrderId' => ['required_with:heldClaimKey', 'string', 'ulid'],
+            'heldClaimKey' => ['required_with:heldOrderId', 'string', 'max:100'],
+        ]);
         $register = DB::transaction(function () use ($store, $request, $data) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $token = $request->user()->tokens()->whereKey($request->user()->currentAccessToken()->id)->lockForUpdate()->first();
             abort_unless($token, 401);
             $register = $store->registers()->whereKey($data['registerId'])->where('active', true)->lockForUpdate()->firstOrFail();
+            if (isset($data['heldOrderId'])) {
+                $this->assignUnregisteredClaim($request, $store, $register, $data);
+            }
             $token->forceFill(['register_id' => $register->id])->save();
             $request->user()->withAccessToken($token);
             $register->update(['last_seen_at' => now()]);
@@ -77,6 +85,27 @@ class RegisterController extends Controller
         }, 3);
 
         return response()->json(['data' => $this->data($register)]);
+    }
+
+    private function assignUnregisteredClaim(Request $request, Store $store, Register $register, array $input): void
+    {
+        $ticket = $store->heldOrders()->whereKey($input['heldOrderId'])->where('status', 'active')->lockForUpdate()->firstOrFail();
+        $claim = $ticket->activeClaim()->lockForUpdate()->first();
+        if (! $claim) {
+            throw ValidationException::withMessages(['heldOrderId' => ['The claim has ended.']]);
+        }
+        if ($claim->register_id !== null) {
+            $claim->verify($request->user(), $register->id, $input['heldClaimKey']);
+
+            return;
+        }
+        $claim->verify($request->user(), null, $input['heldClaimKey']);
+        $claim->update(['register_id' => $register->id, 'register_name' => $register->name]);
+        BusinessAuditLog::create([
+            'store_id' => $store->id, 'user_id' => $request->user()->id, 'action' => 'held_order.assigned',
+            'target_type' => 'held_order', 'target_id' => $ticket->id,
+            'metadata' => ['claimId' => $claim->id, 'registerId' => $register->id],
+        ]);
     }
 
     private function data(Register $register): array

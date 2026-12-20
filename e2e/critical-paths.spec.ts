@@ -340,9 +340,10 @@ test("register selection and PIN switch rotate the active cashier session", asyn
   await expect(dialog).toContainText("Front Counter");
   await dialog.getByRole("button", { name: "Use register" }).click();
   await expect(dialog).not.toBeVisible();
-  await page.getByTitle("Register and staff").click();
-  await dialog.getByRole("combobox").nth(1).click();
-  await page.getByRole("option", { name: "Shift Cashier" }).click();
+  await page.getByTitle("Switch employee").click();
+  await expect(dialog.getByRole("combobox")).toHaveCount(1);
+  await expect(dialog.locator("#register-choice")).toHaveCount(0);
+  await dialog.locator("#staff-choice").selectOption({ label: await dialog.locator("option").filter({ hasText: "Shift Cashier" }).innerText() });
   await dialog.locator("#staff-pin").fill("2468-");
   await expect(dialog.getByRole("button", { name: "Confirm" })).toBeDisabled();
   await expect(dialog.getByRole("alert")).toContainText("4 to 6");

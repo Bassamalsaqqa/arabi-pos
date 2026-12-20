@@ -222,11 +222,11 @@ test("register selection lost after commit refreshes the displayed device and ev
     expect((await route.fetch()).ok()).toBeTruthy();
     return route.abort("failed");
   });
-  await page.getByTitle("Register and staff").click();
-  await page.locator("#register-choice").click();
-  await page.getByRole("option", { name: /Counter B/ }).click();
+  await page.getByTitle("Switch register").click();
+  await expect(page.locator("#staff-choice")).toHaveCount(0);
+  await page.locator("#register-choice").selectOption({ label: "Counter B · B" });
   await page.getByRole("button", { name: "Use register" }).click();
-  await expect(page.getByRole("banner", { includeHidden: true })).toContainText("Counter B");
+  await expect(page.getByRole("banner")).toContainText("Counter B");
   await peer.bringToFront();
   await expect(peer.getByRole("banner")).toContainText("Counter B");
 });
@@ -402,3 +402,62 @@ test("a counted ticket on a disabled register blocks another employee from closi
   await expect(original.getByRole("dialog")).toBeVisible();
   await expect(close).toBeEnabled();
 });
+
+for (const mode of ["cash", "part"] as const) {
+  test("a first register can take over an unassigned ticket with its original tender · " + mode, async ({ page, request }) => {
+    const { stats, post } = await prepare(request, page);
+    const dialog = page.getByRole("dialog");
+    if (mode === "part") {
+      await page.getByRole("button", { name: "Other methods" }).click();
+      await dialog.locator("#split-amount").fill("1.00");
+      await dialog.getByRole("checkbox").check();
+      await dialog.getByRole("button", { name: /Record payment/ }).click();
+    }
+    await page.locator("#cash-received").fill("10.00");
+    const device = await post("/registers", { name: "Front", code: "R1" });
+    await page.reload();
+    await expect(dialog).toContainText("Front");
+    await expect(dialog).toContainText("Keep this ticket");
+    await expect(dialog).toContainText("10.00");
+    await page.route("**/registers/select", async route => {
+      expect((await route.fetch()).ok()).toBeTruthy();
+      await route.abort("failed");
+    });
+    await dialog.getByRole("button", { name: "Use register" }).click();
+    await expect(dialog).toBeHidden();
+    await page.reload();
+    await expect(page.locator("#cash-received")).toHaveValue("10.00");
+    const sale = page.waitForRequest(r => r.url().endsWith("/orders") && r.method() === "POST");
+    await page.locator(".pos-action-primary").click();
+    const data = (await sale).postDataJSON();
+    expect(data.expectedRegisterId).toBe(device.id);
+    expect(data.payments).toHaveLength(mode === "cash" ? 1 : 2);
+    await expect.poll(stats).toMatchObject({ orders: 1, totalSales: 3 });
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith(".accepted") || key.endsWith(".pending")))).toEqual([]);
+  });
+}
+
+for (const failure of ["drop", "offline", "throttle"] as const) {
+  test("PIN switch checks the active login after a " + failure, async ({ page, request }) => {
+    const { post } = await prepare(request, page);
+    await post("/users", { username: "rana", name: "Rana", password: "new-login-test", pin: "0123", role: "cashier" });
+    await page.route("**/staff/switch", async route => {
+      if (failure === "throttle") return route.fulfill({ status: 429, json: { error: { code: "too_many_attempts" } } });
+      if (failure === "drop") expect((await route.fetch()).ok()).toBeTruthy();
+      await route.abort("failed");
+    });
+    await page.getByTitle("Switch employee").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("#staff-choice").selectOption({ label: "Rana · rana" });
+    await dialog.locator("#staff-pin").fill("۰۱۲۳");
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    if (failure === "drop") {
+      await expect(page).toHaveURL(/login/);
+      expect(await page.evaluate(() => sessionStorage.getItem("pos.remote.merchant-token"))).toBeNull();
+    } else {
+      await expect(dialog.getByRole("alert")).toContainText(failure === "offline" ? "Could not connect" : "Too many attempts");
+      await expect(dialog.locator("#staff-pin")).toHaveValue("");
+      await expect(page.locator("header:visible").first()).toContainText("Shop Owner");
+    }
+  });
+}

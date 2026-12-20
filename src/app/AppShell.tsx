@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ArrowLeftRight, BarChart3, ClipboardList, LayoutDashboard, ListOrdered, LogOut, Menu, Package,
+  ArrowLeftRight, BarChart3, ClipboardList, LayoutDashboard, ListOrdered, LogOut, Menu, Monitor, Package,
   PackageCheck, Receipt, Repeat2, Settings, ShoppingCart, SlidersHorizontal, Tag, Truck, Users, Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -21,6 +21,8 @@ import type { TranslationKey } from "@/i18n/dictionaries";
 import { hasAbility, routeAbilities } from "@/app/abilities";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 import { useScannerGuard } from "@/hooks/useScannerGuard";
+import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
+import { catalogName } from "@/utils/catalog";
 import { StaffSwitchDialog } from "@/features/auth/StaffSwitchDialog";
 
 type Destination = "/" | keyof typeof routeAbilities;
@@ -110,12 +112,13 @@ function ShopLinks({ onClose }: { onClose?: () => void }) {
 function Workspace({ children }: { children: ReactNode }) {
   useScannerGuard();
   const { visible } = useSidebarVisibility();
-  const { t, dir } = useI18n();
-  const { logout, abilities } = useAuth();
+  const { t, dir, locale } = useI18n();
+  const { logout, abilities, user, register, selectedStore } = useAuth();
   const { failed, refresh } = useStore();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [staff, setStaff] = useState(false);
+  const [switching, setSwitching] = useState<"staff" | "register">();
+  const show = (target: "staff" | "register") => { setOpen(false); setSwitching(target); };
   const sell = hasAbility(abilities, "pos.sell");
   const signOut = async () => {
     await logout();
@@ -128,9 +131,16 @@ function Workspace({ children }: { children: ReactNode }) {
       </aside>}
       <div className="flex min-w-0 flex-1 flex-col">
         <NetworkStatusBanner />
-        <AppTopBar onStaff={() => setStaff(true)} onLogout={signOut} />
+        <AppTopBar onStaff={() => show("staff")} onRegister={() => show("register")} onLogout={signOut} />
         <Sheet open={open} onOpenChange={setOpen}>
-          <nav aria-label={t("nav.group.workspace")} className="flex shrink-0 gap-1 border-b bg-card px-1 py-1 xl:hidden">
+          <header className="flex shrink-0 flex-col border-b bg-card min-[600px]:flex-row min-[600px]:items-center xl:hidden">
+            {selectedStore && <div data-testid="counter-identity"
+              className="flex min-w-0 items-center gap-1.5 px-3 pt-1 text-xs text-muted-foreground min-[600px]:max-w-[42%] min-[600px]:pt-0 md:text-sm">
+              <bdi className="truncate font-semibold text-foreground">{catalogName(selectedStore, locale)}</bdi>
+              {register && <>· <bdi className="max-w-24 truncate">{register.code}</bdi></>}
+              · <bdi className="truncate">{user?.name}</bdi>
+            </div>}
+            <nav aria-label={t("nav.group.workspace")} className="flex min-w-0 flex-1 gap-1 px-1 py-1">
             {sell && counter.map(([to, key, Icon]) =>
               <NavLink key={to} to={to} className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg font-semibold hover:bg-muted"
                 activeClassName="bg-primary/10 text-primary">
@@ -139,13 +149,15 @@ function Workspace({ children }: { children: ReactNode }) {
             <SheetTrigger asChild>
               <Button variant="ghost" className="min-w-0 flex-1 gap-1 px-1 text-base"><Menu />{t("nav.more")}</Button>
             </SheetTrigger>
-          </nav>
+            </nav>
+          </header>
           <SheetContent side={dir === "rtl" ? "right" : "left"} aria-describedby={undefined}
             className="flex h-dvh w-[min(90vw,360px)] flex-col gap-0 border-none bg-sidebar p-0 text-sidebar-foreground">
             <SheetTitle className="sr-only">{t("nav.sidebar")}</SheetTitle>
             <ShopLinks onClose={() => setOpen(false)} />
             <div className="flex flex-wrap justify-between gap-1 bg-card p-2 text-foreground">
-              {sell && <Button variant="ghost" onClick={() => setStaff(true)}><Repeat2 />{t("staff.title")}</Button>}
+              {sell && <Button variant="ghost" onClick={() => show("staff")}><Repeat2 />{t("staff.changeEmployee")}</Button>}
+              {sell && register && <Button variant="ghost" onClick={() => show("register")}><Monitor />{t("team.changeDevice")}</Button>}
               <Button variant="ghost" onClick={signOut}><LogOut />{t("nav.logout")}</Button>
             </div>
           </SheetContent>
@@ -157,7 +169,8 @@ function Workspace({ children }: { children: ReactNode }) {
           </div> : children}
         </main>
       </div>
-      {staff && <StaffSwitchDialog open onClose={() => setStaff(false)} />}
+      {switching === "staff" && <StaffSwitchDialog onClose={() => setSwitching(undefined)} />}
+      {switching === "register" && <OpenSessionDialog open switching onClose={() => setSwitching(undefined)} />}
     </div>
   );
 }

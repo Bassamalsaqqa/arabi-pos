@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AuthSession, Register, Store, Tenant, User } from "@/types";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import { authTokens } from "@/services/authTokens";
 import { toast } from "sonner";
 import { useI18n } from "@/i18n/I18nProvider";
-import { ticketScope, unsettledTicket } from "@/services/ticketStorage";
+import { finishAssignment, prepareAssignment, ticketScope, unsettledTicket } from "@/services/ticketStorage";
 import { setPreferenceScope } from "@/services/preferences";
 
 interface AuthContextValue {
@@ -21,7 +22,7 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   selectStore: (storeId: string) => Promise<AuthSession>;
   refreshSession: () => Promise<void>;
-  selectRegister: (registerId: string) => Promise<void>;
+  selectRegister: (registerId: string, commandId?: string) => Promise<void>;
   switchStaff: (userId: string, pin: string) => Promise<void>;
 }
 
@@ -35,6 +36,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const generation = useRef(0);
   const apply = useCallback((value: AuthSession | null) => {
+    if (value?.register && value.selectedStore) {
+      finishAssignment(value.selectedStore.id, value.user.id, value.register.id);
+    }
     generation.current++;
     setPreferenceScope(value);
     setSession(value);
@@ -101,12 +105,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return value;
   }, [apply, protectPayments]);
 
-  const selectRegister = useCallback(async (registerId: string) => {
-    if (!session) throw new Error(t("auth.switchFailure"));
-    protectPayments();
+  const selectRegister = useCallback(async (registerId: string, commandId?: string) => {
+    if (!session?.selectedStore) throw new Error(t("auth.switchFailure"));
+    let claim;
+    if (!session.register && commandId) {
+      try {
+        claim = prepareAssignment(session.selectedStore.id, session.user.id, registerId, commandId);
+      } catch { throw new Error(t("team.busyDevice")); }
+    } else protectPayments();
     const previous = authTokens.get("merchant");
     try {
-      const register = await api.staffAccess.selectRegister(registerId);
+      const register = await api.staffAccess.selectRegister(registerId, claim);
       if (register.storeId !== session.selectedStore?.id || !register.active || previous !== authTokens.get("merchant")) {
         throw new Error(t("pos.checkRegister"));
       }
@@ -127,8 +136,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const switchStaff = useCallback(async (userId: string, pin: string) => {
     protectPayments();
-    apply(await api.staffAccess.switchUser(userId, pin));
-  }, [protectPayments, apply]);
+    const previous = authTokens.get("merchant");
+    try {
+      apply(await api.staffAccess.switchUser(userId, pin));
+    } catch (error) {
+      const rejected = error instanceof ApiError && [401, 403, 422, 429].includes(error.status);
+      // A lost response can mean the old login has already been revoked.
+      if (!rejected && previous && previous === authTokens.get("merchant")) await refreshSession().catch(() => undefined);
+      throw error;
+    }
+  }, [protectPayments, apply, refreshSession]);
 
   const value = useMemo<AuthContextValue>(() => ({
     user: session?.user ?? null,
