@@ -27,7 +27,7 @@ interface OpenSessionDialogProps {
 export function OpenSessionDialog({ open, onClose, onSubmit, submitting, switching, assign }: OpenSessionDialogProps) {
   const { t } = useI18n();
   const money = useMoney();
-  const { register, user, selectedStore, selectRegister } = useAuth();
+  const { register, user, selectedStore, selectRegister, restricted } = useAuth();
   const devices = useQuery({
     queryKey: ["registers"],
     queryFn: api.staffAccess.listRegisters,
@@ -83,6 +83,17 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting, switchi
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {(devices.isError || inactive) && <div role="alert" className="space-y-2">
           <p>{t(inactive ? "pos.inactiveRegister" : "common.loadError")}</p>
+          {restricted && inactive && user?.role === "owner" && devices.data?.map(device => (
+            <Button variant="outline" key={device.id} className="h-auto min-h-11 w-full whitespace-normal" disabled={busy} onClick={async () => {
+              setSelecting(true);
+              setError("");
+              try {
+                await api.staffAccess.updateRegister(device.id, { active: true });
+                await devices.refetch();
+              } catch { setError(t("common.loadError")); }
+              finally { setSelecting(false); }
+            }}>{t("access.register")} · <bdi>{device.name}</bdi></Button>
+          ))}
           <Button variant="outline" onClick={() => void devices.refetch()}>{t("common.retry")}</Button>
         </div>}
         {waiting.map(device => <p key={device.id} role="alert">

@@ -19,6 +19,7 @@ import { useStore } from "@/app/StoreProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { hasAbility, routeAbilities } from "@/app/abilities";
+import { AccessNotice } from "@/components/AccessNotice";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 import { useScannerGuard } from "@/hooks/useScannerGuard";
 import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
@@ -131,6 +132,7 @@ function Workspace({ children }: { children: ReactNode }) {
       </aside>}
       <div className="flex min-w-0 flex-1 flex-col">
         <NetworkStatusBanner />
+        <AccessNotice />
         <AppTopBar onStaff={() => show("staff")} onRegister={() => show("register")} onLogout={signOut} />
         <Sheet open={open} onOpenChange={setOpen}>
           <header className="flex shrink-0 flex-col border-b bg-card min-[600px]:flex-row min-[600px]:items-center xl:hidden">

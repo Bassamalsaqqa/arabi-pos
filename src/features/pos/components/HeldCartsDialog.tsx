@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
+import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { catalogName } from "@/utils/catalog";
@@ -15,6 +16,7 @@ import type { useHeldOrders } from "../hooks/useHeldOrders";
 export function HeldCartsDialog({ claims }: { claims: ReturnType<typeof useHeldOrders> }) {
   const { t, locale } = useI18n();
   const money = useMoney();
+  const { restricted } = useAuth();
   const { store } = useStore();
   const date = (time: string) => formatDateTime(time, locale, store?.settings?.localization.timezone);
   const [confirm, setConfirm] = useState<HeldOrder>();
@@ -44,7 +46,7 @@ export function HeldCartsDialog({ claims }: { claims: ReturnType<typeof useHeldO
                 {ticket.claim.register && <> · <bdi>{ticket.claim.register}</bdi></>} · {date(ticket.claim.claimedAt)}
               </p>}
               <div className="flex flex-wrap gap-2 pt-1">
-                {claims.canResume(ticket) && <Button className="flex-1" disabled={disabled}
+                {!restricted && claims.canResume(ticket) && <Button className="flex-1" disabled={disabled}
                   onClick={() => claims.resume(ticket.id)}>{t("pos.resumeHeld")}</Button>}
                 {(!ticket.claim || claims.canRecover) && <Button disabled={disabled} variant="outline"
                   aria-label={t(ticket.claim ? "pos.claim.recover" : "pos.held.cancel") + " " + ticket.ticketLabel}

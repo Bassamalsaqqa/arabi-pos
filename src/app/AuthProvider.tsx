@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AuthSession, Register, Store, Tenant, User } from "@/types";
+import type { AuthSession, Register, Store, SubscriptionAccess, Tenant, User } from "@/types";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { authTokens } from "@/services/authTokens";
@@ -9,6 +9,8 @@ import { assignmentKey, cancelAssignment, clearSelectionIntent, finishAssignment
 import { setPreferenceScope } from "@/services/preferences";
 
 interface AuthContextValue {
+  access?: SubscriptionAccess;
+  restricted: boolean;
   user: User | null;
   tenant: Tenant | null;
   selectedStore: Store | null;
@@ -78,17 +80,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const refresh = () => {
       if (authTokens.get("merchant") && navigator.onLine) void refreshSession().catch(() => undefined);
     };
+    const restrict = (event: Event) => {
+      const access = (event as CustomEvent<SubscriptionAccess>).detail;
+      generation.current++;
+      setSession(current => current && ({ ...current, access }));
+    };
+    window.addEventListener("pos:subscription", restrict);
     const stop = authTokens.listen("merchant", refresh);
     window.addEventListener("pos:merchant-expired", expire);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
     return () => {
       stop();
+      window.removeEventListener("pos:subscription", restrict);
       window.removeEventListener("pos:merchant-expired", expire);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
     };
   }, [apply, refreshSession]);
+
+  const access = session?.access;
+  useEffect(() => {
+    if (!access || access.mode === "restricted") return;
+    // Use server time for the alarm. A workstation's local clock may be out of sync.
+    const deadline = access.mode === "grace" ? access.graceEndsAt : access.endsAt;
+    if (!deadline) return;
+    const remaining = Date.parse(deadline) - Date.parse(access.serverTime);
+    if (!Number.isFinite(remaining) || remaining <= 0) return;
+    const warning = remaining - 7 * 86400000;
+    const next = access.mode === "full" && warning > 0 ? warning : remaining;
+    const timer = window.setTimeout(() => {
+      if (next === remaining && next <= 2_000_000_000) {
+        setSession(current => current?.access === access ? { ...current, access: { ...access, mode: "restricted", reason: "expired" } } : current);
+      }
+      void refreshSession().catch(() => undefined);
+    }, Math.min(next + 50, 2_000_000_000));
+    return () => window.clearTimeout(timer);
+  }, [access, refreshSession]);
 
   const protectPayments = useCallback(() => {
     if (!session?.selectedStore) return;
@@ -174,6 +202,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [protectPayments, apply, refreshSession]);
 
   const value = useMemo<AuthContextValue>(() => ({
+    access: session?.access,
+    restricted: session?.access?.mode === 'restricted',
     user: session?.user ?? null,
     tenant: session?.tenant ?? null,
     selectedStore: session?.selectedStore ?? null,

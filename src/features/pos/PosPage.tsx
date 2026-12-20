@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ReceiptText, Wallet, PauseCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
@@ -48,7 +49,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const { t, locale } = useI18n();
   const money = useMoney();
   const navigate = useNavigate();
-  const { user, register } = useAuth();
+  const { user, register, restricted } = useAuth();
   const { store } = useStore();
   const network = useNetworkStatus();
   const qc = useQueryClient();
@@ -128,7 +129,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     return activeCategoryId ? products.filter(p => p.categoryId === activeCategoryId) : products;
   }, [products, catalog, activeCategoryId, search]);
   const reconcileClaim = needsRegister && claims.ended && !!cart.snapshot.heldOrderId;
-  const busy = (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
+  const busy = restricted || (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
   const changes = cart.lines.flatMap(line => {
     const product = catalog.byId.get(line.product.id);
     const staleScan = line.scannedCodes?.some(code => {
@@ -235,6 +236,33 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       else requestComplete();
     },
   });
+
+  if (restricted) {
+    const moneyReceived = cart.paidCash || cart.locked;
+    return <section className="mx-auto flex max-w-xl flex-col gap-5 p-5 pt-8 sm:pt-16">
+      <PauseCircle className="size-9 text-muted-foreground" aria-hidden />
+      <h1 className="text-2xl font-bold">{t("access.paused")}</h1>
+      <p className="leading-relaxed">{t("access.stopped")}</p>
+      {moneyReceived && !checkout.pending && <div role="status" className="space-y-2 border-s-2 border-primary ps-4">
+        <strong>{t("access.reviewTender")} · <bdi>{money(cart.total)}</bdi></strong>
+        <p>{t("access.contact")}</p>
+        {cart.canComplete && !needsRegister && <Button variant="outline" disabled={checkout.busy || !claims.valid || cart.otherPayment}
+          onClick={() => checkout.submit(cart.snapshot)}>{t("access.reviewTender")}</Button>}
+      </div>}
+      {!moneyReceived && !!cart.lines.length && <p className="text-muted-foreground">{t("access.unpaid")}</p>}
+      <div className="grid gap-2">
+        <Button asChild size="lg" className="h-auto min-h-12 whitespace-normal"><Link to="/cash-sessions"><Wallet />{t("access.records")}</Link></Button>
+        <Button asChild variant="outline" size="lg"><Link to="/orders" data-testid="paused-receipts"><ReceiptText />{t("nav.receipts")}</Link></Button>
+        {cart.snapshot.heldOrderId && !moneyReceived && <Button variant="outline" disabled={claims.pending || (!claims.valid && !claims.ended)}
+          className="h-auto min-h-11 whitespace-normal" onClick={claims.clear}>{t("access.release")}</Button>}
+        {!!heldCount.data && <Button variant="outline" onClick={() => claims.setOpen(true)}>{t("pos.heldCarts")} · {heldCount.data}</Button>}
+        {hold.unresolved && <Button variant="outline" disabled={hold.isPending} onClick={() => hold.submit()}>{t("pos.pendingHold")} · {t("common.retry")}</Button>}
+      </div>
+      {claims.open && <HeldCartsDialog claims={claims} />}
+      <RecoveryDialog checkout={checkout} />
+      {lastReceipt && store && <ReceiptDialog key={lastReceipt.id} order={lastReceipt} autoPrint={false} onClose={() => setLastReceipt(null)} />}
+    </section>;
+  }
 
   return (
     <div className="pos-canvas">

@@ -10,6 +10,7 @@ export function useLedger() {
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ predicate: q => affected.has(String(q.queryKey[0])) });
   const explain = (error: unknown) => {
+    if (error instanceof ApiError && error.code === "subscription_restricted") return t("access.paused");
     const fields = error instanceof ApiError ? error.fields : undefined;
     if (fields?.approval) return t("ledger.approval");
     if (fields?.varianceReason) return t("drawer.reasonRequired");

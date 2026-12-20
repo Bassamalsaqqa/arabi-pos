@@ -13,10 +13,14 @@ export async function admin(request: APIRequestContext) {
 
 export async function shop(request: APIRequestContext, preset = "market", plan = "pro") {
   const headers = await admin(request);
+  const plans = await request.get(base + "/admin/plans", { headers });
+  expect(plans.ok()).toBeTruthy();
+  const terms = (await plans.json()).data.find((row: { code: string }) => row.code === plan);
+  expect(terms?.active).toBeTruthy();
   const code = "shop-" + crypto.randomUUID().slice(0, 10);
   const owner = { username: "owner", password: "test-register-54321", companyCode: code };
   const response = await request.post(base + "/admin/tenants", {
-    headers, data: { companyCode: code, name: "Palestine Market", nameAr: "سوق فلسطين", ownerName: "Shop Owner",
+    headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() }, data: { companyCode: code, billingInterval: 'monthly', rate: terms.monthlyPrice, name: "Palestine Market", nameAr: "سوق فلسطين", ownerName: "Shop Owner",
       ownerUsername: owner.username, ownerPassword: owner.password, ownerEmail: code + "@example.test",
       branchName: "Ramallah", branchNameAr: "رام الله", plan, status: "active", preset },
   });

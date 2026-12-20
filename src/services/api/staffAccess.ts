@@ -1,4 +1,4 @@
-import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, PinUser, Register } from "@/types";
+import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, CustomerDebt, Order, PinUser, Register, SettlementInput } from "@/types";
 import { users } from "./mockData";
 import { getCurrentStoreId, ok, SESSION_KEYS, uid } from "./_utils";
 import { assignHeldClaim } from "./heldOrders";
@@ -42,6 +42,9 @@ export const staffAccessApi = {
     if (!/^[0-9]{4,6}$/.test(pin)) throw new Error("The staff PIN is invalid");
     localStorage.setItem(SESSION_KEYS.user, userId);
     return authApi.current() as Promise<AuthSession>;
+  },
+  settle: async (_input: SettlementInput): Promise<Order | CustomerDebt> => {
+    throw new Error("Supervised settlement requires the local API.");
   },
   approve: async (approverUserId: string, pin: string, action: ApprovalAction, _operation: ApprovalOperation) => {
     const approver = users.find((user) => user.id === approverUserId && ["owner", "manager"].includes(user.role));

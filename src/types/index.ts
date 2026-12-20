@@ -223,6 +223,21 @@ export type ApprovalAction =
   | "inventory.adjust"
   | "cash.adjust";
 
+export interface SettlementOperation {
+  path: string;
+  idempotencyKey: string;
+  body: object;
+}
+
+export interface SettlementInput {
+  operation: SettlementOperation;
+  approverUserId: string;
+  verified: true;
+  reason: string;
+  password?: string;
+  pin?: string;
+}
+
 export interface ApprovalOperation {
   path: string;
   body: object;
@@ -378,11 +393,13 @@ export type TicketMatch = { status: "active" } | {
   cashier: string;
   register?: string | null;
   resolutionId?: ID | null;
+  review?: string;
   number?: string | null;
   total?: number | null;
 };
 
 export interface TicketReview extends TicketIdentity {
+  review?: string;
   status: "posted" | "unposted" | "held";
   verified: true;
   observed: { method: PaymentMethod; amount: number }[];
@@ -1194,8 +1211,17 @@ export interface PlatformAuditLog {
   createdAt: ISODate;
 }
 
-/** Resolved login session — what consumers (AuthProvider) hold. */
+export interface SubscriptionAccess {
+  mode: "full" | "review" | "warning" | "grace" | "restricted";
+  reason: "account_locked" | "missing_subscription" | "legacy_terms" | "cancelled" | "paused" | "expired" | "grace"
+    | "trial_expired" | "due" | "trial_ending" | "renewal" | null;
+  endsAt: ISODate | null;
+  graceEndsAt: ISODate | null;
+  serverTime: ISODate;
+}
+
 export interface AuthSession {
+  access?: SubscriptionAccess;
   user: User;
   tenant: Tenant;
   /** Branches the user can access within the tenant. */

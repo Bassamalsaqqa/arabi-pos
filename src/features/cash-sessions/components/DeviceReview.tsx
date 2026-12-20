@@ -43,7 +43,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
       if (network.status === "offline") await network.retry();
       ticket.beginReview();
       const id = match.resolutionId ?? (await api.cashSessions.resolveTicket({
-        ...ticket.identity, status: review.match.status, verified: true, reason: reason.trim(),
+        ...ticket.identity, status: review.match.status, review: review.match.review, verified: true, reason: reason.trim(),
         observed: tenders.map(p => ({ method: p.method, amount: p.tenderedAmount ?? p.amount })),
       })).resolutionId;
       ticket.finish(id);

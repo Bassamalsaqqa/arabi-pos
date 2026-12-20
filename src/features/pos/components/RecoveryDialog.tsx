@@ -1,3 +1,8 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/app/AuthProvider";
+import { orderBody } from "@/services/approvalOperation";
+import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useMoney } from "@/hooks/useMoney";
@@ -11,8 +16,28 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
   const { t, locale } = useI18n();
   const money = useMoney();
   const network = useNetworkStatus();
+  const { restricted } = useAuth();
+  const navigate = useNavigate();
+  const [verify, setVerify] = useState(false);
   const { pending, corrupt, busy, unposted } = checkout;
   if (!pending && !corrupt) return null;
+  if (verify && pending) {
+    const lines = pending.items.map(item => catalogName(item, locale) + " × " + formatQuantity(item.quantity, item.unit, locale));
+    const amounts = pending.payments.map(part => [
+      t(`receipt.method.${part.method}`), money(part.amount), part.terminalReference,
+      part.tenderedAmount == null ? "" : t("access.returned") + " " + money(part.tenderedAmount),
+      part.changeAmount == null ? "" : t("access.change") + " " + money(part.changeAmount),
+    ].filter(Boolean).join(" · "));
+    return <ManagerApprovalDialog action="settle" operation={{
+      path: "orders", idempotencyKey: pending.idempotencyKey, body: orderBody(pending),
+    }} summary={[t("access.saved"), ...amounts, ...lines].join("\n")}
+      onClose={() => { setVerify(false); checkout.check(); }}
+      onSettled={async document => {
+        if (!("receiptNumber" in document)) throw new Error("Expected the saved receipt");
+        await checkout.settle(pending, document);
+        setVerify(false);
+      }} />;
+  }
   return (
     <Dialog open>
       <DialogContent className="max-h-[90dvh] overflow-y-auto [&>[data-popup-close]]:hidden"
@@ -30,13 +55,17 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
           {pending.payments.map((part, i) => <div key={i} className="flex items-center justify-between font-semibold">
             {t(`receipt.method.${part.method}`)} <bdi>{money(part.amount)}</bdi>
           </div>)}
-          {unposted && <p role="status">{t("pos.notFoundYet")}</p>}
-          <DialogFooter>
+          {unposted && <p role="status">{t(restricted ? "access.saved" : "pos.notFoundYet")}</p>}
+          {restricted && <p className="text-sm text-muted-foreground">{t("access.contact")}</p>}
+          <DialogFooter className="sm:flex-wrap">
             <Button disabled={busy} variant={unposted ? "outline" : "default"}
               onClick={async () => { await network.retry(); checkout.check(); }}>
               {t(busy ? "common.loading" : "pos.checkResult")}
             </Button>
-            {unposted && <Button disabled={busy || network.status === "offline"} onClick={checkout.retry}>{t("pos.pendingRetry")}</Button>}
+            {restricted && <Button variant="outline" disabled={busy} onClick={() => navigate("/cash-sessions")}>{t("access.drawer")}</Button>}
+            {unposted && (restricted ? <Button disabled={busy || network.status === "offline"} className="h-auto min-h-11 whitespace-normal"
+              onClick={() => setVerify(true)}>{t("access.settle")}</Button>
+              : <Button disabled={busy || network.status === "offline"} onClick={checkout.retry}>{t("pos.pendingRetry")}</Button>)}
           </DialogFooter>
         </>}
       </DialogContent>

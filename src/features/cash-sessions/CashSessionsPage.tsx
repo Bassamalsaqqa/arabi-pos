@@ -46,15 +46,15 @@ function watchDevice(notify: () => void) {
 export default function CashSessionsPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const { user, register, abilities } = useAuth();
+  const { user, register, abilities, restricted } = useAuth();
   const supervisor = abilities.includes("pos.void") || abilities.includes("*");
   const { store } = useStore();
   const { refresh, explain } = useLedger();
   const shift = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, staleTime: 0 });
   const history = useQuery({ queryKey: ["sessions"], queryFn: api.cashSessions.list, staleTime: 0 });
   const current = shift.data;
-  const unresolved = useSyncExternalStore(watchDevice, () => current ? unresolvedCount(current.storeId) : 0);
-  const storeId = current?.storeId;
+  const storeId = current?.storeId ?? store?.id;
+  const unresolved = useSyncExternalStore(watchDevice, () => storeId ? unresolvedCount(storeId) : 0);
   useEffect(() => {
     if (!storeId || !unresolved) return;
     const check = () => { void checkBranchTerminals(storeId).catch(() => undefined); };
@@ -140,8 +140,8 @@ export default function CashSessionsPage() {
           onClick={() => open("review")}>{t("drawer.review")}</Button>}
       </div>}
       {shift.isError || shift.isPending ? <QueryState query={shift} /> : !current ? (
-        <EmptyState title={t("dashboard.noSession")} hint={t("dashboard.startSession")} icon={<Wallet />}
-          action={<Button size="lg" onClick={() => open("open")}>{t("session.open")}</Button>} />
+        <EmptyState title={t("dashboard.noSession")} hint={t(restricted ? "access.stopped" : "dashboard.startSession")} icon={<Wallet />}
+          action={!restricted && <Button size="lg" onClick={() => open("open")}>{t("session.open")}</Button>} />
       ) : (
         <section className="surface-panel min-w-0 space-y-5 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -153,7 +153,7 @@ export default function CashSessionsPage() {
             </div>
             <div className="flex flex-wrap gap-2">
               {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
-                <Button variant="outline" disabled={!ready || busy} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>
+                {!restricted && <Button variant="outline" data-testid="cash-movement" disabled={!ready || busy} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>}
                 <Button size="lg" disabled={!ready || busy || !!warning} onClick={() => open("close")}>{t("session.close")}</Button>
               </>}
             </div>
@@ -188,15 +188,15 @@ export default function CashSessionsPage() {
             </button>)}
           </div>}
       </section>
-      {dialog === "open" && !current && <OpenSessionDialog open onClose={() => open(null)}
+      {!restricted && dialog === "open" && !current && <OpenSessionDialog open onClose={() => open(null)}
         onSubmit={(openingFloat, notes) => opening.mutate({ openingFloat, notes })} submitting={opening.isPending} />}
       {dialog === "register" && choose && <OpenSessionDialog open onClose={() => open(null)} />}
       {dialog === "close" && current && figures && <CloseDialog key={current.id} stats={figures} busy={busy} onCancel={() => open(null)}
         blocked={!!warning} error={warning ?? (post.error ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error) : undefined)}
         onSubmit={draft => submit({ type: "close", draft })} />}
-      {dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
+      {!restricted && dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}
-      {dialog === "review" && supervisor && current && <DeviceReview storeId={current.storeId} onClose={() => open(null)} onDone={() => {
+      {dialog === "review" && supervisor && storeId && <DeviceReview storeId={storeId} onClose={() => open(null)} onDone={() => {
         open(null);
         void refresh();
       }} />}

@@ -36,6 +36,12 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
       toast.success(t(order.status === "active" ? "pos.cartHeld" : "pos.held.unavailable"));
     },
     onError: (error, { input }) => {
+      if (error instanceof ApiError && error.code === "subscription_restricted") {
+        // A matching hold would have replayed on the server. Keep the basket as an unpaid draft.
+        if (pendingHold(scope)?.idempotencyKey === input.idempotencyKey) localStorage.removeItem(holdKey(scope));
+        setState(restore(scope));
+        return;
+      }
       if (runtimeConfig.apiMode === "mock" || (error instanceof ApiError && error.status === 422 && error.fields && !error.fields.idempotencyKey)) {
         if (error instanceof ApiError && error.fields?.reconciled) {
           finishHold(scope, input.idempotencyKey);

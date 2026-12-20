@@ -4,6 +4,8 @@ import { ShieldCheck } from "lucide-react";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useAuth } from "@/app/AuthProvider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -11,18 +13,29 @@ import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
-import type { ApprovalAction, ApprovalGrant, ApprovalOperation } from "@/types";
+import type { ApprovalAction, ApprovalGrant, ApprovalOperation, CustomerDebt, Order, SettlementOperation } from "@/types";
 import { toWesternDigits } from "@/utils/numbers";
 
-interface ApprovalProps {
-  action: ApprovalAction;
-  operation: ApprovalOperation;
+type ApprovalProps = {
   summary: string;
   onClose: () => void;
+} & ({
+  action: ApprovalAction;
+  operation: ApprovalOperation;
   onApproved: (grant: ApprovalGrant) => void;
-}
+} | {
+  action: "settle";
+  operation: SettlementOperation;
+  onSettled: (document: Order | CustomerDebt) => void | Promise<void>;
+});
 
-export function ManagerApprovalDialog({ action, operation, summary, onClose, onApproved }: ApprovalProps) {
+export function ManagerApprovalDialog(props: ApprovalProps) {
+  const { action, summary, onClose } = props;
+  const { user } = useAuth();
+  const settlement = action === "settle";
+  const [reason, setReason] = useState("");
+  const [checked, setChecked] = useState(false);
+  const [owner, setOwnerPassword] = useState(false);
   const { t } = useI18n();
   const network = useNetworkStatus();
   const [selected, select] = useState("");
@@ -31,20 +44,29 @@ export function ManagerApprovalDialog({ action, operation, summary, onClose, onA
   const [pending, setPending] = useState(false);
   const staff = useQuery({ queryKey: ["staff", "pin-users"], queryFn: api.staffAccess.listPinUsers, staleTime: 0 });
   const approvers = staff.data?.filter(item => item.role === "owner" || item.role === "manager") ?? [];
-  const id = approvers.length === 1 ? approvers[0].id : approvers.find(person => person.id === selected)?.id;
-  const valid = /^[0-9]{4,6}$/.test(pin);
+  const ownAccount = settlement && user?.role === "owner" && !approvers.some(p => p.id === user.id);
+  const password = ownAccount && (!approvers.length || owner);
+  const id = password ? user.id : approvers.length === 1 ? approvers[0].id : approvers.find(person => person.id === selected)?.id;
+  const valid = (password ? !!pin : /^[0-9]{4,6}$/.test(pin)) && (!settlement || (!!reason.trim() && checked));
   const submit = async () => {
     if (!id || !valid || pending || !staff.isSuccess) return;
     setPending(true);
     setError("");
     try {
       if (network.status === "offline") await network.retry();
-      const grant = await api.staffAccess.approve(id, pin, action, operation);
-      onApproved(grant);
+      if (props.action === "settle") {
+        const document = await api.staffAccess.settle({
+          approverUserId: id, ...(password ? { password: pin } : { pin }), operation: props.operation, verified: true, reason: reason.trim(),
+        });
+        await props.onSettled(document);
+      } else {
+        const grant = await api.staffAccess.approve(id, pin, props.action, props.operation);
+        props.onApproved(grant);
+      }
     } catch (cause) {
       setError(cause instanceof ApiError && cause.status === 429 ? t("login.attempts")
-        : cause instanceof ApiError && cause.status === 422 ? (cause.fields?.pin ? t("staff.wrongPin") : t("approval.detailsChanged"))
-          : t("login.offline"));
+        : cause instanceof ApiError && cause.status === 422 ? (cause.fields?.pin || cause.fields?.password ? t(password ? "access.ownerWrong" : "staff.wrongPin") : t("approval.detailsChanged"))
+          : t(settlement ? "access.notPosted" : "login.offline"));
     } finally {
       setPin("");
       setPending(false);
@@ -56,11 +78,11 @@ export function ManagerApprovalDialog({ action, operation, summary, onClose, onA
         <DialogTitle className="flex items-center gap-2"><ShieldCheck className="size-5" />{t("approval.title")}</DialogTitle>
         <DialogDescription className="max-h-[34dvh] overflow-y-auto whitespace-pre-line break-words text-base font-semibold text-foreground">{summary}</DialogDescription>
       </DialogHeader>
-      {!staff.isSuccess ? <QueryState query={staff} /> : !approvers.length ? <div className="grid gap-3">
+      {!staff.isSuccess ? <QueryState query={staff} /> : !approvers.length && !password ? <div className="grid gap-3">
         <p role="status">{t("approval.none")}</p>
         <Button variant="outline" onClick={() => void staff.refetch()}>{t("common.retry")}</Button>
       </div> : <>
-        {approvers.length === 1 ? <p>{t("approval.manager")} · <bdi className="font-semibold">{approvers[0].name}</bdi> · <bdi>{approvers[0].username}</bdi></p>
+        {password ? <p>{t("access.ownerProof")}</p> : approvers.length === 1 ? <p>{t("approval.manager")} · <bdi className="font-semibold">{approvers[0].name}</bdi> · <bdi>{approvers[0].username}</bdi></p>
           : <div className="space-y-2">
             <Label htmlFor="manager-choice">{t("approval.manager")}</Label>
             <Select value={selected} disabled={pending} onValueChange={value => { select(value); setPin(""); setError(""); }}>
@@ -70,14 +92,28 @@ export function ManagerApprovalDialog({ action, operation, summary, onClose, onA
               </SelectContent>
             </Select>
           </div>}
+        {ownAccount && approvers.length > 0 && <Button disabled={pending} variant="link"
+          onClick={() => { setOwnerPassword(!owner); setPin(""); setError(""); }}>{t(password ? "staff.pin" : "access.ownerPassword")}</Button>}
+        {settlement && <>
+          <div className="space-y-2">
+            <Label htmlFor="settlement-reason">{t("access.reason")}</Label>
+            <Input id="settlement-reason" maxLength={500} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
+          </div>
+          <Label className="flex cursor-pointer items-start gap-3 leading-relaxed">
+            <Checkbox checked={checked} onCheckedChange={value => setChecked(value === true)} disabled={pending} className="mt-0.5 size-5" />
+            {t(props.operation.path === "orders" || (props.operation.path.endsWith("/payments") && (props.operation.body as { method?: string }).method === "cash")
+              ? "access.attest" : "access.terminalVerified")}
+          </Label>
+        </>}
         <div className="space-y-2">
-          <Label htmlFor="approval-pin">{t("staff.pin")}</Label>
-          <Input id="approval-pin" value={pin} disabled={pending || !id} type="password" inputMode="numeric" autoComplete="off"
-            className="h-14 text-center text-2xl" dir="ltr" aria-invalid={!!error || (!!pin && !/^[0-9]{1,6}$/.test(pin))}
-            onChange={event => { setPin(toWesternDigits(event.target.value)); setError(""); }} />
-          {(error || (!!pin && !/^[0-9]{1,6}$/.test(pin))) && <p role="alert" className="text-sm text-destructive">{error || t("staff.pinLength")}</p>}
+          <Label htmlFor="approval-pin">{t(password ? "access.ownerPassword" : "staff.pin")}</Label>
+          <Input id="approval-pin" value={pin} disabled={pending || !id} type="password" inputMode={password ? "text" : "numeric"} autoComplete="off"
+            className="h-14 text-center text-2xl" dir="ltr" aria-invalid={!!error || (!password && !!pin && !/^[0-9]{1,6}$/.test(pin))}
+            onChange={event => { setPin(password ? event.target.value : toWesternDigits(event.target.value)); setError(""); }} />
+          {(error || (!password && !!pin && !/^[0-9]{1,6}$/.test(pin))) && <p role="alert" className="text-sm text-destructive">{error || t("staff.pinLength")}</p>}
         </div>
-        <Button size="lg" disabled={!id || !valid || pending} onClick={submit}>{t(pending ? "common.loading" : "approval.authorize")}</Button>
+        <Button size="lg" className="h-auto min-h-11 whitespace-normal" data-testid={settlement ? "approve-verified" : undefined}
+          disabled={!id || !valid || pending} onClick={submit}>{t(pending ? "common.loading" : settlement ? "access.record" : "approval.authorize")}</Button>
       </>}
     </DialogContent>
   </Dialog>;

@@ -19,7 +19,7 @@ function initialState(scope: string) {
 
 export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined, onCompleted: (order: Order, clear: boolean) => void, onSettled: () => void) {
   const qc = useQueryClient();
-  const { register, refreshSession } = useAuth();
+  const { register, restricted, refreshSession } = useAuth();
   const { refresh } = useStore();
   const { t } = useI18n();
   const [state, setState] = useState(() => initialState(scope));
@@ -177,6 +177,10 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
           ...buildPosOrderInput(cart!, userId, sessionId!, cart?.commandId), expectedRegisterId: register?.id ?? null,
         });
         checked.current = "";
+        if (restricted) {
+          setState(initialState(scope));
+          return;
+        }
         await send(command, approvalToken);
       };
       if (navigator.locks) await navigator.locks.request(pendingKey(scope), execute);
@@ -196,5 +200,9 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     submit: (cart: PosCartSnapshot, token?: string) => void run(cart, token),
     check: () => pending && void lookup(pending),
     retry: () => void run(),
+    settle: async (saved: PendingCheckout, posted: Order) => {
+      if (saved.cashSessionId !== posted.cashSessionId || saved.cashierId !== posted.cashierId) throw new Error("Check the original ticket");
+      await finish(saved, posted, true);
+    },
   };
 }

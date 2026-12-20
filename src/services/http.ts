@@ -1,3 +1,4 @@
+import type { SubscriptionAccess } from "@/types";
 import { runtimeConfig } from "@/config/env";
 import { authTokens, type AuthScope } from "@/services/authTokens";
 import { remoteWritesAllowed, reportApiReachability } from "@/services/networkStatus";
@@ -5,6 +6,7 @@ import { remoteWritesAllowed, reportApiReachability } from "@/services/networkSt
 export interface ApiErrorBody {
   error?: {
     code?: string;
+    access?: SubscriptionAccess;
     message?: string;
     fields?: Record<string, string[]>;
   };
@@ -89,6 +91,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
   if (!response.ok) {
     const body = (payload || {}) as ApiErrorBody;
+    if (reason === "subscription_restricted" && options.auth === "merchant" && body.error?.access?.mode === "restricted"
+      && headers.get("Authorization") === "Bearer " + authTokens.get("merchant")) {
+      window.dispatchEvent(new CustomEvent("pos:subscription", { detail: body.error.access }));
+    }
     throw new ApiError(
       response.status,
       body.error?.code || "API_ERROR",

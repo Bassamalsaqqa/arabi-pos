@@ -1,6 +1,7 @@
 import { Ban, Printer, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
+import { useAuth } from "@/app/AuthProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { OrderStatus, ReceiptRow } from "@/types";
@@ -19,11 +20,12 @@ export function ReceiptList({ rows, sessionId, choose, zone, showMatch }: {
   showMatch: boolean;
 }) {
   const { t, locale } = useI18n();
+  const { restricted } = useAuth();
   const money = useMoney();
   return <ul className="divide-y rounded-2xl border bg-card">
     {rows.map(row => {
       const returned = !!row.refundOfOrderId;
-      const canReturn = !returned && ["completed", "partially_refunded"].includes(row.status);
+      const canReturn = !restricted && !returned && ["completed", "partially_refunded"].includes(row.status);
       const canVoid = canReturn && row.status === "completed" && !!sessionId && row.cashSessionId === sessionId;
       const remainder = (Math.round(row.total * 100) - Math.round((row.refundedAmount ?? 0) * 100)) / 100;
       return <li key={row.id} className="flex flex-col gap-1 p-3 sm:px-5 lg:flex-row lg:items-center lg:gap-6">
