@@ -11,7 +11,7 @@ class HeldOrderItem extends Model
     use HasUlids;
 
     protected $fillable = [
-        'held_order_id', 'product_id', 'scanned_codes', 'chosen_codes', 'name_ar', 'stock_tracked', 'unit', 'position', 'name', 'unit_price',
+        'held_order_id', 'product_id', 'sku_snapshot', 'barcode_snapshot', 'scanned_codes', 'chosen_codes', 'name_ar', 'stock_tracked', 'unit', 'position', 'name', 'unit_price',
         'unit_cost_snapshot', 'quantity', 'line_total', 'line_discount',
         'order_discount_share', 'discount_type', 'discount_value',
         'discount_reason_code', 'discount_reason_note',

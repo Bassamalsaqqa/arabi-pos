@@ -230,6 +230,7 @@ class ProductController extends Controller
             $copy->barcode = null;
             $copy->stock_qty = 0;
             $copy->stock_version = 0;
+            $copy->active = false;
             $copy->menu_visible = false;
             $copy->save();
             $copy->modifierGroups()->sync($source->modifierGroups->pluck('id'));

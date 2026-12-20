@@ -50,6 +50,29 @@ class PosCheckoutApiTest extends TestCase
         $this->assertDatabaseHas('order_items', ['order_id' => $order['id'], 'name' => $product->name, 'unit_price' => 10, 'unit_cost_snapshot' => 4, 'line_total' => 20]);
     }
 
+    public function test_codes_follow_the_sold_line_through_renaming_archiving_and_a_partial_return(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $product->update(['sku' => 'MILK-01', 'barcode' => '000015']);
+        $session = $this->openSession($token);
+        $payload = $this->orderPayload($session['id'], $product, 'cash');
+        $payload['items'][0] += ['sku' => 'Not from catalog', 'barcode' => 'wrong'];
+        $order = $this->withToken($token)->withHeader('Idempotency-Key', 'old-code')->postJson('/api/v1/orders', $payload)
+            ->assertCreated()->assertJsonPath('data.items.0.sku', 'MILK-01')->assertJsonPath('data.items.0.barcode', '000015')->json('data');
+        $product->update(['name' => 'New milk', 'sku' => 'NEW', 'barcode' => '001234', 'active' => false]);
+        $this->getJson('/api/v1/orders/'.$order['id'])->assertOk()
+            ->assertJsonPath('data.items.0.sku', 'MILK-01')->assertJsonPath('data.items.0.barcode', '000015');
+        $refund = $this->quotedRefund([
+            'cashSessionId' => $session['id'], 'originalOrderId' => $order['id'],
+            'lines' => [['orderItemId' => $order['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+            'mode' => 'refund', 'reasonCode' => 'changed_mind', 'refundMethod' => 'cash',
+        ]);
+        $this->withHeader('Idempotency-Key', 'return-old-code')->postJson('/api/v1/orders/refunds', $refund)
+            ->assertCreated()->assertJsonPath('data.items.0.sku', 'MILK-01')
+            ->assertJsonPath('data.items.0.barcode', '000015');
+        $this->assertEquals(9, $product->fresh()->stock_qty);
+    }
+
     public function test_idempotent_retry_returns_same_order_and_rejects_key_reuse(): void
     {
         [, , $token, $product] = $this->fixture();

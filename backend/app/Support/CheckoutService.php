@@ -167,7 +167,7 @@ class CheckoutService
         }
 
         // Keep each query below the 999-parameter limit on older SQLite builds.
-        foreach (array_chunk($items, 40) as $lines) {
+        foreach (array_chunk($items, 35) as $lines) {
             DB::table('order_items')->insert($lines);
         }
         foreach (array_chunk($modifiers, 100) as $rows) {
@@ -248,6 +248,7 @@ class CheckoutService
                 'category_id_snapshot' => $product->category_id,
                 'category_name_snapshot' => $product->category?->name,
                 'name' => $product->name, 'name_ar' => $product->name_ar,
+                'sku_snapshot' => $product->sku, 'barcode_snapshot' => $product->barcode,
                 'unit' => $product->unit, 'position' => count($snapshots), 'stock_tracked' => $product->track_stock,
                 'unit_price' => $product->price, 'unit_cost_snapshot' => $product->cost,
                 'quantity' => $quantity, 'line_total' => Money::decimal($lineCents),

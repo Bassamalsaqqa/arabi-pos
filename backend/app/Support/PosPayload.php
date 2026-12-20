@@ -109,6 +109,7 @@ class PosPayload
             'cashSessionId' => $order->cash_session_id, 'cashierId' => $order->cashier_id,
             'items' => $order->items->map(fn ($item) => [
                 'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name, 'nameAr' => $item->name_ar, 'unit' => $item->unit,
+                'sku' => $item->sku_snapshot, 'barcode' => $item->barcode_snapshot,
                 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
                 'discountShare' => $item->discount_share, 'lineTotal' => $item->line_total, 'refundOfOrderItemId' => $item->refund_of_order_item_id,
                 'returnDisposition' => $item->return_disposition,
@@ -151,6 +152,7 @@ class PosPayload
             'customerId' => $order->customer_id, 'paymentMethod' => $order->payment_method,
             'items' => $order->items->map(fn ($item) => [
                 'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name, 'nameAr' => $item->name_ar, 'unit' => $item->unit,
+                'sku' => $item->sku_snapshot, 'barcode' => $item->barcode_snapshot,
                 'scannedCodes' => $item->scanned_codes, 'chosenCodes' => $item->chosen_codes, 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
                 'lineTotal' => $item->line_total,
                 'lineDiscount' => $item->line_discount,

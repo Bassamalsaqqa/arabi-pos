@@ -307,7 +307,7 @@ class CatalogInventoryApiTest extends TestCase
         $this->getJson($path)->assertOk()->assertJsonPath('data.0.balanceAfter', 3);
         $this->assertDatabaseCount('stock_movements', 2);
         $this->withHeader('Idempotency-Key', 'copy')->postJson('/api/v1/products/'.$product['id'].'/duplicate')->assertCreated()
-            ->assertJsonPath('data.stockQty', 0)->assertJsonPath('data.sku', null);
+            ->assertJsonPath('data.stockQty', 0)->assertJsonPath('data.sku', null)->assertJsonPath('data.active', false);
         $this->postJson('/api/v1/products/'.$product['id'].'/duplicate')->assertOk();
         $this->assertDatabaseCount('products', 2);
     }

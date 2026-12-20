@@ -89,6 +89,7 @@ class OrderReversalService
                 $lineCents = $line['amountCents'];
                 $item = $refund->items()->create([
                     'product_id' => $source->product_id,
+                    'sku_snapshot' => $source->sku_snapshot, 'barcode_snapshot' => $source->barcode_snapshot,
                     'category_id_snapshot' => $source->category_id_snapshot,
                     'category_name_snapshot' => $source->category_name_snapshot,
                     'name_ar' => $source->name_ar, 'unit' => $source->unit,

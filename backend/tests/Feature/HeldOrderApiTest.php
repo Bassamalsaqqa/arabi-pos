@@ -40,6 +40,7 @@ class HeldOrderApiTest extends TestCase
     public function test_held_order_persists_snapshot_without_financial_or_stock_effects(): void
     {
         [$store, , $token, $product] = $this->fixture('held-shop');
+        $product->update(['sku' => 'COF-04', 'barcode' => '000015']);
         $customer = Customer::create(['store_id' => $store->id, 'name' => 'Customer', 'total_debt' => 0]);
 
         $held = $this->withToken($token)->withHeader('Idempotency-Key', 'hold')->postJson('/api/v1/held-orders', [
@@ -51,6 +52,7 @@ class HeldOrderApiTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('data.status', 'active')
             ->assertJsonPath('data.items.0.name', 'Coffee')
+            ->assertJsonPath('data.items.0.sku', 'COF-04')->assertJsonPath('data.items.0.barcode', '000015')
             ->assertJsonPath('data.items.0.unitPrice', 10)
             ->assertJsonPath('data.subtotal', 20)
             ->assertJsonPath('data.discount', 2)
