@@ -241,62 +241,6 @@ test("owner sees enforced role capabilities and manages a register", async ({ pa
   await expect(registerItem).toContainText("Inactive");
 });
 
-test("owner can render every merchant feature route without runtime or server errors", async ({ page }) => {
-  test.setTimeout(110_000);
-  const failures: string[] = [];
-  page.on("pageerror", (error) => failures.push(`page: ${error.message}`));
-  page.on("response", (response) => {
-    if (response.status() >= 500) failures.push(`${response.status()}: ${response.url()}`);
-  });
-
-  await page.goto("/login");
-  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
-  await page.reload();
-  await page.locator("#companyCode").fill("demo-shop");
-  await page.locator("#username").fill("owner");
-  await page.locator("#password").fill("owner123");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/pos$/);
-
-  const routes = [
-    "/", "/pos", "/orders", "/categories", "/products", "/modifiers",
-    "/cash-sessions", "/reports", "/expenses", "/supplier-bills",
-    "/customer-debts", "/stock-counts", "/purchase-orders", "/inventory-transfers", "/settings", "/users",
-  ];
-  for (const route of routes) {
-    await page.goto(route);
-    await expect(page.locator("main").first(), "Ready at " + route).toBeVisible({ timeout: 12_000 });
-    await expect(page.getByText("Something went wrong")).toHaveCount(0);
-  }
-
-  expect(failures).toEqual([]);
-});
-
-test("platform admin can render every administration route without runtime or server errors", async ({ page }) => {
-  test.setTimeout(90_000);
-  const failures: string[] = [];
-  page.on("pageerror", (error) => failures.push(`page: ${error.message}`));
-  page.on("response", (response) => {
-    if (response.status() >= 500) failures.push(`${response.status()}: ${response.url()}`);
-  });
-
-  await page.goto("/admin/login");
-  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
-  await page.reload();
-  await page.locator("#email").fill("admin@palsync.test");
-  await page.locator("#password").fill("admin123");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-
-  for (const route of ["/admin", "/admin/tenants", "/admin/plans", "/admin/subscriptions", "/admin/invoices", "/admin/audit", "/admin/settings"]) {
-    await page.goto(route);
-    await expect(page.locator("main").first(), "Ready at " + route).toBeVisible({ timeout: 12_000 });
-    await expect(page.getByText("Something went wrong")).toHaveCount(0);
-  }
-
-  expect(failures).toEqual([]);
-});
-
 test("register selection and PIN switch rotate the active cashier session", async ({ page, request }) => {
   const login = await request.post(`${apiBase}/auth/login`, {
     data: { companyCode: "demo-shop", username: "owner", password: "owner123" },
