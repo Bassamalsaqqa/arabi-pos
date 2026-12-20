@@ -11,6 +11,12 @@ use Illuminate\Validation\ValidationException;
 
 class CustomerAccountService
 {
+    public function totals(Store $store): object
+    {
+        return $store->customers()->selectRaw('COUNT(*) AS customers, SUM(total_debt) AS debt, SUM(store_credit_balance) AS credit,
+            COUNT(CASE WHEN total_debt > 0 THEN 1 END) AS debtors')->toBase()->first();
+    }
+
     /**
      * Allocate payments against the oldest charges and return outstanding aging.
      *

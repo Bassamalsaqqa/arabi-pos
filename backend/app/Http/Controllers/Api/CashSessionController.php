@@ -66,7 +66,7 @@ class CashSessionController extends Controller
             $this->ledger->record(
                 $session, 'opening_float', (float) $session->opening_float,
                 'cash_session', $session->id, $request->user(),
-                registerId: $register?->id,
+                registerId: $register?->id, currency: $store->currency,
             );
 
             return [$session, true];

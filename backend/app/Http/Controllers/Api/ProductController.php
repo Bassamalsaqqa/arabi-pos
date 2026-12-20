@@ -87,8 +87,8 @@ class ProductController extends Controller
     public function lowStock(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $products = $store->products()->with('modifierGroups:id')->where('active', true)->where('track_stock', true)
-            ->whereColumn('stock_qty', '<=', 'low_stock_threshold')->orderBy('stock_qty')->get();
+        $products = $store->products()->with('modifierGroups:id')->where('active', true)
+            ->lowStock()->orderBy('stock_qty')->orderBy('id')->get();
 
         return response()->json(['data' => $products->map(CatalogPayload::product(...))->values()]);
     }
@@ -398,7 +398,7 @@ class ProductController extends Controller
             $query->where('active', true);
         }
         if ($request->boolean('lowStock')) {
-            $query->where('track_stock', true)->whereColumn('stock_qty', '<=', 'low_stock_threshold');
+            $query->lowStock();
         }
     }
 }

@@ -35,7 +35,7 @@ final class StoreDefaults
             'receipt' => ['enabled' => true, 'autoPrint' => false, 'paperWidth' => '80mm', 'includeLogo' => true, 'includeTaxNumber' => true, 'includeAddress' => true, 'includePhone' => true, 'includeCashier' => true, 'footerNote' => '', 'placeholder' => ''],
             'roles' => ['enabled' => false, 'placeholder' => ''],
             'presets' => ['enabled' => true, 'businessTypes' => [], 'categories' => []],
-            'operations' => ['operatingMode' => 'hybrid', 'inventoryMode' => 'both', 'inputMode' => 'hybrid', 'permissionMode' => 'cashier_self_service'],
+            'operations' => ['ownerQuestions' => false, 'operatingMode' => 'hybrid', 'inventoryMode' => 'both', 'inputMode' => 'hybrid', 'permissionMode' => 'cashier_self_service'],
             'discounts' => ['cashierMaxPercent' => 10],
             'cashControl' => [
                 'blindClose' => false,

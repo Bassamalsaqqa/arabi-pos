@@ -25,7 +25,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('api', function (Request $request): Limit {
             $identity = $request->user()?->getAuthIdentifier();
 
-            return Limit::perMinute(180)->by($identity ? "user:$identity" : "ip:{$request->ip()}");
+            $key = $identity ? "user:$identity" : "ip:{$request->ip()}";
+
+            // Even rejected or malformed questions must leave the selling allowance intact.
+            return Limit::perMinute(180)->by($request->routeIs('shop.questions') ? "questions:$key" : $key);
         });
         RateLimiter::for('public-menu', fn (Request $request): Limit => Limit::perMinute(60)->by("menu:{$request->ip()}"));
     }

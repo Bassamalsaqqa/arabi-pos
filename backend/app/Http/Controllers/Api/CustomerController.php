@@ -124,8 +124,7 @@ class CustomerController extends Controller
     public function balances(Request $request, Store $store, CustomerAccountService $accounts): JsonResponse
     {
         abort_unless($request->user()->tokenCan('reports.read'), 403);
-        $totals = $store->customers()->selectRaw('COUNT(*) AS customers, SUM(total_debt) AS debt, SUM(store_credit_balance) AS credit,
-            COUNT(CASE WHEN total_debt > 0 THEN 1 END) AS debtors')->first();
+        $totals = $accounts->totals($store);
 
         return response()->json(['data' => [
             'debt' => round((float) $totals->debt, 2), 'credit' => round((float) $totals->credit, 2),

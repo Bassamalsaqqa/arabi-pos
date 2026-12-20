@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,6 +25,11 @@ class Product extends Model
             'price' => 'float', 'cost' => 'float', 'active' => 'boolean', 'menu_visible' => 'boolean', 'menu_sort_order' => 'integer', 'sold_out' => 'boolean', 'track_stock' => 'boolean',
             'stock_version' => 'integer', 'stock_qty' => 'float', 'low_stock_threshold' => 'float', 'recipe' => 'array',
         ];
+    }
+
+    public function scopeLowStock(Builder $query): void
+    {
+        $query->where('track_stock', true)->whereColumn('stock_qty', '<=', 'low_stock_threshold');
     }
 
     public function store(): BelongsTo

@@ -74,7 +74,7 @@ class StoreController extends Controller
 
         return response()->json(['data' => [
             'settings' => $settings,
-            'currencyLocked' => $this->hasPostings($store),
+            'currencyLocked' => $this->hasPostings($store), 'questionsAvailable' => config('app.owner_questions'),
             'revision' => $this->revision($settings),
         ]])->header('Cache-Control', 'private, no-store');
     }
@@ -145,7 +145,8 @@ class StoreController extends Controller
             'settings.presets.businessTypes.*' => ['required', 'string', 'distinct', 'max:80'],
             'settings.presets.categories' => ['present', 'array', 'max:60'],
             'settings.presets.categories.*' => ['required', 'string', 'distinct', 'max:80'],
-            'settings.operations' => ['required', 'array:operatingMode,inventoryMode,inputMode,permissionMode'],
+            'settings.operations' => ['required', 'array:operatingMode,inventoryMode,inputMode,permissionMode,ownerQuestions'],
+            'settings.operations.ownerQuestions' => ['sometimes', 'boolean'],
             'settings.operations.operatingMode' => ['required', 'in:retail,food_service,hybrid'],
             'settings.operations.inventoryMode' => ['required', 'in:simple_stock,recipe_ingredients,both'],
             'settings.operations.inputMode' => ['required', 'in:touch_first,barcode_first,keyboard_mouse,hybrid'],
@@ -161,7 +162,9 @@ class StoreController extends Controller
 
         return DB::transaction(function () use ($request, $validated) {
             $store = Store::whereKey($request->attributes->get('store')->id)->lockForUpdate()->firstOrFail();
-            $settings = StoreDefaults::resolved($store, $validated['settings']);
+            $values = $validated['settings'];
+            $values['operations']['ownerQuestions'] = (bool) ($values['operations']['ownerQuestions'] ?? data_get($store->settings, 'operations.ownerQuestions', false));
+            $settings = StoreDefaults::resolved($store, $values);
             if (isset($validated['revision'])) {
                 $current = StoreDefaults::resolved($store);
                 if ($this->revision($settings) === $this->revision($current)) {
@@ -206,7 +209,7 @@ class StoreController extends Controller
             'phone' => $store->phone, 'address' => $store->address,
             'taxNumber' => $store->tax_number, 'businessType' => $store->business_type,
             'logoUrl' => $store->logo_url,
-            'settings' => StoreDefaults::resolved($store),
+            'settings' => StoreDefaults::resolved($store), 'questionsAvailable' => config('app.owner_questions'),
         ];
     }
 }

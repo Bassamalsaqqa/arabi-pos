@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\RegisterController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SettlementController;
+use App\Http\Controllers\Api\ShopQuestionController;
 use App\Http\Controllers\Api\StaffAccessController;
 use App\Http\Controllers\Api\StockCountController;
 use App\Http\Controllers\Api\StoreController;
@@ -102,6 +103,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/auth/stores', [AuthController::class, 'stores']);
         Route::post('/auth/select-store', [AuthController::class, 'selectStore']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
+
+        // Read-only like the reports below. Keep free text out of URLs and off the sale lock.
+        Route::post('/reports/questions', ShopQuestionController::class)->middleware('store.context')->name('shop.questions');
 
         Route::middleware(['store.context', EnsureSubscriptionAccess::class])->group(function (): void {
             Route::get('/store', [StoreController::class, 'show']);

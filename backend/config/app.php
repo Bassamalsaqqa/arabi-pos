@@ -28,6 +28,8 @@ return [
 
     'env' => env('APP_ENV', 'production'),
 
+    'owner_questions' => env('POS_OWNER_QUESTIONS', true) === true,
+
     /*
     |--------------------------------------------------------------------------
     | Application Debug Mode
