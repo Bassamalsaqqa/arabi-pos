@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CatalogPayload;
+use App\Support\Money;
 use App\Support\StockService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -297,15 +298,15 @@ class ProductController extends Controller
             'name' => [$sometimes, 'string', 'max:160'], 'nameAr' => ['nullable', 'string', 'max:160'],
             'description' => ['nullable', 'string', 'max:2000'], 'descriptionAr' => ['nullable', 'string', 'max:2000'],
             'categoryId' => [$sometimes, 'string'],
-            'price' => [$sometimes, 'numeric', 'min:0', 'max:9999999999.99'], 'cost' => ['nullable', 'numeric', 'min:0'],
+            'price' => [$sometimes, 'numeric', Money::AMOUNT, 'min:0', 'max:9999999999.99'], 'cost' => ['nullable', 'numeric', Money::AMOUNT, 'min:0'],
             'sku' => ['nullable', 'string', 'max:80', Rule::unique('products')->where('store_id', $store->id)->ignore($product?->id)],
             'barcode' => ['nullable', 'string', 'max:80', Rule::unique('products')->where('store_id', $store->id)->ignore($product?->id)],
             'imageUrl' => ['nullable', 'string', 'max:500'], 'active' => ['sometimes', 'boolean'],
             'menuVisible' => ['sometimes', 'boolean'], 'menuSortOrder' => ['sometimes', 'integer'],
             'soldOut' => ['sometimes', 'boolean'],
             'modifierGroupIds' => ['sometimes', 'array'], 'modifierGroupIds.*' => ['string'],
-            'trackStock' => ['sometimes', 'boolean'], 'stockQty' => ['sometimes', 'numeric'],
-            'lowStockThreshold' => ['sometimes', 'numeric', 'min:0'],
+            'trackStock' => ['sometimes', 'boolean'], 'stockQty' => ['sometimes', 'numeric', Money::QUANTITY],
+            'lowStockThreshold' => ['sometimes', 'numeric', Money::QUANTITY, 'min:0'],
             'unit' => ['sometimes', Rule::in(['piece', 'box', 'kg', 'liter'])],
             'productType' => ['sometimes', Rule::in(['retail_item', 'prepared_item', 'service'])],
             'recipe' => ['nullable', 'array'],

@@ -22,7 +22,7 @@ export const remoteProductsApi = {
   }),
   duplicate: (id: string) => apiRequest<Product>(`products/${id}/duplicate`, { method: "POST", auth: "merchant" }),
   update: (id: string, patch: Partial<Product>) => apiRequest<Product>(`products/${id}`, {
-    method: "PATCH", body: patch, auth: "merchant",
+    method: "PATCH", body: "cost" in patch ? { ...patch, cost: patch.cost ?? null } : patch, auth: "merchant",
   }),
   archive: (id: string) => apiRequest<Product>(`products/${id}/archive`, { method: "POST", auth: "merchant" }),
   restore: (id: string) => apiRequest<Product>(`products/${id}/restore`, { method: "POST", auth: "merchant" }),

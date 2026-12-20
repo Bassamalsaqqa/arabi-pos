@@ -9,6 +9,7 @@ use App\Models\CashSession;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CashDrawerLedger;
+use App\Support\Money;
 use App\Support\PosPayload;
 use App\Support\RegisterContext;
 use App\Support\StoreDefaults;
@@ -41,7 +42,7 @@ class CashSessionController extends Controller
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $register = RegisterContext::requireIfConfigured($request, $store);
-        $data = $request->validate(['openingFloat' => ['required', 'numeric', 'min:0'], 'notes' => ['nullable', 'string', 'max:2000']]);
+        $data = $request->validate(['openingFloat' => ['required', 'numeric', Money::AMOUNT, 'min:0'], 'notes' => ['nullable', 'string', 'max:2000']]);
         $session = DB::transaction(function () use ($store, $request, $data, $register): CashSession {
             Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             if ($store->cashSessions()->where('status', 'open')->exists()) {
@@ -90,7 +91,7 @@ class CashSessionController extends Controller
         }
         $data = $request->validate([
             'type' => ['required', Rule::in(['pay_in', 'pay_out', 'safe_drop', 'correction'])],
-            'amount' => ['required', 'numeric', 'gt:0'],
+            'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'],
             'direction' => ['nullable', Rule::in(['in', 'out'])],
             'reasonCode' => ['required', 'string', 'max:80'],
             'reasonNote' => ['nullable', 'string', 'max:500'],
@@ -142,7 +143,7 @@ class CashSessionController extends Controller
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         RegisterContext::requireIfConfigured($request, $store);
         $data = $request->validate([
-            'closingAmount' => ['nullable', 'numeric', 'min:0', 'required_without:denominations'],
+            'closingAmount' => ['nullable', 'numeric', Money::AMOUNT, 'min:0', 'required_without:denominations'],
             'denominations' => ['nullable', 'array', 'min:1', 'required_without:closingAmount'],
             'denominations.*.value' => ['required_with:denominations', 'numeric', 'gt:0'],
             'denominations.*.count' => ['required_with:denominations', 'integer', 'min:0'],

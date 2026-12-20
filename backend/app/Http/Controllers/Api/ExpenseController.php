@@ -8,6 +8,7 @@ use App\Models\CashSession;
 use App\Models\Expense;
 use App\Models\Store;
 use App\Support\CashDrawerLedger;
+use App\Support\Money;
 use App\Support\StoreTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,7 +33,7 @@ class ExpenseController extends Controller
         abort_unless($request->user()->tokenCan('expenses.write'), 403);
         $data = $request->validate([
             'category' => ['required', 'string', 'max:120'],
-            'amount' => ['required', 'numeric', 'gt:0'],
+            'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'],
             'paymentMethod' => ['required', Rule::in(['cash', 'card', 'transfer', 'other'])],
             'cashSessionId' => ['nullable', 'string'],
             'note' => ['nullable', 'string', 'max:2000'],

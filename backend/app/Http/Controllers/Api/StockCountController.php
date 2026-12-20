@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\StockCount;
 use App\Models\Store;
 use App\Support\ApprovalService;
+use App\Support\Money;
 use App\Support\StockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -59,7 +60,7 @@ class StockCountController extends Controller
     public function updateItem(Request $request, Store $store, string $countId, string $itemId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('inventory.read'), 403);
-        $data = $request->validate(['countedQuantity' => ['required', 'numeric', 'min:0']]);
+        $data = $request->validate(['countedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0']]);
         $count = DB::transaction(function () use ($store, $countId, $itemId, $data) {
             $count = $store->stockCounts()->whereKey($countId)->lockForUpdate()->firstOrFail();
             abort_unless($count->status === 'counting', 409, 'Stock count is no longer editable.');

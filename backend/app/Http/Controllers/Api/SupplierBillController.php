@@ -10,6 +10,7 @@ use App\Models\Supplier;
 use App\Models\SupplierBill;
 use App\Models\SupplierBillPayment;
 use App\Support\CashDrawerLedger;
+use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,7 +65,7 @@ class SupplierBillController extends Controller
         abort_unless($request->user()->tokenCan('bills.pay'), 403);
         $data = $request->validate([
             'supplierId' => ['required', 'string'], 'invoiceNumber' => ['nullable', 'string', 'max:120'],
-            'totalAmount' => ['required', 'numeric', 'gt:0'], 'dueDate' => ['nullable', 'date_format:Y-m-d'],
+            'totalAmount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'dueDate' => ['nullable', 'date_format:Y-m-d'],
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
         $supplier = $store->suppliers()->whereKey($data['supplierId'])->firstOrFail();
@@ -90,7 +91,7 @@ class SupplierBillController extends Controller
             throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
         }
         $data = $request->validate([
-            'amount' => ['required', 'numeric', 'gt:0'], 'method' => ['required', Rule::in(['cash', 'card', 'transfer'])],
+            'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'method' => ['required', Rule::in(['cash', 'card', 'transfer'])],
             'cashSessionId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
         ]);
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));

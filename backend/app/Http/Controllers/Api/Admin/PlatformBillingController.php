@@ -8,6 +8,7 @@ use App\Models\PlatformInvoice;
 use App\Models\PlatformPlan;
 use App\Models\PlatformSubscription;
 use App\Models\Tenant;
+use App\Support\Money;
 use App\Support\PlatformBillingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -39,7 +40,7 @@ class PlatformBillingController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:80'], 'nameAr' => ['sometimes', 'string', 'max:80'],
             'description' => ['sometimes', 'string', 'max:240'], 'descriptionAr' => ['sometimes', 'string', 'max:240'],
-            'monthlyPrice' => ['sometimes', 'numeric', 'min:0'], 'yearlyPrice' => ['sometimes', 'numeric', 'min:0'],
+            'monthlyPrice' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'yearlyPrice' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
             'currency' => ['sometimes', 'string', 'size:3'], 'maxBranches' => ['sometimes', 'integer', 'min:1'],
             'maxUsers' => ['sometimes', 'integer', 'min:1'], 'maxProducts' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'features' => ['sometimes', 'array'], 'features.*' => ['string', 'max:120'],
@@ -159,7 +160,7 @@ class PlatformBillingController extends Controller
     {
         $data = $request->validate([
             'tenantId' => ['required', 'string'], 'subscriptionId' => ['nullable', 'string'],
-            'amount' => ['required', 'numeric', 'gt:0'], 'currency' => ['nullable', 'string', 'size:3'],
+            'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'currency' => ['nullable', 'string', 'size:3'],
             'periodStart' => ['required', 'date'], 'periodEnd' => ['required', 'date', 'after:periodStart'],
             'dueDate' => ['required', 'date'], 'status' => ['nullable', Rule::in(['draft', 'issued'])],
             'note' => ['nullable', 'string', 'max:2000'],

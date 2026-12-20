@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CheckoutService;
 use App\Support\ControlledDiscounts;
+use App\Support\Money;
 use App\Support\OrderReversalService;
 use App\Support\PosPayload;
 use App\Support\RegisterContext;
@@ -47,7 +48,6 @@ class OrderController extends Controller
         Request $request,
         Store $store,
         CheckoutService $checkout,
-        ControlledDiscounts $discounts,
         ApprovalService $approvals,
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
@@ -58,51 +58,31 @@ class OrderController extends Controller
         }
         $data = $request->validate([
             'cashSessionId' => ['required', 'string'], 'items' => ['required', 'array', 'min:1', 'max:200'],
-            'items.*.productId' => ['required', 'string'], 'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.expectedUnitPrice' => ['sometimes', 'numeric', Money::AMOUNT],
+            'items.*.productId' => ['required', 'string'], 'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
             'items.*.modifiers' => ['sometimes', 'array'], 'items.*.modifiers.*.groupId' => ['required', 'string'],
             'items.*.modifiers.*.optionId' => ['required', 'string'],
+            'items.*.modifiers.*.expectedDelta' => ['sometimes', 'numeric', Money::SIGNED],
             'items.*.discount' => ['nullable', 'array'],
             'items.*.discount.type' => ['required_with:items.*.discount', Rule::in(['fixed', 'percentage'])],
-            'items.*.discount.value' => ['required_with:items.*.discount', 'numeric', 'gt:0'],
+            'items.*.discount.value' => ['required_with:items.*.discount', 'numeric', Money::AMOUNT, 'gt:0'],
             'items.*.discount.reasonCode' => ['required_with:items.*.discount', Rule::in(ControlledDiscounts::REASON_CODES)],
             'items.*.discount.reasonNote' => ['nullable', 'string', 'max:500'],
             'orderDiscount' => ['nullable', 'array'],
             'orderDiscount.type' => ['required_with:orderDiscount', Rule::in(['fixed', 'percentage'])],
-            'orderDiscount.value' => ['required_with:orderDiscount', 'numeric', 'gt:0'],
+            'orderDiscount.value' => ['required_with:orderDiscount', 'numeric', Money::AMOUNT, 'gt:0'],
             'orderDiscount.reasonCode' => ['required_with:orderDiscount', Rule::in(ControlledDiscounts::REASON_CODES)],
             'orderDiscount.reasonNote' => ['nullable', 'string', 'max:500'],
             'payments' => ['required', 'array', 'min:1', 'max:10'],
             'payments.*.method' => ['required', Rule::in(['cash', 'card', 'debt', 'store_credit'])],
-            'payments.*.amount' => ['required', 'numeric', 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', 'min:0'],
-            'payments.*.changeAmount' => ['sometimes', 'numeric', 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
+            'payments.*.amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
+            'payments.*.changeAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
             'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
         ]);
-        [$order, $created] = DB::transaction(function () use (
-            $request,
-            $store,
-            $checkout,
-            $discounts,
-            $approvals,
-            $data,
-            $idempotencyKey,
-        ): array {
-            $discountApproved = $store->orders()->where('idempotency_key', $idempotencyKey)->exists();
-            $discountApprovedByUserId = null;
-            if (! $discountApproved) {
-                [$snapshots, $subtotal] = $checkout->snapshotItems($store, $data['items']);
-                [, , $discountAmount] = $discounts->calculate($snapshots, $data['orderDiscount'] ?? null);
-                if ($discounts->requiresApproval($store, $request->user(), $subtotal, $discountAmount)) {
-                    $grant = $approvals->authorize($request, $store, 'pos.discount', true);
-                    $discountApprovedByUserId = $grant?->approved_by_user_id;
-                    $discountApproved = true;
-                }
-            }
-
-            return $checkout->complete(
-                $store, $request->user(), $data, $idempotencyKey, $discountApproved,
-                $discountApprovedByUserId,
-            );
-        }, 3);
+        [$order, $created] = $checkout->complete(
+            $store, $request->user(), $data, $idempotencyKey,
+            fn () => $approvals->authorize($request, $store, 'pos.discount', true)?->approved_by_user_id,
+        );
 
         return response()->json(['data' => PosPayload::order($order)], $created ? 201 : 200);
     }
@@ -132,7 +112,7 @@ class OrderController extends Controller
             'originalOrderId' => ['required', 'string'], 'cashSessionId' => ['required', 'string'],
             'lines' => ['required', 'array', 'min:1', 'max:200'],
             'lines.*.orderItemId' => ['required', 'string', 'distinct'],
-            'lines.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'lines.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
             'lines.*.disposition' => ['required', Rule::in(['restock', 'damaged', 'waste', 'no_restock'])],
             'refundMethod' => ['required', Rule::in(['cash', 'card', 'debt', 'store_credit'])],
             'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],

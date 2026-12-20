@@ -35,14 +35,18 @@ final class ControlledDiscounts
         $afterLines = $grossSubtotal - $lineDiscountTotal;
         $orderAmount = $this->amount($afterLines, $orderDiscount, 'orderDiscount');
         $allocated = 0;
-        $lastEligible = collect($snapshots)->keys()
-            ->filter(fn (int $index) => Money::cents($snapshots[$index]['line_total']) - Money::cents($snapshots[$index]['line_discount']) > 0)
-            ->last();
-        foreach ($snapshots as $index => &$snapshot) {
+        $eligible = 0;
+        foreach ($snapshots as &$snapshot) {
             $netLine = Money::cents($snapshot['line_total']) - Money::cents($snapshot['line_discount']);
-            $share = $index === $lastEligible
-                ? $orderAmount - $allocated
-                : (int) floor($orderAmount * $netLine / max(1, $afterLines));
+            $eligible += $netLine;
+            // Allocate differences between cumulative targets. The last line
+            // cannot absorb a residual larger than its remaining sale value.
+            $target = $eligible === $afterLines
+                ? $orderAmount
+                : Money::prorate($orderAmount, $eligible, $afterLines);
+            $remaining = $orderAmount - $allocated;
+            $minimum = max(0, $remaining - ($afterLines - $eligible));
+            $share = max($minimum, min($netLine, $remaining, $target - $allocated));
             $snapshot['order_discount_share'] = Money::decimal($share);
             $snapshot['discount_share'] = Money::decimal(Money::cents($snapshot['line_discount']) + $share);
             $allocated += $share;
@@ -83,7 +87,7 @@ final class ControlledDiscounts
         $this->validateSnapshot($discount, $path);
         $value = (float) $discount['value'];
         $amount = $discount['type'] === 'percentage'
-            ? (int) round($baseCents * $value / 100, 0, PHP_ROUND_HALF_UP)
+            ? Money::prorate($baseCents, Money::cents($value), 10000)
             : Money::cents($value);
         if ($amount < 0 || $amount > $baseCents) {
             throw ValidationException::withMessages([$path => ['Discount cannot exceed its eligible amount.']]);

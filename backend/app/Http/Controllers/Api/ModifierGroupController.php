@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ModifierGroup;
 use App\Models\Store;
 use App\Support\CatalogPayload;
+use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -69,7 +70,7 @@ class ModifierGroupController extends Controller
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
         $group = $store->modifierGroups()->whereKey($groupId)->firstOrFail();
-        $data = $request->validate(['name' => ['required', 'string', 'max:120'], 'nameAr' => ['nullable', 'string', 'max:120'], 'priceDelta' => ['required', 'numeric']]);
+        $data = $request->validate(['name' => ['required', 'string', 'max:120'], 'nameAr' => ['nullable', 'string', 'max:120'], 'priceDelta' => ['required', 'numeric', Money::SIGNED]]);
         $option = $group->options()->create(['name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null, 'price_delta' => $data['priceDelta']]);
 
         return response()->json(['data' => CatalogPayload::modifierOption($option)], 201);
@@ -94,7 +95,7 @@ class ModifierGroupController extends Controller
             'selectionType' => [$required, Rule::in(['single', 'multiple'])],
             'required' => [$required, 'boolean'], 'minSelect' => ['nullable', 'integer', 'min:0'],
             'maxSelect' => ['nullable', 'integer', 'min:1'], 'options' => ['sometimes', 'array'],
-            'options.*.name' => ['required', 'string', 'max:120'], 'options.*.nameAr' => ['nullable', 'string', 'max:120'], 'options.*.priceDelta' => ['required', 'numeric'],
+            'options.*.name' => ['required', 'string', 'max:120'], 'options.*.nameAr' => ['nullable', 'string', 'max:120'], 'options.*.priceDelta' => ['required', 'numeric', Money::SIGNED],
         ]);
         if (isset($data['minSelect'], $data['maxSelect']) && $data['minSelect'] > $data['maxSelect']) {
             throw ValidationException::withMessages(['maxSelect' => ['Maximum selections must be at least the minimum.']]);

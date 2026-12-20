@@ -138,6 +138,27 @@ class PosCheckoutApiTest extends TestCase
         $this->withToken($token)->withHeader('Idempotency-Key', 'after-close')->postJson('/api/v1/orders', $this->orderPayload($session['id'], $product, 'card'))->assertUnprocessable();
     }
 
+    public function test_amount_precision_price_changes_and_conflicting_customers_fail_before_writes(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 0.001])->assertUnprocessable();
+        $session = $this->openSession($token);
+        $customer = Customer::create(['store_id' => $store->id, 'name' => 'Customer', 'total_debt' => 0]);
+        foreach (['items.0.quantity' => 2.0001, 'payments.0.amount' => 20.001, 'items.0.expectedUnitPrice' => 9.99] as $field => $value) {
+            $payload = $this->orderPayload($session['id'], $product, 'cash');
+            data_set($payload, $field, $value);
+            $this->withToken($token)->withHeader('Idempotency-Key', 'invalid-'.$field)
+                ->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+        }
+        $payload = $this->orderPayload($session['id'], $product, 'debt');
+        $payload['customerId'] = $customer->id;
+        $payload['payments'][0]['customerId'] = 'other';
+        $this->withToken($token)->withHeader('Idempotency-Key', 'two-customers')
+            ->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertSame(10.0, $product->fresh()->stock_qty);
+    }
+
     private function openSession(string $token): array
     {
         return $this->withToken($token)->postJson('/api/v1/cash-sessions', ['openingFloat' => 100])->assertCreated()->json('data');

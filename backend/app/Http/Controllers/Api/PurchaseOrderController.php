@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\Store;
 use App\Models\SupplierBill;
+use App\Support\Money;
 use App\Support\StockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -102,9 +103,9 @@ class PurchaseOrderController extends Controller
         $key = $this->idempotencyKey($request);
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1'], 'items.*.itemId' => ['required', 'string'],
-            'items.*.acceptedQuantity' => ['required', 'numeric', 'min:0'], 'items.*.damagedQuantity' => ['required', 'numeric', 'min:0'],
-            'items.*.rejectedQuantity' => ['required', 'numeric', 'min:0'], 'items.*.backorderedQuantity' => ['required', 'numeric', 'min:0'],
-            'items.*.unitCost' => ['required', 'numeric', 'min:0'], 'supplierInvoiceNumber' => ['nullable', 'string', 'max:120'],
+            'items.*.acceptedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'], 'items.*.damagedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'],
+            'items.*.rejectedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'], 'items.*.backorderedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'],
+            'items.*.unitCost' => ['required', 'numeric', Money::AMOUNT, 'min:0'], 'supplierInvoiceNumber' => ['nullable', 'string', 'max:120'],
             'createBill' => ['boolean'], 'billDueDate' => ['nullable', 'date_format:Y-m-d'], 'note' => ['nullable', 'string', 'max:2000'],
         ]);
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
@@ -190,7 +191,7 @@ class PurchaseOrderController extends Controller
         $key = $this->idempotencyKey($request);
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:300'], 'items' => ['required', 'array', 'min:1'],
-            'items.*.itemId' => ['required', 'string'], 'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.itemId' => ['required', 'string'], 'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
         ]);
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
         [$order, $created] = DB::transaction(function () use ($request, $store, $orderId, $stock, $key, $data, $hash) {
@@ -237,8 +238,8 @@ class PurchaseOrderController extends Controller
         return $request->validate([
             'supplierId' => ['required', 'string'], 'expectedDate' => ['nullable', 'date_format:Y-m-d'],
             'note' => ['nullable', 'string', 'max:2000'], 'items' => ['required', 'array', 'min:1'],
-            'items.*.productId' => ['required', 'string'], 'items.*.quantity' => ['required', 'numeric', 'gt:0'],
-            'items.*.unitCost' => ['required', 'numeric', 'min:0'],
+            'items.*.productId' => ['required', 'string'], 'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
+            'items.*.unitCost' => ['required', 'numeric', Money::AMOUNT, 'min:0'],
         ]);
     }
 

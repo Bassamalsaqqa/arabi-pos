@@ -7,6 +7,7 @@ use App\Models\BusinessAuditLog;
 use App\Models\InventoryTransfer;
 use App\Models\Product;
 use App\Models\Store;
+use App\Support\Money;
 use App\Support\StockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -126,7 +127,7 @@ class InventoryTransferController extends Controller
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1'],
             'items.*.itemId' => ['required', 'string', 'ulid'],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
@@ -211,7 +212,7 @@ class InventoryTransferController extends Controller
             'note' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.productId' => ['required', 'string', 'ulid'],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
         ]);
     }
 

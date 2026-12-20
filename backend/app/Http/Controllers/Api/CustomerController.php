@@ -107,7 +107,7 @@ class CustomerController extends Controller
         if ($key === '' || strlen($key) > 100) {
             throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
         }
-        $data = $request->validate(['amount' => ['required', 'numeric', 'gt:0'], 'note' => ['nullable', 'string', 'max:2000']]);
+        $data = $request->validate(['amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'note' => ['nullable', 'string', 'max:2000']]);
         $hash = hash('sha256', json_encode(['customerId' => $customerId, ...$data], JSON_THROW_ON_ERROR));
         [$movement, $created] = DB::transaction(function () use ($store, $customerId, $request, $data, $key, $hash): array {
             if ($existing = CustomerDebtMovement::query()->where('store_id', $store->id)->where('idempotency_key', $key)->first()) {
@@ -161,7 +161,7 @@ class CustomerController extends Controller
             'email' => ['nullable', 'email', 'max:190'],
             'address' => ['nullable', 'string', 'max:500'],
             'note' => ['nullable', 'string', 'max:2000'],
-            'creditLimit' => ['nullable', 'numeric', 'min:0'],
+            'creditLimit' => ['nullable', 'numeric', Money::AMOUNT, 'min:0'],
             'paymentTermsDays' => ['required', 'integer', 'min:0', 'max:365'],
         ], [], [
             'creditLimit' => 'credit limit',

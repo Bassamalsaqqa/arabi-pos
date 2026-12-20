@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Support\Money;
 use App\Support\StoreDefaults;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -121,11 +122,11 @@ class StoreController extends Controller
             'settings.operations.inputMode' => ['required', 'in:touch_first,barcode_first,keyboard_mouse,hybrid'],
             'settings.operations.permissionMode' => ['required', 'in:cashier_self_service,manager_pin_optional'],
             'settings.discounts' => ['required', 'array:cashierMaxPercent'],
-            'settings.discounts.cashierMaxPercent' => ['required', 'numeric', 'min:0', 'max:100'],
+            'settings.discounts.cashierMaxPercent' => ['required', 'numeric', Money::AMOUNT, 'min:0', 'max:100'],
             'settings.cashControl' => ['required', 'array:blindClose,denominationCountEnabled,varianceApprovalThreshold,blockCloseWithHeldOrders'],
             'settings.cashControl.blindClose' => ['required', 'boolean'],
             'settings.cashControl.denominationCountEnabled' => ['required', 'boolean'],
-            'settings.cashControl.varianceApprovalThreshold' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
+            'settings.cashControl.varianceApprovalThreshold' => ['required', 'numeric', Money::AMOUNT, 'min:0', 'max:999999999.99'],
             'settings.cashControl.blockCloseWithHeldOrders' => ['required', 'boolean'],
         ]);
         $store = $request->attributes->get('store');

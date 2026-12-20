@@ -5,7 +5,6 @@ namespace App\Support;
 use App\Models\CashSession;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
-use App\Models\Product;
 use App\Models\Store;
 use App\Models\StoreReceiptSequence;
 use App\Models\User;
@@ -27,16 +26,15 @@ class CheckoutService
         User $user,
         array $input,
         string $idempotencyKey,
-        bool $discountApproved = false,
-        ?string $discountApprovedByUserId = null,
+        ?callable $authorizeDiscount = null,
     ): array {
         $hash = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $hash, $discountApproved, $discountApprovedByUserId): array {
-            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $existing = $store->orders()->where('idempotency_key', $idempotencyKey)->first();
+        return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $hash, $authorizeDiscount): array {
+            $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $existing = $store->orders()->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
             if ($existing) {
-                if (! hash_equals($existing->request_hash, $hash)) {
+                if ($existing->cashier_id !== $user->id || ! hash_equals($existing->request_hash, $hash)) {
                     throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different checkout.']]);
                 }
 
@@ -53,8 +51,10 @@ class CheckoutService
                 $itemSnapshots,
                 $input['orderDiscount'] ?? null,
             );
-            if ($this->discounts->requiresApproval($store, $user, $subtotalCents, $discountCents) && ! $discountApproved) {
-                abort(403);
+            $discountApprovedByUserId = null;
+            if ($this->discounts->requiresApproval($store, $user, $subtotalCents, $discountCents)) {
+                $discountApprovedByUserId = $authorizeDiscount ? $authorizeDiscount() : null;
+                abort_unless($discountApprovedByUserId, 403);
             }
             $customer = $this->validatePayments($store, $input['payments'], $totalCents, $input['customerId'] ?? null);
 
@@ -106,7 +106,7 @@ class CheckoutService
 
             $debtCents = collect($input['payments'])->where('method', 'debt')->sum(fn (array $payment) => Money::cents($payment['amount']));
             if ($debtCents > 0 && $customer) {
-                $lockedCustomer = Customer::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
+                $lockedCustomer = Customer::query()->where('store_id', $store->id)->whereKey($customer->id)->lockForUpdate()->firstOrFail();
                 $balanceCents = Money::cents($lockedCustomer->total_debt) + $debtCents;
                 if ($lockedCustomer->credit_limit !== null && $balanceCents > Money::cents($lockedCustomer->credit_limit)) {
                     throw ValidationException::withMessages(['customerId' => ['This sale exceeds the customer credit limit.']]);
@@ -135,15 +135,22 @@ class CheckoutService
     {
         $snapshots = [];
         $subtotal = 0;
+        $products = $store->products()->whereKey(array_unique(array_column($items, 'productId')))
+            ->where('active', true)->where('sold_out', false)
+            ->with(['category', 'modifierGroups.options'])
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         foreach ($items as $index => $inputItem) {
-            $product = Product::query()->where('store_id', $store->id)->whereKey($inputItem['productId'])
-                ->where('active', true)->where('sold_out', false)
-                ->with(['category', 'modifierGroups.options'])->lockForUpdate()->first();
+            $product = $products->get($inputItem['productId']);
             if (! $product) {
                 throw ValidationException::withMessages(["items.$index.productId" => ['Product is unavailable.']]);
             }
 
-            $quantity = round((float) $inputItem['quantity'], 3);
+            if (isset($inputItem['expectedUnitPrice']) && Money::cents($inputItem['expectedUnitPrice']) !== Money::cents($product->price)) {
+                throw ValidationException::withMessages(["items.$index.expectedUnitPrice" => ['Price changed. Review the ticket before taking payment.']]);
+            }
+            $units = (int) round((float) $inputItem['quantity'] * 1000);
+            $quantity = $units / 1000;
+            $byOption = collect($inputItem['modifiers'] ?? [])->keyBy('optionId');
             $selectedIds = collect($inputItem['modifiers'] ?? [])->pluck('optionId')->all();
             $modifierSnapshots = [];
             foreach ($product->modifierGroups as $group) {
@@ -154,6 +161,10 @@ class CheckoutService
                     throw ValidationException::withMessages(["items.$index.modifiers" => ['Modifier selections do not satisfy the product rules.']]);
                 }
                 foreach ($selected as $option) {
+                    $chosen = $byOption->get($option->id);
+                    if ($chosen['groupId'] !== $group->id || (isset($chosen['expectedDelta']) && Money::cents($chosen['expectedDelta']) !== Money::cents($option->price_delta))) {
+                        throw ValidationException::withMessages(["items.$index.modifiers" => ['Option or price changed. Check your selection.']]);
+                    }
                     $modifierSnapshots[] = [
                         'group_id' => $group->id, 'option_id' => $option->id,
                         'name' => $option->name, 'price_delta' => $option->price_delta,
@@ -161,11 +172,15 @@ class CheckoutService
                 }
             }
             $validIds = collect($modifierSnapshots)->pluck('option_id')->all();
-            if (count(array_unique($selectedIds)) !== count($validIds)) {
+            if (count($selectedIds) !== count($validIds) || count(array_unique($selectedIds)) !== count($validIds)) {
                 throw ValidationException::withMessages(["items.$index.modifiers" => ['A modifier is invalid for this product.']]);
             }
             $unitCents = Money::cents($product->price) + collect($modifierSnapshots)->sum(fn (array $modifier) => Money::cents($modifier['price_delta']));
-            $lineCents = (int) round($unitCents * $quantity, 0, PHP_ROUND_HALF_UP);
+            if ($unitCents < 0 || $unitCents > Money::MAX_CENTS || $units < 1 || $units > Money::MAX_CENTS ||
+                $unitCents > intdiv((Money::MAX_CENTS - $subtotal) * 1000 + 499, $units)) {
+                throw ValidationException::withMessages(["items.$index" => ['Check quantity and price. The ticket is outside the allowed range.']]);
+            }
+            $lineCents = Money::prorate($unitCents, $units, 1000);
             $subtotal += $lineCents;
             $snapshots[] = [
                 'product' => $product, 'product_id' => $product->id,
@@ -188,6 +203,9 @@ class CheckoutService
         $needsCustomer = false;
         foreach ($payments as $index => $payment) {
             $method = $payment['method'];
+            if (isset($payment['customerId']) && $payment['customerId'] !== $customerId) {
+                throw ValidationException::withMessages(["payments.$index.customerId" => ['All payments must use the same customer.']]);
+            }
             $settingKey = $method === 'store_credit' ? 'storeCreditEnabled' : $method.'Enabled';
             if (! ($enabled[$settingKey] ?? false)) {
                 throw ValidationException::withMessages(["payments.$index.method" => ['Payment method is disabled.']]);
@@ -217,7 +235,7 @@ class CheckoutService
         if (! $customerId) {
             throw ValidationException::withMessages(['customerId' => ['Debt and store credit payments require a customer.']]);
         }
-        $customer = $store->customers()->whereKey($customerId)->where('active', true)->first();
+        $customer = $store->customers()->whereKey($customerId)->where('active', true)->lockForUpdate()->first();
         if (! $customer) {
             throw ValidationException::withMessages(['customerId' => ['Customer is inactive or invalid for this store.']]);
         }

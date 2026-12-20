@@ -31,7 +31,14 @@ export const remoteOrdersApi = {
     if (!input.idempotencyKey) throw new Error("Checkout idempotency key is required");
     const { idempotencyKey, approvalToken, ...body } = input;
     return apiRequest<Order>("orders", {
-      method: "POST", body, auth: "merchant",
+      method: "POST", auth: "merchant",
+      body: {
+        ...body,
+        items: input.items.map(({ productId, unitPrice, quantity, modifiers, discount }) => ({
+          productId, expectedUnitPrice: unitPrice, quantity, discount,
+          modifiers: modifiers.map(({ optionId, groupId, priceDelta }) => ({ optionId, groupId, expectedDelta: priceDelta })),
+        })),
+      },
       headers: { "Idempotency-Key": idempotencyKey, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
     });
   },
