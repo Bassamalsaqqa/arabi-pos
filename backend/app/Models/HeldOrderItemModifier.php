@@ -10,7 +10,7 @@ class HeldOrderItemModifier extends Model
     use HasUlids;
 
     protected $fillable = [
-        'held_order_item_id', 'group_id', 'option_id', 'name', 'price_delta',
+        'held_order_item_id', 'group_id', 'option_id', 'name', 'name_ar', 'price_delta',
     ];
 
     protected function casts(): array

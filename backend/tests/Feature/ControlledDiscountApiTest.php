@@ -106,7 +106,7 @@ class ControlledDiscountApiTest extends TestCase
         return [
             'cashSessionId' => $sessionId,
             'items' => [['productId' => $product->id, 'quantity' => 2, 'modifiers' => []]],
-            'payments' => [['method' => 'card', 'amount' => 20]],
+            'payments' => [['method' => 'card', 'terminalConfirmed' => true, 'amount' => 20]],
         ];
     }
 

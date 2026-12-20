@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Customer;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 class CustomerAccountService
 {
@@ -16,28 +17,7 @@ class CustomerAccountService
     public function aging(Customer $customer, ?CarbonInterface $asOf = null): array
     {
         $asOf ??= now();
-        $movements = $customer->debtMovements()->orderBy('created_at')->orderBy('id')->get();
-        $charges = [];
-
-        foreach ($movements as $movement) {
-            $amount = Money::cents($movement->amount);
-            if ($movement->type === 'charge') {
-                $charges[] = ['remaining' => $amount, 'dueAt' => $movement->due_at];
-
-                continue;
-            }
-
-            foreach ($charges as &$charge) {
-                if ($amount <= 0) {
-                    break;
-                }
-                $applied = min($amount, $charge['remaining']);
-                $charge['remaining'] -= $applied;
-                $amount -= $applied;
-            }
-            unset($charge);
-        }
-
+        $charges = $this->charges($customer);
         $buckets = ['current' => 0, 'days1To30' => 0, 'days31To60' => 0, 'days61Plus' => 0, 'overdue' => 0];
         foreach ($charges as $charge) {
             if ($charge['remaining'] <= 0) {
@@ -58,8 +38,76 @@ class CustomerAccountService
         return collect($buckets)->map(fn (int $cents) => Money::decimal($cents))->all();
     }
 
+    public function outstandingFor(Customer $customer, string $orderId, int $originalDebt): int
+    {
+        $charges = $this->charges($customer, true);
+        if (($charges[$orderId]['original'] ?? null) !== $originalDebt
+            || array_sum(array_column($charges, 'remaining')) !== Money::cents($customer->total_debt)) {
+            $this->inconsistent();
+        }
+
+        return $charges[$orderId]['remaining'];
+    }
+
+    private function inconsistent(): never
+    {
+        throw ValidationException::withMessages(['customerId' => ['The debt history needs review before any payout.']]);
+    }
+
+    private function charges(Customer $customer, bool $strict = false): array
+    {
+        $rows = $customer->relationLoaded('debtMovements')
+            ? $customer->debtMovements
+            : $customer->debtMovements()->with('order:id,refund_of_order_id')->orderBy('created_at')->orderBy('id')->get();
+        $charges = [];
+        foreach ($rows as $row) {
+            $amount = Money::cents($row->amount);
+            if ($row->type === 'charge') {
+                $key = $row->order_id ?? $row->id;
+                if ($strict && isset($charges[$key])) {
+                    $this->inconsistent();
+                }
+                $charges[$key] = ['remaining' => $amount, 'original' => $amount, 'dueAt' => $row->due_at];
+
+                continue;
+            }
+            // Old returns sometimes reduced unrelated debt. Age their residual
+            // FIFO, but never infer a cash payout from that ambiguous history.
+            if ($row->order_id) {
+                $source = $row->order?->refund_of_order_id ?? $row->order_id;
+                if (isset($charges[$source])) {
+                    $applied = min($charges[$source]['remaining'], $amount);
+                    $charges[$source]['remaining'] -= $applied;
+                    $amount -= $applied;
+                }
+                if (! $amount) {
+                    continue;
+                }
+                if ($strict) {
+                    $this->inconsistent();
+                }
+            }
+            foreach ($charges as &$charge) {
+                $applied = min($amount, $charge['remaining']);
+                $charge['remaining'] -= $applied;
+                $amount -= $applied;
+                if (! $amount) {
+                    break;
+                }
+            }
+            unset($charge);
+            if ($strict && $amount !== 0) {
+                $this->inconsistent();
+            }
+        }
+
+        return $charges;
+    }
+
     public function enrich(Collection $customers): Collection
     {
+        $customers->load(['debtMovements' => fn ($q) => $q->orderBy('created_at')->orderBy('id'), 'debtMovements.order:id,refund_of_order_id']);
+
         return $customers->map(function (Customer $customer): Customer {
             $customer->setAttribute('aging', $this->aging($customer));
 

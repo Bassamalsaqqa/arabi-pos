@@ -167,6 +167,9 @@ class PosCheckoutApiTest extends TestCase
     private function orderPayload(string $sessionId, Product $product, string $method): array
     {
         $payment = ['method' => $method, 'amount' => 20];
+        if ($method === 'card') {
+            $payment['terminalConfirmed'] = true;
+        }
         if ($method === 'cash') {
             $payment += ['tenderedAmount' => 50, 'changeAmount' => 30];
         }

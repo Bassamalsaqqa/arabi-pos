@@ -7,7 +7,9 @@ use App\Models\CashSession;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\StockMovement;
 use App\Models\Store;
 use App\Models\StoreReceiptSequence;
 use App\Models\User;
@@ -18,6 +20,8 @@ class OrderReversalService
 {
     public function __construct(
         private readonly StockService $stock,
+        private readonly RefundQuote $quotes,
+        private readonly CustomerAccountService $accounts,
         private readonly CashDrawerLedger $cashLedger,
         private readonly StoreCreditLedger $storeCredit,
     ) {}
@@ -27,9 +31,9 @@ class OrderReversalService
         $hash = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
 
         return DB::transaction(function () use ($store, $user, $input, $key, $hash, $requestMeta): array {
-            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             if ($existing = $store->orders()->where('idempotency_key', $key)->first()) {
-                if (! hash_equals($existing->request_hash, $hash)) {
+                if ($existing->cashier_id !== $user->id || ! hash_equals($existing->request_hash, $hash)) {
                     throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different request.']]);
                 }
 
@@ -39,66 +43,48 @@ class OrderReversalService
             if ($original->refund_of_order_id || ! in_array($original->status, ['completed', 'partially_refunded'], true)) {
                 throw ValidationException::withMessages(['originalOrderId' => ['This order cannot be refunded.']]);
             }
-            $exchangeOrder = null;
-            if ($input['mode'] === 'exchange') {
-                $exchangeOrder = $store->orders()->whereKey($input['exchangeOrderId'])->lockForUpdate()->first();
-                if (! $exchangeOrder || $exchangeOrder->id === $original->id || $exchangeOrder->refund_of_order_id
-                    || $exchangeOrder->status !== 'completed') {
-                    throw ValidationException::withMessages(['exchangeOrderId' => ['A completed replacement sale from this store is required.']]);
-                }
-                if ($store->orders()->where('exchange_order_id', $exchangeOrder->id)->exists()) {
-                    throw ValidationException::withMessages(['exchangeOrderId' => ['This replacement sale is already linked to an exchange.']]);
-                }
-            }
             $session = CashSession::query()->where('store_id', $store->id)->whereKey($input['cashSessionId'])->where('status', 'open')->lockForUpdate()->first();
             if (! $session) {
                 throw ValidationException::withMessages(['cashSessionId' => ['An open cash session is required.']]);
             }
 
-            $already = DB::table('order_items')->join('orders', 'orders.id', '=', 'order_items.order_id')
-                ->where('orders.refund_of_order_id', $original->id)->selectRaw('refund_of_order_item_id, SUM(ABS(quantity)) as qty')
-                ->groupBy('refund_of_order_item_id')->pluck('qty', 'refund_of_order_item_id');
-            $refundLines = [];
-            $refundCents = 0;
-            foreach ($input['lines'] as $index => $line) {
-                $item = $original->items->firstWhere('id', $line['orderItemId']);
-                $quantity = round((float) $line['quantity'], 3);
-                if (! $item) {
-                    throw ValidationException::withMessages(["lines.$index.orderItemId" => ['The selected order item does not belong to the original order.']]);
-                }
-                if ($quantity <= 0 || $quantity > round($item->quantity - (float) ($already[$item->id] ?? 0), 3)) {
-                    throw ValidationException::withMessages(["lines.$index.quantity" => ['Refund quantity exceeds the remaining quantity.']]);
-                }
-                $netLineCents = Money::cents($item->line_total) - Money::cents($item->discount_share);
-                $lineCents = (int) round($netLineCents * $quantity / $item->quantity, 0, PHP_ROUND_HALF_UP);
-                $refundCents += $lineCents;
-                $refundLines[] = [$item, $quantity, $lineCents, $line['disposition']];
+            $quote = $this->quotes->calculate($store, $original, $input, true);
+            if (! hash_equals($quote['quoteId'], $input['quoteId'])) {
+                throw ValidationException::withMessages(['quoteId' => ['The return changed. Review the new total before confirming.']]);
             }
-            if ($refundCents <= 0) {
-                throw ValidationException::withMessages(['lines' => ['Refund amount must be positive.']]);
+            if (in_array('card', array_column($quote['payments'], 'method'), true) && ($input['terminalConfirmed'] ?? false) !== true) {
+                throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm the return on the payment terminal first.']]);
             }
-            if ($input['refundMethod'] === 'store_credit') {
-                $payments = array_replace_recursive(StoreDefaults::settings($store)['payments'], $store->settings['payments'] ?? []);
-                if (! ($payments['storeCreditEnabled'] ?? false)) {
-                    throw ValidationException::withMessages(['refundMethod' => ['Store credit is disabled for this store.']]);
-                }
-            }
-            $customer = $this->refundCustomer($store, $original, $input['refundMethod'], $input['customerId'] ?? null, $refundCents);
+            $refundCents = $quote['amountCents'];
+            $customer = $quote['customerId'] ? $store->customers()->whereKey($quote['customerId'])->firstOrFail() : null;
             $receipt = $this->nextReceipt($store, 'RF');
             $refund = $store->orders()->create([
+                'seller_snapshot' => [
+                    ...($original->seller_snapshot ?? CheckoutService::seller($store)),
+                    'originalReceiptNumber' => $original->receipt_number,
+                    'replacementReceiptNumber' => $quote['replacementReceiptNumber'],
+                ],
+                'register_id' => $user->currentAccessToken()?->register_id,
+                'refund_sources' => $quote['sources'],
                 'receipt_number' => $receipt, 'idempotency_key' => $key, 'request_hash' => $hash,
                 'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'cashier_name' => $user->name, 'customer_id' => $customer?->id,
                 'subtotal' => Money::decimal(-$refundCents), 'discount' => 0, 'total' => Money::decimal(-$refundCents),
                 'status' => 'completed', 'refund_of_order_id' => $original->id,
                 'refund_reason' => $input['reason'] ?? null, 'note' => $input['note'] ?? null,
                 'return_reason_code' => $input['reasonCode'], 'return_mode' => $input['mode'],
-                'exchange_order_id' => $exchangeOrder?->id,
+                'exchange_order_id' => $quote['exchangeOrderId'],
             ]);
-            foreach ($refundLines as [$source, $quantity, $lineCents, $disposition]) {
+            foreach ($quote['lines'] as $position => $line) {
+                $source = $original->items->firstWhere('id', $line['orderItemId']);
+                $quantity = $line['quantity'];
+                $disposition = $line['disposition'];
+                $lineCents = $line['amountCents'];
                 $item = $refund->items()->create([
                     'product_id' => $source->product_id,
                     'category_id_snapshot' => $source->category_id_snapshot,
                     'category_name_snapshot' => $source->category_name_snapshot,
+                    'name_ar' => $source->name_ar, 'unit' => $source->unit,
+                    'stock_tracked' => $source->stock_tracked, 'position' => $position,
                     'name' => $source->name, 'unit_price' => $source->unit_price,
                     'unit_cost_snapshot' => $source->unit_cost_snapshot, 'quantity' => -$quantity,
                     'line_total' => Money::decimal(-$lineCents), 'discount_share' => 0,
@@ -108,43 +94,41 @@ class OrderReversalService
                 foreach ($source->modifiers as $modifier) {
                     $item->modifiers()->create([
                         'group_id' => $modifier->group_id, 'option_id' => $modifier->option_id,
-                        'name' => $modifier->name, 'price_delta' => $modifier->price_delta,
+                        'name' => $modifier->name, 'name_ar' => $modifier->name_ar, 'price_delta' => $modifier->price_delta,
                     ]);
                 }
-                $product = $source->product_id ? Product::query()->where('store_id', $store->id)->whereKey($source->product_id)->first() : null;
-                if ($product?->track_stock && $disposition === 'restock') {
-                    $this->stock->adjust($product, $quantity, 'return', 'Refund '.$receipt, $user, 'order', $refund->id);
+                if ($disposition === 'restock') {
+                    $this->restoreStock($store, $user, $source, $quantity, 'order', $refund->id, 'Refund '.$receipt);
                 }
             }
-            $refundPayment = $refund->payments()->create([
-                'method' => $input['refundMethod'], 'amount' => Money::decimal(-$refundCents),
-                'customer_id' => in_array($input['refundMethod'], ['debt', 'store_credit'], true) ? $customer?->id : null,
-            ]);
-            if ($input['refundMethod'] === 'cash') {
-                $this->cashLedger->record(
-                    $session, 'refund', (float) $refundPayment->amount,
-                    'payment', $refundPayment->id, $user,
-                    registerId: $user->currentAccessToken()?->register_id,
-                );
-            }
-            if ($input['refundMethod'] === 'debt' && $customer) {
-                $this->reduceDebt($store, $customer, $refund, $user, $refundCents, 'Refund '.$receipt);
-            }
-            if ($input['refundMethod'] === 'store_credit' && $customer) {
-                $this->storeCredit->issue($store, $customer, $refund, $user, $refundCents, 'Refund '.$receipt);
+            foreach ($quote['payments'] as $part) {
+                $method = $part['method'];
+                $cents = $part['amountCents'];
+                $payment = $refund->payments()->create([
+                    'method' => $method, 'amount' => Money::decimal(-$cents),
+                    'terminal_reference' => $method === 'card' ? ($input['terminalReference'] ?? null) : null,
+                    'customer_id' => in_array($method, ['debt', 'store_credit'], true) ? $customer?->id : null,
+                ]);
+                if ($method === 'cash') {
+                    $this->cashLedger->record($session, 'refund', $payment->amount, 'payment', $payment->id, $user,
+                        registerId: $user->currentAccessToken()?->register_id);
+                } elseif ($method === 'debt' && $customer) {
+                    $this->reduceDebt($store, $customer, $refund, $user, $cents, 'Refund '.$receipt);
+                } elseif ($method === 'store_credit' && $customer) {
+                    $this->storeCredit->issue($store, $customer, $refund, $user, $cents, 'Refund '.$receipt);
+                }
             }
 
-            $thisRefund = collect($refundLines)->mapWithKeys(fn (array $line) => [$line[0]->id => $line[1]]);
-            $fullyRefunded = $original->items->every(fn ($item) => (float) ($already[$item->id] ?? 0) + (float) ($thisRefund[$item->id] ?? 0) >= (float) $item->quantity
-            );
             $original->update([
-                'status' => $fullyRefunded ? 'refunded' : 'partially_refunded',
+                'status' => $quote['fullyReturned'] ? 'refunded' : 'partially_refunded',
                 'refunded_amount' => Money::decimal(Money::cents($original->refunded_amount) + $refundCents),
             ]);
             $this->audit($store, $user, $input['mode'] === 'exchange' ? 'order.exchanged' : 'order.refunded', $refund->id, [
                 'originalOrderId' => $original->id,
-                'exchangeOrderId' => $exchangeOrder?->id,
+                'exchangeOrderId' => $quote['exchangeOrderId'],
                 'amount' => Money::decimal($refundCents),
+                'sources' => $quote['sources'], 'payments' => $quote['payments'],
+                'alternate' => $quote['alternate'], 'reason' => $input['reason'] ?? null,
                 'reasonCode' => $input['reasonCode'],
             ], $requestMeta);
 
@@ -159,24 +143,24 @@ class OrderReversalService
             if ($order->status === 'voided') {
                 return $order;
             }
-            if ($order->status !== 'completed' || $order->refund_of_order_id) {
+            if ($order->status !== 'completed' || $order->refund_of_order_id || $store->orders()->where('exchange_order_id', $order->id)->exists()) {
                 throw ValidationException::withMessages(['orderId' => ['This order cannot be voided.']]);
             }
-            $session = CashSession::query()->whereKey($order->cash_session_id)->lockForUpdate()->first();
+            $session = CashSession::query()->where('store_id', $store->id)->whereKey($order->cash_session_id)->lockForUpdate()->first();
             if (! $session || $session->status !== 'open') {
                 throw ValidationException::withMessages(['orderId' => ['Orders from a closed cash session cannot be voided. Use a refund.']]);
             }
             $this->cashLedger->synchronize($session);
 
             foreach ($order->items as $item) {
-                $product = $item->product_id ? Product::query()->where('store_id', $store->id)->whereKey($item->product_id)->first() : null;
-                if ($product?->track_stock) {
-                    $this->stock->adjust($product, $item->quantity, 'return', 'Void '.$order->receipt_number, $user, 'order_void', $order->id);
-                }
+                $this->restoreStock($store, $user, $item, $item->quantity, 'order_void', $order->id, 'Void '.$order->receipt_number);
             }
             $debtCents = $order->payments->where('method', 'debt')->sum(fn ($payment) => Money::cents($payment->amount));
             if ($debtCents > 0) {
                 $customer = Customer::query()->where('store_id', $store->id)->whereKey($order->customer_id)->lockForUpdate()->firstOrFail();
+                if ($this->accounts->outstandingFor($customer, $order->id, $debtCents) < $debtCents) {
+                    throw ValidationException::withMessages(['orderId' => ['Part of the debt was collected. Use a refund.']]);
+                }
                 $this->reduceDebt($store, $customer, $order, $user, $debtCents, 'Void '.$order->receipt_number);
             }
             $creditCents = $order->payments->where('method', 'store_credit')->sum(fn ($payment) => Money::cents($payment->amount));
@@ -198,21 +182,16 @@ class OrderReversalService
         }, 3);
     }
 
-    private function refundCustomer(Store $store, Order $order, string $method, ?string $customerId, int $amount): ?Customer
+    private function restoreStock(Store $store, User $user, OrderItem $source, float $quantity, string $type, string $id, string $note): void
     {
-        if (! in_array($method, ['debt', 'store_credit'], true)) {
-            return null;
+        $tracked = $source->stock_tracked ?? StockMovement::where('store_id', $store->id)
+            ->where('reference_type', 'order')->where('reference_id', $source->order_id)
+            ->where('product_id', $source->product_id)->where('reason', 'sale')->exists();
+        if (! $tracked) {
+            return;
         }
-        $id = $customerId ?? $order->customer_id;
-        $customer = $id ? Customer::query()->where('store_id', $store->id)->whereKey($id)->lockForUpdate()->first() : null;
-        if (! $customer) {
-            throw ValidationException::withMessages(['customerId' => ['Debt and store credit refunds require a valid customer.']]);
-        }
-        if ($method === 'debt' && Money::cents($customer->total_debt) < $amount) {
-            throw ValidationException::withMessages(['refundMethod' => ['Debt refund exceeds the current customer balance.']]);
-        }
-
-        return $customer;
+        $product = Product::withTrashed()->where('store_id', $store->id)->whereKey($source->product_id)->firstOrFail();
+        $this->stock->adjust($product, $quantity, 'return', $note, $user, $type, $id, $source);
     }
 
     private function reduceDebt(Store $store, Customer $customer, Order $order, User $user, int $amount, string $note): void

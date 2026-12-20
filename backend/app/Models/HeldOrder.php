@@ -28,6 +28,6 @@ class HeldOrder extends Model
 
     public function items(): HasMany
     {
-        return $this->hasMany(HeldOrderItem::class);
+        return $this->hasMany(HeldOrderItem::class)->orderBy('position')->orderBy('id');
     }
 }

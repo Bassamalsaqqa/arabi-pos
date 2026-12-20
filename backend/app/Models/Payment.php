@@ -9,7 +9,7 @@ class Payment extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['order_id', 'method', 'amount', 'tendered_amount', 'change_amount', 'customer_id'];
+    protected $fillable = ['order_id', 'terminal_reference', 'method', 'amount', 'tendered_amount', 'change_amount', 'customer_id'];
 
     protected function casts(): array
     {

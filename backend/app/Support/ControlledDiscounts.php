@@ -102,7 +102,7 @@ final class ControlledDiscounts
             throw ValidationException::withMessages([$path.'.type' => ['Discount type is invalid.']]);
         }
         $value = (float) ($discount['value'] ?? 0);
-        if ($value <= 0 || ($discount['type'] === 'percentage' && $value > 100)) {
+        if ($value <= 0 || $value >= 1_000_000_000 || ($discount['type'] === 'percentage' && $value > 100)) {
             throw ValidationException::withMessages([$path.'.value' => ['Discount value is invalid.']]);
         }
         if (! in_array($discount['reasonCode'] ?? null, self::REASON_CODES, true)) {

@@ -77,25 +77,29 @@ class PosPayload
 
         return [
             'id' => $order->id, 'storeId' => $order->store_id, 'receiptNumber' => $order->receipt_number,
+            'cashierName' => $order->cashier_name, 'seller' => $order->seller_snapshot,
+            'originalReceiptNumber' => $order->seller_snapshot['originalReceiptNumber'] ?? null,
+            'replacementReceiptNumber' => $order->seller_snapshot['replacementReceiptNumber'] ?? null,
+            'registerId' => $order->register_id, 'heldOrderId' => $order->held_order_id,
             'cashSessionId' => $order->cash_session_id, 'cashierId' => $order->cashier_id,
             'items' => $order->items->map(fn ($item) => [
-                'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name,
+                'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name, 'nameAr' => $item->name_ar, 'unit' => $item->unit,
                 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
-                'lineTotal' => $item->line_total, 'refundOfOrderItemId' => $item->refund_of_order_item_id,
+                'discountShare' => $item->discount_share, 'lineTotal' => $item->line_total, 'refundOfOrderItemId' => $item->refund_of_order_item_id,
                 'returnDisposition' => $item->return_disposition,
                 'lineDiscount' => $item->line_discount,
                 'orderDiscountShare' => $item->order_discount_share,
                 'discount' => self::discount($item),
                 'modifiers' => $item->modifiers->map(fn ($modifier) => [
                     'groupId' => $modifier->group_id, 'optionId' => $modifier->option_id,
-                    'name' => $modifier->name, 'priceDelta' => $modifier->price_delta,
+                    'name' => $modifier->name, 'nameAr' => $modifier->name_ar, 'priceDelta' => $modifier->price_delta,
                 ])->values()->all(),
             ])->values()->all(),
             'subtotal' => $order->subtotal, 'discount' => $order->discount, 'total' => $order->total,
             'orderDiscount' => self::discount($order),
             'discountApprovedByUserId' => $order->discount_approved_by_user_id,
             'payments' => $order->payments->map(fn ($payment) => [
-                'id' => $payment->id, 'method' => $payment->method, 'amount' => $payment->amount,
+                'id' => $payment->id, 'terminalReference' => $payment->terminal_reference, 'method' => $payment->method, 'amount' => $payment->amount,
                 'tenderedAmount' => $payment->tendered_amount, 'changeAmount' => $payment->change_amount,
                 'customerId' => $payment->customer_id,
             ])->values()->all(),
@@ -119,7 +123,7 @@ class PosPayload
             'ticketLabel' => $order->ticket_label, 'heldByUserId' => $order->held_by_user_id,
             'customerId' => $order->customer_id, 'paymentMethod' => $order->payment_method,
             'items' => $order->items->map(fn ($item) => [
-                'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name,
+                'id' => $item->id, 'productId' => $item->product_id, 'name' => $item->name, 'nameAr' => $item->name_ar, 'unit' => $item->unit,
                 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
                 'lineTotal' => $item->line_total,
                 'lineDiscount' => $item->line_discount,
@@ -127,7 +131,7 @@ class PosPayload
                 'discount' => self::discount($item),
                 'modifiers' => $item->modifiers->map(fn ($modifier) => [
                     'groupId' => $modifier->group_id, 'optionId' => $modifier->option_id,
-                    'name' => $modifier->name, 'priceDelta' => $modifier->price_delta,
+                    'name' => $modifier->name, 'nameAr' => $modifier->name_ar, 'priceDelta' => $modifier->price_delta,
                 ])->values()->all(),
             ])->values()->all(),
             'subtotal' => $order->subtotal, 'discount' => $order->discount,

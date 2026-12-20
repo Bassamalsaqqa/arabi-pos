@@ -30,7 +30,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
             'cashSessionId' => $session->id,
             'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
             'discount' => 0,
-            'payments' => [['method' => 'card', 'amount' => 10]],
+            'payments' => [['method' => 'card', 'terminalConfirmed' => true, 'amount' => 10]],
         ];
         $task = fn (): string => app(CheckoutService::class)->complete(
             Store::findOrFail($store->id), User::findOrFail($user->id), $input, 'concurrent-sale-1',

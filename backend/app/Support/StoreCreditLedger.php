@@ -36,7 +36,7 @@ class StoreCreditLedger
             throw ValidationException::withMessages(['customerId' => ['Store credit requires an active customer.']]);
         }
         $balanceCents = Money::cents($customer->store_credit_balance) + $signedCents;
-        if ($balanceCents < 0) {
+        if ($balanceCents < 0 || $balanceCents > Money::MAX_CENTS) {
             throw ValidationException::withMessages(['payments' => ['Store credit payment exceeds the customer balance.']]);
         }
         $customer->update(['store_credit_balance' => Money::decimal($balanceCents)]);

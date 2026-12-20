@@ -64,6 +64,8 @@ class CheckoutService
             $sequence->increment('next_number');
 
             $order = $store->orders()->create([
+                'seller_snapshot' => self::seller($store),
+                'register_id' => $user->currentAccessToken()?->register_id,
                 'receipt_number' => $receipt, 'idempotency_key' => $idempotencyKey, 'request_hash' => $hash,
                 'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'cashier_name' => $user->name, 'customer_id' => $customer?->id,
                 'subtotal' => Money::decimal($subtotalCents), 'discount' => Money::decimal($discountCents),
@@ -90,6 +92,7 @@ class CheckoutService
             foreach ($input['payments'] as $payment) {
                 $method = $payment['method'];
                 $createdPayment = $order->payments()->create([
+                    'terminal_reference' => $method === 'card' ? ($payment['terminalReference'] ?? null) : null,
                     'method' => $method, 'amount' => Money::decimal(Money::cents($payment['amount'])),
                     'tendered_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['tenderedAmount'])) : null,
                     'change_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['changeAmount'])) : null,
@@ -106,9 +109,9 @@ class CheckoutService
 
             $debtCents = collect($input['payments'])->where('method', 'debt')->sum(fn (array $payment) => Money::cents($payment['amount']));
             if ($debtCents > 0 && $customer) {
-                $lockedCustomer = Customer::query()->where('store_id', $store->id)->whereKey($customer->id)->lockForUpdate()->firstOrFail();
+                $lockedCustomer = $customer;
                 $balanceCents = Money::cents($lockedCustomer->total_debt) + $debtCents;
-                if ($lockedCustomer->credit_limit !== null && $balanceCents > Money::cents($lockedCustomer->credit_limit)) {
+                if ($balanceCents > Money::MAX_CENTS || ($lockedCustomer->credit_limit !== null && $balanceCents > Money::cents($lockedCustomer->credit_limit))) {
                     throw ValidationException::withMessages(['customerId' => ['This sale exceeds the customer credit limit.']]);
                 }
                 $balance = Money::decimal($balanceCents);
@@ -129,6 +132,16 @@ class CheckoutService
 
             return [$order->load(['items.modifiers', 'payments']), true];
         }, 3);
+    }
+
+    public static function seller(Store $store): array
+    {
+        return [
+            'name' => $store->name, 'nameAr' => $store->name_ar, 'address' => $store->address,
+            'taxNumber' => $store->tax_number, 'phone' => $store->phone, 'currency' => $store->currency,
+            'logoUrl' => $store->logo_url, 'footer' => data_get($store->settings, 'receipt.footerNote'),
+            'timezone' => StoreTime::timezone($store),
+        ];
     }
 
     public function snapshotItems(Store $store, array $items): array
@@ -167,7 +180,7 @@ class CheckoutService
                     }
                     $modifierSnapshots[] = [
                         'group_id' => $group->id, 'option_id' => $option->id,
-                        'name' => $option->name, 'price_delta' => $option->price_delta,
+                        'name' => $option->name, 'name_ar' => $option->name_ar, 'price_delta' => $option->price_delta,
                     ];
                 }
             }
@@ -186,7 +199,8 @@ class CheckoutService
                 'product' => $product, 'product_id' => $product->id,
                 'category_id_snapshot' => $product->category_id,
                 'category_name_snapshot' => $product->category?->name,
-                'name' => $product->name,
+                'name' => $product->name, 'name_ar' => $product->name_ar,
+                'unit' => $product->unit, 'position' => count($snapshots), 'stock_tracked' => $product->track_stock,
                 'unit_price' => $product->price, 'unit_cost_snapshot' => $product->cost,
                 'quantity' => $quantity, 'line_total' => Money::decimal($lineCents),
                 'discount_input' => $inputItem['discount'] ?? null, 'modifiers' => $modifierSnapshots,
@@ -214,6 +228,9 @@ class CheckoutService
             if ($amount <= 0) {
                 throw ValidationException::withMessages(["payments.$index.amount" => ['Payment amount must be positive.']]);
             }
+            if ($method === 'card' && ($payment['terminalConfirmed'] ?? false) !== true) {
+                throw ValidationException::withMessages(["payments.$index.terminalConfirmed" => ['Confirm the approval on the payment terminal first.']]);
+            }
             $applied += $amount;
             if ($method === 'cash') {
                 $tendered = Money::cents($payment['tenderedAmount'] ?? 0);
@@ -229,7 +246,7 @@ class CheckoutService
         if ($applied !== $totalCents) {
             throw ValidationException::withMessages(['payments' => ['Applied payments must equal the server-calculated total.']]);
         }
-        if (! $needsCustomer) {
+        if (! $needsCustomer && ! $customerId) {
             return null;
         }
         if (! $customerId) {

@@ -11,6 +11,7 @@ use App\Support\ControlledDiscounts;
 use App\Support\Money;
 use App\Support\OrderReversalService;
 use App\Support\PosPayload;
+use App\Support\RefundQuote;
 use App\Support\RegisterContext;
 use App\Support\StoreTime;
 use Illuminate\Database\Eloquent\Builder;
@@ -74,6 +75,8 @@ class OrderController extends Controller
             'orderDiscount.reasonCode' => ['required_with:orderDiscount', Rule::in(ControlledDiscounts::REASON_CODES)],
             'orderDiscount.reasonNote' => ['nullable', 'string', 'max:500'],
             'payments' => ['required', 'array', 'min:1', 'max:10'],
+            'payments.*.terminalConfirmed' => ['sometimes', 'boolean'],
+            'payments.*.terminalReference' => ['nullable', 'string', 'max:80'],
             'payments.*.method' => ['required', Rule::in(['cash', 'card', 'debt', 'store_credit'])],
             'payments.*.amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
             'payments.*.changeAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
@@ -100,6 +103,39 @@ class OrderController extends Controller
         return response()->json(['data' => $quantities]);
     }
 
+    public function quote(Request $request, Store $store, RefundQuote $quotes): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        RegisterContext::requireIfConfigured($request, $store);
+        $data = $this->refundInput($request, false);
+        if (! $store->cashSessions()->whereKey($data['cashSessionId'])->where('status', 'open')->exists()) {
+            throw ValidationException::withMessages(['cashSessionId' => ['An open session is required.']]);
+        }
+        $sale = $store->orders()->with(['items', 'payments'])->whereKey($data['originalOrderId'])->firstOrFail();
+
+        return response()->json(['data' => $quotes->calculate($store, $sale, $data)]);
+    }
+
+    private function refundInput(Request $request, bool $commit): array
+    {
+        return $request->validate([
+            'originalOrderId' => ['required', 'string'], 'cashSessionId' => ['required', 'string'],
+            'lines' => ['required', 'array', 'min:1', 'max:200'],
+            'lines.*.orderItemId' => ['required', 'string', 'distinct'],
+            'lines.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
+            'lines.*.disposition' => ['required', Rule::in(['restock', 'damaged', 'waste', 'no_restock'])],
+            'quoteId' => [$commit ? 'required' : 'sometimes', 'string', 'size:64'],
+            'terminalConfirmed' => ['sometimes', 'boolean'],
+            'terminalReference' => ['nullable', 'string', 'max:80'],
+            'refundMethod' => ['required', Rule::in(['original', 'cash', 'card', 'debt', 'store_credit'])],
+            'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
+            'reason' => ['nullable', 'string', 'max:500'],
+            'reasonCode' => ['required', Rule::in(['changed_mind', 'wrong_item', 'damaged', 'defective', 'quality', 'other'])],
+            'mode' => ['required', Rule::in(['refund', 'exchange'])],
+            'exchangeOrderId' => ['required_if:mode,exchange', 'nullable', 'string'],
+        ]);
+    }
+
     public function refund(
         Request $request,
         Store $store,
@@ -108,19 +144,7 @@ class OrderController extends Controller
     ): JsonResponse {
         RegisterContext::requireIfConfigured($request, $store);
         $key = $this->idempotencyKey($request);
-        $data = $request->validate([
-            'originalOrderId' => ['required', 'string'], 'cashSessionId' => ['required', 'string'],
-            'lines' => ['required', 'array', 'min:1', 'max:200'],
-            'lines.*.orderItemId' => ['required', 'string', 'distinct'],
-            'lines.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
-            'lines.*.disposition' => ['required', Rule::in(['restock', 'damaged', 'waste', 'no_restock'])],
-            'refundMethod' => ['required', Rule::in(['cash', 'card', 'debt', 'store_credit'])],
-            'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
-            'reason' => ['nullable', 'string', 'max:500'],
-            'reasonCode' => ['required', Rule::in(['changed_mind', 'wrong_item', 'damaged', 'defective', 'quality', 'other'])],
-            'mode' => ['required', Rule::in(['refund', 'exchange'])],
-            'exchangeOrderId' => ['required_if:mode,exchange', 'nullable', 'string'],
-        ]);
+        $data = $this->refundInput($request, true);
         [$order, $created] = DB::transaction(function () use (
             $request,
             $store,
@@ -129,6 +153,7 @@ class OrderController extends Controller
             $data,
             $key,
         ): array {
+            $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             if (! $request->user()->tokenCan('pos.refund')
                 && ! $store->orders()->where('idempotency_key', $key)->exists()) {
                 $approvals->authorize($request, $store, 'pos.refund');
@@ -159,6 +184,7 @@ class OrderController extends Controller
             $approvals,
             $data,
         ) {
+            $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $approvals->authorize($request, $store, 'pos.void');
             $order = $store->orders()->whereKey($orderId)->firstOrFail();
 

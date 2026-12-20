@@ -21,6 +21,11 @@ class CustomerDebtMovement extends Model
         return ['amount' => 'float', 'balance_after' => 'float', 'due_at' => 'datetime'];
     }
 
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class);
+    }
+
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
