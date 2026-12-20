@@ -59,13 +59,13 @@ export function finishTender(scope: string, key: string) {
 // cannot be recreated by a stale tab. Never persist an approval token or PIN.
 export function tenderWriter(storeId: string, cashierId: string, register?: string) {
   const scope = ticketScope(storeId, cashierId, register);
-  const key = createClientId();
+  let key = createClientId();
   let prior: string | null = null;
   const ensureCurrent = () => {
     if (tenderSnapshot(scope) !== prior) throw new Error("Check the original tender");
   };
   return {
-    scope, key, ensureCurrent,
+    scope, get key() { return key; }, ensureCurrent,
     occupied(subjectId: string) {
       return Object.keys(localStorage).some(name => name.startsWith(branchTickets(storeId)) && name.endsWith(".tender")
         && (name.startsWith(scope + ".") || name.endsWith("." + subjectId + ".tender")));
@@ -89,6 +89,15 @@ export function tenderWriter(storeId: string, cashierId: string, register?: stri
       ensureCurrent();
       window.dispatchEvent(new Event("pos:payment-access"));
       return key;
+    },
+    rejectReversal() {
+      if (!prior || tenderSnapshot(scope) !== prior) return;
+      const record = readTender(scope, prior);
+      if (!record?.submitted || !["refund", "void"].includes(record.identity.kind)
+        || record.parts.some(p => p.terminalConfirmed)) return;
+      finishTender(scope, key);
+      prior = null;
+      key = createClientId();
     },
     finish() { finishTender(scope, key); },
   };

@@ -310,3 +310,70 @@ test("one employee cannot start a second terminal operation in another tab befor
   await next.getByRole("button", { name: "Record payment" }).click();
   await expect(next.getByRole("dialog").getByRole("button", { name: "Card" })).toBeDisabled();
 });
+
+for (const kind of ["refund", "void"] as const) for (const posted of [true, false]) {
+  test(`cash ${kind} survives closing the tab ${posted ? "after" : "before"} commit`, async ({ page, context, request }) => {
+    const { headers, session, drawer, post, product, owner, stats } = await prepare(request, page);
+    const sale = await post("/orders", { cashSessionId: drawer.id, items: [{ productId: product.id, quantity: 1 }],
+      payments: [{ method: "cash", amount: 3, tenderedAmount: 10, changeAmount: 7 }] });
+    const refund = kind === "refund";
+    const path = refund ? "/orders/refunds" : "/orders/" + sale.id + "/void";
+    await page.goto("/orders");
+    await page.getByRole("button", { name: refund ? "Return" : "Void", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    if (refund) await dialog.getByRole("button", { name: /All remaining/ }).click();
+    else await dialog.getByLabel("Void reason").fill("Incorrect ticket");
+    let key: string | undefined;
+    await page.route("**" + path, async route => {
+      if (posted) {
+        const response = await route.fetch();
+        expect(response.ok(), await response.text()).toBeTruthy();
+      }
+      key = route.request().headers()["idempotency-key"];
+      await route.abort("failed");
+    }, { times: 1 });
+    await dialog.getByRole("button", { name: refund ? "Confirm refund" : "Confirm void", exact: true }).click();
+    await expect.poll(() => key).toBeTruthy();
+    const stored = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.endsWith(".tender"))?.[1]);
+    expect(stored).toBeTruthy();
+    expect(stored).not.toContain("approvalToken");
+    expect(JSON.parse(stored!).identity).toMatchObject({ subjectId: sale.id, key, kind, cashSessionId: drawer.id });
+    await page.close();
+
+    const next = await context.newPage();
+    await next.setViewportSize({ width: 360, height: 740 });
+    const arabic = !refund;
+    await visit(next, session.token, "/cash-sessions", arabic ? "ar" : "en");
+    const review = next.getByTestId("saved-tender");
+    await expect(review).toContainText("R-000001");
+    await expect(review).toContainText("3.00");
+    const close = next.getByRole("button", { name: arabic ? "إغلاق الجلسة" : "Close session", exact: true });
+    await expect(close).toBeDisabled();
+    if (posted) {
+      await expect(review).toContainText(arabic ? "لا تكررها" : "Do not repeat");
+      await expect(review.getByRole("button")).toHaveCount(1);
+      await review.getByRole("button", { name: arabic ? "تم" : "Done" }).click();
+    } else {
+      expect(await stats()).toMatchObject({ expectedCash: 3 });
+      await expect(review).toContainText(arabic ? "لا تدفع" : "Do not pay");
+      await review.getByRole("button", { name: arabic ? "تحقّق من المبلغ المُعاد" : "Verify payout" }).click();
+      const verify = next.getByRole("dialog");
+      await verify.locator("#settlement-reason").fill("Already returned at the counter");
+      await verify.locator("#approval-pin").fill(owner.password);
+      await expect(verify.getByTestId("approve-verified")).toBeDisabled();
+      await verify.getByRole("checkbox", { name: arabic ? /مرة واحدة/ : /once/ }).check();
+      const posting = next.waitForRequest(r => r.url().endsWith("/staff/settlements"));
+      await verify.getByTestId("approve-verified").click();
+      expect((await posting).postDataJSON()).toMatchObject({ returnedCashCents: 300, operation: { idempotencyKey: key } });
+    }
+    await expect(review).toHaveCount(0);
+    await expect(close).toBeEnabled();
+    await next.reload();
+    await expect(close).toBeEnabled({ timeout: 12000 });
+    expect(await stats()).toMatchObject({ expectedCash: 0 });
+    const stock = await request.get(base + "/products?active=all", { headers });
+    expect((await stock.json()).data.find((row: { id: string }) => row.id === product.id).stockQty).toBe(1);
+    const original = (await (await request.get(base + "/orders/" + sale.id, { headers })).json()).data;
+    expect(original.status).toBe(refund ? "refunded" : "voided");
+  });
+}

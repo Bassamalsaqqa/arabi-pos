@@ -27,12 +27,13 @@ import type { ReceiptAction } from "./ReceiptList";
 
 type Post = Reversal & { approvalToken?: string; proof?: Partial<TerminalState> };
 
-function terminalRecord(order: Order, command: Post): TenderDraft | undefined {
+function reversalRecord(order: Order, command: Post): TenderDraft | undefined {
   const proof = command.proof ?? command.input;
-  if (!proof.terminalConfirmed) return;
-  const terminal = { terminalConfirmed: true, terminalReference: proof.terminalReference?.trim() || undefined };
+  const terminal = proof.terminalConfirmed
+    ? { terminalConfirmed: true, terminalReference: proof.terminalReference?.trim() || undefined } : {};
   const refund = command.action === "pos.refund";
   const parts = refund ? command.quote.payments.map(p => ({ method: p.method, amount: p.amountCents / 100 })) : order.payments;
+  if (!parts.length) return;
   return {
     kind: refund ? "refund" : "void", subjectId: order.id, cashSessionId: refund ? command.input.cashSessionId : order.cashSessionId ?? null,
     number: order.receiptNumber,
@@ -68,11 +69,11 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     staleTime: 0, retry: false, refetchOnWindowFocus: false,
   });
   const order = receipt.data;
-  const reversal = order && !refund && selection.kind !== "copy" && order.payments.some(p => p.method === "card");
+  const reversal = order && !refund && selection.kind !== "copy";
   const tender = useTenderWriter(reversal ? order.id : undefined);
   const access = tender.ready;
   const checkpoint = (command: Post) => {
-    const record = order && terminalRecord(order, command);
+    const record = order && reversalRecord(order, command);
     return !!record && tender.checkpoint(record);
   };
   const original = useQuery({
@@ -83,7 +84,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const submit = useMutation({
     gcTime: 0, networkMode: "always",
     mutationFn: async (command: Post) => {
-      const record = order && terminalRecord(order, command);
+      const record = order && reversalRecord(order, command);
       const idempotencyKey = record ? tender.submit(record) : undefined;
       if (network.status === "offline") await network.retry();
       const options = { ...command.proof, idempotencyKey, approvalToken: command.approvalToken };
@@ -92,7 +93,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
         : api.orders.voidCompleted({ ...command.input, ...options });
     },
     onSuccess: (document, command) => {
-      if (command.proof?.terminalConfirmed || command.input.terminalConfirmed) tender.finish();
+      tender.finish();
       setUnconfirmedPost(undefined);
       void ledger.refresh();
       for (const key of ["products", "receipt", "inventory"]) void client.invalidateQueries({ queryKey: [key], refetchType: "none" });
@@ -106,6 +107,10 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     },
     onError: (cause, command) => {
       const rejected = cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408;
+      // A fresh validation refusal is safe to correct. A lost reply, a prior
+      // terminal payout or any later retry must survive until reconciled.
+      if (!unconfirmedPost && cause instanceof ApiError && cause.status === 422
+        && !cause.fields?.idempotencyKey && !cause.fields?.reconciled) tender.rejectReversal();
       setUnconfirmedPost(runtimeConfig.apiMode === "remote" && !rejected ? command : undefined);
       if (cause instanceof ApiError && cause.status === 422 && command.action === "pos.refund" && !cause.fields?.approval) {
         setError(t("orders.returnChange"));
@@ -130,7 +135,8 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
           <DialogDescription>{error}</DialogDescription>
         </DialogHeader>
         <bdi className="num font-bold">{money(amount)}</bdi>
-        {unconfirmedPost.input.terminalConfirmed && <p>{t("approval.verified")} <bdi>{unconfirmedPost.input.terminalReference}</bdi></p>}
+        {!(unconfirmedPost.proof?.terminalConfirmed || unconfirmedPost.input.terminalConfirmed) && <p>{t("tender.waitForReview")}</p>}
+        {(unconfirmedPost.proof?.terminalConfirmed || unconfirmedPost.input.terminalConfirmed) && <p>{t("approval.verified")} <bdi>{unconfirmedPost.input.terminalReference}</bdi></p>}
         <Button disabled={submit.isPending} onClick={retry}>{t(submit.isPending ? "common.loading" : "common.retry")}</Button>
       </DialogContent>
     </Dialog>;

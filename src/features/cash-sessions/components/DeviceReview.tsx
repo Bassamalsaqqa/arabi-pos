@@ -56,6 +56,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
   const movement = review?.ticket.identity.movementType;
   const hold = review?.ticket.identity.kind === "hold";
   const payment = !!review?.ticket.identity.subjectId;
+  const receiptReversal = review?.ticket.identity.kind === "refund" || review?.ticket.identity.kind === "void";
   const disabled = save.isPending || check.isFetching;
   return <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
     <DialogContent className="max-h-[94dvh] overflow-y-auto">
@@ -94,7 +95,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           <label className="flex min-h-11 cursor-pointer items-start gap-3 leading-6">
             <Checkbox checked={verified} disabled={disabled} className="mt-1 size-5"
               onCheckedChange={value => setVerified(value === true)} />
-            {t(movement ? "drawer.moveChecked" : payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
+            {t(movement ? "drawer.moveChecked" : receiptReversal ? "tender.noPayout" : payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
           </label>
         </>}
       </>}

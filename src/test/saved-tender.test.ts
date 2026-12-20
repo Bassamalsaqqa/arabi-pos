@@ -29,6 +29,24 @@ describe("confirmed tender outside checkout", () => {
     expect(() => writer.save(payment, true)).toThrow();
   });
 
+  it("allows a corrected cash reversal after refusal and keeps any confirmed terminal payout", () => {
+    const writer = tenderWriter("store", "staff", "one");
+    const refund: TenderDraft = { ...payment, kind: "refund", subjectId: "sale", path: "orders/refunds",
+      body: { originalOrderId: "sale", quoteId: "expired" } };
+    const first = writer.save(refund, true);
+    writer.rejectReversal();
+    expect(readTender(writer.scope)).toBeNull();
+    const second = writer.save({ ...refund, body: { ...refund.body, quoteId: "current" } }, true);
+    expect(second).not.toBe(first);
+    writer.rejectReversal();
+    const card = writer.save({ ...refund, parts: [{ method: "card", amount: 1.05, terminalConfirmed: true }] }, true);
+    writer.rejectReversal();
+    expect(readTender(writer.scope)?.identity.key).toBe(card);
+    deviceTickets("store")[0].finish("checked");
+    writer.rejectReversal();
+    expect(() => writer.save(refund, true)).toThrow();
+  });
+
   it("keeps a submitted record immutable and rejects a stale review or duplicate tab", () => {
     const writer = tenderWriter("store", "staff", "one");
     const other = tenderWriter("store", "second", "two");

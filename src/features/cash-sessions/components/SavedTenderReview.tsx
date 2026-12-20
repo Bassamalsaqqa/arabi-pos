@@ -30,6 +30,12 @@ function Payment({ scope, record, review }: { scope: string; record: SavedTender
   const title = t(identity.kind === "void" ? "orders.void" : identity.kind === "refund" ? "orders.return.mode.refund"
     : identity.kind === "reversal" ? "ledger.reversal" : "debts.recordPayment");
   const account = identity.kind === "collection" || identity.kind === "reversal";
+  const cash = parts.reduce((sum, part) => part.method === "cash" ? sum + Math.round(part.amount * 100) : sum, 0);
+  const returnedCashCents = !account && cash ? cash : undefined;
+  const bookOnly = !account && !cash && !parts.some(part => part.method === "card");
+  const guide = bookOnly ? "tender.bookGuide" : returnedCashCents ? "tender.payoutGuide"
+    : identity.kind === "reversal" ? "collection.noRepeat"
+    : parts[0].method === "transfer" ? "tender.bankGuide" : "tender.guide";
   const check = useQuery({
     queryKey: ["payment-review", scope, identity.key], gcTime: 0, staleTime: 0, retry: false,
     refetchOnWindowFocus: !approve,
@@ -67,15 +73,17 @@ function Payment({ scope, record, review }: { scope: string; record: SavedTender
         </p>
         <Button onClick={finish}>{t("tender.close")}</Button>
       </> : <>
-        <p>{t("tender.missing")} {t(identity.kind === "reversal" ? "collection.noRepeat"
-          : parts[0].method === "transfer" ? "tender.bankGuide" : "tender.guide")}</p>
+        <p>{t("tender.missing")} {t(guide)}</p>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <Button size="lg" className="h-auto min-h-11 whitespace-normal" onClick={() => setApprove(true)}>{t("access.settle")}</Button>
+          {!bookOnly && <Button size="lg" className="h-auto min-h-11 whitespace-normal" onClick={() => setApprove(true)}>
+            {t(returnedCashCents ? "tender.verifyPayout" : "access.settle")}
+          </Button>}
           {review && !match.returnClaimId && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={review}>{t("drawer.review")}</Button>}
         </div>
       </>}
     {approve && match && !match.resolutionId && <ManagerApprovalDialog action="settle" operation={operation}
-      funds={identity.kind === "reversal" ? "reversal" : parts[0].method === "transfer" ? "transfer" : undefined}
+      returnedCashCents={returnedCashCents}
+      funds={identity.kind === "reversal" ? "reversal" : parts[0].method === "transfer" ? "transfer" : cash ? "cash" : undefined}
       summary={summary} onClose={() => { setApprove(false); void check.refetch(); }}
       onSettled={document => {
         toast.success([t("ledger.confirmed"), "receiptNumber" in document ? document.receiptNumber : document.referenceNumber].filter(Boolean).join(" · "));

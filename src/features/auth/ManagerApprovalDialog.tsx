@@ -28,6 +28,7 @@ type ApprovalProps = {
   action: "settle";
   operation: SettlementOperation;
   funds?: "cash" | "transfer" | "reversal";
+  returnedCashCents?: number;
   onSettled: (document: Order | CustomerDebt) => void | Promise<void>;
 });
 
@@ -35,6 +36,12 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
   const { action, summary, onClose } = props;
   const { user } = useAuth();
   const settlement = action === "settle";
+  const confirmation = !settlement ? "access.attest"
+    : props.returnedCashCents ? "tender.payoutMatch"
+    : props.funds === "transfer" ? "tender.bankMatch"
+    : props.funds === "reversal" ? "tender.reverseMatch"
+    : props.operation.path === "orders" || props.funds === "cash"
+      ? "access.attest" : "access.terminalVerified";
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
   const [owner, setOwnerPassword] = useState(false);
@@ -58,6 +65,7 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
       if (network.status === "offline") await network.retry();
       if (props.action === "settle") {
         const document = await api.staffAccess.settle({
+          returnedCashCents: props.returnedCashCents,
           approverUserId: id, ...(password ? { password: pin } : { pin }), operation: props.operation, verified: true, reason: reason.trim(),
         });
         await props.onSettled(document);
@@ -107,8 +115,7 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
           </div>
           <Label className="flex cursor-pointer items-start gap-3 leading-relaxed">
             <Checkbox checked={checked} onCheckedChange={value => setChecked(value === true)} disabled={pending} className="mt-0.5 size-5" />
-            {t(props.action === "settle" && props.funds === "transfer" ? "tender.bankMatch" : props.action === "settle" && props.funds === "reversal" ? "tender.reverseMatch" : props.operation.path === "orders" || (props.operation.path.endsWith("/payments") && (props.operation.body as { method?: string }).method === "cash")
-              ? "access.attest" : "access.terminalVerified")}
+            {t(confirmation)}
           </Label>
         </>}
         <div className="space-y-2">

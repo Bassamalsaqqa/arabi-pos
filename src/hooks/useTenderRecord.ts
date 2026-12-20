@@ -31,7 +31,7 @@ export function useSavedTender() {
   }, [scope, snapshot]);
 }
 
-/** Hold the customer's or receipt's terminal dialog across employees using this browser. */
+/** Hold the customer's or receipt's payment dialog across employees using this browser. */
 export function useTenderWriter(subjectId?: string) {
   const { selectedStore, register, user } = useAuth();
   const storeId = selectedStore?.id;
@@ -64,6 +64,7 @@ export function useTenderWriter(subjectId?: string) {
       try { save(draft); return true; } catch { return false; }
     },
     submit: (draft: TenderDraft) => save(draft, true),
+    rejectReversal: () => writer?.rejectReversal(),
     finish: () => writer?.finish(),
   };
 }

@@ -235,6 +235,7 @@ export interface SettlementOperation {
 
 export interface SettlementInput {
   operation: SettlementOperation;
+  returnedCashCents?: number;
   approverUserId: string;
   verified: true;
   reason: string;
