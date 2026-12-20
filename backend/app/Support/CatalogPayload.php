@@ -60,11 +60,14 @@ class CatalogPayload
 
     public static function stockMovement(StockMovement $movement): array
     {
-        $movement->loadMissing('product:id,name');
+        $movement->loadMissing(['product:id,name,name_ar,unit', 'user:id,name']);
 
         return [
             'id' => $movement->id, 'storeId' => $movement->store_id,
             'productId' => $movement->product_id, 'productName' => $movement->product->name,
+            'productNameAr' => $movement->product->name_ar, 'unit' => $movement->product->unit,
+            'balanceAfter' => $movement->balance_after, 'createdByName' => $movement->user?->name,
+            'referenceType' => $movement->reference_type, 'referenceId' => $movement->reference_id,
             'delta' => $movement->delta, 'reason' => $movement->reason, 'note' => $movement->note,
             'createdAt' => $movement->created_at->toISOString(),
             'createdByUserId' => $movement->created_by_user_id,

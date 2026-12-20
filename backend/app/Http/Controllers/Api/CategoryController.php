@@ -7,6 +7,8 @@ use App\Models\Store;
 use App\Support\CatalogPayload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CategoryController extends Controller
 {
@@ -56,10 +58,16 @@ class CategoryController extends Controller
             'sortOrder' => ['sometimes', 'integer'], 'active' => ['sometimes', 'boolean'],
             'menuVisible' => ['sometimes', 'boolean'], 'menuSortOrder' => ['sometimes', 'integer'],
         ]);
-        $category->update(collect($data)->mapWithKeys(fn ($value, $key) => [match ($key) {
-            'sortOrder' => 'sort_order', 'nameAr' => 'name_ar', 'menuVisible' => 'menu_visible',
-            'menuSortOrder' => 'menu_sort_order', default => $key,
-        } => $value])->all());
+        DB::transaction(function () use ($store, $category, $data): void {
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            if (array_key_exists('active', $data) && ! $data['active']) {
+                $this->ensureNoActiveProducts($store, $category->id);
+            }
+            $category->update(collect($data)->mapWithKeys(fn ($value, $key) => [match ($key) {
+                'sortOrder' => 'sort_order', 'nameAr' => 'name_ar', 'menuVisible' => 'menu_visible',
+                'menuSortOrder' => 'menu_sort_order', default => $key,
+            } => $value])->all());
+        });
 
         return response()->json(['data' => CatalogPayload::category($category->refresh())]);
     }
@@ -68,9 +76,22 @@ class CategoryController extends Controller
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
         $category = $store->categories()->whereKey($categoryId)->firstOrFail();
-        $category->update(['active' => false]);
-        $category->delete();
+        DB::transaction(function () use ($store, $category): void {
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $this->ensureNoActiveProducts($store, $category->id);
+            $category->update(['active' => false]);
+            if (! $store->products()->where('category_id', $category->id)->exists()) {
+                $category->delete();
+            }
+        });
 
         return response()->json(['data' => ['ok' => true]]);
+    }
+
+    private function ensureNoActiveProducts(Store $store, string $categoryId): void
+    {
+        if ($store->products()->where('category_id', $categoryId)->where('active', true)->exists()) {
+            throw ValidationException::withMessages(['categoryId' => ['Move active products before archiving this category.']]);
+        }
     }
 }

@@ -273,6 +273,12 @@ export interface Product {
 export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return" | "transfer_out" | "transfer_in";
 
 export interface StockMovement {
+  productNameAr?: string;
+  unit?: ProductUnit;
+  balanceAfter?: number;
+  createdByName?: string;
+  referenceType?: string;
+  referenceId?: string;
   id: ID;
   storeId: ID;
   productId: ID;

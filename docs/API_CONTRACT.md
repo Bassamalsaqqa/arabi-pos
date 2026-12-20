@@ -353,6 +353,9 @@ Partial<Product>
 
 Invariants:
 
+- Creation, duplication, bulk edits and manual movements require Idempotency-Key. Replays return the recorded target. A product edit cannot replace the live balance.
+- Send signed restock, waste, damage or correction deltas to the stock-movements endpoint. Pieces and boxes use whole units. Kilograms and liters support three decimal places.
+- Find-by-code with matches=1 returns all active SKU and barcode matches. Require a cashier choice when several products match.
 - Product prices are mutable catalog prices.
 - Completed order items must snapshot `name`, `unitPrice`, and modifier prices at sale time.
 - Products must not be hard deleted after orders may reference them. Deactivation sets `active = false`.

@@ -11,6 +11,7 @@ Switching branch replaces the access token and clears the old branch’s data. T
 A payment survives a closed tab. Resolving a pending checkout clears the original ticket across tabs. Confirm that a lost register response refreshes the device before accepting money.
 Resume reserves the held ticket on one register. A supervisor can release a lost device after verifying no payment was taken.
 The print audit records a request. The browser cannot confirm paper delivery. Check the 58 mm and 80 mm templates on the shop printers.
+Catalog creation, copies, corrections and bulk edits require request keys. Adjust stock with a signed movement, never a saved product form.
 Use `npm run test:e2e` with the private SQLite fixture, then the release checklist. Hardware, fiscal documents, offline sales and provider activation remain outside this local review.
 
 ## Last documented production state · 16 August 2026

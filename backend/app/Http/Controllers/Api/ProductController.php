@@ -7,8 +7,11 @@ use App\Models\BusinessAuditLog;
 use App\Models\Product;
 use App\Models\Store;
 use App\Support\ApprovalService;
+use App\Support\CatalogAction;
 use App\Support\CatalogPayload;
 use App\Support\Money;
+use App\Support\ProductCode;
+use App\Support\StockQuantity;
 use App\Support\StockService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -60,21 +63,30 @@ class ProductController extends Controller
 
     public function findByCode(Request $request, Store $store): JsonResponse
     {
-        $code = trim((string) $request->query('code'));
-        $product = $code === '' ? null : $store->products()->with('modifierGroups:id')->where('active', true)
-            ->where(fn (Builder $query) => $query->whereRaw('LOWER(sku) = ?', [mb_strtolower($code)])
-                ->orWhereRaw('LOWER(barcode) = ?', [mb_strtolower($code)]))->first();
+        $request->validate(['code' => ['nullable', 'string', 'max:80']]);
+        $code = ProductCode::digits((string) $request->query('code'));
+        $found = $code === '' ? collect() : ProductCode::matches($store, $code)->where('active', true)->with('modifierGroups:id')->get();
+        $matches = $found->map(function (Product $product) use ($request) {
+            $payload = CatalogPayload::product($product);
+            if (! $request->user()->tokenCan('catalog.write')) {
+                unset($payload['cost'], $payload['recipe']);
+            }
 
-        $payload = $product ? CatalogPayload::product($product) : null;
-        if ($payload && ! $request->user()->tokenCan('catalog.write')) {
-            unset($payload['cost'], $payload['recipe']);
+            return $payload;
+        });
+        if ($request->boolean('matches')) {
+            return response()->json(['data' => $matches->values()]);
+        }
+        if ($matches->count() > 1) {
+            throw ValidationException::withMessages(['code' => ['Choose which product to use.']]);
         }
 
-        return response()->json(['data' => $payload]);
+        return response()->json(['data' => $matches->first()]);
     }
 
-    public function lowStock(Store $store): JsonResponse
+    public function lowStock(Request $request, Store $store): JsonResponse
     {
+        abort_unless($request->user()->tokenCan('catalog.write'), 403);
         $products = $store->products()->with('modifierGroups:id')->where('active', true)->where('track_stock', true)
             ->whereColumn('stock_qty', '<=', 'low_stock_threshold')->orderBy('stock_qty')->get();
 
@@ -160,82 +172,100 @@ class ProductController extends Controller
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
         $data = $request->validate([
             'productIds' => ['required', 'array', 'min:1', 'max:500'],
-            'productIds.*' => ['required', 'string', 'distinct'],
+            'productIds.*' => ['required', 'ulid', 'distinct'],
             'operation' => ['required', Rule::in(['set_price', 'set_cost', 'adjust_price_percent', 'adjust_cost_percent', 'set_sold_out'])],
             'value' => ['required'],
         ]);
-        $numeric = $data['operation'] !== 'set_sold_out';
-        if ($numeric && (! is_numeric($data['value']) || (float) $data['value'] < -100 || (float) $data['value'] > 9999999999.99)) {
-            throw ValidationException::withMessages(['value' => ['The bulk value is invalid.']]);
-        }
-        if (! $numeric && ! is_bool($data['value'])) {
-            throw ValidationException::withMessages(['value' => ['The sold-out value must be boolean.']]);
+        $operation = $data['operation'];
+        $percent = str_ends_with($operation, '_percent');
+        if ($operation === 'set_sold_out') {
+            if (! is_bool($data['value'])) {
+                throw ValidationException::withMessages(['value' => ['The sold-out value must be boolean.']]);
+            }
+        } else {
+            $request->validate(['value' => ['numeric', $percent ? Money::SIGNED : Money::AMOUNT,
+                $percent ? 'min:-100' : 'min:0', $percent ? 'max:10000' : 'max:9999999999.99']]);
         }
 
-        $products = DB::transaction(function () use ($store, $data, $request): array {
-            $products = $store->products()->whereKey($data['productIds'])->lockForUpdate()->get();
+        $log = CatalogAction::record($request, $store, 'catalog.products_bulk_updated', 'catalog', function () use ($store, $data, $percent, $operation): array {
+            $products = $store->products()->whereKey($data['productIds'])->where('active', true)->orderBy('id')->lockForUpdate()->get();
             if ($products->count() !== count($data['productIds'])) {
-                throw ValidationException::withMessages(['productIds' => ['One or more products are not available in this store.']]);
+                throw ValidationException::withMessages(['productIds' => ['Choose active products from this store.']]);
             }
             foreach ($products as $product) {
-                $value = (float) $data['value'];
-                $attributes = match ($data['operation']) {
-                    'set_price' => ['price' => round($value, 2)],
-                    'set_cost' => ['cost' => round($value, 2)],
-                    'adjust_price_percent' => ['price' => round(max(0, $product->price * (1 + $value / 100)), 2)],
-                    'adjust_cost_percent' => ['cost' => round(max(0, ($product->cost ?? 0) * (1 + $value / 100)), 2)],
-                    'set_sold_out' => ['sold_out' => $data['value']],
-                };
-                $product->update($attributes);
+                if ($operation === 'set_sold_out') {
+                    $product->update(['sold_out' => $data['value']]);
+
+                    continue;
+                }
+                $field = str_contains($operation, 'price') ? 'price' : 'cost';
+                $value = Money::cents($data['value']);
+                if ($percent) {
+                    if ($product->{$field} === null) {
+                        throw ValidationException::withMessages(['cost' => ['Set missing costs before changing them by a percentage.']]);
+                    }
+                    $value = Money::prorate(Money::cents($product->{$field}), 10000 + $value, 10000);
+                }
+                if ($value > Money::MAX_CENTS) {
+                    throw ValidationException::withMessages(['value' => ['The resulting amount is too large.']]);
+                }
+                $product->update([$field => Money::decimal($value)]);
             }
-            BusinessAuditLog::query()->create([
-                'store_id' => $store->id,
-                'user_id' => $request->user()->id,
-                'action' => 'catalog.products_bulk_updated',
-                'target_type' => 'catalog',
-                'target_id' => $store->id,
-                'metadata' => ['operation' => $data['operation'], 'value' => $data['value'], 'count' => $products->count()],
-            ]);
 
-            return $products->map(fn (Product $product) => CatalogPayload::product($product->refresh()->load('modifierGroups:id')))->all();
-        }, 3);
+            return [$store->id, [...$data, 'count' => $products->count()]];
+        });
+        $products = $store->products()->whereKey($log->metadata['productIds'])->with('modifierGroups:id')->get();
 
-        return response()->json(['data' => $products]);
+        return response()->json(['data' => $products->map(CatalogPayload::product(...))->values()]);
     }
 
     public function store(Request $request, Store $store, StockService $stock): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $data = $this->validated($request, $store);
-        $this->assertRelations($store, $data);
-
-        $product = DB::transaction(function () use ($data, $store, $request, $stock): Product {
-            $initialStock = (float) ($data['stockQty'] ?? 0);
+        $log = CatalogAction::record($request, $store, 'catalog.product_created', 'product', function () use ($store, $request, $stock): array {
+            $data = $this->validated($request, $store);
+            if (empty($data['categoryId'])) {
+                $data['categoryId'] = $store->categories()->firstOrCreate(['name' => 'General', 'active' => true], ['name_ar' => 'عام', 'sort_order' => 0])->id;
+            }
+            $this->assertRelations($store, $data);
+            $initial = StockQuantity::units($data['stockQty'] ?? 0);
+            if ($initial && (! ($data['trackStock'] ?? false) || ! ($data['active'] ?? true))) {
+                throw ValidationException::withMessages(['stockQty' => ['Opening quantities require an active tracked product.']]);
+            }
             $product = $store->products()->create($this->attributes($data, 0));
             $product->modifierGroups()->sync($data['modifierGroupIds'] ?? []);
-            if (($data['trackStock'] ?? false) && $initialStock !== 0.0) {
-                $stock->adjust($product, $initialStock, 'correction', 'Initial stock', $request->user());
+            if ($initial) {
+                abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
+                $stock->adjust($product, $initial / 1000, 'correction', null, $request->user(), 'opening', $product->id);
             }
 
-            return $product->refresh()->load('modifierGroups:id');
+            return [$product->id, ['name' => $product->name, 'opening' => $initial / 1000]];
         });
 
-        return response()->json(['data' => CatalogPayload::product($product)], 201);
+        return $this->createdProduct($store, $log);
     }
 
-    public function update(Request $request, Store $store, string $productId, StockService $stock): JsonResponse
+    public function update(Request $request, Store $store, string $productId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $product = $store->products()->whereKey($productId)->firstOrFail();
-        $data = $this->validated($request, $store, $product);
-        $this->assertRelations($store, $data);
-
-        $product = DB::transaction(function () use ($data, $product, $request, $stock): Product {
-            $locked = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
-            $requestedStock = array_key_exists('stockQty', $data) ? (float) $data['stockQty'] : null;
-            if ($requestedStock !== null && round($requestedStock - (float) $locked->stock_qty, 3) !== 0.0) {
-                abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
-                $stock->adjust($locked, round($requestedStock - (float) $locked->stock_qty, 3), 'correction', 'Product edit correction', $request->user());
+        $product = DB::transaction(function () use ($store, $productId, $request): Product {
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $locked = $store->products()->whereKey($productId)->lockForUpdate()->firstOrFail();
+            $data = $this->validated($request, $store, $locked);
+            $this->assertRelations($store, $data);
+            if (isset($data['stockQty']) && StockQuantity::units($data['stockQty']) !== StockQuantity::units($locked->stock_qty)) {
+                throw ValidationException::withMessages(['stockQty' => ['Adjust stock through a stock movement.']]);
+            }
+            if (isset($data['unit']) && $data['unit'] !== $locked->unit &&
+                ($locked->stock_qty != 0 || $locked->stockMovements()->exists() ||
+                DB::table('order_items')->join('orders', 'orders.id', '=', 'order_items.order_id')->where('orders.store_id', $store->id)->where('order_items.product_id', $locked->id)->exists())) {
+                throw ValidationException::withMessages(['unit' => ['A product with history must keep its unit.']]);
+            }
+            if (isset($data['trackStock']) && ! $data['trackStock'] && $locked->stock_qty != 0) {
+                throw ValidationException::withMessages(['trackStock' => ['Resolve the stock balance before disabling tracking.']]);
+            }
+            if (($data['active'] ?? false) && ! $locked->active) {
+                $this->assertRelations($store, ['categoryId' => $data['categoryId'] ?? $locked->category_id]);
             }
             $locked->update($this->attributes($data));
             if (array_key_exists('modifierGroupIds', $data)) {
@@ -243,7 +273,7 @@ class ProductController extends Controller
             }
 
             return $locked->refresh()->load('modifierGroups:id');
-        });
+        }, 3);
 
         return response()->json(['data' => CatalogPayload::product($product)]);
     }
@@ -251,20 +281,29 @@ class ProductController extends Controller
     public function duplicate(Request $request, Store $store, string $productId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $source = $store->products()->with('modifierGroups:id')->whereKey($productId)->firstOrFail();
-        $copy = DB::transaction(function () use ($source): Product {
+        $log = CatalogAction::record($request, $store, 'catalog.product_duplicated', 'product', function () use ($store, $productId): array {
+            $source = $store->products()->with('modifierGroups:id')->whereKey($productId)->lockForUpdate()->firstOrFail();
             $copy = $source->replicate(['sku', 'barcode', 'stock_qty']);
-            $copy->name = $source->name.' (Copy)';
+            $copy->name = mb_substr($source->name, 0, 153).' (Copy)';
+            $copy->name_ar = $source->name_ar ? mb_substr($source->name_ar, 0, 153).' (نسخة)' : null;
             $copy->sku = null;
             $copy->barcode = null;
             $copy->stock_qty = 0;
+            $copy->menu_visible = false;
             $copy->save();
             $copy->modifierGroups()->sync($source->modifierGroups->pluck('id'));
 
-            return $copy->load('modifierGroups:id');
+            return [$copy->id, ['sourceProductId' => $source->id]];
         });
 
-        return response()->json(['data' => CatalogPayload::product($copy)], 201);
+        return $this->createdProduct($store, $log);
+    }
+
+    private function createdProduct(Store $store, BusinessAuditLog $log): JsonResponse
+    {
+        $product = $store->products()->whereKey($log->target_id)->with('modifierGroups:id')->firstOrFail();
+
+        return response()->json(['data' => CatalogPayload::product($product)], $log->wasRecentlyCreated ? 201 : 200);
     }
 
     public function archive(Request $request, Store $store, string $productId): JsonResponse
@@ -282,43 +321,48 @@ class ProductController extends Controller
         $product = $store->products()->whereKey($productId)->firstOrFail();
         $limit = min(max((int) $request->query('limit', 50), 1), 200);
 
-        return response()->json(['data' => $product->stockMovements()->with('product:id,name')->latest()->limit($limit)
+        return response()->json(['data' => $product->stockMovements()->where('store_id', $store->id)->with(['product:id,name,name_ar,unit', 'user:id,name'])->latest()->orderByDesc('id')->limit($limit)
             ->get()->map(CatalogPayload::stockMovement(...))->values()]);
     }
 
     public function adjustStock(
-        Request $request,
-        Store $store,
-        string $productId,
-        StockService $stock,
-        ApprovalService $approvals,
+        Request $request, Store $store, string $productId, StockService $stock, ApprovalService $approvals,
     ): JsonResponse {
         $data = $request->validate([
-            'delta' => ['required', 'numeric', 'not_in:0'],
-            'reason' => ['required', Rule::in(['restock', 'correction', 'damage', 'waste', 'return', 'sale'])],
+            'delta' => ['required', 'numeric', StockQuantity::SIGNED, 'not_in:0'],
+            'reason' => ['required', Rule::in(['restock', 'correction', 'damage', 'waste'])],
             'note' => ['nullable', 'string', 'max:500'],
         ]);
-        $movement = DB::transaction(function () use ($request, $store, $productId, $stock, $approvals, $data) {
-            $approvals->authorize($request, $store, 'inventory.adjust');
+        $delta = StockQuantity::units($data['delta']);
+        if ($delta === 0 || ($data['reason'] === 'restock' && $delta < 0) ||
+            (in_array($data['reason'], ['damage', 'waste'], true) && $delta > 0)) {
+            throw ValidationException::withMessages(['delta' => ['The sign must match the movement type.']]);
+        }
+        $log = CatalogAction::record($request, $store, 'stock.adjusted', 'stock_movement', function () use ($request, $store, $productId, $stock, $approvals, $data, $delta): array {
+            $grant = $approvals->authorize($request, $store, 'inventory.adjust');
             $product = $store->products()->whereKey($productId)->firstOrFail();
+            $movement = $stock->adjust($product, $delta / 1000, $data['reason'], $data['note'] ?? null, $request->user(), 'manual', $product->id);
 
-            return $stock->adjust(
-                $product,
-                (float) $data['delta'],
-                $data['reason'],
-                $data['note'] ?? null,
-                $request->user(),
-            );
-        }, 3);
+            return [$movement->id, ['productId' => $product->id, 'delta' => $data['delta'], 'reason' => $data['reason'], 'approvedByUserId' => $grant?->approved_by_user_id]];
+        });
+        $movement = $store->products()->whereKey($productId)->firstOrFail()->stockMovements()->where('store_id', $store->id)->whereKey($log->target_id)->firstOrFail();
 
-        return response()->json(['data' => CatalogPayload::stockMovement($movement)], 201);
+        return response()->json(['data' => CatalogPayload::stockMovement($movement)], $log->wasRecentlyCreated ? 201 : 200);
     }
 
     private function setActive(Request $request, Store $store, string $productId, bool $active): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $product = $store->products()->whereKey($productId)->firstOrFail();
-        $product->update(['active' => $active]);
+        $product = DB::transaction(function () use ($store, $productId, $active) {
+            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $product = $store->products()->whereKey($productId)->lockForUpdate()->firstOrFail();
+            if ($active) {
+                $this->assertRelations($store, ['categoryId' => $product->category_id]);
+            }
+            $product->update(['active' => $active]);
+
+            return $product;
+        });
 
         return response()->json(['data' => CatalogPayload::product($product->refresh())]);
     }
@@ -327,13 +371,13 @@ class ProductController extends Controller
     {
         $sometimes = $product ? 'sometimes' : 'required';
 
-        return $request->validate([
+        $data = $request->validate([
             'name' => [$sometimes, 'string', 'max:160'], 'nameAr' => ['nullable', 'string', 'max:160'],
             'description' => ['nullable', 'string', 'max:2000'], 'descriptionAr' => ['nullable', 'string', 'max:2000'],
-            'categoryId' => [$sometimes, 'string'],
-            'price' => [$sometimes, 'numeric', Money::AMOUNT, 'min:0', 'max:9999999999.99'], 'cost' => ['nullable', 'numeric', Money::AMOUNT, 'min:0'],
-            'sku' => ['nullable', 'string', 'max:80', Rule::unique('products')->where('store_id', $store->id)->ignore($product?->id)],
-            'barcode' => ['nullable', 'string', 'max:80', Rule::unique('products')->where('store_id', $store->id)->ignore($product?->id)],
+            'categoryId' => ['sometimes', 'string', 'ulid'],
+            'price' => [$sometimes, 'numeric', Money::AMOUNT, 'min:0', 'max:9999999999.99'], 'cost' => ['nullable', 'numeric', Money::AMOUNT, 'min:0', 'max:9999999999.99'],
+            'sku' => ['nullable', 'string', 'max:80'],
+            'barcode' => ['nullable', 'string', 'max:80'],
             'imageUrl' => ['nullable', 'string', 'max:500'], 'active' => ['sometimes', 'boolean'],
             'menuVisible' => ['sometimes', 'boolean'], 'menuSortOrder' => ['sometimes', 'integer'],
             'soldOut' => ['sometimes', 'boolean'],
@@ -344,11 +388,24 @@ class ProductController extends Controller
             'productType' => ['sometimes', Rule::in(['retail_item', 'prepared_item', 'service'])],
             'recipe' => ['nullable', 'array'],
         ]);
+        foreach (['sku', 'barcode'] as $key) {
+            if (isset($data[$key])) {
+                $data[$key] = ProductCode::digits($data[$key]);
+            }
+        }
+        ProductCode::check($store, $data, $product?->id);
+        foreach (['stockQty', 'lowStockThreshold'] as $key) {
+            if (isset($data[$key])) {
+                StockQuantity::check($key, $data['unit'] ?? $product?->unit ?? 'piece', StockQuantity::units($data[$key]));
+            }
+        }
+
+        return $data;
     }
 
     private function assertRelations(Store $store, array $data): void
     {
-        if (isset($data['categoryId']) && ! $store->categories()->whereKey($data['categoryId'])->exists()) {
+        if (isset($data['categoryId']) && ! $store->categories()->whereKey($data['categoryId'])->where('active', true)->exists()) {
             throw ValidationException::withMessages(['categoryId' => ['The selected category is invalid for this store.']]);
         }
         if (isset($data['modifierGroupIds'])) {
@@ -383,7 +440,8 @@ class ProductController extends Controller
         if ($categoryId = $request->query('categoryId')) {
             $query->where('category_id', $categoryId);
         }
-        if ($search = trim((string) $request->query('search'))) {
+        $search = trim((string) $request->query('search'));
+        if ($search !== '') {
             $query->where(fn (Builder $q) => $q->where('name', 'like', "%{$search}%")->orWhere('name_ar', 'like', "%{$search}%")
                 ->orWhere('sku', 'like', "%{$search}%")->orWhere('barcode', 'like', "%{$search}%"));
         }

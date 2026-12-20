@@ -41,7 +41,7 @@ class CatalogInventoryApiTest extends TestCase
         $category = Category::create(['store_id' => $store->id, 'name' => 'Food', 'sort_order' => 0, 'active' => true]);
         $otherCategory = Category::create(['store_id' => $otherStore->id, 'name' => 'Other', 'sort_order' => 0, 'active' => true]);
 
-        $product = $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))
+        $product = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))
             ->assertCreated()->assertJsonPath('data.stockQty', 4)->json('data');
 
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product['id'], 'reason' => 'correction', 'balance_after' => 4]);
@@ -49,9 +49,9 @@ class CatalogInventoryApiTest extends TestCase
             ->assertOk()->assertJsonPath('data.id', $product['id']);
         $this->withToken($token)->getJson('/api/v1/products?active=active')
             ->assertOk()->assertJsonPath('data.0.id', $product['id']);
-        $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))
             ->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
-        $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($otherCategory->id, 'SKU-2', '222'))
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($otherCategory->id, 'SKU-2', '222'))
             ->assertUnprocessable()->assertJsonPath('error.fields.categoryId.0', 'The selected category is invalid for this store.');
     }
 
@@ -59,20 +59,21 @@ class CatalogInventoryApiTest extends TestCase
     {
         [$store, , $token] = $this->merchant('owner');
         $category = Category::create(['store_id' => $store->id, 'name' => 'Food', 'sort_order' => 0, 'active' => true]);
-        $product = $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))->json('data');
+        $product = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))->json('data');
 
-        $this->withToken($token)->postJson('/api/v1/products/'.$product['id'].'/stock-movements', [
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products/'.$product['id'].'/stock-movements', [
             'delta' => -2, 'reason' => 'damage', 'note' => 'Broken',
         ])->assertCreated()->assertJsonPath('data.delta', -2);
-        $this->withToken($token)->postJson('/api/v1/products/'.$product['id'].'/stock-movements', [
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products/'.$product['id'].'/stock-movements', [
             'delta' => -3, 'reason' => 'damage',
         ])->assertUnprocessable();
 
         $this->assertDatabaseHas('products', ['id' => $product['id'], 'stock_qty' => 2]);
         $this->assertDatabaseCount('stock_movements', 2);
 
-        $this->withToken($token)->patchJson('/api/v1/products/'.$product['id'], ['stockQty' => 7])
-            ->assertOk()->assertJsonPath('data.stockQty', 7);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'count-correction')->postJson('/api/v1/products/'.$product['id'].'/stock-movements', [
+            'delta' => 5, 'reason' => 'correction', 'note' => 'Recount',
+        ])->assertCreated()->assertJsonPath('data.balanceAfter', 7);
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product['id'], 'delta' => 5, 'balance_after' => 7]);
     }
 
@@ -87,7 +88,7 @@ class CatalogInventoryApiTest extends TestCase
 
         $payload = $this->productPayload($category->id);
         $payload['modifierGroupIds'] = [$group['id']];
-        $product = $this->withToken($token)->postJson('/api/v1/products', $payload)
+        $product = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $payload)
             ->assertCreated()->assertJsonPath('data.modifierGroupIds.0', $group['id'])->json('data');
 
         $this->withToken($token)->getJson('/api/v1/products?till=1&active=active')
@@ -111,14 +112,14 @@ class CatalogInventoryApiTest extends TestCase
 
         $this->withToken($token)->getJson('/api/v1/categories')->assertOk();
         $this->withToken($token)->postJson('/api/v1/categories', ['name' => 'Blocked'])->assertForbidden();
-        $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))->assertForbidden();
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))->assertForbidden();
     }
 
     public function test_catalog_import_previews_conflicts_and_applies_clean_rows_without_stock_mutation(): void
     {
         [$store, , $token] = $this->merchant('owner');
         $category = Category::create(['store_id' => $store->id, 'name' => 'Food', 'sort_order' => 0, 'active' => true]);
-        $existing = $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))->json('data');
+        $existing = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))->json('data');
         $rows = [
             ['name' => 'Updated', 'category' => 'Food', 'price' => '12.50', 'cost' => '5', 'sku' => 'SKU-1', 'barcode' => '111'],
             ['name' => 'New item', 'category' => 'Food', 'price' => '7', 'sku' => 'SKU-NEW', 'barcode' => '222', 'soldOut' => 'true'],
@@ -153,26 +154,109 @@ class CatalogInventoryApiTest extends TestCase
         [$otherStore] = $this->merchant('owner', 'other');
         $category = Category::create(['store_id' => $store->id, 'name' => 'Food', 'sort_order' => 0, 'active' => true]);
         $otherCategory = Category::create(['store_id' => $otherStore->id, 'name' => 'Other', 'sort_order' => 0, 'active' => true]);
-        $first = $this->withToken($token)->postJson('/api/v1/products', $this->productPayload($category->id))->json('data');
+        $first = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))->json('data');
         $secondPayload = $this->productPayload($category->id, 'SKU-2', '222');
-        $second = $this->withToken($token)->postJson('/api/v1/products', $secondPayload)->json('data');
+        $second = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $secondPayload)->json('data');
         $foreign = $otherStore->products()->create([
             'category_id' => $otherCategory->id, 'name' => 'Foreign', 'price' => 9, 'active' => true,
         ]);
 
-        $this->withToken($token)->patchJson('/api/v1/products/bulk', [
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->patchJson('/api/v1/products/bulk', [
             'productIds' => [$first['id'], $second['id']], 'operation' => 'adjust_price_percent', 'value' => 10,
         ])->assertOk()->assertJsonPath('data.0.price', 11);
-        $this->withToken($token)->patchJson('/api/v1/products/bulk', [
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->patchJson('/api/v1/products/bulk', [
             'productIds' => [$first['id'], $second['id']], 'operation' => 'set_sold_out', 'value' => true,
         ])->assertOk()->assertJsonPath('data.0.soldOut', true);
-        $this->withToken($token)->patchJson('/api/v1/products/bulk', [
+        $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->patchJson('/api/v1/products/bulk', [
             'productIds' => [$first['id'], $foreign->id], 'operation' => 'set_price', 'value' => 1,
         ])->assertUnprocessable();
 
         $this->assertDatabaseHas('products', ['id' => $first['id'], 'price' => 11, 'sold_out' => true]);
         $this->assertDatabaseHas('products', ['id' => $foreign->id, 'price' => 9]);
         $this->assertDatabaseHas('business_audit_logs', ['store_id' => $store->id, 'action' => 'catalog.products_bulk_updated']);
+    }
+
+    public function test_a_lost_stock_or_percentage_response_does_not_apply_twice(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $payload = $this->productPayload($category->id);
+        $product = $this->withToken($token)->withHeader('Idempotency-Key', 'create')->postJson('/api/v1/products', $payload)->assertCreated()->json('data');
+        $this->postJson('/api/v1/products', $payload)->assertOk()->assertJsonPath('data.id', $product['id']);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $path = '/api/v1/products/'.$product['id'].'/stock-movements';
+        $input = ['delta' => -1, 'reason' => 'waste', 'note' => 'Spoiled'];
+        $line = $this->withHeader('Idempotency-Key', 'waste')->postJson($path, $input)->assertCreated()->json('data');
+        $this->postJson($path, $input)->assertOk()->assertJsonPath('data.id', $line['id']);
+        $this->postJson($path, [...$input, 'delta' => -2])->assertUnprocessable();
+        $this->assertDatabaseHas('products', ['id' => $product['id'], 'stock_qty' => 3]);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.0.balanceAfter', 3);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->withHeader('Idempotency-Key', 'copy')->postJson('/api/v1/products/'.$product['id'].'/duplicate')->assertCreated()
+            ->assertJsonPath('data.stockQty', 0)->assertJsonPath('data.sku', null);
+        $this->postJson('/api/v1/products/'.$product['id'].'/duplicate')->assertOk();
+        $this->assertDatabaseCount('products', 2);
+    }
+
+    public function test_bulk_price_change_has_one_effect_and_preserves_exact_cents(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $product = $store->products()->create(['category_id' => $category->id, 'name' => 'Water', 'price' => 1.05, 'active' => true]);
+        $operation = ['productIds' => [$product->id], 'operation' => 'adjust_price_percent', 'value' => 10];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'ten')->patchJson('/api/v1/products/bulk', $operation)
+            ->assertOk()->assertJsonPath('data.0.price', 1.16);
+        $this->patchJson('/api/v1/products/bulk', $operation)->assertOk()->assertJsonPath('data.0.price', 1.16);
+        $this->patchJson('/api/v1/products/bulk', [...$operation, 'value' => 11])->assertUnprocessable();
+        foreach ([-1, 2.001, '1e3', '99999999999'] as $i => $amount) {
+            $this->withHeader('Idempotency-Key', 'bad-price-'.$i)->patchJson('/api/v1/products/bulk',
+                [...$operation, 'operation' => 'set_price', 'value' => $amount])->assertUnprocessable();
+        }
+        $this->withHeader('Idempotency-Key', 'no-cost')->patchJson('/api/v1/products/bulk',
+            [...$operation, 'operation' => 'adjust_cost_percent'])->assertUnprocessable();
+        $this->assertNull($product->refresh()->cost);
+        $this->assertSame(1.16, $product->price);
+    }
+
+    public function test_an_old_product_form_cannot_reverse_a_sale_or_change_the_counting_unit(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $product = $this->withToken($token)->withHeader('Idempotency-Key', 'create')->postJson('/api/v1/products', $this->productPayload($category->id))->json('data');
+        $path = '/api/v1/products/'.$product['id'];
+        $this->withHeader('Idempotency-Key', 'less')->postJson($path.'/stock-movements', ['delta' => -1, 'reason' => 'waste'])->assertCreated();
+        $this->patchJson($path, ['name' => 'Stale product form', 'stockQty' => 4])->assertUnprocessable();
+        $this->patchJson($path, ['name' => 'New name'])->assertOk()->assertJsonPath('data.stockQty', 3);
+        $this->patchJson($path, ['unit' => 'liter'])->assertUnprocessable();
+        $this->patchJson($path, ['trackStock' => false])->assertUnprocessable();
+        foreach ([[0.5, 'restock'], [1, 'damage'], [-1, 'restock'], [-1, 'sale'], [1, 'return'], [0.00001, 'correction']] as $i => [$delta,$reason]) {
+            $this->withHeader('Idempotency-Key', 'invalid-'.$i)->postJson($path.'/stock-movements', compact('delta', 'reason'))->assertUnprocessable();
+        }
+        $this->deleteJson('/api/v1/categories/'.$category->id)->assertUnprocessable();
+        $this->patchJson('/api/v1/categories/'.$category->id, ['active' => false])->assertUnprocessable();
+        $this->postJson($path.'/archive')->assertOk()->assertJsonPath('data.active', false);
+        $this->withHeader('Idempotency-Key', 'inactive')->postJson($path.'/stock-movements', ['delta' => 1, 'reason' => 'restock'])->assertUnprocessable();
+        $this->postJson($path.'/restore')->assertOk()->assertJsonPath('data.active', true);
+        $this->assertDatabaseHas('products', ['id' => $product['id'], 'stock_qty' => 3]);
+    }
+
+    public function test_exact_lookup_disambiguates_legacy_codes_and_preserves_zeroes(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $item = ['category_id' => $category->id, 'name' => 'Orange', 'name_ar' => 'برتقال', 'active' => true, 'price' => 2, 'cost' => 1];
+        $store->products()->create($item + ['sku' => '0007']);
+        $store->products()->create($item + ['barcode' => '0007']);
+        $zero = $store->products()->create($item + ['sku' => '0']);
+        $this->withToken($token)->getJson('/api/v1/products/find-by-code?code=0007')->assertUnprocessable();
+        $this->getJson('/api/v1/products/find-by-code?matches=1&code=٠٠٠٧')->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/api/v1/products/find-by-code?code=7')->assertOk()->assertJsonPath('data', null);
+        $this->getJson('/api/v1/products/find-by-code?code=0')->assertOk()->assertJsonPath('data.id', $zero->id);
+        $this->getJson('/api/v1/products?search=0')->assertOk()->assertJsonCount(3, 'data');
+        $this->withHeader('Idempotency-Key', 'blocked')->postJson('/api/v1/products', $this->productPayload($category->id, 'NEW', '0'))->assertUnprocessable();
+        $this->withHeader('Idempotency-Key', 'simple')->postJson('/api/v1/products', ['name' => 'قهوة', 'barcode' => '٠٣', 'price' => 1.05])
+            ->assertCreated()->assertJsonPath('data.barcode', '03')->assertJsonPath('data.price', 1.05);
+        $this->getJson('/api/v1/products?search=0')->assertOk()->assertJsonCount(4, 'data');
     }
 
     private function productPayload(string $categoryId, string $sku = 'SKU-1', string $barcode = '111'): array

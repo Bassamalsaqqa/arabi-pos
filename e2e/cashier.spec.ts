@@ -21,7 +21,7 @@ async function till(request: APIRequestContext, page: Page, locale = "en") {
   let water = (await result.json()).data;
   if (!water) {
     const categories = await request.get(base + "/categories", { headers });
-    const fixture = await request.post(base + "/products", { headers, data: {
+    const fixture = await request.post(base + "/products", { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: {
       name: "Mineral Water", nameAr: "مياه معدنية", barcode: "000003", sku: "TILL-03",
       price: 3, cost: 1, unit: "piece", productType: "retail_item", modifierGroupIds: [],
       trackStock: true, active: true, stockQty: 100, lowStockThreshold: 2, categoryId: (await categories.json()).data[0].id,

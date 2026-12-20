@@ -1,5 +1,6 @@
 import type { Product, StockMovement, StockMovementReason } from "@/types";
 import { apiRequest } from "@/services/http";
+import { postDocument } from "@/services/documentPost";
 import { createClientId } from "@/utils/runtime";
 import type { CatalogImportPreview, CatalogImportRow, ProductBulkUpdate, ProductListParams } from "./products";
 
@@ -18,10 +19,9 @@ function queryString(params?: ProductListParams): string {
 export const remoteProductsApi = {
   list: (params?: ProductListParams) => apiRequest<Product[]>(`products${queryString(params)}`, { auth: "merchant" }),
   findByCode: (code: string) => apiRequest<Product | null>(`products/find-by-code?code=${encodeURIComponent(code)}`, { auth: "merchant" }),
-  create: (data: Omit<Product, "id" | "storeId">) => apiRequest<Product>("products", {
-    method: "POST", body: data, auth: "merchant",
-  }),
-  duplicate: (id: string) => apiRequest<Product>(`products/${id}/duplicate`, { method: "POST", auth: "merchant" }),
+  matches: (code: string) => apiRequest<Product[]>("products/find-by-code?matches=1&code=" + encodeURIComponent(code), { auth: "merchant" }),
+  create: (data: Omit<Product, "id" | "storeId">) => postDocument<Product>("products", { ...data, categoryId: data.categoryId || undefined }),
+  duplicate: (id: string) => postDocument<Product>("products/" + id + "/duplicate", {}),
   update: (id: string, patch: Partial<Product>) => apiRequest<Product>(`products/${id}`, {
     method: "PATCH", body: "cost" in patch ? { ...patch, cost: patch.cost ?? null } : patch, auth: "merchant",
   }),
@@ -32,9 +32,7 @@ export const remoteProductsApi = {
     return { ok: true };
   },
   adjustStock: (id: string, data: { delta: number; reason: StockMovementReason; note?: string; userId?: string }) =>
-    apiRequest<StockMovement>(`products/${id}/stock-movements`, {
-      method: "POST", body: { delta: data.delta, reason: data.reason, note: data.note }, auth: "merchant",
-    }),
+    postDocument<StockMovement>("products/" + id + "/stock-movements", { delta: data.delta, reason: data.reason, note: data.note }),
   movements: (productId?: string) => productId
     ? apiRequest<StockMovement[]>(`products/${productId}/stock-movements`, { auth: "merchant" })
     : Promise.resolve([]),
@@ -45,7 +43,5 @@ export const remoteProductsApi = {
   applyImport: (rows: CatalogImportRow[], idempotencyKey: string = createClientId()) => apiRequest<{ products: Product[]; summary: CatalogImportPreview["summary"] }>("products/import/apply", {
     method: "POST", body: { rows }, auth: "merchant", headers: { "Idempotency-Key": idempotencyKey },
   }),
-  bulkUpdate: (input: ProductBulkUpdate) => apiRequest<Product[]>("products/bulk", {
-    method: "PATCH", body: input, auth: "merchant",
-  }),
+  bulkUpdate: (input: ProductBulkUpdate) => postDocument<Product[]>("products/bulk", input, undefined, "PATCH"),
 };

@@ -182,7 +182,8 @@ class CheckoutService
             if (isset($inputItem['expectedUnitPrice']) && Money::cents($inputItem['expectedUnitPrice']) !== Money::cents($product->price)) {
                 throw ValidationException::withMessages(["items.$index.expectedUnitPrice" => ['Price changed. Review the ticket before taking payment.']]);
             }
-            $units = (int) round((float) $inputItem['quantity'] * 1000);
+            $units = StockQuantity::units($inputItem['quantity']);
+            StockQuantity::check("items.$index.quantity", $product->unit, $units);
             $quantity = $units / 1000;
             $byOption = collect($inputItem['modifiers'] ?? [])->keyBy('optionId');
             $selectedIds = collect($inputItem['modifiers'] ?? [])->pluck('optionId')->all();

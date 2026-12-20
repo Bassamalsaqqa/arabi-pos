@@ -23,12 +23,19 @@ class StockService
     ): StockMovement {
         return DB::transaction(function () use ($product, $delta, $reason, $note, $user, $referenceType, $referenceId, $returnSource): StockMovement {
             $locked = Product::query()->when($returnSource, fn ($query) => $query->withTrashed())->whereKey($product->id)->where('store_id', $product->store_id)->lockForUpdate()->firstOrFail();
-            $balance = ((int) round($locked->stock_qty * 1000) + (int) round($delta * 1000)) / 1000;
-            if ($balance < 0 || $balance >= 1000000000) {
+            $units = StockQuantity::units($delta);
+            if (! $returnSource) {
+                if (! $locked->active || ! $locked->track_stock) {
+                    throw ValidationException::withMessages(['productId' => ['Choose an active, stock-tracked product.']]);
+                }
+                StockQuantity::check('delta', $locked->unit, $units);
+            }
+            $balance = (StockQuantity::units($locked->stock_qty) + $units) / 1000;
+            if ($units === 0 || $balance < 0 || $balance >= 1000000000) {
                 throw ValidationException::withMessages(['delta' => ['The stock movement would make inventory negative.']]);
             }
 
-            $locked->update(['track_stock' => $returnSource ? $locked->track_stock : true, 'stock_qty' => $balance]);
+            $locked->update(['stock_qty' => $balance]);
 
             return StockMovement::create([
                 'store_id' => $locked->store_id, 'product_id' => $locked->id,

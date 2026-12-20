@@ -5,9 +5,9 @@ import { documentScope } from "./preferences";
 const pending = new Map<string, Promise<unknown>>();
 
 /** Only an opaque retry key and the digest of the exact command survive a reload. */
-export function postDocument<T>(path: string, body: object, approvalToken?: string): Promise<T> {
+export function postDocument<T>(path: string, body: object, approvalToken?: string, method: "POST" | "PATCH" = "POST"): Promise<T> {
   const scope = documentScope();
-  const fingerprint = JSON.stringify([scope, path, body]);
+  const fingerprint = JSON.stringify(method === "POST" ? [scope, path, body] : [scope, method, path, body]);
   const active = pending.get(fingerprint);
   if (active) return active as Promise<T>;
 
@@ -18,7 +18,7 @@ export function postDocument<T>(path: string, body: object, approvalToken?: stri
     const key = sessionStorage.getItem(slot) ?? createClientId();
     sessionStorage.setItem(slot, key);
     const result = await apiRequest<T>(path, {
-      method: "POST", auth: "merchant", body,
+      method, auth: "merchant", body,
       headers: { "Idempotency-Key": key, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
     });
     if (sessionStorage.getItem(slot) === key) sessionStorage.removeItem(slot);

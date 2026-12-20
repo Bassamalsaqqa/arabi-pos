@@ -66,7 +66,11 @@ export const productsApi = {
     if (params?.lowStock) arr = arr.filter(isLow);
     return ok(arr.map((p) => ({ ...p })));
   },
-  /** Find an active product by exact SKU or barcode match (case-insensitive). */
+  matches: (code: string) => {
+    const key = code.trim().toLowerCase();
+    return ok(products.filter(p => p.active && p.storeId === getCurrentStoreId()
+      && key && [p.sku, p.barcode].some(id => id?.toLowerCase() === key)).map(p => ({ ...p })));
+  },
   findByCode: (code: string) => {
     const q = code.trim().toLowerCase();
     if (!q) return ok<Product | null>(null);
