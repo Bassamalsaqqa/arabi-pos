@@ -1,6 +1,8 @@
 import type { CashDrawerEvent, CashDrawerEventType, CashSession, CashSessionReport, CashSessionStats, DrawerAmounts, PaymentMethod } from "@/types";
-import type { CloseCashSessionInput, CreateCashDrawerEventInput } from "@/types";
-import { cashSessions, customerDebts, orders, expenses, supplierBills } from "./mockData";
+import { heldByKey } from "./heldOrders";
+import { ordersApi } from "./orders";
+import type { TicketIdentity, TicketMatch, TicketReview, CloseCashSessionInput, CreateCashDrawerEventInput } from "@/types";
+import { users, cashSessions, customerDebts, orders, expenses, supplierBills } from "./mockData";
 import { getCurrentStore, getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
 
 const manual: CashDrawerEvent[] = [];
@@ -56,7 +58,31 @@ function report(s: CashSession): CashSessionReport {
   return { session: { ...s }, stats, events: events.sort((a, b) => a.createdAt.localeCompare(b.createdAt)) };
 }
 
+const resolutions = new Map<string, string>();
+const resolutionKey = (input: TicketIdentity) => [getCurrentStoreId(), input.cashierId, input.kind, input.key].join("/");
+async function inspectTicket(input: TicketIdentity): Promise<TicketMatch> {
+  const employee = users.find(u => u.id === input.cashierId && (u.storeIds ?? [u.storeId]).includes(getCurrentStoreId()));
+  if (!employee || !["owner", "manager"].includes(getCurrentUser()?.role ?? "")) throw new Error("Access denied");
+  if (employee.active) return { status: "active" };
+  const sale = input.kind === "sale" ? await ordersApi.checkoutResult(input.key, input.cashSessionId!) : null;
+  const held = input.kind === "hold" ? heldByKey(input.key) : null;
+  if ((sale && sale.cashierId !== employee.id) || (held && held.heldByUserId !== employee.id)) throw new Error("Ticket mismatch");
+  return {
+    status: sale ? "posted" : held ? "held" : "unposted", cashier: employee.name,
+    number: sale?.receiptNumber ?? held?.ticketLabel, total: sale?.total ?? held?.total,
+    resolutionId: resolutions.get(resolutionKey(input)),
+  };
+}
+
 export const cashSessionsApi = {
+  inspectTicket,
+  resolveTicket: async (input: TicketReview) => {
+    const ticket = await inspectTicket(input);
+    if (ticket.status !== input.status || !input.verified || !input.reason.trim()) throw new Error("Check the ticket again");
+    const resolutionId = ticket.resolutionId ?? uid("review");
+    resolutions.set(resolutionKey(input), resolutionId);
+    return { resolutionId };
+  },
   current: () => {
     const s = cashSessions.find(c => c.storeId === getCurrentStoreId() && c.status === "open");
     return ok<CashSession | null>(s ? visible(s) : null);

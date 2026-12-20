@@ -46,6 +46,11 @@ function clone(order: HeldOrder): HeldOrder {
 
 const heldKeys = new Map<string, { id: string; payload: string }>();
 
+export function heldByKey(key: string) {
+  const prior = heldKeys.get(getCurrentStoreId() + "/" + key);
+  return prior && heldOrders.find(h => h.storeId === getCurrentStoreId() && h.id === prior.id);
+}
+
 const claims = new Map<string, { id: string; user: string | null; register: string | null }>();
 
 function activeOrder(id: string) {
@@ -105,7 +110,7 @@ export const heldOrdersApi = {
     const prior = heldKeys.get(key);
     if (prior) {
       const held = heldOrders.find(h => h.storeId === getCurrentStoreId() && h.id === prior.id);
-      if (!held || prior.payload !== payload) throw new Error("This key is in use");
+      if (!held || held.heldByUserId !== getCurrentUserId() || prior.payload !== payload) throw new Error("This key is in use");
       return ok(clone(held));
     }
     const items: OrderItem[] = input.items.map((line) => {

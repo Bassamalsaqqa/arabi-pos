@@ -1,8 +1,12 @@
 import { postDocument } from "@/services/documentPost";
-import type { CloseCashSessionInput, CreateCashDrawerEventInput, CashDrawerEvent, CashSession, CashSessionReport, CashSessionStats } from "@/types";
+import type { TicketIdentity, TicketMatch, TicketReview, CloseCashSessionInput, CreateCashDrawerEventInput, CashDrawerEvent, CashSession, CashSessionReport, CashSessionStats } from "@/types";
 import { apiRequest } from "@/services/http";
 
 export const remoteCashSessionsApi = {
+  inspectTicket: (body: TicketIdentity) => apiRequest<TicketMatch>("cash-sessions/recoveries/inspect", {
+    method: "POST", body, auth: "merchant", cache: "no-store",
+  }),
+  resolveTicket: (body: TicketReview) => postDocument<{ resolutionId: string }>("cash-sessions/recoveries", body),
   current: () => apiRequest<CashSession | null>("cash-sessions/current", { auth: "merchant" }),
   list: () => apiRequest<CashSession[]>("cash-sessions", { auth: "merchant" }),
   open: (data: { openingFloat: number; openedByUserId: string; notes?: string }) =>

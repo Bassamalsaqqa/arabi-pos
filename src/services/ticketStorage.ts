@@ -12,7 +12,7 @@ export interface TicketDraft extends PosCartSnapshot {
   cashSessionId?: string;
 }
 
-const branchTickets = (storeId: string) => ["pos.v2", runtimeConfig.apiMode, storeId, ""].join(".");
+export const branchTickets = (storeId: string) => ["pos.v2", runtimeConfig.apiMode, storeId, ""].join(".");
 
 export const ticketScope = (storeId: string, userId: string, registerId?: string) =>
   branchTickets(storeId) + [userId, registerId || "counter"].join(".");
@@ -49,7 +49,7 @@ function completed(scope: string, commandId: string) {
   return localStorage.getItem(completionKey(scope))?.endsWith("." + commandId) ?? false;
 }
 
-function readDraft(raw: string | null): TicketDraft | null {
+export function readDraft(raw: string | null): TicketDraft | null {
   if (!raw) return null;
   const draft: TicketDraft = JSON.parse(raw);
   if (!Array.isArray(draft?.lines) || !draft.commandId || !Array.isArray(draft.payments)) throw new Error("Invalid saved draft");

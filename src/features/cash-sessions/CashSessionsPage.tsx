@@ -16,6 +16,8 @@ import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
+import { reviewEvent } from "@/services/deviceTickets";
+import { DeviceReview } from "./components/DeviceReview";
 import { ticketScope, unsettledTicket, unresolvedCount } from "@/services/ticketStorage";
 import type { CloseCashSessionInput } from "@/types";
 import { CloseDialog } from "./components/CloseDialog";
@@ -27,10 +29,12 @@ type Action = { type: "close"; draft: CloseCashSessionInput } | { type: "movemen
 
 function watchDevice(notify: () => void) {
   window.addEventListener("storage", notify);
+  window.addEventListener(reviewEvent, notify);
   window.addEventListener("focus", notify);
   window.addEventListener("pageshow", notify);
   return () => {
     window.removeEventListener("storage", notify);
+    window.removeEventListener(reviewEvent, notify);
     window.removeEventListener("focus", notify);
     window.removeEventListener("pageshow", notify);
   };
@@ -39,7 +43,8 @@ function watchDevice(notify: () => void) {
 export default function CashSessionsPage() {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const { user, register } = useAuth();
+  const { user, register, abilities } = useAuth();
+  const supervisor = abilities.includes("pos.void") || abilities.includes("*");
   const { store } = useStore();
   const { refresh, explain } = useLedger();
   const shift = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, staleTime: 0 });
@@ -52,7 +57,7 @@ export default function CashSessionsPage() {
   });
   const devices = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, enabled: !!current, staleTime: 0 });
   const choose = !!devices.data?.length && !devices.data.some(r => r.id === register?.id && r.active);
-  const [dialog, setDialog] = useState<"open" | "close" | "movement" | "register" | null>(null);
+  const [dialog, setDialog] = useState<"open" | "close" | "movement" | "register" | "review" | null>(null);
   const [approval, setApproval] = useState<(Action & { id: string }) | null>(null);
   const [report, setReport] = useRecordParam("session");
   const opening = useMutation({
@@ -116,6 +121,8 @@ export default function CashSessionsPage() {
       {warning && <div role="alert" className="mb-4 space-y-1 rounded-lg border border-warning/60 bg-card p-3">
         <strong>{warning}</strong>
         <p className="text-sm">{t("drawer.resolveLocal")}</p>
+        {supervisor && !!unresolved && <Button variant="outline" className="mt-2 h-auto min-h-11 whitespace-normal"
+          onClick={() => open("review")}>{t("drawer.review")}</Button>}
       </div>}
       {shift.isError || shift.isPending ? <QueryState query={shift} /> : !current ? (
         <EmptyState title={t("dashboard.noSession")} hint={t("dashboard.startSession")} icon={<Wallet />}
@@ -174,6 +181,10 @@ export default function CashSessionsPage() {
         onSubmit={draft => submit({ type: "close", draft })} />}
       {dialog === "movement" && current && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}
+      {dialog === "review" && supervisor && current && <DeviceReview storeId={current.storeId} onClose={() => open(null)} onDone={() => {
+        open(null);
+        void refresh();
+      }} />}
       {approval && <ManagerApprovalDialog summary={approvalText()} action="cash.adjust"
         operation={{ path: "cash-sessions/" + approval.id + (approval.type === "close" ? "/close" : "/events"), body: approval.draft }}
         onClose={() => setApproval(null)} onApproved={grant => {

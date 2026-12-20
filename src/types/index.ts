@@ -358,6 +358,30 @@ export interface CreateCashDrawerEventInput {
   approvalToken?: string;
 }
 
+export interface TicketIdentity {
+  key: string;
+  kind: "sale" | "hold";
+  cashierId: ID;
+  registerId: ID | null;
+  cashSessionId: ID | null;
+}
+
+export type TicketMatch = { status: "active" } | {
+  status: "posted" | "unposted" | "held";
+  cashier: string;
+  register?: string | null;
+  resolutionId?: ID | null;
+  number?: string | null;
+  total?: number | null;
+};
+
+export interface TicketReview extends TicketIdentity {
+  status: "posted" | "unposted" | "held";
+  verified: true;
+  observed: { method: PaymentMethod; amount: number }[];
+  reason: string;
+}
+
 export interface CashSession {
   id: ID;
   storeId: ID;

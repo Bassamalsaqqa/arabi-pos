@@ -1,0 +1,63 @@
+import type { TicketIdentity } from "@/types";
+import {
+  acceptedKey, assignmentKey, branchTickets, completionKey, holdKey, pendingCheckout, pendingHold,
+  pendingKey, readDraft, ticketScope,
+} from "./ticketStorage";
+import { readMoney } from "@/utils/numbers";
+import type { PendingPayment } from "@/features/pos/types";
+
+export const reviewEvent = "pos:ticket-reviewed";
+
+function candidate(storeId: string, cashierId: string, registerId: string | null) {
+  const scope = ticketScope(storeId, cashierId, registerId ?? undefined);
+  const keys = [pendingKey(scope), acceptedKey(scope), holdKey(scope), assignmentKey(scope)];
+  const original = keys.map(key => localStorage.getItem(key));
+  const pending = pendingCheckout(scope);
+  const draft = readDraft(original[1]);
+  const hold = pendingHold(scope);
+  const command = draft?.commandId ?? hold?.idempotencyKey;
+  const sessionId = pending?.cashSessionId ?? draft?.cashSessionId;
+  if ((!hold && !sessionId) || (hold && (draft || pending)) || (pending && (pending.cashierId !== cashierId
+    || (command && !pending.idempotencyKey.endsWith("." + command))))) throw new Error("Inconsistent device ticket");
+  const key = pending?.idempotencyKey ?? hold?.idempotencyKey ?? (localStorage.getItem("pos.v2.device") ?? "local") + "." + command;
+  const identity: TicketIdentity = { key, kind: hold ? "hold" : "sale", registerId, cashierId, cashSessionId: sessionId ?? null };
+  const ensureCurrent = () => {
+    if (keys.some((item, index) => localStorage.getItem(item) !== original[index])) throw new Error("Device ticket changed");
+  };
+  return {
+    identity, ensureCurrent,
+    tenders(): PendingPayment[] {
+      ensureCurrent();
+      if (pending) return pending.payments;
+      if (!draft) return [];
+      const amount = readMoney(draft.cashText);
+      return amount ? [...draft.payments, { method: "cash", amount }] : draft.payments;
+    },
+    finish(resolutionId: string) {
+      if (!resolutionId) throw new Error("Review missing");
+      ensureCurrent();
+      // Make an old tab's matching draft ineligible before clearing only the reviewed records.
+      localStorage.setItem(completionKey(scope), hold ? "review." + key : key);
+      keys.forEach((item, index) => {
+        if (original[index] && localStorage.getItem(item) === original[index]) localStorage.removeItem(item);
+      });
+      window.dispatchEvent(new Event(reviewEvent));
+    },
+  };
+}
+
+export type DeviceTicket = ReturnType<typeof candidate>;
+
+/** Read only when a supervisor explicitly opens this store's device review. */
+export function deviceTickets(storeId: string) {
+  const prefix = branchTickets(storeId);
+  const scopes = new Set<string>();
+  for (let i = 0; i < localStorage.length; i++) {
+    const name = localStorage.key(i);
+    if (name?.startsWith(prefix) && /\.(accepted|pending|hold)$/.test(name)) scopes.add(name.slice(prefix.length, name.lastIndexOf(".")));
+  }
+  return Array.from(scopes).map(scope => {
+    const [cashier, counter] = scope.split(".");
+    return candidate(storeId, cashier, counter === "counter" ? null : counter);
+  });
+}

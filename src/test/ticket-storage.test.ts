@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
   prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, saveDraft, startCheckout, ticketScope, unsettledTicket,
@@ -56,6 +57,25 @@ describe("register checkout journal", () => {
     expect(() => prepareAssignment("store", "cashier", "two", "first")).toThrow();
     expect(loadDraft(scope)?.commandId).toEqual("existing");
     expect(loadDraft(from)?.cashText).toEqual("1.05");
+  });
+
+  it("requires an unchanged local record and a saved review for just that employee and branch", () => {
+    const other = ticketScope("neighbour", "cashier", "one");
+    saveDraft(scope, draft);
+    saveDraft(other, draft);
+    const [ticket] = deviceTickets("store");
+    expect(ticket.identity).toMatchObject({ cashierId: "cashier", registerId: "one", cashSessionId: "morning" });
+    expect(ticket.tenders()).toEqual([{ method: "cash", amount: 1.05 }]);
+    expect(() => ticket.finish("")).toThrow();
+    saveDraft(scope, { ...draft, cashText: "2.00", previousCommandId: "first", commandId: "updated" }, "first");
+    expect(() => ticket.finish("receipt")).toThrow();
+    const [changed] = deviceTickets("store");
+    expect(changed.tenders()[0].amount).toBe(2);
+    changed.finish("resolution");
+    expect(loadDraft(scope)).toBeNull();
+    expect(unresolvedCount("store")).toBe(0);
+    expect(unresolvedCount("neighbour")).toBe(1);
+    expect(loadDraft(other)?.cashText).toBe("1.05");
   });
 
   it("counts one payment per local operator/register without reading another cashier's ticket", () => {
