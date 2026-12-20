@@ -185,8 +185,13 @@ export interface User {
   role: UserRole;
   active: boolean;
   pinConfigured?: boolean;
+  canManageAccount?: boolean;
+  branchCount?: number;
   createdAt: ISODate;
 }
+
+export type NewMember = Pick<User, "name" | "username" | "role" | "active"> & { password: string; pin?: string };
+export type MemberChange = Partial<Omit<NewMember, "pin" | "password">> & { pin?: string | null };
 
 export interface Register {
   id: ID;

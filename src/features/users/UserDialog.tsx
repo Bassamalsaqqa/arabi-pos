@@ -1,0 +1,113 @@
+import { useState } from "react";
+import { useAuth } from "@/app/AuthProvider";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
+import { useDocumentSave } from "@/hooks/useDocumentSave";
+import { useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
+import type { User, UserRole } from "@/types";
+import { toWesternDigits } from "@/utils/numbers";
+import { createClientId } from "@/utils/runtime";
+import { memberChanges, ROLES, staffError } from "./staff";
+
+export function UserDialog({ person, onClose, onSaved }: {
+  person?: User; onClose: () => void; onSaved: (id: string) => void;
+}) {
+  const { t } = useI18n();
+  const { user } = useAuth();
+  const [key] = useState(createClientId);
+  const [name, setName] = useState(person?.name ?? "");
+  const [username, setUsername] = useState(person?.username ?? "");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState<UserRole>(person?.role ?? "cashier");
+  const [active, setActive] = useState(person?.active ?? true);
+  const [pin, setPin] = useState("");
+  const [removePin, setRemovePin] = useState(false);
+  const [review, setReview] = useState(false);
+  const invalidPin = !removePin && !!pin && !/^\d{4,6}$/.test(pin);
+  const locked = person?.canManageAccount === false;
+  const profile = { name: name.trim(), username: username.trim(), role, active };
+  const patch = person ? memberChanges(person, profile, removePin ? null : pin || undefined) : {};
+  const needsReview = person ? !!patch.role || patch.active !== undefined || removePin : role === "owner";
+  const save = useDocumentSave(() => person ? api.store.updateUser(person.id, patch, key) :
+    api.store.createUser({ ...profile, password, pin: pin || undefined }, key), value => onSaved(value.id));
+  const passwordError = save.error instanceof ApiError && save.error.fields?.password?.[0];
+  const minimum = passwordError ? Number(passwordError.match(/\d+/)?.[0] ?? 6) : 6;
+  const valid = !!profile.name && !!profile.username && !invalidPin && (person ? !!Object.keys(patch).length : password.length >= minimum);
+  const submit = () => {
+    if (!valid || save.isPending) return;
+    if (needsReview && !review) setReview(true);
+    else save.mutate();
+  };
+  const access = role === "owner" ? "team.privileged" : role === "manager" ? "team.manager" : "team.cashier";
+  return <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
+    <DialogContent aria-busy={save.isPending}>
+      <DialogHeader>
+        <DialogTitle>{t(review ? "team.review" : person ? "users.edit" : "users.add")}</DialogTitle>
+        {review ? <DialogDescription className="[overflow-wrap:anywhere]">
+          <bdi>{profile.name}</bdi> · <bdi>{profile.username}</bdi>
+        </DialogDescription> : person && (person.branchCount ?? 0) > 1
+          ? <DialogDescription>{t("team.account", { n: person.branchCount! })} {locked && t("team.limited")}</DialogDescription>
+          : !person && <DialogDescription>{t("team.signIn")}</DialogDescription>}
+      </DialogHeader>
+      {review ? <div className="grid gap-3 text-sm">
+        {(!person || patch.role) && <div className="space-y-2 border-y py-3">
+          <span className="font-semibold">{person ? t("team.roleChange", { previous: t(`users.role.${person.role}`), next: t(`users.role.${role}`) }) : t("users.role.owner")}</span>
+          <p>{t(access)}</p>
+          {person && active && <p>{t("team.roleNotice")}</p>}
+        </div>}
+        {patch.active !== undefined && <p>{t(active ? "team.enableNotice" : "team.disableNotice")}</p>}
+        {removePin && <p>{t("team.pinNotice")}</p>}
+      </div> : <fieldset disabled={save.locked} className="grid min-w-0 gap-3 text-sm">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <label className="grid min-w-0 gap-1">{t("common.name")}
+            <Input autoFocus disabled={locked} dir="auto" value={name} autoComplete="off" maxLength={120} onChange={e => setName(e.target.value)} />
+          </label>
+          <label className="grid min-w-0 gap-1">{t("login.username")}
+            <Input disabled={locked} value={username} maxLength={80} autoComplete="off" autoCapitalize="none"
+              dir="auto" onChange={e => setUsername(e.target.value)} />
+          </label>
+        </div>
+        {!person && <label className="grid gap-1">{t("login.password")}
+          <Input type="password" dir="ltr" minLength={minimum} autoComplete="new-password" maxLength={255} value={password} onChange={e => setPassword(e.target.value)} />
+        </label>}
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <div className="grid min-w-0 content-start gap-1">
+            <label htmlFor="member-pin">{t("staff.pin")}</label>
+            <Input id="member-pin" type="password" inputMode="numeric" autoComplete="new-password" value={pin} dir="ltr"
+              aria-invalid={invalidPin} disabled={removePin} placeholder={person?.pinConfigured ? t("staff.pinKeep") : "4–6"}
+              onChange={e => setPin(toWesternDigits(e.target.value))} />
+            {invalidPin && <p role="alert" className="text-destructive">{t("staff.pinLength")}</p>}
+            {person?.pinConfigured && <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" className="size-5 accent-primary" checked={removePin} onChange={e => { setRemovePin(e.target.checked); setPin(""); }} />
+              {t("team.pinRemove")}</label>}
+          </div>
+          <div className="grid min-w-0 content-start gap-1">
+            <label htmlFor="member-role">{t("users.role")}</label>
+            <NativeSelect id="member-role" value={role} onChange={e => setRole(e.target.value as UserRole)}>
+              {ROLES.map(value => <option value={value} key={value}>{t(`users.role.${value}`)}</option>)}
+            </NativeSelect>
+            <p className="mt-1 text-muted-foreground">{t(access)}</p>
+          </div>
+        </div>
+        <label className="flex min-h-11 items-center justify-between gap-2 border-t pt-2">
+          {t("team.login")}
+          <Switch checked={active} disabled={locked || (!!person && user?.id === person.id) || save.locked} onCheckedChange={setActive} />
+        </label>
+      </fieldset>}
+      {save.error && <p className="text-sm text-destructive" role="alert">{t(staffError(save.error), { n: minimum })}</p>}
+      <DialogFooter>
+        <Button variant="outline" disabled={save.isPending} onClick={() => {
+          if (review && !save.retryOnly) { setReview(false); save.reset(); } else onClose();
+        }}>{t(review && !save.retryOnly ? "common.edit" : "common.cancel")}</Button>
+        <Button disabled={save.isPending || !valid} variant={review && !active ? "destructive" : "default"} onClick={submit}>
+          {t(save.isPending ? "common.loading" : review ? "common.confirm" : "common.save")}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}

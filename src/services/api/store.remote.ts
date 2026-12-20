@@ -1,17 +1,9 @@
-import type { PaymentMethod, RoleCapabilities, Store, StoreLocale, StoreOnlineMenu, StoreSettings, User } from "@/types";
+import type { MemberChange, NewMember, PaymentMethod, RoleCapabilities, Store, StoreLocale, StoreOnlineMenu, StoreSettings, User } from "@/types";
 import { apiRequest } from "@/services/http";
 
 const currencies = ["ILS", "USD", "JOD"];
 const locales: StoreLocale[] = ["ar", "en"];
 const paymentMethods: PaymentMethod[] = ["cash", "card", "debt", "store_credit"];
-
-type CreateUserInput = Omit<User, "id" | "storeId" | "createdAt"> & {
-  password?: string;
-  pin?: string;
-  storeId?: string;
-  storeIds?: string[];
-  tenantId?: string;
-};
 
 export const remoteStoreApi = {
   getCurrentStore: () => apiRequest<Store>("store", { auth: "merchant" }),
@@ -33,13 +25,8 @@ export const remoteStoreApi = {
   listCategoryPresets: async () => [],
   listUsers: () => apiRequest<User[]>("users", { auth: "merchant" }),
   getRoleCapabilities: () => apiRequest<RoleCapabilities>("role-capabilities", { auth: "merchant" }),
-  createUser: (data: CreateUserInput) => {
-    if (!data.password) throw new Error("A password is required for a new user");
-    return apiRequest<User>("users", { method: "POST", body: data, auth: "merchant" });
-  },
-  updateUser: (id: string, patch: Partial<Omit<User, "id" | "storeId" | "createdAt">> & { pin?: string }) =>
-    apiRequest<User>(`users/${id}`, { method: "PATCH", body: patch, auth: "merchant" }),
-  setUserActive: (id: string, active: boolean) => apiRequest<User>(`users/${id}`, {
-    method: "PATCH", body: { active }, auth: "merchant",
-  }),
+  createUser: (body: NewMember, key: string) =>
+    apiRequest<User>("users", { method: "POST", body, auth: "merchant", headers: { "Idempotency-Key": key } }),
+  updateUser: (id: string, body: MemberChange, key: string) =>
+    apiRequest<User>("users/" + id, { method: "PATCH", body, auth: "merchant", headers: { "Idempotency-Key": key } }),
 };

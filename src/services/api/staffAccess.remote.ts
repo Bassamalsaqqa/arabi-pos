@@ -1,13 +1,14 @@
 import type { ApprovalAction, ApprovalGrant, AuthSession, PinUser, Register } from "@/types";
 import { authTokens } from "@/services/authTokens";
+import { postDocument } from "@/services/documentPost";
 import { apiRequest } from "@/services/http";
 
 export const remoteStaffAccessApi = {
   listRegisters: () => apiRequest<Register[]>("registers", { auth: "merchant" }),
   createRegister: (input: { name: string; code: string }) =>
-    apiRequest<Register>("registers", { method: "POST", body: input, auth: "merchant" }),
+    postDocument<Register>("registers", input),
   updateRegister: (id: string, patch: Partial<Pick<Register, "name" | "code" | "active">>) =>
-    apiRequest<Register>(`registers/${id}`, { method: "PATCH", body: patch, auth: "merchant" }),
+    postDocument<Register>("registers/" + id, patch, undefined, "PATCH"),
   selectRegister: (registerId: string) =>
     apiRequest<Register>("registers/select", { method: "POST", body: { registerId }, auth: "merchant" }),
   listPinUsers: () => apiRequest<PinUser[]>("staff/pin-users", { auth: "merchant" }),

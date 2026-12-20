@@ -217,23 +217,28 @@ test("owner sees enforced role capabilities and manages a register", async ({ pa
   await page.goto("/users");
 
   const capabilityResponse = page.waitForResponse((response) => response.url().endsWith("/api/v1/role-capabilities"));
-  await page.reload();
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Permissions", exact: true }).click();
   expect((await capabilityResponse).ok()).toBeTruthy();
-  await expect(page.getByText("Manage users", { exact: true })).toBeVisible();
+  await expect(main.getByText("Manage users", { exact: true })).toBeVisible();
 
-  await page.getByPlaceholder("Register name").fill("Pilot register");
-  await page.getByPlaceholder("Register code").fill("PILOT-REG");
-  await page.getByRole("button", { name: "Add register" }).click();
-  const editRegister = page.getByRole("button", { name: "Edit register" }).last();
-  const registerItem = editRegister.locator("..");
-  await expect(registerItem).toContainText("Pilot register");
-  await expect(registerItem).toContainText("PILOT-REG");
-  await editRegister.click();
+  await main.getByRole("button", { name: "Registers", exact: true }).click();
+  await main.getByRole("button", { name: "Add register" }).click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Register name").fill("Pilot register");
+  await dialog.getByLabel("Register code").fill("PILOT-REG");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  const registerItem = main.getByRole("listitem").filter({ hasText: "PILOT-REG" });
+  await expect(registerItem).toContainText("Pilot register");
+  await registerItem.getByRole("button", { name: /Edit register.*Pilot register/ }).click();
   await dialog.getByLabel("Register name").fill("Pilot register renamed");
   await dialog.getByRole("switch").click();
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("button", { name: "Edit register" }).last().locator("..")).toContainText("Pilot register renamed");
+  await expect(dialog).toContainText("Pilot register renamed");
+  await expect(dialog).toContainText("Sales on this register will stop");
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(registerItem).toContainText("Pilot register renamed");
+  await expect(registerItem).toContainText("Inactive");
 });
 
 test("owner can render every merchant feature route without runtime or server errors", async ({ page }) => {

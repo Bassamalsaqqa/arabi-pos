@@ -1,5 +1,7 @@
 import type {
   Currency,
+  MemberChange,
+  NewMember,
   PaymentMethod,
   RoleCapabilities,
   Store,
@@ -9,7 +11,7 @@ import type {
   User,
 } from "@/types";
 import { currencies, stores, users } from "./mockData";
-import { getCurrentStoreId, getCurrentTenantId, getCurrentUser, ok } from "./_utils";
+import { getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
 
 const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
 const AVAILABLE_PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "debt", "store_credit"];
@@ -200,13 +202,15 @@ function applyStorePatch(patch: Partial<Store>) {
   syncStoreShape(target);
 }
 
-function visibleUsers(): User[] {
-  const tenantId = getCurrentTenantId();
-  const me = getCurrentUser();
-  if (!tenantId || !me) return users.map((u) => ({ ...u }));
-  const scoped = users.filter((u) => u.tenantId === tenantId);
-  if (me.role === "cashier") return [{ ...me }];
-  return scoped.map((u) => ({ ...u }));
+function visibleUsers() {
+  const branch = getActiveStore();
+  return users.filter(user => user.tenantId === branch.tenantId && (user.storeIds ?? [user.storeId]).includes(branch.id));
+}
+
+function staffInput(username: string, pin: string | null | undefined, except?: string) {
+  if (pin != null && !/^[0-9]{4,6}$/.test(pin)) throw new Error("Invalid PIN");
+  if (users.some(u => u.tenantId === getActiveStore().tenantId && u.id !== except &&
+      u.username.toLowerCase() === username.trim().toLowerCase())) throw new Error("Duplicate username");
 }
 
 export const storeApi = {
@@ -244,40 +248,33 @@ export const storeApi = {
     ok<string[]>(cloneStore(syncStoreShape(getActiveStore())).settings!.presets.businessTypes),
   listCategoryPresets: () =>
     ok<string[]>(cloneStore(syncStoreShape(getActiveStore())).settings!.presets.categories),
-  listUsers: () => ok<User[]>(visibleUsers()),
+  listUsers: () => ok<User[]>(visibleUsers().map(user => ({ ...user, branchCount: user.storeIds?.length ?? 1 }))),
   getRoleCapabilities: () => ok<RoleCapabilities>(JSON.parse(JSON.stringify(ROLE_CAPABILITIES)) as RoleCapabilities),
-  createUser: (data: Omit<User, "id" | "storeId" | "createdAt"> & { storeId?: string; storeIds?: string[]; tenantId?: string; password?: string; pin?: string }) => {
-    const activeStore = getActiveStore();
-    const tenantId = data.tenantId ?? getCurrentTenantId() ?? activeStore.tenantId;
-    const storeId = data.storeId ?? activeStore.id;
-    const storeIds = data.storeIds ?? [storeId];
-    const { password: _password, pin, ...userData } = data;
-    const u: User = {
-      ...userData,
-      id: `u_${Date.now().toString(36)}`,
-      storeId,
-      storeIds,
-      tenantId,
-      createdAt: new Date().toISOString(),
-      pinConfigured: Boolean(pin),
+  createUser: (data: NewMember) => {
+    const branch = getActiveStore();
+    staffInput(data.username, data.pin);
+    const user: User = {
+      name: data.name, active: data.active, username: data.username.trim().toLowerCase(), role: data.role,
+      id: uid("u"), storeId: branch.id, storeIds: [branch.id], tenantId: branch.tenantId,
+      createdAt: new Date().toISOString(), pinConfigured: Boolean(data.pin),
     };
-    users.push(u);
-    return ok({ ...u });
+    users.push(user);
+    return ok({ ...user });
   },
-  updateUser: (id: string, patch: Partial<Omit<User, "id" | "storeId" | "createdAt">> & { pin?: string }) => {
-    const tenantId = getCurrentTenantId();
-    const u = users.find((x) => x.id === id && (!tenantId || x.tenantId === tenantId));
-    if (u) {
-      const { pin, ...userPatch } = patch;
-      Object.assign(u, userPatch);
-      if (pin) u.pinConfigured = true;
+  updateUser: (id: string, patch: MemberChange) => {
+    const user = visibleUsers().find(u => u.id === id);
+    if (!user) throw new Error("Check branch");
+    staffInput(patch.username ?? user.username, patch.pin, id);
+    if (user.id === getCurrentUser()?.id && patch.active === false) throw new Error("Check status");
+    if (user.role === "owner" && (patch.active === false || (patch.role && patch.role !== "owner"))) {
+      for (const branch of user.storeIds ?? [user.storeId]) {
+        if (!users.some(u => u.id !== id && u.tenantId === user.tenantId && u.active && u.role === "owner" &&
+            (u.storeIds ?? [u.storeId]).includes(branch))) throw new Error("Last owner");
+      }
     }
-    return ok(u ? { ...u } : null);
-  },
-  setUserActive: (id: string, active: boolean) => {
-    const tenantId = getCurrentTenantId();
-    const u = users.find((x) => x.id === id && (!tenantId || x.tenantId === tenantId));
-    if (u) u.active = active;
-    return ok(u ? { ...u } : null);
+    const { pin, ...fields } = patch;
+    Object.assign(user, fields);
+    if (pin !== undefined) user.pinConfigured = Boolean(pin);
+    return ok({ ...user });
   },
 };

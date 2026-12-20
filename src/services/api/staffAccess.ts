@@ -11,6 +11,7 @@ const registers: Register[] = [{
 export const staffAccessApi = {
   listRegisters: () => ok(registers.filter((item) => item.storeId === getCurrentStoreId()).map((item) => ({ ...item }))),
   createRegister: (input: { name: string; code: string }) => {
+    if (registers.some(r => r.storeId === getCurrentStoreId() && r.code === input.code.toUpperCase())) throw new Error("Duplicate register");
     const register: Register = {
       id: uid("register"), storeId: getCurrentStoreId(),
       name: input.name, code: input.code.toUpperCase(), active: true,
@@ -21,7 +22,9 @@ export const staffAccessApi = {
   updateRegister: (id: string, patch: Partial<Pick<Register, "name" | "code" | "active">>) => {
     const register = registers.find((item) => item.id === id && item.storeId === getCurrentStoreId());
     if (!register) throw new Error("Register not found");
+    if (registers.some(r => r.storeId === getCurrentStoreId() && r.id !== id && r.code === patch.code)) throw new Error("Duplicate register");
     Object.assign(register, patch);
+    if (!register.active && JSON.parse(sessionStorage.getItem("pos.mock.register") ?? "null")?.id === id) sessionStorage.removeItem("pos.mock.register");
     return ok({ ...register });
   },
   selectRegister: (registerId: string) => {
