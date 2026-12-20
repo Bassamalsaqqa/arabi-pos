@@ -29,6 +29,7 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   auth?: AuthScope | false;
   csv?: boolean;
+  keepEnvelope?: boolean;
 }
 
 function requestUrl(path: string) {
@@ -62,7 +63,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const { auth: _auth, body, csv, ...fetchOptions } = options;
+  const { auth: _auth, body, csv, keepEnvelope, ...fetchOptions } = options;
 
   let response: Response;
   try {
@@ -103,6 +104,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     );
   }
 
+  if (keepEnvelope) return payload as T;
   const envelope = payload as { data?: T } | T;
   if (envelope && typeof envelope === "object" && "data" in envelope) {
     return (envelope as { data: T }).data;

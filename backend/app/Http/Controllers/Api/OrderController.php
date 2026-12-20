@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessAuditLog;
+use App\Models\Order;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CardReturns;
@@ -72,8 +73,7 @@ class OrderController extends Controller
                 && $order->register_id === $request->user()->currentAccessToken()?->register_id, 403);
         }
 
-        return response()->json(['data' => $order ? PosPayload::order($order) : null])
-            ->header('Cache-Control', 'private, no-store');
+        return $this->checkoutResponse($request, $store, $order);
     }
 
     public function store(
@@ -96,12 +96,27 @@ class OrderController extends Controller
             'payments.*.amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
             'payments.*.changeAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
         ]);
-        [$order, $created] = $checkout->complete(
+        [$order, $created, $stock] = $checkout->complete(
             $store, $request->user(), $data, $idempotencyKey,
             fn (int $total, int $discount) => $request->attributes->get('settlement') ?? $approvals->authorize($request, $store, 'pos.discount', true, [$total, $discount])?->approved_by_user_id,
         );
 
-        return response()->json(['data' => PosPayload::order($order)], $created ? 201 : 200);
+        return $this->checkoutResponse($request, $store, $order, $stock, $created ? 201 : 200);
+    }
+
+    private function checkoutResponse(Request $request, Store $store, ?Order $order, ?array $stock = null, int $status = 200): JsonResponse
+    {
+        $payload = ['data' => $order ? PosPayload::order($order) : null];
+        if ($order && $request->header('X-Checkout-Stock') === '1') {
+            // Recovery and idempotent retries need the current shelf, even after a return.
+            $payload['stock'] = $stock ?? $store->products()->whereKey($order->items->pluck('product_id')->unique()->all())
+                ->toBase()->get(['id', 'track_stock', 'stock_qty', 'stock_version'])->map(fn ($row) => [
+                    'productId' => $row->id, 'trackStock' => (bool) $row->track_stock,
+                    'stockQty' => (float) $row->stock_qty, 'stockVersion' => (int) $row->stock_version,
+                ]);
+        }
+
+        return response()->json($payload, $status)->header('Cache-Control', 'private, no-store');
     }
 
     public function refundedByItem(Store $store, string $orderId): JsonResponse

@@ -73,6 +73,48 @@ class PosCheckoutApiTest extends TestCase
         $this->assertEquals(9, $product->fresh()->stock_qty);
     }
 
+    public function test_checkout_stock_is_final_per_product_and_current_on_retry_and_recovery(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $product->update(['stock_qty' => 2]);
+        $group = $store->modifierGroups()->create(['name' => 'Serve', 'selection_type' => 'single', 'required' => false]);
+        $option = $group->options()->create(['name' => 'Cold', 'price_delta' => 0]);
+        $group->products()->attach($product->id);
+        $body = $this->orderPayload($session['id'], $product, 'cash');
+        $body['items'] = [
+            ['productId' => $product->id, 'quantity' => 1, 'modifiers' => [['groupId' => $group->id, 'optionId' => $option->id]]],
+            ['productId' => $product->id, 'quantity' => 1, 'modifiers' => []],
+        ];
+        $this->withHeader('Idempotency-Key', 'stock-retry')->withHeader('X-Checkout-Stock', '1');
+        $receipt = $this->postJson('/api/v1/orders', $body)->assertCreated()
+            ->assertJsonPath('stock', [['productId' => $product->id, 'trackStock' => true, 'stockQty' => 0, 'stockVersion' => 2]])
+            ->assertJsonMissingPath('data.stock')->assertJsonPath('data.items.0.modifiers.0.name', 'Cold')->json('data');
+
+        $this->getJson('/api/v1/products?till=1&active=active')->assertOk()
+            ->assertJsonPath('data.0.stockVersion', 2)->assertJsonPath('data.0.stockQty', 0);
+        $product->update(['track_stock' => false]);
+        $this->postJson('/api/v1/orders', $body)->assertOk()->assertJsonPath('data', $receipt)
+            ->assertJsonPath('stock.0.trackStock', false);
+        $product->update(['track_stock' => true]);
+        $refund = $this->quotedRefund([
+            'cashSessionId' => $session['id'], 'originalOrderId' => $receipt['id'],
+            'lines' => [['orderItemId' => $receipt['items'][1]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+            'mode' => 'refund', 'reasonCode' => 'changed_mind', 'refundMethod' => 'cash',
+        ]);
+        $this->withHeader('Idempotency-Key', 'stock-return')->postJson('/api/v1/orders/refunds', $refund)->assertCreated();
+        $current = [['productId' => $product->id, 'trackStock' => true, 'stockQty' => 1, 'stockVersion' => 3]];
+        $this->withHeader('Idempotency-Key', 'stock-retry')->postJson('/api/v1/orders', $body)->assertOk()
+            ->assertJsonPath('data.id', $receipt['id'])->assertJsonPath('stock', $current);
+        $this->getJson('/api/v1/orders/checkout-result?cashSessionId='.$session['id'])->assertOk()
+            ->assertJsonPath('data.id', $receipt['id'])->assertJsonPath('stock', $current);
+        $this->getJson('/api/v1/orders/'.$receipt['id'])->assertOk()->assertJsonMissingPath('stock')
+            ->assertJsonPath('data.items', $receipt['items']);
+        $this->withoutHeader('X-Checkout-Stock')->postJson('/api/v1/orders', $body)->assertOk()->assertJsonMissingPath('stock');
+        $this->assertDatabaseCount('stock_movements', 3);
+        $this->assertDatabaseCount('orders', 2);
+    }
+
     public function test_idempotent_retry_returns_same_order_and_rejects_key_reuse(): void
     {
         [, , $token, $product] = $this->fixture();

@@ -8,7 +8,7 @@ import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
 import { api } from "@/services/api";
 import { acceptedCommand, clearReviewedCash, finishCheckout, reviewedCash, pendingCheckout, pendingKey, startCheckout, type PendingCheckout } from "@/services/ticketStorage";
-import type { Order, Product } from "@/types";
+import type { CheckoutStock, Order, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { buildPosOrderInput } from "../utils/checkout";
 
@@ -70,7 +70,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     return true;
   }, [scope, t]);
 
-  const finish = useCallback(async (command: PendingCheckout, order: Order, recovered: boolean) => {
+  const finish = useCallback(async (command: PendingCheckout, order: Order, stock?: CheckoutStock[]) => {
     const claim = () => finishCheckout(scope, command.idempotencyKey, true);
     const { clear, original } = navigator.locks
       ? await navigator.locks.request(pendingKey(scope) + ".receipt", claim)
@@ -79,25 +79,43 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     setUnposted(false);
     setReviewPrice(false);
     if (original) completed.current(order, clear);
-    // Do not pull the entire catalogue again on each sale.
-    if (!recovered && original) {
-      const sold = new Map<string, number>();
-      for (const line of order.items) sold.set(line.productId, (sold.get(line.productId) ?? 0) + Math.round(line.quantity * 1000));
-      qc.setQueriesData<Product[]>({ queryKey: ["products", "pos"] }, products => products?.map(product => {
-        if (!product.trackStock || !sold.has(product.id) || product.stockQty == null) return product;
-        return { ...product, stockQty: (Math.round(product.stockQty * 1000) - sold.get(product.id)!) / 1000 };
+    const queryKey = ["products", "pos", order.storeId];
+    // A peer may already have recovered this ticket while our POST was delayed.
+    // A supervisor settlement also hands us a receipt without live quantities.
+    if (!original || !stock) {
+      const current = await api.orders.recoverCheckout(command.idempotencyKey, command.cashSessionId).catch(() => null);
+      stock = current?.data?.id === order.id ? current.stock : undefined;
+    }
+    const balances = new Map<string, CheckoutStock>(stock?.map(row => [row.productId, row]));
+    const touched = new Set(order.items.map(line => line.productId));
+    if (balances.size === touched.size && order.items.every(line => balances.has(line.productId))) {
+      const filter = { queryKey, exact: true };
+      // Keep a late catalogue response from undoing the checkout. Recovery can
+      // also finish before the first catalogue load, which must be allowed to finish.
+      const query = qc.getQueryCache().find(filter);
+      if (query?.state.fetchStatus === "fetching") {
+        if (query.state.data === undefined) await query.promise?.catch(() => undefined);
+        else await qc.cancelQueries(filter);
+      }
+      qc.setQueryData<Product[]>(queryKey, products => products?.map(product => {
+        const row = balances.get(product.id);
+        if (!row || product.storeId !== order.storeId || (product.stockVersion ?? 0) > row.stockVersion) return product;
+        return { ...product, trackStock: row.trackStock, stockQty: row.stockQty, stockVersion: row.stockVersion };
       }));
+    } else {
+      // Older servers and missing products cannot supply a complete snapshot.
+      void qc.invalidateQueries({ queryKey, exact: true });
     }
     for (const key of ["orders", "report", "reports", "dashboard", "inventory", "customers", "debts", "customer-account", "customer-balances", "session", "products"]) {
-      void qc.invalidateQueries({ queryKey: [key], refetchType: (recovered || !original) && key === "products" ? "active" : "none" });
+      void qc.invalidateQueries({ queryKey: [key], refetchType: "none" });
     }
     if (order.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
   }, [scope, qc]);
 
   const send = async (command: PendingCheckout, approvalToken?: string) => {
     try {
-      const order = await api.orders.create({ ...command, approvalToken });
-      await finish(command, order, false);
+      const { data, stock } = await api.orders.checkout({ ...command, approvalToken });
+      await finish(command, data, stock);
     } catch (error) {
       if (reviewed(command, error)) return;
       const { fields, status } = error as { status?: number; fields?: Record<string, string[]> };
@@ -141,8 +159,8 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     setUnposted(false);
     checked.current = command.idempotencyKey;
     try {
-      const order = await api.orders.checkoutResult(command.idempotencyKey, command.cashSessionId);
-      if (order) await finish(command, order, true);
+      const { data, stock } = await api.orders.recoverCheckout(command.idempotencyKey, command.cashSessionId);
+      if (data) await finish(command, data, stock);
       else setUnposted(true);
     } catch (error) {
       if (!reviewed(command, error)) toast.error(t("pos.lookupFailed"));
@@ -205,7 +223,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     retry: () => void run(),
     settle: async (saved: PendingCheckout, posted: Order) => {
       if (saved.cashSessionId !== posted.cashSessionId || saved.cashierId !== posted.cashierId) throw new Error("Check the original ticket");
-      await finish(saved, posted, true);
+      await finish(saved, posted);
     },
   };
 }

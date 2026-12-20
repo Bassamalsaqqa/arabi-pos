@@ -30,14 +30,14 @@ class ProductController extends Controller
         $query = $store->products()->with('modifierGroups:id');
         $this->applyFilters($query, $request);
         if ($request->boolean('till') || ! $request->user()->tokenCan('catalog.write')) {
-            return $this->tillProducts($store, $query);
+            return $this->tillProducts($store, $query, $request->header('X-Checkout-Stock') === '1');
         }
 
         return response()->json(['data' => $query->orderBy('name')->get()->map(CatalogPayload::product(...))->values()]);
     }
 
     /** Avoid hydrating the complete editing model and its relationships for each button. */
-    private function tillProducts(Store $store, HasMany $query): JsonResponse
+    private function tillProducts(Store $store, HasMany $query, bool $withStockVersion): JsonResponse
     {
         $groups = DB::table('product_modifier_group as pm')
             ->join('modifier_groups as mg', 'mg.id', '=', 'pm.modifier_group_id')
@@ -47,7 +47,7 @@ class ProductController extends Controller
             ->get(['pm.product_id', 'pm.modifier_group_id'])->groupBy('product_id');
         $rows = $query->orderBy('name')->orderBy('id')->toBase()->get([
             'id', 'store_id', 'category_id', 'name', 'name_ar', 'sku', 'barcode', 'price', 'image_url',
-            'active', 'sold_out', 'track_stock', 'stock_qty', 'low_stock_threshold', 'unit', 'product_type',
+            'active', 'sold_out', 'track_stock', 'stock_qty', 'stock_version', 'low_stock_threshold', 'unit', 'product_type',
         ]);
 
         return response()->json(['data' => $rows->map(fn ($row) => [
@@ -55,6 +55,7 @@ class ProductController extends Controller
             'name' => $row->name, 'nameAr' => $row->name_ar, 'sku' => $row->sku, 'barcode' => $row->barcode,
             'price' => (float) $row->price, 'imageUrl' => $row->image_url, 'active' => (bool) $row->active,
             'soldOut' => (bool) $row->sold_out, 'trackStock' => (bool) $row->track_stock,
+            ...($withStockVersion ? ['stockVersion' => (int) $row->stock_version] : []),
             'stockQty' => (float) $row->stock_qty, 'lowStockThreshold' => (float) $row->low_stock_threshold,
             'unit' => $row->unit, 'productType' => $row->product_type,
             'modifierGroupIds' => $groups->get($row->id)?->pluck('modifier_group_id')->all() ?? [],

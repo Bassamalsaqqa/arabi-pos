@@ -1,6 +1,6 @@
 import type { CardReturnClaim } from "@/types/cardReturns";
 import { orderBody, refundBody } from "@/services/approvalOperation";
-import type { Order, ReceiptFilters, ReceiptPage, RecordReceiptReprintInput, RefundQuote } from "@/types";
+import type { CheckoutStock, Order, ReceiptFilters, ReceiptPage, RecordReceiptReprintInput, RefundQuote } from "@/types";
 import { apiRequest } from "@/services/http";
 import { postSaved } from "@/services/documentPost";
 import type { ReportCsvExport } from "./reports";
@@ -14,6 +14,22 @@ function queryString(params: ReceiptFilters & { page?: boolean; cursor?: string;
   return query.size ? "?" + query : "";
 }
 
+function checkout(input: CreateOrderInput) {
+  if (!input.idempotencyKey) throw new Error("Checkout idempotency key is required");
+  const { idempotencyKey, approvalToken } = input;
+  return apiRequest<{ data: Order; stock?: CheckoutStock[] }>("orders", {
+    method: "POST", auth: "merchant", keepEnvelope: true,
+    body: orderBody(input),
+    headers: { "Idempotency-Key": idempotencyKey, "X-Checkout-Stock": "1", ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
+  });
+}
+
+function recoverCheckout(key: string, cashSessionId: string) {
+  return apiRequest<{ data: Order | null; stock?: CheckoutStock[] }>("orders/checkout-result?" + new URLSearchParams({ cashSessionId }), {
+    headers: { "Idempotency-Key": key, "X-Checkout-Stock": "1" }, cache: "no-store", auth: "merchant", keepEnvelope: true,
+  });
+}
+
 export const remoteOrdersApi = {
   list: (params?: ReceiptFilters) =>
     apiRequest<Order[]>("orders" + queryString(params), { auth: "merchant" }),
@@ -23,19 +39,10 @@ export const remoteOrdersApi = {
     { auth: "merchant", csv: true }),
   getById: (id: string, forVoid = false) => apiRequest<Order | null>("orders/" + id + (forVoid ? "?forVoid=1" : ""), { auth: "merchant", cache: "no-store" }),
   refundedByItem: (id: string) => apiRequest<Record<string, number>>(`orders/${id}/refunded-by-item`, { auth: "merchant" }),
-  checkoutResult: (key: string, cashSessionId: string) =>
-    apiRequest<Order | null>("orders/checkout-result?" + new URLSearchParams({ cashSessionId }), {
-      headers: { "Idempotency-Key": key }, cache: "no-store", auth: "merchant",
-    }),
-  create: (input: CreateOrderInput) => {
-    if (!input.idempotencyKey) throw new Error("Checkout idempotency key is required");
-    const { idempotencyKey, approvalToken } = input;
-    return apiRequest<Order>("orders", {
-      method: "POST", auth: "merchant",
-      body: orderBody(input),
-      headers: { "Idempotency-Key": idempotencyKey, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
-    });
-  },
+  checkout,
+  recoverCheckout,
+  checkoutResult: (key: string, cashSessionId: string) => recoverCheckout(key, cashSessionId).then(reply => reply.data),
+  create: (input: CreateOrderInput) => checkout(input).then(reply => reply.data),
   quoteRefund: (input: CreateRefundInput, signal?: AbortSignal) =>
     apiRequest<RefundQuote>("orders/refunds/quote", { method: "POST", body: input, auth: "merchant", signal }),
   reserveCardReturn: (orderId: string, kind: "refund" | "void", body: object, key: string, approvalToken?: string) =>

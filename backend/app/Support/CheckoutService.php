@@ -45,7 +45,7 @@ class CheckoutService
                     throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different checkout.']]);
                 }
 
-                return [$existing->load(['items.modifiers', 'payments']), false];
+                return [$existing->load(['items.modifiers', 'payments']), false, null];
             }
 
             if (CardReturnClaim::byKey($store, $idempotencyKey)) {
@@ -100,7 +100,7 @@ class CheckoutService
             ]);
 
             $this->saveItems($order, $itemSnapshots);
-            $this->stock->recordSale($order, $user, $itemSnapshots);
+            $stock = $this->stock->recordSale($order, $user, $itemSnapshots);
 
             foreach ($input['payments'] as $payment) {
                 $method = $payment['method'];
@@ -154,7 +154,7 @@ class CheckoutService
                 ]);
             }
 
-            return [$order->load(['items.modifiers', 'payments']), true];
+            return [$order->load(['items.modifiers', 'payments']), true, $stock];
         }, 3);
     }
 

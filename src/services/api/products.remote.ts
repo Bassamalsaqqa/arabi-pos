@@ -26,7 +26,9 @@ const adjustments = pendingDocument<Adjustment, StockMovement>({
 });
 
 export const remoteProductsApi = {
-  list: (params?: ProductListParams) => apiRequest<Product[]>(`products${queryString(params)}`, { auth: "merchant" }),
+  list: (params?: ProductListParams) => apiRequest<Product[]>(`products${queryString(params)}`, {
+    auth: "merchant", headers: params?.till ? { "X-Checkout-Stock": "1" } : undefined,
+  }),
   findByCode: (code: string) => apiRequest<Product | null>(`products/find-by-code?code=${encodeURIComponent(code)}`, { auth: "merchant" }),
   matches: (code: string) => apiRequest<Product[]>("products/find-by-code?matches=1&code=" + encodeURIComponent(code), { auth: "merchant" }),
   create: (data: Omit<Product, "id" | "storeId">) => postDocument<Product>("products", { ...data, categoryId: data.categoryId || undefined }),

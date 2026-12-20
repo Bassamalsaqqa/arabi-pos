@@ -302,6 +302,7 @@ export interface Product {
   /** Inventory tracking flag — when false, stock fields are ignored. */
   trackStock?: boolean;
   stockQty?: number;
+  stockVersion?: number;
   lowStockThreshold?: number;
   unit?: ProductUnit;
   productType?: ProductType;
@@ -310,6 +311,13 @@ export interface Product {
 }
 
 export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return" | "transfer_out" | "transfer_in" | "transfer_return";
+
+export interface CheckoutStock {
+  productId: ID;
+  trackStock: boolean;
+  stockQty: number;
+  stockVersion: number;
+}
 
 export interface StockBalance {
   stockQty: number;

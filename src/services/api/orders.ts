@@ -328,8 +328,18 @@ const reversals = cardReturnCommands({
 
 export const resolveCardReturn = reversals.resolveCardReturn;
 
+function withCheckoutStock<T extends Order | null>(data: T) {
+  const ids = new Set(data?.items.map(line => line.productId));
+  const stock = products.filter(p => p.storeId === data?.storeId && ids.has(p.id)).map(p => ({
+    productId: p.id, trackStock: !!p.trackStock, stockQty: p.stockQty ?? 0, stockVersion: p.stockVersion ?? 0,
+  }));
+  return { data, stock };
+}
+
 export const ordersApi = {
   ...sales,
+  checkout: (input: CreateOrderInput) => sales.create(input).then(data => withCheckoutStock(data)),
+  recoverCheckout: (key: string, cashSessionId: string) => sales.checkoutResult(key, cashSessionId).then(data => withCheckoutStock(data)),
   refund: reversals.refund,
   voidCompleted: reversals.voidCompleted,
   recordReprint: (orderId: string, input: RecordReceiptReprintInput) => {

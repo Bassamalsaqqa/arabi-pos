@@ -57,27 +57,32 @@ class StockService
     }
 
     /** Checkout has already locked these products in ID order in the sale transaction. */
-    public function recordSale(Order $order, User $actor, array $snapshots): void
+    public function recordSale(Order $order, User $actor, array $snapshots): array
     {
         if (DB::transactionLevel() === 0) {
             throw new \LogicException('Inventory must post with the sale.');
         }
-        $changes = $movements = [];
+        $changes = $movements = $stock = [];
         foreach ($snapshots as $line) {
             $product = $line['product'];
-            if (! $product->track_stock) {
-                continue;
-            }
             if (! $product->active || $product->store_id !== $order->store_id) {
                 throw ValidationException::withMessages(['productId' => ['Choose an active product in the current store.']]);
             }
+            $id = $product->id;
+            // Tracking may have changed since the cashier loaded the catalogue.
+            $stock[$id] ??= ['productId' => $id, 'trackStock' => $product->track_stock,
+                'stockQty' => $product->stock_qty, 'stockVersion' => $product->stock_version];
+            if (! $product->track_stock) {
+                continue;
+            }
             $delta = -StockQuantity::units($line['quantity']);
             StockQuantity::check('delta', $product->unit, $delta);
-            $id = $product->id;
             $changes[$id] ??= ['units' => StockQuantity::units($product->stock_qty), 'initial' => $product->stock_version, 'count' => 0];
             $units = $this->balance($changes[$id]['units'], $delta);
             $changes[$id]['units'] = $units;
             $changes[$id]['count']++;
+            $stock[$id]['stockQty'] = $units / 1000;
+            $stock[$id]['stockVersion'] = $changes[$id]['initial'] + $changes[$id]['count'];
             $movements[] = [
                 'id' => strtolower((string) Str::ulid()), 'store_id' => $order->store_id, 'product_id' => $id,
                 'created_by_user_id' => $actor->id, 'delta' => $delta / 1000, 'balance_after' => $units / 1000,
@@ -95,6 +100,8 @@ class StockService
         foreach (array_chunk($movements, 75) as $batch) {
             DB::table('stock_movements')->insert($batch);
         }
+
+        return array_values($stock);
     }
 
     private function balance(int $before, int $delta): int
