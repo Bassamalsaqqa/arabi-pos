@@ -61,6 +61,63 @@ class PlatformLifecycleTest extends TestCase
         $this->assertSame('active', $this->sub->fresh()->status);
     }
 
+    public function test_renewal_reconfirms_local_dates_after_midnight_or_crossing_the_service_boundary(): void
+    {
+        $day = ['expectedPeriodStart' => '2028-01-31', 'expectedPeriodEnd' => '2028-02-29', 'expectedEarly' => false];
+        $this->travelTo(CarbonImmutable::parse('2028-01-31 22:01 UTC'));
+        $this->change('renew', $this->paid() + $day)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['expectedPeriodStart']]]);
+        $this->assertSame('trialing', $this->sub->fresh()->status);
+        $this->change('renew', $this->paid() + ['expectedPeriodStart' => '2028-02-01',
+            'expectedPeriodEnd' => '2028-03-01', 'expectedEarly' => false])->assertOk();
+        $this->travelTo($this->sub->fresh()->current_period_ends_at->addMinutes(10));
+        $this->change('renew', $this->paid() + ['expectedPeriodStart' => '2028-03-01',
+            'expectedPeriodEnd' => '2028-04-01', 'expectedEarly' => true])->assertUnprocessable();
+    }
+
+    public function test_unpaid_fees_are_not_reconciled_by_early_renewal_or_reactivation(): void
+    {
+        $this->change('renew', $this->paid())->assertOk();
+        $this->change('edit', ['billingStatus' => 'overdue'])->assertOk();
+        $this->change('renew', $this->paid())->assertOk()->assertJsonPath('data.billingStatus', 'overdue')
+            ->assertJsonPath('data.access.reason', 'due');
+        $this->change('pause')->assertOk();
+        $this->change('cancel')->assertOk();
+        $this->change('renew', $this->paid())->assertOk()->assertJsonPath('data.billingStatus', 'overdue');
+        $this->change('edit', ['billingStatus' => 'ok', 'reason' => 'Transfer reconciled'])->assertOk()->assertJsonPath('data.access.mode', 'full');
+    }
+
+    public function test_unlocking_a_paused_trial_preserves_its_original_status_and_deadline(): void
+    {
+        $until = $this->sub->trial_ends_at->toISOString();
+        $this->change('pause')->assertOk();
+        $account = fn ($status) => $this->withToken($this->token)->patchJson(self::ROOT.'tenants/'.$this->tenant->id,
+            ['status' => $status, 'reason' => 'Owner verification']);
+        $account('suspended')->assertOk();
+        $account('active')->assertOk()->assertJsonPath('data.status', 'trial');
+        $this->change('resume')->assertOk()->assertJsonPath('data.status', 'trialing')->assertJsonPath('data.trialEndsAt', $until);
+        $this->assertSame('trial', $this->tenant->fresh()->status);
+    }
+
+    public function test_a_legacy_payment_pause_allows_explicit_resume_but_not_a_silent_renewal(): void
+    {
+        $this->change('renew', $this->paid())->assertOk();
+        $this->sub->fresh()->update(['billing_status' => 'paused']);
+        $this->change('renew', $this->paid())->assertUnprocessable();
+        $this->change('resume')->assertOk()->assertJsonPath('data.status', 'active')->assertJsonPath('data.billingStatus', 'ok');
+    }
+
+    public function test_grace_cannot_claim_to_reopen_a_manually_expired_subscription(): void
+    {
+        $this->change('renew', $this->paid())->assertOk();
+        $this->sub->fresh()->update(['status' => 'expired']);
+        $this->travelTo(CarbonImmutable::parse('2028-03-02'));
+        $this->change('edit', ['graceEndsAt' => '2028-04-01'])->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['graceEndsAt']]]);
+        $this->assertSame('restricted', $this->state()['mode']);
+        $this->change('extend', ['currentPeriodEndsAt' => '2028-04-01'])->assertOk()->assertJsonPath('data.access.mode', 'full');
+    }
+
     private function paid(): array
     {
         return ['planId' => 'plan_pro', 'rate' => 99, 'billingInterval' => 'monthly'];
@@ -86,7 +143,9 @@ class PlatformLifecycleTest extends TestCase
         $this->assertSame('restricted', $this->state()['mode']);
         $this->change('renew', $this->paid())->assertOk()->assertJsonPath('data.planId', 'plan_pro')
             ->assertJsonPath('data.status', 'active')->assertJsonPath('data.rate', 99)
-            ->assertJsonPath('data.billingInterval', 'monthly')->assertJsonPath('data.access.mode', 'full');
+            ->assertJsonPath('data.billingInterval', 'monthly')->assertJsonPath('data.access.reason', 'due');
+        $this->change('edit', ['billingStatus' => 'ok', 'reason' => 'Reviewed outstanding fees'])->assertOk()
+            ->assertJsonPath('data.access.mode', 'full');
         $this->assertSame('active', $this->tenant->fresh()->status);
         $this->change('cancel', ['reason' => ''])->assertUnprocessable();
         $this->change('cancel')->assertOk()->assertJsonPath('data.status', 'cancelled')->assertJsonPath('data.renewsAt', null);

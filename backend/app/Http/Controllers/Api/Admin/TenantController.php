@@ -132,7 +132,7 @@ class TenantController extends Controller
                     }
                     $tenant->users()->each(fn (User $user) => $user->tokens()->delete());
                 } else {
-                    $status = $tenant->subscription?->status === 'trialing' ? 'trial' : 'active';
+                    $status = $tenant->subscription?->unpausedStatus() === 'trialing' ? 'trial' : 'active';
                 }
             }
             if (isset($data['ownerEmail']) && $data['ownerEmail'] !== $tenant->owner_email) {

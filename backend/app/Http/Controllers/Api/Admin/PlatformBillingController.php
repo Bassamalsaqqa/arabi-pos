@@ -61,6 +61,9 @@ class PlatformBillingController extends Controller
         $action = PlatformAction::record($request, $event, 'subscription', function () use ($request, $operation, $tenantId, $expectedId) {
             $rules = match ($operation) {
                 'change-plan', 'renew' => [
+                    'expectedPeriodStart' => ['required_with:expectedPeriodEnd,expectedEarly', 'date_format:Y-m-d'],
+                    'expectedPeriodEnd' => ['required_with:expectedPeriodStart,expectedEarly', 'date_format:Y-m-d'],
+                    'expectedEarly' => ['required_with:expectedPeriodStart,expectedPeriodEnd', 'boolean'],
                     'planRevision' => ['sometimes', 'integer', 'min:1'],
                     'planId' => ['required', 'string', 'max:40'], 'rate' => ['required', 'numeric', Money::AMOUNT, 'min:0'],
                     'billingInterval' => ['required', 'in:monthly,yearly'],
@@ -105,7 +108,7 @@ class PlatformBillingController extends Controller
             'trialEndsAt' => $sub->trial_ends_at?->toISOString(), 'currentPeriodStartsAt' => $sub->current_period_starts_at->toISOString(),
             'currentPeriodEndsAt' => $sub->current_period_ends_at->toISOString(), 'renewsAt' => $sub->renews_at?->toISOString(),
             'cancelledAt' => $sub->cancelled_at?->toISOString(), 'graceEndsAt' => $sub->grace_ends_at?->toISOString(),
-            'billingStatus' => $sub->billing_status, 'manualNote' => $sub->manual_note,
+            'billingStatus' => $sub->billing_status, 'collectionStatus' => $sub->collectionStatus(), 'manualNote' => $sub->manual_note,
             'rate' => $sub->rate === null ? null : (float) $sub->rate, 'currency' => $sub->currency,
             'billingInterval' => $sub->billing_interval, 'periodStart' => $start, 'periodEnd' => $end,
             'graceDate' => BillingCalendar::date($sub->grace_ends_at), 'anchorDate' => $sub->anchor_date,

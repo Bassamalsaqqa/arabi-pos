@@ -71,7 +71,9 @@ class PlatformBillingService
         if ($tenant->status === 'suspended') {
             $this->invalid('status', 'Resolve the company account lock first.');
         }
-        if ($sub?->status === 'suspended' && ! in_array($operation, ['resume', 'cancel'], true)) {
+        $paused = $sub && $sub->status !== 'cancelled' && ! $sub->cancelled_at
+            && ($sub->status === 'suspended' || $sub->billing_status === 'paused');
+        if ($paused && ! in_array($operation, ['resume', 'cancel'], true)) {
             $this->invalid('status', 'Resume the subscription first.');
         }
         if (in_array($operation, ['change-plan', 'renew'], true)) {
@@ -86,7 +88,8 @@ class PlatformBillingService
                 'status' => 'suspended', 'billing_status' => 'paused',
             ],
             'cancel' => [
-                'status' => 'cancelled', 'billing_status' => 'paused', 'cancelled_at' => now(), 'paused_from' => null,
+                'status' => 'cancelled', 'billing_status' => 'paused', 'cancelled_at' => now(),
+                'paused_from' => ['billing_status' => $sub->collectionStatus()],
                 'renews_at' => null, 'grace_ends_at' => null,
             ],
             'resume' => $this->resume($tenant, $sub),
@@ -127,8 +130,12 @@ class PlatformBillingService
             $start = ($early ? $sub->current_period_ends_at->toImmutable() : $now)->setTimezone(StoreTime::DEFAULT_TIMEZONE);
             $anchor = ($early ? $sub->anchor_date : null) ?? $start->toDateString();
             $until = BillingCalendar::next($start, $interval, $anchor)->setTimeFrom($start)->utc();
+            if (isset($data['expectedPeriodStart']) && ($data['expectedPeriodStart'] !== $start->toDateString()
+                || $data['expectedPeriodEnd'] !== BillingCalendar::date($until) || (bool) $data['expectedEarly'] !== $early)) {
+                $this->invalid('expectedPeriodStart', 'Renewal dates changed. Review the current service period.');
+            }
             $changes += [
-                'status' => 'active', 'billing_status' => 'ok', 'anchor_date' => $anchor,
+                'status' => 'active', 'billing_status' => $sub?->collectionStatus() ?? 'ok', 'anchor_date' => $anchor,
                 'current_period_starts_at' => $start->utc(), 'current_period_ends_at' => $until, 'renews_at' => $until,
                 'trial_ends_at' => null, 'cancelled_at' => null, 'grace_ends_at' => $sub?->grace_ends_at?->gt($until) ? $sub->grace_ends_at : null, 'paused_from' => null,
             ];
@@ -149,13 +156,15 @@ class PlatformBillingService
 
     private function resume(Tenant $tenant, PlatformSubscription $sub): array
     {
-        if ($sub->status !== 'suspended') {
+        if ($sub->status !== 'suspended' && $sub->billing_status !== 'paused') {
             $this->invalid('status', 'Only a paused subscription may resume.');
         }
 
+        $status = $sub->unpausedStatus();
+        $tenant->update(['status' => $status === 'trialing' ? 'trial' : 'active']);
+
         return [
-            'status' => $sub->paused_from['status'] ?? ($tenant->status === 'trial' ? 'trialing' : 'active'),
-            'billing_status' => $sub->paused_from['billing_status'] ?? 'ok', 'paused_from' => null,
+            'status' => $status, 'billing_status' => $sub->collectionStatus(), 'paused_from' => null,
         ];
     }
 
@@ -181,6 +190,9 @@ class PlatformBillingService
         $fields = [];
         if (isset($data['billingStatus'])) {
             $fields['billing_status'] = $data['billingStatus'];
+            if ($sub->status === 'past_due' && $data['billingStatus'] === 'ok') {
+                $fields['status'] = 'active';
+            }
         }
         if (array_key_exists('manualNote', $data)) {
             $fields['manual_note'] = $data['manualNote'];
@@ -188,6 +200,9 @@ class PlatformBillingService
         if (array_key_exists('graceEndsAt', $data)) {
             $end = $data['graceEndsAt'] ? BillingCalendar::day($data['graceEndsAt'])->utc() : null;
             $renewal = $sub->status === 'trialing' ? $sub->trial_ends_at : $sub->current_period_ends_at;
+            if ($end && $sub->status === 'expired') {
+                $this->invalid('graceEndsAt', 'Extend or renew an expired subscription before granting grace.');
+            }
             if ($end && (! $end->isFuture() || ! $renewal || $end->lte($renewal))) {
                 $this->invalid('graceEndsAt', 'Grace must end after the subscription deadline.');
             }

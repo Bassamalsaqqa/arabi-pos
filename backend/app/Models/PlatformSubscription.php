@@ -18,6 +18,25 @@ class PlatformSubscription extends Model
         return $this->belongsTo(Tenant::class);
     }
 
+    public function unpausedStatus(): string
+    {
+        if ($this->status !== 'suspended') {
+            return $this->status;
+        }
+
+        return $this->paused_from['status'] ?? ($this->trial_ends_at ? 'trialing' : 'active');
+    }
+
+    public function collectionStatus(): string
+    {
+        $status = $this->billing_status === 'paused' ? ($this->paused_from['billing_status'] ?? 'ok') : $this->billing_status;
+        if (in_array($status, ['due', 'overdue'], true)) {
+            return $status;
+        }
+
+        return $this->unpausedStatus() === 'past_due' ? 'overdue' : 'ok';
+    }
+
     protected function casts(): array
     {
         return ['paused_from' => 'array', 'rate' => 'decimal:2', 'revision' => 'integer', 'starts_at' => 'datetime', 'trial_ends_at' => 'datetime', 'current_period_starts_at' => 'datetime', 'current_period_ends_at' => 'datetime', 'renews_at' => 'datetime', 'cancelled_at' => 'datetime', 'grace_ends_at' => 'datetime'];
