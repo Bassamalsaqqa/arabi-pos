@@ -22,6 +22,7 @@ interface CartPanelProps {
   cart: PosCart;
   busy: boolean;
   acceptTender: boolean;
+  reviewRequired: boolean;
   cardApproval?: CardApproval;
   heldCount?: number;
   claimEnded?: boolean;
@@ -31,7 +32,7 @@ interface CartPanelProps {
   onComplete: () => void;
 }
 
-export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ cart, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "cash" | "payment" | "note" | "quantity" | "discount">();
@@ -52,7 +53,7 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
   const canClear = !locked && count > 0;
-  const canHold = count > 0 && !locked && !cart.heldLabel;
+  const canHold = count > 0 && !reviewRequired && !locked && !cart.heldLabel;
   const key = target?.key;
 
   useLayoutEffect(() => {
@@ -85,6 +86,7 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
         </div>}
         {cart.lines.map(line => {
           const name = stockLabel(catalogName(line.product, locale), line.product);
+          const discountValue = line.discount?.type === "fixed" ? line.discount.value : lineDiscountAmount(line);
           const code = line.product.sku || line.product.barcode;
           const modifiers = line.modifiers.map(m => catalogName(m, locale)).join(" · ");
           const remove = () => count === 1 && cart.heldLabel ? setDialog("clear") : cart.removeLine(line.key);
@@ -115,8 +117,8 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
                 </div>
                 <span className="num flex-1 text-sm text-muted-foreground">{money(lineUnitPrice(line))}</span>
                 <Button variant="ghost" className="min-h-11 min-w-11 px-1" disabled={locked}
-                  aria-label={t("pos.discount") + " " + name + (line.discount ? " · " + money(lineDiscountAmount(line)) : "")} onClick={() => { setTarget(line); setDialog("discount"); }}>
-                  {line.discount ? <bdi className="num">{money(lineDiscountAmount(line))}</bdi> : <BadgePercent />}
+                  aria-label={t("pos.discount") + " " + name + (line.discount ? " · " + money(discountValue) : "")} onClick={() => { setTarget(line); setDialog("discount"); }}>
+                  {line.discount ? <bdi className="num">{money(discountValue)}</bdi> : <BadgePercent />}
                 </Button>
                 <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive" disabled={locked}
                   aria-label={t("common.delete") + " " + name} onClick={remove}><X /></Button>

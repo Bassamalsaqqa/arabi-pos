@@ -149,17 +149,24 @@ function validAmount(amount: number) {
   return Number.isFinite(amount) && amount >= 0 && amount <= 9999999999.99 && cents(amount) / 100 === amount;
 }
 
+// The preview caps discounts. Validate the actual saved input before taking any tender.
+export function invalidDiscount(lines: CartLine[], orderDiscount?: DiscountInput) {
+  const valid = (base: number, discount: DiscountInput) => validAmount(discount.value)
+    && discount.value > 0 && discount.value < 1e9 && discount.value <= (discount.type === "percentage" ? 100 : base)
+    && (discount.reasonCode !== "other" || !!discount.reasonNote?.trim());
+  for (const line of lines) {
+    if (line.discount && !valid(lineTotal(line), line.discount)) return { line, discount: line.discount };
+  }
+  if (orderDiscount && !valid(cartTotal(lines), orderDiscount)) return { line: undefined, discount: orderDiscount };
+}
+
 export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boolean, policy?: CheckoutPolicy) {
   const { lines, payments, customerId, cashReceived, paymentMethod } = snapshot;
   if (!hasOpenSession || !lines.length || lines.length > 200 || payments.length > 10) return false;
   if (lines.some(({ quantity, product }) => quantity <= 0 || quantity >= 1e9 ||
     !fitsUnit(quantity, product.unit) || !validAmount(product.price) ||
     product.active === false || product.soldOut)) return false;
-  const discountValid = (base: number, discount?: DiscountInput) => !discount || (validAmount(discount.value)
-    && discount.value > 0 && discount.value < 1e9 && discount.value <= (discount.type === "percentage" ? 100 : base)
-    && (discount.reasonCode !== "other" || !!discount.reasonNote?.trim()));
-  if (lines.some(line => !discountValid(lineTotal(line), line.discount))
-    || !discountValid(cartTotal(lines), snapshot.orderDiscount)) return false;
+  if (invalidDiscount(lines, snapshot.orderDiscount)) return false;
   const total = cartTotal(lines, snapshot.orderDiscount);
   if (!validAmount(total) || !total) return false;
   const paid = paymentTotal(payments);

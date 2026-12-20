@@ -9,31 +9,42 @@ import type { ModifierGroup, OrderItemModifier, Product } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { AmountInput } from "@/components/AmountInput";
 import { formatQuantity, measuredUnit, readQuantity } from "@/utils/numbers";
-import { cents, extendedPrice } from "../utils/cart";
+import type { CartLine } from "../types";
+import { cents, extendedPrice, lineTotal } from "../utils/cart";
 
 interface ModifierDialogProps {
   product: Product;
   groups: ModifierGroup[];
   onClose: () => void;
   available?: number;
+  editing?: CartLine;
+  disabled?: boolean;
   onConfirm: (modifiers: OrderItemModifier[], quantity: number) => void;
 }
 
-export function ModifierDialog({ product, groups, onClose, onConfirm, available }: ModifierDialogProps) {
+export function ModifierDialog({ product, groups, onClose, onConfirm, available, editing, disabled }: ModifierDialogProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [draft, setDraft] = useState("");
   const measured = measuredUnit(product.unit);
-  const quantity = measured ? readQuantity(draft) : 1;
+  const quantity = editing?.quantity ?? (measured ? readQuantity(draft) : 1);
   const enough = available == null || (quantity ?? 0) <= available;
   const choices = groups.filter(group => product.modifierGroupIds.includes(group.id));
-  const [selected, setSelected] = useState<Record<string, string[]>>({});
+  const [selected, setSelected] = useState<Record<string, string[]>>(() => {
+    const initial: Record<string, string[]> = {};
+    for (const choice of editing?.modifiers ?? []) {
+      const group = choices.find(g => g.id === choice.groupId);
+      if (group?.options.some(o => o.id === choice.optionId)) (initial[group.id] ??= []).push(choice.optionId);
+    }
+    return initial;
+  });
   const toggle = (group: ModifierGroup, id: string) => {
     setSelected(previous => {
       const current = previous[group.id] ?? [];
       const next = current.includes(id) ? current.filter(option => option !== id)
         : group.selectionType === "single" ? [id] : [...current, id];
-      return next.length > maximum(group) ? previous : { ...previous, [group.id]: next };
+      // A saved selection can exceed a newly lowered maximum by more than one.
+      return next.length > maximum(group) && next.length >= current.length ? previous : { ...previous, [group.id]: next };
     });
   };
 
@@ -44,17 +55,23 @@ export function ModifierDialog({ product, groups, onClose, onConfirm, available 
   const missing = choices.length !== product.modifierGroupIds.length ||
     choices.some(group => group.options.length < minimum(group));
   const total = quantity && price >= 0 ? extendedPrice(price / 100, quantity) : null;
-  const valid = !missing && !!quantity && enough && total != null && Number.isFinite(total) && price >= 0 && choices.every(group => {
+  const valid = !disabled && !missing && !!quantity && enough && total != null && Number.isFinite(total) && price >= 0 && choices.every(group => {
     const count = modifiers.filter(option => option.groupId === group.id).length;
     return allowedChoices(group, count);
   });
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent data-modifier-options="" className="grid-rows-[auto_minmax(5rem,1fr)_auto]">
+      <DialogContent data-modifier-options={editing ? undefined : ""} className="grid-rows-[auto_minmax(5rem,1fr)_auto]">
         <DialogHeader><DialogTitle>{catalogName(product, locale)}</DialogTitle></DialogHeader>
         <div className="scroll-soft space-y-5 overflow-y-auto p-1">
-          {measured && <div className="space-y-1">
+          {editing && <div className="space-y-1 text-sm">
+            <p>{t("pos.optionsChanged")} · <bdi>{formatQuantity(editing.quantity, product.unit, locale)}</bdi></p>
+            <s className="text-muted-foreground">
+              {editing.modifiers.map(m => catalogName(m, locale)).join(" · ")} <bdi>{money(lineTotal(editing))}</bdi>
+            </s>
+          </div>}
+          {measured && !editing && <div className="space-y-1">
             <label htmlFor="measured-quantity" className="font-semibold">{t(product.unit === "kg" ? "pos.quantityKg" : "pos.quantityLiter")}</label>
             <AmountInput autoFocus quantity id="measured-quantity" value={draft} onValueChange={setDraft}
               placeholder="0.125" aria-invalid={!enough} className="text-lg" />
@@ -98,7 +115,7 @@ export function ModifierDialog({ product, groups, onClose, onConfirm, available 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           <Button size="lg" className="whitespace-normal" disabled={!valid} onClick={() => { if (valid && quantity) onConfirm(modifiers, quantity); }}>
-            {t("pos.addToCart")} <bdi aria-live="polite" className="num">{total != null && Number.isFinite(total) ? money(total) : "—"}</bdi>
+            {t(editing ? "common.save" : "pos.addToCart")} <bdi aria-live="polite" className="num">{total != null && Number.isFinite(total) ? money(total) : "—"}</bdi>
           </Button>
         </DialogFooter>
       </DialogContent>

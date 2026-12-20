@@ -860,6 +860,8 @@ const ar = {
   "cardReturn.leave": "إذا أغلقت هذه النافذة دون تسجيل النتيجة، راجع الإرجاع في الصندوق مع المسؤول.",
   "cardReturn.locked": "تأكّد من سجل الجهاز قبل متابعة الإرجاع. لا تكرّر أي دفعة.",
   "cardReturn.number": "البطاقة {n}",
+  "pos.correctDiscount": "عدّل الخصم أو أزله قبل استلام المبلغ.",
+  "pos.optionsChanged": "تغيّرت خيارات الصنف.",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -2329,6 +2331,8 @@ const en: Record<TranslationKey, string> = {
   "cardReturn.leave": "If you leave before recording the outcome, review this return with a supervisor in Cash drawer.",
   "cardReturn.locked": "Check the terminal record before continuing. Never repeat a payout.",
   "cardReturn.number": "Card {n}",
+  "pos.correctDiscount": "Edit or remove the discount before taking payment.",
+  "pos.optionsChanged": "The item options changed.",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

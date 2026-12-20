@@ -17,7 +17,8 @@ import { api } from "@/services/api";
 import { ticketScope } from "@/services/ticketStorage";
 import { scanEvent } from "@/hooks/useScannerGuard";
 import { measuredUnit, toWesternDigits } from "@/utils/numbers";
-import { catalogName } from "@/utils/catalog";
+import { createClientId } from "@/utils/runtime";
+import { catalogName, stockLabel } from "@/utils/catalog";
 import type { Order, Product } from "@/types";
 import { CartPanel } from "./components/CartPanel";
 import { CategoryRail } from "./components/CategoryRail";
@@ -32,8 +33,9 @@ import { usePosCart } from "./hooks/usePosCart";
 import { usePosCheckout } from "./hooks/usePosCheckout";
 import { usePosShortcuts } from "./hooks/usePosShortcuts";
 import { useDiscountApproval } from "./hooks/useDiscountApproval";
-import { TicketChanges } from "./components/TicketChanges";
-import { buildCatalog, lineAvailable, normalizeSearch, reviewLine } from "./utils/catalog";
+import { invalidDiscount } from "./utils/cart";
+import { TicketChanges, type TicketChange } from "./components/TicketChanges";
+import { buildCatalog, lineAvailable, normalizeSearch, reviewLine, reviewModifiers } from "./utils/catalog";
 import "./till.css";
 
 export default function PosPage() {
@@ -69,6 +71,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const heldCount = useQuery({ queryKey: ["held-orders", "count"], queryFn: api.heldOrders.count, staleTime: 0 });
   const [activeCategoryId, setCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [editing, setEditing] = useState<TicketChange>();
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
   const [barcodeChoice, setBarcodeChoice] = useState<{ code: string; items: Product[] }>();
   const acceptBarcode = useRef<(item?: Product) => void>();
@@ -102,7 +105,12 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   const limit = store?.settings?.operations.permissionMode === "cashier_self_service" ? store.settings.discounts?.cashierMaxPercent ?? 10 : 0;
   const approval = useDiscountApproval(cart, userId, session?.id, register?.id, user?.role === "cashier" ? limit : undefined, hold.draft);
 
-  const claims = useHeldOrders(scope, cart, catalog.byId, () => setTicketOpen(true), () => {
+  const claims = useHeldOrders(scope, cart, catalog.byId, () => {
+    // Another register may have changed the product links or the rules during the hold.
+    void qc.invalidateQueries({ queryKey: ["products", "pos", storeId] });
+    void qc.invalidateQueries({ queryKey: ["modifierGroups"] });
+    setTicketOpen(true);
+  }, () => {
     cart.clearCart();
     checkout.dismissReview();
     focusSearch();
@@ -130,7 +138,11 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   }, [products, catalog, activeCategoryId, search]);
   const reconcileClaim = needsRegister && claims.ended && !!cart.snapshot.heldOrderId;
   const busy = restricted || (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
-  const changes = cart.lines.flatMap(line => {
+  const discountIssue = invalidDiscount(cart.lines, cart.orderDiscount);
+  const refreshingHold = !!cart.snapshot.heldOrderId && productQuery.isFetching;
+  const waitingForOptions = (!modifiers.isSuccess || modifiers.isFetching)
+    && cart.lines.some(line => catalog.byId.get(line.product.id)?.modifierGroupIds.length);
+  const changes = cart.lines.flatMap<TicketChange>(line => {
     const product = catalog.byId.get(line.product.id);
     const staleScan = line.scannedCodes?.some(code => {
       const matches = catalog.codes.get(code);
@@ -139,25 +151,26 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     const rescan = !!staleScan || (!!line.product.unit && line.product.unit !== product?.unit);
     const problem = rescan ? "unavailable" : reviewLine(line, product, cart.lines);
     if (!product) return [{ line, next: line, unavailable: true, rescan }];
-    let missing = false;
-    const updated = line.modifiers.map(mod => {
-      const option = modifiers.data?.find(g => g.id === mod.groupId)?.options.find(o => o.id === mod.optionId);
-      if (!option) { missing = true; return mod; }
-      return { ...mod, priceDelta: option.priceDelta, name: option.name, nameAr: option.nameAr };
-    });
-    const next = { ...line, product, modifiers: updated };
-    return problem || missing || updated.some((m, i) => m.priceDelta !== line.modifiers[i].priceDelta)
-      ? [{ line, next, rescan, unavailable: missing || problem === "unavailable",
-        available: !rescan && !missing && product.active && product.trackStock ? (product.soldOut ? 0 : product.stockQty ?? undefined) : undefined }] : [];
+    if (product.modifierGroupIds.length && waitingForOptions) return [];
+    const updated = reviewModifiers(line, product, modifiers.data ?? []);
+    const next = { ...line, product, modifiers: updated ?? line.modifiers };
+    return problem || !updated || updated.some((m, i) => m.priceDelta !== line.modifiers[i].priceDelta)
+      ? [{ line, next, rescan, unavailable: problem === "unavailable",
+        optionsChanged: !updated && problem !== "unavailable",
+        available: !rescan && product.active && product.trackStock ? (product.soldOut ? 0 : product.stockQty ?? undefined) : undefined }] : [];
   });
-  const blocked = busy || cart.otherPayment || !claims.valid || scans > 0 || !productQuery.isSuccess || checkout.reviewPrice || changes.length > 0
-    || cart.sessionChanged || cart.storageFailed || network.status === "offline"
-    || cart.lines.some(line => line.product.modifierGroupIds.length) && !modifiers.isSuccess;
+  const reviewRequired = !productQuery.isSuccess || refreshingHold || waitingForOptions
+    || !!discountIssue || changes.length > 0 || checkout.reviewPrice;
+  const canEditOptions = !busy && !cart.otherPayment && claims.valid && !cart.locked && !cart.paidCash && scans === 0
+    && productQuery.isSuccess && !refreshingHold && !waitingForOptions;
+  const blocked = busy || cart.otherPayment || !claims.valid || scans > 0 || reviewRequired
+    || cart.sessionChanged || cart.storageFailed || network.status === "offline";
   const canComplete = cart.canComplete && !blocked;
 
   // The scanner can read another label while a required choice is on screen.
   const options = useRef<{ done: Promise<void>; resolve: () => void; code?: string; choseProduct?: boolean }>();
   const closeOptions = () => {
+    setEditing(undefined);
     setModifierProduct(null);
     requestAnimationFrame(() => {
       options.current?.resolve();
@@ -303,8 +316,19 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
         {t("pos.sessionChanged")}
         <Button variant="outline" disabled={cart.locked || cart.paidCash} onClick={cart.acceptSession}>{t("pos.resumeShift")}</Button>
       </div>}
-      {productQuery.isSuccess && (changes.length > 0 || checkout.reviewPrice) &&
-        <TicketChanges cart={cart} changes={changes} onAccept={() => {
+      {discountIssue && <p role="alert" className="break-words border-b bg-muted px-3 py-2 text-sm font-semibold">
+        {discountIssue.line ? stockLabel(catalogName(discountIssue.line.product, locale), discountIssue.line.product) : t("pos.cart")}
+        {" · "}{t("pos.discount")} <bdi>{discountIssue.discount.type === "percentage"
+          ? discountIssue.discount.value + "%" : money(discountIssue.discount.value)}</bdi>
+        {" · "}{t(cart.paidCash ? "pos.returnBeforeEdit" : cart.locked ? "pos.checkBeforeEdit" : "pos.correctDiscount")}
+      </p>}
+      {(refreshingHold || (waitingForOptions && modifiers.isFetching)) &&
+        <p role="status" className="p-2 text-center text-sm">{t("common.loading")}</p>}
+      {productQuery.isSuccess && !refreshingHold && !waitingForOptions && (changes.length > 0 || checkout.reviewPrice) &&
+        <TicketChanges cart={cart} changes={changes} onChoose={!canEditOptions ? undefined : change => {
+          setEditing(change);
+          setModifierProduct(change.next.product);
+        }} onAccept={() => {
           cart.acceptPrices(cart.lines.map(l => changes.find(c => c.line.key === l.key)?.next ?? l));
           checkout.dismissReview();
         }} />}
@@ -318,7 +342,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
         <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
         <ProductGrid unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
           onScanCode={handleScanCode} searchInputRef={searchInputRef} money={money} />
-        <CartPanel cart={{ ...cart, canComplete }} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
+        <CartPanel cart={{ ...cart, canComplete }} reviewRequired={reviewRequired} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
             if (approval.required) approval.request("hold");
@@ -344,17 +368,26 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
           <DialogFooter><Button variant="outline" onClick={() => selectBarcode()}>{t("common.cancel")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>}
-      {modifierProduct && <ModifierDialog product={modifierProduct} groups={modifiers.data ?? []} onClose={closeOptions}
-        available={modifierProduct.trackStock ? (Math.round((modifierProduct.stockQty ?? 0) * 1000)
+      {modifierProduct && <ModifierDialog editing={editing?.line} product={modifierProduct} groups={modifiers.data ?? []} onClose={closeOptions}
+        disabled={!!editing && (!canEditOptions || !changes.some(c => c.line === editing.line && c.optionsChanged && c.next.product === modifierProduct))}
+        available={!editing && modifierProduct.trackStock ? (Math.round((modifierProduct.stockQty ?? 0) * 1000)
           - cart.lines.reduce((n, line) => line.product.id === modifierProduct.id ? n + Math.round(line.quantity * 1000) : n, 0)) / 1000 : undefined}
-        onConfirm={(choices, quantity) => { cart.addProduct(modifierProduct, choices, quantity, options.current?.code, options.current?.choseProduct); closeOptions(); }} />}
+        onConfirm={(choices, quantity) => {
+          if (editing) {
+            // A new row key keeps later scans from merging into a line with different choices.
+            const corrected = { ...editing.next, key: createClientId(), modifiers: choices };
+            cart.acceptPrices(cart.lines.map(line => line === editing.line ? corrected : line));
+          } else cart.addProduct(modifierProduct, choices, quantity, options.current?.code, options.current?.choseProduct);
+          closeOptions();
+        }} />}
       {claims.open && <HeldCartsDialog claims={claims} />}
       {approval.review && <ManagerApprovalDialog action="pos.discount" summary={approval.review.summary} operation={approval.review.operation}
         onClose={approval.close} onApproved={grant => {
           approval.close();
+          if (reviewRequired) return;
           if (approval.review?.kind === "terminal") approval.approveCard(grant);
           else if (approval.review?.kind === "hold") hold.submit(grant.token);
-          else if (cart.canComplete && claims.valid && !changes.length && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
+          else if (cart.canComplete && claims.valid && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
         }} />}
       {needsRegister && !reconcileClaim && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         assign={!register && cart.lines.length ? cart.snapshot : undefined} />}
