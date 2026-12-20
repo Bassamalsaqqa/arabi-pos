@@ -40,6 +40,7 @@ class OrderReversalService
                 return [$existing->load(['items.modifiers', 'payments']), false];
             }
             TicketRecovery::ensureOpen($store, 'refund', $user->id, $key);
+            RegisterContext::forTicket($user, $store, $input);
             $original = $store->orders()->whereKey($input['originalOrderId'])->with(['items.modifiers', 'payments'])->lockForUpdate()->firstOrFail();
             if ($original->refund_of_order_id || ! in_array($original->status, ['completed', 'partially_refunded'], true)) {
                 throw ValidationException::withMessages(['originalOrderId' => ['This order cannot be refunded.']]);
@@ -175,7 +176,7 @@ class OrderReversalService
             $order = $store->orders()->whereKey($order->id)->with(['items', 'payments'])->lockForUpdate()->firstOrFail();
             if ($order->status === 'voided') {
                 $prior = BusinessAuditLog::where('store_id', $store->id)->where('action', 'order.voided')->where('target_id', $order->id)->first();
-                if (($ticket && $prior?->reconciled_ticket && ($ticket !== $prior->reconciled_ticket
+                if (($ticket && ($ticket !== $prior?->reconciled_ticket
                     || $prior->metadata['registerId'] !== $user->currentAccessToken()?->register_id)) || $order->voided_by_user_id !== $user->id || $order->void_reason !== $reason
                     || ($prior?->metadata['terminalReference'] ?? null) !== ($input['terminalReference'] ?? null)
                     || ($prior?->metadata['terminalConfirmed'] ?? false) !== ($input['terminalConfirmed'] ?? false)) {
@@ -187,6 +188,7 @@ class OrderReversalService
             if ($key !== null && TicketRecovery::resolution($store, 'void', $user->id, $key)) {
                 throw ValidationException::withMessages(['reconciled' => ['The terminal action is already settled.']]);
             }
+            RegisterContext::forTicket($user, $store, $input);
             [$session, $debtCents, $customer] = $this->voidContext($store, $order, lock: true);
             $card = $order->payments->contains('method', 'card');
             if (! $card && ($requestMeta['settlement'] ?? false)) {

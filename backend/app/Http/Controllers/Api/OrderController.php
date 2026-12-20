@@ -133,6 +133,7 @@ class OrderController extends Controller
             'lines.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
             'lines.*.disposition' => ['required', Rule::in(['restock', 'damaged', 'waste', 'no_restock'])],
             'quoteId' => [$commit ? 'required' : 'sometimes', 'string', 'size:64'],
+            'expectedRegisterId' => ['sometimes', 'nullable', 'ulid'],
             'terminalConfirmed' => ['sometimes', 'boolean'],
             'terminalReference' => ['nullable', 'string', 'max:80'],
             'refundMethod' => ['required', Rule::in(['original', 'cash', 'card', 'debt', 'store_credit'])],
@@ -161,7 +162,6 @@ class OrderController extends Controller
             $key,
         ): array {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
-            RegisterContext::forUser($request->user(), $store, true);
             if (! $request->attributes->has('settlement') && ! $request->user()->tokenCan('pos.refund')
                 && ! $store->orders()->where('idempotency_key', $key)->exists()) {
                 $approvals->authorize($request, $store, 'pos.refund');
@@ -185,6 +185,7 @@ class OrderController extends Controller
     ): JsonResponse {
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:500'],
+            'expectedRegisterId' => ['sometimes', 'nullable', 'ulid'],
             'terminalConfirmed' => ['sometimes', 'boolean'],
             'terminalReference' => ['nullable', 'string', 'max:80'],
         ]);
@@ -197,14 +198,13 @@ class OrderController extends Controller
             $data,
         ) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
-            RegisterContext::forUser($request->user(), $store, true);
             $order = $store->orders()->whereKey($orderId)->firstOrFail();
             if (! $request->attributes->has('settlement') && ($order->status !== 'voided' || $order->voided_by_user_id !== $request->user()->id)) {
                 $approvals->authorize($request, $store, 'pos.void');
             }
 
             return $reversal->void($store, $request->user(), $order, $data, [
-                'key' => $request->hasHeader('Idempotency-Key') ? TicketInput::key($request) : null,
+                'key' => $request->hasHeader('Idempotency-Key') || array_key_exists('expectedRegisterId', $data) ? TicketInput::key($request) : null,
                 'ip' => $request->ip(), 'userAgent' => $request->userAgent(),
                 'settlement' => $request->attributes->has('settlement'),
             ]);

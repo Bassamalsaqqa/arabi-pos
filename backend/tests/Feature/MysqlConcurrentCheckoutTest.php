@@ -23,6 +23,7 @@ use App\Support\ApprovalService;
 use App\Support\CheckoutService;
 use App\Support\PasswordPolicy;
 use App\Support\SupplierCredits;
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
@@ -30,6 +31,7 @@ use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
@@ -411,6 +413,51 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseCount('orders', 2);
         $this->assertDatabaseCount('payments', 2);
         $this->assertEquals(2, $product->fresh()->stock_qty);
+    }
+
+    /** Each request enters its own middleware transaction. Let the other till post after
+     * the tenant shared lock, before this connection acquires the branch lock.
+     */
+    #[DataProvider('closingOrder')]
+    public function test_cash_collection_and_drawer_close_have_one_consistent_order(bool $collectFirst): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MariaDB row-lock test.');
+        }
+        [$store,$user,$session] = $this->fixture();
+        $customer = $store->customers()->create(['name' => 'Shopper', 'total_debt' => 20, 'active' => true]);
+        $token = $user->createToken('desk', ['pos.sell', 'expenses.write', 'store:'.$store->id])->plainTextToken;
+        $payment = ['/api/v1/customers/'.$customer->id.'/payments', ['method' => 'cash', 'amount' => 6.05, 'expectedRegisterId' => null, 'cashSessionId' => $session->id]];
+        $close = ['/api/v1/cash-sessions/'.$session->id.'/close', ['closingAmount' => $collectFirst ? 6.05 : 0]];
+        [$first,$second] = $collectFirst ? [$payment, $close] : [$close, $payment];
+        $other = function () use ($token, $first) {
+            $request = Request::create($first[0], 'POST', $first[1], [], [], [
+                'HTTP_AUTHORIZATION' => 'Bearer '.$token, 'HTTP_ACCEPT' => 'application/json', 'HTTP_IDEMPOTENCY_KEY' => 'take-money',
+            ]);
+
+            return app(Kernel::class)->handle($request)->getStatusCode();
+        };
+        $status = null;
+        DB::listen(function ($event) use (&$status, $other) {
+            if ($status === null && str_contains($event->sql, 'from `tenants`') && str_contains(strtolower($event->sql), 'lock in share mode')) {
+                $status = Concurrency::driver('process')->run([$other])[0];
+            }
+        });
+        $result = $this->withToken($token)->postJson($second[0], $second[1], ['Idempotency-Key' => 'take-money']);
+        $this->assertSame($collectFirst ? 201 : 200, $status);
+        $result->assertStatus($collectFirst ? 200 : 422);
+        $session->refresh();
+        $this->assertSame('closed', $session->status);
+        $this->assertEquals($collectFirst ? 6.05 : 0, $session->expected_cash);
+        $this->assertEquals($collectFirst ? 6.05 : 0, $session->closing_snapshot['expectedCash']);
+        $this->assertEquals(0, $session->difference);
+        $this->assertEquals($collectFirst ? 13.95 : 20, $customer->fresh()->total_debt);
+        $this->assertDatabaseCount('customer_debt_movements', $collectFirst ? 1 : 0);
+    }
+
+    public static function closingOrder(): array
+    {
+        return ['payment before count' => [true], 'count before payment' => [false]];
     }
 
     private function fixture(): array

@@ -385,4 +385,93 @@ final class SubscriptionContinuityTest extends TestCase
         $this->assertDatabaseCount('orders', 1);
         $this->assertSame('completed', $this->store->orders()->sole()->status);
     }
+
+    public function test_the_scoped_documents_win_when_a_pre_upgrade_post_has_no_recovery_marker(): void
+    {
+        $customer = $this->store->customers()->create(['name' => 'Customer', 'active' => true, 'total_debt' => 21]);
+        $pay = ['method' => 'card', 'amount' => 5, 'terminalConfirmed' => true];
+        $path = self::API."customers/{$customer->id}/payments";
+        $this->postJson($path, $pay, ['Idempotency-Key' => 'bank'])->assertCreated();
+        $sale = $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'sale'])->assertCreated()->json('data');
+        $refund = ['originalOrderId' => $sale['id'], 'cashSessionId' => $this->id, 'mode' => 'refund', 'refundMethod' => 'original', 'reasonCode' => 'wrong_item',
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']]];
+        $refund['quoteId'] = $this->postJson(self::API.'orders/refunds/quote', $refund)->assertOk()->json('data.quoteId');
+        $this->postJson(self::API.'orders/refunds', $refund, ['Idempotency-Key' => 'return'])->assertCreated();
+        BusinessAuditLog::whereNotNull('reconciled_ticket')->update(['reconciled_ticket' => null]);
+        $this->pause();
+        $tickets = [
+            ['key' => 'return', 'kind' => 'refund', 'subjectId' => $sale['id'], 'cashSessionId' => $this->id],
+            ['key' => 'bank', 'kind' => 'collection', 'subjectId' => $customer->id, 'cashSessionId' => null],
+        ];
+        foreach ($tickets as $ticket) {
+            $ticket += ['cashierId' => $this->owner->id, 'registerId' => null];
+            $lookup = self::API.'cash-sessions/recoveries';
+            $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'posted');
+            $this->postJson($lookup, $ticket + ['status' => 'unposted', 'reason' => 'Check', 'verified' => true, 'observed' => [['amount' => 5, 'method' => 'card']]],
+                ['Idempotency-Key' => 'correction-'.$ticket['kind']])->assertUnprocessable();
+        }
+        $this->postJson($path, $pay, ['Idempotency-Key' => 'bank'])->assertOk();
+        $this->postJson(self::API.'orders/refunds', $refund, ['Idempotency-Key' => 'return'])->assertOk();
+    }
+
+    public function test_a_legacy_keyless_void_can_never_be_declared_unposted_or_rebound_to_a_new_command(): void
+    {
+        $card = ['payments' => [['method' => 'card', 'amount' => 10, 'terminalConfirmed' => true]]] + $this->sale;
+        $sale = $this->postJson(self::API.'orders', $card, ['Idempotency-Key' => 'first'])->assertCreated()->json('data.id');
+        $path = "orders/$sale/void";
+        $proof = ['reason' => 'Wrong basket', 'terminalConfirmed' => true];
+        $this->postJson(self::API.$path, ['expectedRegisterId' => null] + $proof)->assertUnprocessable();
+        $this->postJson(self::API.$path, $proof)->assertOk();
+        BusinessAuditLog::where('action', 'order.voided')->update(['metadata' => json_encode($proof), 'reconciled_ticket' => null]);
+        $this->pause();
+        $ticket = ['kind' => 'void', 'cashierId' => $this->owner->id, 'subjectId' => $sale, 'cashSessionId' => $this->id, 'registerId' => null, 'key' => 'later'];
+        $this->postJson(self::API.'cash-sessions/recoveries/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'posted');
+        $this->verify($path, $proof, 'later')->assertUnprocessable();
+        $this->postJson(self::API.$path, $proof)->assertOk();
+        $this->assertSame(0, BusinessAuditLog::where('action', 'settlement.recorded')->count());
+    }
+
+    public function test_recorded_money_is_bound_to_the_selected_active_register_including_manager_recovery(): void
+    {
+        $customer = $this->store->customers()->create(['name' => 'Customer', 'active' => true, 'total_debt' => 15]);
+        $card = ['payments' => [['method' => 'card', 'amount' => 10, 'terminalConfirmed' => true]]] + $this->sale;
+        $sale = $this->postJson(self::API.'orders', $card, ['Idempotency-Key' => 'orig'])->assertCreated()->json('data');
+        $a = $this->store->registers()->create(['name' => 'A', 'code' => 'A', 'active' => true]);
+        $b = $this->store->registers()->create(['name' => 'B', 'code' => 'B', 'active' => true]);
+        $this->signIn();
+        $this->postJson(self::API.'registers/select', ['registerId' => $b->id])->assertOk();
+        Auth::forgetGuards();
+        $stale = ['expectedRegisterId' => $a->id, 'terminalConfirmed' => true];
+        $pay = ['method' => 'card', 'amount' => 5] + $stale;
+        $path = "customers/{$customer->id}/payments";
+        $void = 'orders/'.$sale['id'].'/void';
+        $reverse = ['reason' => 'Missed item'] + $stale;
+        $refund = ['originalOrderId' => $sale['id'], 'cashSessionId' => $this->id, 'mode' => 'refund', 'refundMethod' => 'original', 'reasonCode' => 'wrong_item',
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']]];
+        $refund['quoteId'] = $this->postJson(self::API.'orders/refunds/quote', $refund)->assertOk()->json('data.quoteId');
+        foreach ([$path => $pay, $void => $reverse, 'orders/refunds' => $refund + $stale] as $url => $body) {
+            $this->postJson(self::API.$url, $body, ['Idempotency-Key' => 'misdirected'])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
+            $this->verify($url, $body, 'supervised')->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
+        }
+        $pay['expectedRegisterId'] = $b->id;
+        $this->postJson(self::API.$path, $pay, ['Idempotency-Key' => 'ok'])->assertCreated();
+        $b->update(['active' => false]);
+        $this->postJson(self::API.$path, $pay, ['Idempotency-Key' => 'ok'])->assertOk();
+        $this->postJson(self::API.$path, $pay, ['Idempotency-Key' => 'inactive'])->assertUnprocessable();
+        $this->assertSame(10.0, (float) $customer->fresh()->total_debt);
+        $this->assertSame('completed', $this->store->orders()->sole()->status);
+    }
+
+    public function test_a_transfer_can_be_checked_and_a_corrected_transfer_is_not_delivered_late(): void
+    {
+        $customer = $this->store->customers()->create(['name' => 'Customer', 'active' => true, 'total_debt' => 15]);
+        $ticket = ['kind' => 'collection', 'cashierId' => $this->owner->id, 'subjectId' => $customer->id, 'cashSessionId' => null, 'registerId' => null, 'key' => 'bank'];
+        $path = self::API.'cash-sessions/recoveries';
+        $review = $this->postJson($path.'/inspect', $ticket)->assertOk()->json('data.review');
+        $this->postJson($path, $ticket + ['review' => $review, 'status' => 'unposted', 'verified' => true, 'reason' => 'Bank rejected',
+            'observed' => [['method' => 'transfer', 'amount' => 9]]], ['Idempotency-Key' => 'checked-bank'])->assertOk();
+        $this->postJson(self::API."customers/{$customer->id}/payments", ['method' => 'transfer', 'amount' => 9],
+            ['Idempotency-Key' => 'bank'])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reconciled']]]);
+        $this->assertSame(15.0, (float) $customer->fresh()->total_debt);
+    }
 }

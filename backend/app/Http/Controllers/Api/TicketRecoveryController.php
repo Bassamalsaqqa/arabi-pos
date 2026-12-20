@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\BusinessAuditLog;
+use App\Models\CustomerDebtMovement;
 use App\Models\Store;
 use App\Support\BranchAction;
 use App\Support\Money;
@@ -45,7 +47,7 @@ final class TicketRecoveryController extends Controller
             'verified' => ['required', 'accepted'],
             'observed' => ['present', 'array', 'max:10'],
             'observed.*' => ['array:method,amount'],
-            'observed.*.method' => ['required', Rule::in(['cash', 'card', 'store_credit', 'debt'])],
+            'observed.*.method' => ['required', Rule::in(in_array($input['kind'], ['collection', 'reversal'], true) ? ['cash', 'card', 'transfer'] : ['cash', 'card', 'store_credit', 'debt'])],
             'observed.*.amount' => ['required', 'numeric', Money::AMOUNT],
         ]);
         $audit = BranchAction::record($request, $store, 'ticket.reconciled', 'user', function () use ($store, $request, $input, $review) {
@@ -146,6 +148,7 @@ final class TicketRecoveryController extends Controller
             abort_unless($meta['registerId'] === $input['registerId'] && $meta['cashSessionId'] === $input['cashSessionId']
                 && $meta['subjectId'] === $input['subjectId'], 403);
         } else {
+            $meta = $this->priorPosting($store, $input);
             $subject = in_array($input['kind'], ['refund', 'void'], true) ? $store->orders() : $store->customers();
             $subject->whereKey($input['subjectId'])->firstOrFail(['id']);
             if ($input['cashSessionId']) {
@@ -156,8 +159,42 @@ final class TicketRecoveryController extends Controller
 
         return [
             'status' => $meta['result'] ?? 'unposted', 'cashier' => $cashier, 'register' => $register?->name,
-            'resolutionId' => $record?->id, 'documentId' => $meta['documentId'] ?? null,
+            'resolutionId' => $record?->id ?? $meta['documentId'] ?? null, 'documentId' => $meta['documentId'] ?? null,
             'number' => $meta['number'] ?? null, 'total' => isset($meta['amount']) ? (float) $meta['amount'] : null,
         ];
+    }
+
+    /** A client may still be waiting for a reply from before audit markers were introduced. */
+    private function priorPosting(Store $store, array $input): ?array
+    {
+        if (in_array($input['kind'], ['collection', 'reversal'], true)) {
+            $entry = CustomerDebtMovement::where('store_id', $store->id)->where('idempotency_key', $input['key'])->first();
+            if (! $entry) {
+                return null;
+            }
+            abort_unless($entry->customer_id === $input['subjectId'] && $entry->created_by_user_id === $input['cashierId']
+                && $entry->cash_session_id === $input['cashSessionId']
+                && $entry->source === ($input['kind'] === 'collection' ? 'collection' : 'collection_reversal'), 403);
+
+            return ['result' => 'posted', 'documentId' => $entry->id, 'number' => $entry->reference_number, 'amount' => $entry->amount];
+        }
+        if ($input['kind'] === 'refund') {
+            $order = $store->orders()->where('idempotency_key', $input['key'])->first();
+            if (! $order) {
+                return null;
+            }
+            abort_unless($order->refund_of_order_id === $input['subjectId'] && $order->cashier_id === $input['cashierId']
+                && $order->register_id === $input['registerId'], 403);
+        } else {
+            $order = $store->orders()->whereKey($input['subjectId'])->where('status', 'voided')->first();
+            if (! $order) {
+                return null;
+            }
+            $event = BusinessAuditLog::where('store_id', $store->id)->where('target_id', $order->id)->where('action', 'order.voided')->first();
+            abort_unless($order->voided_by_user_id === $input['cashierId'] && ! $event?->reconciled_ticket, 403);
+        }
+        abort_unless($order->cash_session_id === $input['cashSessionId'], 403);
+
+        return ['result' => 'posted', 'documentId' => $order->id, 'number' => $order->receipt_number, 'amount' => abs($order->total)];
     }
 }

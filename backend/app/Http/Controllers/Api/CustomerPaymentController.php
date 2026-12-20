@@ -13,6 +13,7 @@ use App\Support\CustomerAccountService;
 use App\Support\Money;
 use App\Support\PosPayload;
 use App\Support\Posting;
+use App\Support\RegisterContext;
 use App\Support\StoreDefaults;
 use App\Support\StoreTime;
 use App\Support\TicketInput;
@@ -46,6 +47,7 @@ final class CustomerPaymentController extends Controller
         $data = $request->validate([
             'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'],
             'method' => ['required', Rule::in(['cash', 'card', 'transfer'])],
+            'expectedRegisterId' => ['sometimes', 'nullable', 'ulid'],
             'cashSessionId' => ['exclude_unless:method,cash', 'required', 'string'],
             'terminalConfirmed' => ['exclude_unless:method,card', 'accepted'],
             'terminalReference' => ['exclude_unless:method,card', 'nullable', 'string', 'max:100'],
@@ -75,6 +77,7 @@ final class CustomerPaymentController extends Controller
         abort_unless($request->user()->tokenCan('expenses.write'), 403);
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:500'],
+            'expectedRegisterId' => ['sometimes', 'nullable', 'ulid'],
             'terminalConfirmed' => ['sometimes', 'accepted'],
             'terminalReference' => ['nullable', 'string', 'max:100'],
         ]);
@@ -99,12 +102,13 @@ final class CustomerPaymentController extends Controller
             $kind = $source === 'collection' ? 'collection' : 'reversal';
             if ($source !== 'opening') {
                 TicketRecovery::ensureOpen($store, $kind, $user->id, $key);
+                RegisterContext::forTicket($user, $store, $data);
             }
             $customer = $store->customers()->whereKey($customerId)->where('active', true)->lockForUpdate()->firstOrFail();
             $original = $movementId ? $this->reversible($store, $customer, $movementId, $request) : null;
             $method = $original?->method ?? $data['method'] ?? null;
-            if ($request->attributes->has('settlement') && $method !== 'card' && ! ($method === 'cash' && $source === 'collection')) {
-                throw ValidationException::withMessages(['method' => ['Check the original cash collection or card transaction.']]);
+            if ($request->attributes->has('settlement') && ! in_array($method, ['cash', 'card', 'transfer'], true)) {
+                throw ValidationException::withMessages(['method' => ['Check the original collection or return.']]);
             }
             $tenders = array_replace(StoreDefaults::settings($store)['payments'], $store->settings['payments'] ?? []);
             if ($source === 'collection' && in_array($method, ['cash', 'card'], true) && ! $tenders[$method.'Enabled']) {
