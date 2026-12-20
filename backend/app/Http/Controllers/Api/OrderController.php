@@ -213,7 +213,7 @@ class OrderController extends Controller
         BusinessAuditLog::create([
             'store_id' => $store->id,
             'user_id' => $request->user()->id,
-            'action' => 'receipt.reprinted',
+            'action' => 'receipt.reprint_requested',
             'target_type' => 'order',
             'target_id' => $order->id,
             'metadata' => [

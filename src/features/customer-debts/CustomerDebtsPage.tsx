@@ -122,7 +122,7 @@ export default function CustomerDebtsPage() {
         setReceipt({ customer: action.customer, movement });
         setAction(undefined);
       }} />}
-      <CustomerPaymentReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
+      {receipt && <CustomerPaymentReceiptDialog key={receipt.movement.id} receipt={receipt} onClose={() => setReceipt(null)} />}
     </PageContainer>
   );
 }

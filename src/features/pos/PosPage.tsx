@@ -303,7 +303,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       {needsRegister && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")} />}
       {shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         submitting={openSession.isPending} onSubmit={(openingFloat, note) => openSession.mutate({ openingFloat, note })} />}
-      {lastReceipt && <ReceiptDialog order={lastReceipt} open autoPrint={store?.settings?.receipt.autoPrint ?? false}
+      {lastReceipt && <ReceiptDialog key={lastReceipt.id} order={lastReceipt} autoPrint={store?.settings?.receipt.autoPrint ?? false}
         onClose={() => { setLastReceipt(null); focusSearch(); }} />}
     </div>
   );

@@ -52,6 +52,12 @@ test("a dated opening balance, interrupted collection and an expense reversal le
   await button("Confirm").click();
   await expect(dialog.locator("[data-receipt]")).toContainText("CP-");
   await expect(dialog.locator("[data-receipt]")).toContainText("7.55");
+  await page.evaluate(() => { window.print = () => window.dispatchEvent(new Event("afterprint")); });
+  await button("Print receipt").click();
+  await expect(dialog.locator("[data-receipt]")).toContainText("Duplicate copy");
+  const copy = page.waitForResponse(r => r.url().endsWith("/reprints") && r.request().method() === "POST");
+  await button("Print receipt").click();
+  expect((await copy).ok()).toBeTruthy();
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBeTruthy();
   expect(keys[0]).toBe(keys[1]);

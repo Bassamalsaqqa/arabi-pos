@@ -32,7 +32,7 @@ class CashControlApiTest extends TestCase
 
         $this->assertDatabaseHas('business_audit_logs', [
             'store_id' => $store->id, 'user_id' => $user->id,
-            'action' => 'receipt.reprinted', 'target_type' => 'order', 'target_id' => $sale['id'],
+            'action' => 'receipt.reprint_requested', 'target_type' => 'order', 'target_id' => $sale['id'],
         ]);
         $this->withToken($token)->postJson('/api/v1/orders/not-in-store/reprints', [
             'reasonCode' => 'duplicate', 'copies' => 1,

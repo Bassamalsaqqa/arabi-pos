@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import { normalizeNumericInput } from "@/utils/numbers";
+import { toWesternDigits } from "@/utils/numbers";
 
 export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useI18n();
@@ -40,7 +40,13 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
     setPin("");
   }, [open, register?.id, user?.id]);
 
+  const switchingUser = userId !== "" && userId !== user?.id;
+  const invalidPin = !!pin && !/^[0-9]{1,6}$/.test(pin);
+  const ready = changingRegister
+    ? devices.isSuccess && registers.some(item => item.id === registerId && item.active)
+    : members.isSuccess && switchingUser && staff.some(item => item.id === userId) && /^[0-9]{4,6}$/.test(pin);
   const submit = async () => {
+    if (!ready || submitting) return;
     setSubmitting(true);
     try {
       if (changingRegister) await selectRegister(registerId);
@@ -58,10 +64,8 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
     }
   };
 
-  const switchingUser = userId !== "" && userId !== user?.id;
-
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && !submitting && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle>{t("staff.title")}</DialogTitle></DialogHeader>
         <div className="space-y-4">
@@ -72,7 +76,7 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
           {(devices.isPending || members.isPending) && <p role="status">{t("common.loading")}</p>}
           {registers.some(r => r.active) && <div className="space-y-1.5">
             <Label htmlFor="register-choice">{t("staff.register")}</Label>
-            <Select value={registerId} onValueChange={setRegisterId}>
+            <Select disabled={submitting} value={registerId} onValueChange={id => { setRegisterId(id); setPin(""); setUserId(user?.id ?? ""); }}>
               <SelectTrigger id="register-choice"><SelectValue placeholder={t("staff.selectRegister")} /></SelectTrigger>
               <SelectContent>
                 {registers.filter((item) => item.active).map((item) => (
@@ -85,7 +89,7 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
           </div>}
           <div className="space-y-1.5">
             <Label htmlFor="staff-choice">{t("staff.changeEmployee")}</Label>
-            <Select disabled={changingRegister} value={userId} onValueChange={(value) => { setUserId(value); setPin(""); }}>
+            <Select disabled={changingRegister || submitting} value={userId} onValueChange={(value) => { setUserId(value); setPin(""); }}>
               <SelectTrigger id="staff-choice"><SelectValue placeholder={t("staff.changeEmployee")} /></SelectTrigger>
               <SelectContent>
                 {staff.map((item) => (
@@ -104,16 +108,19 @@ export function StaffSwitchDialog({ open, onClose }: { open: boolean; onClose: (
               <Input
                 id="staff-pin"
                 value={pin}
-                onChange={(event) => setPin(normalizeNumericInput(event.target.value).replace(/\D/g, "").slice(0, 6))}
+                aria-invalid={invalidPin}
+                disabled={submitting}
+                onChange={(event) => setPin(toWesternDigits(event.target.value))}
                 inputMode="numeric"
                 autoComplete="off"
                 type="password"
                 className="h-14 text-center text-2xl"
                 dir="ltr"
               />
+              {invalidPin && <p role="alert" className="text-sm text-destructive">{t("staff.pinLength")}</p>}
             </div>
           )}
-          <Button className="w-full h-12" disabled={(!changingRegister && (!switchingUser || pin.length < 4)) || submitting} onClick={submit}>
+          <Button className="w-full h-12" disabled={!ready || submitting} onClick={submit}>
             {t(changingRegister ? "staff.useRegister" : "staff.continue")}
           </Button>
         </div>

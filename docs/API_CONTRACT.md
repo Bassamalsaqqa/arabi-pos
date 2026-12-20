@@ -749,7 +749,7 @@ Invariants:
   balance, and creates one aggregated immutable redemption movement per order.
 - Voiding a sale restores redeemed store credit through an immutable movement.
 - Historical receipt printing must first record a store-scoped
-  `receipt.reprinted` audit event with a structured reason, operator, receipt,
+  `receipt.reprint_requested` audit event with a structured reason, operator, receipt,
   copy count, IP address, and user agent. `other` requires a note.
 
 ## Customers And Customer Debts

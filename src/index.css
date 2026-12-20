@@ -343,6 +343,8 @@
   [data-receipt], [data-receipt] * { visibility: visible !important; color: black !important; }
   [data-receipt] { margin: 0 !important; padding: 2mm !important; }
   [data-receipt] tr { break-inside: avoid; }
+  [data-print-notice]:not([data-printing]) > * { display: none !important; }
+  [data-print-notice]:not([data-printing])::before { content: attr(data-print-notice); }
 }
 
 [data-sonner-toast][data-styled="true"] {

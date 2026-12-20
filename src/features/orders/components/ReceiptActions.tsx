@@ -81,7 +81,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     </Dialog>;
   }
   if (refund || selection.kind === "copy") {
-    return <ReceiptDialog order={refund ?? order} open isReprint={!refund} onClose={close}
+    return <ReceiptDialog key={(refund ?? order).id} order={refund ?? order} isReprint={!refund} onClose={close}
       originalReceiptNumber={refund ? order.receiptNumber : order.originalReceiptNumber ?? original.data?.receiptNumber} />;
   }
   const card = order.payments.some(p => p.method === "card");

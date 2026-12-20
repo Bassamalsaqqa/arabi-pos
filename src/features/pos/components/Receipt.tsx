@@ -35,6 +35,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
   return (
     <div
       ref={ref}
+      data-print-notice={t("receipt.printFromApp")}
       data-receipt={receiptSettings?.paperWidth === "58mm" ? "58mm" : "80mm"}
       className="receipt mx-auto max-w-full bg-white p-3 text-[13px] leading-snug text-black [overflow-wrap:anywhere]"
     >
@@ -56,7 +57,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
         {order.status === "voided" && <div>{t("orders.status.voided")}</div>}
       </div>
 
-      <div className="mt-2 grid grid-cols-2 gap-1 text-[12px]">
+      <div className="mt-2 grid grid-cols-[2fr_3fr] gap-1 text-[12px]">
         <div className="text-start">{t("receipt.number")}</div>
         <div className="text-end num">{order.receiptNumber}</div>
         <div className="text-start">{t("receipt.date")}</div>
@@ -99,7 +100,9 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
                     {it.modifiers.map(m => catalogName(m, locale) + (m.priceDelta ? " " + money(m.priceDelta) : "")).join(" • ")}
                   </div>
                 )}
-                <div className="text-[11px] num">{money(it.unitPrice)}</div>
+                <div className="text-[11px] num">
+                  <bdi>{money(it.unitPrice)}</bdi>{it.unit && it.unit !== "piece" && <> / {t(`products.unit.${it.unit}`)}</>}
+                </div>
                 {!!it.discountShare && <div className="text-[11px]">{t("receipt.discount")} <bdi>{money(it.discountShare)}</bdi></div>}
               </td>
               <td className="text-end py-0.5 num">{formatQuantity(Math.abs(it.quantity), it.unit, locale)}</td>

@@ -338,7 +338,12 @@ test("register selection and PIN switch rotate the active cashier session", asyn
   await page.getByTitle("Register and staff").click();
   await dialog.getByRole("combobox").nth(1).click();
   await page.getByRole("option", { name: "Shift Cashier" }).click();
-  await dialog.locator("#staff-pin").fill("2468");
+  await dialog.locator("#staff-pin").fill("2468-");
+  await expect(dialog.getByRole("button", { name: "Confirm" })).toBeDisabled();
+  await expect(dialog.getByRole("alert")).toContainText("4 to 6");
+  await dialog.locator("#staff-pin").fill("1234567");
+  await expect(dialog.getByRole("button", { name: "Confirm" })).toBeDisabled();
+  await dialog.locator("#staff-pin").fill("٢٤٦٨");
   await dialog.getByRole("button", { name: "Confirm" }).click();
 
   await expect(page.getByText("Register session updated")).toBeVisible();
