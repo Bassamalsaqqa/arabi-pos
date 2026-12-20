@@ -119,7 +119,7 @@ export const productsApi = {
   duplicate: (id: string) => {
     const p = item(id);
     const copy: Product = { ...p, id: uid("p"), name: p.name + " (Copy)", nameAr: p.nameAr && p.nameAr + " (نسخة)",
-      sku: undefined, barcode: undefined, stockQty: 0, menuVisible: false };
+      sku: undefined, barcode: undefined, stockQty: 0, menuVisible: false, active: false };
     products.push(copy);
     return ok({ ...copy });
   },

@@ -113,7 +113,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   const lines = draft.lines.map(({ product, ...line }) => ({
     ...line, product: {
       id: product.id, storeId: product.storeId, categoryId: product.categoryId,
-      name: product.name, nameAr: product.nameAr, active: product.active, unit: product.unit,
+      name: product.name, nameAr: product.nameAr, sku: product.sku, barcode: product.barcode, active: product.active, unit: product.unit,
       price: product.price, modifierGroupIds: product.modifierGroupIds,
     },
   }));

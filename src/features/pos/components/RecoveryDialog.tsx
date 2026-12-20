@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
-import { catalogName } from "@/utils/catalog";
+import { catalogName, stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import type { usePosCheckout } from "../hooks/usePosCheckout";
 
@@ -22,7 +22,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
   const { pending, corrupt, busy, unposted } = checkout;
   if (!pending && !corrupt) return null;
   if (verify && pending) {
-    const lines = pending.items.map(item => catalogName(item, locale) + " × " + formatQuantity(item.quantity, item.unit, locale));
+    const lines = pending.items.map(item => stockLabel(catalogName(item, locale), item) + " × " + formatQuantity(item.quantity, item.unit, locale));
     const amounts = pending.payments.map(part => [
       t(`receipt.method.${part.method}`), money(part.amount), part.terminalReference,
       part.tenderedAmount == null ? "" : t("access.returned") + " " + money(part.tenderedAmount),
@@ -49,7 +49,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
         {pending && <>
           <div className="max-h-40 divide-y overflow-y-auto">
             {pending.items.map((item, i) => <div key={i} className="flex items-center justify-between gap-2 py-1.5">
-              <span>{catalogName(item, locale)}</span><bdi>{formatQuantity(item.quantity, item.unit, locale)}</bdi>
+              <span>{stockLabel(catalogName(item, locale), item)}</span><bdi>{formatQuantity(item.quantity, item.unit, locale)}</bdi>
             </div>)}
           </div>
           {pending.payments.map((part, i) => <div key={i} className="flex items-center justify-between font-semibold">

@@ -330,3 +330,133 @@ for (const locale of ["ar", "en"] as const) {
     expect(group.options.map((opt: { priceDelta: number }) => opt.priceDelta).sort()).toEqual([0.75, 2.3]);
   });
 }
+
+test("same-name products retain the sold codes on the ticket, reprint and return after archival", async ({ page, request }) => {
+  const { open, create, headers } = await prepare(page, request, "ar");
+  const [a, b] = [await create("Yogurt", { nameAr: "لبن", sku: "DAIRY-A", barcode: "001211" }),
+    await create("Yogurt", { nameAr: "لبن", sku: "DAIRY-B", barcode: "001212" })];
+  const codes = ["DAIRY-A", "DAIRY-B"];
+  const evidence = async (step: string) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + step + "-ar.png" });
+  };
+  await open("/pos");
+  const input = page.locator(".till-products [data-barcode]");
+  for (const barcode of [a.barcode, b.barcode]) {
+    await input.fill(barcode);
+    await input.press("Enter");
+  }
+  const items = page.locator(".till-lines article");
+  await expect(items).toHaveCount(2);
+  for (const sku of codes) await expect(items.filter({ hasText: sku })).toHaveCount(1);
+  await page.reload();
+  await expect(items.filter({ hasText: "DAIRY-B" })).toHaveCount(1);
+  await evidence("same-name-ticket");
+  await page.locator("#cash-received").fill("16");
+  await page.locator(".pos-action-primary").click();
+  const receipt = page.locator("[data-receipt]");
+  for (const product of [a, b]) {
+    await expect(receipt).toContainText(product.sku);
+    await expect(receipt).toContainText(product.barcode);
+  }
+  await evidence("same-name-slip");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/products");
+  const change = async (label: string) => {
+    const row = page.getByRole("main").getByRole("listitem").filter({ hasText: a.sku });
+    await row.getByRole("button", { name: /إجراءات لبن/ }).click();
+    await page.getByRole("menuitem", { name: label }).click();
+    await page.getByRole("dialog").getByRole("button", { name: label, exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+  };
+  await change("أرشفة");
+  await page.goto("/pos");
+  const till = page.locator(".till-products button");
+  await expect(till.filter({ hasText: b.sku })).toHaveCount(1);
+  await expect(till.filter({ hasText: a.sku })).toHaveCount(0);
+  await page.goto("/orders");
+  await page.getByRole("button", { name: /R-000001/ }).first().click();
+  for (const sku of codes) await expect(receipt).toContainText(sku);
+  await page.locator("[data-popup-close]").click();
+  await page.getByRole("button", { name: "إرجاع", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  for (const sku of codes) {
+    const field = dialog.getByRole("textbox", { name: new RegExp("الكمية · لبن.*" + sku) });
+    await expect(field).toHaveCount(1);
+    if (sku === a.sku) await field.fill("1");
+  }
+  await expect(dialog.locator('[aria-live="polite"]')).toContainText("8.00");
+  await evidence("same-name-return");
+  await dialog.getByRole("button", { name: "تأكيد المرتجع" }).click();
+  await expect(receipt).toContainText(a.sku);
+  await expect(receipt).not.toContainText(b.sku);
+  await page.goto("/products");
+  await page.getByRole("combobox", { name: "الحالة" }).selectOption("inactive");
+  await change("استعادة");
+  await page.goto("/pos");
+  for (const sku of codes) await expect(till.filter({ hasText: sku })).toHaveCount(1);
+  for (const [product, expected] of [[a, 3], [b, 2]]) {
+    const reply = await request.get(base + "/products/find-by-code?code=" + product.barcode, { headers });
+    expect((await reply.json()).data).toMatchObject({ id: product.id, stockQty: expected });
+  }
+});
+
+test("duplicating a product starts a new draft with no copied code or stock", async ({ request, page }) => {
+  const { open, create } = await prepare(page, request, "ar");
+  await create("Coffee", { nameAr: "قهوة", sku: "B-77", barcode: "000127", stockQty: 12 });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open("/products");
+  const dialog = page.getByRole("dialog");
+  const copy = async () => {
+    await page.getByRole("button", { name: /إجراءات قهوة/ }).first().click();
+    await page.getByRole("menuitem", { name: "تكرار" }).click();
+    await expect(dialog.locator("#product-price")).toHaveValue("8.00");
+    await expect(dialog.getByLabel("الباركود")).toBeEmpty();
+    await expect(dialog.locator("#product-opening")).toBeEmpty();
+    await expect(dialog.getByRole("button", { name: "حفظ", exact: true })).toBeDisabled();
+  };
+  await copy();
+  await dialog.getByRole("button", { name: "إلغاء", exact: true }).click();
+  await copy();
+  await dialog.getByRole("textbox", { name: "الاسم", exact: true }).fill("قهوة بالهيل");
+  await dialog.getByLabel("الباركود").fill("000128");
+  await dialog.locator("#product-opening").fill("4");
+  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/copy-review-ar.png" });
+  await dialog.getByRole("button", { name: "حفظ", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.goto("/pos");
+  await expect(page.locator(".till-products button").filter({ hasText: "قهوة بالهيل" })).toHaveCount(1);
+  await expect(page.locator(".till-products button").filter({ hasText: "نسخة" })).toHaveCount(0);
+});
+
+test("measured ticket and return inputs stay in kg when the line shows grams", async ({ request, page }) => {
+  const { open, create } = await prepare(page, request, "ar");
+  await create("Cheese", { nameAr: "جبنة", barcode: "001779", unit: "kg" });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await open("/pos");
+  await page.getByRole("button", { name: /^جبنة/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("0.125");
+  await dialog.getByRole("button", { name: /إضافة للفاتورة/ }).click();
+  await page.getByTestId("show-ticket").click();
+  await page.getByRole("button", { name: /تعديل الكمية.*125 غ/ }).click();
+  const qty = dialog.getByRole("textbox", { name: /الكمية.*كغ/ });
+  await expect(qty).toHaveValue("0.125");
+  await expect(dialog).toContainText("كغ");
+  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/quantity-kg-ar.png", animations: "disabled" });
+  await dialog.getByRole("button", { name: "حفظ", exact: true }).click();
+  await page.locator("#cash-received").fill("1");
+  await page.locator(".pos-action-primary").click();
+  await expect(page.locator("[data-receipt]")).toContainText("125 غ");
+  await page.goto("/orders");
+  await page.getByRole("button", { name: "إرجاع", exact: true }).click();
+  await expect(qty).toBeVisible();
+  await qty.fill("٠٫١٢٥");
+  await expect(dialog.locator('[aria-live="polite"]')).toContainText("1.00");
+  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/return-kg-ar.png", animations: "disabled" });
+  await page.goto("/products");
+  await page.getByRole("checkbox", { name: /جبنة/ }).check();
+  await page.getByRole("button", { name: "ملصقات الباركود" }).click();
+  await expect(page.locator("#catalog-label-sheet")).toContainText(/8.00.*\/ كغ/);
+});

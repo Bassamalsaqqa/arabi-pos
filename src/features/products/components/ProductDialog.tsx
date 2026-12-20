@@ -18,6 +18,7 @@ import { productChanges, productDraft, readProduct, types, units } from "../util
 
 interface Props {
   product?: Product;
+  copyFrom?: Product;
   categories: Category[];
   onClose: () => void;
   onChanged: () => void;
@@ -28,9 +29,14 @@ const grid = "grid min-w-0 gap-3 sm:grid-cols-2";
 const toggle = "flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium";
 const disclosure = "cursor-pointer py-3 font-semibold";
 
-export function ProductDialog({ product, categories, onClose, onChanged }: Props) {
+export function ProductDialog({ product, copyFrom, categories, onClose, onChanged }: Props) {
   const { locale, t } = useI18n();
-  const [initial] = useState(() => productDraft(product, locale));
+  const [initial] = useState(() => {
+    if (!copyFrom) return productDraft(product, locale);
+    // Keep the useful defaults. A cancelled copy must create no rows and carry no sellable identity.
+    return { ...productDraft(copyFrom, locale), primary: "", secondary: "", sku: "", barcode: "",
+      active: true, soldOut: false, menuVisible: false };
+  });
   const [draft, setDraft] = useState(initial);
   const groups = useQuery({ queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list() });
   const [badPhoto, setBadPhoto] = useState("");
@@ -39,7 +45,9 @@ export function ProductDialog({ product, categories, onClose, onChanged }: Props
   const before = readProduct(initial, locale);
   const data = readProduct(draft, locale);
   const patch = product && data && before ? productChanges(before, data) : null;
-  const disabled = !data || (product && (!patch || !Object.keys(patch).length)) || invalidPhoto;
+  const sameName = copyFrom && data && !data.barcode && !data.sku &&
+    (["ar", "en"] as const).some(lang => catalogName(copyFrom, lang).trim().toLowerCase() === catalogName(data, lang).trim().toLowerCase());
+  const disabled = !data || !!sameName || (product && (!patch || !Object.keys(patch).length)) || invalidPhoto;
   const { submit, error, pending, resetError } = useCatalogSave(
     () => product ? api.products.update(product.id, patch!) : api.products.create(data!), onChanged,
   );
@@ -67,7 +75,11 @@ export function ProductDialog({ product, categories, onClose, onChanged }: Props
   const whole = !measuredUnit(draft.unit) && [draft.opening, draft.threshold].some(raw => raw && Number(raw) % 1 !== 0);
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
     <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden" aria-busy={pending}>
-      <DialogHeader><DialogTitle>{t(product ? "common.edit" : "products.add")}</DialogTitle></DialogHeader>
+      <DialogHeader>
+        <DialogTitle>{copyFrom ? <>{t("products.duplicate")} · <bdi>{catalogName(copyFrom, locale)}</bdi></>
+          : t(product ? "common.edit" : "products.add")}</DialogTitle>
+        {copyFrom && <p className="text-sm text-muted-foreground">{t("catalog.copyDraft")}</p>}
+      </DialogHeader>
       <div className="scroll-soft min-h-0 overflow-y-auto p-1">
         <fieldset className="min-w-0 space-y-3" disabled={pending}>
           <label className={field}>{t("common.name")}
@@ -78,6 +90,7 @@ export function ProductDialog({ product, categories, onClose, onChanged }: Props
             <label className={field}>{t("products.barcode")}
               <Input data-barcode="" dir="ltr" autoComplete="off" maxLength={80} {...bind("barcode")} /></label>
           </div>
+          {sameName && <p role="alert" className="text-sm text-destructive">{t("catalog.copyCode")}</p>}
           <div className="border-y py-1">
             <label className={toggle}>{t("products.trackStock")}
               <Switch checked={draft.trackStock} disabled={!!product?.trackStock && !!product.stockQty} onCheckedChange={v => change("trackStock", v)} /></label>

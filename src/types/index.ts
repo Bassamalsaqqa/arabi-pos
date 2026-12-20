@@ -577,6 +577,8 @@ export interface DiscountInput {
 }
 
 export interface OrderItem {
+  sku?: string;
+  barcode?: string;
   scannedCodes?: string[];
   chosenCodes?: string[];
   stockTracked?: boolean;

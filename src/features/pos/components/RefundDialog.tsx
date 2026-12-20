@@ -14,7 +14,7 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/services/api";
 import type { CreateRefundInput } from "@/services/api/orders";
 import type { Customer, Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
-import { catalogName } from "@/utils/catalog";
+import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { receiptCustomer } from "../utils/receipt";
 import { fitsReturnQuantity, formatQuantity, readQuantity } from "@/utils/numbers";
 import { unconfirmed } from "../types";
@@ -124,13 +124,15 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
             : returned.isPending ? <p role="status">{t("common.loading")}</p>
             : <div className="divide-y rounded-xl border">
               {rows.map(({ item, already, remaining, quantity, draft, invalid }) => {
-                const name = catalogName(item, locale);
+                const name = stockLabel(catalogName(item, locale), item);
+                const unit = item.unit && item.unit !== "piece" ? t(`products.unit.${item.unit}`) : "";
                 const line = result?.lines.find(l => l.orderItemId === item.id);
                 const set = (value: string) => setDrafts(old => ({ ...old, [item.id]: value }));
                 return <div key={item.id} className="space-y-2 p-3">
                   <div className="flex flex-wrap items-start justify-between gap-x-3">
                     <div>
-                      <div className="break-words font-semibold">{name}</div>
+                      <div className="font-semibold [overflow-wrap:anywhere]">{catalogName(item, locale)}</div>
+                      {(item.sku || item.barcode) && <bdi className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{stockCodes(item)}</bdi>}
                       {item.modifiers.length > 0 && <div className="text-sm">{item.modifiers.map(m => catalogName(m, locale)).join(" · ")}</div>}
                       <div className="text-sm text-muted-foreground">
                         {t("orders.refundDialog.remaining")} <bdi>{formatQuantity(remaining, item.unit, locale)}</bdi>
@@ -141,8 +143,11 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                     {line && <strong className="num">{money(line.amountCents / 100)}</strong>}
                   </div>
                   {remaining > 0 && <div className="flex flex-wrap items-start gap-2">
-                    <AmountInput quantity value={draft} onValueChange={set} placeholder="0" wrapperClassName="w-24"
-                      aria-invalid={invalid} aria-label={t("common.quantity") + " · " + name} />
+                    <label className="flex items-center gap-1.5 font-medium">
+                      <AmountInput quantity value={draft} onValueChange={set} placeholder="0" wrapperClassName="w-24"
+                        aria-invalid={invalid} aria-label={[t("common.quantity"), name, unit].filter(Boolean).join(" · ")} />
+                      {unit}
+                    </label>
                     <Button variant="outline" className="min-h-11" aria-label={t("orders.maxReturn") + " · " + name}
                       onClick={() => set(String(remaining))}>{t("orders.maxReturn")}</Button>
                     {!!quantity && <Select value={dispositions[item.id] ?? "restock"}

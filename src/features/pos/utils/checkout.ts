@@ -38,7 +38,7 @@ export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cas
       productId: line.product.id,
       ...(line.chosenCodes?.length ? { chosenCodes: line.chosenCodes } : {}),
       ...(line.scannedCodes?.length ? { scannedCodes: line.scannedCodes } : {}),
-      name: line.product.name,
+      name: line.product.name, sku: line.product.sku, barcode: line.product.barcode,
       nameAr: line.product.nameAr,
       unit: line.product.unit,
       unitPrice: line.product.price,

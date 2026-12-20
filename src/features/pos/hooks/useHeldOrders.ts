@@ -73,13 +73,19 @@ export function useHeldOrders(scope: string, cart: PosCart, products: Map<string
     onSuccess: ({ order, key }) => {
       if (cart.lines.length || !order.claim) { toast.error(t("pos.existingDraft")); return; }
       qc.setQueryData(["held-orders", "claim", order.id], order);
-      const lines = order.items.map(item => ({
-        key: item.id, chosenCodes: item.chosenCodes ?? undefined, scannedCodes: item.scannedCodes ?? undefined, quantity: item.quantity, discount: item.discount, modifiers: item.modifiers,
-        product: {
-          id: item.productId, storeId: order.storeId, categoryId: "", active: false, modifierGroupIds: [],
-          ...products.get(item.productId), name: item.name, nameAr: item.nameAr, price: item.unitPrice, unit: item.unit,
-        },
-      }));
+      const lines = order.items.map(item => {
+        const current = products.get(item.productId);
+        return {
+          key: item.id, chosenCodes: item.chosenCodes ?? undefined, scannedCodes: item.scannedCodes ?? undefined,
+          quantity: item.quantity, discount: item.discount, modifiers: item.modifiers,
+          product: {
+            id: item.productId, storeId: order.storeId, categoryId: "", active: false, modifierGroupIds: [],
+            ...current, name: item.name, nameAr: item.nameAr, price: item.unitPrice,
+            // Older holds lack unit and code snapshots. Only a live, available product can be sold.
+            unit: item.unit ?? current?.unit, sku: item.sku ?? current?.sku, barcode: item.barcode ?? current?.barcode,
+          },
+        };
+      });
       cart.restoreSnapshot({
         lines, heldOrderId: order.id, heldLabel: order.ticketLabel, heldClaimKey: key, heldClaimId: order.claim.id,
         note: order.note, customerId: order.customerId, orderDiscount: order.orderDiscount,

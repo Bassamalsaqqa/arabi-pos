@@ -8,7 +8,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
-import { catalogName } from "@/utils/catalog";
+import { catalogName, stockLabel } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, readMoney, readQuantity } from "@/utils/numbers";
 import { cashRemaining, cashTenderOptions, cents, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice } from "../utils/cart";
 import type { PosCart } from "../hooks/usePosCart";
@@ -84,14 +84,18 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
           <span>{t("pos.emptyCart")}</span>
         </div>}
         {cart.lines.map(line => {
-          const name = catalogName(line.product, locale);
+          const name = stockLabel(catalogName(line.product, locale), line.product);
+          const code = line.product.sku || line.product.barcode;
           const modifiers = line.modifiers.map(m => catalogName(m, locale)).join(" · ");
           const remove = () => count === 1 && cart.heldLabel ? setDialog("clear") : cart.removeLine(line.key);
           return (
             <article key={line.key} className="till-line">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <div className="font-semibold">{name}</div>
+                  <div className="flex flex-wrap items-baseline gap-x-2 font-semibold">
+                    <bdi>{catalogName(line.product, locale)}</bdi>
+                    {code && <bdi className="text-sm font-medium text-muted-foreground">{code}</bdi>}
+                  </div>
                   {modifiers && <div className="text-sm text-muted-foreground">{modifiers}</div>}
                 </div>
                 <bdi className="num shrink-0 font-bold">{money(lineNetTotal(line))}</bdi>
@@ -185,7 +189,7 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
       </div>
 
       {dialog === "payment" && <PaymentDialog cardApproval={cardApproval} cart={cart} acceptTender={takePayment && !busy} close={close} />}
-      {dialog === "discount" && <DiscountDialog open title={key ? t("pos.discount") + " · " + catalogName(target!.product, locale) : t("pos.discount")}
+      {dialog === "discount" && <DiscountDialog open title={key ? t("pos.discount") + " · " + stockLabel(catalogName(target!.product, locale), target!.product) : t("pos.discount")}
         current={key ? target?.discount : cart.orderDiscount} maximumFixed={target ? lineTotal(target) : cart.lines.reduce((sum, line) => sum + cents(lineNetTotal(line)), 0) / 100}
         onClose={close} onApply={value => {
           if (key) cart.applyLineDiscount(key, value);
@@ -194,10 +198,13 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
         }} />}
       {(dialog === "quantity" || dialog === "note") && <Dialog open onOpenChange={open => { if (!open) close(); }}>
         <DialogContent className="max-w-sm">
-          <DialogHeader><DialogTitle>{dialog === "note" ? t("common.note") : t("pos.qtySet") + " · " + catalogName(target!.product, locale)}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{dialog === "note" ? t("common.note") : t("pos.qtySet") + " · " + stockLabel(catalogName(target!.product, locale), target!.product)}</DialogTitle></DialogHeader>
           {dialog === "note"
             ? <Textarea autoFocus value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} aria-label={t("common.note")} />
-            : <AmountInput autoFocus quantity value={draft} onFocus={e => e.target.select()} onValueChange={setDraft} aria-label={t("common.quantity")} />}
+            : <label className="grid gap-1.5 text-sm font-medium">
+              {t("common.quantity")}{target?.product.unit && <> · {t(`products.unit.${target.product.unit}`)}</>}
+              <AmountInput autoFocus quantity value={draft} onFocus={e => e.target.select()} onValueChange={setDraft} />
+            </label>}
           <DialogFooter>
             <Button variant="outline" onClick={close}>{t("common.cancel")}</Button>
             {dialog === "quantity" && !!value && !quantity && <p role="alert">{t("pos.wholeUnits")}</p>}

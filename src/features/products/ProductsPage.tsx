@@ -130,8 +130,9 @@ export default function ProductsPage() {
       {filtered.length > limit && <Button className="mt-4 w-full" variant="outline" onClick={() => setLimit(limit + pageSize)}>
         {t("figures.showMore")} <bdi>{shown.length} / {filtered.length}</bdi></Button>}
     </>}
-    {dialog && (dialog.action === "add" || dialog.action === "edit" ?
-      <ProductDialog categories={categories.data ?? []} product={dialog.action === "edit" ? dialog.product : undefined} {...details} /> :
+    {dialog && (dialog.action === "add" || dialog.action === "edit" || dialog.action === "duplicate" ?
+      <ProductDialog categories={categories.data ?? []} product={dialog.action === "edit" ? dialog.product : undefined}
+        copyFrom={dialog.action === "duplicate" ? dialog.product : undefined} {...details} /> :
       dialog.action === "adjust" ? <AdjustStockDialog product={dialog.product} {...details} /> :
       dialog.action === "history" ? <HistoryDialog product={dialog.product} onClose={onClose} /> :
       <ConfirmProductAction action={dialog.action} product={dialog.product} {...details} />)}

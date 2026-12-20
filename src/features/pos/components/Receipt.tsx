@@ -1,7 +1,7 @@
 import { forwardRef } from "react";
 import { useI18n, formatDateTime, formatMoney } from "@/i18n/I18nProvider";
 import { useStore } from "@/app/StoreProvider";
-import { catalogName } from "@/utils/catalog";
+import { catalogName, stockCodes } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import { receiptCustomer } from "../utils/receipt";
 import { cents } from "../utils/cart";
@@ -101,6 +101,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
             <tr key={it.id} className="align-top">
               <td className="text-start py-0.5">
                 <div>{catalogName(it, locale)}</div>
+                {(it.sku || it.barcode) && <bdi className="block text-[11px] [overflow-wrap:anywhere]">{stockCodes(it)}</bdi>}
                 {it.modifiers.length > 0 && (
                   <div className="text-[10px] opacity-80">
                     {it.modifiers.map(m => catalogName(m, locale) + (m.priceDelta ? " " + money(m.priceDelta) : "")).join(" • ")}

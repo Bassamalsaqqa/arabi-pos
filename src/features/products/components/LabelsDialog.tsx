@@ -27,7 +27,8 @@ export default function LabelsDialog({ products, onClose }: { products: Product[
           {printable.map(product => <div key={product.id}
             className={"min-w-0 break-inside-avoid border bg-white p-3 text-center text-black " + (modules(product.barcode!) > 280 ? "col-span-full" : "")}>
             <div className="flex flex-wrap justify-between gap-2 font-semibold [overflow-wrap:anywhere]">
-              <bdi>{catalogName(product, locale)}</bdi><bdi>{money(product.price)}</bdi>
+              <bdi>{catalogName(product, locale)}</bdi>
+              <span><bdi>{money(product.price)}</bdi>{product.unit && product.unit !== "piece" && <> / {t(`products.unit.${product.unit}`)}</>}</span>
             </div>
             <BarcodeSvg value={product.barcode!} />
             <bdi dir="ltr" className="block font-mono text-sm [overflow-wrap:anywhere]">{product.barcode}</bdi>

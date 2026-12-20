@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useMoney } from "@/hooks/useMoney";
-import { catalogName } from "@/utils/catalog";
+import { catalogName, stockLabel } from "@/utils/catalog";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { HeldOrder } from "@/types";
 import type { useHeldOrders } from "../hooks/useHeldOrders";
@@ -39,7 +39,7 @@ export function HeldCartsDialog({ claims }: { claims: ReturnType<typeof useHeldO
                 <bdi>{ticket.ticketLabel}</bdi><bdi className="num text-lg">{money(ticket.total)}</bdi>
               </div>
               <time className="text-sm text-muted-foreground" dateTime={ticket.heldAt}>{date(ticket.heldAt)}</time>
-              <p className="line-clamp-2">{ticket.items.map(i => catalogName(i, locale)).join(" · ")}</p>
+              <p className="line-clamp-2">{ticket.items.map(i => stockLabel(catalogName(i, locale), i)).join(" · ")}</p>
               {ticket.note && <p dir="auto" className="text-sm text-muted-foreground">{ticket.note}</p>}
               {ticket.claim && <p className="text-sm font-medium">
                 {t("pos.claim.inUse")} <bdi>{ticket.claim.operator}</bdi>

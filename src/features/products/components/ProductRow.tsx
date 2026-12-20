@@ -81,7 +81,7 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
 }
 
 export function ConfirmProductAction({ action, product, onChanged, onClose }: {
-  action: "archive" | "restore" | "duplicate";
+  action: "archive" | "restore";
   product: Product;
   onChanged: () => void;
   onClose: () => void;

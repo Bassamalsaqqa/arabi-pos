@@ -128,7 +128,7 @@ export const heldOrdersApi = {
       return {
         id: uid("hoi"),
         productId: product.id, chosenCodes: line.chosenCodes, scannedCodes: line.scannedCodes,
-        name: product.name, nameAr: product.nameAr, unit: product.unit,
+        name: product.name, nameAr: product.nameAr, unit: product.unit, sku: product.sku, barcode: product.barcode,
         unitPrice: product.price,
         quantity: line.quantity,
         modifiers,

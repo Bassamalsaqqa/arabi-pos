@@ -334,3 +334,24 @@ for (const scenario of ["cash", "part", "reload"] as const) {
     expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
   });
 }
+
+test("a held ticket created before item units were saved uses the current sellable unit", async ({ page, request }) => {
+  const { stats } = await prepare(request, page);
+  await page.getByRole("button", { name: "Hold", exact: true }).click();
+  await page.getByRole("button", { name: /Resume.*1/ }).click();
+  await page.route("**/held-orders/*/claim", async route => {
+    const response = await route.fetch();
+    expect(response.ok()).toBeTruthy();
+    const json = await response.json();
+    for (const item of json.data.items) Object.assign(item, { unit: null, nameAr: null, sku: null, barcode: null });
+    await route.fulfill({ response, json });
+  });
+  await page.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
+  await expect(page.locator(".till-lines article")).toContainText("Still water");
+  await page.locator("#cash-received").fill("3");
+  const posted = page.waitForRequest(r => r.url().endsWith("/orders") && r.method() === "POST");
+  await page.locator(".pos-action-primary").click();
+  expect((await posted).postDataJSON().items[0].expectedUnit).toBe("piece");
+  await expect(page.locator("[data-receipt]")).toContainText("3.00");
+  expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
+});

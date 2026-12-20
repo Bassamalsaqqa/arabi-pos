@@ -824,6 +824,8 @@ const ar = {
   "collection.recorded": "سُجّل الإرجاع وتحدّث حساب الزبون.",
   "collection.released": "أُغلقت المراجعة دون تغيير الرصيد.",
   "count.refresh": "تحديث الجرد",
+  "catalog.copyDraft": "أدخل اسم الصنف الجديد. ابدأ برصيد وباركود خاصّين به.",
+  "catalog.copyCode": "لصنف بالاسم نفسه، أدخل باركودًا أو رمزًا يميّزه.",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -2254,6 +2256,8 @@ const en: Record<TranslationKey, string> = {
   "collection.recorded": "Return recorded and customer balance updated.",
   "collection.released": "Review closed. The balance is unchanged.",
   "count.refresh": "Refresh count",
+  "catalog.copyDraft": "Name the new product and enter its own stock and barcode.",
+  "catalog.copyCode": "Enter a distinct barcode or SKU for a product with the same name.",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

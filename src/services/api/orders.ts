@@ -133,7 +133,7 @@ export const ordersApi = {
       if (price < 0) throw new Error("Review price");
       const lineTotal = extendedPrice(price / 100, it.quantity);
       return {
-        ...it, id: uid("oi"), unit: product.unit, stockTracked: product.trackStock, unitCostSnapshot: product?.cost ?? null, categoryIdSnapshot: product?.categoryId,
+        ...it, id: uid("oi"), sku: product.sku, barcode: product.barcode, unit: product.unit, stockTracked: product.trackStock, unitCostSnapshot: product?.cost ?? null, categoryIdSnapshot: product?.categoryId,
         categoryNameSnapshot: categories.find(c => c.storeId === getCurrentStoreId() && c.id === product?.categoryId)?.name,
         modifiers, lineTotal,
         lineDiscount: discountAmount(lineTotal, it.discount),
@@ -232,6 +232,7 @@ export const ordersApi = {
       const item = original.items.find(i => i.id === line.orderItemId)!;
       return {
         id: uid("oi"), productId: item.productId, name: item.name, nameAr: item.nameAr, unit: item.unit,
+        sku: item.sku, barcode: item.barcode,
         unitCostSnapshot: item.unitCostSnapshot, categoryIdSnapshot: item.categoryIdSnapshot, categoryNameSnapshot: item.categoryNameSnapshot,
         unitPrice: item.unitPrice, modifiers: item.modifiers.map(m => ({ ...m })),
         quantity: -line.quantity, lineTotal: -line.amountCents / 100,
