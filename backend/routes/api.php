@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\StaffAccessController;
 use App\Http\Controllers\Api\StockCountController;
 use App\Http\Controllers\Api\StoreController;
 use App\Http\Controllers\Api\SupplierBillController;
+use App\Http\Controllers\Api\TicketRecoveryController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -165,6 +166,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/modifier-groups/{groupId}/options', [ModifierGroupController::class, 'addOption']);
             Route::delete('/modifier-groups/{groupId}/options/{optionId}', [ModifierGroupController::class, 'removeOption']);
 
+            Route::post('/cash-sessions/recoveries/inspect', [TicketRecoveryController::class, 'inspect']);
+            Route::post('/cash-sessions/recoveries', [TicketRecoveryController::class, 'confirm']);
             Route::get('/cash-sessions/current', [CashSessionController::class, 'current']);
             Route::get('/cash-sessions', [CashSessionController::class, 'index']);
             Route::post('/cash-sessions', [CashSessionController::class, 'store']);

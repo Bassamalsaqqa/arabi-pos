@@ -18,6 +18,65 @@ class RegisterStaffAccessApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_a_supervisor_matches_a_disabled_cashiers_original_receipt_or_confirms_returned_tender_once(): void
+    {
+        [$store, $owner, $token, $manager, $cashier, $product] = $this->fixture();
+        $sessionId = $this->withToken($token)->withHeader('Idempotency-Key', 'drawer')
+            ->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data.id');
+        $cashierToken = $this->postJson('/api/v1/auth/login', [
+            'companyCode' => 'register-shop', 'username' => $cashier->username, 'password' => 'password123',
+        ])->assertOk()->json('data.token');
+        $path = '/api/v1/cash-sessions/recoveries';
+        $input = ['key' => 'device.sale', 'kind' => 'sale', 'cashSessionId' => $sessionId,
+            'cashierId' => $cashier->id, 'registerId' => null];
+        $this->postJson($path.'/inspect', $input)->assertOk()->assertJsonPath('data.status', 'active');
+        Auth::forgetGuards();
+        $this->withToken($cashierToken)->postJson($path.'/inspect', $input)->assertForbidden();
+        $this->postJson($path, $input)->assertForbidden();
+        $sale = $this->withHeader('Idempotency-Key', $input['key'])->postJson('/api/v1/orders', [
+            'cashSessionId' => $sessionId, 'items' => [['productId' => $product->id, 'quantity' => 1]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10]],
+        ])->assertCreated()->json('data');
+        $this->assertEquals(0, $sale['payments'][0]['changeAmount']);
+        $hold = $this->withHeader('Idempotency-Key', 'ticket-2')->postJson('/api/v1/held-orders', [
+            'paymentMethod' => 'card', 'items' => [['productId' => $product->id, 'quantity' => 1]],
+        ])->assertCreated()->json('data');
+        Auth::forgetGuards();
+        $this->withToken($token)->withHeader('Idempotency-Key', 'disable')->patchJson('/api/v1/users/'.$cashier->id, ['active' => false])->assertOk();
+        $this->assertSame(0, $cashier->tokens()->count());
+        $this->postJson($path.'/inspect', $input)->assertOk()->assertJsonPath('data.status', 'posted')
+            ->assertJsonPath('data.number', $sale['receiptNumber'])->assertJsonPath('data.total', 10)
+            ->assertJsonMissingPath('data.items');
+        $this->postJson($path.'/inspect', ['cashierId' => (string) str()->ulid()] + $input)->assertNotFound();
+        $this->postJson($path.'/inspect', ['registerId' => (string) str()->ulid()] + $input)->assertNotFound();
+        $review = ['reason' => 'Checked the ticket against the drawer', 'verified' => true, 'status' => 'posted',
+            'observed' => [['method' => 'cash', 'amount' => 10]]];
+        $this->withHeader('Idempotency-Key', 'confirm-1')->postJson($path, ['status' => 'unposted'] + $review + $input)->assertUnprocessable();
+        $this->postJson($path, ['verified' => false] + $review + $input)->assertUnprocessable();
+        $this->postJson($path, $review + $input)->assertOk();
+        $this->postJson($path, $review + $input)->assertOk();
+        $this->postJson($path, ['reason' => 'Edited'] + $review + $input)->assertUnprocessable();
+        $this->withHeader('Idempotency-Key', 'confirm-1-other-tab')->postJson($path, $review + $input)->assertUnprocessable();
+        $audit = BusinessAuditLog::where('action', 'ticket.reconciled')->sole();
+        $this->postJson($path.'/inspect', $input)->assertOk()->assertJsonPath('data.resolutionId', $audit->id);
+        $this->assertSame($owner->id, $audit->user_id);
+        $this->assertSame($cashier->id, $audit->target_id);
+        $this->assertSame($sale['id'], $audit->metadata['documentId']);
+        $this->assertSame($cashier->id, $store->orders()->sole()->cashier_id);
+        $this->assertFalse($cashier->refresh()->active);
+        $unposted = ['key' => 'device.unsent'] + $input;
+        $this->postJson($path.'/inspect', $unposted)->assertOk()->assertJsonPath('data.status', 'unposted');
+        $this->withHeader('Idempotency-Key', 'confirm-2')->postJson($path, ['status' => 'unposted'] + $review + $unposted)->assertOk();
+        $held = ['key' => 'ticket-2', 'kind' => 'hold', 'cashSessionId' => null] + $input;
+        $this->postJson($path.'/inspect', $held)->assertOk()->assertJsonPath('data.status', 'held')->assertJsonPath('data.number', $hold['ticketLabel']);
+        $this->withHeader('Idempotency-Key', 'confirm-3')->postJson($path, ['status' => 'held', 'observed' => []] + $review + $held)->assertOk();
+        $this->withHeader('Idempotency-Key', 'confirm-4')->postJson($path, ['cashierId' => $manager->id] + $review + $unposted)->assertUnprocessable();
+        $this->assertSame(3, BusinessAuditLog::where('action', 'ticket.reconciled')->count());
+        $this->getJson('/api/v1/cash-sessions/'.$sessionId.'/stats')->assertOk()->assertJsonPath('data.expectedCash', 10);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('held_orders', 1);
+    }
+
     public function test_staff_pin_is_hashed_and_never_returned(): void
     {
         [$store, , $ownerToken] = $this->fixture();

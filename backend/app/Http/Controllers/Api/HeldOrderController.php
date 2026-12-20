@@ -57,6 +57,10 @@ class HeldOrderController extends Controller
         ApprovalService $approvals,
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        // An unkeyed request cannot be a retry. Keep the register prompt for older tills.
+        if (! $request->hasHeader('Idempotency-Key')) {
+            RegisterContext::requireIfConfigured($request, $store);
+        }
         $key = TicketInput::key($request);
         $data = $request->validate([
             ...TicketInput::rules(),

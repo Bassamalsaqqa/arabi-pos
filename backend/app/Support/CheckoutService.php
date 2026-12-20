@@ -106,7 +106,7 @@ class CheckoutService
                     'terminal_reference' => $method === 'card' ? ($payment['terminalReference'] ?? null) : null,
                     'method' => $method, 'amount' => Money::decimal(Money::cents($payment['amount'])),
                     'tendered_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['tenderedAmount'])) : null,
-                    'change_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['changeAmount'])) : null,
+                    'change_amount' => $method === 'cash' ? Money::decimal(Money::cents($payment['changeAmount'] ?? 0)) : null,
                     'customer_id' => in_array($method, ['debt', 'store_credit'], true) ? $customer?->id : null,
                 ]);
                 if ($method === 'cash') {
