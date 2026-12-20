@@ -1,0 +1,69 @@
+import { postSaved, reserveDocument } from "./documentPost";
+import { ApiError } from "./http";
+import { remoteWritesAllowed } from "./networkStatus";
+import { documentScope } from "./preferences";
+
+type Pending<B> = { key: string; body: B };
+const slotFor = (path: string) => "pos.unconfirmed." + documentScope() + "." + path;
+
+/** Keep one exact, unresolved write per document, operator and register.
+ * Only pass the fields needed to retry. Never store a token or approval.
+ */
+export function pendingDocument<B extends object, R>(options: {
+  path: (id: string) => string;
+  valid: (body: B) => boolean;
+  confirmed: (result: R, body: B, id: string) => boolean;
+  rejected: (error: ApiError) => boolean;
+}) {
+  function read(id: string): Pending<B> | "unavailable" | null {
+    try {
+      const raw = localStorage.getItem(slotFor(options.path(id)));
+      if (raw === null) return null;
+      const { key, body }: Pending<B> = JSON.parse(raw);
+      return typeof key === "string" && key && body && options.valid(body) ? { key, body } : "unavailable";
+    } catch { return "unavailable"; }
+  }
+
+  async function post(id: string, data: B, retryKey?: string) {
+    const path = options.path(id);
+    const slot = slotFor(path);
+    const send = async () => {
+      if (!remoteWritesAllowed()) throw new ApiError(0, "API_UNAVAILABLE", "Offline");
+      const saved = read(id);
+      if (saved === "unavailable" || saved?.key !== retryKey || slot !== slotFor(path)) throw new Error("Document changed");
+      const body = saved?.body ?? data;
+      if (!options.valid(body)) throw new Error("Invalid document");
+      // Adopt a previous tab-local reservation on upgrade. Subsequent retries use the
+      // shared record, even if the originating tab has since closed.
+      const attempt = saved ?? await reserveDocument(path, body);
+      const raw = JSON.stringify({ key: attempt.key, body });
+      if (!saved) {
+        if (slot !== slotFor(path) || read(id)) throw new Error("Document changed");
+        localStorage.setItem(slot, raw);
+        if ("finish" in attempt) attempt.finish();
+      }
+      if (localStorage.getItem(slot) !== raw) throw new Error("Unconfirmed document changed");
+      const finish = () => {
+        if (localStorage.getItem(slot) === raw) localStorage.removeItem(slot);
+      };
+      try {
+        const result = await postSaved<R>(path, body, attempt.key);
+        if (!result || !options.confirmed(result, body, id)) throw new Error("Unconfirmed document");
+        finish();
+        return result;
+      } catch (error) {
+        // A later access error cannot disprove an earlier committed write.
+        if (error instanceof ApiError && !error.fields?.idempotencyKey && error.code !== "NON_JSON_RESPONSE"
+          && ((!saved && [400, 401, 403, 404, 409, 422, 429].includes(error.status))
+            || (error.status === 422 && error.code === "validation_failed" && options.rejected(error)))) finish();
+        throw error;
+      }
+    };
+    return navigator.locks ? navigator.locks.request(slot, { ifAvailable: true }, lock => {
+      if (!lock) throw new Error("Document in use");
+      return send();
+    }) : send();
+  }
+
+  return { read, post };
+}

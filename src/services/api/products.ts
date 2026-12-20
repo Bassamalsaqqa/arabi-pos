@@ -144,7 +144,8 @@ export const productsApi = {
     item(id).active = false;
     return ok({ ok: true });
   },
-  adjustStock: (id: string, data: { delta: number; reason: StockMovementReason; note?: string; userId?: string }) => {
+  pendingAdjustment: () => null,
+  adjustStock: (id: string, data: { delta: number; reason: StockMovementReason; note?: string; userId?: string }, _retryKey?: string) => {
     const allowed = data.reason === "correction" || (data.reason === "restock" && data.delta > 0) ||
       (["damage", "waste"].includes(data.reason) && data.delta < 0);
     if (!allowed) throw new Error("Check movement");

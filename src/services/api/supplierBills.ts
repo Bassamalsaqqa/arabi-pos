@@ -86,6 +86,7 @@ export const supplierBillsApi = {
     supplierBills.unshift(b);
     return ok(b);
   },
+  pendingPayment: () => null,
   pay: (
     billId: string,
     data: { amount: number; method: SupplierBillPayment["method"]; note?: string; cashSessionId?: string },

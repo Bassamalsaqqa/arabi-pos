@@ -1,6 +1,7 @@
-import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
+import type { Product, StockBalance, StockMovement } from "@/types";
 import { apiRequest } from "@/services/http";
 import { postDocument, reserveDocument } from "@/services/documentPost";
+import { pendingDocument } from "@/services/pendingDocument";
 import type { ImportPolicy, CatalogImportPreview, CatalogImportRow, ProductBulkUpdate, ProductListParams } from "./products";
 
 function queryString(params?: ProductListParams): string {
@@ -14,6 +15,15 @@ function queryString(params?: ProductListParams): string {
   const value = query.toString();
   return value ? `?${value}` : "";
 }
+
+type Adjustment = Pick<StockMovement, "delta" | "reason" | "note">;
+const adjustments = pendingDocument<Adjustment, StockMovement>({
+  path: id => `products/${id}/stock-movements`,
+  valid: body => Number.isFinite(body.delta) && body.delta !== 0 && ["restock", "correction", "damage", "waste"].includes(body.reason)
+    && (body.note === undefined || typeof body.note === "string"),
+  confirmed: (saved, body, id) => !!saved.id && saved.productId === id && saved.reason === body.reason && saved.delta === body.delta,
+  rejected: error => !!(error.fields?.delta || error.fields?.reason || error.fields?.stockQty),
+});
 
 export const remoteProductsApi = {
   list: (params?: ProductListParams) => apiRequest<Product[]>(`products${queryString(params)}`, { auth: "merchant" }),
@@ -30,8 +40,8 @@ export const remoteProductsApi = {
     await apiRequest<Product>(`products/${id}/archive`, { method: "POST", auth: "merchant" });
     return { ok: true };
   },
-  adjustStock: (id: string, data: { delta: number; reason: StockMovementReason; note?: string; userId?: string }) =>
-    postDocument<StockMovement>("products/" + id + "/stock-movements", { delta: data.delta, reason: data.reason, note: data.note }),
+  pendingAdjustment: adjustments.read,
+  adjustStock: adjustments.post,
   balance: (id: string) => apiRequest<StockBalance>("products/" + id + "/stock-balance", { auth: "merchant" }),
   movements: (productId?: string, before?: string) => productId
     ? apiRequest<StockMovement[]>(`products/${productId}/stock-movements` + (before ? "?before=" + encodeURIComponent(before) : ""), { auth: "merchant" })

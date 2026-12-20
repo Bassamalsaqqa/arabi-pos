@@ -10,6 +10,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
+import { documentScope } from "@/services/preferences";
 import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, readQuantity } from "@/utils/numbers";
@@ -43,27 +44,46 @@ interface Props {
 
 export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onChanged: () => void }) {
   const { t, locale } = useI18n();
-  const [quantity, setQuantity] = useState("");
-  const [reason, setReason] = useState<(typeof manual)[number]>("restock");
-  const [note, setNote] = useState("");
+  const [scope] = useState(documentScope);
+  const [retry, setRetry] = useState(() => api.products.pendingAdjustment(product.id));
+  const original = retry === "unavailable" ? null : retry?.body;
+  const [reason, setReason] = useState<(typeof manual)[number]>(() => manual.find(key => key === original?.reason) ?? "restock");
+  const [quantity, setQuantity] = useState(() => original ? String(reason === "correction" ? original.delta : Math.abs(original.delta)) : "");
+  const [note, setNote] = useState(original?.note ?? "");
   const correction = reason === "correction";
   const parsed = readQuantity(quantity, correction);
   const delta = (parsed ?? 0) * (reason === "damage" || reason === "waste" ? -1 : 1);
   const current = product.stockQty ?? 0;
   const after = (Math.round(current * 1000) + Math.round(delta * 1000)) / 1000;
-  const valid = !!delta && fitsUnit(delta, product.unit) && after >= 0 && fitsUnit(after, product.unit);
-  const { submit, error, pending } = useCatalogSave(
-    () => api.products.adjustStock(product.id, { delta, reason, note: note.trim() || undefined }), onChanged,
-  );
+  // The current balance may already include this movement. Never apply it twice in the preview.
+  const valid = !!delta && fitsUnit(delta, product.unit) && (!!retry || (after >= 0 && fitsUnit(after, product.unit)));
+  const { submit, error, pending } = useCatalogSave(async () => {
+    if (retry === "unavailable" || scope !== documentScope()) throw new Error("Session changed");
+    try {
+      return await api.products.adjustStock(product.id, original ?? { delta, reason, note: note.trim() || undefined }, retry?.key);
+    } catch (cause) {
+      if (scope === documentScope()) {
+        const saved = api.products.pendingAdjustment(product.id);
+        setRetry(saved);
+        if (saved && saved !== "unavailable") {
+          const reason = manual.find(key => key === saved.body.reason) ?? "restock";
+          setReason(reason);
+          setQuantity(String(reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
+          setNote(saved.body.note ?? "");
+        }
+      }
+      throw cause;
+    }
+  }, onChanged);
   return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
     <DialogContent aria-busy={pending}>
       <DialogHeader><DialogTitle>{t("products.adjustStock")}</DialogTitle>
         <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-3 text-sm">
         <div>{t("products.stock.current")}<bdi className="block text-lg font-semibold">{formatQuantity(current, product.unit, locale)}</bdi></div>
-        <div>{t("products.stock.preview")}<bdi className="block text-lg font-semibold">{valid ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
+        <div>{t("products.stock.preview")}<bdi className="block text-lg font-semibold">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
       </div>
-      <fieldset disabled={pending} className="grid min-w-0 gap-3 text-sm font-medium">
+      <fieldset disabled={pending || !!retry} className="grid min-w-0 gap-3 text-sm font-medium">
         <label className="grid gap-1">{t("products.adjust.reason")}
           <NativeSelect value={reason} onChange={event => { setReason(event.target.value as typeof reason); setQuantity(""); }}>
             {manual.map(key => <option value={key} key={key}>{t(reasonKeys[key])}</option>)}
@@ -71,15 +91,17 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         <div className="grid gap-1">
           <label htmlFor="adjust-quantity">{t(correction ? "products.adjust.delta" : "products.stockQty")} · {t(`products.unit.${product.unit ?? "piece"}`)}</label>
           <AmountInput id="adjust-quantity" autoFocus quantity signed={correction} value={quantity} onValueChange={setQuantity} />
-          {after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
+          {!retry && after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
           {!fitsUnit(delta, product.unit) && <span role="alert" className="text-destructive">{t("catalog.whole")}</span>}
         </div>
         <label className="grid gap-1">{t("common.note")}<Input value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
       </fieldset>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {(retry || error) && <p role="alert" className="text-sm text-destructive">
+        {retry === "unavailable" ? t("tender.cannotSave") : retry ? t("catalog.noSave") : error}
+      </p>}
       <DialogFooter className="flex-row [&>button]:w-auto">
-        <Button variant="outline" onClick={onClose} disabled={pending}>{t("common.cancel")}</Button>
-        <Button disabled={pending || !valid} className="flex-1 sm:flex-none" onClick={() => submit()}>{t(pending ? "common.loading" : "common.save")}</Button>
+        <Button variant="outline" onClick={onClose} disabled={pending}>{t(retry ? "common.close" : "common.cancel")}</Button>
+        <Button disabled={pending || retry === "unavailable" || (!original && !valid)} className="flex-1 sm:flex-none" onClick={() => submit()}>{t(pending ? "common.loading" : retry ? "common.retry" : "common.save")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

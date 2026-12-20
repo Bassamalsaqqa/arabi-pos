@@ -92,6 +92,8 @@ export default function SupplierBillsPage() {
           {bills.isError || bills.isPending ? <QueryState query={bills} /> : !rows?.length ? <EmptyState title={t("common.empty")} /> :
             <ul className="surface-panel divide-y">
               {rows.map(b => {
+                const pending = api.supplierBills.pendingPayment(b.id);
+                const payable = b.remainingAmount > 0 && !b.needsReview;
                 const overdue = b.remainingAmount > 0 && b.dueDate && b.dueDate < today;
                 return <li key={b.id} className="grid min-w-0 items-center gap-3 p-4 [overflow-wrap:anywhere] md:grid-cols-[1fr_auto]">
                   <div>
@@ -109,11 +111,11 @@ export default function SupplierBillsPage() {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div><p className="text-sm text-muted-foreground">{t("bills.remaining")}</p><bdi className="num text-xl font-bold">{money(b.remainingAmount)}</bdi></div>
-                    {b.remainingAmount > 0 && !b.needsReview && <>
-                      {available.has(b.supplierId) &&
-                        <Button variant="outline" onClick={() => setCreditBill(b)}>{t("supplier.use")}</Button>}
-                      <Button onClick={() => setPaying(b)}>{t("bills.payNow")}</Button>
-                    </>}
+                    {payable && available.has(b.supplierId) &&
+                      <Button variant="outline" onClick={() => setCreditBill(b)}>{t("supplier.use")}</Button>}
+                    {(pending || payable) && <Button onClick={() => setPaying(b)}>
+                      {t(pending ? "bills.reviewPayment" : "bills.payNow")}
+                    </Button>}
                   </div>
                   {b.needsReview && <p className="text-sm text-destructive md:col-span-2">{t("purchase.review")}</p>}
                   <details className="md:col-span-2">

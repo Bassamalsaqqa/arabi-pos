@@ -1,6 +1,17 @@
 import { postDocument } from "@/services/documentPost";
+import { pendingDocument } from "@/services/pendingDocument";
 import type { Supplier, SupplierBill, SupplierBillPayment, SupplierCredit } from "@/types";
 import { apiRequest } from "@/services/http";
+
+type Payment = Pick<SupplierBillPayment, "amount" | "method" | "note" | "cashSessionId">;
+const payments = pendingDocument<Payment, SupplierBill>({
+  path: id => `supplier-bills/${id}/payments`,
+  valid: body => Number.isFinite(body.amount) && body.amount > 0 && ["cash", "card", "transfer"].includes(body.method)
+    && (body.method !== "cash" || !!body.cashSessionId) && (body.note === undefined || typeof body.note === "string"),
+  confirmed: (bill, body, id) => bill.id === id && !!bill.payments?.some(p => p.billId === id && p.amount === body.amount
+    && p.method === body.method && (p.cashSessionId ?? undefined) === body.cashSessionId && (p.note ?? undefined) === body.note),
+  rejected: error => !!(error.fields?.cashSessionId || error.fields?.amount),
+});
 
 export const remoteSupplierBillsApi = {
   listSuppliers: () => apiRequest<Supplier[]>("suppliers", { auth: "merchant" }),
@@ -16,6 +27,6 @@ export const remoteSupplierBillsApi = {
   list: () => apiRequest<SupplierBill[]>("supplier-bills", { auth: "merchant" }),
   create: (data: { supplierId: string; supplierName: string; invoiceNumber?: string; totalAmount: number; dueDate?: string; note?: string }) =>
     postDocument<SupplierBill>("supplier-bills", data),
-  pay: (billId: string, data: { amount: number; method: SupplierBillPayment["method"]; note?: string; cashSessionId?: string }) =>
-    postDocument<SupplierBill>(`supplier-bills/${billId}/payments`, data),
+  pendingPayment: payments.read,
+  pay: payments.post,
 };

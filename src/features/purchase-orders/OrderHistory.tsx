@@ -4,6 +4,7 @@ import { useStore } from "@/app/StoreProvider";
 import { Button } from "@/components/ui/button";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
 import type { PurchaseOrder, PurchaseReceipt } from "@/types";
 import { stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
@@ -32,6 +33,7 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
       <h2 className="mb-2 font-semibold">{t("purchase.deliveries")}</h2>
       <ul className="space-y-3">{order.receipts.slice().reverse().map(receipt => {
         const { bill } = receipt;
+        const pending = bill && api.supplierBills.pendingPayment(bill.id);
         const linkable = receipt.netAmount > 0 && receipt.items.every(i => i.returnableQuantity === i.acceptedQuantity);
         return <li key={receipt.id} className="surface-panel space-y-3 p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -64,8 +66,9 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
               <bdi className="font-semibold">{money(item.netAmount)}</bdi>
             </span>
           </li>)}</ul>
+          {pending && <Button onClick={() => onPay(receipt)}>{t("bills.reviewPayment")}</Button>}
           {!needsReview && <div className="flex flex-wrap gap-2">
-            {bill && bill.remainingAmount > 0 && <Button onClick={() => onPay(receipt)}>{t("bills.payNow")}</Button>}
+            {bill && !pending && bill.remainingAmount > 0 && <Button onClick={() => onPay(receipt)}>{t("bills.payNow")}</Button>}
             {!bill && linkable && <Button onClick={() => onLink(receipt)}>{t("purchase.linkBill")}</Button>}
             {receipt.items.some(i => (i.returnableQuantity ?? 0) > 0) && <Button variant="outline" onClick={() => onReturn(receipt)}><RotateCcw />{t("purchase.return")}</Button>}
           </div>}
