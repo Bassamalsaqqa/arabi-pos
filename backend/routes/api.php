@@ -194,6 +194,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/orders', [OrderController::class, 'store']);
             Route::post('/orders/refunds/quote', [OrderController::class, 'quote']);
             Route::post('/orders/refunds', [OrderController::class, 'refund']);
+            Route::get('/orders/checkout-result', [OrderController::class, 'checkoutResult']);
             Route::get('/orders/{orderId}', [OrderController::class, 'show']);
             Route::get('/orders/{orderId}/refunded-by-item', [OrderController::class, 'refundedByItem']);
             Route::post('/orders/{orderId}/void', [OrderController::class, 'void']);
@@ -201,7 +202,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
             Route::get('/held-orders', [HeldOrderController::class, 'index']);
             Route::post('/held-orders', [HeldOrderController::class, 'store']);
-            Route::post('/held-orders/{heldOrderId}/consume', [HeldOrderController::class, 'consume']);
+            Route::get('/held-orders/{heldOrderId}', [HeldOrderController::class, 'show']);
             Route::post('/held-orders/{heldOrderId}/cancel', [HeldOrderController::class, 'cancel']);
         });
     });

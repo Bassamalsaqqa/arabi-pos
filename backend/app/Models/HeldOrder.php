@@ -11,7 +11,7 @@ class HeldOrder extends Model
     use HasUlids;
 
     protected $fillable = [
-        'store_id', 'held_by_user_id', 'customer_id', 'consumed_by_user_id',
+        'store_id', 'idempotency_key', 'request_hash', 'register_id', 'held_by_user_id', 'customer_id', 'consumed_by_user_id',
         'ticket_label', 'payment_method', 'subtotal', 'discount', 'discount_type',
         'discount_value', 'discount_reason_code', 'discount_reason_note', 'total',
         'discount_approved_by_user_id',

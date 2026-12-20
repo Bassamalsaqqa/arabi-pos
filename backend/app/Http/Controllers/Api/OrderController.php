@@ -7,13 +7,13 @@ use App\Models\BusinessAuditLog;
 use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CheckoutService;
-use App\Support\ControlledDiscounts;
 use App\Support\Money;
 use App\Support\OrderReversalService;
 use App\Support\PosPayload;
 use App\Support\RefundQuote;
 use App\Support\RegisterContext;
 use App\Support\StoreTime;
+use App\Support\TicketInput;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -45,6 +45,21 @@ class OrderController extends Controller
         return response()->json(['data' => PosPayload::order($order)]);
     }
 
+    public function checkoutResult(Request $request, Store $store): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        $data = $request->validate(['cashSessionId' => ['required', 'string']]);
+        $order = $store->orders()->where('idempotency_key', TicketInput::key($request))->whereNull('refund_of_order_id')->first();
+        if ($order) {
+            abort_unless($order->cash_session_id === $data['cashSessionId']
+                && $order->cashier_id === $request->user()->id
+                && $order->register_id === $request->user()->currentAccessToken()?->register_id, 403);
+        }
+
+        return response()->json(['data' => $order ? PosPayload::order($order) : null])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     public function store(
         Request $request,
         Store $store,
@@ -53,34 +68,17 @@ class OrderController extends Controller
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         RegisterContext::requireIfConfigured($request, $store);
-        $idempotencyKey = trim((string) $request->header('Idempotency-Key'));
-        if ($idempotencyKey === '' || strlen($idempotencyKey) > 100) {
-            throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
-        }
+        $idempotencyKey = TicketInput::key($request);
         $data = $request->validate([
-            'cashSessionId' => ['required', 'string'], 'items' => ['required', 'array', 'min:1', 'max:200'],
-            'items.*.expectedUnitPrice' => ['sometimes', 'numeric', Money::AMOUNT],
-            'items.*.productId' => ['required', 'string'], 'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
-            'items.*.modifiers' => ['sometimes', 'array'], 'items.*.modifiers.*.groupId' => ['required', 'string'],
-            'items.*.modifiers.*.optionId' => ['required', 'string'],
-            'items.*.modifiers.*.expectedDelta' => ['sometimes', 'numeric', Money::SIGNED],
-            'items.*.discount' => ['nullable', 'array'],
-            'items.*.discount.type' => ['required_with:items.*.discount', Rule::in(['fixed', 'percentage'])],
-            'items.*.discount.value' => ['required_with:items.*.discount', 'numeric', Money::AMOUNT, 'gt:0'],
-            'items.*.discount.reasonCode' => ['required_with:items.*.discount', Rule::in(ControlledDiscounts::REASON_CODES)],
-            'items.*.discount.reasonNote' => ['nullable', 'string', 'max:500'],
-            'orderDiscount' => ['nullable', 'array'],
-            'orderDiscount.type' => ['required_with:orderDiscount', Rule::in(['fixed', 'percentage'])],
-            'orderDiscount.value' => ['required_with:orderDiscount', 'numeric', Money::AMOUNT, 'gt:0'],
-            'orderDiscount.reasonCode' => ['required_with:orderDiscount', Rule::in(ControlledDiscounts::REASON_CODES)],
-            'orderDiscount.reasonNote' => ['nullable', 'string', 'max:500'],
+            ...TicketInput::rules(),
+            'cashSessionId' => ['required', 'string'],
+            'heldOrderId' => ['nullable', 'string'],
             'payments' => ['required', 'array', 'min:1', 'max:10'],
             'payments.*.terminalConfirmed' => ['sometimes', 'boolean'],
             'payments.*.terminalReference' => ['nullable', 'string', 'max:80'],
             'payments.*.method' => ['required', Rule::in(['cash', 'card', 'debt', 'store_credit'])],
             'payments.*.amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
             'payments.*.changeAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
-            'customerId' => ['nullable', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
         ]);
         [$order, $created] = $checkout->complete(
             $store, $request->user(), $data, $idempotencyKey,
@@ -143,7 +141,7 @@ class OrderController extends Controller
         ApprovalService $approvals,
     ): JsonResponse {
         RegisterContext::requireIfConfigured($request, $store);
-        $key = $this->idempotencyKey($request);
+        $key = TicketInput::key($request);
         $data = $this->refundInput($request, true);
         [$order, $created] = DB::transaction(function () use (
             $request,
@@ -222,15 +220,5 @@ class OrderController extends Controller
         ]);
 
         return response()->json(['data' => ['recorded' => true]]);
-    }
-
-    private function idempotencyKey(Request $request): string
-    {
-        $key = trim((string) $request->header('Idempotency-Key'));
-        if ($key === '' || strlen($key) > 100) {
-            throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
-        }
-
-        return $key;
     }
 }

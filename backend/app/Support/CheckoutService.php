@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\BusinessAuditLog;
 use App\Models\CashSession;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
@@ -34,7 +35,7 @@ class CheckoutService
             $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             $existing = $store->orders()->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
             if ($existing) {
-                if ($existing->cashier_id !== $user->id || ! hash_equals($existing->request_hash, $hash)) {
+                if ($existing->cashier_id !== $user->id || $existing->register_id !== $user->currentAccessToken()?->register_id || ! hash_equals($existing->request_hash, $hash)) {
                     throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different checkout.']]);
                 }
 
@@ -45,6 +46,13 @@ class CheckoutService
                 ->where('status', 'open')->lockForUpdate()->first();
             if (! $session) {
                 throw ValidationException::withMessages(['cashSessionId' => ['An open cash session is required.']]);
+            }
+            $held = null;
+            if (isset($input['heldOrderId'])) {
+                $held = $store->heldOrders()->whereKey($input['heldOrderId'])->where('status', 'active')->lockForUpdate()->first();
+                if (! $held) {
+                    throw ValidationException::withMessages(['heldOrderId' => ['This ticket has already been completed or cancelled.']]);
+                }
             }
             [$itemSnapshots, $subtotalCents] = $this->snapshotItems($store, $input['items']);
             [$itemSnapshots, $subtotalCents, $discountCents, $totalCents] = $this->discounts->calculate(
@@ -64,7 +72,7 @@ class CheckoutService
             $sequence->increment('next_number');
 
             $order = $store->orders()->create([
-                'seller_snapshot' => self::seller($store),
+                'seller_snapshot' => self::seller($store), 'held_order_id' => $held?->id,
                 'register_id' => $user->currentAccessToken()?->register_id,
                 'receipt_number' => $receipt, 'idempotency_key' => $idempotencyKey, 'request_hash' => $hash,
                 'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'cashier_name' => $user->name, 'customer_id' => $customer?->id,
@@ -75,7 +83,7 @@ class CheckoutService
                 'discount_reason_note' => $input['orderDiscount']['reasonNote'] ?? null,
                 'discount_approved_by_user_id' => $discountApprovedByUserId,
                 'total' => Money::decimal($totalCents), 'status' => 'completed',
-                'note' => $input['note'] ?? null, 'refunded_amount' => 0,
+                'note' => $input['note'] ?? $held?->note, 'refunded_amount' => 0,
             ]);
 
             foreach ($itemSnapshots as $snapshot) {
@@ -128,6 +136,15 @@ class CheckoutService
             $creditCents = collect($input['payments'])->where('method', 'store_credit')->sum(fn (array $payment) => Money::cents($payment['amount']));
             if ($creditCents > 0 && $customer) {
                 $this->storeCredit->redeem($store, $customer, $order, $user, $creditCents, 'Sale '.$receipt);
+            }
+
+            if ($held) {
+                $held->update(['status' => 'consumed', 'consumed_by_user_id' => $user->id, 'consumed_at' => now()]);
+                BusinessAuditLog::create([
+                    'store_id' => $store->id, 'user_id' => $user->id, 'action' => 'held_order.consumed',
+                    'target_type' => 'held_order', 'target_id' => $held->id,
+                    'metadata' => ['ticketLabel' => $held->ticket_label, 'orderId' => $order->id, 'receiptNumber' => $receipt],
+                ]);
             }
 
             return [$order->load(['items.modifiers', 'payments']), true];

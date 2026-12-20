@@ -13,6 +13,7 @@ use App\Support\Money;
 use App\Support\PosPayload;
 use App\Support\RegisterContext;
 use App\Support\StoreDefaults;
+use App\Support\TicketInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -40,29 +41,23 @@ class HeldOrderController extends Controller
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         RegisterContext::requireIfConfigured($request, $store);
+        $key = TicketInput::key($request);
         $data = $request->validate([
-            'items' => ['required', 'array', 'min:1', 'max:200'],
-            'items.*.productId' => ['required', 'string'],
-            'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
-            'items.*.modifiers' => ['sometimes', 'array'],
-            'items.*.modifiers.*.groupId' => ['required', 'string'],
-            'items.*.modifiers.*.optionId' => ['required', 'string'],
-            'items.*.discount' => ['nullable', 'array'],
-            'items.*.discount.type' => ['required_with:items.*.discount', Rule::in(['fixed', 'percentage'])],
-            'items.*.discount.value' => ['required_with:items.*.discount', 'numeric', Money::AMOUNT, 'gt:0'],
-            'items.*.discount.reasonCode' => ['required_with:items.*.discount', Rule::in(ControlledDiscounts::REASON_CODES)],
-            'items.*.discount.reasonNote' => ['nullable', 'string', 'max:500'],
-            'orderDiscount' => ['nullable', 'array'],
-            'orderDiscount.type' => ['required_with:orderDiscount', Rule::in(['fixed', 'percentage'])],
-            'orderDiscount.value' => ['required_with:orderDiscount', 'numeric', Money::AMOUNT, 'gt:0'],
-            'orderDiscount.reasonCode' => ['required_with:orderDiscount', Rule::in(ControlledDiscounts::REASON_CODES)],
-            'orderDiscount.reasonNote' => ['nullable', 'string', 'max:500'],
-            'paymentMethod' => ['required', Rule::in(['cash', 'card', 'debt'])],
-            'customerId' => ['nullable', 'string'],
-            'note' => ['nullable', 'string', 'max:2000'],
+            ...TicketInput::rules(),
+            'paymentMethod' => ['required', Rule::in(['cash', 'card', 'debt', 'store_credit'])],
         ]);
-        $order = DB::transaction(function () use ($request, $store, $checkout, $discounts, $approvals, $data): HeldOrder {
-            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+        $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
+        [$order, $created] = DB::transaction(function () use ($request, $store, $checkout, $discounts, $approvals, $data, $key, $hash): array {
+            $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $register = $request->user()->currentAccessToken()?->register_id;
+            if ($existing = $store->heldOrders()->where('idempotency_key', $key)->lockForUpdate()->first()) {
+                if ($existing->held_by_user_id !== $request->user()->id || $existing->register_id !== $register
+                    || ! hash_equals($existing->request_hash, $hash)) {
+                    throw ValidationException::withMessages(['idempotencyKey' => ['This key already belongs to another ticket.']]);
+                }
+
+                return [$existing->load('items.modifiers'), false];
+            }
             [$snapshots, $subtotalCents] = $checkout->snapshotItems($store, $data['items']);
             [$snapshots, $subtotalCents, $discountCents, $totalCents] = $discounts->calculate(
                 $snapshots,
@@ -74,13 +69,14 @@ class HeldOrderController extends Controller
                 $discountApprovedByUserId = $grant?->approved_by_user_id;
             }
             $payments = $store->settings['payments'] ?? StoreDefaults::settings($store)['payments'];
-            if (! ($payments[$data['paymentMethod'].'Enabled'] ?? false)) {
+            $enabled = $data['paymentMethod'] === 'store_credit' ? 'storeCreditEnabled' : $data['paymentMethod'].'Enabled';
+            if (! ($payments[$enabled] ?? false)) {
                 throw ValidationException::withMessages(['paymentMethod' => ['Payment method is disabled.']]);
             }
-            if (($data['paymentMethod'] === 'debt') && empty($data['customerId'])) {
+            if (in_array($data['paymentMethod'], ['debt', 'store_credit'], true) && empty($data['customerId'])) {
                 throw ValidationException::withMessages(['customerId' => ['Debt payment requires a customer.']]);
             }
-            if (! empty($data['customerId']) && ! $store->customers()->whereKey($data['customerId'])->exists()) {
+            if (! empty($data['customerId']) && ! $store->customers()->whereKey($data['customerId'])->where('active', true)->exists()) {
                 throw ValidationException::withMessages(['customerId' => ['Customer is invalid for this store.']]);
             }
 
@@ -89,6 +85,7 @@ class HeldOrderController extends Controller
             } while ($store->heldOrders()->where('ticket_label', $label)->exists());
 
             $order = $store->heldOrders()->create([
+                'idempotency_key' => $key, 'request_hash' => $hash, 'register_id' => $register,
                 'held_by_user_id' => $request->user()->id,
                 'customer_id' => $data['customerId'] ?? null,
                 'ticket_label' => $label,
@@ -114,30 +111,16 @@ class HeldOrderController extends Controller
 
             $this->audit($request, $store, 'held_order.created', $order);
 
-            return $order->load('items.modifiers');
+            return [$order->load('items.modifiers'), true];
         }, 3);
 
-        return response()->json(['data' => PosPayload::heldOrder($order)], 201);
+        return response()->json(['data' => PosPayload::heldOrder($order)], $created ? 201 : 200);
     }
 
-    public function consume(Request $request, Store $store, string $heldOrderId): JsonResponse
+    public function show(Request $request, Store $store, string $heldOrderId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        RegisterContext::requireIfConfigured($request, $store);
-        $order = DB::transaction(function () use ($request, $store, $heldOrderId): HeldOrder {
-            $order = $store->heldOrders()->whereKey($heldOrderId)->lockForUpdate()->firstOrFail();
-            if ($order->status !== 'active') {
-                throw ValidationException::withMessages(['heldOrderId' => ['This held order is no longer available.']]);
-            }
-            $order->update([
-                'status' => 'consumed',
-                'consumed_by_user_id' => $request->user()->id,
-                'consumed_at' => now(),
-            ]);
-            $this->audit($request, $store, 'held_order.consumed', $order);
-
-            return $order->load('items.modifiers');
-        }, 3);
+        $order = $store->heldOrders()->whereKey($heldOrderId)->where('status', 'active')->with('items.modifiers')->firstOrFail();
 
         return response()->json(['data' => PosPayload::heldOrder($order)]);
     }

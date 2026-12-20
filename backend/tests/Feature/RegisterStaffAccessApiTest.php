@@ -109,12 +109,12 @@ class RegisterStaffAccessApiTest extends TestCase
             'paymentMethod' => 'cash',
         ];
         $this->withToken($cashierToken)->withHeader('X-Approval-Token', $grant['token'])
-            ->postJson('/api/v1/held-orders', $payload)
+            ->withHeader('Idempotency-Key', 'hold-a')->postJson('/api/v1/held-orders', $payload)
             ->assertCreated()->assertJsonPath('data.discount', 2);
         Auth::forgetGuards();
         $this->flushHeaders();
         $this->withToken($cashierToken)->withHeader('X-Approval-Token', $grant['token'])
-            ->postJson('/api/v1/held-orders', $payload)
+            ->withHeader('Idempotency-Key', 'hold-b')->postJson('/api/v1/held-orders', $payload)
             ->assertUnprocessable()
             ->assertJsonPath('error.fields.approval.0', 'Manager approval is invalid, expired, or already used.');
 
