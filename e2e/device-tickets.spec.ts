@@ -323,7 +323,9 @@ test("another tab recovers the hold before first register selection without dupl
   await post("/registers", { name: "Front", code: "R1" });
   await page.goto("about:blank");
   const other = await context.newPage();
+  const registers = other.waitForResponse(reply => reply.url().endsWith("/registers"));
   await visit(other, session.token, "/pos");
+  expect((await registers).ok()).toBeTruthy();
   await expect(other.getByRole("dialog")).toContainText("Front");
   await page.goto("/pos");
   const dialog = page.getByRole("dialog");

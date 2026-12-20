@@ -42,8 +42,11 @@ for (const locale of ["ar", "en"] as const) {
     const totals = page.getByTestId("billing-totals");
     await expect(totals).toBeVisible({ timeout: 3500 });
     const overview = await get("/overview");
+    const money = new Intl.NumberFormat(locale === "ar" ? "ar-PS" : "en-US", {
+      style: "currency", currency: "ILS", numberingSystem: "latn", minimumFractionDigits: 2, maximumFractionDigits: 2,
+    });
     for (const key of ["collected", "monthlyEstimate", "issued", "overdue"]) {
-      await expect(totals.getByTestId(key)).toContainText(Number(overview[key]).toFixed(2));
+      await expect(totals.getByTestId(key)).toHaveText(money.format(Number(overview[key])));
     }
     const attention = page.getByTestId("follow-up");
     await expect(attention).toContainText(session.tenant.companyCode);

@@ -1,26 +1,15 @@
 import { expect, test } from "@playwright/test";
-import { lstatSync, realpathSync } from "node:fs";
-import { resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { openFixture } from "./fixture";
 import type { PlatformOverview } from "../src/types/platform";
 import { addDays } from "../src/utils/storeTime";
 import { capture, platform } from "./platform";
 import { base, shop, visit } from "./shop";
 
-const fixture = resolve("backend/database/e2e.sqlite");
-function guardFixture(baseURL: string | undefined) {
-  const file = lstatSync(fixture);
-  if (baseURL !== "http://127.0.0.1:4173" || base !== "http://127.0.0.1:8001/api/v1" ||
-      !file.isFile() || file.nlink !== 1 || realpathSync(fixture) !== fixture) {
-    throw new Error("Legacy terms require the private local E2E fixture.");
-  }
-}
-
 // Simulate the snapshot after migration, including the leftover trial date. Never run a bulk import here.
-function markConvertedShop(tenantId: string, code: string, id: string, end = "2020-01-31") {
+function markConvertedShop(baseURL: string | undefined, tenantId: string, code: string, id: string, end = "2020-01-31") {
   expect(code).toMatch(/^shop-[a-f0-9]{8}-[a-f0-9]$/);
   const until = end + " 10:00:00";
-  const db = new DatabaseSync(fixture);
+  const db = openFixture(baseURL);
   try {
     const result = db.prepare(`
       UPDATE platform_subscriptions
@@ -38,7 +27,6 @@ function markConvertedShop(tenantId: string, code: string, id: string, end = "20
 
 for (const locale of ["ar", "en"] as const) {
   test("renewal replaces tomorrow's automatic end on confirmation · " + locale, async ({ page, request, baseURL }) => {
-    guardFixture(baseURL);
     const ar = locale === "ar";
     await page.setViewportSize({ width: ar ? 390 : 1280, height: 844 });
     const { tenant } = await shop(request, "blank");
@@ -47,7 +35,7 @@ for (const locale of ["ar", "en"] as const) {
     const original = await current();
     const today = (await get("/overview")).asOf;
     const tomorrow = addDays(today, 1);
-    markConvertedShop(tenant.id, tenant.companyCode, original.id, tomorrow);
+    markConvertedShop(baseURL, tenant.id, tenant.companyCode, original.id, tomorrow);
     expect(await current()).toMatchObject({ periodEnd: tomorrow, access: { mode: "review", endsAt: null } });
     await page.goto("/admin/tenants?tenant=" + tenant.id + "&tab=subscription");
     await page.getByTestId("action-renew").click();
@@ -66,13 +54,12 @@ for (const locale of ["ar", "en"] as const) {
   });
 
   test("retiring an assigned plan requires acknowledging the risk to sales · " + locale, async ({ page, request, baseURL }) => {
-    guardFixture(baseURL);
     const ar = locale === "ar";
     await page.setViewportSize({ width: ar ? 390 : 1280, height: 844 });
     const { tenant } = await shop(request, "blank");
     const { get } = await platform(page, request, "/tenants", locale);
     const sub = await get("/tenants/" + tenant.id + "/subscription");
-    markConvertedShop(tenant.id, tenant.companyCode, sub.id);
+    markConvertedShop(baseURL, tenant.id, tenant.companyCode, sub.id);
     await page.goto("/admin/plans");
     await page.getByTestId("edit-plan_pro").click();
     const active = page.locator("#planActive");
@@ -97,7 +84,6 @@ for (const locale of ["ar", "en"] as const) {
 
   test("converted shop keeps its open till through review and confirmed renewal · " + locale, async ({ page, context, request, baseURL }) => {
     test.setTimeout(60_000);
-    guardFixture(baseURL);
     const ar = locale === "ar";
     const viewport = { width: ar ? 390 : 1280, height: 844 };
     await page.setViewportSize(viewport);
@@ -119,7 +105,7 @@ for (const locale of ["ar", "en"] as const) {
     const current = () => get("/tenants/" + id + "/subscription");
     const original = await current();
     expect(original).toMatchObject({ tenantId: id, access: { mode: "full" }, billingInterval: "monthly", revision: 1 });
-    markConvertedShop(id, companyCode, original.id);
+    markConvertedShop(baseURL, id, companyCode, original.id);
     const review = { mode: "review", reason: "legacy_terms", endsAt: null };
     expect(await current()).toMatchObject({ status: "active", access: review, rate: null, billingInterval: null,
       trialEndsAt: expect.stringMatching(/^2020-01-15T/), periodStart: "2020-01-01", periodEnd: "2020-01-31" });

@@ -53,7 +53,10 @@ for (const locale of ["ar", "en"] as const) {
       dropped = true;
       await route.abort("failed");
     });
+    const interrupted = page.waitForEvent("requestfailed", req => req.method() === "POST" && req.url().endsWith("/receipts"));
     await receipt.click();
+    await interrupted;
+    expect(dropped).toBe(true);
     await expect(main.getByRole("alert")).toBeVisible();
     await receipt.click();
     const pay = button(ar ? "تسديد دفعة" : "Record payment");

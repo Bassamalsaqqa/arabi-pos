@@ -88,6 +88,9 @@ test("a blocked auto-print leaves the completed sale available for an explicit r
     window.print = () => { window.print = print; throw new Error("Printer not available"); };
   });
   await page.getByRole("button", { name: /^Single origin coffee/ }).first().click();
+  const quantity = page.getByRole("dialog");
+  await quantity.getByRole("textbox", { name: "Weight in kilograms" }).fill("1");
+  await quantity.getByRole("button", { name: /Add to ticket.*24\.00/ }).click();
   await page.locator("#cash-received").fill("24");
   await page.locator(".pos-action-primary").click();
   const dialog = page.getByRole("dialog");

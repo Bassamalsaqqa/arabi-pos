@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { DatabaseSync } from "node:sqlite";
+import { openFixture } from "./fixture";
 import { base, shop, visit } from "./shop";
 import { capture } from "./platform";
 
 for (const locale of ["ar", "en"] as const) {
-  test(`one trading day reconciles across the counter, books, export and printed close · ${locale}`, async ({ page, request }) => {
+  test(`one trading day reconciles across the counter, books, export and printed close · ${locale}`, async ({ page, request, baseURL }) => {
     test.setTimeout(90_000);
     const ar = locale === "ar";
     const { session, headers } = await shop(request, "blank");
@@ -21,7 +21,7 @@ for (const locale of ["ar", "en"] as const) {
     };
     const customer = await post("/customers", { name: "رنا", paymentTermsDays: 7 });
     // Opening credit predates today's activity. Only the disposable fixture has this initial balance.
-    const db = new DatabaseSync("backend/database/e2e.sqlite");
+    const db = openFixture(baseURL);
     try {
       const seeded = db.prepare("UPDATE customers SET store_credit_balance = 15 WHERE id = ? AND store_credit_balance = 0").run(customer.id);
       expect(seeded.changes).toBe(1);
