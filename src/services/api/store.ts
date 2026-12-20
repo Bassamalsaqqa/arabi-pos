@@ -8,9 +8,10 @@ import type {
   StoreLocale,
   StoreOnlineMenu,
   StoreSettings,
+  StoreSettingsDocument,
   User,
 } from "@/types";
-import { currencies, stores, users } from "./mockData";
+import { currencies, stores, users, cashSessions, orders, expenses, supplierBills, heldOrders } from "./mockData";
 import { getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
 
 const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
@@ -48,6 +49,7 @@ function createDefaultSettings(source: Partial<Store>): StoreSettings {
   return {
     profile: {
       storeName: source.name || displayName,
+      storeNameAr: source.nameAr ?? "",
       businessType,
       phone: source.phone || "",
       taxNumber: source.taxNumber || "",
@@ -160,10 +162,11 @@ function syncStoreShape(target: Store): Store {
   const currentSettings = target.settings ?? createDefaultSettings(target);
   const mergedSettings = mergeSettings(currentSettings, target.settings);
   const name = mergedSettings.profile.storeName.trim() || target.name;
-  const logoUrl = mergedSettings.sidebar.logoUrl?.trim() || target.logoUrl || "";
+  const logoUrl = mergedSettings.sidebar.logoUrl?.trim() ?? target.logoUrl ?? "";
 
   target.settings = mergedSettings;
   target.name = name;
+  target.nameAr = mergedSettings.profile.storeNameAr?.trim() ?? target.nameAr;
   target.currency = mergedSettings.currency.code;
   target.phone = mergedSettings.profile.phone;
   target.address = mergedSettings.profile.address;
@@ -190,6 +193,7 @@ function applyStorePatch(patch: Partial<Store>) {
 
   if (patch.theme) nextSettings.appearance = { ...nextSettings.appearance, ...patch.theme };
   if (patch.sidebar) nextSettings.sidebar = { ...nextSettings.sidebar, ...patch.sidebar };
+  if (patch.nameAr !== undefined) nextSettings.profile.storeNameAr = patch.nameAr;
   if (patch.name !== undefined) nextSettings.profile.storeName = patch.name;
   if (patch.currency !== undefined) nextSettings.currency.code = patch.currency;
   if (patch.phone !== undefined) nextSettings.profile.phone = patch.phone;
@@ -213,16 +217,26 @@ function staffInput(username: string, pin: string | null | undefined, except?: s
       u.username.toLowerCase() === username.trim().toLowerCase())) throw new Error("Duplicate username");
 }
 
+function settingsDocument(): StoreSettingsDocument {
+  const branch = cloneStore(syncStoreShape(getActiveStore()));
+  const settings = branch.settings!;
+  const currencyLocked = [cashSessions, orders, expenses, supplierBills, heldOrders].some(list => list.some(row => row.storeId === branch.id));
+  return { settings, currencyLocked, revision: JSON.stringify(settings) };
+}
+
 export const storeApi = {
   getCurrentStore: () => ok<Store>(syncStoreShape(cloneStore(getActiveStore()))),
-  getStoreSettings: () => ok<StoreSettings>(cloneStore(syncStoreShape(getActiveStore())).settings!),
+  getStoreSettings: () => ok(settingsDocument()),
   updateStore: (patch: Partial<Store>) => {
     applyStorePatch(patch);
     return ok<Store>(cloneStore(syncStoreShape(getActiveStore())));
   },
-  updateStoreSettings: (settings: StoreSettings) => {
+  updateStoreSettings: (settings: StoreSettings, revision: string) => {
+    const current = settingsDocument();
+    if (current.revision !== revision && JSON.stringify(settings) !== current.revision) throw new Error("revision");
+    if (current.currencyLocked && settings.currency.code !== current.settings.currency.code) throw new Error("settings.currency.code");
     applyStorePatch({ settings });
-    return ok<StoreSettings>(cloneStore(syncStoreShape(getActiveStore())).settings!);
+    return ok(settingsDocument());
   },
   getOnlineMenu: () => {
     const existing = onlineMenus.get(getActiveStore().id);

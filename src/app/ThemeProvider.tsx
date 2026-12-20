@@ -196,6 +196,7 @@ function applyToRoot(theme: ThemeSettings) {
 
 interface ThemeContextValue {
   theme: ThemeSettings;
+  previewTheme: (draft?: ThemeSettings) => void;
   setTheme: (t: ThemeSettings) => void;
   applyPreset: (id: string) => void;
   reset: () => void;
@@ -206,6 +207,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const { store } = useStore();
   const { resolved } = useColorMode();
+  const [preview, previewTheme] = useState<ThemeSettings>();
   const [theme, setThemeState] = useState<ThemeSettings>(() => {
     if (typeof window === "undefined") return DEFAULT_THEME;
     try {
@@ -223,13 +225,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [store?.settings?.appearance, store?.theme]);
 
   useEffect(() => {
-    applyToRoot(theme);
+    applyToRoot(preview ? sanitizeThemeSettings(preview, theme) : theme);
+  }, [theme, resolved, preview]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(scopedPreferenceKey(LS_KEY), JSON.stringify(theme));
     } catch {
       // ignore
     }
-  }, [theme, resolved]);
+  }, [theme]);
 
   const setTheme = useCallback((next: ThemeSettings) => setThemeState(sanitizeThemeSettings(next, DEFAULT_THEME)), []);
   const applyPreset = useCallback((id: string) => {
@@ -238,7 +243,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
   const reset = useCallback(() => setThemeState(DEFAULT_THEME), []);
 
-  const value = useMemo(() => ({ theme, setTheme, applyPreset, reset }), [theme, setTheme, applyPreset, reset]);
+  const value = useMemo(() => ({ theme, previewTheme, setTheme, applyPreset, reset }), [theme, setTheme, applyPreset, reset]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

@@ -2,6 +2,7 @@ import { Archive, ArrowDownLeft, ArrowUpRight, Pencil, ReceiptText, RotateCcw } 
 import { EmptyState } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useStore } from "@/app/StoreProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDate, formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { AccountAction } from "./CustomerPaymentDialog";
@@ -20,6 +21,7 @@ interface Props {
 export function CustomerAccountPanel({ account, canManage, lifecyclePending, onEdit, onEntry, onReceipt, onLifecycle }: Props) {
   const { t, locale } = useI18n();
   const money = useMoney();
+  const zone = useStore().store?.settings?.localization.timezone;
   if (!account) return <div className="card-surface flex min-h-[420px] items-center justify-center p-8 text-center text-sm text-muted-foreground">{t("debts.selectHint")}</div>;
   const { customer, movements, storeCreditMovements, orders } = account;
   const aging = customer.aging ?? { current: customer.totalDebt, days1To30: 0, days31To60: 0, days61Plus: 0, overdue: 0 };
@@ -86,7 +88,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold">{label}{movement.method && " · " + t(`expenses.method.${movement.method}`)}</div>
                       <bdi className="text-sm text-muted-foreground">
-                        {movement.source === "opening" && movement.effectiveDate ? formatDate(movement.effectiveDate, locale) : formatDateTime(movement.createdAt, locale)}
+                        {movement.source === "opening" && movement.effectiveDate ? formatDate(movement.effectiveDate, locale) : formatDateTime(movement.createdAt, locale, zone)}
                       </bdi>
                       {movement.note && <p className="text-sm text-muted-foreground">{movement.note}</p>}
                       {movement.referenceNumber && <div className="flex flex-wrap gap-1">
@@ -117,7 +119,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
                     </div>
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium">{t(`storeCredit.type.${movement.type}`)}</div>
-                      <div className="text-sm text-muted-foreground">{formatDateTime(movement.createdAt, locale)} · {movement.note}</div>
+                      <div className="text-sm text-muted-foreground">{formatDateTime(movement.createdAt, locale, zone)} · {movement.note}</div>
                     </div>
                     <div className="text-end">
                       <div className="font-semibold">{increasesBalance ? "+" : "-"} {money(movement.amount)}</div>
@@ -134,7 +136,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
             <div className="divide-y">
               {orders.map((order) => (
                 <div key={order.id} className="flex items-center justify-between gap-3 py-3">
-                  <div className="flex min-w-0 items-center gap-3"><ReceiptText className="h-4 w-4 text-muted-foreground" /><div><div className="font-medium">{order.receiptNumber}</div><div className="text-sm text-muted-foreground">{formatDateTime(order.createdAt, locale)}</div></div></div>
+                  <div className="flex min-w-0 items-center gap-3"><ReceiptText className="h-4 w-4 text-muted-foreground" /><div><div className="font-medium">{order.receiptNumber}</div><div className="text-sm text-muted-foreground">{formatDateTime(order.createdAt, locale, zone)}</div></div></div>
                   <div className="font-semibold">{money(order.total)}</div>
                 </div>
               ))}

@@ -1,0 +1,62 @@
+import { useId, type ReactNode } from "react";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { StoreSettings } from "@/types";
+
+export type Editor = {
+  settings: StoreSettings;
+  patch: <K extends keyof StoreSettings>(section: K, change: Partial<StoreSettings[K]>) => void;
+};
+
+export function Field({ label, children, hint, className }: {
+  label: string;
+  children: (id: string) => ReactNode;
+  hint?: string;
+  className?: string;
+}) {
+  const id = useId();
+  return <div className={`min-w-0 space-y-1.5 [&_input]:min-h-11 ${className ?? ""}`}>
+    <Label htmlFor={id} className="leading-5">{label}</Label>
+    {children(id)}
+    {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+  </div>;
+}
+
+export function Choice<T extends string>({ label, value, options, onChange, hint, disabled, ltr }: {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (value: T) => void;
+  hint?: string;
+  disabled?: boolean;
+  ltr?: boolean;
+}) {
+  return <Field label={label} hint={hint}>{id =>
+    <Select value={value} disabled={disabled} onValueChange={next => onChange(next as T)}>
+      <SelectTrigger id={id} aria-label={label} dir={ltr ? "ltr" : undefined} className="min-h-11"><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {options.map(([key, name]) => <SelectItem key={key} value={key} className="min-h-11"><bdi>{name}</bdi></SelectItem>)}
+      </SelectContent>
+    </Select>}
+  </Field>;
+}
+
+export function SettingToggle({ label, hint, checked, onChange, icon, disabled }: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  icon?: ReactNode;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return <div className="flex min-h-12 items-center gap-3">
+    {icon}
+    <Label htmlFor={id} className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center gap-0.5 py-2 leading-5">
+      {label}
+      {hint && <span className="font-normal text-muted-foreground">{hint}</span>}
+    </Label>
+    <Switch id={id} aria-label={label} disabled={disabled} checked={checked} onCheckedChange={onChange} />
+  </div>;
+}

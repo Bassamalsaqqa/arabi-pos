@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Store } from "@/types";
 import { api } from "@/services/api";
+import { useI18n } from "@/i18n/I18nProvider";
 import { useAuth } from "./AuthProvider";
 
 interface StoreContextValue {
@@ -41,10 +42,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!scope) setResult(undefined);
     else void refresh().catch(() => undefined);
-
   }, [scope, refresh]);
 
   const store = result?.scope === scope ? result.value : null;
+  const { applyStoreDefault } = useI18n();
+  const defaultLocale = store?.settings?.localization.defaultLocale;
+  useEffect(() => { applyStoreDefault(defaultLocale); }, [applyStoreDefault, defaultLocale]);
   const failed = result?.scope === scope && !store;
   const value = useMemo(() => ({ store, failed, refresh, setStore }), [store, failed, refresh, setStore]);
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

@@ -1,4 +1,4 @@
-import type { MemberChange, NewMember, PaymentMethod, RoleCapabilities, Store, StoreLocale, StoreOnlineMenu, StoreSettings, User } from "@/types";
+import type { MemberChange, NewMember, PaymentMethod, RoleCapabilities, Store, StoreLocale, StoreOnlineMenu, StoreSettings, StoreSettingsDocument, User } from "@/types";
 import { apiRequest } from "@/services/http";
 
 const currencies = ["ILS", "USD", "JOD"];
@@ -7,12 +7,12 @@ const paymentMethods: PaymentMethod[] = ["cash", "card", "debt", "store_credit"]
 
 export const remoteStoreApi = {
   getCurrentStore: () => apiRequest<Store>("store", { auth: "merchant" }),
-  getStoreSettings: () => apiRequest<StoreSettings>("store/settings", { auth: "merchant" }),
+  getStoreSettings: () => apiRequest<StoreSettingsDocument>("store/settings?editor=1", { auth: "merchant", cache: "no-store" }),
   updateStore: (patch: Partial<Store>) => apiRequest<Store>("store", {
     method: "PATCH", body: patch, auth: "merchant",
   }),
-  updateStoreSettings: (settings: StoreSettings) => apiRequest<StoreSettings>("store/settings", {
-    method: "PATCH", body: { settings }, auth: "merchant",
+  updateStoreSettings: (settings: StoreSettings, revision: string) => apiRequest<StoreSettingsDocument>("store/settings?editor=1", {
+    method: "PATCH", body: { settings, revision }, auth: "merchant",
   }),
   getOnlineMenu: () => apiRequest<StoreOnlineMenu>("store/online-menu", { auth: "merchant" }),
   updateOnlineMenu: (menu: Omit<StoreOnlineMenu, "available" | "publicUrl" | "publishedAt">) => apiRequest<StoreOnlineMenu>("store/online-menu", {

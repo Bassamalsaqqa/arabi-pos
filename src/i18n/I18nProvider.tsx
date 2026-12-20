@@ -6,6 +6,7 @@ interface I18nContextValue {
   locale: Locale;
   dir: "rtl" | "ltr";
   setLocale: (l: Locale) => void;
+  applyStoreDefault: (locale?: Locale) => void;
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string;
 }
 
@@ -26,10 +27,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.dir = dir;
     document.documentElement.dataset.locale = locale;
     document.body.dir = dir;
-    localStorage.setItem(LS_KEY, locale);
   }, [locale, dir]);
 
-  const setLocale = useCallback((l: Locale) => setLocaleState(l), []);
+  const setLocale = useCallback((next: Locale) => {
+    localStorage.setItem(LS_KEY, next);
+    setLocaleState(next);
+  }, []);
+  const applyStoreDefault = useCallback((value?: Locale) => {
+    if (!localStorage.getItem(LS_KEY)) setLocaleState(value ?? "ar");
+  }, []);
 
   const t = useCallback(
     (key: TranslationKey, vars?: Record<string, string | number>) => {
@@ -44,7 +50,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     [locale],
   );
 
-  const value = useMemo(() => ({ locale, dir, setLocale, t }), [locale, dir, setLocale, t]);
+  const value = useMemo(() => ({ locale, dir, setLocale, applyStoreDefault, t }), [locale, dir, setLocale, applyStoreDefault, t]);
   return (
     <I18nContext.Provider value={value}>
       <div dir={dir} data-locale={locale} className="min-h-dvh">

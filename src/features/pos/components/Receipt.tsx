@@ -4,16 +4,17 @@ import { useStore } from "@/app/StoreProvider";
 import { catalogName } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import { cents } from "../utils/cart";
-import type { Order } from "@/types";
+import type { Order, StoreReceiptSettings } from "@/types";
 
 interface ReceiptProps {
   order: Order;
+  preview?: StoreReceiptSettings;
   originalReceiptNumber?: string;
   isReprint?: boolean;
 }
 
 export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt(
-  { order, originalReceiptNumber, isReprint },
+  { order, originalReceiptNumber, isReprint, preview },
   ref,
 ) {
   const { t, locale } = useI18n();
@@ -22,7 +23,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
   const money = (amount: number) => formatMoney(amount, seller?.currency, locale);
   const original = order.originalReceiptNumber ?? originalReceiptNumber;
   const timezone = order.seller?.timezone ?? store?.settings?.localization.timezone;
-  const receiptSettings = store?.settings?.receipt;
+  const receiptSettings = preview ?? store?.settings?.receipt;
 
   const isRefund = !!order.refundOfOrderId;
   const totalAbs = Math.abs(order.total);

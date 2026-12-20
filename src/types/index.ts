@@ -74,6 +74,7 @@ export interface StoreSidebarSettings {
 
 export interface StoreProfileSettings {
   storeName: string;
+  storeNameAr?: string;
   businessType: string;
   phone: string;
   taxNumber: string;
@@ -152,6 +153,12 @@ export interface StoreCashControlSettings {
   denominationCountEnabled: boolean;
   varianceApprovalThreshold: number;
   blockCloseWithHeldOrders: boolean;
+}
+
+export interface StoreSettingsDocument {
+  settings: StoreSettings;
+  currencyLocked: boolean;
+  revision: string;
 }
 
 export interface StoreSettings {
