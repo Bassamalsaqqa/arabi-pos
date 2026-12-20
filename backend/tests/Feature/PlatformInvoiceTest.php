@@ -12,7 +12,10 @@ use App\Support\PlatformBillingService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Tests\TestCase;
 
 class PlatformInvoiceTest extends TestCase
@@ -262,6 +265,31 @@ class PlatformInvoiceTest extends TestCase
         $this->write('reverse-it', "invoices/{$first}/reverse-payment", ['revision' => 2, 'reason' => 'Wrong invoice'])->assertOk();
         $this->pay($next, [], 'correct')->assertOk();
         $this->withToken($this->token)->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.collected', 99);
+    }
+
+    public function test_legacy_import_can_resume_after_250_payments_without_reclassifying_or_duplicating_money(): void
+    {
+        $seed = $this->invoice()->assertCreated()->json('data.id');
+        $source = (array) DB::table('platform_invoices')->where('id', $seed)->first();
+        $migration = require database_path('migrations/2026_12_20_170300_preserve_platform_terms_and_collections.php');
+        $row = fn ($i) => ['id' => (string) Str::ulid(), 'invoice_number' => 'OLD-'.$i, 'terms_version' => null,
+            'status' => 'paid', 'paid_at' => $i === 1 ? '2027-12-01' : $source['issued_at']] + $source;
+        foreach (array_chunk(range(1, 250), 25) as $chunk) {
+            DB::table('platform_invoices')->insert(array_map($row, $chunk));
+        }
+        $migration->importCollections();
+        $first = PlatformInvoiceEvent::where('kind', 'payment_review')->sole();
+        DB::table('platform_invoices')->insert($row(251));
+        $migration->importCollections();
+        $migration->importCollections();
+        $this->assertDatabaseCount('platform_invoice_events', 252);
+        $this->assertSame(1, PlatformInvoiceEvent::where('invoice_id', $seed)->count());
+        $this->assertSame(250, PlatformInvoiceEvent::where('kind', 'payment')->count());
+        $this->assertSame('payment_review', $first->fresh()->kind);
+        DB::table('platform_invoice_events')->where('id', $first->id)->update(['amount' => 0.01]);
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('does not match');
+        $migration->importCollections();
     }
 
     public function test_legacy_impossible_dates_stay_visible_and_never_become_collections_on_their_own(): void

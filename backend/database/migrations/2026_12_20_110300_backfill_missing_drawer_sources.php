@@ -9,6 +9,36 @@ return new class extends Migration
 {
     public function up(): void
     {
+        DB::transaction(function (): void {
+            $this->checkReversals(DB::table('payments as d')->join('orders as o', 'o.id', '=', 'd.order_id')
+                ->where('d.method', 'cash')->where('o.status', 'voided'), 'payment', 'payment_void', 'o');
+            $this->checkReversals(DB::table('expenses as d')->where('d.payment_method', 'cash')
+                ->whereNotNull('d.deleted_at'), 'expense', 'expense_reversal', 'd');
+            $this->backfill();
+        });
+    }
+
+    private function checkReversals(Builder $documents, string $source, string $reverse, string $owner): void
+    {
+        // A fully absent pair nets to zero. Never silently accept one side,
+        // a different drawer, or an amount that does not cancel the other leg.
+        $mismatch = $documents
+            ->join('cash_drawer_events as e', 'e.source_id', '=', 'd.id')
+            ->whereIn('e.source_type', [$source, $reverse])
+            ->leftJoin('cash_drawer_events as pair', fn ($join) => $join->on('pair.source_id', '=', 'd.id')
+                ->on('pair.cash_session_id', '=', 'e.cash_session_id')->on('pair.store_id', '=', 'e.store_id')
+                ->on('pair.source_type', '!=', 'e.source_type')->whereIn('pair.source_type', [$source, $reverse]))
+            ->where(fn ($q) => $q->whereNull('pair.id')->orWhereNull($owner.'.cash_session_id')
+                ->orWhereColumn('e.store_id', '!=', $owner.'.store_id')->orWhereColumn('e.cash_session_id', '!=', $owner.'.cash_session_id')
+                ->orWhereRaw('e.amount + pair.amount <> 0 OR ABS(e.amount) <> d.amount'))
+            ->exists();
+        if ($mismatch) {
+            throw new RuntimeException("Resolve the unmatched {$source} reversal before importing drawer history.");
+        }
+    }
+
+    private function backfill(): void
+    {
         // Older stores predate the ledger. Read only signed, attributable cash
         // documents. Historical debt payments have no known tender or shift.
         $this->append('cash_session', DB::table('cash_sessions as d')
@@ -35,6 +65,9 @@ return new class extends Migration
         $query->whereNotExists(fn ($q) => $q->selectRaw('1')->from('cash_drawer_events as e')
             ->whereColumn('e.cash_session_id', $shift)->where('e.source_type', $source)->whereColumn('e.source_id', 'd.id'))
             ->chunkById(80, function ($rows) use ($source): void {
+                if ($rows->contains(fn ($row) => ! $row->posted)) {
+                    throw new RuntimeException("A {$source} document is missing its posting date. Check drawer history before upgrading.");
+                }
                 DB::table('cash_drawer_events')->insert($rows->map(fn ($row) => [
                     'id' => (string) Str::ulid(), 'store_id' => $row->store_id,
                     'cash_session_id' => $row->session_id, 'source_type' => $source, 'source_id' => $row->id,

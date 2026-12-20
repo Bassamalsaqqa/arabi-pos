@@ -11,6 +11,8 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Support\StoreTime;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Tests\TestCase;
 
 class DrawerAccountingTest extends TestCase
@@ -391,6 +393,58 @@ class DrawerAccountingTest extends TestCase
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('cash_drawer_events', 3);
         $this->getJson('/api/v1/customers/balances')->assertJsonPath('data.debt', 20)->assertJsonPath('data.credit', 12);
+    }
+
+    public function test_upgrade_blocks_unmatched_void_and_deleted_expense_entries_instead_of_guessing_the_drawer(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token)['id'];
+        $sale = $this->sale($token, $session, $product, 'cash', 1);
+        $this->withHeader('Idempotency-Key', 'cancel-sale')->postJson('/api/v1/orders/'.$sale['id'].'/void', ['reason' => 'Mistake'])->assertOk();
+        $expense = $this->withHeader('Idempotency-Key', 'expense')->postJson('/api/v1/expenses', [
+            'paymentMethod' => 'cash', 'cashSessionId' => $session, 'category' => 'Power', 'amount' => 3,
+        ])->assertCreated()->json('data.id');
+        $this->deleteJson('/api/v1/expenses/'.$expense, ['reason' => 'Duplicate'])->assertOk();
+        $migration = require database_path('migrations/2026_12_20_110300_backfill_missing_drawer_sources.php');
+        $migration->up();
+        foreach (['payment_void', 'payment', 'expense_reversal', 'expense'] as $source) {
+            $event = DB::table('cash_drawer_events')->where('source_type', $source)->sole();
+            DB::table('cash_drawer_events')->where('id', $event->id)->delete();
+            try {
+                $migration->up();
+            } catch (RuntimeException $error) {
+                $this->assertStringContainsString('reversal', $error->getMessage());
+                DB::table('cash_drawer_events')->insert((array) $event);
+
+                continue;
+            }
+            $this->fail('Unexpected acceptance of a missing '.$source);
+        }
+        $this->assertDatabaseCount('cash_drawer_events', 5);
+        $this->assertEquals(100, DB::table('cash_drawer_events')->sum('amount'));
+    }
+
+    public function test_upgrade_imports_only_dated_drawer_documents_and_replays_without_duplicates(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $session = $this->openSession($token)['id'];
+        $this->sale($token, $session, $product, 'cash', 1);
+        $migration = require database_path('migrations/2026_12_20_110300_backfill_missing_drawer_sources.php');
+        DB::table('cash_drawer_events')->delete();
+        DB::table('orders')->update(['created_at' => null]);
+        try {
+            $migration->up();
+            $this->fail('A missing posting date must not be replaced by the migration date.');
+        } catch (RuntimeException $error) {
+            $this->assertStringContainsString('date', $error->getMessage());
+        }
+        $this->assertDatabaseCount('cash_drawer_events', 0);
+        DB::table('orders')->update(['created_at' => '2025-05-01 08:00:00']);
+        $migration->up();
+        $migration->up();
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseHas('cash_drawer_events', ['source_type' => 'payment', 'created_at' => '2025-05-01 08:00:00']);
+        $this->assertEquals(108, DB::table('cash_drawer_events')->sum('amount'));
     }
 
     public function test_retry_safe_expense_reversal_and_supplier_references(): void

@@ -88,20 +88,37 @@ return new class extends Migration
     {
         $today = CarbonImmutable::now('Asia/Hebron')->toDateString();
         $day = fn ($date) => CarbonImmutable::parse($date, 'UTC')->setTimezone('Asia/Hebron')->toDateString();
-        DB::table('platform_invoices')->where('status', 'paid')->whereNotNull('paid_at')
+        DB::table('platform_invoices')->whereNull('terms_version')->where('revision', 1)
+            ->where('status', 'paid')->whereNotNull('paid_at')
             ->chunkById(250, function ($batch) use ($today, $day): void {
-                DB::table('platform_invoice_events')->insert($batch->map(function ($row) use ($today, $day) {
+                $prior = DB::table('platform_invoice_events')->whereIn('invoice_id', $batch->pluck('id'))
+                    ->where('revision', 1)->get()->keyBy('invoice_id');
+                $events = [];
+                foreach ($batch as $row) {
                     $paid = $day($row->paid_at);
                     $valid = $paid >= $day($row->issued_at) && $paid <= $today
                         && (! $row->updated_at || $paid <= $day($row->updated_at));
 
-                    return [
+                    $kind = $valid ? 'payment' : 'payment_review';
+                    if ($existing = $prior->get($row->id)) {
+                        if ($existing->kind !== $kind || $existing->currency !== $row->currency
+                            || $existing->amount !== $row->amount || $existing->effective_date !== $paid
+                            || $existing->payment_method !== $row->payment_method || $existing->platform_admin_id !== null) {
+                            throw new RuntimeException('An imported collection does not match the original invoice. Reconcile before retrying.');
+                        }
+
+                        continue;
+                    }
+                    $events[] = [
                         'id' => (string) Str::ulid(), 'invoice_id' => $row->id, 'revision' => 1,
-                        'kind' => $valid ? 'payment' : 'payment_review', 'amount' => $row->amount,
+                        'kind' => $kind, 'amount' => $row->amount,
                         'currency' => $row->currency, 'effective_date' => $paid,
                         'recorded_at' => $row->updated_at ?? $row->paid_at, 'payment_method' => $row->payment_method,
                     ];
-                })->all());
+                }
+                if ($events) {
+                    DB::table('platform_invoice_events')->insert($events);
+                }
             });
     }
 
