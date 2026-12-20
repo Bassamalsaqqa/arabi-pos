@@ -42,6 +42,7 @@ export async function checkTill(page: Page) {
   await cash.fill("");
   await cash.pressSequentially("1.05");
   await expect(cash).toHaveValue("1.05");
+  await expect(cash).toBeFocused();
   await inspect();
   await cash.fill("١٫٠٥");
   await expect(cash).toHaveValue("1.05");

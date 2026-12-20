@@ -203,11 +203,11 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     applyLineDiscount: (key: string, value?: DiscountInput) => editLines(current => current.map(line =>
       line.key === key ? { ...line, discount: value } : line)),
     setCashReceived: (value: number | string) => {
-      if (accountBlocked && value !== "") return;
-      try { if (!canTakeTender(scope, draft.commandId)) return; }
-      catch { setStorageFailed(true); return; }
-      setPrevious(undefined);
-      mutate(() => ({ cashText: typeof value === "string" ? moneyText(value) : value.toFixed(2) }));
+      if ((accountBlocked && value !== "") || !canEdit()) return;
+      // Publish this key before React compares the new draft with the other tabs.
+      // A transient mismatch disables the field and drops the remaining keystrokes.
+      const cashText = typeof value === "string" ? moneyText(value) : value.toFixed(2);
+      if (persistPayment({ cashText }) === "storage") setStorageFailed(true);
     },
     setCustomerId: (id?: string) => {
       if (!paymentCustomer && !paidCash && !locked) mutate(() => ({ customerId: id }));

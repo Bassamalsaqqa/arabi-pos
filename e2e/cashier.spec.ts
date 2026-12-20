@@ -1,4 +1,5 @@
 import { expect, test, type Page, type APIRequestContext } from "@playwright/test";
+import { shop, visit } from "./shop";
 import { checkTill } from "./till-layout";
 
 const sizes = [[320, 568], [360, 740], [390, 844], [412, 915], [600, 800], [768, 1024],
@@ -46,12 +47,30 @@ async function scan(page: Page, code = "000003") {
   await search.press("Enter");
 }
 
-for (const locale of ["ar", "en"]) {
+async function startCashier(request: APIRequestContext, page: Page, locale: "ar" | "en") {
+  const { owner, headers } = await shop(request, "blank");
+  const post = async (path: string, data: object) => {
+    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).data;
+  };
+  const username = "sara", password = "counter-user433";
+  await post("/users", { name: "سارة", username, role: "cashier", password });
+  await post("/products", { name: "Mineral Water", nameAr: "مياه معدنية", barcode: "000003", sku: "TILL-03", price: 3,
+    unit: "piece", trackStock: true, active: true, stockQty: 100 });
+  await post("/cash-sessions", { openingFloat: 0 });
+  const session = await post("/auth/login", { companyCode: owner.companyCode, username, password });
+  expect(session.user.role).toBe("cashier");
+  await visit(page, session.token, "/pos", locale);
+  await expect(page.getByRole("button", { name: /^(Mineral Water|مياه معدنية) / })).toBeVisible();
+}
+
+for (const locale of ["ar", "en"] as const) {
   test(`${locale} cashier sees items, controls and change at twelve counter sizes`, async ({ page, request }) => {
     test.setTimeout(100_000);
     const requests: string[] = [];
     page.on("request", r => requests.push(r.url()));
-    await till(request, page, locale);
+    await startCashier(request, page, locale);
     await scan(page, "٠٠٠٠٠٣");
     await expect(page.getByTestId("ticket-lines")).toContainText(locale === "ar" ? "مياه معدنية" : "Mineral Water");
     expect(requests.some(url => /\/(reports\/|customers\b|products\/find-by-code|stats\b)/.test(url))).toBe(false);
@@ -224,4 +243,25 @@ test("one recorded payment cannot be reused in a second tab", async ({ page, req
   const stock = await request.get(base + "/products/find-by-code?code=000003", { headers });
   expect((await stock.json()).data.stockQty).toBe(water.stockQty - 1);
   await other.close();
+});
+
+test("cashier keeps the decimal, cents and focus from the first key through a reload", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await startCashier(request, page, "ar");
+  await scan(page);
+  const cash = page.locator("#cash-received");
+  await expect(cash).toBeEnabled();
+  for (const amount of ["0.01", "1.05", "10.00", "105.90"]) {
+    await cash.fill("");
+    let typed = "";
+    for (const key of amount) {
+      typed += key;
+      await page.keyboard.press(key);
+      await expect(cash).toBeFocused();
+      await expect(cash).toHaveValue(typed);
+    }
+    await page.reload();
+    await expect(cash).toHaveValue(amount);
+  }
+  await expect(page.getByTestId("change-due")).toContainText("102.90");
 });
