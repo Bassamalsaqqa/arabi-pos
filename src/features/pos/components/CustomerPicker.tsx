@@ -5,6 +5,7 @@ import { api } from "@/services/api";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { toWesternDigits } from "@/utils/digits";
 import { useMoney } from "@/hooks/useMoney";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,9 +23,13 @@ export function TicketAccountWarning({ cart }: { cart: PosCart }) {
   </p>;
 }
 
+export function CustomerCode({ id }: { id: string }) {
+  return <bdi dir="ltr" className="num shrink-0 text-sm font-semibold">#{id.slice(-6).toUpperCase()}</bdi>;
+}
+
 export function CustomerPicker({ customer, onChange, locked }: {
   customer?: Customer | null;
-  onChange: (customer?: Customer) => void;
+  onChange: (customer?: Pick<Customer, "id">) => void;
   locked?: boolean;
 }) {
   const { t, locale } = useI18n();
@@ -32,18 +37,26 @@ export function CustomerPicker({ customer, onChange, locked }: {
   const money = useMoney();
   const id = useId();
   const [draft, setDraft] = useState("");
-  const search = useDebouncedValue(draft.trim());
+  const [cursors, setCursors] = useState<string[]>([]);
+  const cursor = cursors[cursors.length - 1];
+  const term = toWesternDigits(draft.trim());
+  const search = useDebouncedValue(term);
   const query = useQuery({
-    queryKey: ["customers", "picker", store?.id, search],
-    queryFn: () => api.customerDebts.listCustomers({ picker: true, search }),
-    enabled: !customer && !locked && !!store?.id,
+    queryKey: ["customers", "picker", store?.id, search, cursor],
+    queryFn: ({ signal }) => api.customerDebts.pickerPage(search, cursor, signal),
+    enabled: !customer && !locked && !!store?.id && search === term,
+    gcTime: 0,
   });
+  const next = query.data?.nextCursor;
   if (customer) return (
     <div className="rounded-xl border bg-muted/30 p-3">
       <div className="flex items-center gap-2">
         <Check className="size-4 text-primary" />
         <div className="min-w-0 flex-1 break-words">
-          <strong>{customer.name}</strong>
+          <div className="flex flex-wrap items-center gap-x-2">
+            <strong className="[overflow-wrap:anywhere]">{customer.name}</strong>
+            <CustomerCode id={customer.id} />
+          </div>
           {customer.phone && <bdi dir="ltr" className="num block text-sm text-muted-foreground">{customer.phone}</bdi>}
         </div>
         {!locked && <Button variant="outline" size="sm" onClick={() => onChange()}>{t("common.edit")}</Button>}
@@ -60,16 +73,30 @@ export function CustomerPicker({ customer, onChange, locked }: {
       <Label htmlFor={id}>{t("pos.selectCustomer")}</Label>
       <div className="relative">
         <Search className="pointer-events-none absolute start-3 top-3.5 size-4 text-muted-foreground" />
-        <Input id={id} value={draft} onChange={e => setDraft(e.target.value)} className="h-11 ps-9"
-          placeholder={locale === "ar" ? "الاسم أو رقم الهاتف" : "Name or phone number"} disabled={locked} />
+        <Input id={id} value={draft} onChange={e => { setDraft(e.target.value); setCursors([]); }} className="h-11 ps-9"
+          placeholder={locale === "ar" ? "الاسم أو الهاتف أو رمز العميل" : "Name, phone or customer code"} disabled={locked} />
       </div>
-      {query.isError ? <Button variant="outline" onClick={() => void query.refetch()}>{t("common.retry")}</Button>
-        : query.isPending || search !== draft.trim() ? <p role="status">{t("common.loading")}</p>
-        : <div className="max-h-36 divide-y overflow-y-auto rounded-lg border">
-          {query.data.map(c => <button key={c.id} type="button" className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-start text-sm hover:bg-muted focus-visible:bg-muted"
-            onClick={() => onChange(c)}>{c.name} <bdi className="num text-muted-foreground">{c.phone}</bdi></button>)}
-          {!query.data.length && <p className="p-2 text-sm">{t("common.empty")}</p>}
+      {search !== term || query.isPending ? <p role="status">{t("common.loading")}</p>
+        : query.isError ? <Button type="button" variant="outline" onClick={() => void query.refetch()}>{t("common.retry")}</Button>
+        : <div key={cursor} className="max-h-36 divide-y overflow-y-auto rounded-lg border">
+          {query.data.rows.map(c => <button key={c.id} type="button" className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-start text-sm hover:bg-muted focus-visible:bg-muted"
+            onClick={() => onChange(c)}>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <bdi>{c.name}</bdi>
+              {c.phone && <bdi dir="ltr" className="num block text-muted-foreground">{c.phone}</bdi>}
+            </span>
+            <CustomerCode id={c.id} />
+          </button>)}
+          {!query.data.rows.length && <p role="status" className="p-2 text-sm">{t("common.empty")}</p>}
         </div>}
+      {search === term && (cursor || next) && <div className="flex justify-between gap-2">
+        <Button type="button" variant="outline" disabled={!cursor} onClick={() => setCursors(cursors.slice(0, -1))}>
+          {locale === "ar" ? "السابق" : "Previous"}
+        </Button>
+        <Button type="button" variant="outline" disabled={!next} onClick={() => next && setCursors([...cursors, next])}>
+          {locale === "ar" ? "التالي" : "Next"}
+        </Button>
+      </div>}
     </div>
   );
 }

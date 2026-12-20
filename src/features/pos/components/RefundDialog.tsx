@@ -13,12 +13,13 @@ import { useMoney } from "@/hooks/useMoney";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/services/api";
 import type { CreateRefundInput } from "@/services/api/orders";
-import type { Customer, Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
+import type { Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { receiptCustomer } from "../utils/receipt";
 import { fitsReturnQuantity, formatQuantity, readQuantity } from "@/utils/numbers";
 import { unconfirmed } from "../types";
 import { TerminalConfirmation } from "./TerminalConfirmation";
+import { useTicketCustomer } from "../hooks/useTicketCustomer";
 import { CustomerPicker } from "./CustomerPicker";
 
 interface RefundDialogProps {
@@ -50,7 +51,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   const [reasonCode, setReasonCode] = useState<ReturnReasonCode>("changed_mind");
   const [mode, setMode] = useState<ReturnMode>("refund");
   const [replacement, setReplacement] = useState<Pick<Order, "id" | "receiptNumber" | "total">>();
-  const [customer, setCustomer] = useState<Customer>();
+  const [customerId, setCustomerId] = useState<string>();
   const [terminal, setTerminal] = useState({ ...unconfirmed, quoteId: "" });
   const [receiptSearch, setReceiptSearch] = useState("");
   const search = useDebouncedValue(receiptSearch.trim());
@@ -76,6 +77,8 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   }), [order, returned.data, drafts]);
   const detail = useDebouncedValue(reason.trim());
   const needsCustomer = method === "store_credit" && !order.customerId;
+  const account = useTicketCustomer(needsCustomer ? customerId : undefined);
+  const customer = account.isSuccess && !account.isFetching && account.data?.id === customerId ? account.data : null;
   const input = useMemo<CreateRefundInput | null>(() => {
     if (!sessionId || !cashierId || !returned.isSuccess || returned.isFetching || rows.some(row => row.invalid)
       || (mode === "exchange" && !replacement) || (needsCustomer && !customer)) return null;
@@ -183,7 +186,13 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
               </Select>
             </div>
           </div>
-          {needsCustomer && <CustomerPicker customer={customer} onChange={setCustomer} />}
+          {needsCustomer && (customerId && !customer
+            ? account.isFetching || account.isPending ? <p role="status">{t("common.loading")}</p>
+              : <div role="alert" className="space-y-2 text-sm">
+                <p>{t("pos.checkCredit")}</p>
+                <Button type="button" variant="outline" onClick={() => setCustomerId(undefined)}>{t("pos.selectCustomer")}</Button>
+              </div>
+            : <CustomerPicker customer={customer} onChange={c => setCustomerId(c?.id)} />)}
           <div className="space-y-1">
             <Label htmlFor="refund-note">{t("orders.refundDialog.reason")}</Label>
             <Textarea id="refund-note" className="min-h-14" rows={2} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />

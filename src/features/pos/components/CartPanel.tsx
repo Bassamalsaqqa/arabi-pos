@@ -15,7 +15,7 @@ import type { PosCart } from "../hooks/usePosCart";
 import type { CartLine } from "../types";
 import { NumericKeypad } from "./NumericKeypad";
 import { DiscountDialog } from "./DiscountDialog";
-import { TicketAccountWarning } from "./CustomerPicker";
+import { CustomerCode, TicketAccountWarning } from "./CustomerPicker";
 import { PaymentDialog } from "./PaymentDialog";
 
 interface CartPanelProps {
@@ -129,6 +129,7 @@ export function CartPanel({ cart, busy, acceptTender, cardApproval, heldCount, c
         {cart.customerId && <div className="sticky bottom-0 flex items-center gap-2 border-t bg-background px-3 py-1 text-sm">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 break-words font-medium">
             <bdi>{cart.customer.data?.name ?? t("pos.selectCustomer")}</bdi>
+            <CustomerCode id={cart.customerId} />
             {cart.customer.data?.phone && <bdi dir="ltr" className="num text-muted-foreground">{cart.customer.data.phone}</bdi>}
           </div>
           {!locked && <Button variant="ghost" className="min-h-11" onClick={() => cart.setCustomerId()}>{t("pos.detachCustomer")}</Button>}

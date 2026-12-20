@@ -23,22 +23,37 @@ class CustomerController extends Controller
     {
         $request->validate(['search' => ['nullable', 'string', 'max:180'], 'id' => ['nullable', 'string']]);
         $query = $store->customers();
-        if (! $request->boolean('includeArchived')) {
+        $picker = $request->boolean('picker');
+        if ($picker) {
+            abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        }
+        if ($picker || ! $request->boolean('includeArchived')) {
             $query->where('active', true);
         }
         if ($request->filled('id')) {
             $query->whereKey($request->string('id')->toString());
         }
         if (($search = trim((string) $request->query('search'))) !== '') {
-            $query->where(fn (Builder $builder) => $builder
-                ->where('name', 'like', "%{$search}%")
-                ->orWhere('phone', 'like', "%{$search}%")
-                ->orWhere('email', 'like', "%{$search}%"));
+            $query->where(function (Builder $builder) use ($search, $picker) {
+                $builder->where('name', 'like', "%{$search}%")->orWhere('phone', 'like', "%{$search}%");
+                if ($picker) {
+                    $builder->orWhereRaw('upper(substr(id, -6)) = ?', [strtoupper(ltrim($search, '#'))]);
+                } else {
+                    $builder->orWhere('email', 'like', "%{$search}%");
+                }
+            });
         }
         $query->orderBy('name')->orderBy('id');
-        if ($request->boolean('picker')) {
-            abort_unless($request->user()->tokenCan('pos.sell'), 403);
-            $customers = $query->where('active', true)->limit(20)->get([
+        if ($picker && $request->boolean('page')) {
+            $page = $query->cursorPaginate(20, ['id', 'name', 'phone'], 'cursor', PageCursor::read($request, 'name', 'id'));
+
+            return response()->json(['data' => [
+                'rows' => $page->getCollection()->map(fn (Customer $customer) => $customer->only('id', 'name', 'phone'))->values(),
+                'nextCursor' => $page->nextCursor()?->encode(),
+            ]]);
+        }
+        if ($picker) {
+            $customers = $query->limit(20)->get([
                 'id', 'store_id', 'name', 'phone', 'active', 'credit_limit', 'payment_terms_days', 'total_debt', 'store_credit_balance',
             ]);
         } elseif ($request->boolean('page')) {

@@ -21,17 +21,37 @@ function customerFields(data: CustomerInput, customer?: Customer) {
   return { name, phone, email, address, note, creditLimit, paymentTermsDays };
 }
 
+function pickerMatches(search: string, id?: string) {
+  const storeId = getCurrentStoreId();
+  const term = search.trim().toLowerCase();
+  const code = term.replace(/^#+/, "");
+  return customers.filter(c => c.storeId === storeId && c.active && (!id || c.id === id) &&
+    (!term || c.name.toLowerCase().includes(term) || c.phone?.toLowerCase().includes(term) || c.id.slice(-6).toLowerCase() === code))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
 export const customerDebtsApi = {
+  pickerPage: (search: string, cursor?: string) => {
+    const matches = pickerMatches(search);
+    const start = Number(cursor ?? 0);
+    const rows = matches.slice(start, start + 20).map(({ id, name, phone }) => ({ id, name, phone }));
+    return ok({ rows, nextCursor: matches.length > start + 20 ? String(start + 20) : null });
+  },
   page: async ({ search, includeArchived, cursor }: { search: string; includeArchived: boolean; cursor?: string }): Promise<PageResult<Customer>> => {
     const customers = await customerDebtsApi.listCustomers({ search, includeArchived });
     const start = Number(cursor ?? 0);
     return { rows: customers.slice(start, start + 40), nextCursor: customers.length > start + 40 ? String(start + 40) : null };
   },
-  listCustomers: (options?: { search?: string; includeArchived?: boolean; picker?: boolean; id?: string }) => ok<Customer[]>(customers.filter((c) => {
+  listCustomers: (options?: { search?: string; includeArchived?: boolean; picker?: boolean; id?: string }) => {
+    if (options?.picker) return ok<Customer[]>(pickerMatches(options.search ?? "", options.id).slice(0, 20)
+      .map(({ id, storeId, name, phone, active, creditLimit, paymentTermsDays, totalDebt, storeCreditBalance }) =>
+        ({ id, storeId, name, phone, active, creditLimit, paymentTermsDays, totalDebt, storeCreditBalance })));
     const search = options?.search?.toLocaleLowerCase();
-    return c.storeId === getCurrentStoreId() && (!options?.id || options.id === c.id) && (options?.includeArchived || c.active) &&
-      (!search || [c.name, c.phone, c.email].some((value) => value?.toLocaleLowerCase().includes(search)));
-  }).slice(0, options?.picker ? 20 : undefined).map((c) => ({ ...c, aging: options?.picker ? undefined : mockAging(c.id) }))),
+    return ok<Customer[]>(customers.filter((c) =>
+      c.storeId === getCurrentStoreId() && (!options?.id || options.id === c.id) && (options?.includeArchived || c.active) &&
+      (!search || [c.name, c.phone, c.email].some((value) => value?.toLocaleLowerCase().includes(search)))
+    ).map((c) => ({ ...c, aging: mockAging(c.id) })));
+  },
   createCustomer: (data: CustomerInput) => {
     const c: Customer = { ...customerFields(data), id: uid("cu"), storeId: getCurrentStoreId(), totalDebt: 0, storeCreditBalance: 0, active: true };
     customers.push(c);

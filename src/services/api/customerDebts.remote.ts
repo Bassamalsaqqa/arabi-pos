@@ -3,6 +3,11 @@ import type { Customer, CustomerAccount, CustomerDebt, CustomerInput, CustomerPa
 import { apiRequest } from "@/services/http";
 
 export const remoteCustomerDebtsApi = {
+  pickerPage: (search: string, cursor?: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ picker: "1", page: "1", search });
+    if (cursor) query.set("cursor", cursor);
+    return apiRequest<PageResult<Pick<Customer, "id" | "name" | "phone">>>("customers?" + query, { auth: "merchant", signal });
+  },
   page: ({ search, includeArchived, cursor }: { search: string; includeArchived: boolean; cursor?: string }) => {
     const query = new URLSearchParams({ page: "1", search, includeArchived: includeArchived ? "1" : "0" });
     if (cursor) query.set("cursor", cursor);
