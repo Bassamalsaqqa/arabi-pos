@@ -31,7 +31,7 @@ export function MatchBill({ order, receipt, onCancel, onSaved }: PurchaseEdit & 
       expectedRevision: order.revision, invoiceNumber, amount: receipt.netAmount, billId: bill?.id, billDueDate: bill ? undefined : dueDate || undefined,
     }), onSaved);
   return <>
-    <PageHeader title={t("purchase.linkBill")} subtitle={order.supplierName + " · " + order.orderNumber} />
+    <PageHeader title={t("purchase.linkBill")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} />
     <fieldset disabled={save.isPending} className="grid min-w-0 gap-4 text-sm">
       {!invoices.isSuccess ? <QueryState query={invoices} /> : <>
         {!!matching?.length && <label className="grid min-w-0 gap-1">{t("purchase.linkExisting")}

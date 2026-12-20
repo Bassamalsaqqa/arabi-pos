@@ -95,8 +95,8 @@ const App = () => (
                   <Route path="/settings" element={<Protected ability="settings.manage"><SettingsPage /></Protected>} />
                   <Route path="/users" element={<Protected ability="users.manage"><UsersPage /></Protected>} />
                   <Route path="/stock-counts" element={<Protected ability="inventory.read"><StockCountsPage /></Protected>} />
-                  <Route path="/purchase-orders" element={<Protected ability="inventory.read"><PurchaseOrdersPage /></Protected>} />
-                  <Route path="/inventory-transfers" element={<Protected ability="inventory.read"><InventoryTransfersPage /></Protected>} />
+                  <Route path="/purchase-orders" element={<Protected ability="inventory.adjust"><PurchaseOrdersPage /></Protected>} />
+                  <Route path="/inventory-transfers" element={<Protected ability="inventory.adjust"><InventoryTransfersPage /></Protected>} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
                 </Suspense>

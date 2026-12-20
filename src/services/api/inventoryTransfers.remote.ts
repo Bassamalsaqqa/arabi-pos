@@ -1,43 +1,21 @@
-import type { InventoryTransfer } from "@/types";
+import type { InventoryTransfer, InventoryTransferDraftInput, InventoryTransferReceiptInput, InventoryTransferSummary, PageResult, TransferResolutionInput } from "@/types";
 import { apiRequest } from "@/services/http";
-import { createClientId } from "@/utils/runtime";
+import { postDocument } from "@/services/documentPost";
 
-export type InventoryTransferDraftInput = {
-  destinationStoreId: string;
-  note?: string;
-  items: Array<{ productId: string; quantity: number }>;
-};
-
-export type InventoryTransferReceiptInput = {
-  note?: string;
-  items: Array<{ itemId: string; quantity: number }>;
-};
-
-const receiptKeys = new Map<string, string>();
-function receiptKey(id: string, data: InventoryTransferReceiptInput) {
-  const fingerprint = JSON.stringify({ id, data });
-  const existing = receiptKeys.get(fingerprint);
-  if (existing) return existing;
-  const key = createClientId();
-  receiptKeys.set(fingerprint, key);
-  return key;
-}
+const path = (id: string) => "inventory-transfers/" + id;
 
 export const remoteInventoryTransfersApi = {
-  list: () => apiRequest<InventoryTransfer[]>("inventory-transfers", { auth: "merchant" }),
-  create: (data: InventoryTransferDraftInput) =>
-    apiRequest<InventoryTransfer>("inventory-transfers", { method: "POST", body: data, auth: "merchant" }),
-  update: (id: string, data: InventoryTransferDraftInput) =>
-    apiRequest<InventoryTransfer>(`inventory-transfers/${id}`, { method: "PATCH", body: data, auth: "merchant" }),
-  send: (id: string) =>
-    apiRequest<InventoryTransfer>(`inventory-transfers/${id}/send`, { method: "POST", auth: "merchant" }),
-  cancel: (id: string) =>
-    apiRequest<InventoryTransfer>(`inventory-transfers/${id}/cancel`, { method: "POST", auth: "merchant" }),
-  receive: (id: string, data: InventoryTransferReceiptInput) =>
-    apiRequest<InventoryTransfer>(`inventory-transfers/${id}/receipts`, {
-      method: "POST",
-      body: data,
-      auth: "merchant",
-      headers: { "Idempotency-Key": receiptKey(id, data) },
-    }),
+  page: (cursor?: string) => apiRequest<PageResult<InventoryTransferSummary>>("inventory-transfers?summary=1" +
+    (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), { auth: "merchant" }),
+  get: (id: string) => apiRequest<InventoryTransfer>(path(id), { auth: "merchant" }),
+  create: (data: InventoryTransferDraftInput) => postDocument<InventoryTransfer>("inventory-transfers", data),
+  update: (id: string, data: InventoryTransferDraftInput) => postDocument<InventoryTransfer>(path(id), data, undefined, "PATCH"),
+  send: (id: string, expectedRevision: number) => apiRequest<InventoryTransfer>(path(id) + "/send", {
+    method: "POST", body: { expectedRevision }, auth: "merchant",
+  }),
+  cancel: (id: string, expectedRevision: number, reason: string) => apiRequest<InventoryTransfer>(path(id) + "/cancel", {
+    method: "POST", body: { expectedRevision, reason }, auth: "merchant",
+  }),
+  receive: (id: string, data: InventoryTransferReceiptInput) => postDocument<InventoryTransfer>(path(id) + "/receipts", data),
+  resolve: (id: string, data: TransferResolutionInput) => postDocument<InventoryTransfer>(path(id) + "/resolutions", data),
 };

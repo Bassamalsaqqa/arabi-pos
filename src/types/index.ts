@@ -270,7 +270,7 @@ export interface Product {
   recipe?: RecipeIngredient[];
 }
 
-export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return" | "transfer_out" | "transfer_in";
+export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return" | "transfer_out" | "transfer_in" | "transfer_return";
 
 export interface StockMovement {
   productNameAr?: string;
@@ -769,7 +769,7 @@ export interface SupplierReturnInput {
   items: { itemId: ID; receiptItemId: ID; quantity: number }[];
 }
 
-export type InventoryTransferStatus = "draft" | "sent" | "partially_received" | "received" | "cancelled";
+export type InventoryTransferStatus = "draft" | "sent" | "partially_received" | "received" | "resolved" | "cancelled";
 export interface InventoryTransferItem {
   id: ID;
   sourceProductId: ID;
@@ -783,6 +783,13 @@ export interface InventoryTransferItem {
   sentQuantity: number;
   receivedQuantity: number;
   destinationMatched: boolean;
+  productNameAr?: string;
+  inTransitQuantity: number;
+  receivableQuantity: number;
+  rejectedQuantity: number;
+  returnedQuantity: number;
+  damagedQuantity: number;
+  missingQuantity: number;
 }
 export interface InventoryTransferReceipt {
   id: ID;
@@ -790,7 +797,34 @@ export interface InventoryTransferReceipt {
   note?: string;
   items: Array<{ itemId: ID; destinationProductId: ID; quantity: number }>;
 }
-export interface InventoryTransfer {
+export type TransferDecision = "rejected" | "returned" | "missing" | "damaged";
+
+export interface TransferResolutionInput {
+  expectedRevision: number;
+  itemId: ID;
+  quantity: number;
+  action: TransferDecision;
+  fromRejected?: boolean;
+  reason: string;
+}
+
+export interface InventoryTransferDraftInput {
+  destinationStoreId: ID;
+  expectedRevision?: number;
+  note?: string;
+  items: Array<{ productId: ID; quantity: number }>;
+}
+
+export interface InventoryTransferReceiptInput {
+  expectedRevision: number;
+  note?: string;
+  items: Array<{ itemId: ID; quantity: number }>;
+}
+
+export interface InventoryTransferSummary {
+  revision: number;
+  sourceStoreNameAr?: string;
+  destinationStoreNameAr?: string;
   id: ID;
   transferNumber: string;
   sourceStoreId: ID;
@@ -804,6 +838,10 @@ export interface InventoryTransfer {
   sentAt?: ISODate;
   receivedAt?: ISODate;
   cancelledAt?: ISODate;
+}
+
+export interface InventoryTransfer extends InventoryTransferSummary {
+  resolutions: Array<Omit<TransferResolutionInput, "expectedRevision"> & { id: ID; storeId: ID; createdAt: ISODate }>;
   items: InventoryTransferItem[];
   receipts: InventoryTransferReceipt[];
 }

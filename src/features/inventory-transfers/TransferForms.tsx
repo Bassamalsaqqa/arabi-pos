@@ -1,0 +1,123 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Trash2 } from "lucide-react";
+import { useAuth } from "@/app/AuthProvider";
+import { AmountInput } from "@/components/AmountInput";
+import { DocumentBar } from "@/components/DocumentBar";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
+import { StockPicker } from "@/components/StockPicker";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { useDocumentSave } from "@/hooks/useDocumentSave";
+import { useI18n } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import type { InventoryTransfer, Store } from "@/types";
+import { catalogName } from "@/utils/catalog";
+import { formatQuantity } from "@/utils/numbers";
+import { branch, itemName, transferError, validateUnits, type EditTransfer } from "./transfer";
+
+type Draft = Omit<EditTransfer, "transfer"> & { transfer?: InventoryTransfer; stores: Store[] };
+
+export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
+  const { locale, t } = useI18n();
+  const { selectedStore } = useAuth();
+  const products = useQuery({
+    queryKey: ["products", "transfers", selectedStore?.id], queryFn: () => api.products.list({ active: "active" }),
+  });
+  const [destination, setDestination] = useState(transfer?.destinationStoreId ?? "");
+  const [note, setNote] = useState(transfer?.note ?? "");
+  const [lines, setLines] = useState(() => transfer?.items.map(item => ({
+    id: item.sourceProductId, label: itemName(item, locale), text: String(item.requestedQuantity),
+  })) ?? []);
+  const lookup = new Map(products.data?.map(product => [product.id, product]));
+  const rows = lines.map(line => {
+    const product = lookup.get(line.id);
+    const available = product?.trackStock ? product.stockQty ?? 0 : 0;
+    const quantity = validateUnits(line.text, available, product?.unit);
+    return { ...line, product, available, quantity, name: product ? catalogName(product, locale) : line.label };
+  });
+  const items = rows.flatMap(row => row.quantity ? [{ productId: row.id, quantity: row.quantity }] : []);
+  const valid = items.length > 0 && items.length === rows.length && stores.some(s => s.id === destination);
+  const save = useDocumentSave(() => {
+    const data = { destinationStoreId: destination, note: note.trim() || undefined, items };
+    return transfer ? api.inventoryTransfers.update(transfer.id, { ...data, expectedRevision: transfer.revision }) : api.inventoryTransfers.create(data);
+  }, onSaved);
+  return <>
+    <PageHeader title={transfer?.transferNumber ?? t("transfer.new")} divider={false} />
+    <fieldset disabled={save.isPending} className="min-w-0 space-y-4">
+      <div className="grid gap-3 text-sm sm:grid-cols-2">
+        <label className="min-w-0">{t("transfer.destination")}
+          <NativeSelect value={destination} onChange={e => setDestination(e.target.value)}>
+            <option value="">{t("transfer.choose")}</option>
+            {stores.map(store => <option key={store.id} value={store.id}>{catalogName(store, locale)}</option>)}
+          </NativeSelect>
+        </label>
+        <label>{t("common.note")}<Input value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
+      </div>
+      {!stores.length && <p role="status">{t("transfer.branches")}</p>}
+      {products.isPending || products.isError ? <QueryState query={products} /> : <>
+        {rows.length < 200 ? <StockPicker products={products.data} chosen={lines.map(line => line.id)}
+          onPick={p => setLines(list => [...list, { id: p.id, text: "1", label: catalogName(p, locale) }])} />
+          : <p role="status">{t("transfer.max")}</p>}
+        <ul className="surface-panel divide-y">{rows.map(row => <li key={row.id} className="flex min-w-0 flex-wrap items-center gap-3 p-3">
+          <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+            <bdi className="block font-semibold">{row.name}</bdi>
+            <span className="text-sm text-muted-foreground">{t("transfer.available")} <bdi>{formatQuantity(row.available, row.product?.unit, locale)}</bdi></span>
+          </div>
+          <label className="flex min-w-0 items-center gap-2 text-sm">{t("common.quantity")} · {t(`products.unit.${row.product?.unit ?? "piece"}`)}
+            <AmountInput quantity wrapperClassName="w-24" value={row.text} aria-label={t("common.quantity") + " " + row.name}
+              onValueChange={text => setLines(list => list.map(line => line.id === row.id ? { ...line, text } : line))} aria-invalid={!row.quantity} />
+          </label>
+          <Button size="icon" variant="ghost" aria-label={t("stock.remove") + " " + row.name}
+            onClick={() => setLines(list => list.filter(line => line.id !== row.id))}><Trash2 /></Button>
+          {!row.quantity && <p role="alert" className="w-full text-sm text-destructive">{t("transfer.invalid")}</p>}
+        </li>)}</ul>
+      </>}
+    </fieldset>
+    <DocumentBar onCancel={onCancel} label={t("purchase.save")} disabled={!valid || products.isError}
+      busy={save.isPending} onConfirm={() => save.mutate()} error={save.error ? t(transferError(save.error)) : undefined} />
+  </>;
+}
+
+export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
+  const { t, locale } = useI18n();
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const rows = transfer.items.filter(item => item.receivableQuantity > 0).map(item => {
+    const text = amounts[item.id] ?? "";
+    return { item, name: itemName(item, locale), text, quantity: text ? validateUnits(text, item.receivableQuantity, item.unit) : 0 };
+  });
+  const items = rows.flatMap(row => row.quantity ? [{ itemId: row.item.id, quantity: row.quantity }] : []);
+  const save = useDocumentSave(() => api.inventoryTransfers.receive(transfer.id, {
+    expectedRevision: transfer.revision, items, note: note.trim() || undefined,
+  }), onSaved);
+  return <>
+    <PageHeader title={t("transfer.receive")} subtitle={<><bdi>{branch(transfer, locale)}</bdi> · <bdi>{transfer.transferNumber}</bdi></>} divider={false} />
+    <fieldset className="min-w-0 space-y-4" disabled={save.isPending}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">{t("transfer.counted")}</p>
+        <Button variant="outline" onClick={() => setAmounts(Object.fromEntries(rows.map(({ item }) => [item.id, String(item.receivableQuantity)])))}>
+          {t("purchase.fill")}
+        </Button>
+      </div>
+      <ul className="surface-panel divide-y">
+        {rows.map(({ item, text, name, quantity }) => <li key={item.id} className="flex flex-wrap items-center gap-3 p-3">
+          <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+            <bdi className="block font-semibold">{name}</bdi>
+            <span className="text-sm text-muted-foreground">{t("transfer.remaining")} <bdi>{formatQuantity(item.receivableQuantity, item.unit, locale)}</bdi></span>
+          </div>
+          <label className="flex items-center gap-2 text-sm">{t("transfer.received")} · {t(`products.unit.${item.unit}`)}
+            <AmountInput quantity wrapperClassName="w-28" placeholder="0" value={text} aria-label={t("transfer.received") + " " + name}
+              onValueChange={value => setAmounts(current => ({ ...current, [item.id]: value }))} aria-invalid={quantity == null} />
+          </label>
+          {quantity == null && <p role="alert" className="w-full text-sm text-destructive">{t("transfer.invalid")}</p>}
+        </li>)}
+      </ul>
+      <label className="block text-sm">{t("common.note")}<Input value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
+    </fieldset>
+    <DocumentBar onCancel={onCancel} label={t("purchase.receiving")} disabled={!items.length || rows.some(row => row.quantity == null)}
+      busy={save.isPending} onConfirm={() => save.mutate()} error={save.error ? t(transferError(save.error)) : undefined} />
+  </>;
+}

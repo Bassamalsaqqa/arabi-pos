@@ -48,7 +48,7 @@ export function ReceivePurchase({ order, onCancel, onSaved }: PurchaseEdit) {
       billDueDate: createBill && dueDate ? dueDate : undefined, note: note.trim() || undefined }), onSaved);
   const update = (item: Draft, patch: Partial<Draft>) => setRows(current => current.map(row => row === item ? { ...row, ...patch } : row));
   return <>
-    <PageHeader title={t("purchase.receive")} subtitle={order.supplierName + " · " + order.orderNumber} divider={false} />
+    <PageHeader title={t("purchase.receive")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} divider={false} />
     <fieldset disabled={save.isPending} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-prose text-sm text-muted-foreground">{t("purchase.partialHint")}</p>

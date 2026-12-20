@@ -32,7 +32,7 @@ export function ReturnPurchase({ order, receipt, onCancel, onSaved }: PurchaseEd
   const applied = Math.min(total, due);
   const save = useDocumentSave(() => api.purchaseOrders.createReturn(order.id, { items, reason: reason.trim(), expectedAmount: total / 100, expectedRevision: order.revision }), onSaved);
   return <>
-    <PageHeader title={t("purchase.return")} subtitle={order.supplierName + " · " + (receipt.supplierInvoiceNumber || order.orderNumber)} divider={false} />
+    <PageHeader title={t("purchase.return")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{receipt.supplierInvoiceNumber || order.orderNumber}</bdi></>} divider={false} />
     <fieldset className="min-w-0 space-y-4" disabled={save.isPending}>
       <ul className="surface-panel divide-y">{rows.map(({ source, item, draft, cents }) => {
         const name = productName(item, locale);

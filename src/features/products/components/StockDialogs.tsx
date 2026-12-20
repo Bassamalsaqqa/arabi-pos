@@ -27,6 +27,7 @@ const reasonKeys: Record<StockMovementReason, TranslationKey> = {
   supplier_return: "catalog.vendor",
   transfer_out: "catalog.outbound",
   transfer_in: "catalog.inbound",
+  transfer_return: "transfer.returned",
 };
 
 function movementKey(row: StockMovement): TranslationKey {
