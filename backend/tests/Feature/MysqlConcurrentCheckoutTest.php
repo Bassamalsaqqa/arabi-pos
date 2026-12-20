@@ -329,6 +329,90 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertSame(1, BusinessAuditLog::where('action', 'staff.updated')->count());
     }
 
+    public function test_waiting_receiver_reads_the_latest_resolution_even_from_an_older_transaction_snapshot(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MariaDB row-lock test.');
+        }
+        [$source,$user,,$product] = $this->fixture();
+        $destination = Store::create(['tenant_id' => $source->tenant_id, 'name' => 'Second', 'currency' => 'ILS']);
+        $user->stores()->attach($destination->id, ['role' => 'manager']);
+        $to = $product->replicate();
+        $to->fill(['store_id' => $destination->id, 'stock_qty' => 0, 'category_id' => null, 'sku' => '007'])->save();
+        $transfer = InventoryTransfer::create(['tenant_id' => $source->tenant_id, 'source_store_id' => $source->id, 'destination_store_id' => $destination->id,
+            'created_by_user_id' => $user->id, 'transfer_number' => 'TR-000001', 'status' => 'sent', 'revision' => 2, 'sent_at' => now()]);
+        $item = $transfer->items()->create(['source_product_id' => $product->id, 'destination_product_id' => $to->id,
+            'product_name' => 'Item', 'sku' => '007', 'unit' => 'piece', 'requested_quantity' => 10, 'sent_quantity' => 10]);
+
+        $token = $user->createToken('receive', ['inventory.adjust', 'store:'.$destination->id])->plainTextToken;
+        $sender = function () use ($source, $transfer, $item, $user) {
+            $actor = User::findOrFail($user->id);
+            $actor->withAccessToken($actor->createToken('sender', ['inventory.adjust'])->accessToken->refresh());
+            $request = Request::create('/', 'POST', ['action' => 'returned', 'reason' => 'Back in stock', 'itemId' => $item->id,
+                'quantity' => 4, 'expectedRevision' => 2]);
+            $request->setUserResolver(fn () => $actor);
+            $request->headers->set('Idempotency-Key', 'return-four');
+
+            return app(InventoryTransferController::class)->resolve($request, $source, $transfer->id)->getStatusCode();
+        };
+        $receive = fn (int $count) => $this->withToken($token)->postJson('/api/v1/inventory-transfers/'.$transfer->id.'/receipts',
+            ['items' => [['itemId' => $item->id, 'quantity' => $count]]], ['Idempotency-Key' => 'box']);
+        DB::transaction(function () use ($sender, $transfer, $receive) {
+            // Give this connection a consistent snapshot before the other branch changes the transfer.
+            $this->assertEquals(0, $transfer->resolutions()->count());
+            $this->assertSame(201, Concurrency::driver('process')->run([$sender])[0]);
+            $receive(10)->assertUnprocessable();
+        });
+        $receive(6)->assertCreated();
+        $this->assertEquals(6, $to->refresh()->stock_qty);
+        $this->assertEquals(4, $transfer->resolutions()->sum('quantity'));
+        $this->assertSame('resolved', $transfer->refresh()->status);
+    }
+
+    public function test_lock_timeout_during_return_cannot_commit_a_partial_receipt(): void
+    {
+        if (config('database.default') !== 'mysql') {
+            $this->markTestSkipped('MariaDB row-lock test.');
+        }
+        [$store, $user, $session, $product] = $this->fixture();
+        $token = $user->createToken('register', ['pos.sell', 'pos.refund', 'store:'.$store->id])->plainTextToken;
+        $sale = $this->withToken($token)->postJson('/api/v1/orders', [
+            'cashSessionId' => $session->id, 'items' => [['productId' => $product->id, 'quantity' => 1]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10]],
+        ], ['Idempotency-Key' => 'sell'])->assertCreated()->json('data');
+        $refund = ['originalOrderId' => $sale['id'], 'cashSessionId' => $session->id,
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+            'refundMethod' => 'original', 'reasonCode' => 'wrong_item', 'mode' => 'refund'];
+        $refund['quoteId'] = $this->postJson('/api/v1/orders/refunds/quote', $refund)->assertOk()->json('data.quoteId');
+        config(['database.connections.till_lock' => config('database.connections.mysql')]);
+        $other = DB::connection('till_lock');
+        $other->beginTransaction();
+        $post = fn () => $this->postJson('/api/v1/orders/refunds', $refund, ['Idempotency-Key' => 'return']);
+        $writes = 0;
+        DB::listen(function ($event) use (&$writes) {
+            if (str_contains($event->sql, 'insert into `orders`')) {
+                $writes++;
+            }
+        });
+        try {
+            DB::statement('SET SESSION innodb_lock_wait_timeout = 1');
+            $other->table('products')->where('id', $product->id)->lockForUpdate()->first();
+            $post()->assertServerError();
+        } finally {
+            $other->rollBack();
+            DB::purge('till_lock');
+            DB::statement('SET SESSION innodb_lock_wait_timeout = DEFAULT');
+        }
+        $this->assertGreaterThan(0, $writes, 'The wait must occur after starting the receipt.');
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $post()->assertCreated();
+        $this->assertDatabaseCount('orders', 2);
+        $this->assertDatabaseCount('payments', 2);
+        $this->assertEquals(2, $product->fresh()->stock_qty);
+    }
+
     private function fixture(): array
     {
         $tenant = Tenant::create(['company_code' => 'race-shop', 'name' => 'Race', 'owner_name' => 'Owner', 'owner_email' => 'race@test.local', 'plan' => 'trial', 'status' => 'active']);

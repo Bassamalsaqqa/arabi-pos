@@ -33,7 +33,7 @@ final class TransferBalance
 
     public static function advance(InventoryTransfer $transfer): void
     {
-        $transfer->load('resolutions');
+        $transfer->load(['resolutions' => fn ($query) => $query->lockForUpdate()]);
         $balance = new self($transfer);
         $finished = $transfer->items->every(fn ($item) => $balance->line($item)['inTransit'] === 0);
         $transfer->update([

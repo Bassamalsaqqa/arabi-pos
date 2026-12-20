@@ -55,20 +55,16 @@ final class EnsureSubscriptionAccess
             $store->setRelation('tenant', $tenant);
             $access = SubscriptionAccess::for($tenant);
             if ($access['mode'] !== 'restricted') {
-                return $next($request);
+                return $this->dispatch($request, $next);
             }
 
             if ($this->recovery($request, $store, $path) || $this->replay($request, $store, $path)) {
-                return $next($request);
+                return $this->dispatch($request, $next);
             }
             if (in_array($path, self::SETTLEMENT, true) && $request->hasHeader('X-Settlement-Token')) {
                 $grant = app(ApprovalService::class)->authorize($request, $store, 'pos.settlement', true);
                 $request->attributes->set('settlement', $grant);
-                $response = $next($request);
-                if (! $response->isSuccessful()) {
-                    // So a rejected receipt rolls back the single-use grant and retains its field errors.
-                    throw new HttpResponseException($response);
-                }
+                $response = $this->dispatch($request, $next);
                 $id = $response instanceof JsonResponse ? data_get($response->getData(), 'data.id') : null;
                 abort_unless($id, 409);
                 BusinessAuditLog::create([
@@ -86,6 +82,18 @@ final class EnsureSubscriptionAccess
                 'message' => 'New trading is paused. Check pending receipts and close the shift.',
             ]], 409);
         }, 3);
+    }
+
+    private function dispatch(Request $request, Closure $next): Response
+    {
+        $response = $next($request);
+        if (! $response->isSuccessful()) {
+            // Laravel's router can render a lock timeout as a response before this transaction sees it.
+            // Re-throw so the whole write rolls back and a retry can start from a clean snapshot.
+            throw $response->exception ?? new HttpResponseException($response);
+        }
+
+        return $response;
     }
 
     private function recovery(Request $request, Store $store, string $path): bool

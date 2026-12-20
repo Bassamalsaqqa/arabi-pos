@@ -14,6 +14,7 @@ final class TransferStock
 
     public function receive(Store $destination, InventoryTransfer $transfer, User $user, array $data, string $key, string $hash): string
     {
+        $this->lockContents($transfer);
         $balance = new TransferBalance($transfer);
         $receipt = $transfer->receipts()->create([
             'destination_store_id' => $destination->id, 'received_by_user_id' => $user->id, 'idempotency_key' => $key, 'request_hash' => $hash,
@@ -50,6 +51,7 @@ final class TransferStock
         } else {
             abort_unless(in_array($action, ['rejected', 'damaged'], true) && ! $rejected, 403);
         }
+        $this->lockContents($transfer);
         $item = $transfer->items->firstWhere('id', $data['itemId']);
         $quantity = self::quantity($item, new TransferBalance($transfer), $data, $rejected);
         $event = $transfer->resolutions()->create([
@@ -67,6 +69,15 @@ final class TransferStock
         TransferBalance::advance($transfer);
 
         return $event->id;
+    }
+
+    private function lockContents(InventoryTransfer $transfer): void
+    {
+        // The other branch may have committed a resolution since our transaction began.
+        $transfer->load([
+            'items' => fn ($query) => $query->lockForUpdate(),
+            'resolutions' => fn ($query) => $query->lockForUpdate(),
+        ]);
     }
 
     private static function quantity(?InventoryTransferItem $item, TransferBalance $balance, array $data, bool $fromRejected = false): int

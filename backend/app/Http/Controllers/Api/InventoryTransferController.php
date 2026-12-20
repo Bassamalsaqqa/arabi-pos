@@ -146,7 +146,7 @@ class InventoryTransferController extends Controller
         $created = DB::transaction(function () use ($request, $store, $transferId, $key, $data, $hash) {
             $destination = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $transfer = $this->visible($destination)->where('destination_store_id', $destination->id)->whereKey($transferId)->lockForUpdate()->firstOrFail();
-            if ($prior = $transfer->receipts()->where('idempotency_key', $key)->first()) {
+            if ($prior = $transfer->receipts()->where('idempotency_key', $key)->lockForUpdate()->first()) {
                 Posting::assertRetry($prior->request_hash, $hash, $prior->received_by_user_id === $request->user()->id ? $data : null);
 
                 return false;
