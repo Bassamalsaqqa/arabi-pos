@@ -29,7 +29,7 @@ final class SalesTotals
         $payments = (clone $query)->join('payments as p', 'p.order_id', '=', 'o.id')->groupBy('p.method')
             ->selectRaw('p.method, SUM(p.amount * o.entry_sign) AS net,
                 SUM(CASE WHEN o.refund_of_order_id IS NULL AND o.entry_sign = 1 THEN p.amount ELSE 0 END) AS applied,
-                SUM(CASE WHEN o.refund_of_order_id IS NOT NULL THEN -p.amount WHEN o.entry_sign = -1 THEN p.amount ELSE 0 END) AS returned')
+                SUM(CASE WHEN o.refund_of_order_id IS NOT NULL THEN -p.amount ELSE 0 END) AS returned')
             ->get()->keyBy('method');
         $sales = Money::cents($row->sales ?? 0);
         $returned = Money::cents($row->returned ?? 0);

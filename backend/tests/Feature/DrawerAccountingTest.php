@@ -90,6 +90,12 @@ class DrawerAccountingTest extends TestCase
             $this->assertStringContainsString($row, $csv);
         }
         $this->assertStringContainsString('totalCredit,15.00', $this->getJson('/api/v1/reports/daily.csv?date='.$day)->assertOk()->json('data.content'));
+        foreach (['expense' => [7, 'Electricity'], 'collection' => [20, 'Sam'], 'supplier' => [10, 'Goods']] as $type => [$amount,$label]) {
+            $this->getJson('/api/v1/reports/entries?'.$range.'&type='.$type)->assertOk()
+                ->assertJsonCount(1, 'data.rows')->assertJsonPath('data.rows.0.amount', $amount)->assertJsonPath('data.rows.0.label', $label)
+                ->assertJsonPath('data.rows.0.method', 'cash')->assertJsonPath('data.nextCursor', null);
+        }
+        $this->getJson('/api/v1/reports/entries?'.$range.'&type=unrelated')->assertUnprocessable();
         $export = '/api/v1/reports/accountant.csv?'.$range;
         $file = $this->getJson($export)->assertOk()
             ->assertJsonPath("data.controlTotalsCents.ILS.$day.sale.cash", 4000)
@@ -171,6 +177,8 @@ class DrawerAccountingTest extends TestCase
         $this->postJson($reverse, $reason)->assertOk();
         $this->withHeader('Idempotency-Key', 'twice')->postJson($reverse, $reason)->assertUnprocessable();
         $this->getJson("/api/v1/cash-sessions/$session/stats")->assertJsonPath('data.expectedCash', 100)->assertJsonPath('data.collections', 0);
+        $documents = $this->getJson('/api/v1/reports/entries?type=collection')->assertOk()->assertJsonCount(2, 'data.rows')->json('data.rows');
+        $this->assertEqualsCanonicalizing([-12.45, 12.45], array_column($documents, 'amount'));
         $this->withHeader('Idempotency-Key', 'bank')->postJson($path.'/payments', ['method' => 'transfer', 'amount' => 10])->assertCreated();
         $this->getJson($path)->assertJsonPath('data.customer.totalDebt', 20)->assertJsonPath('data.customer.storeCreditBalance', 12)->assertJsonCount(4, 'data.movements');
         $this->assertDatabaseCount('orders', 0);
@@ -190,6 +198,11 @@ class DrawerAccountingTest extends TestCase
         $this->deleteJson("/api/v1/expenses/$id")->assertUnprocessable();
         $this->deleteJson("/api/v1/expenses/$id", ['reason' => 'Duplicate entry'])->assertOk();
         $this->deleteJson("/api/v1/expenses/$id", ['reason' => 'Duplicate entry'])->assertOk();
+        $documents = $this->getJson('/api/v1/reports/entries?type=expense')->assertOk()
+            ->assertJsonCount(2, 'data.rows')->json('data.rows');
+        $this->assertEqualsCanonicalizing([-12.45, 12.45], array_column($documents, 'amount'));
+        $this->assertCount(2, array_unique(array_column($documents, 'id')));
+        $this->getJson('/api/v1/reports/range')->assertJsonPath('data.summary.expenseCount', 2)->assertJsonPath('data.summary.expenseAmount', 0);
         $this->getJson('/api/v1/expenses?includeReversed=1')->assertJsonPath('data.0.reversalReason', 'Duplicate entry');
         $this->getJson("/api/v1/cash-sessions/$session/stats")->assertJsonPath('data.expenses', 0)->assertJsonPath('data.expectedCash', 100);
         $supplier = $store->suppliers()->create(['name' => 'Vendor']);

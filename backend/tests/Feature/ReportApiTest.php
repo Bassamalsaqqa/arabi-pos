@@ -113,7 +113,7 @@ class ReportApiTest extends TestCase
         $user = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Till', 'username' => 'cash', 'password' => 'password123', 'active' => true]);
         $user->stores()->attach($store->id, ['role' => 'cashier']);
         $token = $this->postJson('/api/v1/auth/login', ['companyCode' => 'reports', 'username' => 'cash', 'password' => 'password123'])->assertOk()->json('data.token');
-        foreach (['daily', 'range', 'daily.csv', 'range.csv', 'accountant.csv'] as $name) {
+        foreach (['daily', 'range', 'daily.csv', 'range.csv', 'accountant.csv', 'entries?type=expense'] as $name) {
             $this->withToken($token)->getJson('/api/v1/reports/'.$name)->assertForbidden();
         }
     }
@@ -187,11 +187,15 @@ class ReportApiTest extends TestCase
         $this->getJson('/api/v1/reports/range?'.$before)->assertOk()->assertJsonPath('data.summary.netSales', 10)->assertJsonPath('data.summary.voidAmount', 0);
         $this->getJson('/api/v1/reports/range?'.$after)->assertOk()->assertJsonPath('data.summary.netSales', -10)
             ->assertJsonPath('data.summary.voidAmount', 10)->assertJsonPath('data.summary.refundCount', 0)
-            ->assertJsonPath('data.summary.orderCount', 0)->assertJsonPath('data.summary.grossMargin', -6)
+            ->assertJsonPath('data.summary.cashReturned', 0)->assertJsonPath('data.summary.orderCount', 0)->assertJsonPath('data.summary.grossMargin', -6)
             ->assertJsonPath('data.payments.0.amount', -10)->assertJsonPath('data.products.0.sales', -10);
         $this->getJson('/api/v1/reports/range?from=2026-01-03&to=2026-01-04')->assertOk()->assertJsonPath('data.summary.netSales', 0)
             ->assertJsonPath('data.summary.voidAmount', 10)->assertJsonPath('data.summary.refundCount', 0);
-        $this->getJson('/api/v1/orders?page=true&kind=posted&'.$after)->assertJsonPath('data.control.matchedAmount', -10);
+        $this->getJson('/api/v1/orders?page=true&status=voided&'.$after)->assertOk()
+            ->assertJsonPath('data.control.matchedAmount', 10)->assertJsonPath('data.control.netSales', 0)
+            ->assertJsonPath('data.rows.0.postedAt', $start->addMinutes(10)->utc()->toISOString());
+        $this->getJson('/api/v1/orders?page=true&kind=posted&'.$after)->assertJsonPath('data.control.matchedAmount', -10)
+            ->assertJsonPath('data.rows.0.postedAt', $start->addMinutes(10)->utc()->toISOString());
         $this->getJson('/api/v1/orders?page=true&kind=sale&'.$before)->assertJsonPath('data.control.matchedAmount', 10);
         $this->getJson('/api/v1/cash-sessions/'.$session.'/stats')->assertJsonPath('data.expectedCash', 50);
         $this->travelBack();
@@ -250,6 +254,31 @@ class ReportApiTest extends TestCase
         $this->assertStringContainsString(',ILS,-2.00', $csv);
         $this->assertStringNotContainsString(',USD,', $csv);
         $this->assertStringContainsString(',ILS', $this->getJson('/api/v1/orders.csv')->assertOk()->json('data.content'));
+    }
+
+    public function test_entries_include_reversals_without_paging_another_branch_or_repeating_a_row(): void
+    {
+        [$token, $product] = $this->fixture();
+        $store = $product->store;
+        $other = Store::create(['tenant_id' => $store->tenant_id, 'name' => 'Other', 'currency' => 'ILS']);
+        $author = $store->users()->firstOrFail();
+        foreach (range(1, 43) as $index) {
+            $row = Expense::create(['created_by_user_id' => $author->id, 'category' => $index === 43 ? 'Other' : 'Postage', 'amount' => 1, 'payment_method' => 'cash', 'store_id' => $index === 43 ? $other->id : $store->id]);
+            $row->delete();
+        }
+        $entries = '/api/v1/reports/entries?type=expense';
+        $this->withToken($token)->getJson($entries.'&cursor=invalid')->assertUnprocessable();
+        $response = $this->getJson($entries)->assertOk()->assertJsonCount(40, 'data.rows')->json('data');
+        $all = $response['rows'];
+        foreach ([40, 4] as $size) {
+            $this->assertNotNull($response['nextCursor']);
+            $response = $this->getJson($entries.'&cursor='.$response['nextCursor'])->assertOk()->assertJsonCount($size, 'data.rows')->json('data');
+            $all = [...$all, ...$response['rows']];
+        }
+        $this->assertNull($response['nextCursor']);
+        $this->assertSame(['Postage'], array_unique(array_column($all, 'label')));
+        $this->assertCount(84, array_unique(array_column($all, 'id')));
+        $this->assertSame(0, array_sum(array_column($all, 'amount')));
     }
 
     public function test_explicit_csv_download_is_a_real_file_with_the_same_rows(): void

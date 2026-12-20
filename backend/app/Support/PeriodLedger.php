@@ -3,7 +3,9 @@
 namespace App\Support;
 
 use App\Models\Store;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\DB;
 
 /** Posting dates keep a later reversal from rewriting the original business day. */
@@ -52,21 +54,53 @@ final readonly class PeriodLedger
             ->whereBetween($reversed ? 'deleted_at' : 'created_at', $this->bounds);
     }
 
+    /** Signed as a contribution to the selected figure, just like amounts(). */
+    public function entries(string $type, ?Cursor $cursor): array
+    {
+        $source = match ($type) {
+            'expense' => $this->expenses()->selectRaw("id as entry_id, id as document_id, category as label, reference,
+                created_at as posted_at, payment_method as method, amount, 'expense' as kind")
+                ->unionAll($this->expenses(true)->selectRaw("id, id, category, reference, deleted_at, payment_method, -amount, 'expense_reversal'")),
+            'supplier' => $this->supplierPayments()->selectRaw("p.id as entry_id, b.id as document_id, b.supplier_name as label,
+                b.invoice_number as reference, p.paid_at as posted_at, p.method, p.amount, 'supplier' as kind"),
+            'collection' => $this->collections()->select('receipt_snapshot->customerName as label')
+                ->selectRaw("id as entry_id, customer_id as document_id, reference_number as reference, created_at as posted_at, method,
+                    CASE WHEN source = 'collection_reversal' THEN -amount ELSE amount END as amount,
+                    COALESCE(source, 'collection') as kind"),
+        };
+        $page = DB::query()->fromSub($source, 'entries')->orderByDesc('posted_at')->orderByDesc('entry_id')->orderBy('kind')
+            ->cursorPaginate(40, ['*'], 'cursor', $cursor);
+
+        return [
+            'rows' => $page->getCollection()->map(fn ($entry) => [
+                'id' => $entry->kind.'-'.$entry->entry_id, 'documentId' => $entry->document_id,
+                'label' => $entry->label, 'reference' => $entry->reference, 'method' => $entry->method,
+                'postedAt' => CarbonImmutable::parse($entry->posted_at, 'UTC')->toISOString(),
+                'amount' => Money::decimal(Money::cents($entry->amount)), 'reversed' => str_ends_with($entry->kind, '_reversal'),
+            ]),
+            'nextCursor' => $page->nextCursor()?->encode(),
+        ];
+    }
+
     public function amounts(): array
     {
         $collections = $this->collections()->groupBy('method')
-            ->selectRaw("method, SUM(CASE WHEN source = 'collection_reversal' THEN -amount ELSE amount END) AS amount")
-            ->pluck('amount', 'method')->map(fn ($value) => Money::cents($value));
-        $expenses = Money::cents($this->expenses()->sum('amount')) - Money::cents($this->expenses(true)->sum('amount'));
+            ->selectRaw("method, COUNT(*) AS documents, SUM(CASE WHEN source = 'collection_reversal' THEN -amount ELSE amount END) AS amount")->get();
+        $collected = $collections->pluck('amount', 'method')->map(fn ($value) => Money::cents($value));
+        $expenseTotals = fn (bool $reversal) => $this->expenses($reversal)->selectRaw('COUNT(*) AS documents, SUM(amount) AS amount')->first();
+        $expenses = $expenseTotals(false);
+        $reversals = $expenseTotals(true);
         $voids = $this->voids()->selectRaw('COUNT(*) AS documents, SUM(total) AS amount')->first();
 
         return [
-            'expenseAmount' => Money::decimal($expenses),
-            'collections' => Money::decimal($collections->sum()),
-            'unclassifiedCollected' => Money::decimal($collections->get('', 0)),
-            'cashCollected' => Money::decimal($collections->get('cash', 0)),
-            'cardCollected' => Money::decimal($collections->get('card', 0)),
-            'transferCollected' => Money::decimal($collections->get('transfer', 0)),
+            'expenseCount' => (int) $expenses->documents + (int) $reversals->documents,
+            'expenseAmount' => Money::decimal(Money::cents($expenses->amount ?? 0) - Money::cents($reversals->amount ?? 0)),
+            'collectionCount' => (int) $collections->sum('documents'),
+            'collections' => Money::decimal($collected->sum()),
+            'unclassifiedCollected' => Money::decimal($collected->get('', 0)),
+            'cashCollected' => Money::decimal($collected->get('cash', 0)),
+            'cardCollected' => Money::decimal($collected->get('card', 0)),
+            'transferCollected' => Money::decimal($collected->get('transfer', 0)),
             'supplierPayments' => Money::decimal(Money::cents($this->supplierPayments()->sum('p.amount'))),
             'voidAmount' => Money::decimal(Money::cents($voids->amount ?? 0)), 'voidCount' => (int) $voids->documents,
         ];

@@ -40,7 +40,7 @@ final class ReportingService
                 'totalDiscount' => $summary['discountAmount'], 'totalExpenses' => $summary['expenseAmount'],
                 'estimatedProfit' => $summary['estimatedProfit'],
                 'topProducts' => $this->items($ledger, false, $allProducts ? null : 5)->map(fn (array $row) => [
-                    'productId' => $row['id'], 'name' => $row['name'], 'nameAr' => $row['nameAr'],
+                    'productId' => $row['id'], 'name' => $row['name'], 'unit' => $row['unit'], 'nameAr' => $row['nameAr'],
                     'quantity' => $row['quantity'], 'total' => $row['sales'],
                 ]),
                 'discountBreakdown' => $this->discounts($ledger, $summary['discountAmount']),
@@ -139,7 +139,7 @@ final class ReportingService
         $name = $categories ? 'i.category_name_snapshot' : 'i.name';
         $arabic = $categories ? 'NULL' : 'MAX(i.name_ar)';
         $query = $this->lines($ledger)
-            ->selectRaw("$key AS entity_id, MAX($name) AS display_name, $arabic AS arabic_name,
+            ->selectRaw("$key AS entity_id, MAX($name) AS display_name, $arabic AS arabic_name, MAX(i.unit) AS unit,
                 SUM(o.entry_sign * ROUND(i.quantity * 1000)) AS units, ".self::ITEM_TOTALS)
             ->groupBy($key)->groupByRaw("CASE WHEN $key IS NULL THEN $name END")
             ->orderByDesc('sales_cents')->orderBy('display_name')->orderBy('entity_id');
@@ -148,7 +148,7 @@ final class ReportingService
         }
 
         return $query->get()->map(fn ($row) => [
-            'id' => $row->entity_id, 'name' => $row->display_name, 'nameAr' => $row->arabic_name,
+            'id' => $row->entity_id, 'name' => $row->display_name, 'nameAr' => $row->arabic_name, 'unit' => $categories ? null : $row->unit,
             'quantity' => (int) $row->units / 1000, 'sales' => Money::decimal((int) $row->sales_cents), 'margin' => $this->margin($row),
         ]);
     }

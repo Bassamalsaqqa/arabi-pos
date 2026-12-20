@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Store;
 use App\Support\AccountantExport;
 use App\Support\CsvDocument;
+use App\Support\PageCursor;
+use App\Support\PeriodLedger;
 use App\Support\ReportingService;
 use App\Support\StoreTime;
 use Carbon\CarbonImmutable;
@@ -30,6 +32,16 @@ class ReportController extends Controller
         [$from, $to] = $this->rangeDates($request, $store);
 
         return response()->json(['data' => $this->reports->report($store, $from, $to)]);
+    }
+
+    public function entries(Request $request, Store $store): JsonResponse
+    {
+        [$from, $to] = $this->rangeDates($request, $store);
+        $type = $request->validate(['type' => ['required', 'string', 'in:supplier,expense,collection']])['type'];
+        $period = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $from, $to));
+        $cursor = PageCursor::read($request, 'posted_at', 'entry_id', 'kind');
+
+        return response()->json(['data' => $period->entries($type, $cursor)]);
     }
 
     public function dailyCsv(Request $request, Store $store): Response

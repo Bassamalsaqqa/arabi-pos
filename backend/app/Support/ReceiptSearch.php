@@ -48,8 +48,8 @@ final class ReceiptSearch
         }
         $kind = $data['kind'] ?? null;
         if ($bounds && $kind) {
-            $postings = (new PeriodLedger($store, $bounds))->orders()->selectRaw('o.id AS posting_id, o.entry_sign');
-            $query->joinSub($postings, 'period', 'period.posting_id', '=', 'orders.id')->addSelect('period.entry_sign');
+            $postings = (new PeriodLedger($store, $bounds))->orders()->selectRaw('o.id AS posting_id, o.entry_sign, o.created_at AS posted_at');
+            $query->joinSub($postings, 'period', 'period.posting_id', '=', 'orders.id')->addSelect('period.entry_sign', 'period.posted_at', 'period.entry_sign as match_sign');
             if ($kind !== 'posted') {
                 $query->where('period.entry_sign', 1);
             }
@@ -60,7 +60,9 @@ final class ReceiptSearch
             if ($kind) {
                 $query->whereIn('status', ['completed', 'partially_refunded', 'refunded']);
             }
-            $query->selectRaw("CASE WHEN status = 'voided' THEN 0 ELSE 1 END AS entry_sign");
+            $sign = "CASE WHEN status = 'voided' THEN 0 ELSE 1 END";
+            $voids = ($data['status'] ?? null) === 'voided';
+            $query->selectRaw("$sign AS entry_sign")->selectRaw($voids ? '1 AS match_sign, voided_at AS posted_at' : "$sign AS match_sign, created_at AS posted_at");
         }
         if ($kind) {
             if ($kind === 'return') {
@@ -114,9 +116,10 @@ final class ReceiptSearch
 
         return ['rows' => $page->getCollection()->map(fn (Order $order) => [
             'id' => $order->id, 'receiptNumber' => $order->receipt_number, 'createdAt' => $order->created_at->toISOString(),
+            'postedAt' => CarbonImmutable::parse($order->posted_at ?? $order->created_at, 'UTC')->toISOString(),
             'cashierName' => $order->cashier_name, 'customerName' => $order->customer_name, 'status' => $order->status,
             'cashSessionId' => $order->cash_session_id, 'refundOfOrderId' => $order->refund_of_order_id, 'total' => $order->total,
-            'refundedAmount' => $order->refunded_amount, 'matchedAmount' => round((float) $order->matched_amount * $order->entry_sign, 2),
+            'refundedAmount' => $order->refunded_amount, 'matchedAmount' => round((float) $order->matched_amount * $order->match_sign, 2),
             'methods' => $order->payments->pluck('method')->unique()->values(),
         ])->values(), 'control' => $control, 'nextCursor' => $page->nextCursor()?->encode()];
     }
@@ -129,9 +132,9 @@ final class ReceiptSearch
         $csv = new CsvDocument;
         $csv->row(['receiptNumber', 'postedAt', 'cashier', 'customer', 'status', 'kind', 'total', 'matchedAmount', 'currency']);
         foreach ($query->lazyByIdDesc(1000, 'orders.id', 'id') as $order) {
-            $csv->row([$order->receipt_number, CarbonImmutable::instance($order->created_at)->setTimezone($zone)->toIso8601String(),
-                $order->cashier_name, $order->customer_name, $order->status, $order->refund_of_order_id ? 'return' : 'sale',
-                $order->total, (float) $order->matched_amount * $order->entry_sign, $order->seller_snapshot['currency'] ?? 'UNKNOWN']);
+            $csv->row([$order->receipt_number, CarbonImmutable::parse($order->posted_at ?? $order->created_at, 'UTC')->setTimezone($zone)->toIso8601String(),
+                $order->cashier_name, $order->customer_name, $order->status, $order->refund_of_order_id ? 'return' : ($order->status === 'voided' && $order->entry_sign <= 0 ? 'void' : 'sale'),
+                $order->total, (float) $order->matched_amount * $order->match_sign, $order->seller_snapshot['currency'] ?? 'UNKNOWN']);
         }
 
         return $csv->response('receipts-'.StoreTime::today($store).'.csv', ['control' => $control]);
@@ -141,7 +144,7 @@ final class ReceiptSearch
     {
         $total = DB::query()->fromSub($query, 'receipts')->selectRaw('COUNT(*) AS receipts,
             SUM(entry_sign * total) AS sales,
-            SUM(entry_sign * matched_amount) AS amount')->first();
+            SUM(match_sign * matched_amount) AS amount')->first();
 
         return ['receipts' => (int) $total->receipts, 'netSales' => round((float) $total->sales, 2), 'matchedAmount' => round((float) $total->amount, 2)];
     }
