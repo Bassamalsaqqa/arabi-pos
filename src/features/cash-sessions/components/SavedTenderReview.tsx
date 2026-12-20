@@ -67,10 +67,11 @@ function Payment({ scope, record, review }: { scope: string; record: SavedTender
         </p>
         <Button onClick={finish}>{t("tender.close")}</Button>
       </> : <>
-        <p>{t("tender.missing")} {t(parts[0].method === "transfer" ? "tender.bankGuide" : "tender.guide")}</p>
+        <p>{t("tender.missing")} {t(identity.kind === "reversal" ? "collection.noRepeat"
+          : parts[0].method === "transfer" ? "tender.bankGuide" : "tender.guide")}</p>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           <Button size="lg" className="h-auto min-h-11 whitespace-normal" onClick={() => setApprove(true)}>{t("access.settle")}</Button>
-          {review && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={review}>{t("drawer.review")}</Button>}
+          {review && !match.returnClaimId && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={review}>{t("drawer.review")}</Button>}
         </div>
       </>}
     {approve && match && !match.resolutionId && <ManagerApprovalDialog action="settle" operation={operation}

@@ -58,6 +58,7 @@ export function useTenderWriter(subjectId?: string) {
     }
   };
   return {
+    key: writer?.key,
     ready: subjectId ? ready : true,
     checkpoint(draft: TenderDraft) {
       try { save(draft); return true; } catch { return false; }

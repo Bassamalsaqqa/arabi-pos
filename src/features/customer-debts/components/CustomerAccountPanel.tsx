@@ -1,4 +1,5 @@
 import { Archive, ArrowDownLeft, ArrowUpRight, Pencil, ReceiptText, RotateCcw } from "lucide-react";
+import { Link } from "react-router-dom";
 import { EmptyState } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -42,15 +43,18 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
         </div>
         {!restricted && <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => onEdit(customer)}><Pencil className="h-4 w-4" />{t("common.edit")}</Button>
-          <Button size="sm" variant="outline" disabled={lifecyclePending || (customer.active && (customer.totalDebt > 0 || customer.storeCreditBalance > 0))} onClick={() => onLifecycle(customer)}>
+          {!account.returnPending && <Button size="sm" variant="outline" disabled={lifecyclePending || (customer.active && (customer.totalDebt > 0 || customer.storeCreditBalance > 0))} onClick={() => onLifecycle(customer)}>
             {customer.active ? <Archive className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />}
             {customer.active ? t("debts.archive") : t("debts.restore")}
-          </Button>
-          {customer.active && customer.totalDebt > 0 && <Button onClick={() => onEntry({ type: "collection", customer })}>{t("debts.recordPayment")}</Button>}
+          </Button>}
+          {!account.returnPending && customer.active && customer.totalDebt > 0 && <Button onClick={() => onEntry({ type: "collection", customer })}>{t("debts.recordPayment")}</Button>}
           {canManage && customer.active && !customer.totalDebt && !movements.length &&
             <Button onClick={() => onEntry({ type: "opening", customer })}>{t("ledger.opening")}</Button>}
         </div>}
       </header>
+      {account.returnPending && <p role="status" className="mb-4 rounded-lg border border-warning/60 bg-muted/40 p-3 text-sm">
+        {t("collection.pending")} {canManage && <Link className="font-semibold text-primary underline" to="/cash-sessions">{t("collection.review")}</Link>}
+      </p>}
       <div className="mb-2 grid grid-cols-2 gap-2">
         <Metric label={t("debts.balance")} value={money(customer.totalDebt)} />
         <Metric label={t("storeCredit.balance")} value={money(customer.storeCreditBalance)} />

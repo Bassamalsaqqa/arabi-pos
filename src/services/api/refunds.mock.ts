@@ -4,6 +4,7 @@ import { cents } from "@/features/pos/utils/cart";
 import { prorate, refundPreviewCents } from "@/features/pos/utils/refundPreview";
 import type { CreateRefundInput } from "./orders";
 import { customers, customerDebts, orders } from "./mockData";
+import { returnPending } from "./collectionReturns.mock";
 import { getCurrentStoreId } from "./_utils";
 
 export function customerLabel(customer?: Customer): CustomerLabel | undefined {
@@ -58,6 +59,7 @@ export function mockQuote(input: CreateRefundInput): RefundQuote {
   if (!sale || sale.refundOfOrderId || !["completed", "partially_refunded"].includes(sale.status)) {
     throw new Error("nothing to refund");
   }
+  if (sale.customerId && sale.payments.some(p => p.method === "debt") && returnPending(sale.customerId)) throw new Error("return/pending");
   const customerId = sale.customerId || input.customerId;
   if (sale.customerId && input.customerId && input.customerId !== sale.customerId) throw new Error("Wrong customer");
   const customer = customers.find(c => c.storeId === storeId && c.id === customerId);

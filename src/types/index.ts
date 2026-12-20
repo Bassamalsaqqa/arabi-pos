@@ -403,6 +403,7 @@ export type TicketMatch = { status: "active" } | {
   cashier: string;
   register?: string | null;
   resolutionId?: ID | null;
+  returnClaimId?: ID | null;
   review?: string;
   number?: string | null;
   total?: number | null;
@@ -1015,7 +1016,35 @@ export interface CustomerOpeningInput {
   note: string;
 }
 
+export interface CollectionReturn {
+  id: ID;
+  customerId: ID;
+  movementId: ID;
+  cashSessionId?: ID | null;
+  customer: string;
+  operator: string;
+  register?: string | null;
+  reservedAt: ISODate;
+  number: string;
+  reason: string;
+  method: CustomerPaymentInput["method"];
+  amount: number;
+  balanceBefore: number;
+  currency?: string | null;
+}
+
+export type CollectionReturnDecision = {
+  decision: "returned" | "cancelled";
+  reason: string;
+  stopped: true;
+  verified: true;
+  terminalConfirmed?: boolean;
+  terminalReference?: string;
+};
+
 export interface CollectionReversalInput {
+  claimId: ID;
+  fundsReturned: true;
   expectedRegisterId?: ID | null;
   reason: string;
   terminalConfirmed?: boolean;
@@ -1031,6 +1060,7 @@ export interface CustomerBalances {
 }
 
 export interface CustomerDebt {
+  currency?: string | null;
   operatorName?: string;
   branchName?: string;
   originalReference?: string;
@@ -1065,6 +1095,7 @@ export interface PageResult<T> {
 }
 
 export interface CustomerAccount {
+  returnPending?: boolean;
   reversibleId?: string;
   customer: Customer;
   movements: CustomerDebt[];

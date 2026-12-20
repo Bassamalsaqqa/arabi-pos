@@ -60,7 +60,7 @@ class DrawerAccountingTest extends TestCase
         $this->postJson($path.'/reverse', $confirm, $other)->assertUnprocessable();
         $this->postJson($path.'/reverse', ['reason' => 'Changed'] + $confirm, $first)->assertUnprocessable();
         $this->postJson($path.'/reverse', $input + ['claimId' => $held], $first)->assertUnprocessable();
-        $this->postJson($path.'/reverse', $confirm, $first)->assertCreated()->assertJsonPath('data.balanceAfter', 18);
+        $this->postJson($path.'/reverse', $confirm, $first)->assertCreated()->assertJsonPath('data.balanceAfter', 18)->assertJsonPath('data.currency', 'ILS');
         $this->postJson($path.'/reverse', $confirm, $first)->assertOk();
         $this->postJson($path.'/reserve-return', $input, $first)->assertUnprocessable();
         $this->postJson($path.'/reserve-return', $input, $other)->assertUnprocessable();

@@ -1,4 +1,5 @@
-import type { Customer, CustomerAccount, CustomerDebt, CustomerDebtAging, CustomerInput, CustomerOpeningInput, PageResult, CustomerPaymentInput, CollectionReversalInput } from "@/types";
+import { collectionReturns, returnable, returnPending } from "./collectionReturns.mock";
+import type { Customer, CustomerAccount, CustomerDebt, CustomerDebtAging, CustomerInput, CustomerOpeningInput, PageResult, CustomerPaymentInput } from "@/types";
 import { cashSessions, customers, customerDebts, customerStoreCreditMovements, orders } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
@@ -21,11 +22,9 @@ export const customerDebtsApi = {
   account: (customerId: string) => {
     const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
     if (!customer) return ok(null);
-    const latest = customerDebts.find(row => row.customerId === customer.id && row.storeId === getCurrentStoreId());
-    const hasReturn = latest && orders.some(o => o.customerId === customer.id && o.refundOfOrderId && o.createdAt >= latest.createdAt);
-    const active = latest?.method !== "cash" || cashSessions.some(s => s.id === latest.cashSessionId && s.status === "open");
+    const pending = returnPending(customer.id);
     return ok<CustomerAccount>({
-      reversibleId: latest?.source === "collection" && active && !hasReturn ? latest.id : undefined,
+      reversibleId: pending ? undefined : returnable(customer.id)?.id, returnPending: pending,
       customer: { ...customer, aging: mockAging(customer.id) },
       movements: customerDebts.filter((row) => row.customerId === customer.id).map((row) => ({ ...row })),
       storeCreditMovements: customerStoreCreditMovements.filter((row) => row.customerId === customer.id).map((row) => ({ ...row })),
@@ -41,6 +40,7 @@ export const customerDebtsApi = {
   archiveCustomer: (customerId: string) => {
     const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
     if (!customer) throw new Error("customer/not-found");
+    if (returnPending(customerId)) throw new Error("return/pending");
     if (customer && customer.totalDebt <= 0 && customer.storeCreditBalance <= 0) customer.active = false;
     return ok({ ...customer });
   },
@@ -64,19 +64,14 @@ export const customerDebtsApi = {
   },
   recordPayment: (id: string, data: CustomerPaymentInput) => {
     if (data.method === "card" && !data.terminalConfirmed) throw new Error("customer/terminal");
-    return entry(id, { ...data, source: "collection", type: "payment" });
+    if (returnPending(id)) throw new Error("return/pending");
+    return ok(entry(id, { ...data, source: "collection", type: "payment" }));
   },
   opening: (id: string, data: CustomerOpeningInput) => {
     if (customerDebts.some(d => d.customerId === id) || customers.some(c => c.id === id && c.totalDebt > 0)) throw new Error("customer/already-open");
-    return entry(id, { ...data, source: "opening", type: "charge", dueAt: data.effectiveDate });
+    return ok(entry(id, { ...data, source: "opening", type: "charge", dueAt: data.effectiveDate }));
   },
-  reverse: (id: string, movement: string, data: CollectionReversalInput) => {
-    const last = customerDebts.find(d => d.customerId === id && d.storeId === getCurrentStoreId());
-    if (last?.id !== movement || last.source !== "collection" || !data.reason.trim() || (last.method === "card" && !data.terminalConfirmed))
-      throw new Error("customer/reversal");
-    return entry(id, { amount: last.amount, type: "charge", method: last.method, note: data.reason,
-      source: "collection_reversal", cashSessionId: last.cashSessionId, reversalOfId: last.id, terminalReference: data.terminalReference });
-  },
+  ...collectionReturns(entry),
   totalOutstanding: () => ok(customers.filter((c) => c.storeId === getCurrentStoreId()).reduce((s, c) => s + c.totalDebt, 0)),
 };
 
@@ -96,7 +91,7 @@ function entry(id: string, data: Pick<CustomerDebt, "amount" | "type"> & Partial
   };
   customer.totalDebt = balance / 100;
   customerDebts.unshift(movement);
-  return ok(movement);
+  return movement;
 }
 
 function mockAging(customerId: string): CustomerDebtAging {

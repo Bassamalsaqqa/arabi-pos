@@ -1,9 +1,8 @@
 import { ReceiptPreview } from "@/components/ReceiptPreview";
 import { useReceiptPrint } from "@/hooks/useReceiptPrint";
 import { api } from "@/services/api";
-import { useStore } from "@/app/StoreProvider";
-import { useMoney } from "@/hooks/useMoney";
-import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { useCurrency, useStore } from "@/app/StoreProvider";
+import { formatDateTime, formatMoney, useI18n } from "@/i18n/I18nProvider";
 import type { Customer, CustomerDebt } from "@/types";
 
 export function CustomerPaymentReceiptDialog({ receipt, onClose }: {
@@ -12,7 +11,8 @@ export function CustomerPaymentReceiptDialog({ receipt, onClose }: {
 }) {
   const { t, locale } = useI18n();
   const { store } = useStore();
-  const money = useMoney();
+  const currency = useCurrency();
+  const money = (value: number) => formatMoney(value, receipt.movement.currency ?? currency, locale);
   const title = t(receipt.movement.source === "opening" ? "ledger.opening" :
     receipt.movement.source === "collection_reversal" ? "ledger.reversal" : "debts.paymentReceipt");
   const printer = useReceiptPrint(receipt.copy);

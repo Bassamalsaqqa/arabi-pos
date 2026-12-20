@@ -10,6 +10,8 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
+import { PendingReturns } from "./components/PendingReturns";
+import { usePendingReturns } from "@/hooks/usePendingReturns";
 import { useLedger } from "@/hooks/useLedger";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { useSavedTender } from "@/hooks/useTenderRecord";
@@ -59,6 +61,9 @@ export default function CashSessionsPage() {
   const shift = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, staleTime: 0 });
   const history = useQuery({ queryKey: ["sessions"], queryFn: api.cashSessions.list, staleTime: 0 });
   const current = shift.data;
+  const canReview = abilities.includes("expenses.write") || abilities.includes("*");
+  const returns = usePendingReturns(canReview);
+  const returnBlocked = canReview && !!current && (!returns.isSuccess || returns.data.some(c => c.cashSessionId === current.id));
   const storeId = current?.storeId ?? store?.id;
   const { record } = useSavedTender();
   const unresolved = useSyncExternalStore(watchDevice, () => storeId ? unresolvedCount(storeId) : 0);
@@ -83,7 +88,7 @@ export default function CashSessionsPage() {
   const devices = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, enabled: !!current, staleTime: 0 });
   const choose = !!devices.data?.length && !devices.data.some(r => r.id === register?.id && r.active);
   const [dialog, setDialog] = useState<"open" | "close" | "movement" | "history" | "register" | "review" | null>(null);
-  const movementContext = current && user && ticketScope(current.storeId, user.id, register?.id) + "." + current.id;
+  const movementContext = current && user ? ticketScope(current.storeId, user.id, register?.id) + "." + current.id : undefined;
   const [moveAt, setMoveAt] = useState<string>();
   const [approval, setApproval] = useState<(Action & { id: string }) | null>(null);
   // Keep the count bound to the figures shown when it began, even on a background refresh.
@@ -142,7 +147,7 @@ export default function CashSessionsPage() {
           else toast.error(explain(error));
         } catch { toast.error(t("pos.storageFailed")); }
       }
-      if (error instanceof ApiError && (error.fields?.session || error.status === 404)) void refresh();
+      if (error instanceof ApiError && (error.fields?.session || error.fields?.returnClaim || error.status === 404)) void refresh();
     },
   });
   const submit = (action: Action) => {
@@ -186,6 +191,8 @@ export default function CashSessionsPage() {
           <RefreshCw />{t("drawer.refresh")}
         </Button>
       } />
+      {canReview && (returns.isError ? <QueryState query={returns} /> : !!returns.data?.length &&
+        <PendingReturns claims={returns.data} />)}
       <SavedTenderReview review={supervisor && unresolved === 1 ? () => open("review") : undefined} />
       {storeId && pendingMove && !post.isPending && <MovementRecovery key={pendingMove} storeId={storeId} cashierId={user?.id}
         register={register?.id} supervisor={supervisor} review={() => open("review")} refresh={refresh} />}
@@ -210,7 +217,7 @@ export default function CashSessionsPage() {
             <div className="flex flex-wrap gap-2">
               {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
                 {!restricted && <Button variant="outline" data-testid="cash-movement" disabled={!ready || busy || !!pendingMove || unresolved == null} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>}
-                <Button size="lg" disabled={!ready || busy || !!warning} onClick={() => open("close")}>{t("session.close")}</Button>
+                <Button size="lg" disabled={!ready || busy || !!warning || returnBlocked} onClick={() => open("close")}>{t("session.close")}</Button>
               </>}
             </div>
           </div>
@@ -249,11 +256,11 @@ export default function CashSessionsPage() {
         onSubmit={(openingFloat, notes) => opening.mutate({ openingFloat, notes })} submitting={opening.isPending} />}
       {dialog === "register" && choose && <OpenSessionDialog open onClose={() => open(null)} />}
       {dialog === "close" && current && count?.id === current.id && <CloseDialog key={current.id} stats={count.stats} busy={busy || stats.isFetching} onCancel={() => open(null)}
-        blocked={!!warning || !ready} error={warning ?? (stats.isError ? t("ledger.retry") : post.error
+        blocked={!!warning || !ready || returnBlocked} error={warning ?? (returnBlocked ? t("collection.pending") : stats.isError ? t("ledger.retry") : post.error
           ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error)
           : count.changed ? t("drawer.changed") : undefined)}
         onSubmit={draft => submit({ type: "close", draft })} />}
-      {!restricted && dialog === "movement" && current && moveAt === movementContext && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
+      {!restricted && dialog === "movement" && current && !!moveAt && moveAt === movementContext && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}
       {dialog === "history" && current && figures && !figures.blindClose && <MovementHistory id={current.id} onClose={() => open(null)} />}
       {dialog === "review" && supervisor && storeId && <DeviceReview storeId={storeId} onClose={() => open(null)} onDone={() => {

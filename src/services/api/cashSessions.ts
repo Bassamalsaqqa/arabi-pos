@@ -1,4 +1,5 @@
 import type { CashDrawerEvent, CashDrawerEventType, CashSession, CashSessionReport, CashSessionStats, DrawerAmounts, PaymentMethod } from "@/types";
+import { drawerPending } from "./collectionReturns.mock";
 import { signedMovement } from "../drawerMovement";
 import { heldByKey } from "./heldOrders";
 import { ordersApi } from "./orders";
@@ -122,6 +123,7 @@ export const cashSessionsApi = {
     const s = sessionFor(id);
     const count = data.denominations?.length ? sum(data.denominations.map(row => row.value * row.count)) : data.closingAmount;
     if (s.status !== "open" || count === undefined || count < 0 || !Number.isFinite(count)) throw new Error("session/invalid");
+    if (drawerPending(id)) throw new Error("return/pending");
     const snapshot = report(s);
     if (data.review !== drawerReview(id, snapshot.stats)) throw new Error("session/changed");
     const expected = snapshot.stats.expectedCash!;

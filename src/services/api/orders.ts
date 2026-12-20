@@ -1,3 +1,4 @@
+import { returnPending } from "./collectionReturns.mock";
 import { accountIssue, accountLimits, cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { prorate } from "@/features/pos/utils/refundPreview";
 import { selectedOptions } from "./modifiers";
@@ -161,6 +162,7 @@ export const ordersApi = {
     const payments: Payment[] = input.payments.map((p) => ({ ...p, id: uid("pay") }));
     const buyer = customers.find(c => c.storeId === getCurrentStoreId() && c.id === input.customerId);
     if (input.customerId && !buyer?.active) throw new Error("Customer is inactive or invalid for this store.");
+    if (buyer && payments.some(p => p.method === "debt") && returnPending(buyer.id)) throw new Error("return/pending");
     const issue = accountIssue(payments, input.customerId, accountLimits(buyer));
     if (issue === "customer") throw new Error("Select one customer for the ticket.");
     if (issue === "debt") throw new Error("This sale exceeds the customer credit limit.");
@@ -306,6 +308,7 @@ export const ordersApi = {
     const debt = o.payments.filter(p => p.method === "debt").reduce((sum, p) => sum + cents(p.amount), 0);
     const credit = o.payments.filter(p => p.method === "store_credit").reduce((sum, p) => sum + cents(p.amount), 0);
     if ((debt || credit) && !customer) throw new Error("Check customer balance");
+    if (debt && customer && returnPending(customer.id)) throw new Error("return/pending");
     if (debt && outstandingDebt(o, customer) < debt) throw new Error("Part of the debt was collected. Use a refund.");
     if (o.payments.some(p => p.method === "card") && !input.terminalConfirmed) throw new Error("Confirm terminal reversal");
     recordStock(o.items.filter(item => item.stockTracked).map(item => ({

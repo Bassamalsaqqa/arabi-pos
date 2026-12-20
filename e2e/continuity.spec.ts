@@ -163,6 +163,7 @@ for (const flow of ["collection", "reverse", "refund", "void", "cash", "correcte
       if (flow === "reverse") {
         await button("Reverse payment").click();
         await dialog.locator("textarea").fill("Incorrect account");
+        await dialog.getByRole("button", { name: "Check before returning funds" }).click();
       } else {
         await button("Record payment").click();
         if (flow !== "cash") await dialog.getByRole("button", { name: "Card", exact: true }).click();
