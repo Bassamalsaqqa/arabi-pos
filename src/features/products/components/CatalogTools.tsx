@@ -3,17 +3,17 @@ import { Download, FileUp, Printer, SlidersHorizontal } from "lucide-react";
 import JsBarcode from "jsbarcode";
 import { toast } from "sonner";
 import { api } from "@/services/api";
-import type { CatalogImportPreview, ProductBulkUpdate } from "@/services/api/products";
+import type { ProductBulkUpdate } from "@/services/api/products";
 import type { Category, Product } from "@/types";
 import { useI18n } from "@/i18n/I18nProvider";
 import { parseLocalizedNumber } from "@/utils/numbers";
-import { createClientId } from "@/utils/runtime";
+import { CatalogImportDialog } from "./CatalogImportDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { downloadCsv, parseCatalogCsv, productsToCsv } from "../utils/catalogCsv";
+import { downloadCsv, productsToCsv } from "../utils/catalogCsv";
 
 interface CatalogToolsProps {
   products: Product[];
@@ -24,45 +24,19 @@ interface CatalogToolsProps {
 
 export function CatalogTools({ products, categories, selected, onChanged }: CatalogToolsProps) {
   const { t } = useI18n();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [importRows, setImportRows] = useState<ReturnType<typeof parseCatalogCsv>>([]);
-  const [preview, setPreview] = useState<CatalogImportPreview | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [importKey, setImportKey] = useState("");
   const [bulkOpen, setBulkOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
-
-  const inspectFile = async (file?: File) => {
-    if (!file) return;
-    try {
-      const rows = parseCatalogCsv(await file.text());
-      const result = await api.products.previewImport(rows);
-      setImportRows(rows);
-      setPreview(result);
-      setImportKey(createClientId());
-      setImportOpen(true);
-    } catch {
-      toast.error(t("products.import.invalid"));
-    } finally {
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(event) => inspectFile(event.target.files?.[0])} />
-        <Button variant="outline" onClick={() => fileRef.current?.click()}><FileUp className="h-4 w-4 me-2" />{t("products.import")}</Button>
+        <Button variant="outline" onClick={() => setImportOpen(true)}><FileUp className="h-4 w-4 me-2" />{t("products.import")}</Button>
         <Button variant="outline" onClick={() => downloadCsv(productsToCsv(products, categories), "catalog.csv")}><Download className="h-4 w-4 me-2" />{t("products.export")}</Button>
         <Button variant="outline" disabled={!selected.length} onClick={() => setLabelsOpen(true)}><Printer className="h-4 w-4 me-2" />{t("products.labels")}</Button>
         <Button variant="outline" disabled={!selected.length} onClick={() => setBulkOpen(true)}><SlidersHorizontal className="h-4 w-4 me-2" />{t("products.bulk")}</Button>
       </div>
-      <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} preview={preview} onApply={async () => {
-        await api.products.applyImport(importRows, importKey);
-        setImportOpen(false);
-        onChanged();
-        toast.success(t("products.import.done"));
-      }} />
+      {importOpen && <CatalogImportDialog categories={categories} onClose={() => setImportOpen(false)} onChanged={onChanged} />}
       <BulkDialog open={bulkOpen} onClose={() => setBulkOpen(false)} productIds={selected.map((product) => product.id)} onApply={async (input) => {
         await api.products.bulkUpdate(input);
         setBulkOpen(false);
@@ -72,28 +46,6 @@ export function CatalogTools({ products, categories, selected, onChanged }: Cata
       <LabelsDialog open={labelsOpen} onClose={() => setLabelsOpen(false)} products={selected} />
     </>
   );
-}
-
-function ImportDialog({ open, onClose, preview, onApply }: { open: boolean; onClose: () => void; preview: CatalogImportPreview | null; onApply: () => Promise<void> }) {
-  const { t } = useI18n();
-  return <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-    <DialogContent className="max-w-3xl">
-      <DialogHeader><DialogTitle>{t("products.import.preview")}</DialogTitle></DialogHeader>
-      {preview && <>
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="surface-soft p-3"><strong className="num">{preview.summary.create}</strong><div className="text-xs">{t("products.import.create")}</div></div>
-          <div className="surface-soft p-3"><strong className="num">{preview.summary.update}</strong><div className="text-xs">{t("products.import.update")}</div></div>
-          <div className="surface-soft p-3"><strong className="num text-destructive">{preview.summary.invalid}</strong><div className="text-xs">{t("products.import.invalidRows")}</div></div>
-        </div>
-        <div className="max-h-72 overflow-auto border rounded-md">
-          <table className="data-table"><thead><tr><th>{t("common.name")}</th><th>{t("common.status")}</th><th>{t("common.error")}</th></tr></thead>
-            <tbody>{preview.rows.map((row) => <tr key={row.row}><td>{String(row.data.name ?? "")}</td><td>{row.action}</td><td className="text-xs text-destructive">{row.errors.join(", ")}</td></tr>)}</tbody>
-          </table>
-        </div>
-      </>}
-      <DialogFooter><Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button><Button disabled={!preview || preview.summary.invalid > 0} onClick={onApply}>{t("products.import.apply")}</Button></DialogFooter>
-    </DialogContent>
-  </Dialog>;
 }
 
 function BulkDialog({ open, onClose, productIds, onApply }: { open: boolean; onClose: () => void; productIds: string[]; onApply: (input: ProductBulkUpdate) => Promise<void> }) {

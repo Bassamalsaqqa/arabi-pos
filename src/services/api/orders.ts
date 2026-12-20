@@ -1,5 +1,7 @@
 import { cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { prorate } from "@/features/pos/utils/refundPreview";
+import { recordStock } from "./stock.mock";
+import { fitsUnit } from "@/utils/numbers";
 import { verifyHeldClaim } from "./heldOrders";
 import { mockQuote } from "./refunds.mock";
 import type { DiscountInput, Order, OrderItem, Payment, ReceiptFilters, RecordReceiptReprintInput, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
@@ -118,10 +120,12 @@ export const ordersApi = {
     if (held) verifyHeldClaim(held, input.heldClaimKey, input.expectedRegisterId ?? null);
     const items: OrderItem[] = input.items.map(it => {
       const product = products.find(p => p.storeId === getCurrentStoreId() && p.id === it.productId);
+      if (!product?.active || product.soldOut || cents(product.price) !== cents(it.unitPrice) ||
+          !fitsUnit(it.quantity, product.unit) || it.quantity <= 0) throw new Error("Review the item, quantity and price");
       const price = it.modifiers.reduce((sum, mod) => sum + cents(mod.priceDelta), cents(it.unitPrice));
       const lineTotal = extendedPrice(price / 100, it.quantity);
       return {
-        ...it, id: uid("oi"), unitCostSnapshot: product?.cost ?? null, categoryIdSnapshot: product?.categoryId,
+        ...it, id: uid("oi"), unit: product.unit, stockTracked: product.trackStock, unitCostSnapshot: product?.cost ?? null, categoryIdSnapshot: product?.categoryId,
         categoryNameSnapshot: categories.find(c => c.storeId === getCurrentStoreId() && c.id === product?.categoryId)?.name,
         modifiers: it.modifiers.map(mod => ({ ...mod })), lineTotal,
         lineDiscount: discountAmount(lineTotal, it.discount),
@@ -193,6 +197,10 @@ export const ordersApi = {
       note: input.note,
       refundedAmount: 0,
     };
+    recordStock(items.filter(item => item.stockTracked).map(item => ({
+      product: products.find(p => p.storeId === order.storeId && p.id === item.productId)!,
+      delta: -item.quantity, reason: "sale",
+    })), "order", order.id);
     if (key) completed.set(key, { payload, id: order.id });
     if (held) {
       held.claim = null;
@@ -275,6 +283,13 @@ export const ordersApi = {
       returnMode: input.mode,
       exchangeOrderId: input.exchangeOrderId,
     };
+    recordStock(quote.lines.flatMap(line => {
+      const source = original.items.find(item => item.id === line.orderItemId)!;
+      return line.disposition === "restock" && source.stockTracked ? [{
+        product: products.find(p => p.storeId === original.storeId && p.id === source.productId)!,
+        delta: line.quantity, reason: "return" as const,
+      }] : [];
+    }), "refund", refund.id);
     orders.unshift(refund);
 
     original.refundedAmount = (cents(original.refundedAmount ?? 0) + quote.amountCents) / 100;
@@ -305,6 +320,10 @@ export const ordersApi = {
       throw new Error("cannot void a refunded order");
     }
     if (o.payments.some(p => p.method === "card") && !input.terminalConfirmed) throw new Error("Confirm terminal reversal");
+    recordStock(o.items.filter(item => item.stockTracked).map(item => ({
+      product: products.find(p => p.storeId === o.storeId && p.id === item.productId)!,
+      delta: item.quantity, reason: "return",
+    })), "void", o.id);
     o.status = "voided";
     o.voidReason = input.reason;
     o.voidedAt = new Date().toISOString();

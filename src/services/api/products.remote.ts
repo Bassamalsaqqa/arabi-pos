@@ -1,8 +1,7 @@
 import type { Product, StockMovement, StockMovementReason } from "@/types";
 import { apiRequest } from "@/services/http";
-import { postDocument } from "@/services/documentPost";
-import { createClientId } from "@/utils/runtime";
-import type { CatalogImportPreview, CatalogImportRow, ProductBulkUpdate, ProductListParams } from "./products";
+import { postDocument, reserveDocument } from "@/services/documentPost";
+import type { ImportPolicy, CatalogImportPreview, CatalogImportRow, ProductBulkUpdate, ProductListParams } from "./products";
 
 function queryString(params?: ProductListParams): string {
   const query = new URLSearchParams();
@@ -37,11 +36,21 @@ export const remoteProductsApi = {
     ? apiRequest<StockMovement[]>(`products/${productId}/stock-movements`, { auth: "merchant" })
     : Promise.resolve([]),
   lowStock: () => apiRequest<Product[]>("products/low-stock", { auth: "merchant" }),
-  previewImport: (rows: CatalogImportRow[]) => apiRequest<CatalogImportPreview>("products/import/preview", {
-    method: "POST", body: { rows }, auth: "merchant",
-  }),
-  applyImport: (rows: CatalogImportRow[], idempotencyKey: string = createClientId()) => apiRequest<{ products: Product[]; summary: CatalogImportPreview["summary"] }>("products/import/apply", {
-    method: "POST", body: { rows }, auth: "merchant", headers: { "Idempotency-Key": idempotencyKey },
-  }),
+  previewImport: async (rows: CatalogImportRow[], policy: ImportPolicy) => {
+    const attempt = await reserveDocument("products/import", { rows, policy });
+    const result = await apiRequest<CatalogImportPreview>("products/import/preview", {
+      method: "POST", body: { rows, policy }, auth: "merchant", headers: { "Idempotency-Key": attempt.key },
+    });
+    if (result.summary.invalid || result.applied) attempt.finish();
+    return result;
+  },
+  applyImport: async (rows: CatalogImportRow[], policy: ImportPolicy, previewId: string) => {
+    const attempt = await reserveDocument("products/import", { rows, policy });
+    const result = await apiRequest<{ products: Product[]; summary: CatalogImportPreview["summary"] }>("products/import/apply", {
+      method: "POST", body: { rows, policy, previewId }, auth: "merchant", headers: { "Idempotency-Key": attempt.key },
+    });
+    attempt.finish();
+    return result;
+  },
   bulkUpdate: (input: ProductBulkUpdate) => postDocument<Product[]>("products/bulk", input, undefined, "PATCH"),
 };

@@ -1,4 +1,8 @@
 import type { Product, StockMovement, StockMovementReason } from "@/types";
+import { matchesCode, previewCatalog, applyCatalog } from "./catalogImport.mock";
+import { recordStock } from "./stock.mock";
+import { fitsUnit, readMoney } from "@/utils/numbers";
+import { prorate } from "@/features/pos/utils/refundPreview";
 import { categories, products, stockMovements } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
@@ -12,7 +16,11 @@ export interface ProductListParams {
   includeInactive?: boolean;
 }
 
+export type ImportPolicy = "create" | "update";
+
 export interface CatalogImportRow {
+  nameAr?: string;
+  openingQty?: string | number;
   name?: string;
   category?: string;
   price?: string | number;
@@ -28,12 +36,15 @@ export interface CatalogImportRow {
 }
 
 export interface CatalogImportPreview {
+  previewId?: string;
+  applied?: boolean;
   rows: Array<{
     row: number;
     action: "create" | "update" | "invalid";
     productId?: string;
     errors: string[];
-    data: Record<string, unknown>;
+    data: Partial<Product> & { openingQty?: number };
+    previous?: Partial<Product> | null;
   }>;
   summary: { create: number; update: number; invalid: number; total: number };
 }
@@ -48,6 +59,22 @@ function isLow(p: Product): boolean {
   return (p.stockQty ?? 0) <= threshold;
 }
 
+function item(id: string) {
+  const product = products.find(p => p.id === id && p.storeId === getCurrentStoreId());
+  if (!product) throw new Error("Item unavailable");
+  return product;
+}
+
+function validateProduct(data: Partial<Product>, original?: Product) {
+  for (const code of [data.sku, data.barcode]) {
+    if (code && products.some(p => p.storeId === getCurrentStoreId() && p.id !== original?.id && matchesCode(p, code))) throw new Error("Duplicate code");
+  }
+  if (original && data.stockQty != null && original.stockQty !== data.stockQty) throw new Error("Use a stock movement");
+  if (original?.stockQty && (data.trackStock === false || (data.unit && data.unit !== original.unit))) throw new Error("Verify stock");
+  if (data.categoryId && !categories.some(c => c.active && c.storeId === getCurrentStoreId() && c.id === data.categoryId)) throw new Error("Choose a category");
+  if ((data.price != null && readMoney(String(data.price)) === null) || (data.cost != null && readMoney(String(data.cost)) === null)) throw new Error("Check amounts");
+}
+
 export const productsApi = {
   list: (params?: ProductListParams) => {
     let arr = products.filter((p) => p.storeId === getCurrentStoreId());
@@ -55,7 +82,7 @@ export const productsApi = {
     if (params?.search) {
       const q = params.search.trim().toLowerCase();
       arr = arr.filter((p) =>
-        p.name.toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) || p.nameAr?.toLowerCase().includes(q) ||
         p.sku?.toLowerCase().includes(q) ||
         p.barcode?.toLowerCase().includes(q),
       );
@@ -66,80 +93,62 @@ export const productsApi = {
     if (params?.lowStock) arr = arr.filter(isLow);
     return ok(arr.map((p) => ({ ...p })));
   },
-  matches: (code: string) => {
-    const key = code.trim().toLowerCase();
-    return ok(products.filter(p => p.active && p.storeId === getCurrentStoreId()
-      && key && [p.sku, p.barcode].some(id => id?.toLowerCase() === key)).map(p => ({ ...p })));
-  },
+  matches: (code: string) => ok(products.filter(p => p.active && p.storeId === getCurrentStoreId() && matchesCode(p, code)).map(p => ({ ...p }))),
   findByCode: (code: string) => {
-    const q = code.trim().toLowerCase();
-    if (!q) return ok<Product | null>(null);
-    const match = products.find(
-      (p) => p.storeId === getCurrentStoreId() && p.active && (
-        p.sku?.toLowerCase() === q || p.barcode?.toLowerCase() === q
-      ),
-    );
-    return ok<Product | null>(match ? { ...match } : null);
+    const matches = products.filter(p => p.active && p.storeId === getCurrentStoreId() && matchesCode(p, code));
+    if (matches.length > 1) throw new Error("Ambiguous product");
+    return ok<Product | null>(matches[0] ? { ...matches[0] } : null);
   },
   create: (data: Omit<Product, "id" | "storeId">) => {
-    const p: Product = { ...data, id: uid("p"), storeId: getCurrentStoreId() };
+    validateProduct(data);
+    const storeId = getCurrentStoreId();
+    const p: Product = { ...data, id: uid("p"), storeId, stockQty: 0 };
+    if ((data.stockQty ?? 0) < 0 || (data.stockQty && (!fitsUnit(data.stockQty, data.unit) || !data.active || !data.trackStock))) throw new Error("Check stock");
+    if (!p.categoryId) {
+      let general = categories.find(c => c.storeId === storeId && c.active && c.name === "General");
+      if (!general) {
+        general = { id: uid("c"), storeId, name: "General", nameAr: "عام", color: "", active: true, sortOrder: 0 };
+        categories.push(general);
+      }
+      p.categoryId = general.id;
+    }
+    if (data.stockQty) recordStock([{ product: p, delta: data.stockQty, reason: "correction" }], "opening", p.id);
     products.push(p);
-    return ok(p);
+    return ok({ ...p });
   },
   duplicate: (id: string) => {
-    const p = products.find((x) => x.id === id);
-    if (!p) return ok<Product | null>(null);
-    const copy: Product = {
-      ...p,
-      id: uid("p"),
-      name: `${p.name} (نسخة)`,
-      sku: p.sku ? `${p.sku}-2` : undefined,
-      barcode: undefined,
-      stockQty: 0,
-    };
+    const p = item(id);
+    const copy: Product = { ...p, id: uid("p"), name: p.name + " (Copy)", nameAr: p.nameAr && p.nameAr + " (نسخة)",
+      sku: undefined, barcode: undefined, stockQty: 0, menuVisible: false };
     products.push(copy);
-    return ok(copy);
+    return ok({ ...copy });
   },
   update: (id: string, patch: Partial<Product>) => {
-    const p = products.find((x) => x.id === id);
-    if (p) Object.assign(p, patch);
-    return ok(p ? { ...p } : null);
+    const p = item(id);
+    validateProduct(patch, p);
+    Object.assign(p, { ...patch, storeId: p.storeId, id: p.id });
+    return ok({ ...p });
   },
-  /** Soft-archive instead of hard-deleting. */
   archive: (id: string) => {
-    const p = products.find((x) => x.id === id);
-    if (p) p.active = false;
-    return ok(p ? { ...p } : null);
+    const p = item(id);
+    p.active = false;
+    return ok({ ...p });
   },
   restore: (id: string) => {
-    const p = products.find((x) => x.id === id);
-    if (p) p.active = true;
-    return ok(p ? { ...p } : null);
+    const p = item(id);
+    validateProduct({ categoryId: p.categoryId }, p);
+    p.active = true;
+    return ok({ ...p });
   },
   remove: (id: string) => {
-    // Kept for compatibility — performs an archive (soft delete).
-    const p = products.find((x) => x.id === id);
-    if (p) p.active = false;
+    item(id).active = false;
     return ok({ ok: true });
   },
   adjustStock: (id: string, data: { delta: number; reason: StockMovementReason; note?: string; userId?: string }) => {
-    const p = products.find((x) => x.id === id);
-    if (!p) return ok<StockMovement | null>(null);
-    p.trackStock = true;
-    p.stockQty = Math.max(0, (p.stockQty ?? 0) + data.delta);
-    const m: StockMovement = {
-      id: uid("sm"),
-      storeId: getCurrentStoreId(),
-      productId: id,
-      productName: p.name,
-      delta: data.delta,
-      reason: data.reason,
-      note: data.note,
-      createdAt: new Date().toISOString(),
-      createdByUserId: data.userId,
-    };
-    stockMovements.unshift(m);
-    return ok(m);
+    const allowed = data.reason === "correction" || (data.reason === "restock" && data.delta > 0) ||
+      (["damage", "waste"].includes(data.reason) && data.delta < 0);
+    if (!allowed) throw new Error("Check movement");
+    return ok(recordStock([{ product: item(id), ...data }], "manual", id)[0]);
   },
   movements: (productId?: string) => {
     let arr = stockMovements.filter((m) => m.storeId === getCurrentStoreId());
@@ -147,65 +156,23 @@ export const productsApi = {
     return ok(arr.slice(0, 50).map((m) => ({ ...m })));
   },
   lowStock: () => ok(products.filter((p) => p.storeId === getCurrentStoreId() && p.active && isLow(p)).map((p) => ({ ...p }))),
-  previewImport: (rows: CatalogImportRow[]) => {
-    const storeProducts = products.filter((p) => p.storeId === getCurrentStoreId());
-    const result = rows.map((row, index) => {
-      const sku = String(row.sku ?? "").trim().toLowerCase();
-      const barcode = String(row.barcode ?? "").trim().toLowerCase();
-      const product = storeProducts.find((p) => (sku && p.sku?.toLowerCase() === sku) || (barcode && p.barcode?.toLowerCase() === barcode));
-      const errors = !String(row.name ?? "").trim() || !String(row.category ?? "").trim() || Number(row.price) < 0 || !Number.isFinite(Number(row.price))
-        ? ["invalid_required_fields"] : [];
-      return { row: index + 2, action: errors.length ? "invalid" as const : product ? "update" as const : "create" as const, productId: product?.id, errors, data: { ...row } };
-    });
-    return ok<CatalogImportPreview>({
-      rows: result,
-      summary: {
-        create: result.filter((r) => r.action === "create").length,
-        update: result.filter((r) => r.action === "update").length,
-        invalid: result.filter((r) => r.action === "invalid").length,
-        total: result.length,
-      },
-    });
-  },
-  applyImport: async (rows: CatalogImportRow[], _idempotencyKey?: string) => {
-    const preview = await productsApi.previewImport(rows);
-    if (preview.summary.invalid) throw new Error("Import contains invalid rows.");
-    const storeId = getCurrentStoreId();
-    const changed = preview.rows.map((row, index) => {
-      const source = rows[index];
-      const category = categories.find((item) => item.storeId === storeId && item.name.toLowerCase() === String(source.category).trim().toLowerCase());
-      if (!category) throw new Error("Category not found.");
-      const booleanValue = (value: unknown) => ["1", "true", "yes", "y"].includes(String(value).trim().toLowerCase());
-      const patch: Omit<Product, "id" | "storeId"> = {
-        name: String(source.name).trim(), categoryId: category.id, price: Number(source.price),
-        cost: source.cost === "" || source.cost == null ? undefined : Number(source.cost),
-        sku: String(source.sku ?? "").trim() || undefined, barcode: String(source.barcode ?? "").trim() || undefined,
-        active: source.active == null ? true : booleanValue(source.active), soldOut: booleanValue(source.soldOut),
-        modifierGroupIds: [], trackStock: booleanValue(source.trackStock),
-        lowStockThreshold: Number(source.lowStockThreshold ?? 5),
-        unit: ["piece", "box", "kg", "liter"].includes(String(source.unit)) ? source.unit as Product["unit"] : "piece",
-        productType: ["retail_item", "prepared_item", "service"].includes(String(source.productType)) ? source.productType as Product["productType"] : "retail_item",
-      };
-      const existing = row.productId ? products.find((product) => product.id === row.productId && product.storeId === storeId) : undefined;
-      if (existing) {
-        Object.assign(existing, patch, { modifierGroupIds: existing.modifierGroupIds });
-        return { ...existing };
-      }
-      const product: Product = { ...patch, id: uid("p"), storeId, stockQty: 0 };
-      products.push(product);
-      return { ...product };
-    });
-    return ok({ products: changed, summary: preview.summary });
-  },
+  previewImport: async (rows: CatalogImportRow[], policy: ImportPolicy) => ok(previewCatalog(rows, policy)),
+  applyImport: async (rows: CatalogImportRow[], policy: ImportPolicy, previewId: string) => ok(applyCatalog(rows, policy, previewId)),
   bulkUpdate: (input: ProductBulkUpdate) => {
-    const selected = products.filter((p) => p.storeId === getCurrentStoreId() && input.productIds.includes(p.id));
-    selected.forEach((p) => {
-      if (input.operation === "set_sold_out") p.soldOut = input.value;
-      else if (input.operation === "set_price") p.price = input.value;
-      else if (input.operation === "set_cost") p.cost = input.value;
-      else if (input.operation === "adjust_price_percent") p.price = Math.max(0, Math.round(p.price * (1 + input.value / 100) * 100) / 100);
-      else p.cost = Math.max(0, Math.round((p.cost ?? 0) * (1 + input.value / 100) * 100) / 100);
+    if (!input.productIds.length || new Set(input.productIds).size !== input.productIds.length) throw new Error("Check products");
+    const staged = input.productIds.map(id => {
+      const p = item(id);
+      if (!p.active) throw new Error("Inactive product");
+      if (input.operation === "set_sold_out") return { ...p, soldOut: input.value };
+      const percent = input.operation.startsWith("adjust");
+      const key = input.operation.includes("price") ? "price" : "cost";
+      const amount = readMoney(String(input.value), percent);
+      if (amount == null || (percent && (amount < -100 || amount > 10000 || p[key] == null))) throw new Error("Check value");
+      const price = percent ? prorate(Math.round(p[key]! * 100), 10000 + Math.round(amount * 100), 10000) / 100 : amount;
+      if (price > 9999999999.99) throw new Error("Check value");
+      return { ...p, [key]: price };
     });
-    return ok(selected.map((p) => ({ ...p })));
+    staged.forEach(p => Object.assign(item(p.id), p));
+    return ok(staged);
   },
 };

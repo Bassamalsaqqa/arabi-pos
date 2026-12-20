@@ -80,3 +80,61 @@ test("ambiguous legacy identifiers require a choice before the next scan, with n
   await expect(page.locator(".till-lines article").last()).toContainText("Olive oil");
   expect(remote).toEqual([]);
 });
+
+for (const locale of ["ar", "en"] as const) {
+  test("import maps fields, identifies a bad row and reopens a saved batch after a lost response · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize(ar ? { width: 360, height: 740 } : { width: 1280, height: 720 });
+    const { headers, open } = await prepare(page, request, locale);
+    await open("/products");
+    const start = page.getByRole("button", { name: ar ? "استيراد CSV" : "Import CSV" });
+    const dialog = page.getByRole("dialog");
+    const file = dialog.locator("input[type=file]");
+    const preview = dialog.getByRole("button", { name: ar ? "معاينة" : "Preview", exact: true });
+    const apply = dialog.getByRole("button", { name: ar ? "تنفيذ الاستيراد" : "Apply import" });
+    const keys = new Set<string>();
+    page.on("request", req => {
+      if (req.url().includes("/products/import/")) keys.add(req.headers()["idempotency-key"]);
+    });
+    const upload = async (price: string) => {
+      const csv = "الاسم;الفئة;سعر البيع;رمز التصنيع;التكلفة;تتبع المخزون;الكمية الافتتاحية;الوحدة\r\nزيتون أخضر;زيتون;" + price + ";000059;1.00;نعم;۰٫۱۲۵;kg";
+      await file.setInputFiles({ name: "items.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+      await dialog.getByRole("combobox", { name: "رمز التصنيع" }).selectOption("barcode");
+      await preview.click();
+    };
+    await start.click();
+    const example = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: ar ? "تنزيل نموذج" : "Download example" }).click();
+    expect((await example).suggestedFilename()).toBe("products-example.csv");
+    await upload("1.005");
+    await expect(dialog).toContainText(ar ? "صف 2" : "Row 2");
+    await expect(apply).toBeDisabled();
+    await dialog.getByRole("button", { name: ar ? "تعديل الأعمدة" : "Edit columns" }).click();
+    keys.clear();
+    await upload("١٫٠٥");
+    await expect(apply).toBeEnabled();
+    await expect(dialog).toContainText("1.05");
+    await expect(dialog).toContainText("000059");
+    await expect(dialog).toContainText(ar ? "125 غ" : "125 g");
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+    if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/import-" + locale + ".png" });
+    await page.route("**/products/import/apply", async route => {
+      const saved = await route.fetch();
+      expect(saved.ok(), await saved.text()).toBeTruthy();
+      return route.abort("failed");
+    }, { times: 1 });
+    await apply.click();
+    await expect(dialog.getByRole("alert")).toContainText(ar ? "لم يتأكد الحفظ" : "Save unconfirmed");
+    await page.reload();
+    await start.click();
+    await upload("١٫٠٥");
+    await expect(dialog).toBeHidden();
+    expect(keys.size).toBe(1);
+    const received = await request.get(base + "/products/find-by-code?matches=1&code=000059", { headers });
+    const products = (await received.json()).data;
+    expect(products).toHaveLength(1);
+    expect(products[0]).toMatchObject({ price: 1.05, stockQty: 0.125, cost: 1, name: "زيتون أخضر" });
+    const movements = await request.get(base + "/products/" + products[0].id + "/stock-movements", { headers });
+    expect((await movements.json()).data).toHaveLength(1);
+  });
+}

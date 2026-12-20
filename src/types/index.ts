@@ -440,6 +440,7 @@ export interface DiscountInput {
 }
 
 export interface OrderItem {
+  stockTracked?: boolean;
   unitCostSnapshot?: number | null;
   categoryIdSnapshot?: ID;
   categoryNameSnapshot?: string;

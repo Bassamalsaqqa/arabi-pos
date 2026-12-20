@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { ORDER_STATUSES, type OrderStatus, type Product } from "@/types";
 import type { CartLine, PosCartSnapshot } from "@/features/pos/types";
 import { canCompleteCart, cartDiscount, cartTotal, cashChangeDue, cashRemaining, cashTenderOptions, lineDiscountAmount } from "@/features/pos/utils/cart";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { ordersApi, type CreateOrderInput } from "@/services/api/orders";
-import { customerDebts, customers, customerStoreCreditMovements, expenses, orders } from "@/services/api/mockData";
+import { customerDebts, customers, customerStoreCreditMovements, expenses, orders, products } from "@/services/api/mockData";
 import { expensesApi } from "@/services/api/expenses";
 import { isEditableShortcutTarget } from "@/features/pos/hooks/usePosShortcuts";
 
@@ -17,6 +17,9 @@ const product: Product = {
   active: true,
   modifierGroupIds: [],
 };
+
+beforeAll(() => { products.push(product); });
+afterAll(() => { products.splice(products.indexOf(product), 1); });
 
 const line: CartLine = {
   key: "p_test::",
@@ -295,7 +298,7 @@ describe("Store credit mock contract", () => {
       cashierId: "u_2",
       cashSessionId: "cs_open_1",
       customerId: customer.id,
-      items: [{ productId: "p_1", name: "Coffee", unitPrice: 8, quantity: 1, modifiers: [] }],
+      items: [{ productId: "p_ak_1", name: "Coffee", unitPrice: 8, quantity: 1, modifiers: [] }],
       payments: [{ method: "store_credit", amount: 8, customerId: customer.id }],
     });
 
