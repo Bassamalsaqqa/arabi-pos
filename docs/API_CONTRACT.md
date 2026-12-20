@@ -361,8 +361,8 @@ Invariants:
 - Products must not be hard deleted after orders may reference them. Deactivation sets `active = false`.
 - `soldOut` is a temporary availability override and never changes inventory.
 - Checkout rejects inactive and sold-out products even if the client sends them.
-- Catalog import never changes stock balances, recipes, or modifier links.
-- Import apply revalidates all rows and commits the batch atomically.
+- Catalog import leaves existing stock balances, tracking, units, recipes and modifier links alone. Optional openingQty creates a linked movement only for new tracked items.
+- Preview accepts up to 1,000 mapped rows. Create is the default policy. Update requires matching codes. Blanks preserve existing values. Apply rechecks the previewId under a store lock and commits the whole batch once. Repeat a preview with its Idempotency-Key to resolve a lost response.
 
 ## Modifier Groups And Options
 

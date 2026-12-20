@@ -7,9 +7,29 @@ use App\Models\ModifierGroup;
 use App\Models\ModifierOption;
 use App\Models\Product;
 use App\Models\StockMovement;
+use Illuminate\Support\Arr;
 
 class CatalogPayload
 {
+    public static function attributes(array $data, ?float $stockQty = null): array
+    {
+        $map = [
+            'categoryId' => 'category_id', 'nameAr' => 'name_ar', 'descriptionAr' => 'description_ar',
+            'imageUrl' => 'image_url', 'trackStock' => 'track_stock',
+            'lowStockThreshold' => 'low_stock_threshold', 'productType' => 'product_type', 'soldOut' => 'sold_out',
+            'menuVisible' => 'menu_visible', 'menuSortOrder' => 'menu_sort_order',
+        ];
+        $attributes = [];
+        foreach (Arr::except($data, ['modifierGroupIds', 'stockQty']) as $key => $value) {
+            $attributes[$map[$key] ?? $key] = $value;
+        }
+        if ($stockQty !== null) {
+            $attributes['stock_qty'] = $stockQty;
+        }
+
+        return $attributes;
+    }
+
     public static function category(Category $category): array
     {
         return [

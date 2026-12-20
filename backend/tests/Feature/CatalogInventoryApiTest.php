@@ -7,6 +7,7 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class CatalogInventoryApiTest extends TestCase
@@ -125,26 +126,26 @@ class CatalogInventoryApiTest extends TestCase
             ['name' => 'New item', 'category' => 'Food', 'price' => '7', 'sku' => 'SKU-NEW', 'barcode' => '222', 'soldOut' => 'true'],
         ];
 
-        $this->withToken($token)->postJson('/api/v1/products/import/preview', ['rows' => $rows])
+        $previewId = $this->withToken($token)->postJson('/api/v1/products/import/preview', ['rows' => $rows, 'policy' => 'update'])
             ->assertOk()
             ->assertJsonPath('data.summary.update', 1)
             ->assertJsonPath('data.summary.create', 1)
-            ->assertJsonPath('data.summary.invalid', 0);
+            ->assertJsonPath('data.summary.invalid', 0)->json('data.previewId');
         $this->withToken($token)->withHeader('Idempotency-Key', 'catalog-import-1')
-            ->postJson('/api/v1/products/import/apply', ['rows' => $rows])
+            ->postJson('/api/v1/products/import/apply', ['rows' => $rows, 'policy' => 'update', 'previewId' => $previewId])
             ->assertOk()->assertJsonCount(2, 'data.products');
         $this->withToken($token)->withHeader('Idempotency-Key', 'catalog-import-1')
-            ->postJson('/api/v1/products/import/apply', ['rows' => $rows])
+            ->postJson('/api/v1/products/import/apply', ['rows' => $rows, 'policy' => 'update', 'previewId' => $previewId])
             ->assertOk()->assertJsonCount(2, 'data.products');
 
         $this->assertDatabaseHas('products', ['id' => $existing['id'], 'name' => 'Updated', 'price' => 12.5, 'stock_qty' => 4]);
         $this->assertDatabaseHas('products', ['store_id' => $store->id, 'sku' => 'SKU-NEW', 'sold_out' => true, 'stock_qty' => 0]);
 
         $duplicateRows = [$rows[1], [...$rows[1], 'name' => 'Duplicate']];
-        $this->withToken($token)->postJson('/api/v1/products/import/preview', ['rows' => $duplicateRows])
-            ->assertOk()->assertJsonPath('data.summary.invalid', 1);
+        $invalidId = $this->withToken($token)->withHeader('Idempotency-Key', 'catalog-import-2')->postJson('/api/v1/products/import/preview', ['rows' => $duplicateRows, 'policy' => 'update'])
+            ->assertOk()->assertJsonPath('data.summary.invalid', 1)->json('data.previewId');
         $this->withToken($token)->withHeader('Idempotency-Key', 'catalog-import-2')
-            ->postJson('/api/v1/products/import/apply', ['rows' => $duplicateRows])->assertUnprocessable();
+            ->postJson('/api/v1/products/import/apply', ['rows' => $duplicateRows, 'policy' => 'update', 'previewId' => $invalidId])->assertUnprocessable();
         $this->assertDatabaseCount('catalog_import_batches', 1);
     }
 
@@ -257,6 +258,77 @@ class CatalogInventoryApiTest extends TestCase
         $this->withHeader('Idempotency-Key', 'simple')->postJson('/api/v1/products', ['name' => 'قهوة', 'barcode' => '٠٣', 'price' => 1.05])
             ->assertCreated()->assertJsonPath('data.barcode', '03')->assertJsonPath('data.price', 1.05);
         $this->getJson('/api/v1/products?search=0')->assertOk()->assertJsonCount(4, 'data');
+    }
+
+    public function test_sparse_import_updates_only_the_columns_previewed_and_handles_arabic_codes(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $cat = $store->categories()->create(['name' => 'Food', 'name_ar' => 'طعام', 'active' => true]);
+        $first = $this->withToken($token)->withHeader('Idempotency-Key', 'one')->postJson('/api/v1/products', $this->productPayload($cat->id, '0', '009'))->json('data');
+        $rows = [['name' => 'Olives', 'nameAr' => 'زيتون', 'category' => 'طعام', 'price' => '١٫٠٥', 'sku' => '٠', 'barcode' => '', 'cost' => '']];
+        $args = ['rows' => $rows, 'policy' => 'update'];
+        $preview = $this->postJson('/api/v1/products/import/preview', $args)->assertOk()->assertJsonPath('data.summary.update', 1)
+            ->assertJsonPath('data.rows.0.previous.price', 10)->assertJsonPath('data.rows.0.data.price', 1.05)
+            ->assertJsonPath('data.rows.0.data.sku', '0')->json('data.previewId');
+        $this->withHeader('Idempotency-Key', 'batch')->postJson('/api/v1/products/import/apply', $args + ['previewId' => $preview])
+            ->assertOk()->assertJsonPath('data.products.0.id', $first['id'])
+            ->assertJsonPath('data.products.0.cost', 4)->assertJsonPath('data.products.0.trackStock', true)
+            ->assertJsonPath('data.products.0.stockQty', 4)->assertJsonPath('data.products.0.barcode', '009');
+        $this->assertDatabaseCount('stock_movements', 1);
+    }
+
+    public function test_import_rejects_unreviewed_and_stale_changes_without_partial_writes(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $cat = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $first = $this->withToken($token)->withHeader('Idempotency-Key', 'one')->postJson('/api/v1/products', $this->productPayload($cat->id))->json('data');
+        $item = ['name' => 'Item', 'category' => 'Food', 'price' => '5.90', 'sku' => 'SKU-1'];
+        $args = ['policy' => 'update', 'rows' => [[...$item, 'sku' => 'new'], $item]];
+        $this->postJson('/api/v1/products/import/preview', ['rows' => [$item]])->assertOk()->assertJsonPath('data.summary.invalid', 1);
+        $previewId = $this->postJson('/api/v1/products/import/preview', $args)->assertOk()->assertJsonPath('data.summary.update', 1)->json('data.previewId');
+        $this->withHeader('Idempotency-Key', 'batch')->postJson('/api/v1/products/import/apply', $args)->assertUnprocessable();
+        $this->patchJson('/api/v1/products/'.$first['id'], ['price' => 7])->assertOk();
+        $this->postJson('/api/v1/products/import/apply', $args + compact('previewId'))->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['previewId']]]);
+        $this->assertDatabaseCount('products', 1);
+        $this->assertDatabaseHas('products', ['id' => $first['id'], 'price' => 7]);
+        $this->assertDatabaseCount('catalog_import_batches', 0);
+    }
+
+    public function test_import_rejects_archives_code_collisions_extra_decimals_and_bad_units(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $cat = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $first = $this->withToken($token)->withHeader('Idempotency-Key', 'one')->postJson('/api/v1/products', $this->productPayload($cat->id))->json('data');
+        $item = ['name' => 'Item', 'category' => 'Food', 'price' => '1.50'];
+        $rows = [
+            $item + ['sku' => 'SKU-1'], $item + ['barcode' => '111'], [...$item, 'price' => '1.001'], [...$item, 'price' => '1e6'],
+            $item + ['unit' => 'CASE'], $item + ['cost' => '-1'], $item + ['active' => 'maybe'], $item + ['stockQty' => 2],
+            $item + ['sku' => 'Z'], $item + ['barcode' => 'Z'], $item + ['trackStock' => true, 'openingQty' => '0.125'],
+        ];
+        $this->postJson('/api/v1/products/import/preview', ['rows' => $rows, 'policy' => 'update'])
+            ->assertOk()->assertJsonPath('data.summary.invalid', 9)
+            ->assertJsonPath('data.rows.1.errors.0', 'duplicate_target')
+            ->assertJsonPath('data.rows.2.errors.0', 'price_invalid')
+            ->assertJsonPath('data.rows.9.errors.0', 'code_duplicate_in_file');
+        $this->postJson('/api/v1/products/'.$first['id'].'/archive')->assertOk();
+        $this->postJson('/api/v1/products/import/preview', ['rows' => [$rows[0]], 'policy' => 'update'])
+            ->assertOk()->assertJsonPath('data.rows.0.errors.0', 'archived_product');
+    }
+
+    public function test_import_new_stock_is_traceable_to_one_batch_and_recovers_a_lost_response(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $args = ['policy' => 'create', 'rows' => [['name' => 'Olives', 'category' => 'Food', 'price' => '10', 'sku' => '001', 'unit' => 'kg', 'trackStock' => 'yes', 'cost' => '4.00', 'openingQty' => '۰٫۱۲۵']]];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'batch');
+        $previewId = $this->postJson('/api/v1/products/import/preview', $args)->assertOk()->assertJsonPath('data.summary.create', 1)->json('data.previewId');
+        $this->postJson('/api/v1/products/import/apply', $args + compact('previewId'))->assertOk()->assertJsonPath('data.products.0.stockQty', 0.125);
+        $this->postJson('/api/v1/products/import/apply', $args + compact('previewId'))->assertOk();
+        $this->postJson('/api/v1/products/import/preview', $args)->assertOk()->assertJsonPath('data.applied', true);
+        $this->assertDatabaseCount('products', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $batch = DB::table('catalog_import_batches')->first();
+        $this->assertDatabaseHas('stock_movements', ['reference_type' => 'catalog_import', 'reference_id' => $batch->id, 'delta' => 0.125, 'unit_cost_snapshot' => 4]);
     }
 
     private function productPayload(string $categoryId, string $sku = 'SKU-1', string $barcode = '111'): array

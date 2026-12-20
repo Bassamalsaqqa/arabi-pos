@@ -17,9 +17,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -93,80 +91,6 @@ class ProductController extends Controller
         return response()->json(['data' => $products->map(CatalogPayload::product(...))->values()]);
     }
 
-    public function previewImport(Request $request, Store $store): JsonResponse
-    {
-        abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $rows = $request->validate(['rows' => ['required', 'array', 'min:1', 'max:1000'], 'rows.*' => ['array']])['rows'];
-
-        return response()->json(['data' => $this->inspectImportRows($store, $rows)]);
-    }
-
-    public function applyImport(Request $request, Store $store): JsonResponse
-    {
-        abort_unless($request->user()->tokenCan('catalog.write'), 403);
-        $rows = $request->validate(['rows' => ['required', 'array', 'min:1', 'max:1000'], 'rows.*' => ['array']])['rows'];
-        $key = trim((string) $request->header('Idempotency-Key'));
-        if ($key === '' || mb_strlen($key) > 120) {
-            throw ValidationException::withMessages(['idempotencyKey' => ['A valid Idempotency-Key header is required.']]);
-        }
-        $hash = hash('sha256', json_encode($rows, JSON_THROW_ON_ERROR));
-
-        $result = DB::transaction(function () use ($store, $rows, $request, $key, $hash): array {
-            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $existing = DB::table('catalog_import_batches')->where('store_id', $store->id)
-                ->where('idempotency_key', $key)->first();
-            if ($existing) {
-                if (! hash_equals($existing->request_hash, $hash)) {
-                    throw ValidationException::withMessages(['idempotencyKey' => ['This key was already used for a different catalog import.']]);
-                }
-
-                $saved = json_decode($existing->result, true, flags: JSON_THROW_ON_ERROR);
-                $saved['products'] = $store->products()->whereKey($saved['productIds'])->with('modifierGroups:id')
-                    ->get()->map(CatalogPayload::product(...))->values()->all();
-                unset($saved['productIds']);
-
-                return $saved;
-            }
-            $preview = $this->inspectImportRows($store, $rows);
-            if ($preview['summary']['invalid'] > 0) {
-                throw ValidationException::withMessages(['rows' => ['Import contains conflicts or invalid rows. Preview and correct it before applying.']]);
-            }
-            $result = [];
-            foreach ($preview['rows'] as $row) {
-                $data = $row['data'];
-                $attributes = $this->attributes($data);
-                if ($row['productId']) {
-                    $product = $store->products()->whereKey($row['productId'])->lockForUpdate()->firstOrFail();
-                    $product->update($attributes);
-                } else {
-                    $product = $store->products()->create($attributes);
-                }
-                $result[] = CatalogPayload::product($product->refresh()->load('modifierGroups:id'));
-            }
-            BusinessAuditLog::query()->create([
-                'store_id' => $store->id,
-                'user_id' => $request->user()->id,
-                'action' => 'catalog.products_imported',
-                'target_type' => 'catalog',
-                'target_id' => $store->id,
-                'metadata' => $preview['summary'],
-            ]);
-            DB::table('catalog_import_batches')->insert([
-                'id' => (string) Str::ulid(),
-                'store_id' => $store->id,
-                'created_by_user_id' => $request->user()->id,
-                'idempotency_key' => $key,
-                'request_hash' => $hash,
-                'result' => json_encode(['productIds' => collect($result)->pluck('id')->all(), 'summary' => $preview['summary']], JSON_THROW_ON_ERROR),
-                'created_at' => now(),
-            ]);
-
-            return ['products' => $result, 'summary' => $preview['summary']];
-        }, 3);
-
-        return response()->json(['data' => $result]);
-    }
-
     public function bulkUpdate(Request $request, Store $store): JsonResponse
     {
         abort_unless($request->user()->tokenCan('catalog.write'), 403);
@@ -232,7 +156,7 @@ class ProductController extends Controller
             if ($initial && (! ($data['trackStock'] ?? false) || ! ($data['active'] ?? true))) {
                 throw ValidationException::withMessages(['stockQty' => ['Opening quantities require an active tracked product.']]);
             }
-            $product = $store->products()->create($this->attributes($data, 0));
+            $product = $store->products()->create(CatalogPayload::attributes($data, 0));
             $product->modifierGroups()->sync($data['modifierGroupIds'] ?? []);
             if ($initial) {
                 abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
@@ -267,7 +191,7 @@ class ProductController extends Controller
             if (($data['active'] ?? false) && ! $locked->active) {
                 $this->assertRelations($store, ['categoryId' => $data['categoryId'] ?? $locked->category_id]);
             }
-            $locked->update($this->attributes($data));
+            $locked->update(CatalogPayload::attributes($data));
             if (array_key_exists('modifierGroupIds', $data)) {
                 $locked->modifierGroups()->sync($data['modifierGroupIds']);
             }
@@ -416,25 +340,6 @@ class ProductController extends Controller
         }
     }
 
-    private function attributes(array $data, ?float $stockQty = null): array
-    {
-        $map = [
-            'categoryId' => 'category_id', 'nameAr' => 'name_ar', 'descriptionAr' => 'description_ar',
-            'imageUrl' => 'image_url', 'trackStock' => 'track_stock',
-            'lowStockThreshold' => 'low_stock_threshold', 'productType' => 'product_type', 'soldOut' => 'sold_out',
-            'menuVisible' => 'menu_visible', 'menuSortOrder' => 'menu_sort_order',
-        ];
-        $attributes = [];
-        foreach (Arr::except($data, ['modifierGroupIds', 'stockQty']) as $key => $value) {
-            $attributes[$map[$key] ?? $key] = $value;
-        }
-        if ($stockQty !== null) {
-            $attributes['stock_qty'] = $stockQty;
-        }
-
-        return $attributes;
-    }
-
     private function applyFilters(Builder|HasMany $query, Request $request): void
     {
         if ($categoryId = $request->query('categoryId')) {
@@ -455,91 +360,5 @@ class ProductController extends Controller
         if ($request->boolean('lowStock')) {
             $query->where('track_stock', true)->whereColumn('stock_qty', '<=', 'low_stock_threshold');
         }
-    }
-
-    private function inspectImportRows(Store $store, array $rows): array
-    {
-        $categories = $store->categories()->where('active', true)->get(['id', 'name']);
-        $byName = $categories->keyBy(fn ($category) => mb_strtolower(trim($category->name)));
-        $existing = $store->products()->get()->flatMap(function (Product $product): array {
-            $keys = [];
-            if ($product->sku) {
-                $keys['sku:'.mb_strtolower($product->sku)] = $product;
-            }
-            if ($product->barcode) {
-                $keys['barcode:'.mb_strtolower($product->barcode)] = $product;
-            }
-
-            return $keys;
-        });
-        $seen = [];
-        $inspected = [];
-        $summary = ['create' => 0, 'update' => 0, 'invalid' => 0, 'total' => count($rows)];
-
-        foreach ($rows as $index => $raw) {
-            $errors = [];
-            $name = trim((string) ($raw['name'] ?? ''));
-            $categoryName = trim((string) ($raw['category'] ?? ''));
-            $category = $byName->get(mb_strtolower($categoryName));
-            $sku = trim((string) ($raw['sku'] ?? '')) ?: null;
-            $barcode = trim((string) ($raw['barcode'] ?? '')) ?: null;
-            $price = filter_var($raw['price'] ?? null, FILTER_VALIDATE_FLOAT);
-            $cost = ($raw['cost'] ?? '') === '' ? null : filter_var($raw['cost'], FILTER_VALIDATE_FLOAT);
-            if ($name === '') {
-                $errors[] = 'name_required';
-            }
-            if (! $category) {
-                $errors[] = 'category_not_found';
-            }
-            if ($price === false || $price < 0) {
-                $errors[] = 'price_invalid';
-            }
-            if ($cost === false || $cost < 0) {
-                $errors[] = 'cost_invalid';
-            }
-            foreach (['sku' => $sku, 'barcode' => $barcode] as $field => $code) {
-                if (! $code) {
-                    continue;
-                }
-                $key = $field.':'.mb_strtolower($code);
-                if (isset($seen[$key])) {
-                    $errors[] = $field.'_duplicate_in_file';
-                }
-                $seen[$key] = true;
-            }
-            $matches = collect([
-                $sku ? $existing->get('sku:'.mb_strtolower($sku)) : null,
-                $barcode ? $existing->get('barcode:'.mb_strtolower($barcode)) : null,
-            ])->filter()->unique('id');
-            if ($matches->count() > 1) {
-                $errors[] = 'codes_match_different_products';
-            }
-            $product = $matches->first();
-            $action = $errors ? 'invalid' : ($product ? 'update' : 'create');
-            $summary[$action]++;
-            $inspected[] = [
-                'row' => $index + 2,
-                'action' => $action,
-                'productId' => $product?->id,
-                'errors' => array_values(array_unique($errors)),
-                'data' => [
-                    'name' => $name, 'categoryId' => $category?->id, 'price' => $price === false ? 0 : $price,
-                    'cost' => $cost === false ? null : $cost, 'sku' => $sku, 'barcode' => $barcode,
-                    'active' => $this->importBoolean($raw['active'] ?? true),
-                    'soldOut' => $this->importBoolean($raw['soldOut'] ?? false),
-                    'trackStock' => $this->importBoolean($raw['trackStock'] ?? false),
-                    'lowStockThreshold' => max(0, (float) ($raw['lowStockThreshold'] ?? 5)),
-                    'unit' => in_array($raw['unit'] ?? '', ['piece', 'box', 'kg', 'liter'], true) ? $raw['unit'] : 'piece',
-                    'productType' => in_array($raw['productType'] ?? '', ['retail_item', 'prepared_item', 'service'], true) ? $raw['productType'] : 'retail_item',
-                ],
-            ];
-        }
-
-        return ['rows' => $inspected, 'summary' => $summary];
-    }
-
-    private function importBoolean(mixed $value): bool
-    {
-        return in_array(mb_strtolower(trim((string) $value)), ['1', 'true', 'yes', 'y'], true);
     }
 }

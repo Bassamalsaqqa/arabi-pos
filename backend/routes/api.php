@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\Admin\PlatformSettingsController;
 use App\Http\Controllers\Api\Admin\TenantController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashSessionController;
+use App\Http\Controllers\Api\CatalogImportController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\CustomerPaymentController;
@@ -118,8 +119,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
             Route::get('/products/low-stock', [ProductController::class, 'lowStock']);
             Route::get('/products/find-by-code', [ProductController::class, 'findByCode']);
-            Route::post('/products/import/preview', [ProductController::class, 'previewImport']);
-            Route::post('/products/import/apply', [ProductController::class, 'applyImport']);
+            Route::post('/products/import/preview', [CatalogImportController::class, 'preview']);
+            Route::post('/products/import/apply', [CatalogImportController::class, 'apply']);
             Route::patch('/products/bulk', [ProductController::class, 'bulkUpdate']);
             Route::get('/products', [ProductController::class, 'index']);
             Route::post('/products', [ProductController::class, 'store']);
