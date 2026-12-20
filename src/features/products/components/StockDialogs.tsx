@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useStore } from "@/app/StoreProvider";
 import { AmountInput } from "@/components/AmountInput";
 import { QueryState } from "@/components/QueryState";
@@ -10,7 +10,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
-import type { Product, StockMovement, StockMovementReason } from "@/types";
+import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, readQuantity } from "@/utils/numbers";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
@@ -31,7 +31,7 @@ const reasonKeys: Record<StockMovementReason, TranslationKey> = {
 };
 
 function movementKey(row: StockMovement): TranslationKey {
-  if (row.referenceType === "opening") return "catalog.opening";
+  if (row.referenceType === "opening" || row.referenceType === "catalog_import") return "catalog.opening";
   if (row.referenceType === "stock_count") return "catalog.count";
   return reasonKeys[row.reason] ?? "products.adjust.reason.correction";
 }
@@ -100,6 +100,7 @@ export function HistoryDialog({ product, onClose }: Props) {
       <DialogHeader><DialogTitle>{t("products.history")}</DialogTitle>
         <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
       <div className="scroll-soft min-h-0 overflow-y-auto px-1">
+        <Balance product={product} />
         {rows?.length === 0 && <p className="py-8 text-center text-muted-foreground">{t("common.empty")}</p>}
         <ol className="divide-y">
           {rows?.map(row => <li key={row.id} className="grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-1 py-3">
@@ -118,4 +119,51 @@ export function HistoryDialog({ product, onClose }: Props) {
       </div>
     </DialogContent>
   </Dialog>;
+}
+
+const movementLabels: Record<keyof StockBalance["changes"], TranslationKey> = {
+  opening: "catalog.opening", ...reasonKeys, count: "catalog.count",
+};
+const excluded = ["outgoing", "incoming", "broken", "lost", "returnedDamaged"] as const;
+
+function Balance({ product }: { product: Product }) {
+  const { t, locale } = useI18n();
+  const query = useQuery({
+    queryKey: ["stockMovements", product.id, "balance"], queryFn: () => api.products.balance(product.id), staleTime: 0,
+  });
+  const data = query.data;
+  if (query.isError || !data) return <QueryState query={query} />;
+  const review = data.unexplained !== 0 || data.missingSources !== 0;
+  const display = (quantity: number) => formatQuantity(quantity, product.unit, locale);
+  const changes = Object.keys(movementLabels) as Array<keyof StockBalance["changes"]>;
+  const separate = excluded.filter(key => data[key] !== 0);
+  const line = (key: TranslationKey, quantity: number, signed = false) =>
+    <div className="flex flex-wrap justify-between gap-1" key={key}>
+      <dt>{t(key)}</dt><dd className="num font-semibold"><bdi dir="ltr">{signed && quantity > 0 ? "+" : ""}{display(quantity)}</bdi></dd>
+    </div>;
+  return <div className="mb-2 rounded-lg bg-muted/60 px-3 pt-3 text-sm">
+    <div className="flex flex-wrap items-start justify-between gap-1">
+      <span className="flex-1 basis-32">{t(review ? "catalog.unmatched" : "catalog.matched")}</span>
+      <bdi className="num text-lg font-bold">{display(data.stockQty)}</bdi>
+    </div>
+    {review && <dl className="mt-1 font-medium">
+      {data.unexplained !== 0 && line("catalog.delta", data.unexplained, true)}
+      {data.missingSources > 0 && <div className="flex flex-wrap justify-between gap-1">
+        <dt>{t("catalog.unlinked")}</dt><dd>{data.missingSources}</dd>
+      </div>}
+    </dl>}
+    <details>
+      <summary className="min-h-11 cursor-pointer py-3 font-medium">{t("catalog.reconcile")}</summary>
+      <dl className="space-y-1 pb-3">
+        {changes.map(key => data.changes[key] == null ? null : line(movementLabels[key], data.changes[key]!, true))}
+        <div className="flex justify-between gap-1 border-t pt-2 font-semibold">
+          <dt>{t("catalog.net")}</dt><dd className="num"><bdi>{display(data.net)}</bdi></dd>
+        </div>
+      </dl>
+      {!!separate.length && <>
+        <h3 className="mb-1 font-semibold">{t("catalog.excluded")}</h3>
+        <dl className="space-y-1 pb-3">{separate.map(key => line(`catalog.${key}`, data[key]))}</dl>
+      </>}
+    </details>
+  </div>;
 }

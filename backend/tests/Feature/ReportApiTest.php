@@ -100,6 +100,8 @@ class ReportApiTest extends TestCase
             'refundMethod' => 'cash', 'reasonCode' => 'damaged', 'mode' => 'refund',
         ]))->assertCreated();
         $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 2);
+        $this->getJson("/api/v1/products/{$product->id}/stock-balance")->assertOk()->assertJsonPath('data.returnedDamaged', 1)
+            ->assertJsonMissingPath('data.changes.return');
         $product->store->orders()->findOrFail($sale['id'])->items()->update(['unit_cost_snapshot' => null]);
         $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.summary.costKnownLines', 1)->assertJsonPath('data.summary.costLines', 2)
             ->assertJsonPath('data.summary.grossMargin', null)->assertJsonPath('data.summary.estimatedProfit', null)->assertJsonPath('data.products.0.margin', null);

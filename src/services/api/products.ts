@@ -1,6 +1,6 @@
 import type { Product, StockMovement, StockMovementReason } from "@/types";
 import { matchesCode, previewCatalog, applyCatalog } from "./catalogImport.mock";
-import { recordStock } from "./stock.mock";
+import { recordStock, stockBalance } from "./stock.mock";
 import { fitsUnit, readMoney } from "@/utils/numbers";
 import { prorate } from "@/features/pos/utils/refundPreview";
 import { categories, products, stockMovements } from "./mockData";
@@ -150,6 +150,7 @@ export const productsApi = {
     if (!allowed) throw new Error("Check movement");
     return ok(recordStock([{ product: item(id), ...data }], "manual", id)[0]);
   },
+  balance: (id: string) => ok(stockBalance(item(id))),
   movements: (productId?: string, before?: string) => {
     let arr = stockMovements.filter((m) => m.storeId === getCurrentStoreId());
     if (productId) arr = arr.filter((m) => m.productId === productId);

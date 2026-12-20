@@ -29,7 +29,7 @@ export function useCatalogSave(save: () => Promise<unknown>, onSaved: () => void
       return save();
     },
     onSuccess: () => {
-      toast.success(t("catalog.saved"));
+      toast.success(t("catalog.saved"), { id: "catalog-saved" });
       onSaved();
     },
   });

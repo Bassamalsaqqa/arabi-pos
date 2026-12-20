@@ -1,4 +1,4 @@
-import type { Product, StockMovement, StockMovementReason } from "@/types";
+import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
 import { apiRequest } from "@/services/http";
 import { postDocument, reserveDocument } from "@/services/documentPost";
 import type { ImportPolicy, CatalogImportPreview, CatalogImportRow, ProductBulkUpdate, ProductListParams } from "./products";
@@ -32,6 +32,7 @@ export const remoteProductsApi = {
   },
   adjustStock: (id: string, data: { delta: number; reason: StockMovementReason; note?: string; userId?: string }) =>
     postDocument<StockMovement>("products/" + id + "/stock-movements", { delta: data.delta, reason: data.reason, note: data.note }),
+  balance: (id: string) => apiRequest<StockBalance>("products/" + id + "/stock-balance", { auth: "merchant" }),
   movements: (productId?: string, before?: string) => productId
     ? apiRequest<StockMovement[]>(`products/${productId}/stock-movements` + (before ? "?before=" + encodeURIComponent(before) : ""), { auth: "merchant" })
     : Promise.resolve([]),

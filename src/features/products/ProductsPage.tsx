@@ -61,6 +61,10 @@ export default function ProductsPage() {
     setSelection(next);
   };
   const reset = () => { setLimit(pageSize); setSelection(new Set()); };
+  const openDialog = (next: Dialog) => {
+    toast.dismiss("catalog-saved");
+    setDialog(next);
+  };
   const onClose = () => setDialog(undefined);
   const onChanged = () => {
     for (const key of ["products", "categories", "stockMovements", "reports", "report"]) void qc.invalidateQueries({ queryKey: [key] });
@@ -71,7 +75,7 @@ export default function ProductsPage() {
   const loaded = !!products.data && !!categories.data;
   return <PageContainer>
     <PageHeader title={t("products.title")} divider={false}
-      actions={<Button size="lg" onClick={() => setDialog({ action: "add" })} disabled={!loaded}><Plus />{t("products.add")}</Button>} />
+      actions={<Button size="lg" onClick={() => openDialog({ action: "add" })} disabled={!loaded}><Plus />{t("products.add")}</Button>} />
     <div className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-[minmax(12rem,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
       <div className="relative col-span-2 min-w-0 md:col-span-1">
         <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 size-4 text-muted-foreground" />
@@ -113,7 +117,7 @@ export default function ProductsPage() {
       </div>
       {shown.length ? <ul className="surface-panel min-w-0 divide-y">
         {shown.map(p => <ProductRow key={p.id} product={p} category={byId.get(p.categoryId)} selected={selection.has(p.id)}
-          onSelect={() => toggle([p], !selection.has(p.id))} act={action => setDialog({ action, product: p })} />)}
+          onSelect={() => toggle([p], !selection.has(p.id))} act={action => openDialog({ action, product: p })} />)}
       </ul> : <EmptyState title={t(products.data!.length ? "catalog.none" : "catalog.first")} icon={<Package />} />}
       {filtered.length > limit && <Button className="mt-4 w-full" variant="outline" onClick={() => setLimit(limit + pageSize)}>
         {t("figures.showMore")} <bdi>{shown.length} / {filtered.length}</bdi></Button>}

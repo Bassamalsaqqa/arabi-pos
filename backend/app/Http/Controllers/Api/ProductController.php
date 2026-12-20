@@ -12,6 +12,7 @@ use App\Support\CatalogPayload;
 use App\Support\ModifierRules;
 use App\Support\Money;
 use App\Support\ProductCode;
+use App\Support\StockBalance;
 use App\Support\StockQuantity;
 use App\Support\StockService;
 use Illuminate\Database\Eloquent\Builder;
@@ -256,8 +257,20 @@ class ProductController extends Controller
         return $this->setActive($request, $store, $productId, true);
     }
 
+    public function balance(Request $request, Store $store, string $productId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
+
+        return DB::transaction(function () use ($store, $productId) {
+            $product = $store->products()->whereKey($productId)->firstOrFail();
+
+            return response()->json(['data' => StockBalance::forProduct($product)]);
+        });
+    }
+
     public function movements(Request $request, Store $store, string $productId): JsonResponse
     {
+        abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
         $product = $store->products()->whereKey($productId)->firstOrFail();
         $limit = min(max((int) $request->query('limit', 50), 1), 200);
 

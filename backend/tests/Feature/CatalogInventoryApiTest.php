@@ -53,6 +53,32 @@ class CatalogInventoryApiTest extends TestCase
         $this->getJson('/api/v1/products/'.$two.'/stock-movements?before='.$last)->assertNotFound();
     }
 
+    public function test_reconcile_scoped_opening_adjustments_and_disclose_legacy_gaps_without_writing_them(): void
+    {
+        [$store, , $token] = $this->merchant('manager');
+        [$foreign] = $this->merchant('owner', 'foreign');
+        $id = $this->withToken($token)->withHeader('Idempotency-Key', 'opening')->postJson('/api/v1/products', [
+            'name' => 'Rice', 'price' => 2, 'unit' => 'kg', 'stockQty' => 1.125, 'trackStock' => true,
+        ])->assertCreated()->json('data.id');
+        $base = "/api/v1/products/$id";
+        foreach (['damage' => -.125, 'restock' => .75, 'waste' => -.25, 'correction' => -.5] as $reason => $delta) {
+            $this->withHeader('Idempotency-Key', $reason)->postJson($base.'/stock-movements', compact('delta', 'reason'))->assertCreated();
+        }
+        $this->getJson($base.'/stock-balance')->assertOk()->assertJsonPath('data.stockQty', 1)
+            ->assertJsonPath('data.net', 1)->assertJsonPath('data.unexplained', 0)
+            ->assertJsonPath('data.missingSources', 0)->assertJsonPath('data.changes.opening', 1.125)
+            ->assertJsonPath('data.changes.damage', -.125)->assertJsonPath('data.changes.waste', -.25)
+            ->assertJsonPath('data.changes.restock', .75)->assertJsonPath('data.changes.correction', -.5);
+        $store->products()->whereKey($id)->update(['stock_qty' => 3]);
+        DB::table('stock_movements')->where('product_id', $id)->where('reason', 'waste')->update(['reference_id' => null]);
+        $this->getJson($base.'/stock-balance')->assertOk()->assertJsonPath('data.unexplained', 2)
+            ->assertJsonPath('data.missingSources', 1);
+        $this->assertDatabaseCount('stock_movements', 5);
+        $this->assertEquals(3, $store->products()->find($id)->stock_qty);
+        $other = $foreign->products()->create(['name' => 'Other', 'price' => 5]);
+        $this->getJson("/api/v1/products/{$other->id}/stock-balance")->assertNotFound();
+    }
+
     public function test_product_relations_codes_and_reads_are_store_scoped(): void
     {
         [$store, , $token] = $this->merchant('owner');
@@ -188,6 +214,9 @@ class CatalogInventoryApiTest extends TestCase
         $category = Category::create(['store_id' => $store->id, 'name' => 'Food', 'sort_order' => 0, 'active' => true]);
 
         $this->withToken($token)->getJson('/api/v1/categories')->assertOk();
+        $product = $store->products()->create(['name' => 'Rice', 'price' => 2]);
+        $this->withToken($token)->getJson("/api/v1/products/{$product->id}/stock-movements")->assertForbidden();
+        $this->getJson("/api/v1/products/{$product->id}/stock-balance")->assertForbidden();
         $this->withToken($token)->postJson('/api/v1/categories', ['name' => 'Blocked'])->assertForbidden();
         $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))->assertForbidden();
     }

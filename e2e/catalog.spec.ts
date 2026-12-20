@@ -211,6 +211,10 @@ for (const locale of ["ar", "en"] as const) {
     await expect(dialog).toContainText(ar ? "هدر" : "Waste");
     await expect(dialog).toContainText(ar ? "تلف" : "Damage");
     await expect(dialog).toContainText(ar ? "250 غ" : "250 g");
+    await expect(dialog).toContainText(ar ? "الرصيد مطابق" : "Balance matches");
+    await dialog.getByText(ar ? "تفاصيل الرصيد" : "Balance breakdown", { exact: true }).click();
+    await expect(dialog).toContainText(ar ? "صافي الحركات" : "Net movements");
+    expect(await accessibilityFailures(page)).toEqual([]);
     await capture("movements");
   });
 }

@@ -103,6 +103,9 @@ class PurchaseOrderApiTest extends TestCase
         $this->withHeader('Idempotency-Key', 'ret-101')->postJson("$path/returns", $payload)->assertCreated();
         $this->assertEquals(8, $product->fresh()->stock_qty);
         $this->assertEquals(17, $bill->fresh()->remaining_amount);
+        $this->getJson("/api/v1/products/{$product->id}/stock-balance")->assertOk()->assertJsonPath('data.stockQty', 8)
+            ->assertJsonPath('data.changes.purchase_receipt', 10)->assertJsonPath('data.changes.supplier_return', -2)
+            ->assertJsonPath('data.unexplained', 0)->assertJsonPath('data.missingSources', 0);
         $this->postJson("$path/returns", $payload)->assertOk()->assertJsonPath('data.receipts.0.bill.creditedAmount', 8)
             ->assertJsonPath('data.receipts.0.bill.paidAmount', 15)->assertJsonPath('data.receipts.0.bill.totalAmount', 40);
         $payload['items'][0]['quantity'] = 1;

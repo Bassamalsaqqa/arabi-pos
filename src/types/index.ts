@@ -272,6 +272,19 @@ export interface Product {
 
 export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return" | "transfer_out" | "transfer_in" | "transfer_return";
 
+export interface StockBalance {
+  stockQty: number;
+  net: number;
+  unexplained: number;
+  missingSources: number;
+  changes: Partial<Record<StockMovementReason | "opening" | "count", number>>;
+  incoming: number;
+  outgoing: number;
+  broken: number;
+  lost: number;
+  returnedDamaged: number;
+}
+
 export interface StockMovement {
   productNameAr?: string;
   unit?: ProductUnit;

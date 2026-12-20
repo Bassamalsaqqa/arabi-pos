@@ -1,3 +1,4 @@
+import { productsApi } from "@/services/api/products";
 import { beforeEach, expect, it } from "vitest";
 import { inventoryTransfersApi as api } from "@/services/api/inventoryTransfers";
 import { inventoryTransfers, products, stockMovements, stores, users } from "@/services/api/mockData";
@@ -42,6 +43,7 @@ it("keeps the destination cost and waits for a rejected item to physically retur
   const received = await api.receive(order.id, { items: [{ itemId, quantity: 3 }], expectedRevision: 2 });
   expect(products[2]).toMatchObject({ cost: 5, stockQty: 13 });
   expect(received.items[0].inTransitQuantity).toBe(2);
+  expect(await productsApi.balance("south1")).toMatchObject({ incoming: 2, outgoing: 0, stockQty: 13, unexplained: 10, changes: { transfer_in: 3 } });
   const change = { itemId, quantity: 2, reason: "pack" };
   await api.resolve(order.id, { ...change, action: "rejected", expectedRevision: 3 });
   expect(products[0].stockQty).toBe(5);
@@ -50,5 +52,6 @@ it("keeps the destination cost and waits for a rejected item to physically retur
   expect(done.status).toBe("resolved");
   expect(done.items[0].inTransitQuantity).toBe(0);
   expect(products[0].stockQty).toBe(7);
+  expect(await productsApi.balance("north1")).toMatchObject({ incoming: 0, outgoing: 0, stockQty: 7, net: -3, changes: { transfer_return: 2, transfer_out: -5 } });
   expect(stockMovements).toHaveLength(3);
 });

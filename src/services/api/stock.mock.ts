@@ -1,7 +1,7 @@
-import type { Product, StockMovement, StockMovementReason } from "@/types";
+import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
 import { fitsUnit, toWesternDigits } from "@/utils/numbers";
 import { getCurrentUserId, uid } from "./_utils";
-import { products, stockMovements } from "./mockData";
+import { inventoryTransfers, orders, products, stockMovements } from "./mockData";
 
 export function scanStillMatches(product: Product, codes?: string[]) {
   return !codes?.length || codes.every(code => {
@@ -37,4 +37,41 @@ export function recordStock(changes: Change[], referenceType: string, referenceI
   for (const [product, units] of totals) product.stockQty = units / 1000;
   stockMovements.unshift(...entries.slice().reverse());
   return entries;
+}
+
+export function stockBalance(product: Product): StockBalance {
+  const { id, storeId } = product;
+  const units = (qty: number) => Math.round(qty * 1000);
+  const changes: StockBalance["changes"] = {};
+  let total = 0, missingSources = 0;
+  for (const row of stockMovements) {
+    if (row.storeId !== storeId || row.productId !== id) continue;
+    const key = row.referenceType === "opening" || row.referenceType === "catalog_import" ? "opening" :
+      row.referenceType === "stock_count" ? "count" : row.reason;
+    const delta = units(row.delta);
+    total += delta;
+    changes[key] = (units(changes[key] ?? 0) + delta) / 1000;
+    if (!row.referenceId || !row.referenceType) missingSources++;
+  }
+  let incoming = 0, outgoing = 0, lost = 0, broken = 0, returnedDamaged = 0;
+  for (const transfer of inventoryTransfers) {
+    if (!transfer.sentAt) continue;
+    for (const line of transfer.items) {
+      if (transfer.destinationStoreId === storeId && line.destinationProductId === id) incoming += units(line.inTransitQuantity);
+      if (transfer.sourceStoreId === storeId && line.sourceProductId === id) {
+        outgoing += units(line.inTransitQuantity);
+        lost += units(line.missingQuantity);
+        broken += units(line.damagedQuantity);
+      }
+    }
+  }
+  for (const order of orders) {
+    if (order.storeId !== storeId || !order.refundOfOrderId) continue;
+    for (const line of order.items) {
+      if (line.productId === id && line.returnDisposition === "damaged") returnedDamaged -= units(line.quantity);
+    }
+  }
+  const stockQty = product.stockQty ?? 0;
+  return { stockQty, net: total / 1000, unexplained: (units(stockQty) - total) / 1000, missingSources, changes,
+    incoming: incoming / 1000, outgoing: outgoing / 1000, lost: lost / 1000, broken: broken / 1000, returnedDamaged: returnedDamaged / 1000 };
 }

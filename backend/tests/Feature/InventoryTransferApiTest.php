@@ -141,6 +141,8 @@ class InventoryTransferApiTest extends TestCase
             ->assertJsonPath('data.items.0.inTransitQuantity', 2)->assertJsonPath('data.items.0.receivableQuantity', 0)
             ->assertJsonPath('data.items.0.rejectedQuantity', 2);
         $this->postJson($path.'/resolutions', $decision)->assertOk();
+        $this->getJson("/api/v1/products/{$in->id}/stock-balance")->assertOk()->assertJsonPath('data.incoming', 2)
+            ->assertJsonPath('data.outgoing', 0)->assertJsonPath('data.changes.transfer_in', 3)->assertJsonPath('data.unexplained', 2);
         $this->postJson($path.'/resolutions', ['reason' => 'Changed'] + $decision)->assertUnprocessable();
         $this->withHeader('Idempotency-Key', 'duplicate')->postJson($path.'/receipts', ['items' => [['itemId' => $item, 'quantity' => 1]]])->assertUnprocessable();
         $this->assertEquals(5, $out->fresh()->stock_qty);
@@ -157,6 +159,9 @@ class InventoryTransferApiTest extends TestCase
         $this->assertDatabaseHas('stock_movements', ['product_id' => $out->id, 'reason' => 'transfer_return', 'delta' => 2]);
         $this->assertDatabaseCount('stock_movements', 3);
         $this->assertDatabaseCount('inventory_transfer_resolutions', 2);
+        $this->getJson("/api/v1/products/{$out->id}/stock-balance")->assertOk()->assertJsonPath('data.outgoing', 0)
+            ->assertJsonPath('data.changes.transfer_out', -5)->assertJsonPath('data.changes.transfer_return', 2)
+            ->assertJsonPath('data.net', -3)->assertJsonPath('data.unexplained', 10);
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'inventory_transfer.rejected', 'store_id' => $destination->id]);
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'inventory_transfer.returned', 'store_id' => $source->id]);
     }
@@ -175,6 +180,8 @@ class InventoryTransferApiTest extends TestCase
         $this->assertEquals(5, $out->fresh()->stock_qty);
         $this->assertEquals(2, $in->fresh()->stock_qty);
         $this->assertDatabaseCount('stock_movements', 1);
+        $this->getJson("/api/v1/products/{$out->id}/stock-balance")->assertOk()->assertJsonPath('data.outgoing', 0)
+            ->assertJsonPath('data.lost', 3)->assertJsonPath('data.broken', 2);
     }
 
     public function test_detects_identifier_conflicts_changed_units_and_destination_changes_before_and_after_dispatch(): void

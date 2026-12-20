@@ -128,6 +128,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/products/{productId}/duplicate', [ProductController::class, 'duplicate']);
             Route::post('/products/{productId}/archive', [ProductController::class, 'archive']);
             Route::post('/products/{productId}/restore', [ProductController::class, 'restore']);
+            Route::get('/products/{productId}/stock-balance', [ProductController::class, 'balance']);
             Route::get('/products/{productId}/stock-movements', [ProductController::class, 'movements']);
             Route::post('/products/{productId}/stock-movements', [ProductController::class, 'adjustStock']);
             Route::get('/stock-counts', [StockCountController::class, 'index']);
