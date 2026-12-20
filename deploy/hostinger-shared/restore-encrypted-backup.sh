@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+# shellcheck source=backup-checks.sh
+source "$(dirname "$0")/backup-checks.sh"
 
 artifact="${1:-}"
 key_file="${2:-}"
@@ -47,7 +49,7 @@ MYSQL_BIN="${MYSQL_BIN:-mysql}"
   exit 1
 }
 
-for command in "$MYSQL_BIN" openssl sha256sum tar gzip mktemp readlink grep find wc; do
+for command in "$MYSQL_BIN" openssl sha256sum tar gzip mktemp readlink grep find wc sed sort tr; do
   command -v "$command" >/dev/null || { echo "Required command is unavailable: $command" >&2; exit 1; }
 done
 
@@ -82,21 +84,11 @@ trap cleanup EXIT
 )
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
   -pass "file:$key_file" -in "$artifact" -out "$work/payload.tar.gz"
-if tar -tzf "$work/payload.tar.gz" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
-  echo "Backup payload contains an unsafe archive path." >&2
-  exit 1
-fi
-tar -xzf "$work/payload.tar.gz" -C "$work"
-(
-  cd "$work"
-  sha256sum -c payload.sha256
-  gzip -t database.sql.gz
-  tar -tzf runtime.tar.gz >/dev/null
-)
-if tar -tzf "$work/runtime.tar.gz" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
-  echo "Runtime payload contains an unsafe archive path." >&2
-  exit 1
-fi
+pos_check_payload "$work"
+expected_tables="$(wc -l < "$work/tables.txt" | tr -d '[:space:]')"
+grep -Fxq "database=$PRODUCTION_DB_DATABASE" "$work/backup-info.txt" || {
+  echo "Archive is for a different database." >&2; exit 1;
+}
 
 revision="$(grep -E '^revision=[0-9a-f]{40}$' "$work/backup-info.txt" | cut -d= -f2)"
 created_at="$(grep -E '^created_at=[0-9]{8}T[0-9]{6}Z$' "$work/backup-info.txt" | cut -d= -f2)"
@@ -116,8 +108,11 @@ user=$RESTORE_DB_USERNAME
 password="$escaped_password"
 EOF
 
-table_count="$("$MYSQL_BIN" --defaults-extra-file="$mysql_options" -Nse \
-  "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$RESTORE_DB_DATABASE'" | tr -d '[:space:]')"
+pos_restore_table_count() {
+  "$MYSQL_BIN" --defaults-extra-file="$mysql_options" -Nse \
+    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$RESTORE_DB_DATABASE' AND table_type = 'BASE TABLE'" "$RESTORE_DB_DATABASE" | tr -d '[:space:]'
+}
+table_count="$(pos_restore_table_count)"
 [[ "$table_count" == "0" ]] || {
   echo "Restore database must exist and contain zero tables." >&2
   exit 1
@@ -133,6 +128,10 @@ printf '%s\n' \
   > "$restore_root/RESTORE_README.txt"
 gzip -dc "$work/database.sql.gz" | "$MYSQL_BIN" --defaults-extra-file="$mysql_options" "$RESTORE_DB_DATABASE"
 
+restored_tables="$(pos_restore_table_count)"
+[[ "$restored_tables" == "$expected_tables" ]] || {
+  echo "Restored table count does not match the dump." >&2; exit 1;
+}
 artifact_hash="$(sha256sum "$artifact" | cut -d' ' -f1)"
 completed_at="$(date -u +%Y%m%dT%H%M%SZ)"
 cat > "$restore_root/RESTORE_EVIDENCE.txt" <<EOF
@@ -144,6 +143,7 @@ revision=$revision
 database=$RESTORE_DB_DATABASE
 production_database=$PRODUCTION_DB_DATABASE
 production_env_quarantined=true
+restored_tables=$restored_tables
 EOF
 chmod 600 "$restore_root/RESTORE_EVIDENCE.txt" "$restore_root/RESTORE_README.txt"
 echo "Isolated restore completed at $restore_root (revision $revision)."

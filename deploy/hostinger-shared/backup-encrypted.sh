@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+# shellcheck source=backup-checks.sh
+source "$(dirname "$0")/backup-checks.sh"
 
 ENV_FILE="${ARABI_POS_BACKUP_ENV:-$HOME/.config/arabi-pos/backup.env}"
 [[ -r "$ENV_FILE" ]] || { echo "Cannot read backup configuration: $ENV_FILE" >&2; exit 1; }
@@ -33,7 +35,7 @@ key_permissions="$(stat -c '%a' "$BACKUP_ENCRYPTION_KEY_FILE")"
 [[ -s "$BACKUP_ENCRYPTION_KEY_FILE" ]] || { echo "Encryption key file is empty." >&2; exit 1; }
 (( $(wc -c < "$BACKUP_ENCRYPTION_KEY_FILE") >= 32 )) || { echo "Encryption key must contain at least 32 bytes." >&2; exit 1; }
 
-for command in "$MYSQLDUMP_BIN" gzip tar openssl sha256sum find mktemp sed wc; do
+for command in "$MYSQLDUMP_BIN" gzip tar openssl sha256sum find mktemp sed wc sort grep tr; do
   command -v "$command" >/dev/null || { echo "Required command is unavailable: $command" >&2; exit 1; }
 done
 
@@ -79,8 +81,7 @@ EOF
 "$MYSQLDUMP_BIN" --defaults-extra-file="$mysql_options" --single-transaction --quick --routines --triggers --hex-blob "$DB_DATABASE" \
   | sed '/^\/\*M!999999\\- enable the sandbox mode \*\/[[:space:]]*$/d' \
   | gzip -9 > "$work/database.sql.gz"
-gzip -t "$work/database.sql.gz"
-[[ -s "$work/database.sql.gz" ]] || { echo "Database dump is empty." >&2; exit 1; }
+pos_dump_tables "$work" >/dev/null
 tar -czf "$work/runtime.tar.gz" -C "$APP_ROOT" .env storage/app
 tar -tzf "$work/runtime.tar.gz" >/dev/null
 (
@@ -89,6 +90,7 @@ tar -tzf "$work/runtime.tar.gz" >/dev/null
   printf 'created_at=%s\ndatabase=%s\nrevision=%s\nformat=1\n' "$timestamp" "$DB_DATABASE" "$revision" > backup-info.txt
   tar -czf payload.tar.gz database.sql.gz runtime.tar.gz payload.sha256 backup-info.txt
 )
+[[ ! -e "$artifact" && ! -e "$checksum" ]] || { echo "This backup timestamp already exists." >&2; exit 1; }
 openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -md sha256 \
   -pass "file:$BACKUP_ENCRYPTION_KEY_FILE" -in "$work/payload.tar.gz" -out "$artifact"
 (

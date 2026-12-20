@@ -28,6 +28,11 @@ function run(script, args = [], env = {}) {
   });
 }
 
+const sampleSql = [
+  "/*M!999999\\- enable the sandbox mode */ ",
+  ...["migrations", "stores", "orders", "payments", "cash_drawer_events", "products", "users"].map(table => "CREATE TABLE `" + table + "` (id INT);"),
+].map(line => "'" + line + "'").join(" ");
+
 test("shared-host backup creates and verifies an encrypted local fixture", () => {
   const root = mkdtempSync(resolve(".test-backup-"));
   try {
@@ -45,7 +50,7 @@ test("shared-host backup creates and verifies an encrypted local fixture", () =>
     chmodSync(key, 0o600);
 
     const dump = join(bin, "fake-mysqldump");
-    writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' '/*M!999999\\- enable the sandbox mode */ ' '-- SQL fixture' 'CREATE TABLE example (id INT);'\n");
+    writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' " + sampleSql + "\n");
     chmodSync(dump, 0o700);
     const config = join(root, "backup.env");
     writeFileSync(config, [
@@ -77,6 +82,13 @@ test("shared-host backup creates and verifies an encrypted local fixture", () =>
     const verified = run(verifyScript, [artifact, process.platform === "win32" ? key.replaceAll("\\", "/") : key]);
     assert.equal(verified.status, 0, verified.stderr);
     assert.match(verified.stdout, /integrity and decryption verified/);
+
+    for (const content of ["", "CREATE TABLE orders (id INT);"]) {
+      writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' '" + content + "'\n");
+      const missing = run(backupScript, [], { ARABI_POS_BACKUP_ENV: bashPath(config), MYSQLDUMP_BIN: bashPath(dump) });
+      assert.notEqual(missing.status, 0, "Empty or partial SQL must never produce a successful backup");
+      assert.match(missing.stderr, /Missing table/);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -106,7 +118,7 @@ test("encrypted backup completes a guarded isolated restore drill", () => {
     chmodSync(key, 0o600);
 
     const dump = join(bin, "fake-mysqldump");
-    writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' '/*M!999999\\- enable the sandbox mode */ ' '-- SQL fixture' 'CREATE TABLE example (id INT);'\n");
+    writeFileSync(dump, "#!/usr/bin/env bash\nprintf '%s\\n' " + sampleSql + "\n");
     chmodSync(dump, 0o700);
     const backupConfig = join(root, "backup.env");
     writeFileSync(backupConfig, [
@@ -126,7 +138,7 @@ test("encrypted backup completes a guarded isolated restore drill", () => {
     const mysql = join(bin, "fake-mysql");
     writeFileSync(mysql, [
       "#!/usr/bin/env bash",
-      "if [[ \" $* \" == *\" -Nse \"* ]]; then printf '0\\n'; exit 0; fi",
+      `if [[ " $* " == *" -Nse "* ]]; then if test -s '${bashPath(mysqlCapture)}'; then echo 7; else echo 0; fi; exit 0; fi`,
       `cat > '${bashPath(mysqlCapture)}'`,
       "",
     ].join("\n"));
@@ -143,7 +155,7 @@ test("encrypted backup completes a guarded isolated restore drill", () => {
     const restored = run(restoreScript, [artifact, nativeToolPath(key), bashPath(restoreConfig)]);
     assert.equal(restored.status, 0, restored.stderr);
     assert.match(restored.stdout, /Isolated restore completed/);
-    assert.match(readFileSync(mysqlCapture, "utf8"), /CREATE TABLE example/);
+    assert.match(readFileSync(mysqlCapture, "utf8"), /CREATE TABLE `orders`/);
     assert.doesNotMatch(readFileSync(mysqlCapture, "utf8"), /enable the sandbox mode/);
     assert.equal(readFileSync(join(restoreRoot, ".env.production-reference"), "utf8").includes("production"), true);
     assert.equal(readdirSync(restoreRoot).includes(".env"), false);
@@ -151,6 +163,15 @@ test("encrypted backup completes a guarded isolated restore drill", () => {
     assert.match(evidence, /revision=0123456789abcdef0123456789abcdef01234567/);
     assert.match(evidence, /database=restore_drill/);
     assert.match(evidence, /production_env_quarantined=true/);
+    assert.match(evidence, /restored_tables=7/);
+
+    writeFileSync(restoreConfig, readFileSync(restoreConfig, "utf8").replace(bashPath(restoreRoot), bashPath(join(root, "incomplete"))));
+    writeFileSync(mysql, readFileSync(mysql, "utf8").replace("echo 7;", "echo 6;"));
+    rmSync(mysqlCapture);
+    const incomplete = run(restoreScript, [artifact, nativeToolPath(key), bashPath(restoreConfig)]);
+    assert.notEqual(incomplete.status, 0);
+    assert.match(incomplete.stderr, /table count does not match/);
+    assert.ok(!readdirSync(join(root, "incomplete")).includes("RESTORE_EVIDENCE.txt"));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

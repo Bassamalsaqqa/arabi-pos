@@ -88,6 +88,7 @@ writeFileSync(join(backendOutput, "REVISION"), `${revision}\n`);
 
 mkdirSync(recoveryTools, { recursive: true });
 for (const name of [
+  "backup-checks.sh",
   "backup-encrypted.sh",
   "verify-encrypted-backup.sh",
   "restore-encrypted-backup.sh",
@@ -121,6 +122,7 @@ const required = [
   join(backendOutput, "artisan"),
   join(backendOutput, "composer.lock"),
   join(backendOutput, "REVISION"),
+  join(recoveryTools, "backup-checks.sh"),
   join(recoveryTools, "backup-encrypted.sh"),
   join(recoveryTools, "verify-encrypted-backup.sh"),
   join(recoveryTools, "restore-encrypted-backup.sh"),
