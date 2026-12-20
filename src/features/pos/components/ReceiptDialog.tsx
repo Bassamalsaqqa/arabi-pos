@@ -45,7 +45,7 @@ export function ReceiptDialog({ order, originalReceiptNumber, onClose, autoPrint
   return (
     <ReceiptPreview title={t(order.refundOfOrderId ? "receipt.refundTitle" : isReprint ? "receipt.title" : "pos.saleCompleted")} onClose={onClose}
       printer={printer} recordCopy={record} ready={canPrint} controls={controls}>
-      <Receipt isReprint={printer.duplicate} ref={printer.ref} order={order} originalReceiptNumber={originalReceiptNumber} />
+      <Receipt titleInDialog={!!order.refundOfOrderId || isReprint} isReprint={printer.duplicate} ref={printer.ref} order={order} originalReceiptNumber={originalReceiptNumber} />
     </ReceiptPreview>
   );
 }

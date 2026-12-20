@@ -1,6 +1,8 @@
-import { forwardRef } from "react";
-import { useI18n, formatDateTime, formatMoney } from "@/i18n/I18nProvider";
+import { forwardRef, type ReactNode } from "react";
+import { ReceiptDateTime } from "@/components/ReceiptDateTime";
+import { useI18n, formatMoney } from "@/i18n/I18nProvider";
 import { useStore } from "@/app/StoreProvider";
+import { cn } from "@/lib/utils";
 import { catalogName, stockCodes } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import { receiptCustomer } from "../utils/receipt";
@@ -12,10 +14,11 @@ interface ReceiptProps {
   preview?: StoreReceiptSettings;
   originalReceiptNumber?: string;
   isReprint?: boolean;
+  titleInDialog?: boolean;
 }
 
 export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt(
-  { order, originalReceiptNumber, isReprint, preview },
+  { order, originalReceiptNumber, isReprint, preview, titleInDialog },
   ref,
 ) {
   const { t, locale } = useI18n();
@@ -45,46 +48,36 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
         {receiptSettings?.includeLogo && seller?.logoUrl && (
           <img src={seller.logoUrl} alt="" className="mx-auto mb-1 h-12 max-w-32 object-contain" />
         )}
-        <div className="font-bold text-base">{seller ? catalogName(seller, locale) : t("app.name")}</div>
-        {receiptSettings?.includeAddress && seller?.address && <div className="text-[11px]">{seller.address}</div>}
-        {receiptSettings?.includePhone && seller?.phone && <div className="text-[11px] num">{seller.phone}</div>}
-        {receiptSettings?.includeTaxNumber && seller?.taxNumber && <div className="text-[11px] num">{seller.taxNumber}</div>}
+        <div className="font-bold text-base"><bdi>{seller ? catalogName(seller, locale) : t("app.name")}</bdi></div>
+        {receiptSettings?.includeAddress && seller?.address && <div className="text-[11px]"><bdi>{seller.address}</bdi></div>}
+        {receiptSettings?.includePhone && seller?.phone && <div className="text-[11px] num"><bdi dir="ltr">{seller.phone}</bdi></div>}
+        {receiptSettings?.includeTaxNumber && seller?.taxNumber && <div className="text-[11px] num"><bdi>{seller.taxNumber}</bdi></div>}
       </div>
 
       <div className="border-t border-dashed border-black my-2" />
 
       <div className="text-center font-bold text-sm">
-        {isRefund ? t("receipt.refundTitle") : t("receipt.title")}
+        <div className={titleInDialog ? "hidden print:block" : undefined}>
+          {isRefund ? t("receipt.refundTitle") : t("receipt.title")}
+        </div>
         {isReprint && <div className="mt-1 border border-black text-xs">{t("receipt.copy")}</div>}
         {order.status === "voided" && <div>{t("orders.status.voided")}</div>}
       </div>
 
-      <div className="mt-2 grid grid-cols-[2fr_3fr] gap-1 text-[12px]">
-        <div className="text-start">{t("receipt.number")}</div>
-        <div className="text-end num">{order.receiptNumber}</div>
-        <div className="text-start">{t("receipt.date")}</div>
-        <div className="text-end num">{formatDateTime(order.createdAt, locale, timezone)}</div>
+      <dl className="mt-2 space-y-1 text-sm">
+        <Row label={t("receipt.number")} value={order.receiptNumber} />
+        <Row label={t("receipt.date")} value={<ReceiptDateTime iso={order.createdAt} timeZone={timezone} />} />
         {receiptSettings?.includeCashier && order.cashierName && (
-          <>
-            <div className="text-start">{t("receipt.cashier")}</div>
-            <div className="text-end">{order.cashierName}</div>
-          </>
+          <Row label={t("receipt.cashier")} value={order.cashierName} />
         )}
-        {order.customerLabel && <>
-          <div>{t("orders.refundDialog.creditCustomer")}</div>
-          <div className="text-end"><bdi>{receiptCustomer(order.customerLabel)}</bdi></div>
-        </>}
-        {original && (
-          <>
-            <div className="text-start">{t("receipt.refundReference")}</div>
-            <div className="text-end num">{original}</div>
-          </>
+        {order.customerLabel && (
+          <Row label={t("orders.refundDialog.creditCustomer")} value={receiptCustomer(order.customerLabel)} />
         )}
-        {order.replacementReceiptNumber && <>
-          <div>{t("orders.return.replacementReceipt")}</div>
-          <bdi className="text-end">{order.replacementReceiptNumber}</bdi>
-        </>}
-      </div>
+        {original && <Row label={t("receipt.refundReference")} value={original} />}
+        {order.replacementReceiptNumber && (
+          <Row label={t("orders.return.replacementReceipt")} value={order.replacementReceiptNumber} />
+        )}
+      </dl>
 
       <div className="border-t border-dashed border-black my-2" />
 
@@ -100,11 +93,15 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
           {order.items.map((it) => (
             <tr key={it.id} className="align-top">
               <td className="text-start py-0.5">
-                <div>{catalogName(it, locale)}</div>
+                <div><bdi>{catalogName(it, locale)}</bdi></div>
                 {(it.sku || it.barcode) && <bdi className="block text-[11px] [overflow-wrap:anywhere]">{stockCodes(it)}</bdi>}
                 {it.modifiers.length > 0 && (
-                  <div className="text-[10px] opacity-80">
-                    {it.modifiers.map(m => catalogName(m, locale) + (m.priceDelta ? " " + money(m.priceDelta) : "")).join(" • ")}
+                  <div className="text-[11px]">
+                    {it.modifiers.map((m, index) => (
+                      <span key={index}>
+                        {index > 0 && " • "}<bdi>{catalogName(m, locale)}</bdi>{!!m.priceDelta && <> <bdi>{money(m.priceDelta)}</bdi></>}
+                      </span>
+                    ))}
                   </div>
                 )}
                 <div className="text-[11px] num">
@@ -112,8 +109,8 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
                 </div>
                 {!!it.discountShare && <div className="text-[11px]">{t("receipt.discount")} <bdi>{money(it.discountShare)}</bdi></div>}
               </td>
-              <td className="text-end py-0.5 num">{formatQuantity(Math.abs(it.quantity), it.unit, locale)}</td>
-              <td className="text-end py-0.5 num">{money(Math.abs(it.lineTotal))}</td>
+              <td className="text-end py-0.5 num"><bdi>{formatQuantity(Math.abs(it.quantity), it.unit, locale)}</bdi></td>
+              <td className="text-end py-0.5 num"><bdi>{money(Math.abs(it.lineTotal))}</bdi></td>
             </tr>
           ))}
         </tbody>
@@ -121,44 +118,41 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
 
       <div className="border-t border-dashed border-black my-2" />
 
-      <div className="space-y-1 text-[12px]">
+      <dl className="space-y-1 text-[13px]">
         <Row label={t("receipt.subtotal")} value={money(subtotalAbs)} />
-        {order.discount > 0 && <Row label={t("receipt.discount")} value={`- ${money(order.discount)}`} />}
-        <div className="flex justify-between font-bold text-sm pt-1 border-t border-black">
-          <span>{t("receipt.total")}</span>
-          <span className="num">{isRefund ? `- ${money(totalAbs)}` : money(totalAbs)}</span>
-        </div>
-      </div>
+        {order.discount > 0 && <Row label={t("receipt.discount")} value={money(-order.discount)} />}
+        <Row label={t("receipt.total")} value={money(isRefund && totalAbs ? -totalAbs : totalAbs)} total />
+      </dl>
 
       <div className="border-t border-dashed border-black my-2" />
 
-      <div className="space-y-1 text-[12px]">
+      <dl className="space-y-1 text-[13px]">
         {order.payments.map(p => (
           <Row
             key={p.id}
-            label={t(`receipt.method.${p.method}`) + (p.terminalReference ? " · " + p.terminalReference : "")}
-            value={(p.amount < 0 ? "- " : "") + money(Math.abs(p.amount))}
+            label={<>{t(`receipt.method.${p.method}`)}{p.terminalReference && <> · <bdi>{p.terminalReference}</bdi></>}</>}
+            value={money(p.amount || 0)}
           />
         ))}
         {cash.length > 0 && <Row label={t("receipt.paid")} value={money(tendered / 100)} />}
         {change > 0 && <Row label={t("receipt.change")} value={money(change / 100)} />}
-        {isRefund && order.total === 0 && <p>{t("orders.qtyOnly")}</p>}
-      </div>
+      </dl>
+      {isRefund && order.total === 0 && <p>{t("orders.qtyOnly")}</p>}
 
       <div className="border-t border-dashed border-black my-2" />
 
       <div className="text-center text-[11px]">
-        {(order.seller ? order.seller.footer : receiptSettings?.footerNote) || t("receipt.thankYou")}
+        <bdi>{(order.seller ? order.seller.footer : receiptSettings?.footerNote) || t("receipt.thankYou")}</bdi>
       </div>
     </div>
   );
 });
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value, total }: { label: ReactNode; value: ReactNode; total?: boolean }) {
   return (
-    <div className="flex justify-between gap-3">
-      <span>{label}</span>
-      <span className="num">{value}</span>
+    <div className={cn("flex flex-wrap items-baseline gap-x-2 print:break-inside-avoid", total && "border-t border-black pt-1 text-sm font-bold")}>
+      <dt className="min-w-0 max-w-full">{label}</dt>
+      <dd className="num ms-auto min-w-0 max-w-full text-end">{typeof value === "string" ? <bdi>{value}</bdi> : value}</dd>
     </div>
   );
 }

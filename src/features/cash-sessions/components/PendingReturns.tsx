@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useLedger } from "@/hooks/useLedger";
-import { formatDateTime, formatMoney, useI18n } from "@/i18n/I18nProvider";
+import { ReceiptDateTime } from "@/components/ReceiptDateTime";
+import { formatMoney, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { CollectionReturn, CollectionReturnDecision } from "@/types";
 
@@ -36,7 +37,7 @@ function Details({ claim }: { claim: CollectionReturn }) {
       <span>{t(`expenses.method.${claim.method}`)} · <bdi className="num">{formatMoney(claim.amount, claim.currency ?? currency, locale)}</bdi></span>
     </div>
     <div className="text-sm"><bdi>{claim.number}</bdi> · <bdi>{claim.operator}</bdi>{claim.register && <> · <bdi>{claim.register}</bdi></>}</div>
-    <bdi className="text-sm text-muted-foreground">{formatDateTime(claim.reservedAt, locale, zone)}</bdi>
+    <span className="text-sm text-muted-foreground"><ReceiptDateTime iso={claim.reservedAt} timeZone={zone} /></span>
   </div>;
 }
 

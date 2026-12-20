@@ -16,7 +16,8 @@ import { useLedger } from "@/hooks/useLedger";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { useSavedTender } from "@/hooks/useTenderRecord";
 import { useMoney } from "@/hooks/useMoney";
-import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { ReceiptDateTime } from "@/components/ReceiptDateTime";
+import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { checkBranchTerminals } from "@/services/tenderLock";
@@ -52,7 +53,7 @@ function watchDevice(notify: () => void) {
 }
 
 export default function CashSessionsPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const money = useMoney();
   const { user, register, abilities, restricted } = useAuth();
   const supervisor = abilities.includes("pos.void") || abilities.includes("*");
@@ -164,7 +165,7 @@ export default function CashSessionsPage() {
     setCount(type === "close" && current && stats.data ? { id: current.id, stats: stats.data } : undefined);
     setDialog(type);
   };
-  const displayDate = (date: string) => formatDateTime(date, locale, store?.settings?.localization.timezone);
+  const zone = store?.settings?.localization.timezone;
   const past = history.data?.filter(s => s.status === "closed") ?? [];
   const figures = stats.data;
   const approvalText = () => {
@@ -212,7 +213,7 @@ export default function CashSessionsPage() {
               <h2 className="flex items-center gap-2 text-lg font-bold">
                 <span className="size-2.5 rounded-full bg-success" />{t("dashboard.openSession")}
               </h2>
-              <p className="text-sm text-muted-foreground"><bdi>{current.openedByName}</bdi> <bdi>{displayDate(current.openedAt)}</bdi></p>
+              <p className="text-sm text-muted-foreground"><ReceiptDateTime iso={current.openedAt} timeZone={zone} operator={current.openedByName} /></p>
             </div>
             <div className="flex flex-wrap gap-2">
               {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
@@ -242,7 +243,7 @@ export default function CashSessionsPage() {
         {history.isPending || history.isError ? <QueryState query={history} /> : !past.length ? <p className="text-muted-foreground">{t("common.empty")}</p> :
           <div className="surface-panel divide-y overflow-hidden">
             {past.map(s => <button key={s.id} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 p-4 text-start hover:bg-muted sm:grid-cols-[1.5fr_1fr_1fr_auto]" onClick={() => setReport(s.id)}>
-              <span className="min-w-0"><bdi className="font-semibold">{displayDate(s.closedAt || s.openedAt)}</bdi>
+              <span className="min-w-0"><ReceiptDateTime iso={s.closedAt || s.openedAt} timeZone={zone} />
                 <span className="block text-sm text-muted-foreground"><bdi>{s.closedByName}</bdi> · <bdi dir="ltr" className="num">{s.id.slice(-8)}</bdi></span></span>
               <span className="col-start-2 row-span-3 row-start-1 justify-self-end sm:order-last sm:col-auto sm:row-auto"><ChevronRight className="size-5 rtl:rotate-180" /></span>
               <span className="flex flex-wrap gap-x-2 sm:block"><span className="block text-sm text-muted-foreground">{t("session.closingAmount")}</span>

@@ -3,7 +3,8 @@ import { useStore } from "@/app/StoreProvider";
 import { QueryState } from "@/components/QueryState";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useMoney } from "@/hooks/useMoney";
-import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { ReceiptDateTime } from "@/components/ReceiptDateTime";
+import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { CashDrawerEvent } from "@/types";
 import { manualLabels } from "../movements";
@@ -39,7 +40,7 @@ export function MovementRows({ events }: { events: CashDrawerEvent[] }) {
         <span>{labels[e.type]}</span><bdi className="num text-base">{money(e.amount)}</bdi>
       </div>
       <div className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-        <bdi>{formatDateTime(e.createdAt, locale, store?.settings?.localization.timezone)}</bdi>
+        <ReceiptDateTime iso={e.createdAt} timeZone={store?.settings?.localization.timezone} />
         {e.createdByName && <bdi>{e.createdByName}</bdi>}
         {e.approvedByUserId && <span>{t("drawer.approver")} <bdi>{e.approvedByName || e.approvedByUserId.slice(-8)}</bdi></span>}
       </div>

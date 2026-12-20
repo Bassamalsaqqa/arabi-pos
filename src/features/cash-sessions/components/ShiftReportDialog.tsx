@@ -9,7 +9,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { catalogName } from "@/utils/catalog";
-import { defaultTimeZone } from "@/utils/storeTime";
+import { ReceiptDateTime } from "@/components/ReceiptDateTime";
 import { DrawerBreakdown } from "./DrawerBreakdown";
 import { MovementRows } from "./MovementHistory";
 
@@ -21,13 +21,7 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
   const { session, stats, events } = report.data ?? {};
   const ready = report.isSuccess && !!session && !!stats && !stats.blindClose;
   const title = t("drawer.closed");
-  // A numeric day-first date and 24-hour clock fit together even on the narrow roll.
-  const stamp = new Intl.DateTimeFormat("en-GB", {
-    timeZone: store?.settings?.localization.timezone ?? defaultTimeZone,
-    day: "2-digit", month: "2-digit", year: "numeric",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23", numberingSystem: "latn",
-  });
-
+  const zone = store?.settings?.localization.timezone;
   return (
     <Dialog open onOpenChange={next => !next && onClose()}>
       <DialogContent className="grid-rows-[auto_minmax(5rem,1fr)_auto] gap-3 sm:max-w-xl">
@@ -54,8 +48,8 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
                     </span>
                   </div>
                   <dl className="space-y-2 print:space-y-1">
-                    <ShiftStamp label={t("session.openedAt")} iso={session.openedAt} operator={session.openedByName} stamp={stamp} />
-                    {session.closedAt && <ShiftStamp label={t("session.closedAt")} iso={session.closedAt} operator={session.closedByName} stamp={stamp} />}
+                    <Row label={t("session.openedAt")} value={<ReceiptDateTime iso={session.openedAt} timeZone={zone} operator={session.openedByName} />} />
+                    {session.closedAt && <Row label={t("session.closedAt")} value={<ReceiptDateTime iso={session.closedAt} timeZone={zone} operator={session.closedByName} />} />}
                     {session.approvedByName && <Row label={t("drawer.approver")} value={session.approvedByName} />}
                   </dl>
                 </header>
@@ -109,28 +103,11 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
   );
 }
 
-function ShiftStamp({ label, iso, operator, stamp }: {
-  label: string; iso: string; operator?: string; stamp: Intl.DateTimeFormat;
-}) {
-  const date = new Date(iso);
-  return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="ms-auto min-w-0 text-end">
-        {Number.isFinite(date.valueOf())
-          ? <time dateTime={iso} dir="ltr" className="num inline-block whitespace-nowrap font-semibold [unicode-bidi:isolate]">{stamp.format(date)}</time>
-          : "—"}
-        {operator && <div><bdi>{operator}</bdi></div>}
-      </dd>
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: ReactNode; value: string }) {
+function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 print:break-inside-avoid print:gap-x-1">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="num ms-auto min-w-0 text-end font-semibold"><bdi>{value}</bdi></dd>
+      <dd className="num ms-auto min-w-0 text-end font-semibold">{typeof value === "string" ? <bdi>{value}</bdi> : value}</dd>
     </div>
   );
 }
