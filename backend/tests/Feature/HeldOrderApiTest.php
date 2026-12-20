@@ -234,6 +234,23 @@ class HeldOrderApiTest extends TestCase
         $this->assertDatabaseCount('orders', 2);
     }
 
+    public function test_committed_hold_replays_when_a_register_was_added_before_the_response_arrived(): void
+    {
+        [$store, , $token, $product] = $this->fixture('hold-first-register');
+        $body = ['expectedRegisterId' => null, 'items' => [['productId' => $product->id, 'quantity' => 1]], 'paymentMethod' => 'cash'];
+        $path = '/api/v1/held-orders';
+        $id = $this->withToken($token)->withHeader('Idempotency-Key', 'accepted-before-register')
+            ->postJson($path, $body)->assertCreated()->json('data.id');
+        $first = $store->registers()->create(['name' => 'Front', 'code' => 'ONE', 'active' => true]);
+        $this->postJson($path, $body)->assertOk()->assertJsonPath('data.id', $id);
+        $this->postJson($path, $body + ['note' => 'different'])->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->withHeader('Idempotency-Key', 'unassigned')->postJson($path, $body)->assertUnprocessable();
+        $this->postJson('/api/v1/registers/select', ['registerId' => $first->id])->assertOk();
+        $this->withHeader('Idempotency-Key', 'accepted-before-register')->postJson($path, $body)->assertOk()->assertJsonPath('data.id', $id);
+        $this->assertDatabaseCount('held_orders', 1);
+        $this->assertDatabaseCount('orders', 0);
+    }
+
     public function test_duplicate_hold_reuses_ticket_and_conflicting_draft_is_rejected(): void
     {
         [, , $token, $product] = $this->fixture('retry-hold');

@@ -57,7 +57,6 @@ class HeldOrderController extends Controller
         ApprovalService $approvals,
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        RegisterContext::requireIfConfigured($request, $store);
         $key = TicketInput::key($request);
         $data = $request->validate([
             ...TicketInput::rules(),
@@ -66,15 +65,18 @@ class HeldOrderController extends Controller
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
         [$order, $created] = DB::transaction(function () use ($request, $store, $checkout, $discounts, $approvals, $data, $key, $hash): array {
             $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $register = RegisterContext::forTicket($request->user(), $store, $data)?->id;
+            // Resolve a committed hold even if the first register was configured after the lost response.
             if ($existing = $store->heldOrders()->where('idempotency_key', $key)->lockForUpdate()->first()) {
-                if ($existing->held_by_user_id !== $request->user()->id || $existing->register_id !== $register
+                $originalRegister = array_key_exists('expectedRegisterId', $data)
+                    ? $data['expectedRegisterId'] : $request->user()->currentAccessToken()?->register_id;
+                if ($existing->held_by_user_id !== $request->user()->id || $existing->register_id !== $originalRegister
                     || ! hash_equals($existing->request_hash, $hash)) {
                     throw ValidationException::withMessages(['idempotencyKey' => ['This key already belongs to another ticket.']]);
                 }
 
                 return [$existing->load('items.modifiers'), false];
             }
+            $register = RegisterContext::forTicket($request->user(), $store, $data)?->id;
             [$snapshots, $subtotalCents] = $checkout->snapshotItems($store, $data['items']);
             [$snapshots, $subtotalCents, $discountCents, $totalCents] = $discounts->calculate(
                 $snapshots,
