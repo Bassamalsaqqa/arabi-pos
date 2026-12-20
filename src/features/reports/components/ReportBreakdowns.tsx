@@ -9,9 +9,9 @@ export function ReportBreakdowns({ report }: { report?: SalesRangeReport }) {
   const arabic = locale === "ar";
 
   return (
-    <div className="surface-panel p-4">
+    <div className="surface-panel min-w-0 p-4">
       <Tabs defaultValue="products">
-        <TabsList className="h-auto w-full justify-start overflow-x-auto">
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
           <TabsTrigger value="products">{arabic ? "المنتجات" : "Products"}</TabsTrigger>
           <TabsTrigger value="categories">{arabic ? "الفئات" : "Categories"}</TabsTrigger>
           <TabsTrigger value="hours">{arabic ? "الساعات" : "Hours"}</TabsTrigger>

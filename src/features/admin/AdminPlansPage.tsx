@@ -15,7 +15,8 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { AdminPageHeader } from "./components/AdminBits";
 import { runtimeConfig } from "@/config/env";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { AmountInput } from "@/components/AmountInput";
+import { parseLocalizedNumber, readMoney } from "@/utils/numbers";
 
 const PLAN_ICON: Record<TenantPlan, JSX.Element> = {
   trial: <Leaf className="h-5 w-5" />,
@@ -174,8 +175,14 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
   const { t, locale } = useI18n();
   const [form, setForm] = useState<Partial<PlanDefinition>>({});
   const open = !!plan;
+  const [monthly, setMonthly] = useState("");
+  const [yearly, setYearly] = useState("");
+  const monthlyPrice = readMoney(monthly);
+  const yearlyPrice = readMoney(yearly);
   useEffect(() => {
     if (plan) {
+      setMonthly(Number(plan.monthlyPrice).toFixed(2));
+      setYearly(Number(plan.yearlyPrice).toFixed(2));
       setForm({
         name: plan.name,
         nameAr: plan.nameAr,
@@ -200,7 +207,7 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
       <SheetContent className="w-full sm:max-w-md overflow-y-auto">
         <SheetHeader><SheetTitle>{t("admin.plans.editPlan")}</SheetTitle></SheetHeader>
         {plan && (
-          <form className="mt-6 space-y-3" onSubmit={(e) => { e.preventDefault(); onSave(form); setForm({}); }}>
+          <form className="mt-6 space-y-3" onSubmit={(e) => { e.preventDefault(); if (monthlyPrice !== null && yearlyPrice !== null) onSave({ ...form, monthlyPrice, yearlyPrice }); }}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <TextField label={t("admin.plans.nameEnglish")} value={form.name ?? ""} onChange={(name) => setForm((f) => ({ ...f, name }))} dir="ltr" />
               <TextField label={t("admin.plans.nameArabic")} value={form.nameAr ?? ""} onChange={(nameAr) => setForm((f) => ({ ...f, nameAr }))} dir="rtl" />
@@ -214,8 +221,8 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
               <FeatureField label={t("admin.plans.featuresArabic")} value={form.featuresAr ?? []} onChange={(featuresAr) => setForm((f) => ({ ...f, featuresAr }))} dir="rtl" />
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <NumField label={t("admin.plans.monthly")} value={form.monthlyPrice ?? 0} onChange={(v) => setForm((f) => ({ ...f, monthlyPrice: v }))} />
-              <NumField label={t("admin.plans.yearly")} value={form.yearlyPrice ?? 0} onChange={(v) => setForm((f) => ({ ...f, yearlyPrice: v }))} />
+              <label className="text-sm">{t("admin.plans.monthly")}<AmountInput required value={monthly} onValueChange={setMonthly} /></label>
+              <label className="text-sm">{t("admin.plans.yearly")}<AmountInput required value={yearly} onValueChange={setYearly} /></label>
             </div>
             <div className="grid grid-cols-3 gap-3">
               <NumField label={t("admin.plans.maxBranches")} value={form.maxBranches ?? 0} onChange={(v) => setForm((f) => ({ ...f, maxBranches: v }))} />
@@ -231,7 +238,7 @@ function EditPlanSheet({ plan, onClose, onSave }: { plan: PlanDefinition | null;
               <Switch checked={form.capabilities?.onlineMenu ?? false} onCheckedChange={(onlineMenu) => setForm((f) => ({ ...f, capabilities: { onlineMenu } }))} />
             </div>
             <div className="flex gap-2 pt-2">
-              <AnimatedButton variant="sweep" type="submit" className="flex-1">{t("admin.save")}</AnimatedButton>
+              <AnimatedButton variant="sweep" type="submit" disabled={monthlyPrice === null || yearlyPrice === null} className="flex-1">{t("admin.save")}</AnimatedButton>
               <Button type="button" variant="outline" onClick={() => { setForm({}); onClose(); }}>{t("admin.cancel")}</Button>
             </div>
           </form>

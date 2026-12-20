@@ -6,10 +6,8 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/I18nProvider";
 
 interface NumericKeypadProps {
-  /** Current numeric value (0 means empty for display). */
-  value: number;
-  /** Called whenever the keypad mutates the value. Reuses existing onChange handlers. */
-  onChange: (next: number) => void;
+  value: string;
+  onChange: (next: string) => void;
   /** Allow a decimal separator. Defaults to true (cash, discount). */
   allowDecimal?: boolean;
   /** Optional aria-label for the trigger button. */
@@ -32,15 +30,8 @@ export function NumericKeypad({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
-  // Keep the editable display as a string so trailing "." and "0" are preserved.
-  const [draft, setDraft] = useState<string>(() => (value ? String(value) : ""));
-
-  const sync = (next: string) => {
-    setDraft(next);
-    const parsed = next === "" || next === "." ? 0 : Number(next);
-    if (!Number.isNaN(parsed)) onChange(parsed);
-  };
-
+  const draft = value;
+  const sync = onChange;
   const pressDigit = (d: string) => {
     if (draft === "0") sync(d);
     else sync(draft + d);
@@ -52,12 +43,6 @@ export function NumericKeypad({
   };
   const pressBackspace = () => sync(draft.slice(0, -1));
   const pressClear = () => sync("");
-
-  // Re-sync local draft whenever the popover (re)opens, in case external value changed.
-  const handleOpenChange = (next: boolean) => {
-    if (next) setDraft(value ? String(value) : "");
-    setOpen(next);
-  };
 
   const keys: Array<{ label: string; onClick: () => void; aria: string; variant?: "secondary" }> = [
     { label: "1", onClick: () => pressDigit("1"), aria: "1" },
@@ -72,7 +57,7 @@ export function NumericKeypad({
   ];
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -88,10 +73,10 @@ export function NumericKeypad({
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground">{t("pos.keypad.title")}</span>
-            <span className="text-lg font-bold num tabular-nums">{draft || "0"}</span>
+            <span dir="ltr" className="text-lg font-bold num tabular-nums">{draft || "0"}</span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div dir="ltr" className="grid grid-cols-3 gap-2">
             {keys.map((k) => (
               <KeypadKey key={k.aria} aria={k.aria} onClick={k.onClick}>
                 <span className="num">{k.label}</span>

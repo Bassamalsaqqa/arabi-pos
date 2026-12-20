@@ -1,12 +1,12 @@
 import type { CreateOrderInput } from "@/services/api/orders";
 import type { Payment } from "@/types";
 import type { PosCartSnapshot } from "../types";
-import { cartTotal, lineTotal } from "./cart";
+import { cartTotal, lineTotal, cashRemaining, paymentTotal } from "./cart";
 
 export function buildPosOrderInput(cart: PosCartSnapshot, cashierId: string, cashSessionId: string, idempotencyKey?: string): CreateOrderInput {
   const total = cartTotal(cart.lines, cart.orderDiscount);
-  const paidSoFar = cart.payments.reduce((s, p) => s + p.amount, 0);
-  const remaining = Math.max(0, total - paidSoFar);
+  const paidSoFar = paymentTotal(cart.payments);
+  const remaining = cashRemaining(total, paidSoFar);
 
   const payments: Array<Omit<Payment, "id">> = cart.payments.map((p) => ({ ...p }));
 

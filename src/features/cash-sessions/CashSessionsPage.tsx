@@ -1,3 +1,5 @@
+import { AmountInput } from "@/components/AmountInput";
+import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
@@ -13,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Wallet, Coins, CreditCard, Receipt, TrendingUp, AlertCircle, CheckCircle2, ArrowRightLeft } from "lucide-react";
 import { toast } from "sonner";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { DrawerEventDialog, type DrawerEventDraft } from "./components/DrawerEventDialog";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
@@ -57,6 +59,7 @@ export default function CashSessionsPage() {
     mutationFn: ({ openingFloat, notes }: { openingFloat: number; notes?: string }) =>
       api.cashSessions.open({ openingFloat, openedByUserId: user?.id ?? "u_2", notes }),
     onSuccess: () => { qc.invalidateQueries(); toast.success(t("session.opened")); setOpenOpen(false); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   });
   const closeMut = useMutation({
     mutationFn: ({ closingAmount, denominations, varianceReason, notes, approvalToken }: { closingAmount?: number; denominations?: Array<{ value: number; count: number }>; varianceReason?: string; notes?: string; approvalToken?: string }) =>
@@ -201,13 +204,13 @@ export default function CashSessionsPage() {
         </div>
       )}
 
-      <OpenDialog
+      <OpenSessionDialog key={String(openOpen) + "-open"}
         open={openOpen}
         onClose={() => setOpenOpen(false)}
         onSubmit={(openingFloat, notes) => openMut.mutate({ openingFloat, notes })}
         submitting={openMut.isPending}
       />
-      <CloseDialog
+      <CloseDialog key={String(openClose) + "-close"}
         open={openClose}
         onClose={() => setOpenClose(false)}
         openingFloat={current?.openingFloat ?? 0}
@@ -240,77 +243,6 @@ export default function CashSessionsPage() {
   );
 }
 
-function OpenDialog({
-  open,
-  onClose,
-  onSubmit,
-  submitting,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSubmit: (openingFloat: number, notes?: string) => void;
-  submitting?: boolean;
-}) {
-  const { t } = useI18n();
-  const [v, setV] = useState(0);
-  const [note, setNote] = useState("");
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <div className="h-12 w-12 rounded-xl bg-primary-soft text-primary flex items-center justify-center mb-2">
-            <Wallet className="h-6 w-6" />
-          </div>
-          <DialogTitle>{t("session.open")}</DialogTitle>
-          <DialogDescription>{t("dashboard.startSession")}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="opening-float-page" className="text-sm font-semibold">
-              {t("session.openingFloat")} <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="opening-float-page"
-              type="text"
-              inputMode="decimal"
-              autoFocus
-              value={v || ""}
-              onChange={(e) => setV(parseLocalizedNumber(e.target.value) || 0)}
-              className="text-end num h-14 text-2xl font-bold"
-              placeholder="0"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="opening-note-page" className="text-sm">
-              {t("session.openNote")}{" "}
-              <span className="text-xs text-muted-foreground font-normal">({t("common.optional")})</span>
-            </Label>
-            <Textarea
-              id="opening-note-page"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={t("session.notePlaceholder")}
-              rows={2}
-              className="resize-none"
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton
-            variant="flip"
-            doneLabel={t("session.open")}
-            onClick={() => onSubmit(v, note.trim() || undefined)}
-            disabled={submitting}
-          >
-            {t("session.open")}
-          </AnimatedButton>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function CloseDialog({
   open,
   onClose,
@@ -336,17 +268,18 @@ function CloseDialog({
 }) {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const [v, setV] = useState(0);
+  const [draft, setDraft] = useState("");
+  const v = readMoney(draft);
   const [note, setNote] = useState("");
   const [varianceReason, setVarianceReason] = useState("");
   const [countMode, setCountMode] = useState<"amount" | "denominations">("amount");
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const counted = v;
+  const counted = v ?? 0;
   const denominationValues = [200, 100, 50, 20, 10, 5, 2, 1, 0.5];
   const denominationTotal = denominationValues.reduce((sum, value) => sum + value * (counts[String(value)] ?? 0), 0);
   const effectiveCounted = countMode === "denominations" ? denominationTotal : counted;
-  const diff = expected === null ? 0 : effectiveCounted - expected;
-  const hasCount = effectiveCounted > 0;
+  const diff = expected === null ? 0 : (Math.round(effectiveCounted * 100) - Math.round(expected * 100)) / 100;
+  const hasCount = countMode === "amount" ? v !== null : Object.keys(counts).length > 0;
   const diffTone = !hasCount
     ? "text-muted-foreground"
     : Math.abs(diff) < 0.01
@@ -364,7 +297,7 @@ function CloseDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("session.close")}</DialogTitle>
           <DialogDescription>{t("session.summary")}</DialogDescription>
@@ -395,13 +328,10 @@ function CloseDialog({
             <Label htmlFor="closing-amount" className="text-sm font-semibold">
               {t("session.closingAmount")} <span className="text-destructive">*</span>
             </Label>
-            <Input
+            <AmountInput
               id="closing-amount"
-              type="text"
-              inputMode="decimal"
-              autoFocus
-              value={v || ""}
-              onChange={(e) => setV(parseLocalizedNumber(e.target.value) || 0)}
+              autoFocus value={draft}
+              onValueChange={setDraft}
               className="text-end num h-14 text-2xl font-bold"
               placeholder="0"
             />
@@ -412,13 +342,19 @@ function CloseDialog({
                   <Label htmlFor={`denomination-${value}`} className="num text-xs">{money(value)}</Label>
                   <Input
                     id={`denomination-${value}`}
-                    value={counts[String(value)] || ""}
+                    value={counts[String(value)] ?? ""}
                     inputMode="numeric"
                     className="h-11 text-center num"
-                    onChange={(event) => setCounts((current) => ({
-                      ...current,
-                      [String(value)]: Math.max(0, Math.floor(parseLocalizedNumber(event.target.value) || 0)),
-                    }))}
+                    onChange={(event) => {
+                      const next = moneyText(event.target.value);
+                      if (!/^\d{0,8}$/.test(next)) return;
+                      setCounts(current => {
+                        const values = { ...current };
+                        if (next === "") delete values[String(value)];
+                        else values[String(value)] = Number(next);
+                        return values;
+                      });
+                    }}
                     placeholder="0"
                   />
                 </div>
@@ -471,7 +407,7 @@ function CloseDialog({
             danger
             doneLabel={t("session.close")}
             onClick={() => onSubmit(
-              countMode === "amount" ? v : undefined,
+              countMode === "amount" ? counted : undefined,
               countMode === "denominations"
                 ? denominationValues.map((value) => ({ value, count: counts[String(value)] ?? 0 }))
                 : undefined,

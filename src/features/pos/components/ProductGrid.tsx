@@ -134,8 +134,8 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
   const [scanOpen, setScanOpen] = useState(false);
 
   return (
-    <section className="col-span-9 lg:col-span-6 flex flex-col min-h-0 gap-3">
-      <div className="flex flex-col sm:flex-row gap-2">
+    <section className="till-products flex flex-col min-w-0 min-h-0 gap-2">
+      <div className="flex flex-col gap-2">
         <div className="relative flex-1">
           <ScanLine className="absolute top-1/2 -translate-y-1/2 start-3 h-5 w-5 text-primary pointer-events-none" />
           <Input
@@ -160,7 +160,7 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
             className="absolute top-1/2 -translate-y-1/2 end-2 h-10 px-3 inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground hover:brightness-110 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <Camera className="h-4 w-4" />
-            <span className="hidden md:inline text-xs font-semibold uppercase tracking-wide">{t("pos.scan.open")}</span>
+            <span className="hidden 2xl:inline text-xs font-semibold uppercase tracking-wide">{t("pos.scan.open")}</span>
           </button>
         </div>
         <div className="flex items-center gap-2">
@@ -173,11 +173,11 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
             className="h-14 gap-2"
           >
             <Star className={cn("h-5 w-5", view === "favorites" && "fill-current")} />
-            <span className="hidden md:inline">{t("pos.favorites")}</span>
+            <span className="hidden 2xl:inline">{t("pos.favorites")}</span>
           </Button>
           <Button type="button" variant={view === "recent" ? "default" : "outline"} onClick={() => setView((current) => current === "recent" ? "all" : "recent")} aria-pressed={view === "recent"} aria-label={t("pos.recent")} className="h-14 gap-2">
             <Clock3 className="h-5 w-5" />
-            <span className="hidden md:inline">{t("pos.recent")}</span>
+            <span className="hidden 2xl:inline">{t("pos.recent")}</span>
           </Button>
           <div className="inline-flex h-14 rounded-md border bg-card overflow-hidden" role="group" aria-label="layout">
             <button
@@ -232,7 +232,7 @@ export function ProductGrid({ products, search, onSearchChange, onProductClick, 
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 pb-2">
+          <div className="till-grid grid gap-2 pb-2">
             {orderedProducts.map((product) => (
               <ProductCard
                 key={product.id}
@@ -301,7 +301,7 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
           }
           onClick(product);
         }}
-        aria-label={`${product.name} — ${money(product.price)}`}
+        aria-label={`${displayName} — ${money(product.price)}`}
         aria-disabled={isOut || product.soldOut}
         className="block w-full text-start p-3 active:scale-[0.98] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-2xl"
       >
@@ -343,8 +343,8 @@ function ProductCard({ product, pinned, masonry, onPinToggle, onClick, money, lo
         <div className="font-semibold text-sm leading-tight line-clamp-2 min-h-[2.5rem]">
           {displayName}
         </div>
-        <div className="mt-2 flex items-center justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <div className="mt-2 flex flex-wrap gap-1 items-center justify-between">
+          <span className="max-w-full truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             {product.sku || ""}
           </span>
           <span className="money-pill text-primary border border-primary/15">

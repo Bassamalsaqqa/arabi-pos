@@ -14,6 +14,7 @@ import { api } from "@/services/api";
 import type { Order, PaymentMethod, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { normalizeNumericInput } from "@/utils/numbers";
 import type { CreateRefundInput } from "@/services/api/orders";
+import { refundPreviewCents } from "../utils/refundPreview";
 import { toast } from "sonner";
 
 interface RefundDialogProps {
@@ -38,7 +39,7 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
   const [dispositions, setDispositions] = useState<Record<string, ReturnDisposition>>({});
   const [refundCustomerId, setRefundCustomerId] = useState("");
 
-  const { data: alreadyMap = {} } = useQuery({
+  const { data: alreadyMap = {}, isSuccess, isFetching, isError, refetch } = useQuery({
     queryKey: ["orders", "refundedByItem", order?.id],
     queryFn: () => (order ? api.orders.refundedByItem(order.id) : Promise.resolve({} as Record<string, number>)),
     enabled: !!order && open,
@@ -74,24 +75,21 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
     }
   }, [open, order]);
 
-  const refundTotal = useMemo(() => {
-    if (!order) return 0;
-    return order.items.reduce((sum, it) => {
-      const qty = quantities[it.id] || 0;
-      const unit = it.unitPrice + it.modifiers.reduce((s, m) => s + m.priceDelta, 0);
-      return sum + unit * qty;
-    }, 0);
-  }, [order, quantities]);
+  const preview = useMemo(() => order ? refundPreviewCents(order, quantities) : null, [order, quantities]);
+  const staleQuantity = order?.items.some(it =>
+    Math.round((quantities[it.id] ?? 0) * 1000) + Math.round((alreadyMap[it.id] ?? 0) * 1000) > Math.round(it.quantity * 1000)
+  );
+  const ready = isSuccess && !isFetching && !staleQuantity && preview !== null;
 
   const totalSelected = Object.values(quantities).reduce((s, q) => s + q, 0);
 
   const submit = () => {
-    if (!order) return;
+    if (!order || !ready || !preview || submitting) return;
     if (totalSelected === 0) {
       toast.error(t("orders.refundDialog.empty"));
       return;
     }
-    if (method === "cash" && !sessionId) {
+    if (!sessionId) {
       toast.error(t("orders.refundDialog.requireSession"));
       return;
     }
@@ -140,7 +138,7 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
           <div className="rounded-xl border divide-y max-h-[40vh] overflow-y-auto scroll-soft">
             {order?.items.map((it) => {
               const already = alreadyMap[it.id] || 0;
-              const remaining = Math.max(0, it.quantity - already);
+              const remaining = Math.max(0, Math.round((it.quantity - already) * 1000) / 1000);
               const qty = quantities[it.id] ?? 0;
               const modSummary = it.modifiers.map((m) => m.name).join(", ");
               return (
@@ -269,15 +267,18 @@ export function RefundDialog({ order, open, onClose, sessionId, cashierId, onSub
             />
           </div>
 
+          {isError && <Button type="button" onClick={() => void refetch()}>{t("orders.refundDialog.reload")}</Button>}
+          {(!isError && (preview === null || staleQuantity || (totalSelected > 0 && preview === 0))) &&
+            <p role="alert">{t("orders.refundDialog.verify")}</p>}
           <div className="rounded-xl border bg-muted/40 p-3 flex items-center justify-between">
             <span className="text-sm font-semibold">{t("orders.refundDialog.refundTotal")}</span>
-            <span className="text-lg font-bold text-destructive num">- {money(refundTotal)}</span>
+            <span className="text-lg font-bold text-destructive num">{ready && preview !== null ? "− " + money(preview / 100) : "—"}</span>
           </div>
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton variant="warp" danger onClick={submit} disabled={submitting || totalSelected === 0}>
+          <AnimatedButton variant="warp" danger onClick={submit} disabled={submitting || !ready || !preview || totalSelected === 0}>
             {t("orders.refundDialog.confirm")}
           </AnimatedButton>
         </DialogFooter>

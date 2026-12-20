@@ -1,3 +1,4 @@
+import { AmountInput } from "@/components/AmountInput";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -6,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Customer, CustomerInput } from "@/types";
-import { normalizeNumericInput, parseLocalizedNumber } from "@/utils/numbers";
+import { normalizeNumericInput, parseLocalizedNumber, readMoney } from "@/utils/numbers";
 
 interface Props {
   open: boolean;
@@ -28,7 +29,7 @@ export function CustomerFormDialog({ open, customer, pending, onClose, onSubmit 
       email: customer?.email ?? "",
       address: customer?.address ?? "",
       note: customer?.note ?? "",
-      creditLimit: customer?.creditLimit === undefined ? "" : String(customer.creditLimit),
+      creditLimit: customer?.creditLimit == null ? "" : String(customer.creditLimit),
       paymentTermsDays: String(customer?.paymentTermsDays ?? 0),
     });
   }, [customer, open]);
@@ -40,7 +41,7 @@ export function CustomerFormDialog({ open, customer, pending, onClose, onSubmit 
     email: form.email.trim() || undefined,
     address: form.address.trim() || undefined,
     note: form.note.trim() || undefined,
-    creditLimit: form.creditLimit === "" ? undefined : parseLocalizedNumber(form.creditLimit),
+    creditLimit: form.creditLimit === "" ? undefined : readMoney(form.creditLimit) ?? undefined,
     paymentTermsDays: Math.max(0, Math.round(parseLocalizedNumber(form.paymentTermsDays) || 0)),
   });
 
@@ -56,13 +57,13 @@ export function CustomerFormDialog({ open, customer, pending, onClose, onSubmit 
           <Field label={t("common.phone")}><Input inputMode="tel" value={form.phone} onChange={(event) => update("phone", normalizeNumericInput(event.target.value))} /></Field>
           <Field label={t("debts.email")}><Input type="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></Field>
           <Field label={t("debts.address")}><Input value={form.address} onChange={(event) => update("address", event.target.value)} /></Field>
-          <Field label={t("debts.creditLimit")}><Input inputMode="decimal" value={form.creditLimit} placeholder={t("debts.unlimited")} onChange={(event) => update("creditLimit", normalizeNumericInput(event.target.value))} /></Field>
+          <Field label={t("debts.creditLimit")}><AmountInput aria-label={t("debts.creditLimit")} value={form.creditLimit} placeholder={t("debts.unlimited")} onValueChange={(draft) => update("creditLimit", draft)} /></Field>
           <Field label={t("debts.paymentTerms")}><Input inputMode="numeric" value={form.paymentTermsDays} onChange={(event) => update("paymentTermsDays", normalizeNumericInput(event.target.value))} /></Field>
           <div className="sm:col-span-2"><Field label={t("common.note")}><Textarea value={form.note} onChange={(event) => update("note", event.target.value)} /></Field></div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={pending || !form.name.trim()} onClick={submit}>{t("common.save")}</Button>
+          <Button disabled={pending || !form.name.trim() || (form.creditLimit !== "" && readMoney(form.creditLimit) === null) || !/^\d{1,3}$/.test(form.paymentTermsDays)} onClick={submit}>{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

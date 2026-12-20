@@ -1,3 +1,7 @@
+import { AmountInput } from "@/components/AmountInput";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/app/AuthProvider";
+import { api } from "@/services/api";
 import { useState } from "react";
 import { Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,11 +14,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { readMoney } from "@/utils/numbers";
 
 interface OpenSessionDialogProps {
   open: boolean;
@@ -26,14 +29,47 @@ interface OpenSessionDialogProps {
 }
 
 export function OpenSessionDialog({ open, onClose, onSubmit, submitting, required }: OpenSessionDialogProps) {
-  const { t } = useI18n();
-  const [v, setV] = useState(0);
+  const { t, locale } = useI18n();
+  const { register, selectedStore, selectRegister } = useAuth();
+  const devices = useQuery({
+    queryKey: ["registers", selectedStore?.id, "opening"],
+    queryFn: () => api.staffAccess.listRegisters(),
+    enabled: open,
+    retry: 1,
+  });
+  const active = (devices.data ?? []).filter(r => r.active);
+  const [chosen, setChosen] = useState(register?.id ?? "");
+  const selected = active.length === 1 ? active[0] : active.find(r => r.id === chosen);
+  const [selecting, setSelecting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const busy = selecting || submitting;
+  const ready = devices.isSuccess && !devices.isFetching && (!active.length || !!selected);
+  const retry = locale === "ar" ? "تعذّر تحديد جهاز الكاشير. حاول مجدداً" : "Could not select a register. Try again";
+  const [draft, setDraft] = useState("");
+  const v = readMoney(draft);
   const [note, setNote] = useState("");
 
+  const start = async () => {
+    if (busy || !ready || v === null) return;
+    if (selected && selected.id !== register?.id) {
+      setSelecting(true);
+      setFailed(false);
+      try {
+        await selectRegister(selected.id);
+      } catch {
+        setFailed(true);
+        return;
+      } finally {
+        setSelecting(false);
+      }
+    }
+    onSubmit(v, note.trim() || undefined);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && !required) onClose(); }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !required && !busy) onClose(); }}>
       <DialogContent
-        className="max-w-md"
+        className="max-w-md max-h-[92dvh] overflow-y-auto"
         onPointerDownOutside={(e) => required && e.preventDefault()}
         onEscapeKeyDown={(e) => required && e.preventDefault()}
       >
@@ -46,17 +82,28 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting, require
         </DialogHeader>
 
         <div className="space-y-4">
+          {devices.isPending && <p role="status">{locale === "ar" ? "جارٍ تحميل الأجهزة…" : "Loading registers…"}</p>}
+          {(devices.isError || failed) && (
+            <Button type="button" variant="outline" onClick={() => { setFailed(false); void devices.refetch(); }}>{retry}</Button>
+          )}
+          {active.length === 1 && <p>{t("staff.register")} · <bdi>{active[0].name}</bdi></p>}
+          {active.length > 1 && (
+            <label className="block">{t("staff.register")}
+              <select className="mt-1 block w-full min-h-12 rounded-lg border bg-background px-3"
+                value={selected?.id ?? ""} disabled={busy} onChange={e => { setChosen(e.target.value); setFailed(false); }}>
+                <option value="">{t("staff.selectRegister")}</option>
+                {active.map(r => <option key={r.id} value={r.id}>{r.name} · {r.code}</option>)}
+              </select>
+            </label>
+          )}
           <div className="space-y-2">
             <Label htmlFor="opening-float" className="text-sm font-semibold">
               {t("session.openingFloat")} <span className="text-destructive">*</span>
             </Label>
-            <Input
+            <AmountInput
               id="opening-float"
-              type="text"
-              inputMode="decimal"
-              autoFocus
-              value={v || ""}
-              onChange={(e) => setV(parseLocalizedNumber(e.target.value) || 0)}
+              autoFocus value={draft}
+              onValueChange={setDraft}
               placeholder="0"
               className="h-14 text-end text-2xl font-bold num"
             />
@@ -80,14 +127,14 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting, require
 
         <DialogFooter>
           {!required && (
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="outline" disabled={busy} onClick={onClose}>
               {t("common.cancel")}
             </Button>
           )}
           <AnimatedButton
             variant="flip"
-            onClick={() => onSubmit(v, note.trim() || undefined)}
-            disabled={submitting}
+            onClick={() => void start()}
+            disabled={busy || !ready || v === null}
             doneLabel={t("session.open")}
           >
             {t("session.open")}

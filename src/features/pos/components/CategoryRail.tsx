@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { countByCategory } from "../utils/categoryCounts";
 import type { Category, Product } from "@/types";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
@@ -13,9 +15,10 @@ interface CategoryRailProps {
 
 export function CategoryRail({ categories, products, activeCategoryId, onSelect }: CategoryRailProps) {
   const { t, locale } = useI18n();
+  const counts = useMemo(() => countByCategory(products), [products]);
 
   return (
-    <aside className="col-span-3 lg:col-span-2 surface-panel p-2 overflow-y-auto scroll-soft">
+    <aside className="till-categories surface-panel scroll-soft">
       <RailButton
         active={activeCategoryId === null}
         onClick={() => onSelect(null)}
@@ -24,7 +27,7 @@ export function CategoryRail({ categories, products, activeCategoryId, onSelect 
         leading={<LayoutGrid className="h-4 w-4" />}
       />
       {categories.map((category) => {
-        const count = products.filter((product) => product.categoryId === category.id).length;
+        const count = counts.get(category.id) ?? 0;
         const active = activeCategoryId === category.id;
         return (
           <RailButton
@@ -60,7 +63,7 @@ function RailButton({ active, onClick, label, count, leading }: RailButtonProps)
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "relative w-full text-start ps-4 pe-3 py-3 rounded-xl mb-1 font-medium transition-all duration-150",
+        "relative shrink-0 text-start px-3 py-2 rounded-xl min-h-11 font-medium transition-all duration-150",
         "flex items-center justify-between gap-2",
         active
           ? "bg-primary text-primary-foreground shadow-[var(--shadow-md)]"

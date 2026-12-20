@@ -110,7 +110,7 @@ export default function ReportsPage() {
         <PaymentTile icon={<UserCheck className="h-4 w-4" />} label={arabic ? "دين" : "Debt"} value={money(report?.payments.find((row) => row.method === "debt")?.amount ?? 0)} />
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
+      <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
         <ReportBreakdowns report={report} />
         <ExceptionInbox items={report?.exceptions.items} counts={report?.exceptions.counts} />
       </div>

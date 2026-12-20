@@ -17,7 +17,8 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Archive, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { ExpensePaymentMethod } from "@/types";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { AmountInput } from "@/components/AmountInput";
+import { readMoney } from "@/utils/numbers";
 
 const METHOD_KEYS: Record<ExpensePaymentMethod, TranslationKey> = {
   cash: "expenses.method.cash",
@@ -110,7 +111,8 @@ export default function ExpensesPage() {
 function ExpenseDialog({ open, onClose, sessionOpen, onSubmit }: { open: boolean; onClose: () => void; sessionOpen: boolean; onSubmit: (d: { category: string; amount: number; note?: string; paymentMethod: ExpensePaymentMethod }) => void }) {
   const { t } = useI18n();
   const [category, setCategory] = useState("");
-  const [amount, setAmount] = useState(0);
+  const [amountDraft, setAmount] = useState("");
+  const amount = readMoney(amountDraft) ?? 0;
   const [note, setNote] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<ExpensePaymentMethod>(sessionOpen ? "cash" : "other");
 
@@ -118,7 +120,7 @@ function ExpenseDialog({ open, onClose, sessionOpen, onSubmit }: { open: boolean
   useEffect(() => {
     if (!open) return;
     setCategory("");
-    setAmount(0);
+    setAmount("");
     setNote("");
     setPaymentMethod(sessionOpen ? "cash" : "other");
   }, [open, sessionOpen]);
@@ -130,7 +132,7 @@ function ExpenseDialog({ open, onClose, sessionOpen, onSubmit }: { open: boolean
         <DialogHeader><DialogTitle>{t("expenses.add")}</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <div><Label className="mb-1.5 block">{t("expenses.category")}</Label><Input autoFocus value={category} onChange={(e) => setCategory(e.target.value)} /></div>
-          <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="text" inputMode="decimal" value={amount || ""} onChange={(e) => setAmount(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
+          <div><Label className="mb-1.5 block">{t("common.amount")}</Label><AmountInput aria-label={t("common.amount")} value={amountDraft} onValueChange={setAmount} className="text-end num h-12 text-lg" /></div>
           <div>
             <Label className="mb-1.5 block">{t("expenses.method")}</Label>
             <Select value={paymentMethod} onValueChange={(v) => setPaymentMethod(v as ExpensePaymentMethod)}>

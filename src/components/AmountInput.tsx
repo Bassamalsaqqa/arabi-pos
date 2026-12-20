@@ -1,0 +1,42 @@
+import { useId, type ComponentProps } from "react";
+import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n/I18nProvider";
+import { moneyText, readMoney, readQuantity } from "@/utils/numbers";
+import { cn } from "@/lib/utils";
+
+type Props = Omit<ComponentProps<typeof Input>, "type" | "value" | "onChange"> & {
+  value: string;
+  onValueChange: (draft: string) => void;
+  quantity?: boolean;
+  signed?: boolean;
+  wrapperClassName?: string;
+};
+
+/** The owner keeps the draft, including a trailing point or zero, until submission. */
+export function AmountInput({ value, onValueChange, quantity, signed, className, wrapperClassName, ...props }: Props) {
+  const { locale } = useI18n();
+  const hint = useId();
+  const invalid = value !== "" && (quantity ? readQuantity(value, signed) : readMoney(value, signed)) === null;
+  const example = quantity ? "1.125" : "1.05";
+  return (
+    <div className={cn("min-w-0", wrapperClassName)}>
+      <Input
+        {...props}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        dir="ltr"
+        value={value}
+        onChange={(event) => onValueChange(moneyText(event.target.value))}
+        className={cn("num min-h-11 text-end aria-[invalid=true]:border-destructive", className)}
+        aria-invalid={invalid || props["aria-invalid"] || false}
+        aria-describedby={invalid ? hint : props["aria-describedby"]}
+      />
+      {invalid && (
+        <p id={hint} role="alert" className="mt-1 text-sm text-destructive">
+          {locale === "ar" ? "أدخل رقماً مثل " : "Enter a number like "}<bdi>{example}</bdi>
+        </p>
+      )}
+    </div>
+  );
+}

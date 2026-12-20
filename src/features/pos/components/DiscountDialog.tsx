@@ -1,3 +1,4 @@
+import { AmountInput } from "@/components/AmountInput";
 import { useEffect, useState } from "react";
 import { Percent, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { DiscountInput, DiscountReasonCode, DiscountType } from "@/types";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { readMoney } from "@/utils/numbers";
 
 const reasons: DiscountReasonCode[] = ["promotion", "loyalty", "complaint", "damaged", "staff", "other"];
 
@@ -42,7 +43,7 @@ export function DiscountDialog({ open, title, current, maximumFixed, onClose, on
     setReasonNote(current?.reasonNote ?? "");
   }, [current, open]);
 
-  const amount = parseLocalizedNumber(value) || 0;
+  const amount = readMoney(value) ?? 0;
   const invalid = amount <= 0
     || (type === "percentage" ? amount > 100 : amount > maximumFixed)
     || (reasonCode === "other" && !reasonNote.trim());
@@ -82,13 +83,12 @@ export function DiscountDialog({ open, title, current, maximumFixed, onClose, on
           </div>
           <div className="space-y-2">
             <Label htmlFor="controlled-discount-value">{labels.value}</Label>
-            <Input
+            <AmountInput
               id="controlled-discount-value"
               value={value}
-              inputMode="decimal"
               className="h-12 text-lg text-end num"
               placeholder="0"
-              onChange={(event) => setValue(event.target.value)}
+              onValueChange={setValue}
             />
           </div>
           <div className="space-y-2">

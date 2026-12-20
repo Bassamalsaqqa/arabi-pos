@@ -13,7 +13,8 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ModifierGroup, ModifierSelectionType } from "@/types";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { AmountInput } from "@/components/AmountInput";
+import { readMoney } from "@/utils/numbers";
 
 export default function ModifiersPage() {
   const { t } = useI18n();
@@ -129,7 +130,8 @@ function GroupDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () =
 function OptionDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (o: { name: string; priceDelta: number }) => void }) {
   const { t } = useI18n();
   const [name, setName] = useState("");
-  const [priceDelta, setPriceDelta] = useState(0);
+  const [draft, setPriceDelta] = useState("0.00");
+  const priceDelta = readMoney(draft, true);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -138,11 +140,11 @@ function OptionDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () 
         <div className="space-y-4">
           <div><Label className="mb-1.5 block">{t("common.name")}</Label><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div><Label className="mb-1.5 block">{t("common.price")}</Label>
-            <Input type="text" inputMode="decimal" value={priceDelta || ""} onChange={(e) => setPriceDelta(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" /></div>
+            <AmountInput signed value={draft} onValueChange={setPriceDelta} aria-label={t("common.price")} className="text-end num" /></div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton variant="sweep" disabled={!name.trim()} onClick={() => { onSubmit({ name: name.trim(), priceDelta }); setName(""); setPriceDelta(0); }}>{t("common.save")}</AnimatedButton>
+          <AnimatedButton variant="sweep" disabled={!name.trim() || priceDelta === null} onClick={() => { if (priceDelta === null) return; onSubmit({ name: name.trim(), priceDelta }); setName(""); setPriceDelta("0.00"); }}>{t("common.save")}</AnimatedButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,8 +1,12 @@
+import { moneyText, readMoney } from "@/utils/numbers";
 import { useMemo, useState } from "react";
 import type { DiscountInput, OrderItemModifier, PaymentMethod, Product } from "@/types";
 import {
   addProductLine,
   cashChangeDue,
+  cashRemaining,
+  paymentTotal,
+  canCompleteCart,
   cartSubtotal,
   cartTotal,
   removeCartLine,
@@ -14,14 +18,15 @@ export function usePosCart(hasOpenSession: boolean) {
   const [lines, setLines] = useState<CartLine[]>([]);
   const [orderDiscount, setOrderDiscount] = useState<DiscountInput | undefined>();
   const [paymentMethod, setPaymentMethodState] = useState<PaymentMethod>("cash");
-  const [cashReceived, setCashReceivedState] = useState(0);
+  const [cashText, setCashText] = useState("");
+  const cashReceived = readMoney(cashText) ?? 0;
   const [customerId, setCustomerId] = useState<string | undefined>();
   const [payments, setPayments] = useState<PendingPayment[]>([]);
 
   const subtotal = useMemo(() => cartSubtotal(lines), [lines]);
   const total = useMemo(() => cartTotal(lines, orderDiscount), [lines, orderDiscount]);
-  const paidSoFar = useMemo(() => payments.reduce((s, p) => s + p.amount, 0), [payments]);
-  const remainingDue = Math.max(0, total - paidSoFar);
+  const paidSoFar = useMemo(() => paymentTotal(payments), [payments]);
+  const remainingDue = cashRemaining(total, paidSoFar);
 
   // Cash received specifically against the *current* unpaid balance via the cash tab.
   const effectiveCashReceived = paymentMethod === "cash" ? cashReceived : 0;
@@ -40,30 +45,13 @@ export function usePosCart(hasOpenSession: boolean) {
     [lines, orderDiscount, paymentMethod, effectiveCashReceived, changeDue, customerId, payments],
   );
 
-  // Can complete: have lines, open session, debt requires customer, fully paid.
-  const canComplete = (() => {
-    if (lines.length === 0 || !hasOpenSession) return false;
-    if (payments.some((p) => p.method === "debt" || p.method === "store_credit") && !customerId
-      && !payments.find((p) => p.method === "debt" || p.method === "store_credit")?.customerId) {
-      return false;
-    }
-    // single-payment fast path: pay full remaining via current method tab
-    if (payments.length === 0) {
-      if ((paymentMethod === "debt" || paymentMethod === "store_credit") && !customerId) return false;
-      if (paymentMethod === "cash") {
-        return effectiveCashReceived >= total && total > 0;
-      }
-      return total > 0;
-    }
-    // multi-payment path: balance must be zero
-    return remainingDue === 0;
-  })();
+  const canComplete = canCompleteCart(snapshot, hasOpenSession);
 
   const resetCart = () => {
     setLines([]);
     setOrderDiscount(undefined);
     setPaymentMethodState("cash");
-    setCashReceivedState(0);
+    setCashText("");
     setCustomerId(undefined);
     setPayments([]);
   };
@@ -71,24 +59,27 @@ export function usePosCart(hasOpenSession: boolean) {
   const applyOrderDiscount = (value?: DiscountInput) => {
     setOrderDiscount(value);
     setPayments([]); // recalculate
-    setCashReceivedState(0);
+    setCashText("");
   };
   const applyLineDiscount = (key: string, value?: DiscountInput) => {
     setLines((previous) => previous.map((line) => line.key === key ? { ...line, discount: value } : line));
     setPayments([]);
-    setCashReceivedState(0);
+    setCashText("");
   };
   const addProduct = (product: Product, modifiers: OrderItemModifier[] = []) => {
     setLines((prev) => addProductLine(prev, product, modifiers));
     setPayments([]);
+    setCashText("");
   };
   const updateQuantity = (key: string, delta: number) => {
     setLines((prev) => updateLineQuantity(prev, key, delta));
     setPayments([]);
+    setCashText("");
   };
   const removeLine = (key: string) => {
     setLines((prev) => removeCartLine(prev, key));
     setPayments([]);
+    setCashText("");
   };
   const clearCart = resetCart;
   const voidCart = resetCart;
@@ -97,14 +88,14 @@ export function usePosCart(hasOpenSession: boolean) {
     setLines(next.lines);
     setOrderDiscount(next.orderDiscount);
     setPaymentMethodState(next.paymentMethod);
-    setCashReceivedState(0);
+    setCashText("");
     setCustomerId(next.customerId);
     setPayments([]);
   };
 
   const setPaymentMethod = (method: PaymentMethod) => {
     setPaymentMethodState(method);
-    setCashReceivedState(0);
+    setCashText("");
   };
 
   /** Add a partial payment toward the remaining balance (split tender). */
@@ -112,7 +103,7 @@ export function usePosCart(hasOpenSession: boolean) {
     const safe = Math.max(0, Math.min(amount, remainingDue));
     if (safe <= 0) return;
     setPayments((prev) => [...prev, { method, amount: safe, ...opts }]);
-    setCashReceivedState(0);
+    setCashText("");
   };
 
   const removeSplitPayment = (index: number) => {
@@ -141,7 +132,8 @@ export function usePosCart(hasOpenSession: boolean) {
     applyOrderDiscount,
     applyLineDiscount,
     setPaymentMethod,
-    setCashReceived: (value: number) => setCashReceivedState(Math.max(0, value || 0)),
+    cashText,
+    setCashReceived: (value: number | string) => setCashText(typeof value === "string" ? moneyText(value) : value.toFixed(2)),
     setCustomerId: (nextCustomerId?: string) => {
       setCustomerId(nextCustomerId);
       setPayments((current) => current.filter((payment) => payment.method !== "debt" && payment.method !== "store_credit"));

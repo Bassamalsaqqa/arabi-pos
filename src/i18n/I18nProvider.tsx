@@ -77,6 +77,7 @@ export function formatMoney(amount: number, currency = "ILS", locale: Locale = "
       style: "currency",
       currency,
       numberingSystem: "latn",
+      minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(amount));
   } catch {

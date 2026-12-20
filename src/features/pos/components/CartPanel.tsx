@@ -1,3 +1,4 @@
+import { catalogName } from "@/utils/catalog";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -10,7 +11,6 @@ import {
   Plus,
   Receipt as ReceiptIcon,
   RotateCcw,
-  Trash2,
   UserCheck,
   WalletCards,
   X,
@@ -27,14 +27,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Input } from "@/components/ui/input";
+
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Customer, DiscountInput, PaymentMethod } from "@/types";
 import { cashRemaining, cashTenderOptions, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice } from "../utils/cart";
 import type { CartLine, PendingPayment } from "../types";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { AmountInput } from "@/components/AmountInput";
 import { NumericKeypad } from "./NumericKeypad";
 import { DiscountDialog } from "./DiscountDialog";
 
@@ -44,6 +44,7 @@ interface CartPanelProps {
   orderDiscount?: DiscountInput;
   subtotal: number;
   total: number;
+  cashText: string;
   cashReceived: number;
   changeDue: number;
   paymentMethod: PaymentMethod;
@@ -55,7 +56,6 @@ interface CartPanelProps {
   isCompleting: boolean;
   heldCount: number;
   money: (amount: number) => string;
-  onClear: () => void;
   onHold: () => void;
   onOpenHeldCarts: () => void;
   onVoid: () => void;
@@ -63,7 +63,7 @@ interface CartPanelProps {
   onRemoveLine: (key: string) => void;
   onOrderDiscountChange: (discount?: DiscountInput) => void;
   onLineDiscountChange: (key: string, discount?: DiscountInput) => void;
-  onCashReceivedChange: (cashReceived: number) => void;
+  onCashReceivedChange: (cashReceived: number | string) => void;
   onPaymentMethodChange: (method: PaymentMethod) => void;
   onCustomerChange: (customerId: string) => void;
   onAddSplitPayment: (method: PaymentMethod, amount: number, opts?: { customerId?: string; tenderedAmount?: number; changeAmount?: number }) => void;
@@ -78,6 +78,7 @@ export function CartPanel({
   subtotal,
   total,
   cashReceived,
+  cashText,
   changeDue,
   paymentMethod,
   customerId,
@@ -88,7 +89,6 @@ export function CartPanel({
   isCompleting,
   heldCount,
   money,
-  onClear,
   onHold,
   onOpenHeldCarts,
   onVoid,
@@ -125,7 +125,7 @@ export function CartPanel({
   const creditAlreadyApplied = payments
     .filter((payment) => payment.method === "store_credit")
     .reduce((sum, payment) => sum + payment.amount, 0);
-  const availableStoreCredit = Math.max(0, (selectedCustomer?.storeCreditBalance ?? 0) - creditAlreadyApplied);
+  const availableStoreCredit = cashRemaining(selectedCustomer?.storeCreditBalance ?? 0, creditAlreadyApplied);
   const creditNeeded = paymentMethod === "store_credit" ? remainingDue : 0;
   const creditInsufficient = paymentMethod === "store_credit" && (creditNeeded > availableStoreCredit || !customerId);
 
@@ -155,19 +155,16 @@ export function CartPanel({
   const debtMissingCustomer = paymentMethod === "debt" && !customerId;
 
   return (
-    <aside className="col-span-12 lg:col-span-4 card-elevated flex flex-col min-h-0 overflow-hidden">
+    <aside className="till-ticket card-elevated flex flex-col min-h-0 overflow-hidden">
       {/* Header: cart title + quick actions (always visible) */}
-      <div className="shrink-0 p-4 border-b flex items-center justify-between gap-2 flex-wrap">
-        <div className="font-bold text-lg">{t("pos.cart")}</div>
+      <div className="till-head shrink-0 p-2 border-b flex items-center justify-between gap-1">
+        <div className="font-bold text-base">{t("pos.cart")}</div>
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" asChild className="gap-1">
-            <Link to="/orders"><ReceiptIcon className="h-4 w-4" /><span className="hidden sm:inline">{t("pos.viewOrders")}</span></Link>
+          <Button variant="ghost" size="sm" asChild className="gap-1 min-h-11 min-w-11">
+            <Link to="/orders" aria-label={t("pos.viewOrders")}><ReceiptIcon className="h-4 w-4" /><span className="hidden sm:inline">{t("pos.viewOrders")}</span></Link>
           </Button>
-          <Button variant="ghost" size="sm" onClick={onOpenHeldCarts} className="gap-1">
+          <Button variant="ghost" size="sm" onClick={onOpenHeldCarts} className="gap-1 min-h-11">
             <RotateCcw className="h-4 w-4" /> {t("pos.resumeHeld")} {heldCount > 0 && <span className="num">({heldCount})</span>}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setVoidConfirmOpen(true)} disabled={cart.length === 0} className="text-destructive hover:text-destructive gap-1">
-            <Trash2 className="h-4 w-4" /> <span className="hidden sm:inline">{t("pos.clearCart")}</span>
           </Button>
         </div>
       </div>
@@ -175,7 +172,7 @@ export function CartPanel({
       {/* Scroll region — ONLY cart items + ticket-level discount.
           Everything checkout-related is pinned below so the cashier never scrolls
           to switch payment, enter cash, see total, or tap Complete Sale. */}
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-soft">
+      <div data-testid="ticket-lines" className="flex-1 min-h-0 overflow-y-auto scroll-soft">
         <div className="p-3">
           {cart.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 gap-3">
@@ -192,7 +189,7 @@ export function CartPanel({
                 <li key={line.key} className="rounded-xl border bg-card p-3 hover:border-primary/30 transition-colors">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-sm truncate">{line.product.name}</div>
+                      <div className="font-semibold text-sm truncate">{catalogName(line.product, locale)}</div>
                       {line.modifiers.length > 0 && (
                         <div className="text-xs text-muted-foreground mt-0.5 truncate">
                           {line.modifiers.map((modifier) => modifier.name).join(" • ")}
@@ -207,16 +204,16 @@ export function CartPanel({
                         </div>
                       )}
                     </div>
-                    <button onClick={() => onRemoveLine(line.key)} aria-label={t("common.delete")} className="p-1.5 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"><X className="h-4 w-4" /></button>
+                    <button onClick={() => onRemoveLine(line.key)} aria-label={t("common.delete") + " " + catalogName(line.product, locale)} className="grid place-items-center min-h-11 min-w-11 p-1.5 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"><X className="h-4 w-4" /></button>
                   </div>
-                  <div className="mt-2 flex items-center justify-between gap-2">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1">
-                      <Button size="icon" variant="outline" className="h-9 w-9 rounded-lg" onClick={() => onUpdateQuantity(line.key, -1)}><Minus className="h-3.5 w-3.5" /></Button>
-                      <div className="w-9 text-center font-semibold num">{line.quantity}</div>
-                      <Button size="icon" variant="outline" className="h-9 w-9 rounded-lg" onClick={() => onUpdateQuantity(line.key, 1)}><Plus className="h-3.5 w-3.5" /></Button>
+                      <Button size="icon" variant="outline" className="h-11 w-11 rounded-lg" aria-label={(locale === "ar" ? "إنقاص الكمية " : "Decrease quantity ") + catalogName(line.product, locale)} onClick={() => onUpdateQuantity(line.key, -1)}><Minus className="h-3.5 w-3.5" /></Button>
+                      <div className="min-w-8 text-center font-semibold num">{line.quantity}</div>
+                      <Button size="icon" variant="outline" className="h-11 w-11 rounded-lg" aria-label={(locale === "ar" ? "زيادة الكمية " : "Increase quantity ") + catalogName(line.product, locale)} onClick={() => onUpdateQuantity(line.key, 1)}><Plus className="h-3.5 w-3.5" /></Button>
                     </div>
                     <div className="flex items-center gap-1">
-                      <Button size="icon" variant="ghost" className="h-9 w-9" title={t("pos.discount")} onClick={() => setDiscountTarget(line.key)}>
+                      <Button size="icon" variant="ghost" className="h-11 w-11" aria-label={t("pos.discount") + " " + catalogName(line.product, locale)} title={t("pos.discount")} onClick={() => setDiscountTarget(line.key)}>
                         <Percent className="h-4 w-4" />
                       </Button>
                       <div className="money-pill">{money(lineNetTotal(line))}</div>
@@ -264,7 +261,7 @@ export function CartPanel({
       />
 
       {/* === Pinned checkout dock — payment controls always visible === */}
-      <div className="shrink-0 border-t bg-card/60 p-3 space-y-3 max-h-[58%] overflow-y-auto scroll-soft">
+      <div className="till-payment shrink-0 border-t bg-card/60 p-2 space-y-2 overflow-y-auto scroll-soft">
         {/* Segmented payment method — single tap to switch */}
         <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-muted/50">
           <SegBtn active={paymentMethod === "cash"} onClick={() => onPaymentMethodChange("cash")} icon={<Coins className="h-4 w-4" />} label={t("pos.cash")} />
@@ -277,23 +274,18 @@ export function CartPanel({
         {paymentMethod === "cash" && remainingDue > 0 && (
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Input
+              <AmountInput
                 id="cash-received"
-                type="text"
-                inputMode="decimal"
-                value={cashReceived || ""}
-                onChange={(event) => onCashReceivedChange(parseLocalizedNumber(event.target.value) || 0)}
+                value={cashText}
+                onValueChange={onCashReceivedChange}
                 placeholder={copy.cashReceived}
                 aria-label={copy.cashReceived}
-                className="h-12 text-end text-xl font-bold num flex-1 border-2 focus-visible:border-primary"
+                wrapperClassName="flex-1"
+                className="h-12 border-2 text-xl font-bold md:text-xl"
               />
-              <NumericKeypad
-                value={cashReceived}
-                onChange={onCashReceivedChange}
-                triggerClassName="h-12 w-12"
-              />
+              <NumericKeypad value={cashText} onChange={onCashReceivedChange} triggerClassName="h-12 w-12" />
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="till-notes">
               {tenderOptions.map((amount, index) => (
                 <button
                   key={amount}
@@ -366,7 +358,7 @@ export function CartPanel({
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold num">{money(p.amount)}</span>
-                    <button onClick={() => onRemoveSplitPayment(i)} className="text-muted-foreground hover:text-destructive p-0.5" aria-label={t("pos.split.remove")}>
+                    <button onClick={() => onRemoveSplitPayment(i)} className="text-muted-foreground hover:text-destructive grid place-items-center min-h-11 min-w-11" aria-label={t("pos.split.remove")}>
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -378,7 +370,7 @@ export function CartPanel({
       </div>
 
       {/* === Pinned action bar — single total + CTA + secondary row === */}
-      <div className="shrink-0 border-t bg-card p-3 space-y-2">
+      <div className="till-actions shrink-0 border-t bg-card p-2 space-y-1">
         {/* One total line. Inline change/remaining when in cash mode. */}
         <div className="flex items-baseline justify-between gap-3">
           <div className="flex flex-col">
@@ -408,11 +400,12 @@ export function CartPanel({
         </button>
 
         <div className="grid grid-cols-3 gap-1.5">
-          <button type="button" onClick={onHold} disabled={cart.length === 0} className="pos-action-secondary disabled:opacity-50 disabled:cursor-not-allowed">
-            <Pause className="h-4 w-4" /> <span className="hidden sm:inline">{t("pos.holdCart")}</span>
+          <button type="button" aria-label={t("pos.holdCart")} onClick={onHold} disabled={cart.length === 0} className="pos-action-secondary disabled:opacity-50 disabled:cursor-not-allowed">
+            <Pause className="h-4 w-4" /> <span className="inline">{t("pos.holdCart")}</span>
           </button>
           <button
             type="button"
+            aria-label={t("pos.split.add")}
             onClick={handleAddSplit}
             disabled={
               cart.length === 0 ||
@@ -424,15 +417,15 @@ export function CartPanel({
             className="pos-action-secondary disabled:opacity-50 disabled:cursor-not-allowed"
             title={t("pos.split.help")}
           >
-            <Plus className="h-4 w-4" /> <span className="hidden sm:inline">{t("pos.split.add")}</span>
+            <Plus className="h-4 w-4" /> <span className="inline">{t("pos.split.add")}</span>
           </button>
           <button
             type="button"
-            onClick={() => setVoidConfirmOpen(true)}
+            aria-label={t("pos.clearCart")} onClick={() => setVoidConfirmOpen(true)}
             disabled={cart.length === 0}
             className="pos-action-secondary text-destructive hover:bg-destructive/10 hover:border-destructive/40 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <XCircle className="h-4 w-4" /> <span className="hidden sm:inline">{t("pos.voidCart")}</span>
+            <XCircle className="h-4 w-4" /> <span className="inline">{locale === "ar" ? "تفريغ" : "Clear"}</span>
           </button>
         </div>
       </div>
@@ -444,7 +437,7 @@ export function CartPanel({
             <AlertDialogDescription>{t("pos.void.confirmHint")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogCancel>{locale === "ar" ? "العودة للفاتورة" : "Keep ticket"}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={() => {
@@ -452,7 +445,7 @@ export function CartPanel({
                 setVoidConfirmOpen(false);
               }}
             >
-              {t("pos.voidCart")}
+              {t("pos.clearCart")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -467,7 +460,7 @@ function SegBtn({ active, onClick, icon, label }: { active: boolean; onClick: ()
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`flex items-center justify-center gap-1.5 h-10 rounded-lg text-xs font-semibold transition-colors ${
+      className={`flex items-center justify-center gap-1 min-h-11 rounded-lg text-sm font-semibold transition-colors ${
         active
           ? "bg-card text-foreground shadow-sm border border-primary/30"
           : "text-muted-foreground hover:text-foreground hover:bg-card/60"

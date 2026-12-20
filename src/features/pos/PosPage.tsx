@@ -36,7 +36,6 @@ export default function PosPage() {
   const { data: products = [] } = useQuery({ queryKey: ["products", "pos"], queryFn: () => api.products.list({ active: "active" }) });
   const { data: modifierGroups = [] } = useQuery({ queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list() });
   const { data: session, isLoading: sessionLoading } = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current() });
-  const { data: customers = [] } = useQuery({ queryKey: ["customers"], queryFn: () => api.customerDebts.listCustomers() });
   const { data: heldOrders = [] } = useQuery({ queryKey: ["held-orders"], queryFn: () => api.heldOrders.list() });
   const { data: report } = useQuery({ queryKey: ["report", "today"], queryFn: () => api.reports.daily() });
   const { data: stats } = useQuery({
@@ -51,13 +50,20 @@ export default function PosPage() {
   const [heldCartsOpen, setHeldCartsOpen] = useState(false);
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const [approvalPurpose, setApprovalPurpose] = useState<"checkout" | "hold" | null>(null);
+  const [ticketOpen, setTicketOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cart = usePosCart(!!session);
+  const { data: customers = [] } = useQuery({
+    queryKey: ["customers"],
+    queryFn: () => api.customerDebts.listCustomers(),
+    enabled: cart.paymentMethod === "debt" || cart.paymentMethod === "store_credit" || !!cart.customerId,
+  });
 
   const completeMutation = usePosCheckout(user, session?.id, (order) => {
     toast.success(t("pos.saleCompleted"));
     setLastReceipt(store?.settings?.receipt.enabled ? order : null);
     cart.clearCart();
+    setTicketOpen(false);
   });
 
   const holdMutation = useMutation({
@@ -78,6 +84,7 @@ export default function PosPage() {
     }),
     onSuccess: () => {
       cart.clearCart();
+      setTicketOpen(false);
       qc.invalidateQueries({ queryKey: ["held-orders"] });
       toast.success(t("pos.cartHeld"));
     },
@@ -112,6 +119,7 @@ export default function PosPage() {
     },
     onSuccess: (snapshot) => {
       cart.restoreSnapshot(snapshot);
+      setTicketOpen(true);
       qc.invalidateQueries({ queryKey: ["held-orders"] });
       setHeldCartsOpen(false);
       toast.success(t("pos.cartResumed"));
@@ -132,6 +140,7 @@ export default function PosPage() {
       qc.invalidateQueries();
       toast.success(t("session.opened"));
     },
+    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   });
 
   const filteredProducts = useMemo(() => {
@@ -178,6 +187,11 @@ export default function PosPage() {
   };
   const requestComplete = () => {
     if (!cart.canComplete || completeMutation.isPending) return;
+    if (cart.paymentMethod === "store_credit" && cart.remainingDue > 0) {
+      const customer = customers.find(c => c.id === cart.customerId);
+      const applied = cart.payments.filter(p => p.method === "store_credit").reduce((sum, p) => sum + Math.round(p.amount * 100), 0);
+      if (!customer || Math.round((customer.storeCreditBalance ?? 0) * 100) < applied + Math.round(cart.remainingDue * 100)) return;
+    }
     if (discountNeedsApproval()) {
       setApprovalPurpose("checkout");
       return;
@@ -186,24 +200,42 @@ export default function PosPage() {
       onError: (error: unknown) => toast.error(String(error instanceof Error ? error.message : error)),
     });
   };
+  const ticketButton = useRef<HTMLButtonElement>(null);
   usePosShortcuts({
-    focusSearch: () => searchInputRef.current?.focus(),
+    focusSearch: () => {
+      setTicketOpen(false);
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    },
     openHeldOrders: () => setHeldCartsOpen(true),
-    completeSale: requestComplete,
+    completeSale: () => {
+      if (ticketButton.current?.offsetWidth && !ticketOpen) {
+        setTicketOpen(true);
+        return;
+      }
+      requestComplete();
+    },
     clearSearch: () => setSearch(""),
   });
 
   return (
     <div className="h-full min-h-0 overflow-hidden flex flex-col pos-canvas">
       <PosTopBarActions
-        todaySales={money(report?.totalSales ?? 0)}
-        sessionSales={money(stats?.totalSales ?? 0)}
+        todaySales={report ? money(report.totalSales) : "—"}
+        sessionSales={stats ? money(stats.totalSales) : "—"}
         sessionStatus={session ? `${t("dashboard.openSession")} · ${formatDateTime(session.openedAt, locale)}` : t("dashboard.noSession")}
         isFullscreen={isFullscreen}
         onToggleFullscreen={toggleFullscreen}
       />
 
-      <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-12 gap-3 p-3">
+      <div className="till-switch" role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
+        <button type="button" aria-pressed={!ticketOpen} onClick={() => setTicketOpen(false)}>
+          {locale === "ar" ? "المنتجات" : "Products"}
+        </button>
+        <button type="button" ref={ticketButton} aria-pressed={ticketOpen} onClick={() => setTicketOpen(true)} data-testid="show-ticket">
+          {locale === "ar" ? "الفاتورة" : "Ticket"} · <bdi>{money(cart.total)}</bdi>
+        </button>
+      </div>
+      <div className="till-workspace" data-pane={ticketOpen ? "ticket" : "products"}>
         <CategoryRail
           categories={categories}
           products={products}
@@ -225,6 +257,7 @@ export default function PosPage() {
           orderDiscount={cart.orderDiscount}
           subtotal={cart.subtotal}
           total={cart.total}
+          cashText={cart.cashText}
           cashReceived={cart.cashReceived}
           changeDue={cart.changeDue}
           paymentMethod={cart.paymentMethod}
@@ -236,7 +269,6 @@ export default function PosPage() {
           isCompleting={completeMutation.isPending}
           heldCount={heldOrders.length}
           money={money}
-          onClear={cart.clearCart}
           onHold={() => {
             if (cart.lines.length === 0 || holdMutation.isPending) return;
             const managerApproval = discountNeedsApproval();
@@ -246,6 +278,7 @@ export default function PosPage() {
           onOpenHeldCarts={() => setHeldCartsOpen(true)}
           onVoid={() => {
             cart.voidCart();
+            setTicketOpen(false);
             toast.success(t("pos.cartVoided"));
           }}
           onUpdateQuantity={cart.updateQuantity}
@@ -301,7 +334,7 @@ export default function PosPage() {
         }}
       />
 
-      <OpenSessionDialog
+      <OpenSessionDialog key={String(noSession)}
         open={noSession}
         onClose={() => navigate("/")}
         submitting={openSessionMut.isPending}

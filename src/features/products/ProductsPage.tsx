@@ -20,7 +20,8 @@ import { Pencil, Search, Archive, ArchiveRestore, Copy, Boxes, History } from "l
 import type { Category, ModifierGroup, Product, ProductType, ProductUnit, StockMovementReason } from "@/types";
 import { toast } from "sonner";
 import { pickDefaultImage } from "@/assets/products";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { AmountInput } from "@/components/AmountInput";
+import { parseLocalizedNumber, readMoney, readQuantity } from "@/utils/numbers";
 import { CatalogTools } from "./components/CatalogTools";
 
 const UNIT_KEYS: Record<ProductUnit, TranslationKey> = {
@@ -207,7 +208,7 @@ export default function ProductsPage() {
                       <td className="hidden lg:table-cell num text-xs text-muted-foreground" dir="ltr">{p.sku ?? "—"}</td>
                       <td className="hidden lg:table-cell text-xs">{p.productType ? t(TYPE_KEYS[p.productType]) : "—"}</td>
                       <td className="text-end"><Money value={p.price} className="font-semibold" /></td>
-                      <td className="text-end text-muted-foreground hidden xl:table-cell">{p.cost ? <Money value={p.cost} /> : "—"}</td>
+                      <td className="text-end text-muted-foreground hidden xl:table-cell">{p.cost != null ? <Money value={p.cost} /> : "—"}</td>
                       <td className="text-center">
                         <StatusPill tone={!p.active ? "neutral" : p.soldOut ? "danger" : "success"}>
                           {!p.active ? t("common.inactive") : p.soldOut ? t("products.soldOut") : t("common.active")}
@@ -267,8 +268,10 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
   const [nameAr, setNameAr] = useState("");
   const [description, setDescription] = useState("");
   const [descriptionAr, setDescriptionAr] = useState("");
-  const [price, setPrice] = useState<number>(0);
-  const [cost, setCost] = useState<number>(0);
+  const [priceDraft, setPrice] = useState("");
+  const price = readMoney(priceDraft);
+  const [costDraft, setCost] = useState("");
+  const cost = readMoney(costDraft) ?? undefined;
   const [imageUrl, setImageUrl] = useState<string>("");
   const [categoryId, setCategoryId] = useState<string>("");
   const [modifierGroupIds, setModifierGroupIds] = useState<string[]>([]);
@@ -277,8 +280,10 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
   const [productType, setProductType] = useState<ProductType>("retail_item");
   const [unit, setUnit] = useState<ProductUnit>("piece");
   const [trackStock, setTrackStock] = useState<boolean>(false);
-  const [stockQty, setStockQty] = useState<number>(0);
-  const [lowStockThreshold, setLowStockThreshold] = useState<number>(5);
+  const [stockQtyDraft, setStockQty] = useState("0");
+  const stockQty = readQuantity(stockQtyDraft);
+  const [lowStockThresholdDraft, setLowStockThreshold] = useState("5");
+  const lowStockThreshold = readQuantity(lowStockThresholdDraft);
   const [active, setActive] = useState<boolean>(true);
   const [soldOut, setSoldOut] = useState<boolean>(false);
   const [menuVisible, setMenuVisible] = useState<boolean>(true);
@@ -291,8 +296,8 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
     setNameAr(initial?.nameAr ?? "");
     setDescription(initial?.description ?? "");
     setDescriptionAr(initial?.descriptionAr ?? "");
-    setPrice(initial?.price ?? 0);
-    setCost(initial?.cost ?? 0);
+    setPrice(String(initial?.price ?? ""));
+    setCost(String(initial?.cost ?? ""));
     setImageUrl(initial?.imageUrl ?? "");
     setCategoryId(initial?.categoryId ?? categories[0]?.id ?? "");
     setModifierGroupIds(initial?.modifierGroupIds ?? []);
@@ -301,8 +306,8 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
     setProductType(initial?.productType ?? "retail_item");
     setUnit(initial?.unit ?? "piece");
     setTrackStock(initial?.trackStock ?? false);
-    setStockQty(initial?.stockQty ?? 0);
-    setLowStockThreshold(initial?.lowStockThreshold ?? 5);
+    setStockQty(String(initial?.stockQty ?? "0"));
+    setLowStockThreshold(String(initial?.lowStockThreshold ?? "5"));
     setActive(initial?.active ?? true);
     setSoldOut(initial?.soldOut ?? false);
     setMenuVisible(initial?.menuVisible ?? true);
@@ -334,11 +339,11 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>{t("common.price")}</Label>
-              <Input type="text" inputMode="decimal" value={price || ""} onChange={(e) => setPrice(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" />
+              <AmountInput aria-label={t("common.price")} value={priceDraft} onValueChange={setPrice} className="text-end num" />
             </div>
             <div className="space-y-1.5">
               <Label>{t("common.cost")}</Label>
-              <Input type="text" inputMode="decimal" value={cost || ""} onChange={(e) => setCost(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" />
+              <AmountInput aria-label={t("common.cost")} value={costDraft} onValueChange={setCost} className="text-end num" />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -411,11 +416,11 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>{t("products.stockQty")}</Label>
-                  <Input type="text" inputMode="decimal" value={stockQty || ""} onChange={(e) => setStockQty(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" />
+                  <AmountInput quantity aria-label={t("products.stockQty")} value={stockQtyDraft} onValueChange={setStockQty} className="text-end num" />
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t("products.lowStockThreshold")}</Label>
-                  <Input type="text" inputMode="decimal" value={lowStockThreshold || ""} onChange={(e) => setLowStockThreshold(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" />
+                  <AmountInput quantity aria-label={t("products.lowStockThreshold")} value={lowStockThresholdDraft} onValueChange={setLowStockThreshold} className="text-end num" />
                 </div>
               </div>
             )}
@@ -443,15 +448,15 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
         </div>
         <DialogFooter className="px-6 py-4 border-t bg-muted/30">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <AnimatedButton variant="sweep" disabled={!name.trim() || !categoryId}
+          <AnimatedButton variant="sweep" disabled={!name.trim() || !categoryId || price === null || (costDraft !== "" && cost === undefined) || (trackStock && (stockQty === null || lowStockThreshold === null))}
             onClick={() => onSubmit({
-              name: name.trim(), nameAr: nameAr.trim() || undefined, description: description.trim() || undefined, descriptionAr: descriptionAr.trim() || undefined, price, cost, categoryId, modifierGroupIds,
+              name: name.trim(), nameAr: nameAr.trim() || undefined, description: description.trim() || undefined, descriptionAr: descriptionAr.trim() || undefined, price: price!, cost, categoryId, modifierGroupIds,
               imageUrl: imageUrl.trim() || undefined,
               sku: sku.trim() || undefined,
               barcode: barcode.trim() || undefined,
               productType, unit,
-              trackStock, stockQty: trackStock ? stockQty : undefined,
-              lowStockThreshold: trackStock ? lowStockThreshold : undefined,
+              trackStock, stockQty: trackStock ? stockQty! : undefined,
+              lowStockThreshold: trackStock ? lowStockThreshold! : undefined,
               active, soldOut, menuVisible, menuSortOrder,
             })}>
             {t("common.save")}
@@ -464,20 +469,21 @@ function ProductDialog({ open, onClose, onSubmit, initial, categories, groups }:
 
 function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | null; onClose: () => void; onSubmit: (delta: number, reason: StockMovementReason, note?: string) => void }) {
   const { t } = useI18n();
-  const [delta, setDelta] = useState(0);
+  const [deltaDraft, setDelta] = useState("");
+  const delta = readQuantity(deltaDraft, true) ?? 0;
   const [reason, setReason] = useState<StockMovementReason>("restock");
   const [note, setNote] = useState("");
 
   // Reset whenever a new product is selected (or dialog reopens).
   useEffect(() => {
     if (!product) return;
-    setDelta(0);
+    setDelta("");
     setReason("restock");
     setNote("");
   }, [product]);
 
   const current = product?.stockQty ?? 0;
-  const next = current + delta;
+  const next = Math.round((current + delta) * 1000) / 1000;
   const invalid = next < 0;
 
   return (
@@ -492,7 +498,7 @@ function AdjustStockDialog({ product, onClose, onSubmit }: { product: Product | 
             </div>
             <div>
               <Label className="mb-1.5 block">{t("products.adjust.delta")}</Label>
-              <Input type="text" inputMode="decimal" autoFocus value={delta || ""} onChange={(e) => setDelta(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" />
+              <AmountInput quantity autoFocus signed aria-label={t("products.adjust.delta")} value={deltaDraft} onValueChange={setDelta} className="text-end num h-12 text-lg" />
             </div>
             <div className={`rounded-md border p-3 text-sm flex items-center justify-between ${invalid ? "border-destructive/40 bg-destructive/10 text-destructive" : "bg-muted/30"}`}>
               <span>

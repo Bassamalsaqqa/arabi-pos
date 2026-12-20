@@ -12,7 +12,7 @@ export function createMenuLineId(): string {
 
 export function formatMenuNumber(value: number, locale: MenuLocale, currency?: string): string {
   return new Intl.NumberFormat(`${locale}-u-nu-latn`, currency
-    ? { style: "currency", currency, numberingSystem: "latn" }
+    ? { style: "currency", currency, numberingSystem: "latn", minimumFractionDigits: 2, maximumFractionDigits: 2 }
     : { numberingSystem: "latn" }).format(value);
 }
 

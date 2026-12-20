@@ -38,3 +38,23 @@ export function formatNumber(
 export function parseLocalizedNumber(value: string): number {
   return Number(normalizeNumericInput(value));
 }
+
+// Keep typed text separate from its value. Reject ambiguous grouping and extra precision.
+export function moneyText(value: string) {
+  return toWesternDigits(value).replace(/[\u066b\u060c]/g, ".").trim();
+}
+
+export function readMoney(text: string, signed = false): number | null {
+  const draft = moneyText(text);
+  const negative = signed && draft.startsWith("-");
+  const raw = negative ? draft.slice(1) : draft;
+  if (!/^(?:\d{1,10}(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw)) return null;
+  const [whole, fraction = ""] = raw.split(".");
+  return (negative ? -1 : 1) * (Number(whole) * 100 + Number(fraction.padEnd(2, "0"))) / 100;
+}
+
+export function readQuantity(text: string, signed = false): number | null {
+  const draft = moneyText(text);
+  const raw = signed && draft.startsWith("-") ? draft.slice(1) : draft;
+  return /^(?:\d{1,9}(?:\.\d{0,3})?|\.\d{1,3})$/.test(raw) ? Number(draft) : null;
+}

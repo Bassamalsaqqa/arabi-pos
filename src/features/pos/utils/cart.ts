@@ -5,18 +5,29 @@ export function makeCartLineKey(productId: string, modifiers: OrderItemModifier[
   return `${productId}::${modifiers.map((modifier) => modifier.optionId).sort().join(",")}`;
 }
 
+// Round prices to cents, quantities and rates to thousandths.
+export function cents(amount: number) {
+  return Math.round(amount * 100);
+}
+
 export function lineUnitPrice(line: CartLine) {
-  return line.product.price + line.modifiers.reduce((sum, modifier) => sum + modifier.priceDelta, 0);
+  return line.modifiers.reduce((sum, m) => sum + cents(m.priceDelta), cents(line.product.price)) / 100;
 }
 
 export function lineTotal(line: CartLine) {
-  return lineUnitPrice(line) * line.quantity;
+  const gross = cents(lineUnitPrice(line)) * Math.round(line.quantity * 1000);
+  if (!Number.isSafeInteger(gross) || gross < 0) return NaN;
+  return Math.round(gross / 1000) / 100;
 }
 
 export function discountAmount(base: number, discount?: DiscountInput) {
   if (!discount || discount.value <= 0) return 0;
-  const amount = discount.type === "percentage" ? base * discount.value / 100 : discount.value;
-  return Math.min(Math.max(0, amount), Math.max(0, base));
+  if (!Number.isFinite(base) || !Number.isFinite(discount.value)) return NaN;
+  const value = cents(discount.value);
+  const amount = discount.type === "percentage"
+    ? Number((BigInt(cents(base)) * BigInt(value) + 5000n) / 10000n)
+    : value;
+  return Math.min(amount, Math.max(0, cents(base))) / 100;
 }
 
 export function lineDiscountAmount(line: CartLine) {
@@ -24,28 +35,33 @@ export function lineDiscountAmount(line: CartLine) {
 }
 
 export function lineNetTotal(line: CartLine) {
-  return Math.max(0, lineTotal(line) - lineDiscountAmount(line));
+  const gross = lineTotal(line);
+  return Math.max(0, cents(gross) - cents(discountAmount(gross, line.discount))) / 100;
 }
 
 export function cartSubtotal(lines: CartLine[]) {
-  return lines.reduce((sum, line) => sum + lineTotal(line), 0);
+  return lines.reduce((sum, line) => sum + cents(lineTotal(line)), 0) / 100;
 }
 
 export function cartDiscount(lines: CartLine[], orderDiscount?: DiscountInput) {
-  const lineDiscounts = lines.reduce((sum, line) => sum + lineDiscountAmount(line), 0);
-  return lineDiscounts + discountAmount(cartSubtotal(lines) - lineDiscounts, orderDiscount);
+  return (cents(cartSubtotal(lines)) - cents(cartTotal(lines, orderDiscount))) / 100;
 }
 
 export function cartTotal(lines: CartLine[], orderDiscount?: DiscountInput) {
-  return Math.max(0, cartSubtotal(lines) - cartDiscount(lines, orderDiscount));
+  const base = lines.reduce((sum, line) => sum + cents(lineNetTotal(line)), 0);
+  return (base - cents(discountAmount(base / 100, orderDiscount))) / 100;
 }
 
 export function cashChangeDue(total: number, received: number) {
-  return Math.max(0, Math.max(0, received || 0) - Math.max(0, total || 0));
+  return Math.max(0, cents(Math.max(0, received || 0)) - cents(Math.max(0, total || 0))) / 100;
 }
 
 export function cashRemaining(total: number, received: number) {
-  return Math.max(0, Math.max(0, total || 0) - Math.max(0, received || 0));
+  return cashChangeDue(received, total);
+}
+
+export function paymentTotal(payments: PosCartSnapshot["payments"]) {
+  return payments.reduce((sum, p) => sum + cents(p.amount), 0) / 100;
 }
 
 /**
@@ -89,20 +105,45 @@ export function hasDebtCustomerRequirement(paymentMethod: PaymentMethod, custome
   return (paymentMethod === "debt" || paymentMethod === "store_credit") && !customerId;
 }
 
-export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boolean) {
-  if (snapshot.lines.length === 0 || !hasOpenSession) return false;
-  const total = cartTotal(snapshot.lines, snapshot.orderDiscount);
-  const paidSoFar = (snapshot.payments || []).reduce((s, p) => s + p.amount, 0);
-  const remainingDue = Math.max(0, total - paidSoFar);
+type CheckoutPolicy = {
+  enabled: PaymentMethod[];
+  availableCredit?: number;
+  debtCapacity?: number;
+  cardConfirmed?: boolean;
+};
 
-  if ((snapshot.payments || []).length === 0) {
-    if (hasDebtCustomerRequirement(snapshot.paymentMethod, snapshot.customerId)) return false;
-    if (snapshot.paymentMethod === "cash") {
-      return cashRemaining(total, snapshot.cashReceived) === 0;
-    }
-    return true;
+function validAmount(amount: number) {
+  return Number.isFinite(amount) && amount >= 0 && amount <= 9999999999.99 && cents(amount) / 100 === amount;
+}
+
+export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boolean, policy?: CheckoutPolicy) {
+  const { lines, payments, customerId, cashReceived, paymentMethod } = snapshot;
+  if (!hasOpenSession || !lines.length || lines.length > 200 || payments.length > 10) return false;
+  if (lines.some(({ quantity, product }) => quantity <= 0 || quantity >= 1e9 ||
+    Math.round(quantity * 1000) / 1000 !== quantity || !validAmount(product.price) ||
+    product.active === false || product.soldOut)) return false;
+  const total = cartTotal(lines, snapshot.orderDiscount);
+  if (!validAmount(total) || !total) return false;
+  const paid = paymentTotal(payments);
+  if (paid > total) return false;
+  const remainder = cashRemaining(total, paid);
+  const tenders = [...payments];
+  if (remainder > 0) {
+    if (payments.length >= 10 || (paymentMethod === "cash" && (!validAmount(cashReceived) || cashReceived < remainder))) return false;
+    if (paymentMethod === "card" && policy && !policy.cardConfirmed) return false;
+    tenders.push({ method: paymentMethod, amount: remainder, customerId });
   }
-
-  if (snapshot.payments.some((p) => (p.method === "debt" || p.method === "store_credit") && !p.customerId) && !snapshot.customerId) return false;
-  return remainingDue === 0;
+  const customers = new Set(customerId ? [customerId] : []);
+  let credit = 0;
+  let debt = 0;
+  for (const tender of tenders) {
+    if (policy && !policy.enabled.includes(tender.method)) return false;
+    if (!validAmount(tender.amount) || !tender.amount || hasDebtCustomerRequirement(tender.method, tender.customerId ?? customerId)) return false;
+    if (tender.customerId) customers.add(tender.customerId);
+    if (tender.method === "store_credit") credit += cents(tender.amount);
+    if (tender.method === "debt") debt += cents(tender.amount);
+  }
+  if (customers.size > 1) return false;
+  if (policy && (credit > cents(policy.availableCredit ?? 0) || debt > cents(policy.debtCapacity ?? 0))) return false;
+  return paymentTotal(tenders) === total;
 }

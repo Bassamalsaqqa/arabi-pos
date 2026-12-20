@@ -1,3 +1,4 @@
+import { AmountInput } from "@/components/AmountInput";
 import { useEffect, useState } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, Landmark, RefreshCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { readMoney } from "@/utils/numbers";
 
 export interface DrawerEventDraft {
   type: "pay_in" | "pay_out" | "safe_drop" | "correction";
@@ -38,14 +39,15 @@ export function DrawerEventDialog({
   const { locale } = useI18n();
   const arabic = locale === "ar";
   const [type, setType] = useState<DrawerEventDraft["type"]>("pay_in");
-  const [amount, setAmount] = useState(0);
+  const [draft, setDraft] = useState("");
+  const amount = readMoney(draft) ?? 0;
   const [direction, setDirection] = useState<"in" | "out">("in");
   const [reasonCode, setReasonCode] = useState("");
   const [reasonNote, setReasonNote] = useState("");
 
   useEffect(() => {
     if (!open) {
-      setAmount(0);
+      setDraft("");
       setReasonCode("");
       setReasonNote("");
       setDirection("in");
@@ -90,12 +92,10 @@ export function DrawerEventDialog({
           )}
           <div className="space-y-1.5">
             <Label htmlFor="drawer-event-amount">{arabic ? "المبلغ" : "Amount"}</Label>
-            <Input
-              id="drawer-event-amount"
-              value={amount || ""}
-              inputMode="decimal"
+            <AmountInput
+              id="drawer-event-amount" value={draft}
               className="h-14 text-end text-2xl font-bold"
-              onChange={(event) => setAmount(parseLocalizedNumber(event.target.value) || 0)}
+              onValueChange={setDraft}
               placeholder="0"
             />
           </div>

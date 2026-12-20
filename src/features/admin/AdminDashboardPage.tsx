@@ -119,9 +119,8 @@ export default function AdminDashboardPage() {
     const active = tenants.filter((t) => t.status === "active").length;
     const trial = tenants.filter((t) => t.status === "trial").length;
     const suspended = tenants.filter((t) => t.status === "suspended").length;
-    const mrr = tenants.reduce((s, t) => s + t.monthlyRevenue, 0);
     const users = tenants.reduce((s, t) => s + t.usersCount, 0);
-    return { active, trial, suspended, mrr, users };
+    return { active, trial, suspended, users };
   }, [tenants]);
 
   const toggleMut = useMutation({
@@ -135,7 +134,6 @@ export default function AdminDashboardPage() {
       <AdminPageHeader
         eyebrow={t("admin.nav.tenants")}
         title={t("admin.tenants")}
-        subtitle={t("admin.demoBanner")}
         icon={<StoreIcon className="h-6 w-6" />}
         actions={
           <AnimatedButton variant="shine" onClick={() => setCreateOpen(true)}>
@@ -176,15 +174,12 @@ export default function AdminDashboardPage() {
               <SelectItem value="suspended">{t("admin.tenants.suspended")}</SelectItem>
             </SelectContent>
           </Select>
-          <AnimatedButton variant="sweep" onClick={() => setCreateOpen(true)}>
-            {t("admin.createCompany")}
-          </AnimatedButton>
         </FilterBar>
 
         <div className="surface-panel overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="data-table min-w-[1080px] table-fixed">
-              <colgroup><col className="w-[22%]" /><col className="w-[18%]" /><col className="w-[13%]" /><col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[12%]" /><col className="w-[15%]" /></colgroup>
+            <table className="data-table min-w-[920px] table-fixed">
+              <colgroup><col className="w-[22%]" /><col className="w-[18%]" /><col className="w-[13%]" /><col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[27%]" /></colgroup>
               <thead>
                 <tr>
                   <th className="text-start p-3">{t("admin.tenants")}</th>
@@ -192,7 +187,6 @@ export default function AdminDashboardPage() {
                   <th className="text-start p-3">{t("admin.tenants.usage")}</th>
                   <th className="text-center p-3">{t("admin.plan")}</th>
                   <th className="text-center p-3">{t("common.status")}</th>
-                  <th className="text-end p-3">{t("admin.mrr")}</th>
                   <th className="text-end p-3">{t("admin.joinedAt")}</th>
                 </tr>
               </thead>
@@ -207,7 +201,6 @@ export default function AdminDashboardPage() {
                     <td className="p-3 text-xs"><div>{t("admin.branches")}: <span className="num font-semibold">{tn.storesCount}</span></div><div className="text-muted-foreground">{t("admin.usersCount")}: <span className="num">{tn.usersCount}</span></div></td>
                     <td className="p-3 text-center"><PlanBadge plan={tn.plan} /></td>
                     <td className="p-3 text-center"><StatusBadge status={tn.status} /></td>
-                    <td className="p-3 text-end font-semibold num">{formatMoney(tn.monthlyRevenue, "ILS", locale)}</td>
                     <td className="p-3 text-end" onClick={(e) => e.stopPropagation()}><div className="num text-xs text-muted-foreground">{formatDate(tn.createdAt, locale)}</div>
                       {tn.status === "suspended" ? (
                         <Button size="sm" variant="outline" onClick={() => toggleMut.mutate({ id: tn.id, status: "active" })}>{t("admin.activate")}</Button>
@@ -218,7 +211,7 @@ export default function AdminDashboardPage() {
                   </tr>
                 ))}
                 {filtered.length === 0 && (
-                  <tr><td colSpan={7} className="p-10 text-center text-muted-foreground text-sm">{t("common.empty")}</td></tr>
+                  <tr><td colSpan={6} className="p-10 text-center text-muted-foreground text-sm">{t("common.empty")}</td></tr>
                 )}
               </tbody>
             </table>
@@ -272,7 +265,6 @@ export default function AdminDashboardPage() {
                     </StatusPill>
                   </div>
                 </div>
-                <DetailItem label={t("admin.mrr")} value={formatMoney(detailLive.monthlyRevenue, "ILS", locale)} />
                 <DetailItem label={t("admin.branchesCount")} value={String(branches.length)} />
                 <DetailItem label={t("admin.usersCount")} value={String(detailLive.usersCount)} />
               </div>

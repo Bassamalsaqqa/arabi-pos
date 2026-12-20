@@ -670,3 +670,72 @@
   .app-toast { animation: none !important; transition: none !important; }
   [data-sonner-toast][data-styled="true"]::after { display: none !important; }
 }
+
+
+/* One ticket instance. Compact screens switch panes without unmounting either. */
+.till-workspace {
+  display:grid;
+  flex:1;
+  min-height:0;
+  min-width:0;
+  gap:10px;
+  padding:10px;
+  grid-template-columns:minmax(0,1fr) clamp(356px,34%,460px);
+  grid-template-rows:auto minmax(0,1fr);
+  grid-template-areas:"categories ticket" "products ticket";
+}
+.till-categories {
+  grid-area:categories;
+  min-width:0;
+  display:flex;
+  gap:4px;
+  overflow-x:auto;
+  padding:4px;
+}
+.till-products {grid-area:products}
+.till-grid {grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr))}
+.till-ticket {grid-area:ticket;min-width:0}
+.till-head > div:first-child {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.till-head > div:last-child {flex-shrink:0}
+.till-payment {max-height:48%}
+.till-notes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.till-notes .cash-chip {min-width:0;padding-inline:2px;height:44px}
+.till-ticket .pos-action-secondary {min-width:0;padding-inline:3px;gap:4px;line-height:1.15}
+.till-switch {display:none}
+@media (max-width: 1179px), (max-height: 650px) {
+  .till-switch {
+    display:grid;
+    grid-template-columns: 2fr 3fr;
+    gap:6px;
+    padding:6px 6px 0;
+  }
+  .till-switch button {min-height:46px;border-radius:10px;background:hsl(var(--card));font-weight:700}
+  .till-switch button[aria-pressed=true] {background:hsl(var(--primary));color:hsl(var(--primary-foreground))}
+  .till-workspace {
+    gap:6px;
+    padding:6px;
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"categories" "products";
+  }
+  .till-workspace[data-pane=products] .till-ticket {display:none}
+  .till-workspace[data-pane=ticket] {
+    grid-template-areas:"ticket";
+    grid-template-rows:minmax(0,1fr);
+  }
+  .till-workspace[data-pane=ticket] :is(.till-products,.till-categories) {display:none}
+  .till-ticket {width:min(100%,720px);justify-self:center}
+  .till-head {padding:4px}
+  .till-head > div:first-child {font-size:14px}
+  .till-actions .pos-action-primary {height:48px}
+  .till-payment {max-height:min(48%,calc(100% - 274px))}
+}
+@media (max-height:550px) {
+  /* Safety fallback for extreme zoom or the software keyboard. */
+  .till-workspace .till-ticket {overflow-y:auto}
+  .till-ticket [data-testid=ticket-lines] {min-height:102px}
+  .till-payment {min-height:128px;max-height:none}
+}
+@media (max-width: 389px) {
+  .till-ticket .pos-action-secondary svg {display:none}
+  .till-notes .cash-chip {font-size:13px}
+}

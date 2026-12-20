@@ -16,7 +16,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Truck, AlertCircle, Pencil, Users } from "lucide-react";
 import { toast } from "sonner";
 import type { Supplier, SupplierBill } from "@/types";
-import { parseLocalizedNumber } from "@/utils/numbers";
+import { AmountInput } from "@/components/AmountInput";
+import { readMoney } from "@/utils/numbers";
 
 type SupplierBillCreateInput = {
   supplierId: string;
@@ -310,7 +311,8 @@ function BillDialog({
   const { t } = useI18n();
   const [supplierId, setSupplierId] = useState<string>("");
   const [invoiceNumber, setInv] = useState("");
-  const [totalAmount, setTotal] = useState(0);
+  const [totalAmountDraft, setTotal] = useState("");
+  const totalAmount = readMoney(totalAmountDraft) ?? 0;
   const [dueDate, setDue] = useState("");
   const noSuppliers = suppliers.length === 0;
 
@@ -318,7 +320,7 @@ function BillDialog({
     if (!open) return;
     setSupplierId((prev) => prev || suppliers[0]?.id || "");
     setInv("");
-    setTotal(0);
+    setTotal("");
     setDue("");
   }, [open, suppliers]);
 
@@ -344,7 +346,7 @@ function BillDialog({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div><Label className="mb-1.5 block">{t("bills.invoiceNumber")}</Label><Input value={invoiceNumber} onChange={(e) => setInv(e.target.value)} /></div>
-            <div><Label className="mb-1.5 block">{t("common.total")}</Label><Input type="text" inputMode="decimal" value={totalAmount || ""} onChange={(e) => setTotal(parseLocalizedNumber(e.target.value) || 0)} className="text-end num" /></div>
+            <div><Label className="mb-1.5 block">{t("common.total")}</Label><AmountInput aria-label={t("common.total")} value={totalAmountDraft} onValueChange={setTotal} className="text-end num" /></div>
           </div>
           <div><Label className="mb-1.5 block">{t("bills.dueDate")}</Label><Input type="date" value={dueDate} onChange={(e) => setDue(e.target.value)} /></div>
         </div>
@@ -364,13 +366,14 @@ function BillDialog({
 function PayDialog({ bill, sessionOpen, onClose, onSubmit }: { bill: SupplierBill | null; sessionOpen: boolean; onClose: () => void; onSubmit: (amount: number, method: SupplierBillPaymentMethod) => void }) {
   const { t } = useI18n();
   const money = useMoney();
-  const [amount, setAmount] = useState(0);
+  const [amountDraft, setAmount] = useState("");
+  const amount = readMoney(amountDraft) ?? 0;
   const [method, setMethod] = useState<SupplierBillPaymentMethod>("cash");
   const cashBlocked = method === "cash" && !sessionOpen;
 
   useEffect(() => {
     if (!bill) return;
-    setAmount(0);
+    setAmount("");
     setMethod(sessionOpen ? "cash" : "transfer");
   }, [bill, sessionOpen]);
 
@@ -384,7 +387,7 @@ function PayDialog({ bill, sessionOpen, onClose, onSubmit }: { bill: SupplierBil
               <span className="text-muted-foreground">{t("bills.remaining")}</span>
               <span className="font-semibold num">{money(bill.remainingAmount)}</span>
             </div>
-            <div><Label className="mb-1.5 block">{t("common.amount")}</Label><Input type="text" inputMode="decimal" autoFocus value={amount || ""} onChange={(e) => setAmount(parseLocalizedNumber(e.target.value) || 0)} className="text-end num h-12 text-lg" /></div>
+            <div><Label className="mb-1.5 block">{t("common.amount")}</Label><AmountInput autoFocus aria-label={t("common.amount")} value={amountDraft} onValueChange={setAmount} className="text-end num h-12 text-lg" /></div>
             <div>
               <Label className="mb-1.5 block">{t("bills.payment.method")}</Label>
               <Select value={method} onValueChange={(v) => setMethod(v as SupplierBillPaymentMethod)}>
@@ -407,7 +410,7 @@ function PayDialog({ bill, sessionOpen, onClose, onSubmit }: { bill: SupplierBil
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           <Button disabled={amount <= 0 || cashBlocked || (bill ? amount > bill.remainingAmount : false)}
-            onClick={() => { onSubmit(amount, method); setAmount(0); }}>{t("common.confirm")}</Button>
+            onClick={() => onSubmit(amount, method)}>{t("common.confirm")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

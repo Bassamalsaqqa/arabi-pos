@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n, formatDate, formatMoney } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
+import { moneyText, readMoney } from "@/utils/numbers";
 import { api } from "@/services/api";
 import type { PlatformInvoice, PlatformInvoiceStatus } from "@/types";
 import { AdminShell } from "./AdminShell";
@@ -141,22 +142,28 @@ export default function AdminInvoicesPage() {
         </div>
       </div>
 
-      <CreateInvoiceSheet open={createOpen} onOpenChange={setCreateOpen} onCreated={invalidate} />
-      <MarkPaidSheet invoice={paying} onClose={() => setPaying(null)} onPaid={invalidate} />
+      <CreateInvoiceSheet key={String(createOpen)} open={createOpen} onOpenChange={setCreateOpen} onCreated={invalidate} />
+      <MarkPaidSheet key={paying?.id ?? "closed"} invoice={paying} onClose={() => setPaying(null)} onPaid={invalidate} />
     </AdminShell>
   );
 }
 
 function CreateInvoiceSheet({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: () => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { data: plans = [] } = useQuery({ queryKey: ["admin", "plans"], queryFn: () => api.platform.listPlans(), enabled: open });
   const { data: tenants = [] } = useQuery({ queryKey: ["admin", "tenants"], queryFn: () => api.admin.listTenants() });
   const today = new Date().toISOString().slice(0, 10);
-  const [form, setForm] = useState({ tenantId: "", amount: 49, periodStart: today, periodEnd: today, dueDate: today, note: "" });
+  const [form, setForm] = useState({ tenantId: "", amount: "", periodStart: today, periodEnd: "", dueDate: "", note: "" });
 
+  const company = tenants.find(tn => tn.id === form.tenantId);
+  const plan = plans.find(p => p.code === company?.plan && p.currency === "ILS");
+  const amount = readMoney(form.amount);
+  const valid = !!company && amount !== null && amount > 0 &&
+    !!form.periodStart && form.periodEnd > form.periodStart && !!form.dueDate;
   const mut = useMutation({
-    mutationFn: () => api.platform.createInvoice({
+    mutationFn: (value: number) => api.platform.createInvoice({
       tenantId: form.tenantId,
-      amount: form.amount,
+      amount: value,
       currency: "ILS",
       periodStart: new Date(form.periodStart).toISOString(),
       periodEnd: new Date(form.periodEnd).toISOString(),
@@ -171,10 +178,10 @@ function CreateInvoiceSheet({ open, onOpenChange, onCreated }: { open: boolean; 
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full sm:max-w-md overflow-y-auto">
         <SheetHeader><SheetTitle>{t("admin.invoices.create")}</SheetTitle></SheetHeader>
-        <form className="mt-6 space-y-3" onSubmit={(e) => { e.preventDefault(); if (form.tenantId) mut.mutate(); }}>
+        <form className="mt-6 space-y-3" onSubmit={(e) => { e.preventDefault(); if (valid && amount !== null && !mut.isPending) mut.mutate(amount); }}>
           <div className="space-y-1.5">
             <Label className="text-xs">{t("admin.invoices.tenant")}</Label>
-            <Select value={form.tenantId} onValueChange={(v) => setForm((f) => ({ ...f, tenantId: v }))}>
+            <Select value={form.tenantId} onValueChange={(v) => setForm({ tenantId: v, amount: "", periodStart: today, periodEnd: "", dueDate: "", note: "" })}>
               <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
               <SelectContent>
                 {tenants.map((tn) => <SelectItem key={tn.id} value={tn.id}>{tn.name}</SelectItem>)}
@@ -183,28 +190,39 @@ function CreateInvoiceSheet({ open, onOpenChange, onCreated }: { open: boolean; 
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{t("admin.invoices.amount")} (ILS)</Label>
-            <Input type="number" step="0.01" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: Number(e.target.value) }))} />
+            <Input dir="ltr" inputMode="decimal" required aria-label={t("admin.invoices.amount")}
+              value={form.amount} aria-invalid={form.amount !== "" && (amount === null || amount <= 0)}
+              onChange={(e) => setForm((f) => ({ ...f, amount: moneyText(e.target.value) }))} />
+            {form.amount !== "" && (amount === null || amount <= 0) && (
+              <p role="alert">{t("admin.invoices.amountHint")}</p>
+            )}
+            {plan && plan.monthlyPrice > 0 && (
+              <Button type="button" variant="outline" className="min-h-11"
+                onClick={() => setForm(f => ({ ...f, amount: Number(plan.monthlyPrice).toFixed(2) }))}>
+                {t("admin.invoices.usePrice")} · {formatMoney(plan.monthlyPrice, "ILS", locale)}
+              </Button>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label className="text-xs">{t("admin.invoices.period")} ({t("admin.subscriptions.startsAt")})</Label>
-              <Input type="date" value={form.periodStart} onChange={(e) => setForm((f) => ({ ...f, periodStart: e.target.value }))} />
+              <Input type="date" required value={form.periodStart} onChange={(e) => setForm((f) => ({ ...f, periodStart: e.target.value }))} />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">{t("admin.invoices.period")} ({t("admin.invoices.dueDate")})</Label>
-              <Input type="date" value={form.periodEnd} onChange={(e) => setForm((f) => ({ ...f, periodEnd: e.target.value }))} />
+              <Label className="text-xs">{t("admin.invoices.periodEnd")}</Label>
+              <Input type="date" required min={form.periodStart} value={form.periodEnd} onChange={(e) => setForm((f) => ({ ...f, periodEnd: e.target.value }))} />
             </div>
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{t("admin.invoices.dueDate")}</Label>
-            <Input type="date" value={form.dueDate} onChange={(e) => setForm((f) => ({ ...f, dueDate: e.target.value }))} />
+            <Input type="date" required value={form.dueDate} onChange={(e) => setForm((f) => ({ ...f, dueDate: e.target.value }))} />
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{t("admin.invoices.note")}</Label>
             <Input value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
           </div>
           <div className="flex gap-2 pt-2">
-            <Button type="submit" disabled={mut.isPending || !form.tenantId} className="flex-1">{t("admin.create")}</Button>
+            <Button type="submit" disabled={mut.isPending || !valid} className="flex-1">{t("admin.create")}</Button>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("admin.cancel")}</Button>
           </div>
         </form>
