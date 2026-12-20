@@ -82,7 +82,7 @@ class HeldOrderController extends Controller
             );
             $discountApprovedByUserId = null;
             if ($discounts->requiresApproval($store, $request->user(), $subtotalCents, $discountCents)) {
-                $grant = $approvals->authorize($request, $store, 'pos.discount', true);
+                $grant = $approvals->authorize($request, $store, 'pos.discount', true, [$totalCents, $discountCents]);
                 $discountApprovedByUserId = $grant?->approved_by_user_id;
             }
             $payments = $store->settings['payments'] ?? StoreDefaults::settings($store)['payments'];

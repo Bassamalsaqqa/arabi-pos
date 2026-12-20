@@ -19,7 +19,7 @@ class ApprovalService
         'cash.adjust' => 'expenses.write',
     ];
 
-    public function authorize(Request $request, Store $store, string $action, bool $force = false): ?ApprovalGrant
+    public function authorize(Request $request, Store $store, string $action, bool $force = false, ?array $amounts = null): ?ApprovalGrant
     {
         $ability = self::ACTION_ABILITIES[$action] ?? null;
         abort_unless($ability, 500);
@@ -34,7 +34,7 @@ class ApprovalService
             ]);
         }
 
-        return DB::transaction(function () use ($request, $store, $action, $plainToken): ApprovalGrant {
+        return DB::transaction(function () use ($request, $store, $action, $plainToken, $amounts): ApprovalGrant {
             $grant = ApprovalGrant::query()
                 ->where('store_id', $store->id)
                 ->where('token_hash', hash('sha256', $plainToken))
@@ -52,6 +52,10 @@ class ApprovalService
                 throw ValidationException::withMessages([
                     'approval' => ['Manager approval does not belong to this user and register.'],
                 ]);
+            }
+
+            if (! $grant->operation_hash || ! hash_equals($grant->operation_hash, ApprovalOperation::forWrite($request, $amounts))) {
+                throw ValidationException::withMessages(['approval' => ['The transaction changed. Request a new approval.']]);
             }
 
             $manager = $store->users()->whereKey($grant->approved_by_user_id)

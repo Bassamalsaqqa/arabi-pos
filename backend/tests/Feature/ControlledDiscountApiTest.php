@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BusinessAuditLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Store;
@@ -86,6 +87,7 @@ class ControlledDiscountApiTest extends TestCase
 
         $grant = $this->withToken($token)->postJson('/api/v1/staff/approvals', [
             'approverUserId' => $manager->id, 'pin' => '1234', 'action' => 'pos.discount',
+            'operation' => ['path' => 'orders', 'body' => $payload, 'total' => 16, 'discount' => 4],
         ])->assertCreated()->json('data.token');
 
         $this->withToken($token)->withHeaders([
@@ -99,6 +101,60 @@ class ControlledDiscountApiTest extends TestCase
         $this->withToken($token)->withHeaders([
             'Idempotency-Key' => 'approval-2', 'X-Approval-Token' => $grant,
         ])->postJson('/api/v1/orders', $payload)->assertUnprocessable();
+    }
+
+    public function test_discount_grant_cannot_be_reused_for_different_items_reasons_or_tender_and_expires_unused(): void
+    {
+        [$store, , $token, $product] = $this->fixture('cashier');
+        $manager = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Manager', 'username' => 'supervisor', 'password' => 'password123', 'active' => true]);
+        $manager->stores()->attach($store, ['role' => 'manager', 'pin' => Hash::make('1234')]);
+        $body = $this->payload($this->openSession($token), $product);
+        $body['orderDiscount'] = ['type' => 'fixed', 'value' => 5, 'reasonCode' => 'promotion'];
+        $body['payments'][0] = ['method' => 'card', 'amount' => 15];
+        $intent = ['path' => 'orders', 'body' => $body, 'total' => 15, 'discount' => 5];
+        $auth = ['approverUserId' => $manager->id, 'pin' => '1234', 'action' => 'pos.discount'];
+        $grant = $this->withToken($token)->postJson('/api/v1/staff/approvals', $auth + ['operation' => $intent])->assertCreated()->json('data.token');
+        $this->withHeader('X-Approval-Token', $grant)->withHeader('Idempotency-Key', 'a');
+        $body['payments'][0]['terminalConfirmed'] = true;
+        $cash = $body;
+        $cash['payments'] = [['method' => 'cash', 'amount' => 15, 'tenderedAmount' => 15, 'changeAmount' => 0]];
+        $this->postJson('/api/v1/orders', $cash)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $otherReason = $body;
+        $otherReason['orderDiscount']['reasonCode'] = 'complaint';
+        $this->postJson('/api/v1/orders', $otherReason)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $bigger = $body;
+        $bigger['items'][0]['quantity'] = 3;
+        $bigger['payments'][0]['amount'] = 25;
+        $this->postJson('/api/v1/orders', $bigger)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseHas('approval_grants', ['approved_by_user_id' => $manager->id, 'used_at' => null]);
+        $this->travel(121)->seconds();
+        $this->postJson('/api/v1/orders', $body)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $this->postJson('/api/v1/staff/approvals', $auth)->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 0);
+        $next = $this->postJson('/api/v1/staff/approvals', $auth + ['operation' => $intent])->assertCreated()->json('data.token');
+        $body['payments'][0]['terminalReference'] = 'terminal-local';
+        $this->withHeader('X-Approval-Token', $next)->postJson('/api/v1/orders', $body)->assertCreated();
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'approval.used')->count());
+    }
+
+    public function test_held_discount_requires_approved_amount_when_catalog_price_changes(): void
+    {
+        [$store, , $token, $product] = $this->fixture('cashier');
+        $manager = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Manager', 'username' => 'supervisor', 'password' => 'password123', 'active' => true]);
+        $manager->stores()->attach($store, ['role' => 'manager', 'pin' => Hash::make('1234')]);
+        $this->openSession($token);
+        $body = ['items' => [['productId' => $product->id, 'quantity' => 2]], 'paymentMethod' => 'cash',
+            'orderDiscount' => ['type' => 'percentage', 'value' => 20, 'reasonCode' => 'promotion']];
+        $approved = $this->withToken($token)->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1234', 'action' => 'pos.discount',
+            'operation' => ['path' => 'held-orders', 'body' => $body, 'total' => 16, 'discount' => 4],
+        ])->assertCreated()->json('data.token');
+        $product->update(['price' => 20]);
+        $this->withHeader('X-Approval-Token', $approved)->withHeader('Idempotency-Key', 'hold')
+            ->postJson('/api/v1/held-orders', $body)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $this->assertDatabaseCount('held_orders', 0);
     }
 
     private function payload(string $sessionId, Product $product): array

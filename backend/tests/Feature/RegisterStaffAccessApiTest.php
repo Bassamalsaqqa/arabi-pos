@@ -157,13 +157,14 @@ class RegisterStaffAccessApiTest extends TestCase
         ])->assertOk()->json('data.token');
         Auth::forgetGuards();
         $this->flushHeaders();
-        $grant = $this->withToken($cashierToken)->postJson('/api/v1/staff/approvals', [
-            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'pos.discount',
-        ])->assertCreated()->json('data.token');
         $payload = [
             'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
             'orderDiscount' => ['type' => 'fixed', 'value' => 2, 'reasonCode' => 'promotion'], 'paymentMethod' => 'cash',
         ];
+        $grant = $this->withToken($cashierToken)->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'pos.discount',
+            'operation' => ['path' => 'held-orders', 'body' => $payload, 'total' => 8, 'discount' => 2],
+        ])->assertCreated()->json('data.token');
         $this->withHeader('X-Approval-Token', $grant)->withHeader('Idempotency-Key', 'stale-grant');
         $manager->update(['active' => false]);
         $this->postJson('/api/v1/held-orders', $payload)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
@@ -172,6 +173,27 @@ class RegisterStaffAccessApiTest extends TestCase
         $this->postJson('/api/v1/registers/select', ['registerId' => $register->id])->assertOk();
         $this->postJson('/api/v1/held-orders', $payload)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
         $this->assertDatabaseCount('held_orders', 0);
+    }
+
+    public function test_drawer_grant_is_bound_to_the_session_reason_direction_and_amount(): void
+    {
+        [, , $token, $manager, $cashier] = $this->fixture();
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'float')->postJson('/api/v1/cash-sessions', ['openingFloat' => 50])->assertCreated()->json('data.id');
+        $cashierToken = $this->postJson('/api/v1/staff/switch', ['userId' => $cashier->id, 'pin' => '2468'])->assertOk()->json('data.token');
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $body = ['amount' => 5, 'type' => 'correction', 'direction' => 'out', 'reasonCode' => 'Cash recount'];
+        $path = 'cash-sessions/'.$session.'/events';
+        $grant = $this->withToken($cashierToken)->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'cash.adjust', 'operation' => compact('path', 'body'),
+        ])->assertCreated()->json('data.token');
+        $this->withHeader('X-Approval-Token', $grant)->withHeader('Idempotency-Key', 'correct');
+        foreach ([['amount' => 15], ['direction' => 'in'], ['reasonCode' => 'Unrelated']] as $change) {
+            $this->postJson('/api/v1/'.$path, $change + $body)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        }
+        $this->postJson('/api/v1/'.$path, array_reverse($body, true))->assertCreated();
+        $this->postJson('/api/v1/'.$path, $body)->assertOk();
+        $this->assertSame(1, BusinessAuditLog::where('action', 'approval.used')->count());
     }
 
     public function test_manager_approval_is_bound_single_use_and_audited(): void
@@ -185,15 +207,16 @@ class RegisterStaffAccessApiTest extends TestCase
 
         Auth::forgetGuards();
         $this->flushHeaders();
-        $grant = $this->withToken($cashierToken)->postJson('/api/v1/staff/approvals', [
-            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'pos.discount',
-        ])->assertCreated()->json('data');
-
         $payload = [
             'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
             'orderDiscount' => ['type' => 'fixed', 'value' => 2, 'reasonCode' => 'promotion'],
             'paymentMethod' => 'cash',
         ];
+        $grant = $this->withToken($cashierToken)->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'pos.discount',
+            'operation' => ['path' => 'held-orders', 'body' => $payload, 'total' => 8, 'discount' => 2],
+        ])->assertCreated()->json('data');
+
         $this->withToken($cashierToken)->withHeader('X-Approval-Token', $grant['token'])
             ->withHeader('Idempotency-Key', 'hold-a')->postJson('/api/v1/held-orders', $payload)
             ->assertCreated()->assertJsonPath('data.discount', 2);

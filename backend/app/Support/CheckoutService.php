@@ -64,7 +64,7 @@ class CheckoutService
             );
             $discountApprovedByUserId = null;
             if ($this->discounts->requiresApproval($store, $user, $subtotalCents, $discountCents)) {
-                $discountApprovedByUserId = $authorizeDiscount ? $authorizeDiscount() : null;
+                $discountApprovedByUserId = $authorizeDiscount ? $authorizeDiscount($totalCents, $discountCents) : null;
                 abort_unless($discountApprovedByUserId, 403);
             }
             $customer = $this->validatePayments($store, $input['payments'], $totalCents, $input['customerId'] ?? null);

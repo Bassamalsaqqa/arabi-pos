@@ -11,10 +11,10 @@ class ApprovalGrant extends Model
 
     protected $fillable = [
         'store_id', 'register_id', 'requested_by_user_id',
-        'approved_by_user_id', 'action', 'token_hash', 'expires_at', 'used_at',
+        'approved_by_user_id', 'action', 'operation_hash', 'token_hash', 'expires_at', 'used_at',
     ];
 
-    protected $hidden = ['token_hash'];
+    protected $hidden = ['token_hash', 'operation_hash'];
 
     protected function casts(): array
     {
