@@ -86,11 +86,18 @@ final class CollectionReturnController extends Controller
             'terminalConfirmed' => ['sometimes', 'accepted'], 'terminalReference' => ['nullable', 'string', 'max:100'],
         ]);
         $audit = BranchAction::record($request, $store, 'collection_return.resolved', 'collection_return_claim', function () use ($request, $store, $claimId, $data, $payments) {
+            // The role or the login may have been revoked while this device waited for the branch lock.
+            $actor = $request->user();
+            $member = $store->users()->whereKey($actor->id)->where('users.tenant_id', $store->tenant_id)->where('users.active', true)
+                ->wherePivotIn('role', ['owner', 'manager'])->lockForUpdate()->first();
+            abort_unless($member, 403);
+            $token = $actor->currentAccessToken();
+            $current = $actor->tokens()->whereKey($token?->id)->lockForUpdate()->first(['id', 'register_id']);
+            abort_unless($current && $current->register_id === $token->register_id, 401);
             $claim = CollectionReturnClaim::where('store_id', $store->id)->whereKey($claimId)->lockForUpdate()->firstOrFail();
             if (! $claim->active) {
                 CollectionReturnClaim::conflict();
             }
-            $actor = $request->user();
             if ($data['decision'] === 'returned') {
                 if ($claim->snapshot['method'] === 'card' && ! $request->boolean('terminalConfirmed')) {
                     throw ValidationException::withMessages(['terminalConfirmed' => ['Match the card terminal record first.']]);
@@ -109,7 +116,7 @@ final class CollectionReturnController extends Controller
             }
 
             return [$claim->id, ['movementId' => $claim->movement_id, 'operatorId' => $claim->user_id, 'decision' => $data['decision'],
-                'reason' => $data['reason'], 'reversalId' => $claim->reversal_id]];
+                'reason' => $data['reason'], 'reversalId' => $claim->reversal_id, 'reviewRegisterId' => $current->register_id]];
         });
 
         return response()->json(['data' => ['resolutionId' => $audit->id]]);

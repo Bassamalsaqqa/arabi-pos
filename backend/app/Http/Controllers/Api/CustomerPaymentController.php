@@ -112,7 +112,10 @@ final class CustomerPaymentController extends Controller
             $operatorId = $recovery?->user_id ?? $user->id;
             if ($source !== 'opening') {
                 TicketRecovery::ensureOpen($store, $kind, $operatorId, $key);
-                RegisterContext::forTicket($user, $store, $data);
+                // A checked bank or terminal correction does not require reopening a physical till.
+                if (! $recovery || $recovery->cash_session_id) {
+                    RegisterContext::forTicket($user, $store, $data);
+                }
             }
             $claim = $recovery;
             if ($movementId && ! $claim) {
@@ -177,7 +180,7 @@ final class CustomerPaymentController extends Controller
             if ($session) {
                 $this->ledger->record($session, $source, Money::decimal($collect ? $amount : -$amount),
                     'customer_debt_movement', $entry->id, $user, reasonNote: $entry->reference_number,
-                    registerId: $user->currentAccessToken()?->register_id);
+                    registerId: $claim ? $claim->register_id : $user->currentAccessToken()?->register_id);
             }
             if ($claim) {
                 $claim->update(['active' => null, 'resolved_by_user_id' => $user->id, 'reversal_id' => $entry->id]);

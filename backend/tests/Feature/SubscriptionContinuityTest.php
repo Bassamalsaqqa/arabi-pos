@@ -221,6 +221,58 @@ final class SubscriptionContinuityTest extends TestCase
         $this->assertSame(1, BusinessAuditLog::where('action', 'settlement.recorded')->count());
     }
 
+    public function test_a_supervisor_who_was_demoted_while_waiting_cannot_cancel_a_pending_return(): void
+    {
+        $buyer = $this->store->customers()->create(['name' => 'Customer', 'active' => true, 'total_debt' => 25]);
+        $path = self::API."customers/{$buyer->id}/payments";
+        $paid = $this->postJson($path, ['amount' => 5, 'method' => 'transfer'], ['Idempotency-Key' => 'paid'])->assertCreated()->json('data.id');
+        $input = ['reason' => 'Wrong account', 'expectedRegisterId' => null];
+        $claim = $this->postJson("$path/$paid/reserve-return", $input, ['Idempotency-Key' => 'started'])->assertCreated()->json('data.id');
+
+        // The request passed middleware before an owner changed the employee's branch role.
+        $this->cashier->stores()->updateExistingPivot($this->store->id, ['role' => 'manager']);
+        $actor = $this->cashier;
+        $actor->withAccessToken($actor->createToken('till', ['expenses.write', 'store:'.$this->store->id])->accessToken->refresh());
+        $request = \Illuminate\Http\Request::create(self::API."cash-sessions/collection-returns/$claim/resolve", 'POST', [
+            'decision' => 'cancelled', 'reason' => 'No refund', 'verified' => true, 'stopped' => true,
+        ]);
+        $request->setUserResolver(fn () => $actor);
+        $request->headers->set('Idempotency-Key', 'waited');
+        $actor->stores()->updateExistingPivot($this->store->id, ['role' => 'cashier']);
+        $actor->tokens()->delete();
+        try {
+            app(\App\Http\Controllers\Api\CollectionReturnController::class)->resolve(
+                $request, $this->store, $claim, app(\App\Http\Controllers\Api\CustomerPaymentController::class));
+            $this->fail('A demoted supervisor cancelled a pending return.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+            $this->assertContains($error->getStatusCode(), [401, 403]);
+        }
+        $this->assertDatabaseHas('collection_return_claims', ['id' => $claim, 'active' => true]);
+    }
+
+    public function test_recovery_preserves_the_original_drawer_register_and_identifies_the_reviewing_till(): void
+    {
+        $first = $this->store->registers()->create(['name' => 'Till one', 'code' => 'A', 'active' => true]);
+        $second = $this->store->registers()->create(['name' => 'Till two', 'code' => 'B', 'active' => true]);
+        $this->postJson(self::API.'registers/select', ['registerId' => $first->id])->assertOk();
+        $buyer = $this->store->customers()->create(['name' => 'Customer', 'active' => true, 'total_debt' => 25]);
+        $path = self::API."customers/{$buyer->id}/payments";
+        $paid = $this->postJson($path, ['amount' => 12.35, 'method' => 'cash', 'cashSessionId' => $this->id],
+            ['Idempotency-Key' => 'paid'])->assertCreated()->json('data.id');
+        $input = ['reason' => 'Wrong account', 'expectedRegisterId' => $first->id];
+        $claim = $this->postJson("$path/$paid/reserve-return", $input, ['Idempotency-Key' => 'started'])->assertCreated()->json('data.id');
+        $this->signIn();
+        $this->postJson(self::API.'registers/select', ['registerId' => $second->id])->assertOk();
+        $this->postJson(self::API."cash-sessions/collection-returns/$claim/resolve", [
+            'reason' => 'Checked till one', 'stopped' => true, 'verified' => true, 'decision' => 'returned',
+        ], ['Idempotency-Key' => 'resolved'])->assertOk();
+        $this->assertDatabaseHas('cash_drawer_events', ['register_id' => $first->id, 'type' => 'collection_reversal', 'amount' => -12.35]);
+        $review = BusinessAuditLog::where('action', 'collection_return.resolved')->sole();
+        $this->assertSame($second->id, $review->metadata['reviewRegisterId']);
+        $this->assertSame($this->owner->id, $review->user_id);
+        $this->assertEquals(25, $buyer->fresh()->total_debt);
+    }
+
     public function test_another_supervisor_can_record_a_verified_payout_after_the_operator_loses_access(): void
     {
         $this->cashier->stores()->updateExistingPivot($this->store->id, ['role' => 'manager']);
@@ -242,6 +294,8 @@ final class SubscriptionContinuityTest extends TestCase
         $this->signIn();
         $this->pause();
         $this->getJson($open)->assertOk()->assertJsonPath('data.0.operator', 'cashier');
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['review' => $this->drawerReview($this->id), 'closingAmount' => 0])->assertOk();
+        $this->store->registers()->create(['name' => 'Old counter', 'code' => 'OLD', 'active' => false]);
         $decision = ['stopped' => true, 'verified' => true, 'reason' => 'Matched with processor ledger', 'decision' => 'returned'];
         $confirm = ['Idempotency-Key' => 'verified'];
         $this->postJson($resolve, $decision, $confirm)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['terminalConfirmed']]]);
