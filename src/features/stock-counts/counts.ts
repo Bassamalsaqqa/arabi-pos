@@ -7,6 +7,8 @@ export interface Draft {
   text: string;
   scannedCodes?: string[];
   scanInvalid?: boolean;
+  rejected?: boolean;
+  pending?: { key: string; index: number };
   stockVersion: number;
   revision: number;
 }
@@ -23,7 +25,9 @@ export const blocked = (row: StockCountItem) =>
   needsCount(row) || !row.available || postedBalance(row) < 0 || !fitsUnit(postedBalance(row), row.unit);
 export const invalidScan = (row: StockCountItem, draft: Draft) =>
   draft.scanInvalid || draft.scannedCodes?.some(key => key !== code(row.sku) && key !== code(row.barcode));
-export const changed = (row: StockCountItem, draft: Draft) => invalidScan(row, draft) || draft.revision !== row.revision || draft.stockVersion !== row.stockVersion;
+export const changed = (row: StockCountItem, draft: Draft) =>
+  !!draft.rejected || !!draft.scanInvalid || (!draft.pending &&
+    (invalidScan(row, draft) || draft.revision !== row.revision || draft.stockVersion !== row.stockVersion));
 export function validCount(text: string, row: StockCountItem) {
   const value = readQuantity(text);
   return value != null && fitsUnit(value, row.unit);

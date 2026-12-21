@@ -1,0 +1,38 @@
+import type { StockCount } from "@/types";
+import { documentScope } from "@/services/preferences";
+import type { Drafts } from "./counts";
+
+export const draftSlot = (id: string) => "pos.count." + id + ":" + documentScope();
+
+export function restore(slot: string, count: StockCount): Drafts {
+  if (count.status !== "counting") return {};
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(slot) ?? "{}");
+    const drafts: Drafts = {};
+    for (const { id } of count.items) {
+      const draft = stored[id];
+      if (typeof draft?.text !== "string" || !Number.isSafeInteger(draft.revision) || !Number.isSafeInteger(draft.stockVersion)) continue;
+      const { text, revision, stockVersion, scannedCodes, scanInvalid, rejected, pending } = draft;
+      if (scannedCodes !== undefined && (!Array.isArray(scannedCodes) || !scannedCodes.every(key => typeof key === "string"))) continue;
+      drafts[id] = { text, revision, stockVersion, scannedCodes, scanInvalid, rejected };
+      if (pending && !scanInvalid && !rejected) {
+        if (typeof pending.key === "string" && pending.key.trim() && Number.isSafeInteger(pending.index)) {
+          drafts[id].pending = { key: pending.key, index: pending.index };
+        } else drafts[id].rejected = true;
+      }
+    }
+    return drafts;
+  } catch {
+    return {};
+  }
+}
+
+export function persist(slot: string, drafts: Drafts, required = false) {
+  try {
+    if (Object.keys(drafts).length) sessionStorage.setItem(slot, JSON.stringify(drafts));
+    else sessionStorage.removeItem(slot);
+  } catch (error) {
+    // Keep live edits, but never dispatch without a recoverable checkpoint.
+    if (required) throw error;
+  }
+}

@@ -1,11 +1,14 @@
-import { beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { addProductLine } from "@/features/pos/utils/cart";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { changed, scanUnit, setCount } from "@/features/stock-counts/counts";
+import * as mockApi from "@/services/api/_utils";
 import { heldOrdersApi } from "@/services/api/heldOrders";
 import { ordersApi } from "@/services/api/orders";
 import { products, stockCounts, stockMovements, STORE_ID } from "@/services/api/mockData";
 import { stockCountsApi } from "@/services/api/stockCounts";
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 beforeEach(() => {
   const base = { ...products[0], storeId: STORE_ID, price: 1, active: true, trackStock: true, soldOut: false,
@@ -46,4 +49,65 @@ it("only a physical count can restore a fractional legacy piece balance to a who
   const review = await stockCountsApi.transition(count.id, "submit", 0);
   await stockCountsApi.transition(count.id, "approve", review.reviewVersion);
   expect(stockMovements).toMatchObject([{ delta: -0.5, balanceAfter: 1, referenceType: "stock_count" }]);
+});
+
+it("stops a mock batch at the first stale row without adjusting inventory or repeating an observation", async () => {
+  products.push({ ...products[0], id: "c", sku: "C", barcode: "009" });
+  const count = await stockCountsApi.create({ type: "full", name: "Shelf" });
+  const lines = count.items.map(({ id }) => ({ itemId: id, input: { revision: 0, stockVersion: 0, countedQuantity: 3 } }));
+  await stockCountsApi.updateItem(count.id, lines[1].itemId, { ...lines[1].input, countedQuantity: 8 });
+  const result = await stockCountsApi.updateItems(count.id, lines);
+  expect(result.items.map(i => i.id)).toEqual([lines[0].itemId]);
+  expect(result.stopped).toMatchObject({ itemId: lines[1].itemId, status: 422, fields: { recount: expect.any(Array) } });
+  expect((await stockCountsApi.get(count.id)).items.map(i => i.countedQuantity)).toEqual([3, 8, null]);
+  expect(stockMovements).toHaveLength(0);
+  expect(products.map(p => p.stockQty)).toEqual([10, 10, 10]);
+});
+
+it("rolls back the entire mock batch and its retry markers on a foreign item", async () => {
+  const count = await stockCountsApi.create({ type: "cycle", productIds: ["a"], name: "A" });
+  const other = await stockCountsApi.create({ type: "cycle", productIds: ["b"], name: "B" });
+  const input = { revision: 0, stockVersion: 0, countedQuantity: 4 };
+  const first = { itemId: count.items[0].id, input };
+  await expect(stockCountsApi.updateItems(count.id, [first, { itemId: other.items[0].id, input }]))
+    .rejects.toMatchObject({ status: 404 });
+  expect(await stockCountsApi.get(count.id)).toEqual(count);
+  expect(await stockCountsApi.get(other.id)).toEqual(other);
+  const retry = await stockCountsApi.updateItems(count.id, [first]);
+  expect(retry).toMatchObject({ items: [{ revision: 1, countedQuantity: 4 }], stopped: null });
+  expect(stockMovements).toHaveLength(0);
+});
+
+it("preserves pending retries across a 404 and replays the latest snapshot only once", async () => {
+  const count = await stockCountsApi.create({ type: "full", name: "Shelf" });
+  const input = { revision: 0, stockVersion: 0, countedQuantity: 4 };
+  const lines = count.items.map(({ id }) => ({ itemId: id, input }));
+  vi.spyOn(mockApi, "ok").mockRejectedValueOnce(new Error("Lost reply"));
+  await expect(stockCountsApi.updateItems(count.id, lines)).rejects.toThrow("Lost reply");
+  const committed = await stockCountsApi.get(count.id);
+  expect(committed.items.map(i => i.revision)).toEqual([1, 1]);
+
+  const later = { ...input, revision: 1, countedQuantity: 7 };
+  const aborted = [lines[0], { itemId: lines[1].itemId, input: later }, { itemId: "missing", input }];
+  await expect(stockCountsApi.updateItems(count.id, aborted)).rejects.toMatchObject({ status: 404 });
+  expect(await stockCountsApi.get(count.id)).toEqual(committed);
+  await stockCountsApi.updateItem(count.id, lines[0].itemId, later);
+  const retry = await stockCountsApi.updateItems(count.id, lines);
+  expect(retry).toMatchObject({ items: [{ revision: 2, countedQuantity: 7 }, { revision: 1, countedQuantity: 4 }], stopped: null });
+  expect(() => stockCountsApi.updateItem(count.id, lines[0].itemId, input)).toThrow("Recount");
+  expect(await stockCountsApi.updateItem(count.id, lines[1].itemId, later)).toMatchObject({ revision: 2, countedQuantity: 7 });
+  expect(stockMovements).toHaveLength(0);
+});
+
+it("acknowledges an exact replay before a closed count stops the batch with 409", async () => {
+  const count = await stockCountsApi.create({ type: "full", name: "Shelf" });
+  const input = { revision: 0, stockVersion: 0, countedQuantity: 4 };
+  const [first, second] = count.items.map(({ id }) => ({ itemId: id, input }));
+  vi.spyOn(mockApi, "ok").mockRejectedValueOnce(new Error("Lost reply"));
+  await expect(stockCountsApi.updateItem(count.id, first.itemId, input)).rejects.toThrow("Lost reply");
+  await stockCountsApi.updateItem(count.id, second.itemId, input);
+  await stockCountsApi.transition(count.id, "submit", 0);
+  const retry = await stockCountsApi.updateItems(count.id, [first, second]);
+  expect(retry).toMatchObject({ items: [{ id: first.itemId, revision: 1 }], stopped: { itemId: second.itemId, status: 409 } });
+  expect(() => stockCountsApi.updateItem(count.id, first.itemId, input)).toThrow("Recount");
 });

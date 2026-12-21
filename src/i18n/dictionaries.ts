@@ -904,6 +904,8 @@ const ar = {
   "figures.emptyEntries": "لا توجد حركات مطابقة في هذه الفترة",
   "figures.emptyBreakdown": "لا توجد تفاصيل مبيعات مطابقة",
   "receipt.netRefund": "صافي المرتجع",
+  "count.showConflict": "عرض الصنف المطلوب عدّه من جديد",
+  "count.newer": "سُجّل عدّ أحدث. الكمية الحالية",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -2414,6 +2416,8 @@ const en: Record<TranslationKey, string> = {
   "figures.emptyEntries": "No matching entries in this period",
   "figures.emptyBreakdown": "No matching sales details",
   "receipt.netRefund": "Net refund",
+  "count.showConflict": "Show item to count again",
+  "count.newer": "A newer count was saved. Current count",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

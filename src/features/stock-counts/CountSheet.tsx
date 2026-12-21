@@ -14,7 +14,8 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { api } from "@/services/api";
 import type { StockCount } from "@/types";
-import { measuredUnit } from "@/utils/numbers";
+import { stockLabel } from "@/utils/catalog";
+import { formatQuantity, measuredUnit } from "@/utils/numbers";
 import { blocked, code, countError, itemName, needsCount } from "./counts";
 import { CountRow, CountStatus } from "./CountRow";
 import { useCountDrafts } from "./useCountDrafts";
@@ -35,13 +36,16 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const [refreshing, setRefreshing] = useState(false);
   const scanner = useRef<HTMLInputElement>(null);
   const edits = useCountDrafts(count, onSaved, refresh);
-  const { save, drafts, dirty } = edits;
+  const { save, drafts, dirty, conflict } = edits;
   const editing = count.status === "counting";
   const reviewing = count.status === "review";
   const action = useMutation({
     mutationFn: async (next: Action) => {
       if (network.status === "offline") await network.retry();
-      return api.stockCounts.transition(count.id, next, count.reviewVersion);
+      if (!edits.inScope()) throw new Error("Session changed");
+      const result = await api.stockCounts.transition(count.id, next, count.reviewVersion);
+      if (!edits.inScope()) throw new Error("Session changed");
+      return result;
     },
     onSuccess: result => {
       onSaved(result);
@@ -71,6 +75,16 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const errors = count.items.some(blocked);
   const changedCount = count.items.filter(row => row.variance).length;
 
+  const reveal = (id: string, recount: boolean) => {
+    setFilter("all");
+    setSearch("");
+    setFirst(id);
+    requestAnimationFrame(() => {
+      const target = document.getElementById((recount ? "recount-" : "count-") + id);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center" });
+    });
+  };
   const scan = (raw: string) => {
     const key = code(raw);
     if (!key || busy || !editing) return;
@@ -85,6 +99,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     setFilter("all");
     setSearch("");
     setFirst(row.id);
+    if (drafts[row.id]?.pending) return toast.warning(t("catalog.noSave"));
     if (!row.available) return toast.error(t("count.unavailable"));
     if (measuredUnit(row.unit) || (!needsCount(row) && row.countedVersion !== row.stockVersion && !drafts[row.id])) {
       edits.scan(row, key, true);
@@ -101,7 +116,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     return () => input?.removeEventListener(scanEvent, receive);
   });
   const status = <CountStatus status={count.status} />;
-  const error = editing && save.error && !edits.conflicts ? save.error : !confirm && action.error;
+  const error = editing && save.error && !conflict ? save.error : !confirm && action.error;
   return <>
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <Button size="sm" variant="ghost" onClick={onClose} disabled={busy}><ArrowRight className="ltr:rotate-180" />{t("count.back")}</Button>
@@ -136,13 +151,21 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
         busy={busy} status={count.status} onChange={value => edits.update(item, value)} onRecount={() => {
           edits.clear([item.id]);
           save.reset();
-          requestAnimationFrame(() => document.getElementById("count-" + item.id)?.focus());
+          reveal(item.id, false);
         }} />)}
       {!rows.length && <li className="p-6 text-center text-muted-foreground">{t("catalog.none")}</li>}
     </ul>
     {rows.length > limit && <Button className="mt-3 w-full" variant="outline" onClick={() => setLimit(n => n + 40)}>{t("figures.showMore")}</Button>}
     {(editing || (reviewing && canAdjust)) && <div className="sticky bottom-0 z-10 max-h-[42dvh] overflow-y-auto mt-4 grid gap-2 border-t bg-background py-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]">
-      {error && <p role="alert" className="text-sm text-destructive">{t(countError(error))}</p>}
+      {editing && edits.newer.length > 0 && <div role="alert" className="max-h-20 overflow-y-auto text-sm text-warning [overflow-wrap:anywhere]">
+        {count.items.map(item => edits.newer.includes(item.id) && item.countedQuantity != null &&
+          <p key={item.id}><bdi>{stockLabel(itemName(item, locale), item)}</bdi> · {t("count.newer")} <bdi>{formatQuantity(item.countedQuantity, item.unit, locale)}</bdi></p>)}
+      </div>}
+      {editing && conflict && <Button variant="outline" disabled={busy} className="whitespace-normal" onClick={() => reveal(conflict.id, true)}>
+        {t("count.showConflict")}
+      </Button>}
+      {error ? <p role="alert" className="text-sm text-destructive">{t(countError(error))}</p> :
+        editing && !busy && edits.pending && <p role="alert" className="text-sm text-warning">{t("catalog.noSave")}</p>}
       <div className={cn(
         "flex flex-wrap items-center justify-end gap-2",
         editing && dirty && "max-sm:grid max-sm:grid-cols-3 max-sm:items-stretch max-sm:[&>button]:whitespace-normal max-sm:[&>button]:px-1 max-sm:[&>button]:[overflow-wrap:anywhere]",

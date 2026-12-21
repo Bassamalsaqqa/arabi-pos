@@ -506,6 +506,16 @@ export interface CountObservation {
   stockVersion: number;
 }
 
+export interface CountObservationLine {
+  itemId: ID;
+  input: CountObservation;
+}
+
+export interface CountObservationResult {
+  items: StockCountItem[];
+  stopped: { itemId: ID; status: 409 | 422; fields: Record<string, string[]> } | null;
+}
+
 export type CashDrawerEventType =
   | "opening_float"
   | "sale"

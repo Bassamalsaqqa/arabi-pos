@@ -50,7 +50,7 @@ export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
       <label className="mb-1 block text-sm font-medium" htmlFor={"count-" + row.id}>
         {t("count.actual")} · {t(`products.unit.${row.unit}`)}<span className="sr-only"> {stockLabel(name, row)}</span>
       </label>
-      <AmountInput id={"count-" + row.id} quantity disabled={busy || !row.available || changedLine}
+      <AmountInput id={"count-" + row.id} quantity disabled={busy || !row.available || changedLine || !!draft?.pending}
         value={entered} placeholder="—" onValueChange={onChange} aria-invalid={!!draft && !validCount(entered, row)} />
       {draft && entered && !validCount(entered, row) && Number.isFinite(Number(entered)) && Number(entered) % 1 !== 0 && row.unit !== "kg" && row.unit !== "liter" &&
         <p className="mt-1 text-sm text-destructive">{t("catalog.whole")}</p>}
@@ -62,7 +62,7 @@ export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
     {editing && !row.available && <p className="text-sm text-destructive lg:col-span-full">{t("count.unavailable")}</p>}
     {editing && changedLine && <div className="flex flex-wrap items-center gap-3 lg:col-span-full">
       <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">{t(invalidScan(row, draft) ? "count.codeChanged" : "count.changed")}</p>
-      <Button variant="outline" disabled={busy} onClick={onRecount}>{t("count.recount")}</Button></div>}
+      <Button id={"recount-" + row.id} variant="outline" disabled={busy} onClick={onRecount}>{t("count.recount")}</Button></div>}
     {status === "review" && blocked(row) && <p className="text-sm text-destructive lg:col-span-full">{t(row.available ? "count.recheck" : "count.unavailable")}</p>}
   </li>;
 }

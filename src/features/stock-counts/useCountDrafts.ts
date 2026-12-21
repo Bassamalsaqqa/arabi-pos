@@ -1,90 +1,143 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
+import { countSession, observationLimit } from "@/services/countObservations";
 import { ApiError } from "@/services/http";
-import { scopedPreferenceKey } from "@/services/preferences";
 import type { StockCount, StockCountItem } from "@/types";
 import { readQuantity } from "@/utils/numbers";
 import { changed, type Drafts, scanUnit, setCount, validCount } from "./counts";
-
-function restore(slot: string, count: StockCount): Drafts {
-  if (count.status !== "counting") return {};
-  try {
-    const stored = JSON.parse(sessionStorage.getItem(slot) ?? "{}");
-    const drafts: Drafts = {};
-    for (const row of count.items) {
-      const draft = stored[row.id];
-      if (draft?.scannedCodes && (!Array.isArray(draft.scannedCodes) || !draft.scannedCodes.every((key: unknown) => typeof key === "string"))) continue;
-      if (typeof draft?.text === "string" && Number.isInteger(draft.revision) && Number.isInteger(draft.stockVersion)) drafts[row.id] = draft;
-    }
-    return drafts;
-  } catch {
-    return {};
-  }
-}
+import { draftSlot, persist, restore } from "./draftStorage";
 
 export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => void, refresh: () => Promise<void>) {
   const { t } = useI18n();
   const network = useNetworkStatus();
-  const slot = scopedPreferenceKey("pos.count." + count.id);
-  const [drafts, setDrafts] = useState<Drafts>(() => restore(slot, count));
+  const [{ slot, sameSession }] = useState(() => ({ slot: draftSlot(count.id), sameSession: countSession() }));
+  const [drafts, setDrafts] = useState(() => restore(slot, count));
+  const live = useRef(drafts);
+  const [newer, setNewer] = useState<string[]>([]);
   const edited = count.items.filter(item => drafts[item.id]);
-  const valid = edited.every(item => item.available && validCount(drafts[item.id].text, item) && !changed(item, drafts[item.id]));
-  useEffect(() => {
-    try {
-      if (count.status !== "counting" || !Object.keys(drafts).length) sessionStorage.removeItem(slot);
-      else sessionStorage.setItem(slot, JSON.stringify(drafts));
-    } catch {
-      // The live worksheet still keeps the drafts if the browser cannot persist them.
-    }
-  }, [drafts, slot, count.status]);
+  const conflict = edited.find(row => changed(row, drafts[row.id]));
+  const pending = edited.filter(row => drafts[row.id].pending)
+    .sort((a, b) => drafts[a.id].pending!.index - drafts[b.id].pending!.index);
+  const fresh = edited.filter(row => !drafts[row.id].pending);
+  const ready = fresh.every(row => row.available && validCount(drafts[row.id].text, row) && !changed(row, drafts[row.id]));
+  const valid = pending.length ? pending.every(row => validCount(drafts[row.id].text, row)) : ready;
 
-  const clear = (ids?: string[]) => setDrafts(old => {
-    if (!ids) return {};
-    const next = { ...old };
-    for (const key of ids) delete next[key];
-    return next;
-  });
+  const active = useRef(false);
+  const saving = useRef(false);
+  const latest = useRef(count);
+  useLayoutEffect(() => {
+    active.current = true;
+    latest.current = count;
+    if (count.status !== "counting") persist(slot, {});
+    return () => { active.current = false; };
+  }, [count, slot]);
+  const inScope = () => active.current && sameSession() && latest.current.id === count.id && latest.current.status === count.status;
+  const current = () => inScope() && count.status === "counting";
+  const replace = (next: Drafts, required = false) => {
+    persist(slot, next, required);
+    live.current = next;
+    setDrafts(next);
+  };
+  const edit = (row: StockCountItem, change: (old: Drafts) => Drafts) => {
+    const draft = live.current[row.id];
+    if (current() && !saving.current && !draft?.pending && !(draft && changed(row, draft))) replace(change(live.current));
+  };
+  const clear = (ids?: string[]) => {
+    if (!current() || saving.current) return;
+    const next = { ...live.current };
+    for (const id of ids ?? Object.keys(next)) delete next[id];
+    replace(next);
+  };
+
   const save = useMutation({
     mutationFn: async () => {
-      if (network.status === "offline") await network.retry();
+      if (saving.current || !current() || drafts !== live.current || !valid) throw new Error("Count unavailable");
+      saving.current = true;
       const updates = new Map<string, StockCountItem>();
+      const superseded = new Set<string>();
+      // An unconfirmed PATCH is its own chunk. Never mix in new or previously unsent lines.
+      const chunks = pending.length ? [pending] : [];
+      if (ready) for (let i = 0; i < fresh.length; i += observationLimit) chunks.push(fresh.slice(i, i + observationLimit));
+      let failed: string | undefined;
+      let attempted: StockCountItem[] = [];
       try {
-        for (const item of edited) {
-          const { text, revision, stockVersion, scannedCodes } = drafts[item.id];
-          try {
-            const saved = await api.stockCounts.updateItem(count.id, item.id, { revision, stockVersion, scannedCodes, countedQuantity: readQuantity(text)! });
-            updates.set(item.id, saved);
-          } catch (error) {
-            if ((error instanceof ApiError && Object.keys(error.fields ?? {}).some(key => key.endsWith("scannedCodes"))) ||
-              (error instanceof Error && error.message === "Scan changed")) {
-              setDrafts(old => ({ ...old, [item.id]: { ...old[item.id], scanInvalid: true } }));
+        if (network.status === "offline") await network.retry();
+        for (const chunk of chunks) {
+          if (!current()) throw new Error("Session changed");
+          attempted = chunk;
+          const lines = chunk.map(({ id: itemId }) => {
+            const { text, revision, stockVersion, scannedCodes } = drafts[itemId];
+            return { itemId, input: { revision, stockVersion, scannedCodes, countedQuantity: readQuantity(text)! } };
+          });
+          const checkpoint = (keys: string[]) => {
+            if (!current()) throw new Error("Session changed");
+            const next = { ...live.current };
+            lines.forEach(({ itemId }, index) => {
+              const draft = drafts[itemId];
+              if (draft.pending && draft.pending.key !== keys[index]) {
+                replace({ ...next, [itemId]: { ...draft, pending: undefined, rejected: true } });
+                throw new Error("Count reservation changed");
+              }
+              next[itemId] = { ...draft, pending: { key: keys[index], index } };
+            });
+            replace(next, true);
+          };
+          failed = lines.length === 1 ? lines[0].itemId : undefined;
+          const { items: accepted, stopped } = failed
+            ? { items: [await api.stockCounts.updateItem(count.id, failed, lines[0].input, checkpoint)], stopped: null }
+            : await api.stockCounts.updateItems(count.id, lines, checkpoint);
+          if (!current()) throw new Error("Session changed");
+
+          if (accepted.length) {
+            const next = { ...live.current };
+            for (const item of accepted) {
+              updates.set(item.id, item);
+              delete next[item.id];
             }
-            throw error;
+            replace(next);
+            const items = latest.current.items.map(row => {
+              const saved = updates.get(row.id);
+              if (!saved) return row;
+              const latestItem = saved.revision > row.revision ||
+                (saved.revision === row.revision && saved.stockVersion >= row.stockVersion) ? saved : row;
+              if (latestItem.revision > drafts[row.id].revision + 1) superseded.add(row.id);
+              return latestItem;
+            });
+            setNewer([...superseded]);
+            onSaved({ ...latest.current, items, countedLines: items.filter(i => i.countedQuantity != null).length });
+          }
+          if (stopped) {
+            failed = stopped.itemId;
+            throw new ApiError(stopped.status, "COUNT_STOPPED", "Count stopped", stopped.fields);
           }
         }
-      } finally {
-        // If a later line fails, keep its draft and the unsubmitted lines. Never retry acknowledged ones.
-        if (updates.size) {
-          const items = count.items.map(row => updates.get(row.id) ?? row);
-          onSaved({ ...count, items, countedLines: items.filter(i => i.countedQuantity != null).length });
-          clear([...updates.keys()]);
+        if (!superseded.size && ready) toast.success(t("count.accepted"));
+      } catch (error) {
+        if (current() && error instanceof ApiError && [409, 422].includes(error.status) && error.code !== "NON_JSON_RESPONSE") {
+          // A definite stop leaves the rest of this batch unsent, even though it reserved keys.
+          const next = { ...live.current };
+          for (const { id } of attempted) if (next[id]) next[id] = { ...drafts[id], pending: undefined };
+          if (failed && next[failed]) {
+            const scanInvalid = Object.keys(error.fields ?? {}).some(key => key.endsWith("scannedCodes"));
+            next[failed] = { ...next[failed], rejected: true, scanInvalid };
+          }
+          replace(next);
+          await refresh().catch(() => undefined);
         }
+        throw error;
+      } finally {
+        saving.current = false;
       }
-    },
-    onSuccess: () => toast.success(t("count.accepted")),
-    onError: async reason => {
-      if (reason instanceof ApiError && [409, 422].includes(reason.status)) await refresh().catch(() => undefined);
     },
   });
   return {
-    drafts, valid, save, dirty: edited.length > 0, clear,
-    update: (row: StockCountItem, text: string) => setDrafts(old => setCount(old, row, text)),
-    scan: (row: StockCountItem, key: string, manual = false) => setDrafts(old =>
+    drafts, valid, save, inScope, dirty: edited.length > 0, clear, conflict, pending: pending.length > 0, newer,
+    update: (row: StockCountItem, text: string) => edit(row, old => setCount(old, row, text)),
+    scan: (row: StockCountItem, key: string, manual = false) => edit(row, old =>
       manual ? setCount(old, row, old[row.id]?.text ?? "", key) : scanUnit(old, row, key)),
-    conflicts: edited.some(row => changed(row, drafts[row.id])),
   };
 }

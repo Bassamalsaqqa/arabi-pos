@@ -17,7 +17,7 @@ import { NewCountDialog } from "./NewCountDialog";
 export default function StockCountsPage() {
   const { t, locale } = useI18n();
   const { store } = useStore();
-  const { abilities, selectedStore } = useAuth();
+  const { abilities, selectedStore, register } = useAuth();
   const [id, select] = useRecordParam("count");
   const [adding, setAdding] = useState(false);
   const client = useQueryClient();
@@ -41,7 +41,7 @@ export default function StockCountsPage() {
   const rows = history.data?.pages.flatMap(page => page.rows);
   if (id) return <PageContainer>
     {query.data ?
-      <CountSheet key={id + "." + query.data.status} count={query.data} canAdjust={adjust} onSaved={saved} onClose={() => select()}
+      <CountSheet key={JSON.stringify([id, query.data.status, register?.id])} count={query.data} canAdjust={adjust} onSaved={saved} onClose={() => select()}
         refresh={async () => { await query.refetch({ throwOnError: true }); }} /> :
       <>
         <Button variant="ghost" onClick={() => select()}>{t("count.back")}</Button>
