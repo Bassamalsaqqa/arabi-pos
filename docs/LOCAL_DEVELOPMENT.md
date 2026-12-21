@@ -43,7 +43,7 @@ npm run test:e2e
 
 `npm test` runs Vitest and Node script tests. From a clean commit, `npm run build:hostinger-shared` checks both production builds and packages them locally.
 
-Laravel tests default to in-memory SQLite. Only on a disposable MySQL test database, run `php artisan test --exclude-group=mysql-concurrency` then `php artisan test --group=mysql-concurrency` from `backend/`.
+Laravel tests default to in-memory SQLite. Only on a disposable MySQL test database, run `php artisan test --exclude-group=mysql-concurrency` then `php artisan test --group=mysql-concurrency` from `backend/`. Include a run with the server defaulting to `READ-COMMITTED` as on Hostinger. Laravel sets `REPEATABLE READ` per connection so drawer totals and transfer lines share one snapshot.
 
 E2E requires uncached Laravel config. Each run resets and seeds `backend/database/e2e.sqlite` and starts Laravel (8001), POS (4173) and the built menu (4174). Keep those ports free.
 
