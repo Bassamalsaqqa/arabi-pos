@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -35,6 +35,10 @@ export default function CustomerDebtsPage() {
   const [editing, setEditing] = useState<Customer | null>();
   const [action, setAction] = useState<AccountAction>();
   const [receipt, setReceipt] = useState<{ customer: Customer; movement: CustomerDebt; copy?: boolean } | null>(null);
+
+  const showReceiptCopy = useCallback((customer: Customer, movement: CustomerDebt) => {
+    setReceipt({ customer, movement, copy: true });
+  }, []);
 
   const list = useInfiniteQuery({
     queryKey: ["customers", "list", search, includeArchived],
@@ -114,8 +118,8 @@ export default function CustomerDebtsPage() {
           <Button className="mb-2 lg:hidden" variant="ghost" onClick={() => select(undefined)}><ArrowLeft className="rtl:rotate-180" />{t("ledger.previous")}</Button>
           {selectedId && (account.isError || account.isPending) ? <QueryState query={account} /> :
             <CustomerAccountPanel key={selectedId} account={account.data} canManage={canManage}
-              onEdit={setEditing} onEntry={setAction} onReceipt={(customer, movement) => setReceipt({ customer, movement, copy: true })}
-              onLifecycle={customer => lifecycle.mutate(customer)} lifecyclePending={lifecycle.isPending} />}
+              onEdit={setEditing} onEntry={setAction} onReceipt={showReceiptCopy}
+              onLifecycle={lifecycle.mutate} lifecyclePending={lifecycle.isPending} />}
         </div>
       </div>
       <CustomerFormDialog canManageTerms={canManage} open={!restricted && editing !== undefined} customer={editing ?? null} pending={save.isPending}

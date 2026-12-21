@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Archive, ArrowDownLeft, ArrowUpRight, Pencil, ReceiptText, RotateCcw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { EmptyState } from "@/components/PageHeader";
@@ -20,7 +21,7 @@ interface Props {
   onLifecycle: (customer: Customer) => void;
 }
 
-export function CustomerAccountPanel({ account, canManage, lifecyclePending, onEdit, onEntry, onReceipt, onLifecycle }: Props) {
+export const CustomerAccountPanel = memo(function CustomerAccountPanel({ account, canManage, lifecyclePending, onEdit, onEntry, onReceipt, onLifecycle }: Props) {
   const { t, locale } = useI18n();
   const { restricted } = useAuth();
   const money = useMoney();
@@ -160,7 +161,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
       </Tabs>
     </section>
   );
-}
+});
 
 function Metric({ label, value, alert = false }: { label: string; value: string; alert?: boolean }) {
   return <div className="rounded-xl bg-muted/50 p-3"><div className="text-sm text-muted-foreground">{label}</div><div className={`mt-1 font-bold ${alert ? "text-destructive" : ""}`}>{value}</div></div>;
