@@ -45,9 +45,14 @@ export function getCurrentTenant(): Tenant | null {
   return id ? tenants.find((t) => t.id === id) ?? null : null;
 }
 
+export function branchRole(user: User, branch = getCurrentStoreId()) {
+  return user.rolesByStore?.[branch] ?? user.role;
+}
+
 export function getCurrentUser(): User | null {
   const id = getCurrentUserId();
-  return id ? users.find((u) => u.id === id) ?? null : null;
+  const user = id && users.find(u => u.id === id);
+  return user ? { ...user, role: branchRole(user) } : null;
 }
 
 export function getCurrentStore(): Store | null {

@@ -11,10 +11,12 @@ import type {
   StoreSettingsDocument,
   User,
 } from "@/types";
+import { ApiError } from "@/services/http";
+import { roleReason } from "@/utils/roleReason";
 import { validHours, validMenuSlug } from "@/utils/menuSettings";
 import { phoneDigits, validMenuPhone } from "@/utils/menuContact";
 import { currencies, stores, users, tenants, planDefinitions, cashSessions, orders, expenses, supplierBills, heldOrders } from "./mockData";
-import { getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
+import { branchRole, getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
 
 const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
 const AVAILABLE_PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "debt", "store_credit"];
@@ -213,6 +215,10 @@ function visibleUsers() {
   return users.filter(user => user.tenantId === branch.tenantId && (user.storeIds ?? [user.storeId]).includes(branch.id));
 }
 
+function branchMember(user: User): User {
+  return { ...user, storeId: getCurrentStoreId(), role: branchRole(user), branchCount: user.storeIds?.length ?? 1 };
+}
+
 function staffInput(username: string, pin: string | null | undefined, except?: string) {
   if (pin != null && !/^[0-9]{4,6}$/.test(pin)) throw new Error("Invalid PIN");
   if (users.some(u => u.tenantId === getActiveStore().tenantId && u.id !== except &&
@@ -282,7 +288,7 @@ export const storeApi = {
     ok<string[]>(cloneStore(syncStoreShape(getActiveStore())).settings!.presets.businessTypes),
   listCategoryPresets: () =>
     ok<string[]>(cloneStore(syncStoreShape(getActiveStore())).settings!.presets.categories),
-  listUsers: () => ok<User[]>(visibleUsers().map(user => ({ ...user, branchCount: user.storeIds?.length ?? 1 }))),
+  listUsers: () => ok<User[]>(visibleUsers().map(branchMember)),
   getRoleCapabilities: () => ok<RoleCapabilities>(JSON.parse(JSON.stringify(ROLE_CAPABILITIES)) as RoleCapabilities),
   createUser: (data: NewMember) => {
     const branch = getActiveStore();
@@ -298,17 +304,31 @@ export const storeApi = {
   updateUser: (id: string, patch: MemberChange) => {
     const user = visibleUsers().find(u => u.id === id);
     if (!user) throw new Error("Check branch");
-    staffInput(patch.username ?? user.username, patch.pin, id);
-    if (user.id === getCurrentUser()?.id && patch.active === false) throw new Error("Check status");
-    if (user.role === "owner" && (patch.active === false || (patch.role && patch.role !== "owner"))) {
-      for (const branch of user.storeIds ?? [user.storeId]) {
-        if (!users.some(u => u.id !== id && u.tenantId === user.tenantId && u.active && u.role === "owner" &&
-            (u.storeIds ?? [u.storeId]).includes(branch))) throw new Error("Last owner");
+    const branch = getCurrentStoreId();
+    const actor = getCurrentUser();
+    const { reason, role, pin, ...fields } = patch;
+    const changingRole = role !== undefined && role !== branchRole(user);
+    if (changingRole) {
+      if (!actor?.active || actor.role !== "owner" || !visibleUsers().some(u => u.id === actor.id)) {
+        throw new ApiError(403, "forbidden", "Owner required");
       }
+      if (!roleReason(reason)) throw new ApiError(422, "validation_failed", "Reason required", { reason: ["Invalid reason"] });
     }
-    const { pin, ...fields } = patch;
+    staffInput(patch.username ?? user.username, pin, id);
+    if (user.id === actor?.id && patch.active === false) throw new Error("Check status");
+    const branches = user.storeIds ?? [user.storeId];
+    for (const store of branches) {
+      const demoting = changingRole && store === branch && role !== "owner";
+      if (branchRole(user, store) !== "owner" || (!demoting && patch.active !== false)) continue;
+      if (!users.some(u => u.id !== id && u.tenantId === user.tenantId && u.active && branchRole(u, store) === "owner" &&
+          (u.storeIds ?? [u.storeId]).includes(store))) throw new Error("Last owner");
+    }
+    if (changingRole) {
+      user.rolesByStore = Object.fromEntries(branches.map(store => [store, store === branch ? role : branchRole(user, store)]));
+      if (branch === user.storeId) user.role = role;
+    }
     Object.assign(user, fields);
     if (pin !== undefined) user.pinConfigured = Boolean(pin);
-    return ok({ ...user });
+    return ok(branchMember(user));
   },
 };

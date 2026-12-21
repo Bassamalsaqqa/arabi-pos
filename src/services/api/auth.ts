@@ -1,6 +1,6 @@
 import type { AuthSession, Store, Tenant, User } from "@/types";
 import { stores, tenants, users } from "./mockData";
-import { SESSION_KEYS, ok } from "./_utils";
+import { branchRole, SESSION_KEYS, ok } from "./_utils";
 
 import { InvalidCredentialsError, TenantSuspendedError } from "../session";
 export { InvalidCredentialsError, TenantSuspendedError } from "../session";
@@ -32,12 +32,13 @@ function buildSession(user: User): AuthSession {
   } catch {
     register = null;
   }
+  const role = branchRole(user, selected?.id ?? user.storeId);
   return {
-    user: { ...user },
+    user: { ...user, role },
     tenant: { ...tenant },
     stores: accessible.map((s) => ({ ...s })),
     selectedStore: selected ? { ...selected } : null,
-    abilities: abilitiesFor(user.role),
+    abilities: abilitiesFor(role),
     register,
   };
 }

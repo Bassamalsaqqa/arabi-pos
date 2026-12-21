@@ -1,6 +1,6 @@
 import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, CustomerDebt, Order, PinUser, Register, SettlementInput } from "@/types";
 import { users } from "./mockData";
-import { getCurrentStoreId, ok, SESSION_KEYS, uid } from "./_utils";
+import { branchRole, getCurrentStoreId, ok, SESSION_KEYS, uid } from "./_utils";
 import { assignHeldClaim } from "./heldOrders";
 import { authApi } from "./auth";
 
@@ -37,7 +37,7 @@ export const staffAccessApi = {
   },
   listPinUsers: () => ok<PinUser[]>(users.filter((user) =>
     user.active && (user.storeIds ?? [user.storeId]).includes(getCurrentStoreId()),
-  ).map(({ id, name, username, role }) => ({ id, name, username, role }))),
+  ).map(user => ({ id: user.id, name: user.name, username: user.username, role: branchRole(user) }))),
   switchUser: async (userId: string, pin: string) => {
     if (!/^[0-9]{4,6}$/.test(pin)) throw new Error("The staff PIN is invalid");
     localStorage.setItem(SESSION_KEYS.user, userId);
@@ -47,7 +47,8 @@ export const staffAccessApi = {
     throw new Error("Supervised settlement requires the local API.");
   },
   approve: async (approverUserId: string, pin: string, action: ApprovalAction, _operation: ApprovalOperation) => {
-    const approver = users.find((user) => user.id === approverUserId && ["owner", "manager"].includes(user.role));
+    const approver = users.find((user) => user.id === approverUserId && user.active
+      && (user.storeIds ?? [user.storeId]).includes(getCurrentStoreId()) && ["owner", "manager"].includes(branchRole(user)));
     if (!approver || !/^[0-9]{4,6}$/.test(pin)) throw new Error("Manager approval credentials are invalid");
     return ok<ApprovalGrant>({
       token: uid("approval"), action, approvedByUserId: approver.id,

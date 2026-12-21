@@ -33,6 +33,7 @@ export function staffError(error: unknown): TranslationKey {
   if (error instanceof ApiError) {
     if (error.status === 403) return "team.limited";
     if (error.code === "last_owner_required") return "team.ownerRequired";
+    if (error.fields?.reason) return "team.roleReasonHint";
     if (error.fields?.username) return "team.usernameTaken";
     if (error.fields?.code) return "team.registerTaken";
     if (error.fields?.pin) return "staff.pinLength";

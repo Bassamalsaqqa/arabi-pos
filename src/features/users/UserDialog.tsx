@@ -9,7 +9,9 @@ import { useDocumentSave } from "@/hooks/useDocumentSave";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
-import type { User, UserRole } from "@/types";
+import type { MemberChange, User, UserRole } from "@/types";
+import { catalogName } from "@/utils/catalog";
+import { roleReason } from "@/utils/roleReason";
 import { toWesternDigits } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { memberChanges, ROLES, staffError } from "./staff";
@@ -17,8 +19,8 @@ import { memberChanges, ROLES, staffError } from "./staff";
 export function UserDialog({ person, onClose, onSaved }: {
   person?: User; onClose: () => void; onSaved: (id: string) => void;
 }) {
-  const { t } = useI18n();
-  const { user } = useAuth();
+  const { t, locale } = useI18n();
+  const { user, tenant, selectedStore } = useAuth();
   const [key] = useState(createClientId);
   const [name, setName] = useState(person?.name ?? "");
   const [username, setUsername] = useState(person?.username ?? "");
@@ -27,17 +29,25 @@ export function UserDialog({ person, onClose, onSaved }: {
   const [active, setActive] = useState(person?.active ?? true);
   const [pin, setPin] = useState("");
   const [removePin, setRemovePin] = useState(false);
+  const [reason, setReason] = useState("");
   const [review, setReview] = useState(false);
   const invalidPin = !removePin && !!pin && !/^\d{4,6}$/.test(pin);
   const locked = person?.canManageAccount === false;
   const profile = { name: name.trim(), username: username.trim(), role, active };
-  const patch = person ? memberChanges(person, profile, removePin ? null : pin || undefined) : {};
-  const needsReview = person ? !!patch.role || patch.active !== undefined || removePin : role === "owner";
+  const patch: MemberChange = person ? memberChanges(person, profile, removePin ? null : pin || undefined) : {};
+  const changingRole = !!patch.role;
+  const scopeMatches = !!tenant && !!selectedStore && !!person && person.tenantId === tenant.id && person.storeId === selectedStore.id;
+  const explanation = roleReason(reason);
+  if (changingRole) patch.reason = explanation;
+  const needsReview = person ? changingRole || patch.active !== undefined || removePin : role === "owner";
   const save = useDocumentSave(() => person ? api.store.updateUser(person.id, patch, key) :
     api.store.createUser({ ...profile, password, pin: pin || undefined }, key), value => onSaved(value.id));
   const passwordError = save.error instanceof ApiError && save.error.fields?.password?.[0];
+  const reasonError = changingRole && review && staffError(save.error) === "team.roleReasonHint";
   const minimum = passwordError ? Number(passwordError.match(/\d+/)?.[0] ?? 6) : 6;
-  const valid = !!profile.name && !!profile.username && !invalidPin && (person ? !!Object.keys(patch).length : password.length >= minimum);
+  const valid = !!profile.name && !!profile.username && !invalidPin
+    && (!review || !changingRole || (scopeMatches && !!explanation))
+    && (person ? !!Object.keys(patch).length : password.length >= minimum);
   const submit = () => {
     if (!valid || save.isPending) return;
     if (needsReview && !review) setReview(true);
@@ -49,12 +59,19 @@ export function UserDialog({ person, onClose, onSaved }: {
       <DialogHeader>
         <DialogTitle>{t(review ? "team.review" : person ? "users.edit" : "users.add")}</DialogTitle>
         {review ? <DialogDescription className="[overflow-wrap:anywhere]">
+          {changingRole && person && (patch.name || patch.username) && <span className="block">
+            <bdi>{person.name}</bdi> · <bdi>{person.username}</bdi>
+          </span>}
           <bdi>{profile.name}</bdi> · <bdi>{profile.username}</bdi>
         </DialogDescription> : person && (person.branchCount ?? 0) > 1
           ? <DialogDescription>{t("team.account", { n: person.branchCount! })} {locked && t("team.limited")}</DialogDescription>
           : !person && <DialogDescription>{t("team.signIn")}</DialogDescription>}
       </DialogHeader>
       {review ? <div className="grid gap-3 text-sm">
+        {changingRole && (scopeMatches ? <div className="[overflow-wrap:anywhere]">
+          <p>{t("team.company")} · <bdi>{catalogName(tenant, locale)}</bdi></p>
+          <p>{t("team.branch")} · <bdi>{catalogName(selectedStore, locale)}</bdi></p>
+        </div> : <p role="alert" className="text-destructive">{t("team.roleScope")}</p>)}
         {(!person || patch.role) && <div className="space-y-2 border-y py-3">
           <span className="font-semibold">{person ? t("team.roleChange", { previous: t(`users.role.${person.role}`), next: t(`users.role.${role}`) }) : t("users.role.owner")}</span>
           <p>{t(access)}</p>
@@ -62,6 +79,16 @@ export function UserDialog({ person, onClose, onSaved }: {
         </div>}
         {patch.active !== undefined && <p>{t(active ? "team.enableNotice" : "team.disableNotice")}</p>}
         {removePin && <p>{t("team.pinNotice")}</p>}
+        {changingRole && scopeMatches && <div className="grid min-w-0 gap-1">
+          <label htmlFor="role-reason">{t("team.roleReason")}</label>
+          <Input id="role-reason" dir="auto" autoFocus required maxLength={500} disabled={save.locked}
+            value={reason} autoComplete="off" aria-describedby="role-reason-hint" aria-invalid={reasonError || (!!reason && !explanation)}
+            onChange={e => { setReason(e.target.value); if (save.error) save.reset(); }} />
+          <p id="role-reason-hint" role={reasonError ? "alert" : undefined}
+            className={reasonError || (reason && !explanation) ? "text-destructive" : "text-muted-foreground"}>
+            {t("team.roleReasonHint")}
+          </p>
+        </div>}
       </div> : <fieldset disabled={save.locked} className="grid min-w-0 gap-3 text-sm">
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <label className="grid min-w-0 gap-1">{t("common.name")}
@@ -88,7 +115,7 @@ export function UserDialog({ person, onClose, onSaved }: {
           </div>
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor="member-role">{t("users.role")}</label>
-            <NativeSelect id="member-role" value={role} onChange={e => setRole(e.target.value as UserRole)}>
+            <NativeSelect id="member-role" value={role} onChange={e => { setRole(e.target.value as UserRole); setReason(""); }}>
               {ROLES.map(value => <option value={value} key={value}>{t(`users.role.${value}`)}</option>)}
             </NativeSelect>
             <p className="mt-1 text-muted-foreground">{t(access)}</p>
@@ -99,7 +126,7 @@ export function UserDialog({ person, onClose, onSaved }: {
           <Switch checked={active} disabled={locked || (!!person && user?.id === person.id) || save.locked} onCheckedChange={setActive} />
         </label>
       </fieldset>}
-      {save.error && <p className="text-sm text-destructive" role="alert">{t(staffError(save.error), { n: minimum })}</p>}
+      {save.error && !reasonError && <p className="text-sm text-destructive" role="alert">{t(staffError(save.error), { n: minimum })}</p>}
       <DialogFooter>
         <Button variant="outline" disabled={save.isPending} onClick={() => {
           if (review && !save.retryOnly) { setReview(false); save.reset(); } else onClose();

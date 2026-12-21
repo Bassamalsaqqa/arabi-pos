@@ -53,6 +53,9 @@ for (const locale of ["ar", "en"] as const) {
     await check("staff");
     await main.getByRole("button", { name: /Shop Owner/ }).click();
     await expect(dialog.getByRole("switch")).toBeDisabled();
+    await dialog.getByRole("combobox").selectOption("manager");
+    await dialog.getByRole("combobox").selectOption("owner");
+    await expect(save).toBeDisabled();
     await name().fill("Owner Name");
     const changed = page.waitForRequest(r => r.url().includes("/users/") && r.method() === "PATCH");
     await save.click();
@@ -67,9 +70,32 @@ for (const locale of ["ar", "en"] as const) {
     await dialog.getByRole("combobox").selectOption("manager");
     await save.click();
     await expect(dialog).toContainText("Rana Haddad");
-    await expect(dialog).toContainText(ar ? "مدير" : "Manager");
+    await expect(dialog).toContainText("rana");
+    await expect(dialog).toContainText(ar ? "سوق فلسطين" : "Palestine Market");
+    await expect(dialog).toContainText(ar ? "رام الله" : "Ramallah");
+    await expect(dialog).toContainText(ar ? "من كاشير إلى مدير" : "From Cashier to Manager");
+    await expect(dialog).toContainText(ar ? "تسجيل الدخول من جديد" : "sign in again");
+    await expect(dialog).toContainText(ar ? "تعديل المخزون" : "adjust stock");
+    const reason = dialog.getByRole("textbox", { name: ar ? "سبب تغيير الدور" : "Reason for role change" });
+    const confirm = dialog.getByRole("button", { name: ar ? "تأكيد" : "Confirm", exact: true });
+    await expect(confirm).toBeDisabled();
+    await reason.fill("  ١٢٣... ");
+    await expect(confirm).toBeDisabled();
+    const note = ar ? "تغطية الوردية المسائية" : "Cover the evening shift";
+    await reason.fill("  " + note + "  ");
     await check("staff-confirm");
-    await dialog.getByRole("button", { name: ar ? "تأكيد" : "Confirm", exact: true }).click();
+    // Let the real API reject a lost field. Keep the draft and retry the corrected request.
+    await page.route("**/api/v1/users/*", route => {
+      const body = route.request().postDataJSON();
+      return route.continue({ postData: { ...body, reason: "" } });
+    }, { times: 1 });
+    await confirm.click();
+    await expect(dialog.getByRole("alert")).toContainText(ar ? "اكتب السبب" : "Give a reason");
+    await expect(reason).toHaveValue("  " + note + "  ");
+    await reason.fill(note);
+    const promotion = page.waitForRequest(r => r.url().includes("/users/") && r.method() === "PATCH");
+    await confirm.click();
+    expect((await promotion).postDataJSON()).toEqual({ active: true, role: "manager", reason: note });
     await expect(dialog).toBeHidden();
     await expect(member).toContainText(ar ? "مدير" : "Manager");
     await main.getByRole("button", { name: ar ? "الصلاحيات" : "Permissions", exact: true }).click();
@@ -149,7 +175,7 @@ for (const locale of ["ar", "en"] as const) {
     await visit(page, login.token, "/pos", locale);
     const changeRole = async (role: "manager" | "cashier") => {
       const result = await request.patch(base + "/users/" + member.id, {
-        headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { role },
+        headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { role, reason: role === "manager" ? "Cover the evening shift" : "Evening cover ended" },
       });
       expect(result.ok(), await result.text()).toBeTruthy();
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));

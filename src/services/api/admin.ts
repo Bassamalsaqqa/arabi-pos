@@ -9,7 +9,7 @@ import {
 import { mockOverview } from "./platformBilling";
 import { createInitialSubscription } from "./platformTerms";
 import { appendAuditLog } from "./platformActivity";
-import { ok, uid } from "./_utils";
+import { branchRole, ok, uid } from "./_utils";
 import { buildPresetSeed } from "./_starterPresets";
 
 const adminKey = "pos.admin";
@@ -30,7 +30,7 @@ function company(id: string): CompanyDetails {
   const branches = stores.filter(row => row.tenantId === id);
   const ids = new Set(branches.map(row => row.id));
   const people = users.filter(row => row.tenantId === id).map(row => ({
-    ...row, rolesByStore: Object.fromEntries((row.storeIds ?? [row.storeId]).filter(s => ids.has(s)).map(s => [s, row.role])),
+    ...row, rolesByStore: Object.fromEntries((row.storeIds ?? [row.storeId]).filter(s => ids.has(s)).map(s => [s, branchRole(row, s)])),
   }));
   return {
     tenant: {
@@ -153,10 +153,11 @@ export const adminApi = {
     return ok(company(id).tenant);
   },
   createTenantStore: async (id: string, input: BranchInput) => {
-    const owner = users.find(u => u.tenantId === id && u.active && u.role === "owner");
+    const owner = users.find(u => u.tenantId === id && u.active && (u.storeIds ?? [u.storeId]).some(s => branchRole(u, s) === "owner"));
     if (!owner) throw new ValidationError("owner");
     const branch = newBranch(id, input);
     owner.storeIds = [...(owner.storeIds ?? [owner.storeId]), branch.id];
+    owner.rolesByStore = { ...owner.rolesByStore, [branch.id]: "owner" };
     appendAuditLog({ action: "branch.created", targetType: "branch", targetId: branch.id, tenantId: id, after: branch, message: branch.name });
     return ok<Store>({ ...branch });
   },
