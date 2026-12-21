@@ -27,7 +27,32 @@ class OnlineMenuPayload
             'publicUrl' => $menu->slug ? rtrim((string) config('app.menu_url', 'https://menu.palsync.net'), '/').'/'.$menu->slug : '',
         ];
 
-        return $data + ['revision' => hash('sha256', json_encode($data, JSON_THROW_ON_ERROR))];
+        return $data + ['revision' => self::digest(self::sortObjectKeys($data))];
+    }
+
+    public static function matchesRevision(array $current, string $revision): bool
+    {
+        if (hash_equals($current['revision'], $revision)) {
+            return true;
+        }
+
+        // Older clients received a digest in the saved configuration's original key order.
+        return hash_equals(self::digest(Arr::except($current, 'revision')), $revision);
+    }
+
+    private static function digest(array $data): string
+    {
+        return hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
+    }
+
+    private static function sortObjectKeys(array $data): array
+    {
+        // JSON storage can reorder object keys. Service modes and time slots are ordered lists.
+        if (! array_is_list($data)) {
+            ksort($data);
+        }
+
+        return array_map(fn ($value) => is_array($value) ? self::sortObjectKeys($value) : $value, $data);
     }
 
     public static function appearance(StoreOnlineMenu $menu, array $storeSettings = []): array

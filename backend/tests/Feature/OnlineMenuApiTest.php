@@ -220,6 +220,45 @@ class OnlineMenuApiTest extends TestCase
         $this->assertSame(1, $store->onlineMenu()->count());
     }
 
+    public function test_publish_retry_ignores_object_key_order_but_preserves_lists_and_translations(): void
+    {
+        [, $token] = $this->merchant();
+        $path = '/api/v1/store/online-menu';
+        $revision = $this->withToken($token)->getJson($path)->assertOk()->json('data.revision');
+        $slots = [['open' => '08:00', 'close' => '12:00'], ['open' => '14:00', 'close' => '18:00']];
+        $publish = [
+            'revision' => $revision, 'serviceModes' => ['pickup', 'delivery'],
+            'menuNote' => 'Welcome', 'menuNoteAr' => 'أهلاً وسهلاً',
+            'schedule' => ['mon' => $slots, 'fri' => []],
+        ] + $this->menuPayload();
+        $saved = $this->patchJson($path, $publish)->assertOk()->json('data');
+
+        $retry = $publish;
+        $retry['schedule'] = ['fri' => [], 'mon' => [array_reverse($slots[0]), $slots[1]]];
+        $this->patchJson($path, $retry)->assertOk()->assertJsonPath('data.revision', $saved['revision'])
+            ->assertJsonPath('data.menuNote', 'Welcome')->assertJsonPath('data.menuNoteAr', 'أهلاً وسهلاً');
+
+        foreach ([
+            ['serviceModes' => ['delivery', 'pickup']],
+            ['schedule' => ['mon' => array_reverse($slots), 'fri' => []]],
+            ['menuNoteAr' => 'تم التعديل'],
+        ] as $change) {
+            $this->patchJson($path, $change + $publish)->assertUnprocessable()->assertJsonValidationErrors('revision', 'error.fields');
+        }
+    }
+
+    public function test_legacy_revision_allows_an_edit_only_while_the_saved_menu_is_current(): void
+    {
+        [, $token] = $this->merchant();
+        $path = '/api/v1/store/online-menu';
+        $saved = $this->withToken($token)->patchJson($path, $this->menuPayload())->assertOk()->json('data');
+        unset($saved['revision'], $saved['available']);
+        $legacy = hash('sha256', json_encode($saved, JSON_THROW_ON_ERROR));
+        $edit = ['revision' => $legacy, 'orderingNoteAr' => 'اتصل عند الوصول'] + $this->menuPayload();
+        $this->patchJson($path, $edit)->assertOk()->assertJsonPath('data.orderingNoteAr', $edit['orderingNoteAr']);
+        $this->patchJson($path, ['enabled' => false] + $edit)->assertUnprocessable()->assertJsonValidationErrors('revision', 'error.fields');
+    }
+
     public function test_cashiers_cannot_read_or_edit_owner_menu_drafts(): void
     {
         [$store, $token] = $this->merchant();

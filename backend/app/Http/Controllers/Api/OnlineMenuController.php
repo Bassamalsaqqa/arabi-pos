@@ -100,7 +100,7 @@ class OnlineMenuController extends Controller
 
         $menu->fill($attributes);
         $menu->store_id = $store->id;
-        if ($revision && ! hash_equals($current['revision'], $revision)) {
+        if ($revision && ! OnlineMenuPayload::matchesRevision($current, $revision)) {
             $proposed = OnlineMenuPayload::configuration($menu);
             if (! hash_equals($current['revision'], $proposed['revision'])) {
                 throw ValidationException::withMessages(['revision' => ['Reload the saved menu before editing.']]);
