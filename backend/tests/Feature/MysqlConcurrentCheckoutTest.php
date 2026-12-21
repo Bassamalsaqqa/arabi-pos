@@ -24,16 +24,21 @@ use App\Support\CashDrawerLedger;
 use App\Support\CheckoutService;
 use App\Support\PasswordPolicy;
 use App\Support\SupplierCredits;
+use Closure;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -224,15 +229,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
     public function test_discrepancy_and_receipt_cannot_both_take_the_last_units_in_transit(): void
     {
-        [$source,$user,,$product] = $this->fixture();
-        $destination = Store::create(['tenant_id' => $source->tenant_id, 'name' => 'Second', 'currency' => 'ILS']);
-        $user->stores()->attach($destination->id, ['role' => 'manager']);
-        $to = $product->replicate();
-        $to->fill(['store_id' => $destination->id, 'stock_qty' => 0, 'category_id' => null, 'sku' => '007'])->save();
-        $transfer = InventoryTransfer::create(['tenant_id' => $source->tenant_id, 'source_store_id' => $source->id, 'destination_store_id' => $destination->id,
-            'created_by_user_id' => $user->id, 'transfer_number' => 'TR-000001', 'status' => 'sent', 'revision' => 2, 'sent_at' => now()]);
-        $item = $transfer->items()->create(['source_product_id' => $product->id, 'destination_product_id' => $to->id,
-            'product_name' => 'Item', 'sku' => '007', 'unit' => 'piece', 'requested_quantity' => 2, 'sent_quantity' => 2]);
+        [$source, $destination, $user, , $to, $transfer, $item] = $this->sentTransferFixture(2);
         $task = function (bool $inbound) use ($source, $destination, $user, $transfer, $item): int {
             $actor = User::findOrFail($user->id);
             $actor->withAccessToken($actor->createToken('stock', ['inventory.adjust'])->accessToken->refresh());
@@ -315,41 +312,135 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertSame(1, BusinessAuditLog::where('action', 'staff.updated')->count());
     }
 
-    public function test_waiting_receiver_reads_the_latest_resolution_even_from_an_older_transaction_snapshot(): void
+    public static function waitingReceipts(): array
     {
-        [$source,$user,,$product] = $this->fixture();
-        $destination = Store::create(['tenant_id' => $source->tenant_id, 'name' => 'Second', 'currency' => 'ILS']);
-        $user->stores()->attach($destination->id, ['role' => 'manager']);
-        $to = $product->replicate();
-        $to->fill(['store_id' => $destination->id, 'stock_qty' => 0, 'category_id' => null, 'sku' => '007'])->save();
-        $transfer = InventoryTransfer::create(['tenant_id' => $source->tenant_id, 'source_store_id' => $source->id, 'destination_store_id' => $destination->id,
-            'created_by_user_id' => $user->id, 'transfer_number' => 'TR-000001', 'status' => 'sent', 'revision' => 2, 'sent_at' => now()]);
-        $item = $transfer->items()->create(['source_product_id' => $product->id, 'destination_product_id' => $to->id,
-            'product_name' => 'Item', 'sku' => '007', 'unit' => 'piece', 'requested_quantity' => 10, 'sent_quantity' => 10]);
+        return [
+            'reject ten then receive six' => [10, false],
+            'receive the remaining six' => [6, false],
+            'replay six after the return' => [6, true],
+        ];
+    }
 
-        $token = $user->createToken('receive', ['inventory.adjust', 'store:'.$destination->id])->plainTextToken;
-        $sender = function () use ($source, $transfer, $item, $user) {
-            $actor = User::findOrFail($user->id);
-            $actor->withAccessToken($actor->createToken('sender', ['inventory.adjust'])->accessToken->refresh());
-            $request = Request::create('/', 'POST', ['action' => 'returned', 'reason' => 'Back in stock', 'itemId' => $item->id,
-                'quantity' => 4, 'expectedRevision' => 2]);
-            $request->setUserResolver(fn () => $actor);
-            $request->headers->set('Idempotency-Key', 'return-four');
+    #[DataProvider('waitingReceipts')]
+    public function test_waiting_receiver_reads_the_latest_resolution_even_from_an_older_transaction_snapshot(int $quantity, bool $replay): void
+    {
+        [$source, $destination, $user, $product, $to, $transfer, $item] = $this->sentTransferFixture();
+        $path = "/api/v1/inventory-transfers/{$transfer->id}";
+        $this->withToken($user->createToken('receiver', ['inventory.adjust', 'store:'.$destination->id])->plainTextToken);
+        $receive = fn (int $quantity) => $this->postJson("$path/receipts", [
+            'items' => [['itemId' => $item->id, 'quantity' => $quantity]],
+        ], ['Idempotency-Key' => 'box']);
 
-            return app(InventoryTransferController::class)->resolve($request, $source, $transfer->id)->getStatusCode();
-        };
-        $receive = fn (int $count) => $this->withToken($token)->postJson('/api/v1/inventory-transfers/'.$transfer->id.'/receipts',
-            ['items' => [['itemId' => $item->id, 'quantity' => $count]]], ['Idempotency-Key' => 'box']);
-        DB::transaction(function () use ($sender, $transfer, $receive) {
-            // Give this connection a consistent snapshot before the other branch changes the transfer.
-            $this->assertEquals(0, $transfer->resolutions()->count());
-            $this->assertSame(201, Concurrency::driver('process')->run([$sender])[0]);
-            $receive(10)->assertUnprocessable();
+        if ($replay) {
+            $receive(6)->assertCreated();
+            $transfer->refresh();
+        }
+        $token = $user->createToken('sender', ['inventory.adjust', 'store:'.$source->id])->plainTextToken;
+        $body = ['action' => 'returned', 'reason' => 'Back in stock', 'itemId' => $item->id, 'quantity' => 4, 'expectedRevision' => $transfer->revision];
+        $return = $this->branchPost("$path/resolutions", $token, 'return-four', $body);
+        $response = $this->postAfterConcurrentCommit(
+            fn () => $receive($quantity), $return, fn () => $transfer->resolutions()->count(),
+        );
+        if ($quantity === 10) {
+            $response->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['quantity']]]);
+            $this->assertSame(0, $transfer->receipts()->count());
+            $this->assertSame(0.0, $item->fresh()->received_quantity);
+            $this->assertSame(0.0, $to->fresh()->stock_qty);
+            $this->assertDatabaseCount('stock_movements', 1);
+            $response = $receive(6);
+        }
+        $receiptId = $response->assertStatus($replay ? 200 : 201)->assertJsonPath('data.status', 'resolved')
+            ->assertJsonPath('data.items.0.returnedQuantity', 4)->assertJsonPath('data.items.0.receivedQuantity', 6)
+            ->assertJsonPath('data.items.0.inTransitQuantity', 0)->json('data.receipts.0.id');
+        $receive(6)->assertOk()->assertJsonPath('data.receipts.0.id', $receiptId);
+        $this->assertSame(200, Concurrency::driver('process')->run([$return])[0]);
+
+        $receive(5)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->assertSame(1, BusinessAuditLog::where('target_id', $transfer->id)->where('action', 'inventory_transfer.received')->count());
+        $resolution = $transfer->resolutions()->sole();
+        $receipt = $transfer->receipts()->sole();
+        $this->assertSame($receiptId, $receipt->id);
+        $this->assertSame(4.0, $resolution->quantity);
+        $this->assertSame(6.0, $receipt->items()->sole()->quantity);
+        $this->assertSame(6.0, $item->fresh()->received_quantity);
+        $this->assertSame(4, $transfer->fresh()->revision);
+        $this->assertSame(6.0, $product->fresh()->stock_qty);
+        $this->assertSame(6.0, $to->fresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertDatabaseHas('stock_movements', [
+            'store_id' => $source->id, 'product_id' => $product->id, 'reason' => 'transfer_return', 'delta' => 4,
+            'reference_type' => 'inventory_transfer_resolution', 'reference_id' => $resolution->id,
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'store_id' => $destination->id, 'product_id' => $to->id, 'reason' => 'transfer_in', 'delta' => 6,
+            'reference_type' => 'inventory_transfer_receipt', 'reference_id' => $receipt->id,
+        ]);
+    }
+
+    public function test_sender_replaying_a_return_sees_the_receipt_committed_after_its_snapshot(): void
+    {
+        [$source, $destination, $user, $product, $to, $transfer, $item] = $this->sentTransferFixture();
+        $path = "/api/v1/inventory-transfers/{$transfer->id}";
+        $this->withToken($user->createToken('sender', ['inventory.adjust', 'store:'.$source->id])->plainTextToken);
+        $return = fn () => $this->postJson("$path/resolutions", [
+            'action' => 'returned', 'reason' => 'Back in stock', 'itemId' => $item->id, 'quantity' => 4, 'expectedRevision' => 2,
+        ], ['Idempotency-Key' => 'return-four']);
+        $resolutionId = $return()->assertCreated()->assertJsonPath('data.revision', 3)
+            ->assertJsonPath('data.items.0.inTransitQuantity', 6)->assertJsonCount(0, 'data.receipts')
+            ->json('data.resolutions.0.id');
+
+        $token = $user->createToken('receiver', ['inventory.adjust', 'store:'.$destination->id])->plainTextToken;
+        $body = ['items' => [['itemId' => $item->id, 'quantity' => 6]]];
+        $receive = $this->branchPost("$path/receipts", $token, 'box', $body);
+        $replay = $this->postAfterConcurrentCommit($return, $receive, fn () => $transfer->receipts()->count());
+        $receipt = $transfer->receipts()->sole();
+        $replay->assertOk()->assertJsonPath('data.direction', 'outbound')
+            ->assertJsonPath('data.revision', 4)->assertJsonPath('data.status', 'resolved')
+            ->assertJsonPath('data.items.0.returnedQuantity', 4)->assertJsonPath('data.items.0.receivedQuantity', 6)
+            ->assertJsonPath('data.items.0.inTransitQuantity', 0)->assertJsonPath('data.items.0.receivableQuantity', 0)
+            ->assertJsonCount(1, 'data.resolutions')->assertJsonPath('data.resolutions.0.id', $resolutionId)
+            ->assertJsonCount(1, 'data.receipts')->assertJsonPath('data.receipts.0.id', $receipt->id)
+            ->assertJsonCount(1, 'data.receipts.0.items')->assertJsonPath('data.receipts.0.items.0.itemId', $item->id)
+            ->assertJsonPath('data.receipts.0.items.0.quantity', 6);
+
+        $this->assertSame($resolutionId, $transfer->resolutions()->sole()->id);
+        $this->assertSame(6.0, $receipt->items()->sole()->quantity);
+        $this->assertSame(6.0, $product->fresh()->stock_qty);
+        $this->assertSame(6.0, $to->fresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 2);
+    }
+
+    #[TestWith([true], 'detail')]
+    #[TestWith([false], 'full list')]
+    public function test_transfer_read_keeps_header_and_lines_in_one_snapshot_during_a_return(bool $detail): void
+    {
+        [$source, $destination, $user, , , $transfer, $item] = $this->sentTransferFixture();
+        $base = '/api/v1/inventory-transfers';
+        $path = "$base/{$transfer->id}";
+        $this->withToken($user->createToken('receiver', ['inventory.adjust', 'store:'.$destination->id])->plainTextToken);
+        $sender = $user->createToken('sender', ['inventory.adjust', 'store:'.$source->id])->plainTextToken;
+        $return = $this->branchPost("$path/resolutions", $sender, 'return-all', [
+            'action' => 'returned', 'reason' => 'Back in stock', 'itemId' => $item->id, 'quantity' => 10, 'expectedRevision' => 2,
+        ]);
+
+        $status = null;
+        DB::listen(function ($event) use (&$status, $return): void {
+            if ($status === null && str_starts_with($event->sql, 'select * from `inventory_transfers`')) {
+                $status = 0;
+                $status = Concurrency::driver('process')->run([$return])[0];
+            }
         });
-        $receive(6)->assertCreated();
-        $this->assertEquals(6, $to->refresh()->stock_qty);
-        $this->assertEquals(4, $transfer->resolutions()->sum('quantity'));
-        $this->assertSame('resolved', $transfer->refresh()->status);
+
+        $read = fn () => $this->getJson($detail ? $path : $base)->assertOk();
+        $row = $detail ? 'data' : 'data.0';
+        $before = $read();
+        $this->assertSame(201, $status, 'The sender must commit after the header SELECT during the first GET.');
+        $before->assertJsonPath("$row.status", 'sent')->assertJsonPath("$row.revision", 2)
+            ->assertJsonCount(0, "$row.resolutions")->assertJsonPath("$row.items.0.returnedQuantity", 0)
+            ->assertJsonPath("$row.items.0.inTransitQuantity", 10)->assertJsonPath("$row.items.0.receivableQuantity", 10);
+        $read()->assertJsonPath("$row.status", 'resolved')->assertJsonPath("$row.revision", 3)
+            ->assertJsonCount(1, "$row.resolutions")->assertJsonPath("$row.items.0.returnedQuantity", 10)
+            ->assertJsonPath("$row.items.0.inTransitQuantity", 0)->assertJsonPath("$row.items.0.receivableQuantity", 0);
     }
 
     public function test_lock_timeout_during_return_cannot_commit_a_partial_receipt(): void
@@ -574,6 +665,50 @@ class MysqlConcurrentCheckoutTest extends TestCase
     public static function closingOrder(): array
     {
         return ['payment before count' => [true], 'count before payment' => [false]];
+    }
+
+    private function sentTransferFixture(int $units = 10): array
+    {
+        [$source,$user,,$product] = $this->fixture();
+        $destination = Store::create(['tenant_id' => $source->tenant_id, 'name' => 'Second', 'currency' => 'ILS']);
+        $user->stores()->attach($destination->id, ['role' => 'manager']);
+        $to = $product->replicate();
+        $to->fill(['store_id' => $destination->id, 'stock_qty' => 0, 'category_id' => null, 'sku' => '007'])->save();
+        $transfer = InventoryTransfer::create(['tenant_id' => $source->tenant_id, 'source_store_id' => $source->id, 'destination_store_id' => $destination->id,
+            'created_by_user_id' => $user->id, 'transfer_number' => 'TR-000001', 'status' => 'sent', 'revision' => 2, 'sent_at' => now()]);
+        $item = $transfer->items()->create(['source_product_id' => $product->id, 'destination_product_id' => $to->id,
+            'product_name' => 'Item', 'sku' => '007', 'unit' => 'piece', 'requested_quantity' => $units, 'sent_quantity' => $units]);
+
+        return [$source, $destination, $user, $product, $to, $transfer, $item];
+    }
+
+    private function branchPost(string $path, string $token, string $key, array $body): Closure
+    {
+        return static function () use ($path, $token, $key, $body): int {
+            $request = Request::create($path, 'POST', [], [], [], [
+                'HTTP_AUTHORIZATION' => 'Bearer '.$token, 'HTTP_ACCEPT' => 'application/json',
+                'HTTP_IDEMPOTENCY_KEY' => $key, 'CONTENT_TYPE' => 'application/json',
+            ], json_encode($body, JSON_THROW_ON_ERROR));
+
+            return app(Kernel::class)->handle($request)->getStatusCode();
+        };
+    }
+
+    private function postAfterConcurrentCommit(Closure $request, Closure $otherBranch, Closure $countBefore): TestResponse
+    {
+        // Establish the snapshot before either branch locks the stores. Keep the request's
+        // transaction outermost so MariaDB can restart the write on a snapshot conflict.
+        $status = null;
+        Event::listen(TransactionBeginning::class, function (TransactionBeginning $event) use (&$status, $otherBranch, $countBefore): void {
+            if ($status === null && $event->connection->transactionLevel() === 1) {
+                $this->assertSame(0, $countBefore());
+                $status = Concurrency::driver('process')->run([$otherBranch])[0];
+            }
+        });
+        $response = $request();
+        $this->assertSame(201, $status, 'The other branch must commit during this request.');
+
+        return $response;
     }
 
     private function fixture(): array

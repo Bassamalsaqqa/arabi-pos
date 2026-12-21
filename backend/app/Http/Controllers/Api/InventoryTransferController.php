@@ -36,7 +36,8 @@ class InventoryTransferController extends Controller
         abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
         $query = $this->visible($store)->latest()->orderByDesc('id');
         if (! $request->boolean('summary')) {
-            $rows = $query->with(TransferPayload::RELATIONS)->get()->map(fn ($t) => TransferPayload::detail($t, $store));
+            $transfers = DB::transaction(fn () => $query->with(TransferPayload::RELATIONS)->get());
+            $rows = $transfers->map(fn ($t) => TransferPayload::detail($t, $store));
 
             return response()->json(['data' => $rows->values()]);
         }
@@ -52,7 +53,9 @@ class InventoryTransferController extends Controller
     {
         abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
 
-        return $this->detail($store, $transferId);
+        $transfer = DB::transaction(fn () => $this->visible($store)->with(TransferPayload::RELATIONS)->whereKey($transferId)->firstOrFail());
+
+        return response()->json(['data' => TransferPayload::detail($transfer, $store)]);
     }
 
     public function store(Request $request, Store $store): JsonResponse
@@ -97,7 +100,7 @@ class InventoryTransferController extends Controller
             return [$transfer->id, ['destinationStoreId' => $destination->id]];
         });
 
-        return $this->detail($store, $log->target_id, ! $id && $log->wasRecentlyCreated);
+        return $this->writeResult($store, $log->target_id, ! $id && $log->wasRecentlyCreated);
     }
 
     public function send(Request $request, Store $store, string $transferId): JsonResponse
@@ -130,7 +133,7 @@ class InventoryTransferController extends Controller
             $this->audit($request, $source, 'inventory_transfer.'.$status, $id, ['destinationStoreId' => $transfer->destination_store_id, 'reason' => $data['reason'] ?? null]);
         }, 3);
 
-        return $this->detail($store, $id);
+        return $this->writeResult($store, $id);
     }
 
     public function receive(Request $request, Store $store, string $transferId): JsonResponse
@@ -159,7 +162,7 @@ class InventoryTransferController extends Controller
             return true;
         }, 3);
 
-        return $this->detail($store, $transferId, $created);
+        return $this->writeResult($store, $transferId, $created);
     }
 
     public function resolve(Request $request, Store $store, string $transferId): JsonResponse
@@ -179,7 +182,7 @@ class InventoryTransferController extends Controller
             return [$transferId, ['resolutionId' => $eventId] + $data];
         });
 
-        return $this->detail($store, $transferId, $log->wasRecentlyCreated);
+        return $this->writeResult($store, $transferId, $log->wasRecentlyCreated);
     }
 
     private function check(InventoryTransfer $transfer, array $data): void
@@ -197,9 +200,15 @@ class InventoryTransferController extends Controller
         return $destination;
     }
 
-    private function detail(Store $store, string $id, bool $created = false): JsonResponse
+    private function writeResult(Store $store, string $id, bool $created = false): JsonResponse
     {
-        $transfer = $this->visible($store)->whereKey($id)->firstOrFail();
+        // The other branch can commit after our transaction takes its first snapshot.
+        // Read the current revision and all its quantities together, including on retries.
+        $lock = static fn ($relation) => $relation->sharedLock();
+        $transfer = $this->visible($store)->whereKey($id)->sharedLock()->with([
+            'items' => $lock, 'resolutions' => $lock,
+            'receipts' => $lock, 'receipts.items' => $lock,
+        ])->firstOrFail();
 
         return response()->json(['data' => TransferPayload::detail($transfer, $store)], $created ? 201 : 200);
     }
