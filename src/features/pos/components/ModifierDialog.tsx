@@ -15,6 +15,8 @@ import { cents, extendedPrice, lineTotal } from "../utils/cart";
 interface ModifierDialogProps {
   product: Product;
   groups: ModifierGroup[];
+  groupStatus?: "loading" | "error";
+  onRetry: () => void;
   onClose: () => void;
   available?: number;
   editing?: CartLine;
@@ -22,7 +24,7 @@ interface ModifierDialogProps {
   onConfirm: (modifiers: OrderItemModifier[], quantity: number) => void;
 }
 
-export function ModifierDialog({ product, groups, onClose, onConfirm, available, editing, disabled }: ModifierDialogProps) {
+export function ModifierDialog({ product, groups, groupStatus, onRetry, onClose, onConfirm, available, editing, disabled }: ModifierDialogProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [draft, setDraft] = useState("");
@@ -55,7 +57,7 @@ export function ModifierDialog({ product, groups, onClose, onConfirm, available,
   const missing = choices.length !== product.modifierGroupIds.length ||
     choices.some(group => group.options.length < minimum(group));
   const total = quantity && price >= 0 ? extendedPrice(price / 100, quantity) : null;
-  const valid = !disabled && !missing && !!quantity && enough && total != null && Number.isFinite(total) && price >= 0 && choices.every(group => {
+  const valid = !groupStatus && !disabled && !missing && !!quantity && enough && total != null && Number.isFinite(total) && price >= 0 && choices.every(group => {
     const count = modifiers.filter(option => option.groupId === group.id).length;
     return allowedChoices(group, count);
   });
@@ -65,6 +67,9 @@ export function ModifierDialog({ product, groups, onClose, onConfirm, available,
       <DialogContent data-modifier-options={editing ? undefined : ""} className="grid-rows-[auto_minmax(5rem,1fr)_auto]">
         <DialogHeader><DialogTitle>{catalogName(product, locale)}</DialogTitle></DialogHeader>
         <div className="scroll-soft space-y-5 overflow-y-auto p-1">
+          {groupStatus && <p role={groupStatus === "error" ? "alert" : "status"}>
+            {t(groupStatus === "error" ? "common.loadError" : "common.loading")}
+          </p>}
           {editing && <div className="space-y-1 text-sm">
             <p>{t("pos.optionsChanged")} · <bdi>{formatQuantity(editing.quantity, product.unit, locale)}</bdi></p>
             <s className="text-muted-foreground">
@@ -82,7 +87,7 @@ export function ModifierDialog({ product, groups, onClose, onConfirm, available,
             </p>
             {!enough && <p role="alert" className="text-destructive">{t("pos.insufficient")}</p>}
           </div>}
-          {missing && <p role="alert" className="text-destructive">{t("pos.optionsUnavailable")}</p>}
+          {missing && !groupStatus && <p role="alert" className="text-destructive">{t("pos.optionsUnavailable")}</p>}
           {choices.map(group => (
             <fieldset key={group.id}>
               <legend className="mb-2 w-full">
@@ -114,9 +119,10 @@ export function ModifierDialog({ product, groups, onClose, onConfirm, available,
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button size="lg" className="whitespace-normal" disabled={!valid} onClick={() => { if (valid && quantity) onConfirm(modifiers, quantity); }}>
-            {t(editing ? "common.save" : "pos.addToCart")} <bdi aria-live="polite" className="num">{total != null && Number.isFinite(total) ? money(total) : "—"}</bdi>
-          </Button>
+          {groupStatus === "error" ? <Button onClick={onRetry}>{t("common.retry")}</Button> :
+            <Button size="lg" className="whitespace-normal" disabled={!valid} onClick={() => { if (valid && quantity) onConfirm(modifiers, quantity); }}>
+              {t(editing ? "common.save" : "pos.addToCart")} <bdi aria-live="polite" className="num">{!groupStatus && total != null && Number.isFinite(total) ? money(total) : "—"}</bdi>
+            </Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

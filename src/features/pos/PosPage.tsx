@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +16,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ticketScope } from "@/services/ticketStorage";
-import { scanEvent } from "@/hooks/useScannerGuard";
+import { scanEvent, ScanFeedbackContext } from "@/hooks/useScannerGuard";
 import { measuredUnit, toWesternDigits } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { catalogName, stockLabel } from "@/utils/catalog";
@@ -70,9 +70,10 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const productQuery = useQuery({ queryKey: ["products", "pos", storeId], queryFn: () => api.products.list({ active: "active", till: true }) });
   const products = productQuery.data ?? emptyProducts;
   const catalog = useMemo(() => buildCatalog(products), [products]);
+  const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
   const modifiers = useQuery({
     queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list(),
-    enabled: products.some(p => p.modifierGroupIds.length > 0),
+    enabled: !!modifierProduct?.modifierGroupIds.length || products.some(p => p.modifierGroupIds.length > 0),
   });
   const shift = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current(), staleTime: 0, retry: 1 });
   const session = shift.data;
@@ -83,7 +84,6 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const [activeCategoryId, setCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<TicketChange>();
-  const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
   const [barcodeChoice, setBarcodeChoice] = useState<{ code: string; items: Product[] }>();
   const acceptBarcode = useRef<(item?: Product) => void>();
   const selectBarcode = (item?: Product) => {
@@ -176,7 +176,8 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const busy = restricted || (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
   const discountIssue = invalidDiscount(cart.lines, cart.orderDiscount);
   const refreshingHold = !!cart.snapshot.heldOrderId && productQuery.isFetching;
-  const waitingForOptions = (!modifiers.isSuccess || modifiers.isFetching)
+  const groupStatus = modifiers.isFetching || modifiers.isPending ? "loading" : modifiers.isError ? "error" : undefined;
+  const waitingForOptions = !!groupStatus
     && cart.lines.some(line => catalog.byId.get(line.product.id)?.modifierGroupIds.length);
   const changes = cart.lines.flatMap<TicketChange>(line => {
     const product = catalog.byId.get(line.product.id);
@@ -205,21 +206,23 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
 
   // The scanner can read another label while a required choice is on screen.
   const options = useRef<{ done: Promise<void>; resolve: () => void; code?: string; choseProduct?: boolean }>();
-  const closeOptions = () => {
+  const closeOptions = useCallback(() => {
+    const pending = options.current;
     setEditing(undefined);
     setModifierProduct(null);
     requestAnimationFrame(() => {
-      options.current?.resolve();
+      pending?.resolve();
+      if (pending !== options.current) return;
       options.current = undefined;
       searchInputRef.current?.focus({ preventScroll: true });
     });
-  };
+  }, []);
   const onProductClick = (product: Product, code?: string, choseProduct = false) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
     if (!lineAvailable(product, cart.lines, measuredUnit(product.unit) ? 0.001 : 1)) { toast.error(t("pos.stock.out")); return; }
     if (product.modifierGroupIds.length || measuredUnit(product.unit)) {
-      if (product.modifierGroupIds.length && !modifiers.data) { void modifiers.refetch(); toast.error(t("common.loading")); return; }
+      // Reserve this turn even while the groups load. Only confirmation adds the item.
       let resolve!: () => void;
       const done = new Promise<void>(finish => { resolve = finish; });
       options.current = { done, resolve, code, choseProduct };
@@ -228,24 +231,44 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     }
     cart.addProduct(product, [], 1, code, choseProduct);
   };
+  const warn = useContext(ScanFeedbackContext);
   const scanQueue = useRef(Promise.resolve());
+  const scanSession = ready && !busy && !cart.sessionChanged ? session?.id : undefined;
+  const scanGeneration = useRef(0);
+  // A lookup or queued scan must not outlive an interruption or a change of shift.
+  useLayoutEffect(() => {
+    scanGeneration.current++;
+    if (options.current) closeOptions();
+  }, [scanSession, closeOptions]);
   const active = useRef(true);
   const choose = useRef(onProductClick);
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; options.current?.resolve(); acceptBarcode.current?.(); };
   }, []);
   const handleScanCode = (text: string) => {
     const code = toWesternDigits(text).trim();
-    if (!code || !session || busy) return;
+    if (!code) return;
+    // A keyboard wedge can still send F9 while the product controls are hidden.
+    if (!scanSession) {
+      warn("pos.scan.notReady");
+      return;
+    }
+    const generation = scanGeneration.current;
+    const stillCurrent = () => {
+      if (!active.current) return false;
+      if (generation === scanGeneration.current) return true;
+      warn("pos.scan.notReady");
+      return false;
+    };
     setScans(n => n + 1);
     const matches = catalog.codes.get(code.toLowerCase());
     setSearch("");
     scanQueue.current = scanQueue.current.then(async () => {
       if (options.current) await options.current.done;
-      if (!active.current) return;
+      if (!stillCurrent()) return;
       const candidates = matches ?? (await api.products.matches(code)).filter(p => p.active && p.storeId === storeId);
-      if (!active.current) return;
+      if (!stillCurrent()) return;
       if (!candidates.length) {
         setSearch(code);
         toast.error(t("pos.scan.notFound"));
@@ -257,8 +280,8 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         setBarcodeChoice({ code, items: candidates });
       });
       if (options.current) await options.current.done;
-      if (active.current && item) await choose.current(item, code, candidates.length > 1);
-    }).catch(() => { if (active.current) toast.error(t("common.loadError")); })
+      if (item && stillCurrent()) await choose.current(item, code, candidates.length > 1);
+    }).catch(() => { if (stillCurrent()) toast.error(t("common.loadError")); })
       .finally(() => { if (active.current) setScans(n => n - 1); });
   };
   const scan = useRef(handleScanCode);
@@ -269,7 +292,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   });
   const chooseProduct = useCallback((product: Product) => choose.current(product), []);
   const scanCode = useCallback((code: string) => scan.current(code), []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const receive = (event: Event) => scanCode((event as CustomEvent<string>).detail);
     window.addEventListener(scanEvent, receive);
     return () => window.removeEventListener(scanEvent, receive);
@@ -290,7 +313,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   };
   const focusSearchFromShortcut = () => {
     const input = searchInputRef.current;
-    if (!input || input.disabled || input.readOnly) return;
+    if (!ready || !input || input.disabled || input.readOnly) return;
     // F2 must move the next keystroke out of cash. Only compact tills hide search.
     if (activePane !== "products" && ticketButton.current?.offsetWidth) {
       flushSync(() => setPane("products"));
@@ -336,7 +359,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   }
 
   return (
-    <div ref={canvas} className="pos-canvas">
+    <div ref={canvas} className="pos-canvas" data-scan-ready={!!scanSession}>
       <PosTopBarActions open={!!session} />
       <RecoveryDialog checkout={checkout} />
       {scans > 0 && <div className="sr-only" role="status">{t("pos.scan.lookup")}</div>}
@@ -408,9 +431,11 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         <div className="sr-only" role="status" aria-live="polite">
           {session && session.id === openedId && t("session.opened")}
         </div>
-        <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
-        <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={chooseProduct}
-          onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
+        <div className={ready ? "contents" : "hidden"}>
+          <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
+          <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={chooseProduct}
+            onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
+        </div>
         <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} reviewRequired={reviewRequired} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
@@ -438,7 +463,11 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         </DialogContent>
       </Dialog>}
       {modifierProduct && <ModifierDialog editing={editing?.line} product={modifierProduct} groups={modifiers.data ?? []} onClose={closeOptions}
-        disabled={!!editing && (!canEditOptions || !changes.some(c => c.line === editing.line && c.optionsChanged && c.next.product === modifierProduct))}
+        groupStatus={modifierProduct.modifierGroupIds.length ? groupStatus : undefined}
+        onRetry={() => void modifiers.refetch({ cancelRefetch: false })}
+        disabled={editing
+          ? !canEditOptions || !changes.some(c => c.line === editing.line && c.optionsChanged && c.next.product === modifierProduct)
+          : !scanSession || cart.locked || cart.paidCash || !claims.valid}
         available={!editing && modifierProduct.trackStock ? (Math.round((modifierProduct.stockQty ?? 0) * 1000)
           - cart.lines.reduce((n, line) => line.product.id === modifierProduct.id ? n + Math.round(line.quantity * 1000) : n, 0)) / 1000 : undefined}
         onConfirm={(choices, quantity) => {
@@ -446,6 +475,8 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
             // A new row key keeps later scans from merging into a line with different choices.
             const corrected = { ...editing.next, key: createClientId(), modifiers: choices };
             cart.acceptPrices(cart.lines.map(line => line === editing.line ? corrected : line));
+          } else if (!lineAvailable(catalog.byId.get(modifierProduct.id) ?? modifierProduct, cart.lines, quantity)) {
+            toast.error(t("pos.stock.out"));
           } else cart.addProduct(modifierProduct, choices, quantity, options.current?.code, options.current?.choseProduct);
           closeOptions();
         }} />}
