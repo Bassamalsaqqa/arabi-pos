@@ -1,6 +1,6 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -44,7 +44,7 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-it("keeps 192 Arabic tiles idle during cash entry and still respects payment and stock changes", async () => {
+it("renders only new or changed Arabic tiles and keeps all 192 idle during cash entry", async () => {
   vi.stubGlobal("React", React);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   localStorage.setItem("pos.locale", "ar");
@@ -52,52 +52,90 @@ it("keeps 192 Arabic tiles idle during cash entry and still respects payment and
   const saved = () => readDraft(localStorage.getItem(acceptedKey(ticketScope("shop", "owner"))));
   const tiles = vi.spyOn(catalog, "catalogImage"); // Once per tile, including tiles without images.
   const money = vi.spyOn(i18n, "formatMoney");
-  const tilePrices = () => money.mock.calls.filter(([amount]) => amount === 1234).length;
-  render(<MemoryRouter><QueryClientProvider client={client}><i18n.I18nProvider>
+  const tilePrices = (price = 1234) => money.mock.calls.filter(([amount]) => amount === price).length;
+  const resetWork = () => {
+    tiles.mockClear();
+    money.mockClear();
+  };
+  const { container } = render(<MemoryRouter><QueryClientProvider client={client}><i18n.I18nProvider>
     <TopBarSlotProvider><PosPage /></TopBarSlotProvider>
   </i18n.I18nProvider></QueryClientProvider></MemoryRouter>);
 
-  const more = "عرض المزيد";
-  await waitFor(() => expect(screen.getByText("صنف 0").closest("button")).toBeEnabled());
-  fireEvent.click(screen.getByText(more));
-  fireEvent.click(screen.getByText(more));
-  tiles.mockClear();
-  money.mockClear();
-  fireEvent.click(screen.getByText(more));
-  expect(tiles).toHaveBeenCalledTimes(192);
-  expect(tilePrices()).toBe(191);
-  fireEvent.click(screen.getByText("صنف 0"));
-  const cash = screen.getByLabelText(dictionaries.ar["pos.cashTender"]);
-  const counts: [number, number][] = [];
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  const search = screen.getByLabelText(dictionaries.ar["pos.searchPlaceholder"]);
+  const recent = screen.getByLabelText(dictionaries.ar["pos.recent"]);
+  const lines = screen.getByTestId("ticket-lines");
+  const ticket = within(lines.closest("section")!);
+  const first = await waitFor(() => {
+    const button = within(grid).getByText("صنف 0").closest("button")!;
+    expect(button).toBeEnabled();
+    return button;
+  }, { container: grid });
+  const more = screen.getByText("عرض المزيد", { selector: "button" });
+  fireEvent.click(more);
+  fireEvent.click(more);
+  expect(grid.childElementCount).toBe(144);
+  resetWork();
+  fireEvent.click(more);
+  expect(grid.childElementCount).toBe(192);
+  expect(tiles).toHaveBeenCalledTimes(48);
+  expect(tilePrices()).toBe(48);
+
+  // Pinning changes the order, but only the pinned tile's state changes.
+  const pin = within(grid.children[1] as HTMLElement).getByRole("button", { pressed: false });
+  resetWork();
+  fireEvent.click(pin);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  expect(grid.firstElementChild).toHaveTextContent("صنف 1");
+  expect(tiles.mock.calls.length).toBeLessThanOrEqual(1);
+  expect(tilePrices()).toBeLessThanOrEqual(1);
+
+  resetWork();
+  fireEvent.click(first);
+  expect(lines).toHaveTextContent("صنف 0");
+  expect(tiles).not.toHaveBeenCalled();
+  expect(tilePrices()).toBe(0);
+  const cash = ticket.getByLabelText(dictionaries.ar["pos.cashTender"]);
+  const changeDue = ticket.getByTestId("change-due");
   for (const [value, stored, balance] of [["١", "1", 6], ["١٠", "10", 3], ["١٠٠", "100", 93]] as const) {
-    tiles.mockClear();
-    money.mockClear();
+    resetWork();
     expect(cash).toBeEnabled();
     fireEvent.change(cash, { target: { value } });
-    counts.push([tiles.mock.calls.length, tilePrices()]);
+    expect(tiles).not.toHaveBeenCalled();
+    expect(tilePrices()).toBe(0);
     expect(saved()?.cashText).toBe(stored);
-    expect(screen.getByTestId("change-due").textContent).toBe(i18n.formatMoney(balance, "ILS", "ar"));
+    expect(changeDue.textContent).toBe(i18n.formatMoney(balance, "ILS", "ar"));
   }
-  expect(counts).toEqual([[0, 0], [0, 0], [0, 0]]);
 
-  const lastTile = () => screen.getByText("صنف 191").closest("button");
-  expect(lastTile()).toBeEnabled();
-  fireEvent.click(screen.getByText("صنف 191"));
+  const lastTile = within(grid.lastElementChild as HTMLElement).getByText("صنف 191").closest("button")!;
+  expect(lastTile).toBeEnabled();
+  vi.mocked(toast.error).mockClear();
+  fireEvent.click(lastTile);
   expect(toast.error).toHaveBeenCalledWith(dictionaries.ar["pos.countedPayment"]);
   expect(saved()?.lines).toHaveLength(1);
-  expect(screen.getByTestId("ticket-lines")).not.toHaveTextContent("صنف 191");
+  expect(lines).not.toHaveTextContent("صنف 191");
 
+  resetWork();
   client.setQueryData(["products", "pos", "shop"], products.map(p =>
     p.id === "191" ? { ...p, stockQty: 0, price: 8, barcode: "9292" } : p));
-  await waitFor(() => expect(lastTile()).toBeDisabled());
-  expect(lastTile()?.textContent).toContain(i18n.formatMoney(8, "ILS", "ar"));
+  await waitFor(() => expect(lastTile).toBeDisabled(), { container: lastTile });
+  expect(tiles).toHaveBeenCalledTimes(1);
+  expect(tilePrices()).toBe(0);
+  expect(tilePrices(8)).toBe(1);
+  expect(lastTile.textContent).toContain(i18n.formatMoney(8, "ILS", "ar"));
+  expect(lastTile).toHaveTextContent("9292");
 
   // Enter must resolve the refreshed barcode and pass through the same payment guard.
   vi.mocked(toast.error).mockClear();
-  const search = screen.getByLabelText(dictionaries.ar["pos.searchPlaceholder"]);
   fireEvent.change(search, { target: { value: "٩٢٩٢" } });
   fireEvent.keyDown(search, { key: "Enter" });
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(dictionaries.ar["pos.countedPayment"]));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(dictionaries.ar["pos.countedPayment"]), { container: search });
   expect(search).toHaveValue("");
   expect(saved()?.lines).toHaveLength(1);
+
+  // A cached click handler must retain earlier selections when it updates recents.
+  fireEvent.click(recent);
+  expect(grid.childElementCount).toBe(2);
+  expect(grid.firstElementChild).toHaveTextContent("صنف 191");
+  expect(grid.lastElementChild).toHaveTextContent("صنف 0");
 });

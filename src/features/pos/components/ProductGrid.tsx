@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Barcode, Clock3, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
 import { formatQuantity } from "@/utils/numbers";
 import { Input } from "@/components/ui/input";
@@ -73,11 +73,60 @@ function getStockState(product: Product): { state: StockState; qty?: number } {
   return { state: "in", qty };
 }
 
+interface ProductTileProps extends Pick<ProductGridProps, "money" | "unavailable"> {
+  product: Product;
+  list: boolean;
+  pinned: boolean;
+  onChoose: (product: Product) => void;
+  onTogglePin: (id: string) => void;
+}
+
+const ProductTile = memo(function ProductTile({ product, list, pinned, unavailable, money, onChoose, onTogglePin }: ProductTileProps) {
+  const { t, locale } = useI18n();
+  const name = catalogName(product, locale);
+  const image = catalogImage(product.imageUrl);
+  const stock = getStockState(product);
+  const out = stock.state === "out";
+  const low = stock.state === "low";
+  const stockStatus = out ? t("pos.stock.out") : low ? t("pos.stock.low") + " · " + formatQuantity(stock.qty!, product.unit, locale) : "";
+  return (
+    <div className="relative min-w-0">
+      <button type="button" disabled={unavailable || out} onClick={() => onChoose(product)}
+        className={cn("flex h-full w-full rounded-xl border bg-card text-start enabled:hover:border-primary enabled:hover:bg-primary/[0.035]",
+          list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-36 flex-col items-stretch gap-2 p-3")}
+      >
+        {image && <ProductThumbnail src={image} key={image}
+          className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</div>
+          {(list || image) && <bdi className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{product.sku || product.barcode}</bdi>}
+          {stockStatus && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockStatus}</span>}
+        </div>
+        {!list && !image && <div className="order-first flex min-h-7 flex-wrap items-center gap-x-1 pe-9 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          <bdi>{product.sku || product.barcode}</bdi>
+          {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
+        </div>}
+        <bdi className="num text-lg font-bold text-primary">{money(product.price)}
+          {(product.unit === "kg" || product.unit === "liter") && <small> / {t(product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</small>}
+        </bdi>
+      </button>
+      <button type="button" aria-pressed={pinned} aria-label={t(pinned ? "pos.unpin" : "pos.pin") + " " + stockLabel(name, product)}
+        onClick={() => onTogglePin(product.id)}
+        className={cn("absolute end-0.5 grid size-11 place-items-center rounded-lg text-muted-foreground hover:text-primary",
+          list ? "top-1/2 -translate-y-1/2" : "top-0.5")}>
+        <span className={cn("rounded-md p-1.5", !list && image && "bg-card/95")}>
+          <Star className={cn("size-[18px]", pinned && "fill-current text-primary")} />
+        </span>
+      </button>
+    </div>
+  );
+});
+
 export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products, categoryId, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [view, setView] = useState<"all" | "favorites" | "recent">("all");
-  const [recent, setRecent] = useState<string[]>(() => loadRecent());
+  const [recent, setRecent] = useState(() => ({ ids: loadRecent(), key: "" }));
   const [layout, setLayout] = useState<LayoutMode>(() => {
     try {
       const raw = localStorage.getItem(scopedPreferenceKey(LAYOUT_KEY));
@@ -95,7 +144,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     }
   }, [layout]);
 
-  const togglePin = (id: string) => {
+  const togglePin = useCallback((id: string) => {
     setFavorites((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -103,14 +152,14 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
       saveFavorites(next);
       return next;
     });
-  };
+  }, []);
 
   const orderedProducts = useMemo(() => {
     if (search) return products;
     if (view === "favorites") return products.filter(p => favorites.has(p.id));
     if (view === "recent") {
       const byId = new Map(products.map(p => [p.id, p]));
-      return recent.flatMap(id => byId.get(id) ?? []);
+      return recent.ids.flatMap(id => byId.get(id) ?? []);
     }
     if (!favorites.size) return products;
     return [...products.filter(p => favorites.has(p.id)), ...products.filter(p => !favorites.has(p.id))];
@@ -133,16 +182,23 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     return () => observer.disconnect();
   }, [limit, hasMore]);
 
-  const chooseProduct = (product: Product) => {
-    const next = [product.id, ...recent.filter((id) => id !== product.id)].slice(0, 24);
-    setRecent(next);
+  const chooseProduct = useCallback((product: Product) => {
+    const key = scopedPreferenceKey(RECENT_KEY);
+    setRecent(prev => ({
+      key,
+      ids: [product.id, ...prev.ids.filter(id => id !== product.id)].slice(0, 24),
+    }));
+    onProductClick(product);
+  }, [onProductClick]);
+
+  useEffect(() => {
+    if (!recent.key) return;
     try {
-      localStorage.setItem(scopedPreferenceKey(RECENT_KEY), JSON.stringify(next));
+      localStorage.setItem(recent.key, JSON.stringify(recent.ids));
     } catch {
       /* ignore */
     }
-    onProductClick(product);
-  };
+  }, [recent]);
 
   const list = layout === "list";
   const [scanOpen, setScanOpen] = useState(false);
@@ -184,46 +240,10 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
           {(view !== "all" || search) && <Button variant="outline" onClick={() => { setView("all"); onSearchChange(""); }}>{t("common.all")}</Button>}
         </div>}
         <div className={cn("grid gap-2 pb-2", !list && "till-grid")}>
-          {orderedProducts.slice(0, limit).map(product => {
-            const name = catalogName(product, locale);
-            const image = catalogImage(product.imageUrl);
-            const stock = getStockState(product);
-            const out = stock.state === "out";
-            const low = stock.state === "low";
-            const pinned = favorites.has(product.id);
-            const stockStatus = out ? t("pos.stock.out") : low ? t("pos.stock.low") + " · " + formatQuantity(stock.qty!, product.unit, locale) : "";
-            return (
-              <div key={product.id} className="relative min-w-0">
-                <button type="button" disabled={unavailable || out} onClick={() => chooseProduct(product)}
-                  className={cn("flex h-full w-full rounded-xl border bg-card text-start enabled:hover:border-primary enabled:hover:bg-primary/[0.035]",
-                    list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-36 flex-col items-stretch gap-2 p-3")}
-                >
-                  {image && <ProductThumbnail src={image} key={image}
-                    className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</div>
-                    {(list || image) && <bdi className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{product.sku || product.barcode}</bdi>}
-                    {stockStatus && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockStatus}</span>}
-                  </div>
-                  {!list && !image && <div className="order-first flex min-h-7 flex-wrap items-center gap-x-1 pe-9 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                    <bdi>{product.sku || product.barcode}</bdi>
-                    {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
-                  </div>}
-                  <bdi className="num text-lg font-bold text-primary">{money(product.price)}
-                    {(product.unit === "kg" || product.unit === "liter") && <small> / {t(product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</small>}
-                  </bdi>
-                </button>
-                <button type="button" aria-pressed={pinned} aria-label={t(pinned ? "pos.unpin" : "pos.pin") + " " + stockLabel(name, product)}
-                  onClick={() => togglePin(product.id)}
-                  className={cn("absolute end-0.5 grid size-11 place-items-center rounded-lg text-muted-foreground hover:text-primary",
-                    list ? "top-1/2 -translate-y-1/2" : "top-0.5")}>
-                  <span className={cn("rounded-md p-1.5", !list && image && "bg-card/95")}>
-                    <Star className={cn("size-[18px]", pinned && "fill-current text-primary")} />
-                  </span>
-                </button>
-              </div>
-            );
-          })}
+          {orderedProducts.slice(0, limit).map(product => (
+            <ProductTile key={product.id} product={product} list={list} pinned={favorites.has(product.id)}
+              unavailable={unavailable} money={money} onChoose={chooseProduct} onTogglePin={togglePin} />
+          ))}
         </div>
         {hasMore && <Button ref={next} className="w-full" variant="outline" onClick={() => setLimit(limit + 48)}>{locale === "ar" ? "عرض المزيد" : "Show more"}</Button>}
       </div>
