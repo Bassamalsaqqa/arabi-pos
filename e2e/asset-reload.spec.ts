@@ -1,0 +1,53 @@
+import { expect, test } from "@playwright/test";
+import { base, shop, visit } from "./shop";
+
+const built = process.env.E2E_BUILD === "1" || (!!process.env.CI && process.env.E2E_BUILD !== "0");
+test.skip(!built, "Requires the hashed production assets");
+
+const posAsset = /^http:\/\/127\.0\.0\.1:4173\/assets\/PosPage-[A-Za-z0-9_-]+\.(css|js)$/;
+
+for (const ext of ["css", "js"]) {
+  test(`missing POS ${ext} blocks payment until a fresh Arabic reload`, async ({ request, page }) => {
+    const { session, headers } = await shop(request);
+    const drawer = await request.post(base + "/cash-sessions", {
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 },
+    });
+    expect(drawer.ok()).toBeTruthy();
+
+    let dropped = false;
+    await page.route(url => posAsset.exec(url.href)?.[1] === ext, route => {
+      dropped = true;
+      return route.abort("failed");
+    }, { times: 1 });
+    await visit(page, session.token, "/pos", "ar");
+    await expect.poll(() => dropped).toBe(true);
+    const error = page.getByRole("heading", { name: /تعذر تشغيل التطبيق/ });
+    const till = page.locator(".till-workspace");
+    await expect(error.or(till)).toBeVisible();
+    await expect(page.locator(".till-workspace, #cash-received, .pos-action-primary")).toHaveCount(0);
+    await expect(error).toBeVisible();
+
+    await Promise.all([
+      page.waitForEvent("load"),
+      page.getByRole("button", { name: /إعادة المحاولة/ }).click(),
+    ]);
+    await expect(page).toHaveURL(/\/pos$/);
+    await expect(till).toHaveCSS("display", "grid");
+    await expect(page.locator(".pos-canvas > [role=status]")).toHaveCount(0);
+    await expect(page.locator("[data-barcode]")).toBeEditable();
+    await expect(page.getByRole("button", { name: "إتمام البيع" })).toBeVisible();
+    await expect(error).toHaveCount(0);
+  });
+}
+
+test("anonymous POS redirect and merchant-hinted admin login skip POS assets", async ({ page, request }) => {
+  let hits = 0;
+  page.on("request", req => { if (posAsset.test(req.url())) hits++; });
+  await page.goto("/pos");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.locator("#companyCode")).toBeVisible();
+  const { session } = await shop(request);
+  await visit(page, session.token, "/admin/login", "ar");
+  await expect(page.locator("#email")).toBeVisible();
+  expect(hits).toBe(0);
+});

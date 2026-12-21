@@ -3,6 +3,8 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
+import { runtimeConfig } from "@/config/env";
+import { authTokens } from "@/services/authTokens";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { ThemeProvider } from "@/app/ThemeProvider";
 import { ColorModeProvider } from "@/app/ColorModeProvider";
@@ -16,10 +18,27 @@ import type { AppAbility } from "@/app/abilities";
 import AdminProtectedRoute from "@/features/admin/AdminProtectedRoute";
 import NotFound from "./pages/NotFound";
 
+const loadPosPage = () => import("@/features/pos/PosPage");
+
+function preloadInitialPos() {
+  if (runtimeConfig.apiMode !== "remote" || typeof window === "undefined") return;
+  if (window.location.pathname !== "/pos") return;
+  try {
+    if (authTokens.get("merchant")) return loadPosPage();
+  } catch {
+    // Storage may be blocked. AuthProvider still owns session recovery.
+  }
+}
+
+// Handle early rejection without replacing the promise. The authorized route must
+// surface a failed stylesheet too, since retrying the import alone can skip CSS.
+const initialPos = preloadInitialPos();
+void initialPos?.catch(() => undefined);
+
 const LoginPage = lazy(() => import("@/features/auth/LoginPage"));
 const SelectStorePage = lazy(() => import("@/features/auth/SelectStorePage"));
 const DashboardPage = lazy(() => import("@/features/dashboard/DashboardPage"));
-const PosPage = lazy(() => import("@/features/pos/PosPage"));
+const PosPage = lazy(() => initialPos ?? loadPosPage());
 const OrdersPage = lazy(() => import("@/features/orders/OrdersPage"));
 const CategoriesPage = lazy(() => import("@/features/categories/CategoriesPage"));
 const ProductsPage = lazy(() => import("@/features/products/ProductsPage"));
