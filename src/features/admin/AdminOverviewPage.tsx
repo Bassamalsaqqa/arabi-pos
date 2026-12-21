@@ -1,15 +1,19 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, ChevronRight, Plus, RefreshCw } from "lucide-react";
+import { AlertCircle, ChevronRight, Plus, RefreshCw, X } from "lucide-react";
 import { AccountSummary } from "@/components/AccountSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { searchKey } from "@/utils/searchKey";
 import { api } from "@/services/api";
 import type { FollowUp, PlatformOverview } from "@/types/platform";
 import { AdminShell } from "./AdminShell";
 import { usePlatform } from "./usePlatform";
+
+const initialLimit = 6;
 
 export default function AdminOverviewPage() {
   const { text, day } = usePlatform();
@@ -24,7 +28,7 @@ export default function AdminOverviewPage() {
         <Button asChild><Link to="/admin/tenants?new=1"><Plus />{text("newShop")}</Link></Button>
       </>} />
     {!summary.isSuccess ? <QueryState query={summary} /> : <div className="space-y-6">
-      <Attention rows={summary.data.attention} />
+      <Attention key={summary.data.attention.length > initialLimit ? "searchable" : "short"} rows={summary.data.attention} />
       <Totals data={summary.data} />
     </div>}
   </AdminShell>;
@@ -32,14 +36,38 @@ export default function AdminOverviewPage() {
 
 function Attention({ rows }: { rows: FollowUp[] }) {
   const { text, name, amount, day } = usePlatform();
-  const [limit, setLimit] = useState(6);
+  const input = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(initialLimit);
+  const term = searchKey(search);
+  const matches = term ? rows.filter(row =>
+    searchKey([row.name, row.nameAr, row.companyCode].join(" ")).includes(term)) : rows;
+
+  function updateSearch(value: string) {
+    setSearch(value);
+    setLimit(initialLimit);
+  }
+
   return <section aria-labelledby="follow-up" data-testid="follow-up" className="rounded-xl border bg-card">
-    <header className="flex flex-wrap items-center justify-between gap-x-2 border-b px-4 py-3 sm:px-5 lg:py-1">
-      <h2 id="follow-up" className="text-lg font-semibold">{text("follow")} <span className="num ms-2 text-sm text-muted-foreground">{rows.length}</span></h2>
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5 lg:py-1">
+      <h2 id="follow-up" className="text-lg font-semibold">
+        {text("follow")} <bdi dir="ltr" aria-live="polite" className="num ms-2 text-sm text-muted-foreground">
+          {term ? `${matches.length} / ${rows.length}` : rows.length}
+        </bdi>
+      </h2>
+      {rows.length > initialLimit && <div className="relative w-full sm:ms-auto sm:w-80">
+        <Input ref={input} type="search" autoComplete="off" aria-label={text("billSelect")} placeholder={text("billSelect")}
+          className="placeholder:text-sm [&::-webkit-search-cancel-button]:hidden [&:not(:placeholder-shown)]:pe-11"
+          value={search} onChange={e => updateSearch(e.target.value)} />
+        {search && <Button type="button" variant="ghost" size="icon" className="absolute end-0 top-0 text-muted-foreground"
+          aria-label={text("clearSearch")} onClick={() => { updateSearch(""); input.current?.focus(); }}>
+          <X aria-hidden />
+        </Button>}
+      </div>}
       <Link className="hidden min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline lg:inline-flex" to="/admin/tenants">{text("shops")}</Link>
     </header>
-    {rows.length === 0 ? <p className="p-5 text-sm text-muted-foreground">{text("noAlerts")}</p> : <ul className="divide-y">
-      {rows.slice(0, limit).map(row => {
+    {matches.length === 0 ? <p className="p-5 text-sm text-muted-foreground">{text(term ? "none" : "noAlerts")}</p> : <ul className="divide-y">
+      {matches.slice(0, limit).map(row => {
         const invoice = !!row.oldestDue || row.reasons.includes("invoice_review");
         const tab = invoice ? "invoices" : row.reasons.includes("account_locked") ? "access" : "subscription";
         const due = row.oldestDue || row.deadline;
@@ -65,7 +93,7 @@ function Attention({ rows }: { rows: FollowUp[] }) {
         </li>;
       })}
     </ul>}
-    {rows.length > limit && <Button className="w-full border-t" variant="ghost" onClick={() => setLimit(n => n + 25)}>{text("more")}</Button>}
+    {matches.length > limit && <Button className="w-full border-t" variant="ghost" onClick={() => setLimit(n => n + 25)}>{text("more")}</Button>}
   </section>;
 }
 

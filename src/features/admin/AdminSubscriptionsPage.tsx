@@ -7,7 +7,7 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { normalizeSearch } from "@/features/pos/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { currentTerms, estimated } from "@/utils/billing";
 import { AdminShell } from "./AdminShell";
@@ -29,13 +29,13 @@ export default function AdminSubscriptionsPage() {
   const subs = useQuery(subscriptionsQuery);
   const rows = useMemo(() => {
     const byCompany = new Map(subs.data?.map(sub => [sub.tenantId, sub]));
-    const match = normalizeSearch(search);
+    const match = searchKey(search);
     return (companies.data ?? []).flatMap(tenant => {
       const sub = byCompany.get(tenant.id);
       const plan = plans.data?.find(p => p.id === sub?.planId);
       const assigned = plans.data?.find(p => p.code === tenant.plan);
       if (selectedPlan && assigned?.id !== selectedPlan) return [];
-      if (match && !normalizeSearch([tenant.name, tenant.nameAr, tenant.companyCode, tenant.ownerName, tenant.city].join(" ")).includes(match)) return [];
+      if (match && !searchKey([tenant.name, tenant.nameAr, tenant.companyCode, tenant.ownerName, tenant.city].join(" ")).includes(match)) return [];
       const confirmed = currentTerms(tenant, sub, plan);
       const include = view === "all" || (view === "review" ? !confirmed : view === "estimated" ? estimated(tenant, sub, plan)
         : view === "paused" ? sub?.status === "suspended" : view === sub?.status || view === sub?.access.mode);

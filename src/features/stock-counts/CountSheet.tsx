@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { normalizeSearch } from "@/features/pos/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import { scanEvent } from "@/hooks/useScannerGuard";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
@@ -65,9 +65,9 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
       .catch(() => toast.error(t("common.loadError"))).finally(() => setRefreshing(false));
   };
   const index = useMemo(() => count.items.map(item => ({
-    item, terms: normalizeSearch([item.productName, item.productNameAr, item.barcode, item.sku].join(" ")),
+    item, terms: searchKey([item.productName, item.productNameAr, item.barcode, item.sku].join(" ")),
   })), [count.items]);
-  const needle = normalizeSearch(search);
+  const needle = searchKey(search);
   const filtered = index.filter(({ item, terms }) => (!needle || terms.includes(needle)) &&
     (filter === "all" || (filter === "pending" ? needsCount(item) : filter === "dirty" ? drafts[item.id] : item.variance)));
   const rows = first ? [...filtered.filter(i => i.item.id === first), ...filtered.filter(i => i.item.id !== first)] : filtered;

@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { platformText } from "../src/i18n/platform";
+import type { PlatformOverview } from "../src/types/platform";
 import { capture, platform } from "./platform";
 import { admin, base, shop } from "./shop";
 
@@ -31,28 +33,103 @@ test("admin sign-in separates invalid credentials from connection loss and expir
   await expect(page.getByTestId("billing-totals")).toHaveCount(0);
 });
 
+async function dueCompanyBeyondSix({ get, change }: Awaited<ReturnType<typeof platform>>) {
+  const createDue = async (terms: object) => {
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const companyCode = "follow-" + suffix;
+    const { tenant } = await change("/tenants", {
+      companyCode, name: "Cedar Market " + suffix, nameAr: "أسواق الأرز " + suffix,
+      ownerName: "Shop Owner", ownerUsername: "owner", ownerEmail: companyCode + "@example.test",
+      ownerPassword: "test-register-54321", branchName: "Ramallah", preset: "blank", ...terms,
+    });
+    const sub = await get("/tenants/" + tenant.id + "/subscription");
+    const due = await change("/subscriptions/" + sub.id, {
+      billingStatus: "due", reason: "Check upcoming payment", revision: sub.revision,
+    }, "PATCH");
+    return { tenant, due };
+  };
+
+  // Undated rows without overdue invoices sort last. Trials leave the monthly estimate unchanged.
+  const before: PlatformOverview = await get("/overview");
+  const dated = before.attention.filter(row => row.oldestDue || row.deadline);
+  for (let n = dated.length; n < 6; n++) await createDue({ status: "trial" });
+
+  const plan = await get("/plans/plan_pro");
+  const { tenant, due } = await createDue({ plan: "pro", status: "active", billingInterval: "monthly", rate: plan.monthlyPrice });
+  // A long trial or annual plan can sort after a fresh monthly subscription.
+  const overview: PlatformOverview = await get("/overview");
+  if (overview.attention.slice(0, 6).some(row => row.tenantId === tenant.id)) {
+    const deadline = overview.attention[6]?.deadline;
+    if (!deadline) throw new Error("Expected six other dated follow-ups before extending the test company");
+    // Allow for the conversion from a UTC timestamp to a local-midnight deadline.
+    const after = new Date(Date.parse(deadline) + 2 * 86400000).toISOString().slice(0, 10);
+    await change("/subscriptions/" + due.id + "/extend", {
+      currentPeriodEndsAt: after, revision: due.revision, reason: "Check follow-up beyond the first six",
+    });
+  }
+  return tenant;
+}
+
 for (const locale of ["ar", "en"] as const) {
   test("home leads with company follow-up and separates four amounts · " + locale, async ({ page, request }) => {
-    const { session } = await shop(request);
+    const language = locale === "ar" ? 0 : 1;
     if (locale === "ar") await page.setViewportSize({ width: 360, height: 740 });
-    const { get, change } = await platform(page, request, "/tenants", locale);
-    const sub = await get("/tenants/" + session.tenant.id + "/subscription");
-    await change("/subscriptions/" + sub.id, { billingStatus: "due", reason: "Check upcoming payment", revision: sub.revision }, "PATCH");
+    const api = await platform(page, request, "/tenants", locale);
+    const tenant = await dueCompanyBeyondSix(api);
     await page.goto("/admin");
     const totals = page.getByTestId("billing-totals");
     await expect(totals).toBeVisible({ timeout: 3500 });
-    const overview = await get("/overview");
+    const overview: PlatformOverview = await api.get("/overview");
     const money = new Intl.NumberFormat(locale === "ar" ? "ar-PS" : "en-US", {
       style: "currency", currency: "ILS", numberingSystem: "latn", minimumFractionDigits: 2, maximumFractionDigits: 2,
     });
-    for (const key of ["collected", "monthlyEstimate", "issued", "overdue"]) {
+    for (const key of ["collected", "monthlyEstimate", "issued", "overdue"] as const) {
       await expect(totals.getByTestId(key)).toHaveText(money.format(Number(overview[key])));
     }
     const attention = page.getByTestId("follow-up");
-    await expect(attention).toContainText(session.tenant.companyCode);
+    const rows = attention.getByRole("listitem");
+    const target = attention.getByRole("link").filter({ hasText: tenant.companyCode });
+    const more = attention.getByRole("button", { name: platformText.more[language], exact: true });
+    const search = attention.getByRole("searchbox", { name: platformText.billSelect[language], exact: true });
+    const findTarget = async (query: string) => {
+      await search.fill(query);
+      await expect(rows).toHaveCount(1);
+      await expect(target).toContainText(locale === "ar" ? tenant.nameAr : tenant.name);
+      await expect(more).toHaveCount(0);
+    };
+    expect(overview.attention.findIndex(row => row.tenantId === tenant.id)).toBeGreaterThanOrEqual(6);
+    await expect(rows).toHaveCount(6);
+    await expect(target).toHaveCount(0);
+    await expect(search).toBeVisible();
+    await findTarget(tenant.name.toLowerCase());
+    await search.clear();
+    await expect(rows).toHaveCount(6);
+    await more.click();
+    await expect(rows.nth(6)).toContainText(overview.attention[6].companyCode);
+    await capture(page, "platform-home-expanded-" + locale);
+
+    await search.fill("missing-" + crypto.randomUUID());
+    await expect(attention.getByText(platformText.none[language], { exact: true })).toBeVisible();
+    await expect(rows).toHaveCount(0);
+    await expect(more).toHaveCount(0);
+    await attention.getByRole("button", { name: platformText.clearSearch[language], exact: true }).click();
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await expect(rows).toHaveCount(6);
+    await expect(more).toBeVisible();
+    await expect(target).toHaveCount(0);
+
+    await findTarget(tenant.nameAr.replaceAll("أ", "ا"));
+    await search.clear();
+    await expect(target).toHaveCount(0);
+    await findTarget("  " + tenant.companyCode.toUpperCase() + "  ");
+    await expect(attention).toContainText(tenant.companyCode);
     await capture(page, "platform-home-" + locale);
-    await attention.getByRole("link").filter({ hasText: session.tenant.companyCode }).click();
-    await expect(page).toHaveURL(new RegExp("tenant=" + session.tenant.id));
+    await target.click();
+    await expect(page).toHaveURL(url => url.pathname === "/admin/tenants"
+      && url.searchParams.get("tenant") === tenant.id && url.searchParams.get("tab") === "subscription");
+    await expect(page.getByTestId("company-info")).toContainText(tenant.companyCode);
+    await expect(page.getByTestId("subscription-actions")).toBeVisible();
   });
 }
 

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { normalizeSearch } from "@/features/pos/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { StockCount } from "@/types";
@@ -25,7 +25,8 @@ export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) 
   const [ids, setIds] = useState<string[]>([]);
   const title = t(`count.${type}`) + " · " + storeDay(store?.settings?.localization.timezone);
   const query = useQuery({ queryKey: ["products", "stock-counts", store?.id], queryFn: () => api.products.list({ active: "active", till: true }), enabled: type === "cycle" });
-  const matching = query.data?.filter(p => p.trackStock && normalizeSearch([p.name, p.nameAr, p.sku, p.barcode].join(" ")).includes(normalizeSearch(search))) ?? [];
+  const needle = searchKey(search);
+  const matching = query.data?.filter(p => p.trackStock && (!needle || searchKey([p.name, p.nameAr, p.sku, p.barcode].join(" ")).includes(needle))) ?? [];
   const start = useMutation({
     mutationFn: () => api.stockCounts.create({ name: name.trim() || title, type, notes: note.trim() || undefined,
       productIds: type === "cycle" ? ids : undefined }),

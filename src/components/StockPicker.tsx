@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, ScanBarcode } from "lucide-react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { scanEvent } from "@/hooks/useScannerGuard";
-import { normalizeSearch } from "@/features/pos/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import type { Product } from "@/types";
 import { catalogName, stockCodes } from "@/utils/catalog";
 import { formatQuantity, toWesternDigits } from "@/utils/numbers";
@@ -16,10 +16,10 @@ export function StockPicker({ products, chosen, onPick }: {
   const input = useRef<HTMLInputElement>(null);
   const choices = useMemo(() => products.filter(p => p.active && p.trackStock).map(p => ({
     product: p, label: catalogName(p, locale),
-    terms: normalizeSearch([p.name, p.nameAr, p.barcode, p.sku].join(" ")),
+    terms: searchKey([p.name, p.nameAr, p.barcode, p.sku].join(" ")),
     codes: [p.barcode, p.sku].flatMap(code => code ? [toWesternDigits(code).trim().toLowerCase()] : []),
   })), [products, locale]);
-  const needle = normalizeSearch(search);
+  const needle = searchKey(search);
   const used = new Set(chosen);
   const results = needle ? choices.filter(row => !used.has(row.product.id) && row.terms.includes(needle)).slice(0, 12) : [];
   function add(product: Product) {

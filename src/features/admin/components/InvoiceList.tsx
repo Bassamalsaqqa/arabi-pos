@@ -7,7 +7,7 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { normalizeSearch } from "@/features/pos/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import { api } from "@/services/api";
 import type { PlatformInvoice, Tenant } from "@/types";
 import { needsInvoiceReview } from "@/utils/billing";
@@ -43,12 +43,12 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
   const list = useQuery({ queryKey: ["admin", "invoices", tenant?.id], queryFn: () => api.platform.listInvoices(tenant?.id), staleTime: 0 });
   const shops = useMemo(() => new Map(companies.map(shop => [shop.id, shop])), [companies]);
   const results = useMemo(() => {
-    const match = normalizeSearch(search);
+    const match = searchKey(search);
     return list.data?.filter(row => {
       if (!include(row, view)) return false;
       if (!match) return true;
       const shop = shops.get(row.tenantId);
-      return normalizeSearch([row.invoiceNumber, shop?.name, shop?.nameAr, shop?.companyCode].join(" ")).includes(match);
+      return searchKey([row.invoiceNumber, shop?.name, shop?.nameAr, shop?.companyCode].join(" ")).includes(match);
     });
   }, [list.data, search, shops, view]);
 

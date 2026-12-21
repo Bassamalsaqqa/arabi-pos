@@ -7,7 +7,7 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { normalizeSearch } from "@/features/pos/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { AdminShell } from "./AdminShell";
 import { Company } from "./components/Company";
@@ -32,9 +32,9 @@ function CompanyList() {
   const [plan, setPlan] = useState("");
   const [limit, setLimit] = useState(40);
   const rows = useMemo(() => {
-    const match = normalizeSearch(search);
+    const match = searchKey(search);
     return companies.data?.filter(c => (!plan || plan === c.plan) && (!status || status === c.status)
-      && (!match || normalizeSearch([c.companyCode, c.name, c.nameAr, c.city, c.ownerName, c.ownerEmail].join(" ")).includes(match))) ?? [];
+      && (!match || searchKey([c.companyCode, c.name, c.nameAr, c.city, c.ownerName, c.ownerEmail].join(" ")).includes(match))) ?? [];
   }, [companies.data, plan, status, search]);
   return <>
     <PageHeader title={text("shops")} divider={false} actions={

@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { normalizeSearch } from "@/features/pos/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { api } from "@/services/api";
 import type { PlanDefinition, Subscription, Tenant } from "@/types";
@@ -23,9 +23,9 @@ function CompanyPicker({ companies, value, pick, fixed }: {
 }) {
   const { name, text } = usePlatform();
   const [search, setSearch] = useState("");
-  const term = normalizeSearch(search);
+  const term = searchKey(search);
   const options = term ? companies.filter(c =>
-    normalizeSearch([c.name, c.nameAr, c.companyCode].join(" ")).includes(term)) : companies;
+    searchKey([c.name, c.nameAr, c.companyCode].join(" ")).includes(term)) : companies;
   return <div className="grid gap-3">
     {!fixed && companies.length > 20 && <Field type="search" id="companyFilter" label={text("billSelect")}
       value={search} onChange={e => {

@@ -1,12 +1,9 @@
 import { allowedChoices } from "@/utils/modifierLimits";
 import type { ModifierGroup, OrderItemModifier, Product } from "@/types";
 import { fitsUnit, toWesternDigits } from "@/utils/numbers";
+import { searchKey } from "@/utils/searchKey";
 import type { CartLine } from "../types";
 import { cents } from "./cart";
-
-export function normalizeSearch(value: string) {
-  return toWesternDigits(value).trim().toLowerCase().replace(/\u0640|[\u064b-\u065f]/g, "").replace(/[إأآ]/g, "ا");
-}
 
 export function buildCatalog(products: Product[]) {
   const codes = new Map<string, Product[]>();
@@ -14,7 +11,7 @@ export function buildCatalog(products: Product[]) {
   const search = new Map<string, string>();
   for (const product of products) {
     byId.set(product.id, product);
-    search.set(product.id, normalizeSearch([product.name, product.nameAr, product.barcode, product.sku].join(" ")));
+    search.set(product.id, searchKey([product.name, product.nameAr, product.barcode, product.sku].join(" ")));
     for (const code of [product.sku, product.barcode]) {
       if (!code?.trim()) continue;
       const key = toWesternDigits(code).trim().toLowerCase();

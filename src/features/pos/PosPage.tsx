@@ -20,6 +20,7 @@ import { scanEvent } from "@/hooks/useScannerGuard";
 import { measuredUnit, toWesternDigits } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { catalogName, stockLabel } from "@/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import type { Order, Product } from "@/types";
 import { CartPanel } from "./components/CartPanel";
 import { CategoryRail } from "./components/CategoryRail";
@@ -36,7 +37,7 @@ import { usePosShortcuts } from "./hooks/usePosShortcuts";
 import { useDiscountApproval } from "./hooks/useDiscountApproval";
 import { invalidDiscount } from "./utils/cart";
 import { TicketChanges, type TicketChange } from "./components/TicketChanges";
-import { buildCatalog, lineAvailable, normalizeSearch, reviewLine, reviewModifiers } from "./utils/catalog";
+import { buildCatalog, lineAvailable, reviewLine, reviewModifiers } from "./utils/catalog";
 import "./till.css";
 
 export default function PosPage() {
@@ -167,7 +168,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   });
 
   const filteredProducts = useMemo(() => {
-    const term = normalizeSearch(search);
+    const term = searchKey(search);
     if (term) return products.filter(p => catalog.search.get(p.id)?.includes(term));
     return activeCategoryId ? products.filter(p => p.categoryId === activeCategoryId) : products;
   }, [products, catalog, activeCategoryId, search]);

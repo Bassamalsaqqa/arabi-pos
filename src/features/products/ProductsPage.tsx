@@ -8,12 +8,13 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { buildCatalog, normalizeSearch } from "@/features/pos/utils/catalog";
+import { buildCatalog } from "@/features/pos/utils/catalog";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { Product } from "@/types";
 import { catalogName } from "@/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import { CatalogTools } from "./components/CatalogTools";
 import { ProductDialog } from "./components/ProductDialog";
 import { ConfirmProductAction, ProductRow, type ProductAction } from "./components/ProductRow";
@@ -43,7 +44,7 @@ export default function ProductsPage() {
   const byId = useMemo(() => new Map(categories.data?.map(c => [c.id, c])), [categories.data]);
   const lookup = useMemo(() => buildCatalog(products.data ?? []), [products.data]);
   const filtered = useMemo(() => {
-    const needle = normalizeSearch(search);
+    const needle = searchKey(search);
     return (products.data ?? []).filter(p => (!itemId || p.id === itemId) &&
       (!category || p.categoryId === category) && (limited ? p.active : status === "all" || p.active === (status === "active")) &&
       (!limited || (p.trackStock && p.stockQty != null && p.lowStockThreshold != null && p.stockQty <= p.lowStockThreshold)) &&

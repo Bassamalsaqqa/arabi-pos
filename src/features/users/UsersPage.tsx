@@ -8,7 +8,7 @@ import { QueryState } from "@/components/QueryState";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { normalizeSearch } from "@/features/pos/utils/catalog";
+import { searchKey } from "@/utils/searchKey";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { Register, RoleCapabilities, User } from "@/types";
@@ -33,8 +33,8 @@ export default function UsersPage() {
   const devices = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, enabled: section === "devices" });
   const roles = useQuery({ queryKey: ["role-capabilities"], queryFn: api.store.getRoleCapabilities, enabled: section === "roles" });
   const current = { people, devices, roles }[section];
-  const needle = normalizeSearch(search);
-  const filtered = (people.data ?? []).filter(person => !needle || normalizeSearch(person.name + " " + person.username).includes(needle));
+  const needle = searchKey(search);
+  const filtered = (people.data ?? []).filter(person => !needle || searchKey(person.name + " " + person.username).includes(needle));
   const saved = (id: string) => {
     const personal = member ? id === user?.id : id === register?.id;
     for (const key of member ? ["users", "staff"] : ["registers"]) void qc.invalidateQueries({ queryKey: [key] });

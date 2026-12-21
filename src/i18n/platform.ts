@@ -300,6 +300,7 @@ export const platformText = {
   "paymentLink": ["تغيّرت الدفعة المرتبطة. راجع الفاتورة الأصلية.", "The linked payment changed. Review the original invoice."],
   "priorAmount": ["المبلغ السابق", "Prior amount"],
   "linkPayment": ["أُعيد ربط الدفعة الأصلية", "Original payment reapplied"],
+  "clearSearch": ["مسح البحث", "Clear search"],
   "billSelect": ["ابحث عن الشركة باسمها أو كودها", "Find a company by name or code"],
   "serviceHint": ["تنتهي الفترة مع بداية هذا اليوم بتوقيت فلسطين. لا تغيّر الفاتورة مدة الاشتراك.", "The period ends at the start of this day in Palestine. Billing leaves the subscription dates unchanged."],
   "tenant.created": ["إنشاء شركة", "Company created"],
