@@ -40,14 +40,23 @@ import "./till.css";
 
 export default function PosPage() {
   const { user, selectedStore, register } = useAuth();
+  // Choosing a register during opening remounts the keyed till before the response arrives.
+  const [openedId, setOpenedId] = useState<string>();
   if (!user || !selectedStore) return null;
   const scope = ticketScope(selectedStore.id, user.id, register?.id);
-  return <Till key={scope} scope={scope} userId={user.id} storeId={selectedStore.id} />;
+  return <Till key={scope} scope={scope} userId={user.id} storeId={selectedStore.id}
+    openedId={openedId} onOpened={setOpenedId} />;
 }
 
 const emptyProducts: Product[] = [];
 
-function Till({ scope, storeId, userId }: { scope: string; storeId: string; userId: string }) {
+function Till({ scope, storeId, userId, openedId, onOpened }: {
+  scope: string;
+  storeId: string;
+  userId: string;
+  openedId?: string;
+  onOpened: (id: string) => void;
+}) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const navigate = useNavigate();
@@ -146,7 +155,8 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     onSuccess: opened => {
       qc.setQueryData(["session", "current"], opened.status === "open" ? opened : null);
       void qc.invalidateQueries({ queryKey: ["session"] });
-      toast.success(t(opened.status === "open" ? "session.opened" : "session.closed"));
+      if (opened.status === "open") onOpened(opened.id);
+      else toast.success(t("session.closed"));
     },
     onError: () => {
       void qc.invalidateQueries({ queryKey: ["session"] });
@@ -378,6 +388,9 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
           else if (event.target.closest(".till-ticket")) setPane("ticket");
           else setPane("products");
         }}>
+        <div className="sr-only" role="status" aria-live="polite">
+          {session && session.id === openedId && t("session.opened")}
+        </div>
         <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
         <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
           onScanCode={handleScanCode} searchInputRef={searchInputRef} money={money} />

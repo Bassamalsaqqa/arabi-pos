@@ -19,6 +19,28 @@ test("Arabic counter · type 1.05, return the discounted 0.90 sale to stock and 
     expect(response.ok(), await response.text()).toBeTruthy();
     return (await response.json()).data;
   };
+  // Snapshot immediately. A retrying assertion could pass after the toast expires.
+  const successToasts = page.locator('[data-sonner-toast][data-type="success"]');
+  const expectUnobstructed = async (button: Locator) => {
+    expect(await successToasts.count()).toBe(0);
+    expect(await button.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+  };
+  const expectReceipt = async (title: string) => {
+    const dialog = page.getByRole("dialog", { name: title, exact: true });
+    await expect(dialog).toBeVisible();
+    const close = dialog.locator("[data-popup-close]");
+    await expect(close).toHaveAccessibleName("إغلاق");
+    await expectUnobstructed(close);
+    const desktop = page.viewportSize();
+    if (desktop) {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await expectUnobstructed(close);
+      await page.setViewportSize(desktop);
+    }
+  };
   const register = await api("/registers", { name: "الواجهة", code: "FRONT" });
   const sku = "TRANSFER-ACCEPT-001";
   const product = await api("/products", {
@@ -32,9 +54,13 @@ test("Arabic counter · type 1.05, return the discounted 0.90 sale to stock and 
   await page.locator("#opening-float").fill("٠٫٠٠");
   const drawer = await clickForPost(page.getByRole("button", { name: "فتح جلسة صندوق" }), "/cash-sessions");
   expect(drawer.openingFloat).toBe(0);
+  await expect(page.getByRole("status").filter({ hasText: "تم فتح الجلسة" })).toHaveAttribute("aria-live", "polite");
+  expect(await successToasts.count()).toBe(0);
   const stats = () => api("/cash-sessions/" + drawer.id + "/stats");
   await page.getByRole("button", { name: /^مياه معدنية/ }).click();
-  await page.locator(".till-head").getByRole("button", { name: "خصم", exact: true }).click();
+  const discount = page.locator(".till-head").getByRole("button", { name: "خصم", exact: true });
+  await expectUnobstructed(discount);
+  await discount.click();
   await page.locator("#controlled-discount-value").fill("٠٫١٠");
   await page.getByRole("button", { name: "تطبيق الخصم" }).click();
   await expect(page.locator(".till-amounts > div").filter({ hasText: "المطلوب" })).toContainText("0.90");
@@ -53,6 +79,7 @@ test("Arabic counter · type 1.05, return the discounted 0.90 sale to stock and 
     registerId: register.id, cashSessionId: drawer.id, subtotal: 1, orderDiscount: { type: "fixed", value: 0.1 }, total: 0.9,
     payments: [{ method: "cash", amount: 0.9, tenderedAmount: 1.05, changeAmount: 0.15 }],
   });
+  await expectReceipt("تمّ البيع");
   const paper = page.locator("[data-receipt]");
   const total = paper.locator("dl > div").filter({ has: page.getByText("الإجمالي", { exact: true }) }).locator("dd");
   await expect(paper).toContainText(sale.receiptNumber);
@@ -77,6 +104,8 @@ test("Arabic counter · type 1.05, return the discounted 0.90 sale to stock and 
     refundOfOrderId: sale.id, total: -0.9, items: [{ returnDisposition: "restock", quantity: -1 }],
     payments: [{ method: "cash", amount: -0.9 }],
   });
+  await expectReceipt("تم تسجيل المرتجع");
+  await expect(paper.getByText("إيصال مرتجع", { exact: true })).toBeVisible();
   await expect(paper).toContainText(refund.receiptNumber);
   await expect(paper).toContainText(sale.receiptNumber);
   await expect(total).toBeVisible();

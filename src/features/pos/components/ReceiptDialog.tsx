@@ -42,10 +42,13 @@ export function ReceiptDialog({ order, originalReceiptNumber, onClose, autoPrint
         onChange={event => setReasonNote(event.target.value)} maxLength={500} placeholder={t("receipt.reprintNote")} />}
     </>
   );
+  const title = isReprint
+    ? t(order.refundOfOrderId ? "receipt.refundTitle" : "receipt.title")
+    : t(order.refundOfOrderId ? "orders.refundDialog.successful" : "pos.saleCompleted");
   return (
-    <ReceiptPreview title={t(order.refundOfOrderId ? "receipt.refundTitle" : isReprint ? "receipt.title" : "pos.saleCompleted")} onClose={onClose}
+    <ReceiptPreview title={title} onClose={onClose}
       printer={printer} recordCopy={record} ready={canPrint} controls={controls}>
-      <Receipt titleInDialog={!!order.refundOfOrderId || isReprint} isReprint={printer.duplicate} ref={printer.ref} order={order} originalReceiptNumber={originalReceiptNumber} />
+      <Receipt titleInDialog={isReprint} isReprint={printer.duplicate} ref={printer.ref} order={order} originalReceiptNumber={originalReceiptNumber} />
     </ReceiptPreview>
   );
 }

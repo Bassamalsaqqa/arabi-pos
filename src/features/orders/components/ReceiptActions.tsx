@@ -102,7 +102,6 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
         toast.success(t("orders.void.success"));
         onClose();
       } else {
-        toast.success(t("orders.refundDialog.successful"));
         setRefund(document);
       }
     },
