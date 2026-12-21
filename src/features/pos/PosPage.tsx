@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReceiptText, Wallet, PauseCircle } from "lucide-react";
@@ -83,12 +83,36 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   };
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const [scans, setScans] = useState(0);
-  const [ticketOpen, setTicketOpen] = useState(false);
+  const [pane, setPane] = useState<"products" | "ticket" | "pay">("products");
+  const [separatePayment, setSeparatePayment] = useState(false);
+  const activePane = pane === "pay" && !separatePayment ? "ticket" : pane;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const ticketButton = useRef<HTMLButtonElement>(null);
+  const payButton = useRef<HTMLButtonElement>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const till = canvas.current;
+    const pay = payButton.current;
+    if (!till || !pay) return;
+    // Some soft keyboards resize only the visual viewport. Leave pinch zoom alone.
+    const viewport = window.visualViewport;
+    const fit = () => {
+      till.style.maxHeight = viewport && viewport.scale === 1 && viewport.height < window.innerHeight
+        ? `calc(100% - ${window.innerHeight - viewport.height}px)` : "";
+      setSeparatePayment(pay.offsetWidth > 0);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(pay);
+    viewport?.addEventListener("resize", fit);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener("resize", fit);
+    };
+  }, [restricted]);
   const cart = usePosCart(scope, session?.id, store?.settings?.payments);
   const focusSearch = () => {
-    setTicketOpen(false);
+    setPane("products");
     requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
   };
   const checkout = usePosCheckout(scope, userId, session?.id, (order, clear) => {
@@ -98,7 +122,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
       focusSearch();
     }
     if (clear) cart.clearCart();
-    setTicketOpen(false);
+    setPane("products");
   }, cart.clearCart);
 
   const hold = useHoldTicket(scope, cart, focusSearch);
@@ -109,7 +133,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     // Another register may have changed the product links or the rules during the hold.
     void qc.invalidateQueries({ queryKey: ["products", "pos", storeId] });
     void qc.invalidateQueries({ queryKey: ["modifierGroups"] });
-    setTicketOpen(true);
+    setPane("ticket");
   }, () => {
     cart.clearCart();
     checkout.dismissReview();
@@ -243,10 +267,16 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
     if (cart.lines.length) { toast.error(t("pos.existingDraft")); return; }
     if (!busy) claims.setOpen(true);
   };
+  const openPayment = () => {
+    setPane("pay");
+    payButton.current?.focus({ preventScroll: true });
+  };
   usePosShortcuts({
     focusSearch, openHeldOrders: openHeld, clearSearch: () => setSearch(""),
+    openPaymentFromSearch: separatePayment && activePane === "products" ? openPayment : undefined,
     completeSale: () => {
-      if (ticketButton.current?.offsetWidth && !ticketOpen) setTicketOpen(true);
+      if (payButton.current?.offsetWidth && activePane !== "pay") openPayment();
+      else if (ticketButton.current?.offsetWidth && activePane === "products") setPane("ticket");
       else requestComplete();
     },
   });
@@ -279,7 +309,7 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
   }
 
   return (
-    <div className="pos-canvas">
+    <div ref={canvas} className="pos-canvas">
       <PosTopBarActions open={!!session} />
       <RecoveryDialog checkout={checkout} />
       {scans > 0 && <div className="sr-only" role="status">{t("pos.scan.lookup")}</div>}
@@ -333,16 +363,25 @@ function Till({ scope, storeId, userId }: { scope: string; storeId: string; user
           checkout.dismissReview();
         }} />}
       <div className="till-switch" role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
-        <button type="button" aria-pressed={!ticketOpen} onClick={focusSearch}>{t("nav.products")}</button>
-        <button type="button" ref={ticketButton} aria-pressed={ticketOpen} onClick={() => setTicketOpen(true)} data-testid="show-ticket">
+        <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch}>{t("nav.products")}</button>
+        <button type="button" ref={ticketButton} aria-pressed={activePane === "ticket"} onClick={() => setPane("ticket")} data-testid="show-ticket">
           {locale === "ar" ? "الفاتورة" : "Ticket"} ({cart.lines.length}) · <bdi>{money(cart.total)}</bdi>
         </button>
+        <button type="button" ref={payButton} className="till-pay" data-testid="show-pay"
+          aria-pressed={activePane === "pay"} onClick={openPayment}>{locale === "ar" ? "الدفع" : "Pay"}</button>
       </div>
-      <div className="till-workspace" data-pane={ticketOpen ? "ticket" : "products"}>
+      <div className="till-workspace" data-pane={activePane} data-separate={separatePayment}
+        onFocusCapture={event => {
+          // Remember which part of a combined ticket to keep when the keyboard opens.
+          if (!event.currentTarget.contains(event.target)) return;
+          if (event.target.closest(".till-payment")) setPane("pay");
+          else if (event.target.closest(".till-ticket")) setPane("ticket");
+          else setPane("products");
+        }}>
         <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
-        <ProductGrid unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
+        <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
           onScanCode={handleScanCode} searchInputRef={searchInputRef} money={money} />
-        <CartPanel cart={{ ...cart, canComplete }} reviewRequired={reviewRequired} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
+        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} reviewRequired={reviewRequired} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
             if (approval.required) approval.request("hold");

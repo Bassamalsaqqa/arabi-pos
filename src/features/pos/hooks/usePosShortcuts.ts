@@ -3,6 +3,7 @@ import { useEffect } from "react";
 interface PosShortcutActions {
   focusSearch: () => void;
   openHeldOrders: () => void;
+  openPaymentFromSearch?: () => void;
   completeSale: () => void;
   clearSearch: () => void;
 }
@@ -22,6 +23,11 @@ export function usePosShortcuts(actions: PosShortcutActions): void {
       if (event.key === "F2") {
         event.preventDefault();
         actions.focusSearch();
+        return;
+      }
+      if (event.key === "F8" && actions.openPaymentFromSearch && event.target instanceof HTMLInputElement && event.target.matches(".till-products [data-barcode]")) {
+        event.preventDefault();
+        actions.openPaymentFromSearch();
         return;
       }
       if (isEditableShortcutTarget(event.target) && !(event.key === "F8" && event.target instanceof HTMLElement && event.target.id === "cash-received")) return;

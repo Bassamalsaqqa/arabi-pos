@@ -87,7 +87,7 @@ export function CustomerPicker({ customer, onChange, locked }: {
             </span>
             <CustomerCode id={c.id} />
           </button>)}
-          {!query.data.rows.length && <p role="status" className="p-2 text-sm">{t("common.empty")}</p>}
+          {!query.data.rows.length && <p role="status" className="p-2 text-sm">{t(search ? "debts.noMatch" : "debts.emptyCustomers")}</p>}
         </div>}
       {search === term && (cursor || next) && <div className="flex justify-between gap-2">
         <Button type="button" variant="outline" disabled={!cursor} onClick={() => setCursors(cursors.slice(0, -1))}>

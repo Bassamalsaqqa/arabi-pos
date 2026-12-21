@@ -9,9 +9,10 @@ import { cn } from "@/lib/utils";
 import type { Product } from "@/types";
 import { BarcodeScanDialog } from "./BarcodeScanDialog";
 import { scopedPreferenceKey } from "@/services/preferences";
-import { catalogImage, catalogName } from "@/utils/catalog";
+import { catalogImage, catalogName, stockLabel } from "@/utils/catalog";
 
 interface ProductGridProps {
+  catalogReady: boolean;
   products: Product[];
   categoryId?: string | null;
   search: string;
@@ -72,7 +73,7 @@ function getStockState(product: Product): { state: StockState; qty?: number } {
   return { state: "in", qty };
 }
 
-export function ProductGrid({ unavailable, products, categoryId, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
+export function ProductGrid({ catalogReady, unavailable, products, categoryId, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [view, setView] = useState<"all" | "favorites" | "recent">("all");
@@ -148,7 +149,7 @@ export function ProductGrid({ unavailable, products, categoryId, search, onSearc
 
   return (
     <section className="till-products flex flex-col min-w-0 min-h-0 gap-2">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="till-search flex flex-wrap items-center gap-2">
         <div className="relative flex-1 basis-60">
           <ScanLine className="pointer-events-none absolute start-3 top-3.5 size-5 text-primary" />
           <Input data-barcode="" ref={searchInputRef} value={search} onChange={e => onSearchChange(e.target.value)}
@@ -177,9 +178,9 @@ export function ProductGrid({ unavailable, products, categoryId, search, onSearc
         </div>
       </div>
       <div ref={pane} className="scroll-soft min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {!orderedProducts.length && <div className="flex flex-col items-center gap-3 rounded-xl border bg-card p-8 text-center">
+        {catalogReady && !orderedProducts.length && <div className="flex flex-col items-center gap-3 rounded-xl border bg-card p-8 text-center">
           <Search className="size-6 text-muted-foreground" />
-          <p>{t("common.empty")}</p>
+          <p>{t(search.trim() || categoryId || view !== "all" ? "catalog.none" : "pos.emptyProducts")}</p>
           {(view !== "all" || search) && <Button variant="outline" onClick={() => { setView("all"); onSearchChange(""); }}>{t("common.all")}</Button>}
         </div>}
         <div className={cn("grid gap-2 pb-2", !list && "till-grid")}>
@@ -190,7 +191,7 @@ export function ProductGrid({ unavailable, products, categoryId, search, onSearc
             const out = stock.state === "out";
             const low = stock.state === "low";
             const pinned = favorites.has(product.id);
-            const stockLabel = out ? t("pos.stock.out") : low ? t("pos.stock.low") + " · " + formatQuantity(stock.qty!, product.unit, locale) : "";
+            const stockStatus = out ? t("pos.stock.out") : low ? t("pos.stock.low") + " · " + formatQuantity(stock.qty!, product.unit, locale) : "";
             return (
               <div key={product.id} className="relative min-w-0">
                 <button type="button" disabled={unavailable || out} onClick={() => chooseProduct(product)}
@@ -201,18 +202,18 @@ export function ProductGrid({ unavailable, products, categoryId, search, onSearc
                     className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</div>
-                    {(list || image) && <bdi className="block truncate text-sm text-muted-foreground">{product.sku || product.barcode}</bdi>}
-                    {stockLabel && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockLabel}</span>}
+                    {(list || image) && <bdi className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{product.sku || product.barcode}</bdi>}
+                    {stockStatus && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockStatus}</span>}
                   </div>
-                  {!list && !image && <div className="order-first flex min-h-7 items-center gap-1 pe-9 text-sm text-muted-foreground">
-                    <bdi className="truncate">{product.sku || product.barcode}</bdi>
+                  {!list && !image && <div className="order-first flex min-h-7 flex-wrap items-center gap-x-1 pe-9 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                    <bdi>{product.sku || product.barcode}</bdi>
                     {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
                   </div>}
                   <bdi className="num text-lg font-bold text-primary">{money(product.price)}
                     {(product.unit === "kg" || product.unit === "liter") && <small> / {t(product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</small>}
                   </bdi>
                 </button>
-                <button type="button" aria-pressed={pinned} aria-label={t(pinned ? "pos.unpin" : "pos.pin") + " " + name}
+                <button type="button" aria-pressed={pinned} aria-label={t(pinned ? "pos.unpin" : "pos.pin") + " " + stockLabel(name, product)}
                   onClick={() => togglePin(product.id)}
                   className={cn("absolute end-0.5 grid size-11 place-items-center rounded-lg text-muted-foreground hover:text-primary",
                     list ? "top-1/2 -translate-y-1/2" : "top-0.5")}>

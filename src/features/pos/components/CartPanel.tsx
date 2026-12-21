@@ -19,6 +19,7 @@ import { CustomerCode, TicketAccountWarning } from "./CustomerPicker";
 import { PaymentDialog } from "./PaymentDialog";
 
 interface CartPanelProps {
+  storeReady: boolean;
   cart: PosCart;
   busy: boolean;
   acceptTender: boolean;
@@ -32,7 +33,7 @@ interface CartPanelProps {
   onComplete: () => void;
 }
 
-export function CartPanel({ cart, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "cash" | "payment" | "note" | "quantity" | "discount">();
@@ -154,7 +155,7 @@ export function CartPanel({ cart, busy, acceptTender, reviewRequired, cardApprov
           </div>
         </div>
         {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
-        {disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
+        {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
         {(hasCash || cart.paidCash) && cart.remainingDue > 0 && <>
           <div className="till-cash">
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
@@ -175,7 +176,7 @@ export function CartPanel({ cart, busy, acceptTender, reviewRequired, cardApprov
               </button>)}
           </div>}
         </>}
-        {!cart.enabled.length && <p className="text-sm text-destructive">{t("pos.noEnabled")}</p>}
+        {storeReady && !cart.enabled.length && <p className="text-sm text-destructive">{t("pos.noEnabled")}</p>}
         <div className="till-actions">
           <button type="button" className="pos-action-primary" aria-keyshortcuts="F8" onClick={onComplete} disabled={busy || !cart.canComplete}>
             {t("pos.complete")} <kbd aria-hidden="true" className="hidden rounded border border-current/30 px-1.5 text-xs lg:inline-block">F8</kbd>

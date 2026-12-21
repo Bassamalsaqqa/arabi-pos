@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
 import { base, shop, visit } from "./shop";
 
@@ -234,4 +234,80 @@ for (const locale of ["ar", "en"] as const) {
       expect((await result.json()).data.stockQty).toBe(stock);
     }
   });
+}
+
+async function expectUncovered(field: Locator) {
+  await expect(field).toBeFocused();
+  await expect(field).toBeInViewport({ ratio: 1 });
+  // Intersection alone still passes when the sticky totals cover the bottom few pixels.
+  await expect.poll(() => field.evaluate(input => {
+    const { left, width, top, bottom } = input.getBoundingClientRect();
+    return [top + 1, bottom - 1].map(y => document.elementFromPoint(left + width / 2, y) === input);
+  }), { message: "Both edges of the focused input should be reachable" }).toEqual([true, true]);
+}
+
+for (const locale of ["ar", "en"] as const) {
+  for (const flow of ["draft", "return"] as const) {
+    test(`purchase fields stay clear of sticky actions · ${flow} · ${locale}`, async ({ page, request }) => {
+      const ar = locale === "ar";
+      const returning = flow === "return";
+      await page.setViewportSize({ width: 320, height: 568 });
+      const { headers, session } = await shop(request, "blank");
+      const post = async (path: string, data: object) => {
+        const result = await request.post(base + path, { data, headers: { ...headers, "Idempotency-Key": crypto.randomUUID() } });
+        expect(result.ok(), await result.text()).toBeTruthy();
+        return (await result.json()).data;
+      };
+      const supplier = await post("/suppliers", { name: "Nablus" });
+      const product = await post("/products", {
+        name: "Coffee", nameAr: "قهوة", barcode: "001204", unit: "piece", price: 9, cost: 3, trackStock: true, stockQty: 0,
+      });
+      const main = page.getByRole("main");
+      const button = (name: string) => main.getByRole("button", { name, exact: true });
+      if (returning) {
+        const order = await post("/purchase-orders", {
+          supplierId: supplier.id, items: [{ productId: product.id, quantity: 10, unitCost: 4 }],
+        });
+        const path = "/purchase-orders/" + order.id;
+        await post(path + "/send", {});
+        await post(path + "/receipts", { supplierInvoiceNumber: "NB-01", createBill: true, billTotal: 40,
+          items: [{ itemId: order.items[0].id, acceptedQuantity: 10, unitCost: 4,
+            backorderedQuantity: 0, rejectedQuantity: 0, damagedQuantity: 0 }] });
+        await visit(page, session.token, "/purchase-orders?purchase=" + order.id, locale);
+        await button(ar ? "إرجاع للمورد" : "Return to supplier").click();
+      } else {
+        await visit(page, session.token, "/purchase-orders", locale);
+        await button(ar ? "طلب شراء جديد" : "New purchase").click();
+        await main.getByRole("combobox").selectOption({ label: "Nablus" });
+        await main.getByRole("searchbox").fill("001204");
+        await main.getByRole("button", { name: ar ? /قهوة/ : /Coffee/ }).click();
+      }
+
+      const quantity = main.getByRole("textbox", { name: returning
+        ? (ar ? /كمية الإرجاع.*قهوة/ : /Return quantity.*Coffee/) : (ar ? /الكمية.*قهوة/ : /Qty.*Coffee/) });
+      const next = returning ? main.getByLabel(ar ? "سبب الإرجاع" : "Reason for return")
+        : main.getByRole("textbox", { name: ar ? /تكلفة الوحدة.*قهوة/ : /Unit cost.*Coffee/ });
+      const action = button(returning ? (ar ? "تأكيد الإرجاع" : "Confirm return") : (ar ? "حفظ المسودة" : "Save draft"));
+      await quantity.fill(ar ? "٢" : "2");
+      await page.keyboard.press("Tab");
+      await expectUncovered(next);
+      await next.fill(returning ? "Quality" : ar ? "٤٫٠٠" : "4.00");
+      await expect(action).toBeEnabled();
+      await expect(action).toBeInViewport({ ratio: 1 });
+
+      // Simulate the keyboard taking space while focus stays put. Do not scroll the field into view in the test.
+      await page.setViewportSize({ width: 320, height: 360 });
+      await expectUncovered(next);
+      await page.keyboard.press("Shift+Tab");
+      await expectUncovered(quantity);
+      await page.keyboard.press("Tab");
+      await expectUncovered(next);
+      await expect(next).toHaveValue(returning ? "Quality" : "4.00");
+      await expect(quantity).toHaveValue("2");
+      await expect(action).toBeInViewport({ ratio: 1 });
+      if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
+        path: process.env.POS_EVIDENCE_DIR + `/purchase-${flow}-keyboard-${locale}.png`,
+      });
+    });
+  }
 }

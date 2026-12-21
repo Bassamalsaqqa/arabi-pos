@@ -38,6 +38,24 @@ async function save(page: Page, name: string) {
   });
 }
 
+// Inspect the live positions before fill/click can scroll a clipped control into view.
+async function expectTenderInView(page: Page) {
+  const parts = page.locator(".till-amounts > div > :is(span,bdi), .till-cash :is(label,input,button), .cash-chip, .till-actions > button");
+  await expect(parts).toHaveCount(14);
+  for (const part of await parts.all()) await expect(part).toBeInViewport({ ratio: 1 });
+  const problems = await parts.evaluateAll(nodes => nodes.flatMap(node => {
+    const box = node.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    const view = window.visualViewport;
+    const clipped = view && (box.top < view.offsetTop - 1 || box.bottom > view.offsetTop + view.height + 1);
+    const tooSmall = node.matches("button,input") &&
+      (box.width < 44 || box.height < (node.matches(".pos-action-primary") ? 48 : 44));
+    return clipped || tooSmall || !node.contains(hit) ? [node.outerHTML.slice(0, 120)] : [];
+  }));
+  expect(problems).toEqual([]);
+  expect(await page.locator(".till-ticket").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+}
+
 for (const locale of ["ar", "en"] as const) {
   test(`${locale} cashier sells in three desktop taps and four phone taps with accessible controls`, async ({ request, page }) => {
     const { session } = await counter(request);
@@ -70,6 +88,56 @@ for (const locale of ["ar", "en"] as const) {
       await expect(page.getByRole("dialog")).toBeHidden();
     }
     expect(errors).toEqual([]);
+  });
+
+  test(`${locale} short till keeps products usable and opens Pay before F8 can submit`, async ({ request, page }) => {
+    const { session } = await counter(request);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await visit(page, session.token, "/pos", locale);
+    const search = page.locator(".till-products [data-barcode]");
+    const pay = page.getByTestId("show-pay");
+    const cash = page.locator("#cash-received");
+    const water = page.getByRole("button", { name: /^(Water 0|مياه 0) / });
+    await expect(search).toBeInViewport({ ratio: 1 });
+    await search.fill("000300");
+    await expect(water).toBeEnabled();
+    await expect(water).toBeInViewport({ ratio: 1 });
+    await water.click();
+    await expect(pay).toBeInViewport({ ratio: 1 });
+    await pay.click();
+    await expectTenderInView(page);
+    await cash.fill("١٠");
+    await expect(page.getByTestId("change-due")).toContainText("7.00");
+    await page.setViewportSize({ width: 360, height: 740 });
+    await expect(pay).toBeHidden();
+    await expect(page.getByTestId("ticket-lines")).toBeInViewport({ ratio: 1 });
+    await expect(cash).toBeFocused();
+    await page.setViewportSize({ width: 360, height: 390 });
+    await expect(pay).toHaveAttribute("aria-pressed", "true");
+    await expect(cash).toBeFocused();
+    await expectTenderInView(page);
+    await page.getByTestId("show-ticket").click();
+    await expect(page.getByTestId("ticket-lines")).toBeInViewport({ ratio: 1 });
+    await expect(cash).toBeHidden();
+    let posts = 0;
+    page.on("request", request => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/orders")) posts++;
+    });
+    for (const source of ["ticket", "products"]) {
+      if (source === "products") {
+        await page.keyboard.press("F2");
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue("000300");
+      }
+      await page.keyboard.press("F8");
+      await expect(pay).toHaveAttribute("aria-pressed", "true");
+      await expect(cash).toHaveValue("10");
+      await expectTenderInView(page);
+      expect(posts).toBe(0);
+    }
+    await page.keyboard.press("F8");
+    await expect(page.locator("[data-receipt]")).toContainText("7.00");
+    expect(posts).toBe(1);
   });
 
   test(`${locale} dark till keeps thirty lines and selected modifiers through rotation, zoom and keyboard reflow`, async ({ request, page }) => {
@@ -121,9 +189,14 @@ for (const locale of ["ar", "en"] as const) {
       await page.setViewportSize({ width, height });
       await expect(lines).toHaveCount(30);
       await expect(cash).toHaveValue("100");
-      const complete = page.locator(".pos-action-primary");
-      await complete.scrollIntoViewIfNeeded();
-      await expect(complete).toBeInViewport({ ratio: 1 });
+      await expect(cash).toBeFocused();
+      if (height <= 390) await expect(page.getByTestId("show-pay")).toHaveAttribute("aria-pressed", "true");
+      else {
+        await expect(page.getByTestId("show-pay")).toBeHidden();
+        await expect(page.getByTestId("ticket-lines")).toBeInViewport({ ratio: 1 });
+      }
+      await expectTenderInView(page);
+      await expect(page.getByTestId("change-due")).toContainText("9.25");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       await save(page, `reflow-${locale}-${width}x${height}`);
     }
