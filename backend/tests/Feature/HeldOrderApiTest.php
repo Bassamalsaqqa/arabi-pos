@@ -17,6 +17,35 @@ class HeldOrderApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_old_hold_requests_cannot_duplicate_or_consume_an_active_pre_upgrade_ticket(): void
+    {
+        [$store, $user, $token, $product] = $this->fixture('old-hold');
+        $ticket = $store->heldOrders()->create([
+            'held_by_user_id' => $user->id, 'ticket_label' => 'H-1', 'payment_method' => 'cash',
+            'subtotal' => 10, 'total' => 10, 'discount' => 0, 'status' => 'active',
+        ]);
+        $ticket->items()->create([
+            'product_id' => $product->id, 'name' => $product->name, 'unit_price' => 10,
+            'quantity' => 1, 'line_total' => 10,
+        ]);
+        $path = '/api/v1/held-orders/'.$ticket->id;
+        $this->withToken($token)->withHeader('Idempotency-Key', 'open-drawer')
+            ->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated();
+        $this->withoutHeader('Idempotency-Key')->postJson('/api/v1/held-orders', [
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'paymentMethod' => 'cash',
+        ])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->postJson($path.'/consume')->assertNotFound();
+        $this->getJson('/api/v1/held-orders')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $ticket->id)->assertJsonPath('data.0.claim', null);
+        $this->withHeader('Idempotency-Key', 'new-claim')->postJson($path.'/claim', ['expectedRegisterId' => null])
+            ->assertOk()->assertJsonPath('data.items.0.unit', null)->assertJsonStructure(['data' => ['claim' => ['id']]]);
+        $this->assertDatabaseCount('held_orders', 1);
+        $this->assertDatabaseHas('held_orders', ['id' => $ticket->id, 'status' => 'active', 'idempotency_key' => null]);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
     public function test_retrieves_older_active_tickets_beyond_the_previous_cap(): void
     {
         [$store, $user, $token] = $this->fixture('long-holds');
