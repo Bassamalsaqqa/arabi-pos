@@ -81,10 +81,12 @@ test("Arabic counter · type 1.05, return the discounted 0.90 sale to stock and 
   });
   await expectReceipt("تمّ البيع");
   const paper = page.locator("[data-receipt]");
-  const total = paper.locator("dl > div").filter({ has: page.getByText("الإجمالي", { exact: true }) }).locator("dd");
+  const amountFor = (label: string) => paper.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd");
   await expect(paper).toContainText(sale.receiptNumber);
-  await expect(total).toBeVisible();
-  await expect(total).toHaveText(/\b0\.90\b/);
+  await expect(paper.locator("tbody td").first()).toContainText("1.00");
+  await expect(amountFor("المجموع")).toHaveText(/\b1\.00\b/);
+  await expect(amountFor("الإجمالي")).toBeVisible();
+  await expect(amountFor("الإجمالي")).toHaveText(/\b0\.90\b/);
   await capture(page, "field-sale-ar");
   expect(await stock()).toMatchObject({ id: product.id, stockQty: 3 });
   expect(await stats()).toMatchObject({ expectedCash: 0.9 });
@@ -108,8 +110,13 @@ test("Arabic counter · type 1.05, return the discounted 0.90 sale to stock and 
   await expect(paper.getByText("إيصال مرتجع", { exact: true })).toBeVisible();
   await expect(paper).toContainText(refund.receiptNumber);
   await expect(paper).toContainText(sale.receiptNumber);
-  await expect(total).toBeVisible();
-  await expect(total).toHaveText(/[-−]\D*0\.90\b/);
+  await expect(paper.getByRole("columnheader", { name: "صافي المرتجع" })).toBeVisible();
+  await expect(paper.locator("tbody")).not.toContainText("1.00");
+  await expect(paper.locator("tbody td").last()).toHaveText(/\b0\.90\b/);
+  await expect(amountFor("المجموع")).toHaveCount(0);
+  await expect(amountFor("إجمالي المرتجع")).toBeVisible();
+  await expect(amountFor("إجمالي المرتجع")).toHaveText(/[-−]\D*0\.90\b/);
+  await expect(amountFor("نقداً")).toHaveText(/[-−]\D*0\.90\b/);
   await capture(page, "field-refund-ar");
   expect(await stock()).toMatchObject({ id: product.id, stockQty: 4 });
   expect(await stats()).toMatchObject({

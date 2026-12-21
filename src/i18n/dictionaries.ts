@@ -903,6 +903,7 @@ const ar = {
   "drawer.emptyManual": "لا توجد حركات يدوية في هذه الجلسة",
   "figures.emptyEntries": "لا توجد حركات مطابقة في هذه الفترة",
   "figures.emptyBreakdown": "لا توجد تفاصيل مبيعات مطابقة",
+  "receipt.netRefund": "صافي المرتجع",
   "app.name": "كاشير",
   "app.tagline": "نظام نقاط بيع بسيط للمحلات الصغيرة",
 
@@ -2412,6 +2413,7 @@ const en: Record<TranslationKey, string> = {
   "drawer.emptyManual": "No manual movements this session",
   "figures.emptyEntries": "No matching entries in this period",
   "figures.emptyBreakdown": "No matching sales details",
+  "receipt.netRefund": "Net refund",
   "app.name": "Cashier",
   "app.tagline": "Simple POS for small shops",
   "nav.dashboard": "Dashboard",

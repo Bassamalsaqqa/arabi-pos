@@ -32,6 +32,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
   const isRefund = !!order.refundOfOrderId;
   const totalAbs = Math.abs(order.total);
   const subtotalAbs = Math.abs(order.subtotal);
+  const showSubtotal = !isRefund || subtotalAbs !== totalAbs || order.discount > 0;
 
   const cash = order.payments.filter(p => p.method === "cash" && p.tenderedAmount != null);
   const tendered = cash.reduce((sum, p) => sum + cents(p.tenderedAmount ?? 0), 0);
@@ -84,9 +85,9 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
       <table className="w-full text-[12px]">
         <thead>
           <tr>
-            <th className="text-start font-semibold pb-1">{t("receipt.items")}</th>
-            <th className="text-end font-semibold pb-1 w-10">{t("receipt.qty")}</th>
-            <th className="text-end font-semibold pb-1 w-16">{t("receipt.lineTotal")}</th>
+            <th scope="col" className="text-start font-semibold pb-1">{t("receipt.items")}</th>
+            <th scope="col" className="text-end font-semibold pb-1 w-10">{t("receipt.qty")}</th>
+            <th scope="col" className="text-end font-semibold pb-1 w-16">{t(isRefund ? "receipt.netRefund" : "receipt.lineTotal")}</th>
           </tr>
         </thead>
         <tbody>
@@ -99,29 +100,40 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
                   <div className="text-[11px]">
                     {it.modifiers.map((m, index) => (
                       <span key={index}>
-                        {index > 0 && " • "}<bdi>{catalogName(m, locale)}</bdi>{!!m.priceDelta && <> <bdi>{money(m.priceDelta)}</bdi></>}
+                        {index > 0 && " • "}<bdi>{catalogName(m, locale)}</bdi>
+                        {!isRefund && !!m.priceDelta && <> <bdi>{money(m.priceDelta)}</bdi></>}
                       </span>
                     ))}
                   </div>
                 )}
-                <div className="text-[11px] num">
+                {/* Refund lines carry the sale's prices, but only lineTotal is the posted refund. */}
+                {!isRefund && <div className="text-[11px] num">
                   <bdi>{money(it.unitPrice)}</bdi>{it.unit && it.unit !== "piece" && <> / {t(`products.unit.${it.unit}`)}</>}
-                </div>
+                </div>}
                 {!!it.discountShare && <div className="text-[11px]">{t("receipt.discount")} <bdi>{money(it.discountShare)}</bdi></div>}
               </td>
-              <td className="text-end py-0.5 num"><bdi>{formatQuantity(Math.abs(it.quantity), it.unit, locale)}</bdi></td>
+              <td className="text-end py-0.5 num">
+                <bdi>
+                  {formatQuantity(Math.abs(it.quantity), it.unit, locale)}
+                  {isRefund && it.unit === "box" && <> {t("products.unit.box")}</>}
+                </bdi>
+              </td>
               <td className="text-end py-0.5 num"><bdi>{money(Math.abs(it.lineTotal))}</bdi></td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      <div className="border-t border-dashed border-black my-2" />
+      {showSubtotal && <div className="border-t border-dashed border-black my-2" />}
 
-      <dl className="space-y-1 text-[13px]">
-        <Row label={t("receipt.subtotal")} value={money(subtotalAbs)} />
+      <dl className="mt-2 space-y-1 text-[13px]">
+        {showSubtotal && <Row label={t("receipt.subtotal")} value={money(subtotalAbs)} />}
         {order.discount > 0 && <Row label={t("receipt.discount")} value={money(-order.discount)} />}
-        <Row label={t("receipt.total")} value={money(isRefund && totalAbs ? -totalAbs : totalAbs)} total />
+        <Row
+          label={t(isRefund ? "orders.refundDialog.refundTotal" : "receipt.total")}
+          value={money(isRefund && totalAbs ? -totalAbs : totalAbs)}
+          total
+        />
       </dl>
 
       <div className="border-t border-dashed border-black my-2" />

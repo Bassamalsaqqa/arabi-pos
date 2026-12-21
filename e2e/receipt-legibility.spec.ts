@@ -46,18 +46,19 @@ for (const locale of ["ar", "en"] as const) {
       settings.localization.timezone = "Asia/Hebron";
       await save();
       const drawer = await post("/cash-sessions", { openingFloat: 100 });
-      const product = await post("/products", { name: "Milk", nameAr: "لبن", price: 5, cost: 2, unit: "piece",
+      const product = await post("/products", { name: "Cheese", nameAr: "جبنة", price: 5, cost: 2, unit: "kg",
         trackStock: true, active: true, stockQty: 10 });
       const terminal = "TERM-003-" + "A".repeat(40);
       const sale = await post("/orders", { cashSessionId: drawer.id, items: [{ productId: product.id, quantity: 2 }],
-        payments: [{ method: "card", amount: 10, terminalConfirmed: true, terminalReference: terminal }] });
+        orderDiscount: { type: "fixed", value: 1, reasonCode: "promotion" },
+        payments: [{ method: "card", amount: 9, terminalConfirmed: true, terminalReference: terminal }] });
       const input = { originalOrderId: sale.id, cashSessionId: drawer.id, mode: "refund", reasonCode: "changed_mind",
-        lines: [{ orderItemId: sale.items[0].id, quantity: 1, disposition: "restock" }], refundMethod: "original" };
+        lines: [{ orderItemId: sale.items[0].id, quantity: 0.2, disposition: "restock" }], refundMethod: "original" };
       const quote = await post("/orders/refunds/quote", input);
       const key = crypto.randomUUID();
       const body = { ...input, quoteId: quote.quoteId, expectedRegisterId: null };
       await post("/orders/" + sale.id + "/card-return", { kind: "refund", body }, key);
-      const refund = await post("/orders/refunds", { ...body, terminalConfirmed: true }, key);
+      const refund = await post("/orders/refunds", { ...body, terminalConfirmed: true, terminalReference: "REV-003" }, key);
       const buyer = await post("/customers", { name: "ليلى | Leila " + "B".repeat(32), paymentTermsDays: 0 });
       const account = "/customers/" + buyer.id;
       const opening = await post(account + "/opening-balance", { amount: 20, effectiveDate: "2025-01-02", note: "Sheet 8" });
@@ -75,6 +76,21 @@ for (const locale of ["ar", "en"] as const) {
       const branch = ar ? "رام الله" : "Ramallah";
       const print = dialog.getByRole("button", { name: ar ? "طباعة الإيصال" : "Print receipt", exact: true });
 
+      async function checkRefund() {
+        const money = new Intl.NumberFormat(ar ? "ar-PS" : "en-US", { style: "currency", currency: "ILS", numberingSystem: "latn" });
+        await expect(paper.getByRole("columnheader", { name: ar ? "صافي المرتجع" : "Net refund", exact: true })).toBeVisible();
+        await expect(paper.locator("tbody")).not.toContainText("5.00");
+        await expect(paper.locator("tbody td").nth(1)).toHaveText(ar ? "200 غ" : "200 g");
+        await expect(paper.locator("tbody td").last()).toHaveText(money.format(0.9));
+        await expect(paper.getByText(ar ? "المجموع" : "Subtotal", { exact: true })).toHaveCount(0);
+        const total = paper.getByText(ar ? "إجمالي المرتجع" : "Refund total", { exact: true });
+        await expect(total.locator("..").locator("dd")).toHaveText(money.format(-0.9));
+        const card = paper.locator("dl > div").filter({ hasText: "REV-003" });
+        await expect(card.locator("dt")).toContainText(ar ? "بطاقة" : "Card");
+        await expect(card.locator("dd")).toHaveText(money.format(-0.9));
+        await expect(paper.locator("dd bdi").filter({ hasText: sale.receiptNumber })).toBeVisible();
+      }
+
       async function checkCopy(kind: "sale" | "refund" | "payment", title: string, iso: string) {
         await expect(dialog).toHaveAccessibleName(title);
         await expect(dialog.getByText(title, { exact: true }).and(dialog.locator(":visible"))).toHaveCount(1);
@@ -83,6 +99,7 @@ for (const locale of ["ar", "en"] as const) {
         await expect(paper.getByText(copy, { exact: true })).toBeVisible();
         await expect(print).toBeInViewport({ ratio: 1 });
         await checkLayout(paper, iso, "Asia/Hebron");
+        if (kind === "refund") await checkRefund();
         expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
         await page.emulateMedia({ media: "print" });
         await expect(paper.locator("time")).toBeHidden();
@@ -102,6 +119,7 @@ for (const locale of ["ar", "en"] as const) {
         await expect(paper.getByText(title, { exact: true })).toBeVisible();
         await expect(paper.getByText(copy, { exact: true })).toBeVisible();
         await checkLayout(paper, iso, "Asia/Hebron");
+        if (kind === "refund") await checkRefund();
         const mm = await paper.evaluate(el => el.getBoundingClientRect().width * 25.4 / 96);
         expect(Math.abs(mm - parseInt(width, 10))).toBeLessThan(0.3);
         expect(await paper.evaluate(el => el.parentElement!.scrollHeight - el.parentElement!.clientHeight)).toBeLessThanOrEqual(1);
@@ -120,9 +138,6 @@ for (const locale of ["ar", "en"] as const) {
       await expect(paper.locator("dt bdi")).toHaveText(terminal);
       await checkCopy("sale", ar ? "إيصال بيع" : "Sale receipt", sale.createdAt);
       await page.getByText(refund.receiptNumber, { exact: true }).click();
-      await expect(paper.locator("dd bdi").filter({ hasText: sale.receiptNumber })).toBeVisible();
-      const signed = new Intl.NumberFormat(ar ? "ar-PS" : "en-US", { style: "currency", currency: "ILS", numberingSystem: "latn" }).format(-5);
-      await expect(paper.locator("dd bdi").filter({ hasText: signed })).toHaveCount(2);
       await checkCopy("refund", ar ? "إيصال مرتجع" : "Refund receipt", refund.createdAt);
 
       // Simulate an older opening snapshot alongside an unmodified new payment.
