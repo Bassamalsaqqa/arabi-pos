@@ -7,6 +7,7 @@ use App\Models\Store;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -110,9 +111,15 @@ final class ReceiptSearch
     public static function page(Builder $query, Request $request): array
     {
         $cursor = PageCursor::read($request, 'created_at', 'id');
-        $control = ! $cursor && $request->user()->tokenCan('reports.read') ? self::control($query) : null;
-        $page = $query->with('payments:id,order_id,method,amount')->orderByDesc('created_at')->orderByDesc('id')
+        $withControl = ! $cursor && $request->user()->tokenCan('reports.read');
+        // Pagination adds a limit. Keep the full query available for multi-page controls.
+        $pageQuery = $withControl ? clone $query : $query;
+        $page = $pageQuery->with('payments:id,order_id,method,amount')->orderByDesc('created_at')->orderByDesc('id')
             ->cursorPaginate((int) $request->query('limit', 40), ['*'], 'cursor', $cursor);
+        $control = null;
+        if ($withControl) {
+            $control = $page->hasMorePages() ? self::control($query) : self::controlFromOrders($page->getCollection());
+        }
 
         return ['rows' => $page->getCollection()->map(fn (Order $order) => [
             'id' => $order->id, 'receiptNumber' => $order->receipt_number, 'createdAt' => $order->created_at->toISOString(),
@@ -138,6 +145,18 @@ final class ReceiptSearch
         }
 
         return $csv->response('receipts-'.StoreTime::today($store).'.csv', ['control' => $control]);
+    }
+
+    private static function controlFromOrders(Collection $orders): array
+    {
+        $sales = $amount = 0;
+        foreach ($orders as $order) {
+            // An explicit void match can count toward matchedAmount with zero net sales.
+            $sales += (int) $order->entry_sign * Money::cents($order->total);
+            $amount += (int) $order->match_sign * Money::cents($order->matched_amount);
+        }
+
+        return ['receipts' => $orders->count(), 'netSales' => Money::decimal($sales), 'matchedAmount' => Money::decimal($amount)];
     }
 
     private static function control(Builder $query): array
