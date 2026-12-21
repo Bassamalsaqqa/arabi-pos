@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
 import { base, shop, visit } from "./shop";
+import { pause } from "./till";
 
 async function prepare(page: Page, request: APIRequestContext, locale: "ar" | "en" = "en") {
   const { headers, session } = await shop(request);
@@ -342,6 +343,32 @@ for (const locale of ["ar", "en"] as const) {
   });
 }
 
+test("an immediate reload keeps the latest quantity while the catalog loads", async ({ page, request }) => {
+  const { open, create } = await prepare(page, request);
+  await create("Yogurt", { sku: "DAIRY-Q" });
+  await open("/pos");
+  await page.locator(".till-products button").filter({ hasText: "DAIRY-Q" }).click();
+  const ticket = page.getByTestId("ticket-lines");
+  const quantity = ticket.getByRole("button", { name: /^Edit quantity .*DAIRY-Q/ });
+  const catalog = pause();
+  const list = "**/products?till=1*";
+  await page.route(list, async route => {
+    await catalog.gate;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await ticket.getByRole("button", { name: /^Increase quantity .*DAIRY-Q/ }).click();
+    await expect(quantity).toHaveText("2");
+    await Promise.all([page.waitForRequest(list), page.reload()]);
+    await ticket.waitFor({ state: "attached" });
+    await expect(quantity).toHaveText("2");
+  } finally {
+    catalog.release();
+  }
+  await expect(page.locator("#cash-received")).toBeEnabled();
+  await expect(quantity).toHaveText("2");
+});
+
 test("same-name products retain the sold codes on the ticket, reprint and return after archival", async ({ page, request }) => {
   const { open, create, headers } = await prepare(page, request, "ar");
   const [a, b] = [await create("Yogurt", { nameAr: "لبن", sku: "DAIRY-A", barcode: "001211" }),
@@ -352,16 +379,24 @@ test("same-name products retain the sold codes on the ticket, reprint and return
     if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + step + "-ar.png" });
   };
   await open("/pos");
+  await page.locator(".till-products button:enabled").filter({ hasText: a.sku }).waitFor();
   const input = page.locator(".till-products [data-barcode]");
   for (const barcode of [a.barcode, b.barcode]) {
     await input.fill(barcode);
     await input.press("Enter");
   }
-  const items = page.locator(".till-lines article");
-  await expect(items).toHaveCount(2);
-  for (const sku of codes) await expect(items.filter({ hasText: sku })).toHaveCount(1);
+  const ticket = page.getByTestId("ticket-lines");
+  const checkCodes = async () => {
+    const items = ticket.locator("article");
+    await expect(items).toHaveCount(2);
+    for (const sku of codes) await expect(items.filter({ hasText: sku })).toHaveCount(1);
+  };
+  await checkCodes();
   await page.reload();
-  await expect(items.filter({ hasText: "DAIRY-B" })).toHaveCount(1);
+  // The document can load before session recovery mounts the till.
+  await ticket.waitFor({ state: "attached" });
+  await checkCodes();
+  await expect(page.locator("#cash-received")).toBeEnabled();
   await evidence("same-name-ticket");
   await page.locator("#cash-received").fill("16");
   await page.locator(".pos-action-primary").click();
