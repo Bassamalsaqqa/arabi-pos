@@ -6,6 +6,7 @@ import { hasAbility } from "@/app/abilities";
 import { useAuth } from "@/app/AuthProvider";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { BusinessDates } from "@/components/BusinessDates";
+import { toWesternDigits } from "@/utils/numbers";
 import { isRangeValid, periodDates, type Period } from "@/utils/storeTime";
 import { CsvExport } from "@/components/CsvExport";
 import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
@@ -46,16 +47,24 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
   const [status, setStatus] = useState(initial.status);
   const [method, setMethod] = useState(initial.method);
   const [selection, setSelection] = useState<ReceiptAction>();
-  const query = useDebouncedValue(search.trim());
+  const [submitted, setSubmitted] = useState(false);
+  const term = search.trim();
+  const western = toWesternDigits(term);
+  // Sale and refund sequences are padded to at least six digits.
+  const complete = /^RF?-\d{6,}$/i.test(western);
+  const query = complete ? western.toUpperCase() : term;
+  const settled = useDebouncedValue(query);
+  const searchReady = !query || complete || submitted || query === settled;
   const valid = period !== "custom" || isRangeValid(range);
   const dates = periodDates(period, today, range);
   const filters: ReceiptFilters = { ...initial, from: period === "all" ? undefined : dates.from,
     to: period === "all" ? undefined : dates.to, search: query, status, method };
-  const searchReady = query === search.trim();
   const list = useInfiniteQuery({
-    queryKey: ["orders", "history", filters], queryFn: ({ pageParam, signal }) => api.orders.page(filters, pageParam, signal),
+    // Leave the previous request immediately without caching each partial keystroke.
+    queryKey: ["orders", "history", searchReady ? filters : null],
+    queryFn: ({ pageParam, signal }) => api.orders.page(filters, pageParam, signal),
     initialPageParam: undefined as string | undefined, getNextPageParam: page => page.nextCursor ?? undefined,
-    enabled: valid, staleTime: 0,
+    enabled: valid && searchReady, staleTime: 0,
   });
   const shift = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, staleTime: 0 });
   const sessionId = shift.isSuccess ? shift.data?.id : undefined;
@@ -67,6 +76,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
     setStatus(undefined);
     setMethod(undefined);
     setSearch("");
+    setSubmitted(false);
     setPeriod("all");
     toggle(false);
     if (linked) clear();
@@ -92,7 +102,13 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <div className="relative min-w-0 flex-[1_1_14rem]">
         <Search aria-hidden className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" value={search} autoComplete="off" maxLength={180} onChange={e => setSearch(e.target.value)}
+        <Input type="search" data-barcode="" value={search} autoComplete="off" maxLength={180}
+          onChange={e => { setSearch(e.target.value); setSubmitted(false); }}
+          onKeyDown={e => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            setSubmitted(true);
+          }}
           placeholder={t("orders.searchPlaceholder")} aria-label={t("orders.searchPlaceholder")} className="h-12 bg-card ps-9" />
       </div>
       {(!linked || !hasSummary || showFilters) && <BusinessDates period={period} options={["today","all","custom"]} range={range} onChange={setRange} onPeriod={setPeriod} />}
