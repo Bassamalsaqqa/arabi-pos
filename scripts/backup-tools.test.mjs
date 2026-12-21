@@ -33,6 +33,36 @@ const sampleSql = [
   ...["migrations", "stores", "orders", "payments", "cash_drawer_events", "products", "users"].map(table => "CREATE TABLE `" + table + "` (id INT);"),
 ].map(line => "'" + line + "'").join(" ");
 
+test("conditional payload validation propagates a checksum failure", () => {
+  const root = mkdtempSync(resolve(".test-backup-"));
+  try {
+    const checks = bashPath(resolve("deploy/hostinger-shared/backup-checks.sh"));
+    const result = run("-c", [`
+      set -euo pipefail
+      source "$1"
+      cd "$2" || exit 1
+      mkdir -p storage/app
+      touch .env backup-info.txt
+      printf '%s\\n' ${sampleSql} | gzip > database.sql.gz
+      tar -czf runtime.tar.gz .env storage/app
+      sha256sum database.sql.gz runtime.tar.gz > payload.sha256
+      tar -czf payload.tar.gz database.sql.gz runtime.tar.gz payload.sha256 backup-info.txt
+
+      pos_check_payload "$2" >/dev/null
+      sha256sum() { echo "simulated checksum failure" >&2; return 1; }
+      if pos_check_payload "$2"; then
+        exit 1
+      fi
+      echo "payload rejected"
+    `, "bash", checks, bashPath(root)]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /simulated checksum failure/);
+    assert.match(result.stdout, /payload rejected/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("shared-host backup creates and verifies an encrypted local fixture", () => {
   const root = mkdtempSync(resolve(".test-backup-"));
   try {
