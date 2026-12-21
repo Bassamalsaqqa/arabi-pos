@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Barcode, Clock3, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
 import { formatQuantity } from "@/utils/numbers";
 import { Input } from "@/components/ui/input";
@@ -73,7 +73,7 @@ function getStockState(product: Product): { state: StockState; qty?: number } {
   return { state: "in", qty };
 }
 
-export function ProductGrid({ catalogReady, unavailable, products, categoryId, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
+export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products, categoryId, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [view, setView] = useState<"all" | "favorites" | "recent">("all");
@@ -231,4 +231,4 @@ export function ProductGrid({ catalogReady, unavailable, products, categoryId, s
         onSubmit={code => onScanCode ? onScanCode(code) : onSearchChange(code)} />}
     </section>
   );
-}
+});

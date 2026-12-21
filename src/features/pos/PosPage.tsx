@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReceiptText, Wallet, PauseCircle } from "lucide-react";
@@ -229,7 +229,6 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const scanQueue = useRef(Promise.resolve());
   const active = useRef(true);
   const choose = useRef(onProductClick);
-  choose.current = onProductClick;
   useEffect(() => {
     active.current = true;
     return () => { active.current = false; options.current?.resolve(); acceptBarcode.current?.(); };
@@ -261,12 +260,18 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       .finally(() => { if (active.current) setScans(n => n - 1); });
   };
   const scan = useRef(handleScanCode);
-  scan.current = handleScanCode;
+  // Keep grid callbacks stable while clicks and queued scans use the latest committed ticket and locks.
+  useLayoutEffect(() => {
+    choose.current = onProductClick;
+    scan.current = handleScanCode;
+  });
+  const chooseProduct = useCallback((product: Product) => choose.current(product), []);
+  const scanCode = useCallback((code: string) => scan.current(code), []);
   useEffect(() => {
-    const receive = (event: Event) => scan.current((event as CustomEvent<string>).detail);
+    const receive = (event: Event) => scanCode((event as CustomEvent<string>).detail);
     window.addEventListener(scanEvent, receive);
     return () => window.removeEventListener(scanEvent, receive);
-  }, []);
+  }, [scanCode]);
   const requestComplete = () => {
     if (!canComplete) return;
     const token = approval.takeToken();
@@ -392,8 +397,8 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           {session && session.id === openedId && t("session.opened")}
         </div>
         <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
-        <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={onProductClick}
-          onScanCode={handleScanCode} searchInputRef={searchInputRef} money={money} />
+        <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={chooseProduct}
+          onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
         <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} reviewRequired={reviewRequired} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
