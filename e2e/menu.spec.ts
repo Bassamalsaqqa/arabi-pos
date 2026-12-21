@@ -166,7 +166,7 @@ for (const locale of ["ar", "en"] as const) {
     for (const value of ar ? ["طاولة 12", "قهوة بالهيل", "شوفان", "13.50", "تأكيد المتجر"] :
       ["Table 12", "Cardamom coffee", "Oat", "13.50", "store confirms"]) expect(message).toContain(value);
     expect(message).not.toMatch(/[٠-٩۰-۹]/);
-    expect(new Set(publicCalls)).toEqual(new Set(["GET /api/v1/public/menu/" + slug, "POST /api/v1/public/menu/" + slug + "/check"]));
+    expect(publicCalls).toEqual(["GET /api/v1/public/menu/" + slug, "POST /api/v1/public/menu/" + slug + "/check"]);
     expect(await ledger()).toEqual(initial);
   });
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronUp, MapPin, Moon, Plus, Search, ShoppingBag, Sun } from "lucide-react";
 import { cents, lineLimit, serviceLabel, total, unitLabel, validLine, words, type Line, type Menu, type Product, type Service } from "./basket";
-import { menuApi, MenuUnavailable } from "./menuApi";
+import { slug, subscribeMenu, type MenuProblem } from "./menuRequest";
 import { localizedName, safeTableCode, setMenuDocumentMetadata, type MenuLocale } from "./menuUtils";
 import { Picker } from "./Picker";
 import { RequestSheet } from "./RequestSheet";
@@ -9,7 +9,6 @@ import { ProductThumbnail } from "../../src/components/ProductThumbnail";
 import { searchKey } from "../../src/utils/searchKey";
 import { menuTheme } from "../../src/utils/menuTheme";
 
-const slug = location.pathname.split("/").filter(Boolean)[0] ?? "";
 const table = safeTableCode(new URLSearchParams(location.search).get("table"));
 const serviceKey = "service." + slug + "." + (table ?? "");
 // Keep the original key for visits without a table. Never copy it into a table request.
@@ -49,7 +48,7 @@ function Logo({ url, initials }: { url?: string; initials: string }) {
 
 export default function App() {
   const [menu, setMenu] = useState<Menu>();
-  const [problem, setProblem] = useState<"hidden" | "offline">();
+  const [problem, setProblem] = useState<MenuProblem>();
   const [attempt, retry] = useState(0);
   const [choice, choose] = useState(() => preference("menu-locale"));
   const [dark, setDark] = useState(() => {
@@ -58,18 +57,10 @@ export default function App() {
   });
   const locale: MenuLocale = choice === "ar" || choice === "en" ? choice : menu?.defaultLocale ?? "ar";
   const ar = locale === "ar";
-  useEffect(() => {
-    if (!slug) return;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
-    let active = true;
-    menuApi.get(slug, controller.signal).then(data => {
-      if (active) setMenu(data);
-    }).catch(error => {
-      if (active) setProblem(error instanceof MenuUnavailable ? "hidden" : "offline");
-    }).finally(() => clearTimeout(timeout));
-    return () => { active = false; clearTimeout(timeout); controller.abort(); };
-  }, [attempt]);
+  useEffect(() => subscribeMenu(result => {
+    if (typeof result === "string") setProblem(result);
+    else setMenu(result);
+  }), [attempt]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
