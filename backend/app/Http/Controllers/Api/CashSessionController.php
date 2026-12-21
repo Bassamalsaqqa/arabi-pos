@@ -21,6 +21,7 @@ use App\Support\TicketInput;
 use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -95,8 +96,36 @@ class CashSessionController extends Controller
             abort_if(DrawerSummary::blind($store, $session), 403);
 
             $query = $session->drawerEvents()->where('store_id', $store->id);
-            if ($request->boolean('manual')) {
-                $query->where('source_type', 'manual')->latest()->orderByDesc('id');
+            $manual = $request->boolean('manual');
+            if ($manual) {
+                $query->where('source_type', 'manual');
+            }
+
+            if ($request->hasAny(['page', 'cursor'])) {
+                $data = $request->validate([
+                    'page' => ['required', 'in:1'],
+                    'manual' => ['sometimes', 'boolean'],
+                    'cursor' => ['sometimes', 'required', 'ulid'],
+                ]);
+                abort_unless($request->user()->tokenCan('pos.sell') && ($manual || $request->user()->tokenCan('reports.read')), 403);
+                abort_unless($session->status === 'open', 404);
+
+                // Resolve the timestamp from the same branch, shift and filter as the requested page.
+                $cursor = null;
+                if (isset($data['cursor'])) {
+                    $anchor = (clone $query)->whereKey($data['cursor'])->firstOrFail(['created_at', 'id']);
+                    $cursor = new Cursor($anchor->getRawOriginal());
+                }
+                $page = $query->latest()->orderByDesc('id')->cursorPaginate(25, cursor: $cursor);
+
+                return response()->json(['data' => [
+                    'rows' => $this->eventRows($store, $page->getCollection()),
+                    'nextCursor' => $page->nextCursor()?->parameter('id'),
+                ]])->header('Cache-Control', 'private, no-store');
+            }
+
+            if ($manual) {
+                $query->latest()->orderByDesc('id');
             } else {
                 $query->oldest()->orderBy('id');
             }
