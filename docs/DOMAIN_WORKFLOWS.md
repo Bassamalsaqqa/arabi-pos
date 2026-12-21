@@ -30,6 +30,7 @@
 - Transfer active tracked SKU/barcode matches with identical units between accessible branches. Dispatch deducts source stock. Receipt adds destination stock. Only physical return restores source stock.
 - Accepted, damaged and rejected units consume purchase orders. Backorders remain open. Only accepted units increase stock. Allocate discounts cumulatively by accepted gross value and update last net cost.
 - If a supplier payment is unconfirmed, reopen that bill in the same browser as the same operator on the same register and branch. Retry the locked details with the saved key. Never pay the supplier twice. If the saved request is missing, reconcile the bill and payment records first.
+- Owners or managers may correct a mistaken supplier payment only when the money never left. Keep the original, confirm the reason and post the full opposite entry now. Cash requires its original open drawer. Card and transfer require the same local day with no later close. Resolve actual payouts, uncertain settlement and closed periods with the accountant.
 - Return up to remaining accepted units from one delivery at cumulative rounded net value. Unbilled returns create no credit. Match any invoice to receipt net before returning. Credit the linked bill first. Apply excess only within branch, supplier and currency. **Outstanding = total − payments − applied credits.** Credits move no cash.
 
 ## Reports
