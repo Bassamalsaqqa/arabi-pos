@@ -16,10 +16,12 @@ use App\Support\Money;
 use App\Support\Posting;
 use App\Support\PurchaseBills;
 use App\Support\SupplierCredits;
+use App\Support\SupplierPaymentReversals;
 use App\Support\TicketInput;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -72,7 +74,42 @@ class SupplierBillController extends Controller
             $query->where('supplier_id', $supplierId);
         }
 
-        return response()->json(['data' => $query->get()->map($this->billPayload(...))->values()]);
+        $bills = $query->get();
+        $review = new SupplierPaymentReversals($store, $bills);
+
+        return response()->json(['data' => $bills->map(fn ($bill) => $this->billPayload($store, $bill, $review))->values()]);
+    }
+
+    public function paymentBalance(Request $request, Store $store, string $billId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('bills.pay'), 403);
+        $paymentId = $request->query('paymentId');
+        $canReverse = false;
+        if (is_string($paymentId) && Str::isUlid($paymentId)) {
+            [$bill, $canReverse] = DB::transaction(function () use ($store, $billId, $paymentId): array {
+                // Payments, credits and drawer closes take this same store lock exclusively.
+                $branch = Store::whereKey($store->id)->where('tenant_id', $store->tenant_id)->sharedLock()->firstOrFail();
+                $bill = $branch->supplierBills()->whereKey($billId)->withExists('unverifiedReturns as needs_review')->firstOrFail();
+                $review = new SupplierPaymentReversals($branch, $bill->newCollection([$bill]));
+                $payment = $bill->payments->firstWhere('id', '===', $paymentId);
+
+                return [$bill, $payment && $review->canReverse($payment)];
+            }, 3);
+        } else {
+            $bill = $store->supplierBills()->whereKey($billId)
+                ->select(['id', 'supplier_id', 'remaining_amount', 'credited_amount', 'status'])
+                ->withExists('unverifiedReturns as needs_review')->firstOrFail();
+        }
+
+        $data = [
+            'id' => $bill->id, 'supplierId' => $bill->supplier_id, 'remainingAmount' => $bill->remaining_amount,
+            'creditedAmount' => $bill->credited_amount, 'status' => $bill->status, 'needsReview' => (bool) $bill->needs_review,
+        ];
+        if ($request->query->has('paymentId')) {
+            $data['canReverse'] = $canReverse;
+        }
+
+        return response()->json(['data' => $data])->header('Cache-Control', 'private, no-store');
     }
 
     public function totals(Request $request, Store $store): JsonResponse
@@ -111,7 +148,7 @@ class SupplierBillController extends Controller
             return [$billId, $data];
         });
 
-        return response()->json(['data' => $this->billPayload($store->supplierBills()->whereKey($billId)->firstOrFail())], $log->wasRecentlyCreated ? 201 : 200);
+        return response()->json(['data' => $this->billPayload($store, $store->supplierBills()->whereKey($billId)->firstOrFail())], $log->wasRecentlyCreated ? 201 : 200);
     }
 
     public function createBill(Request $request, Store $store): JsonResponse
@@ -131,6 +168,7 @@ class SupplierBillController extends Controller
 
                 return [$existing, false];
             }
+            $this->assertUnusedCorrectionKey($store, $key);
             $supplier = $store->suppliers()->whereKey($data['supplierId'])->lockForUpdate()->firstOrFail();
             $reference = $data['invoiceNumber'] ?? null;
             if ($reference !== null && $store->supplierBills()->where('supplier_id', $supplier->id)->where('invoice_number', $reference)->exists()) {
@@ -149,7 +187,7 @@ class SupplierBillController extends Controller
             return [$bill, true];
         }, 3);
 
-        return response()->json(['data' => $this->billPayload($bill)], $created ? 201 : 200);
+        return response()->json(['data' => $this->billPayload($store, $bill)], $created ? 201 : 200);
     }
 
     public function pay(Request $request, Store $store, string $billId): JsonResponse
@@ -158,6 +196,7 @@ class SupplierBillController extends Controller
         $key = TicketInput::key($request);
         $data = $request->validate([
             'amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'method' => ['required', Rule::in(['cash', 'card', 'transfer'])],
+            'expectedRemainingAmount' => ['sometimes', 'required', 'numeric', Money::AMOUNT],
             'cashSessionId' => ['exclude_unless:method,cash', 'required', 'string'], 'note' => ['nullable', 'string', 'max:2000'],
         ]);
         $hash = Posting::hash($request, $billId, $data);
@@ -171,21 +210,28 @@ class SupplierBillController extends Controller
                 $sameRegister = $existing->method !== 'cash' || CashDrawerEvent::where('store_id', $store->id)
                     ->where('source_type', 'supplier_bill_payment')->where('source_id', $existing->id)
                     ->where('register_id', $request->user()->currentAccessToken()?->register_id)->exists();
-                $legacy = $sameActor && $sameRegister ? $request->only(['amount', 'method', 'cashSessionId', 'note']) : null;
+                $legacy = $sameActor && $sameRegister && ! isset($data['expectedRemainingAmount'])
+                    ? $request->only(['amount', 'method', 'cashSessionId', 'note']) : null;
                 Posting::assertRetry($existing->request_hash, $hash, $legacy);
 
                 return [$bill->load('payments'), false];
             }
+            $this->assertUnusedCorrectionKey($store, $key);
+            $due = Money::cents($bill->remaining_amount);
+            if (isset($data['expectedRemainingAmount']) && Money::cents($data['expectedRemainingAmount']) !== $due) {
+                throw ValidationException::withMessages(['amount' => ['The remaining bill amount changed. Review the balance before paying.']]);
+            }
             PurchaseBills::checkHistory($bill);
             $cents = Money::cents($data['amount']);
             $amount = Money::decimal($cents);
-            if ($cents > Money::cents($bill->remaining_amount)) {
+            if ($cents > $due) {
                 throw ValidationException::withMessages(['amount' => ['Payment exceeds the remaining bill amount.']]);
             }
             $session = $data['method'] === 'cash' ? $this->ledger->active($store, $request->user(), $data['cashSessionId']) : null;
             $payment = SupplierBillPayment::create([
                 'currency' => $store->currency,
                 'supplier_bill_id' => $bill->id, 'cash_session_id' => $session?->id,
+                'closed_sessions_at_posting' => $session ? null : $store->cashSessions()->whereNotNull('closed_at')->count(),
                 'created_by_user_id' => $request->user()->id, 'idempotency_key' => $key,
                 'request_hash' => $hash, 'amount' => $amount, 'method' => $data['method'],
                 'note' => $data['note'] ?? null, 'paid_at' => now(),
@@ -195,18 +241,95 @@ class SupplierBillController extends Controller
                     $session, 'supplier_payment', -$amount,
                     'supplier_bill_payment', $payment->id, $request->user(),
                     reasonCode: 'supplier_bill', reasonNote: $bill->invoice_number,
-                    registerId: $request->user()->currentAccessToken()?->register_id,
+                    registerId: $request->user()->currentAccessToken()?->register_id, currency: $payment->currency,
                 );
             }
             $paid = Money::decimal(Money::cents($bill->paid_amount) + $cents);
-            $remaining = Money::decimal(Money::cents($bill->remaining_amount) - $cents);
+            $remaining = Money::decimal($due - $cents);
             $bill->update(['paid_amount' => $paid, 'remaining_amount' => $remaining, 'status' => $remaining === 0.0 ? 'paid' : 'partial']);
             $this->audit($request, $store, 'supplier_bill.paid', $bill->id, ['amount' => $amount, 'method' => $data['method']]);
 
             return [$bill->refresh()->load('payments'), true];
         }, 3);
 
-        return response()->json(['data' => $this->billPayload($bill)], $created ? 201 : 200);
+        return response()->json(['data' => $this->billPayload($store, $bill)], $created ? 201 : 200);
+    }
+
+    public function reversePayment(Request $request, Store $store, string $billId, string $paymentId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('bills.pay'), 403);
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'confirmedUnpaid' => ['required', 'boolean:strict', 'accepted'],
+            'amount' => ['missing'], 'method' => ['missing'], 'cashSessionId' => ['missing'],
+        ]);
+        $key = TicketInput::key($request);
+        $action = 'supplier_bill.payment_reversed';
+        // BranchAction locks the store and resolves exact actor/device/path retries before checking the current period.
+        $log = BranchAction::record($request, $store, $action, 'supplier_bill', function () use ($request, $store, $billId, $paymentId, $data, $key, $action) {
+            $bill = $store->supplierBills()->whereKey($billId)->lockForUpdate()->firstOrFail();
+            if ($store->supplierBills()->where('idempotency_key', $key)->exists()) {
+                throw ValidationException::withMessages(['idempotencyKey' => ['This key was already used for a supplier bill.']]);
+            }
+            if ($store->supplierBills()->whereHas('payments', fn ($query) => $query->where('idempotency_key', $key))->exists()) {
+                throw ValidationException::withMessages(['idempotencyKey' => ['This key was already used for a supplier payment.']]);
+            }
+            $bill->loadExists('unverifiedReturns as needs_review');
+            $review = new SupplierPaymentReversals($store, $bill->newCollection([$bill]));
+            $original = $bill->payments->find($paymentId);
+            abort_unless($original, 404);
+            $review->assertEligible($original);
+
+            $user = $request->user();
+            $session = $original->method === 'cash' ? $this->ledger->active($store, $user, $original->cash_session_id) : null;
+            $cents = Money::cents($original->amount);
+            $reversal = $bill->payments()->create([
+                'reversal_of_id' => $original->id, 'created_by_user_id' => $user->id, 'currency' => $original->currency,
+                'method' => $original->method, 'amount' => Money::decimal(-$cents), 'note' => $data['reason'],
+                'cash_session_id' => $session?->id, 'closed_sessions_at_posting' => $session ? null : $review->closes,
+                'idempotency_key' => $key, 'request_hash' => Posting::hash($request, $action.'/'.$request->path(), $request->all()),
+                'paid_at' => $review->postedAt,
+            ]);
+            if ($session) {
+                $this->ledger->record(
+                    $session, 'supplier_payment_reversal', Money::decimal($cents), 'supplier_bill_reversal', $reversal->id, $user,
+                    reasonCode: 'supplier_payment_reversal', reasonNote: $data['reason'],
+                    registerId: $user->currentAccessToken()?->register_id, currency: $original->currency,
+                );
+            }
+            $before = $this->balance($bill);
+            $paid = Money::cents($bill->paid_amount) - $cents;
+            $bill->update([
+                'paid_amount' => Money::decimal($paid), 'remaining_amount' => Money::decimal(Money::cents($bill->remaining_amount) + $cents),
+                'status' => $paid + Money::cents($bill->credited_amount) > 0 ? 'partial' : 'unpaid',
+            ]);
+
+            return [$bill->id, [
+                'reversalOfId' => $original->id, 'paymentId' => $reversal->id, 'originalOperatorId' => $original->created_by_user_id,
+                'registerId' => $user->currentAccessToken()?->register_id, 'cashSessionId' => $session?->id,
+                'amount' => $reversal->amount, 'currency' => $original->currency, 'method' => $original->method,
+                'reason' => $data['reason'], 'confirmedUnpaid' => $data['confirmedUnpaid'], 'actorRole' => $store->pivot?->role,
+                'before' => $before, 'after' => $this->balance($bill),
+            ]];
+        });
+        $bill = $store->supplierBills()->whereKey($log->target_id)->firstOrFail();
+
+        return response()->json(['data' => $this->billPayload($store, $bill)], $log->wasRecentlyCreated ? 201 : 200);
+    }
+
+    private function assertUnusedCorrectionKey(Store $store, string $key): void
+    {
+        if (BusinessAuditLog::where('store_id', $store->id)->where('idempotency_key', $key)->where('action', 'supplier_bill.payment_reversed')->exists()) {
+            throw ValidationException::withMessages(['idempotencyKey' => ['This key was already used for a payment correction.']]);
+        }
+    }
+
+    private function balance(SupplierBill $bill): array
+    {
+        return [
+            'paidAmount' => $bill->paid_amount, 'creditedAmount' => $bill->credited_amount,
+            'remainingAmount' => $bill->remaining_amount, 'status' => $bill->status,
+        ];
     }
 
     private function supplierPayload(Supplier $supplier): array
@@ -214,9 +337,13 @@ class SupplierBillController extends Controller
         return ['id' => $supplier->id, 'storeId' => $supplier->store_id, 'name' => $supplier->name, 'phone' => $supplier->phone, 'note' => $supplier->note];
     }
 
-    private function billPayload(SupplierBill $bill): array
+    private function billPayload(Store $store, SupplierBill $bill, ?SupplierPaymentReversals $review = null): array
     {
-        $bill->loadMissing(['payments', 'credits.credit.sourceBill']);
+        if (! $review) {
+            $bill->loadExists('unverifiedReturns as needs_review');
+            $review = new SupplierPaymentReversals($store, $bill->newCollection([$bill]));
+        }
+        $bill->loadMissing('credits.credit.sourceBill');
 
         return [
             'id' => $bill->id, 'storeId' => $bill->store_id, 'supplierId' => $bill->supplier_id,
@@ -233,6 +360,8 @@ class SupplierBillController extends Controller
             ])->values(),
             'payments' => $bill->payments->map(fn ($payment) => [
                 'id' => $payment->id, 'billId' => $payment->supplier_bill_id, 'amount' => $payment->amount,
+                'createdByUserId' => $payment->created_by_user_id, 'reversalOfId' => $payment->reversal_of_id,
+                'canReverse' => $review->canReverse($payment),
                 'paidAt' => $payment->paid_at->toISOString(), 'method' => $payment->method,
                 'note' => $payment->note, 'cashSessionId' => $payment->cash_session_id,
             ])->values()->all(),

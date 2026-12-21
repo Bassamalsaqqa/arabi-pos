@@ -6,6 +6,7 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
 
 class SupplierBillApiTest extends TestCase
@@ -41,6 +42,30 @@ class SupplierBillApiTest extends TestCase
 
         $this->withToken($token)->withHeader('Idempotency-Key', 'bill-overpay')
             ->postJson('/api/v1/supplier-bills/'.$bill['id'].'/payments', ['amount' => 21, 'method' => 'card'])->assertUnprocessable();
+    }
+
+    public function test_bill_payment_refreshes_only_the_current_balance_in_the_authorized_branch(): void
+    {
+        [$store, $owner] = $this->fixture('owner');
+        [, $other] = $this->fixture('manager');
+        [, $cashier] = $this->fixture('cashier');
+        $supplier = $this->withToken($owner)->withHeader('Idempotency-Key', 'payee')
+            ->postJson('/api/v1/suppliers', ['name' => 'Supplier'])->assertCreated()->json('data.id');
+        $id = $this->withHeader('Idempotency-Key', 'bill')
+            ->postJson('/api/v1/supplier-bills', ['supplierId' => $supplier, 'totalAmount' => 30])->assertCreated()->json('data.id');
+        $path = '/api/v1/supplier-bills/'.$id;
+        $this->getJson($path.'/balance')->assertOk()->assertJsonPath('data.remainingAmount', 30);
+        $this->withHeader('Idempotency-Key', 'paid-elsewhere')
+            ->postJson($path.'/payments', ['amount' => 5, 'method' => 'transfer'])->assertCreated();
+
+        $this->getJson($path.'/balance')->assertOk()->assertExactJson(['data' => [
+            'id' => $id, 'supplierId' => $supplier, 'remainingAmount' => 25, 'creditedAmount' => 0,
+            'status' => 'partial', 'needsReview' => false,
+        ]]);
+        Auth::forgetGuards();
+        $this->withToken($other)->getJson($path.'/balance?storeId='.$store->id)->assertNotFound();
+        Auth::forgetGuards();
+        $this->withToken($cashier)->getJson($path.'/balance')->assertForbidden();
     }
 
     public function test_non_cash_payment_omits_session_and_bill_reaches_paid_status(): void

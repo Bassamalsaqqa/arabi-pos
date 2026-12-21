@@ -62,8 +62,11 @@ final readonly class PeriodLedger
                 created_at as posted_at, payment_method as method, amount, 'expense' as kind")
                 ->unionAll($this->expenses(true)->selectRaw("id, id, category, reference, deleted_at, payment_method, -amount, 'expense_reversal'")),
             'supplier' => $this->supplierPayments()->selectRaw("p.id as entry_id, b.id as document_id, b.supplier_name as label,
-                b.invoice_number as reference, p.paid_at as posted_at, p.method, p.amount, 'supplier' as kind"),
-            'collection' => $this->collections()->select('receipt_snapshot->customerName as label')
+                b.invoice_number as reference, p.paid_at as posted_at, p.method, p.amount,
+                CASE WHEN p.reversal_of_id IS NULL THEN 'supplier' ELSE 'supplier_reversal' END as kind"),
+            'collection', 'cash_collection' => $this->collections()
+                ->when($type === 'cash_collection', fn ($query) => $query->where('method', 'cash'))
+                ->select('receipt_snapshot->customerName as label')
                 ->selectRaw("id as entry_id, customer_id as document_id, reference_number as reference, created_at as posted_at, method,
                     CASE WHEN source = 'collection_reversal' THEN -amount ELSE amount END as amount,
                     COALESCE(source, 'collection') as kind"),
@@ -90,6 +93,7 @@ final readonly class PeriodLedger
         $expenseTotals = fn (bool $reversal) => $this->expenses($reversal)->selectRaw('COUNT(*) AS documents, SUM(amount) AS amount')->first();
         $expenses = $expenseTotals(false);
         $reversals = $expenseTotals(true);
+        $suppliers = $this->supplierPayments()->selectRaw('COUNT(*) AS documents, SUM(p.amount) AS amount')->first();
         $voids = $this->voids()->selectRaw('COUNT(*) AS documents, SUM(total) AS amount')->first();
 
         return [
@@ -101,7 +105,8 @@ final readonly class PeriodLedger
             'cashCollected' => Money::decimal($collected->get('cash', 0)),
             'cardCollected' => Money::decimal($collected->get('card', 0)),
             'transferCollected' => Money::decimal($collected->get('transfer', 0)),
-            'supplierPayments' => Money::decimal(Money::cents($this->supplierPayments()->sum('p.amount'))),
+            'supplierPaymentCount' => (int) $suppliers->documents,
+            'supplierPayments' => Money::decimal(Money::cents($suppliers->amount ?? 0)),
             'voidAmount' => Money::decimal(Money::cents($voids->amount ?? 0)), 'voidCount' => (int) $voids->documents,
         ];
     }

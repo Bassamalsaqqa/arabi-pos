@@ -137,9 +137,19 @@ final class ReportingService
     {
         $key = $categories ? 'i.category_id_snapshot' : 'i.product_id';
         $name = $categories ? 'i.category_name_snapshot' : 'i.name';
-        $arabic = $categories ? 'NULL' : 'MAX(i.name_ar)';
-        $query = $this->lines($ledger)
-            ->selectRaw("$key AS entity_id, MAX($name) AS display_name, $arabic AS arabic_name, MAX(i.unit) AS unit,
+        $query = $this->lines($ledger);
+        $arabic = 'MAX(i.name_ar)';
+        if ($categories) {
+            // Only the base name was recorded. Use a current translation only when
+            // every snapshot matches it exactly, even on case-insensitive MySQL.
+            $query->leftJoin('categories as c', fn ($join) => $join->on('c.id', '=', 'i.category_id_snapshot')
+                ->on('c.store_id', '=', 'o.store_id')->whereNull('c.deleted_at')
+                ->whereRaw('HEX(c.name) = HEX(i.category_name_snapshot)'));
+            $arabic = 'CASE WHEN COUNT(c.id) = COUNT(*) THEN MAX(c.name_ar) END';
+        }
+        // MIN and MAX alone would silently skip missing legacy units.
+        $query->selectRaw("$key AS entity_id, MAX($name) AS display_name, $arabic AS arabic_name,
+                CASE WHEN COUNT(i.unit) = COUNT(*) AND MIN(HEX(i.unit)) = MAX(HEX(i.unit)) THEN MAX(i.unit) END AS unit,
                 SUM(o.entry_sign * ROUND(i.quantity * 1000)) AS units, ".self::ITEM_TOTALS)
             ->groupBy($key)->groupByRaw("CASE WHEN $key IS NULL THEN $name END")
             ->orderByDesc('sales_cents')->orderBy('display_name')->orderBy('entity_id');
@@ -147,10 +157,15 @@ final class ReportingService
             $query->limit($limit);
         }
 
-        return $query->get()->map(fn ($row) => [
-            'id' => $row->entity_id, 'name' => $row->display_name, 'nameAr' => $row->arabic_name, 'unit' => $categories ? null : $row->unit,
-            'quantity' => (int) $row->units / 1000, 'sales' => Money::decimal((int) $row->sales_cents), 'margin' => $this->margin($row),
-        ]);
+        return $query->get()->map(function ($row) {
+            $unit = in_array($row->unit, ['piece', 'box', 'kg', 'liter'], true) ? $row->unit : null;
+
+            return [
+                'id' => $row->entity_id, 'name' => $row->display_name, 'nameAr' => $row->arabic_name,
+                'unit' => $unit, 'quantity' => $unit === null ? null : (int) $row->units / 1000,
+                'sales' => Money::decimal((int) $row->sales_cents), 'margin' => $this->margin($row),
+            ];
+        });
     }
 
     private function hours(PeriodLedger $ledger): Collection

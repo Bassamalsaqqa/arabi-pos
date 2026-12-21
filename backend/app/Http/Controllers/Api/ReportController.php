@@ -37,7 +37,7 @@ class ReportController extends Controller
     public function entries(Request $request, Store $store): JsonResponse
     {
         [$from, $to] = $this->rangeDates($request, $store);
-        $type = $request->validate(['type' => ['required', 'string', 'in:supplier,expense,collection']])['type'];
+        $type = $request->validate(['type' => ['required', 'string', 'in:supplier,expense,collection,cash_collection']])['type'];
         $period = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $from, $to));
         $cursor = PageCursor::read($request, 'posted_at', 'entry_id', 'kind');
 
@@ -60,7 +60,7 @@ class ReportController extends Controller
             }
         }
         $csv->row();
-        $csv->rows(['productId', 'name', 'quantity', 'total', 'nameAr'], $daily['topProducts']);
+        $csv->rows(['productId', 'name', 'quantity', 'total', 'nameAr', 'unit'], $daily['topProducts']);
         $csv->row();
         $csv->rows(['reasonCode', 'count', 'amount'], $daily['discountBreakdown']);
 
@@ -80,12 +80,12 @@ class ReportController extends Controller
         }
         foreach ([
             'payments' => ['method', 'amount'],
-            'products' => ['id', 'name', 'quantity', 'sales', 'margin', 'nameAr'],
-            'categories' => ['id', 'name', 'quantity', 'sales', 'margin'],
+            'products' => ['id', 'name', 'quantity', 'sales', 'margin', 'nameAr', 'unit'],
+            'categories' => ['id', 'name', 'quantity', 'sales', 'margin', 'nameAr', 'unit'],
             'hours' => ['hour', 'sales', 'orders'],
             'cashiers' => ['cashierId', 'name', 'sales', 'orders', 'refunds', 'discountAmount'],
             'discounts' => ['reasonCode', 'count', 'amount'],
-            'exceptions' => ['type', 'severity', 'entityId', 'label', 'value', 'occurredAt', 'scope'],
+            'exceptions' => ['type', 'severity', 'entityId', 'label', 'value', 'occurredAt', 'scope', 'nameAr', 'unit'],
         ] as $section => $columns) {
             $csv->row();
             $csv->row([$section]);

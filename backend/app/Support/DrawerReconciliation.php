@@ -35,7 +35,9 @@ final class DrawerReconciliation
                 ->on('e.source_type', '=', 'd.source_type')->on('e.source_id', '=', 'd.id'))
             ->selectRaw("COUNT(*) AS documents, COUNT(CASE WHEN e.type = d.kind AND d.currency = ?
                 AND ((d.kind IN ('sale', 'collection', 'correction') AND d.amount >= 0)
-                    OR (d.kind IN ('refund', 'void', 'expense', 'supplier_payment', 'collection_reversal') AND d.amount <= 0))
+                    OR (d.kind IN ('refund', 'void', 'expense', 'collection_reversal') AND d.amount <= 0)
+                    OR (d.kind = 'supplier_payment' AND d.amount < 0)
+                    OR (d.kind = 'supplier_payment_reversal' AND d.amount > 0))
                 AND (e.currency IS NULL OR e.currency = d.currency)
                 AND ROUND(e.amount * 100) = ROUND(d.amount * 100) THEN 1 END) AS matched", [$store->currency])->first();
 
@@ -55,7 +57,16 @@ final class DrawerReconciliation
         $reversals = (clone $expenses)->whereNotNull('deleted_at')->selectRaw("id, currency, 'expense_reversal', 'correction', amount");
         $suppliers = DB::table('supplier_bill_payments as p')->join('supplier_bills as b', 'b.id', '=', 'p.supplier_bill_id')
             ->where('b.store_id', $store->id)->where('p.cash_session_id', $shift->id)->where('p.method', 'cash')
-            ->selectRaw("p.id, p.currency, 'supplier_bill_payment', 'supplier_payment', -p.amount");
+            // Keep a broken link in the document count, but never match its cash movement.
+            ->leftJoin('supplier_bill_payments as original', fn ($join) => $join
+                ->on('original.id', '=', 'p.reversal_of_id')->whereNull('original.reversal_of_id')
+                ->on('original.supplier_bill_id', '=', 'p.supplier_bill_id')->on('original.cash_session_id', '=', 'p.cash_session_id')
+                ->on('original.method', '=', 'p.method')->on('original.currency', '=', 'p.currency')
+                ->whereRaw('original.amount = -p.amount'))
+            ->selectRaw("p.id, p.currency,
+                CASE WHEN p.reversal_of_id IS NULL THEN 'supplier_bill_payment' ELSE 'supplier_bill_reversal' END,
+                CASE WHEN p.reversal_of_id IS NULL THEN 'supplier_payment' ELSE 'supplier_payment_reversal' END,
+                CASE WHEN p.reversal_of_id IS NULL OR original.id IS NOT NULL THEN -p.amount END");
         $collections = DB::table('customer_debt_movements')->where('store_id', $store->id)
             ->where('cash_session_id', $shift->id)->where('method', 'cash')
             ->selectRaw("id, currency, 'customer_debt_movement', source,

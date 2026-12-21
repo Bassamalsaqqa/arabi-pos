@@ -210,9 +210,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/supplier-credits', [SupplierBillController::class, 'credits']);
             Route::post('/supplier-bills/{billId}/credits', [SupplierBillController::class, 'applyCredit']);
             Route::get('/supplier-bills/totals', [SupplierBillController::class, 'totals']);
+            Route::get('/supplier-bills/{billId}/balance', [SupplierBillController::class, 'paymentBalance']);
             Route::get('/supplier-bills', [SupplierBillController::class, 'bills']);
             Route::post('/supplier-bills', [SupplierBillController::class, 'createBill']);
             Route::post('/supplier-bills/{billId}/payments', [SupplierBillController::class, 'pay']);
+            Route::post('/supplier-bills/{billId}/payments/{paymentId}/reverse', [SupplierBillController::class, 'reversePayment']);
 
             Route::get('/reports/daily', [ReportController::class, 'daily']);
             Route::get('/reports/daily.csv', [ReportController::class, 'dailyCsv']);

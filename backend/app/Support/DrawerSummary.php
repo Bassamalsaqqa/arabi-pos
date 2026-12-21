@@ -48,7 +48,8 @@ final class DrawerSummary
         $sales = SalesTotals::for(SalesTotals::posted($store)->where('o.cash_session_id', $session->id));
         $events = DB::table('cash_drawer_events')
             ->where('store_id', $store->id)->where('cash_session_id', $session->id)
-            ->selectRaw("CASE WHEN source_type = 'expense_reversal' THEN 'expense' ELSE type END AS kind,
+            ->selectRaw("CASE WHEN source_type = 'expense_reversal' THEN 'expense'
+                WHEN type = 'supplier_payment_reversal' THEN 'supplier_payment' ELSE type END AS kind,
                 SUM(amount) AS net, COUNT(*) AS movements")->groupBy('kind')->get();
         $cents = $events->mapWithKeys(fn ($row) => [$row->kind => Money::cents($row->net)]);
         $amount = fn (string $type, int $sign = 1) => Money::decimal($sign * $cents->get($type, 0));

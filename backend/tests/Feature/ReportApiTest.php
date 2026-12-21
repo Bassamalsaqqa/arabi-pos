@@ -61,6 +61,8 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('data.products.0.sales', 9)
             ->assertJsonPath('data.categories.0.name', 'Products')
             ->assertJsonPath('data.categories.0.sales', 9)
+            ->assertJsonPath('data.categories.0.quantity', 1)
+            ->assertJsonPath('data.categories.0.unit', 'piece')
             ->assertJsonPath('data.cashiers.0.name', 'Owner')
             ->assertJsonPath('data.cashiers.0.sales', 9)
             ->assertJsonPath('data.exceptions.counts.total', 1)
@@ -84,6 +86,68 @@ class ReportApiTest extends TestCase
         $rangeCsv = $this->withToken($token)->getJson('/api/v1/reports/range.csv?from='.$date.'&to='.$date)->assertOk()->json('data');
         $this->assertStringContainsString('categories', $rangeCsv['content']);
         $this->assertStringContainsString('exceptions', $rangeCsv['content']);
+    }
+
+    public function test_reports_keep_money_but_only_total_comparable_quantities(): void
+    {
+        [$token, $piece] = $this->fixture();
+        $category = $piece->category;
+        $category->update(['name_ar' => 'منتجات']);
+        $piece->update(['name' => 'Bread', 'name_ar' => 'خبز']);
+        $weight = $piece->replicate()->fill(['name' => 'Cheese', 'name_ar' => 'جبنة', 'price' => 24, 'cost' => 8, 'unit' => 'kg']);
+        $weight->save();
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')
+            ->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
+        $sale = $this->withHeader('Idempotency-Key', 'mixed')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session['id'],
+            'items' => [['productId' => $piece->id, 'quantity' => 1], ['productId' => $weight->id, 'quantity' => 0.125]],
+            'payments' => [['method' => 'cash', 'amount' => 13, 'tenderedAmount' => 13, 'changeAmount' => 0]],
+        ])->assertCreated()->json('data');
+        $weight->update(['stock_qty' => -0.125]);
+        $this->getJson('/api/v1/reports/range')->assertOk()
+            ->assertJsonPath('data.summary.netSales', 13)
+            ->assertJsonPath('data.products.0.unit', 'piece')
+            ->assertJsonPath('data.products.1.unit', 'kg')
+            ->assertJsonPath('data.products.1.quantity', 0.125)
+            ->assertJsonCount(1, 'data.categories')
+            ->assertJsonPath('data.categories.0.nameAr', 'منتجات')
+            ->assertJsonPath('data.categories.0.sales', 13)
+            ->assertJsonPath('data.categories.0.margin', 8)
+            ->assertJsonStructure(['data' => ['categories' => [['quantity', 'unit']]]])
+            ->assertJsonPath('data.categories.0.quantity', null)
+            ->assertJsonPath('data.categories.0.unit', null)
+            ->assertJsonPath('data.exceptions.items.0.type', 'negative_stock')
+            ->assertJsonPath('data.exceptions.items.0.label', 'Cheese')
+            ->assertJsonPath('data.exceptions.items.0.nameAr', 'جبنة')
+            ->assertJsonPath('data.exceptions.items.0.unit', 'kg')
+            ->assertJsonPath('data.exceptions.items.0.value', -0.125);
+        $csv = $this->getJson('/api/v1/reports/range.csv')->assertOk()->json('data.content');
+        $this->assertStringContainsString('id,name,quantity,sales,margin,nameAr,unit', $csv);
+        $this->assertStringContainsString($piece->id.',Bread,1,10.00,6.00,خبز,piece', $csv);
+        $this->assertStringContainsString($weight->id.',Cheese,0.125,3.00,2.00,جبنة,kg', $csv);
+        $this->assertStringContainsString($category->id.',Products,,13.00,8.00,منتجات,'."\r\n", $csv);
+        $this->assertStringContainsString('negative_stock,high,'.$weight->id.',Cheese,-0.125,', $csv);
+        $this->assertStringContainsString(',current,جبنة,kg', $csv);
+        $daily = $this->getJson('/api/v1/reports/daily.csv')->assertOk()->json('data.content');
+        $this->assertStringContainsString('productId,name,quantity,total,nameAr,unit', $daily);
+        $this->assertStringContainsString($weight->id.',Cheese,0.125,3.00,جبنة,kg', $daily);
+
+        // A legacy row with no unit must not inherit one from its neighbours.
+        $category->update(['name' => 'Bakery', 'name_ar' => 'مخبوزات']);
+        $items = $piece->store->orders()->findOrFail($sale['id'])->items();
+        (clone $items)->where('product_id', $weight->id)->update(['unit' => null]);
+        $this->getJson('/api/v1/reports/range')->assertOk()
+            ->assertJsonPath('data.categories.0.name', 'Products')
+            ->assertJsonPath('data.categories.0.nameAr', null)
+            ->assertJsonPath('data.categories.0.quantity', null)
+            ->assertJsonPath('data.categories.0.unit', null)
+            ->assertJsonPath('data.categories.0.sales', 13)
+            ->assertJsonPath('data.products.1.quantity', null)
+            ->assertJsonPath('data.products.1.sales', 3);
+        $items->update(['unit' => null]);
+        $this->getJson('/api/v1/reports/range')->assertOk()
+            ->assertJsonPath('data.categories.0.quantity', null)
+            ->assertJsonPath('data.categories.0.sales', 13);
     }
 
     public function test_a_damaged_return_does_not_recover_cost_and_a_missing_snapshot_hides_profit(): void

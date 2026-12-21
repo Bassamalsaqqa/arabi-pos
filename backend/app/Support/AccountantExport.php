@@ -106,7 +106,9 @@ final class AccountantExport
             }
         }
         foreach ($period->supplierPayments()->select('p.*', 'b.supplier_id', 'b.invoice_number')->orderBy('p.id')->cursor() as $row) {
-            yield ['supplier-'.$row->id, $row->paid_at, 'supplier_payment', $row->id, $row->supplier_bill_id,
+            // Payables are signed already. Invert once for the movement of funds.
+            $type = $row->reversal_of_id === null ? 'supplier_payment' : 'supplier_payment_reversal';
+            yield ['supplier-'.$row->id, $row->paid_at, $type, $row->id, $row->reversal_of_id ?? $row->supplier_bill_id,
                 $row->invoice_number, $row->supplier_id, $row->cash_session_id, $row->method, -Money::cents($row->amount), $row->currency];
         }
         $manual = DB::table('cash_drawer_events')->where('store_id', $store->id)
