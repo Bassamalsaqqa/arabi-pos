@@ -158,6 +158,41 @@ test("a split locks edits, requires external confirmation and survives reload", 
   await expect(page.locator("[data-receipt]")).toContainText("1.95");
 });
 
+test("F2 moves focus from cash to visible search synchronously and opens hidden search on a short phone", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await startCashier(request, page, "ar");
+  await scan(page);
+  const cash = page.locator("#cash-received");
+  const search = page.locator(".till-products [data-barcode]");
+  await expect(cash).toBeEnabled();
+  await cash.focus();
+  await page.keyboard.type("١٫٠٥");
+  await expect(cash).toHaveValue("1.05");
+  await expect(search).toBeVisible();
+  await expect(cash).toBeFocused();
+
+  // Sample focus before a frame can run between Playwright keyboard calls.
+  const focusAfterF2 = await cash.evaluate(input => {
+    const key = new KeyboardEvent("keydown", { key: "F2", code: "F2", bubbles: true, cancelable: true });
+    input.dispatchEvent(key);
+    return { handled: key.defaultPrevented, search: document.activeElement?.matches(".till-products [data-barcode]") };
+  });
+  expect(focusAfterF2).toEqual({ handled: true, search: true });
+  await page.keyboard.press("7");
+  await expect(search).toHaveValue("7");
+  await expect(cash).toHaveValue("1.05");
+
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.getByTestId("show-pay").click();
+  await expect(search).toBeHidden();
+  await cash.focus();
+  await expect(cash).toBeFocused();
+  await page.keyboard.press("F2");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("7");
+  await expect(cash).toHaveValue("1.05");
+});
+
 test("a scanner suffix must never confirm a sale or replace tender and notes", async ({ page, request }) => {
   await till(request, page);
   let sales = 0;

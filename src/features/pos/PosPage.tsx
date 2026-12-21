@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReceiptText, Wallet, PauseCircle } from "lucide-react";
@@ -286,8 +287,18 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     setPane("pay");
     payButton.current?.focus({ preventScroll: true });
   };
+  const focusSearchFromShortcut = () => {
+    const input = searchInputRef.current;
+    if (!input || input.disabled || input.readOnly) return;
+    // F2 must move the next keystroke out of cash. Only compact tills hide search.
+    if (activePane !== "products" && ticketButton.current?.offsetWidth) {
+      flushSync(() => setPane("products"));
+    }
+    // The workspace focus handler also selects Products on a two-pane till.
+    input.focus({ preventScroll: true });
+  };
   usePosShortcuts({
-    focusSearch, openHeldOrders: openHeld, clearSearch: () => setSearch(""),
+    focusSearch: focusSearchFromShortcut, openHeldOrders: openHeld, clearSearch: () => setSearch(""),
     openPaymentFromSearch: separatePayment && activePane === "products" ? openPayment : undefined,
     completeSale: () => {
       if (payButton.current?.offsetWidth && activePane !== "pay") openPayment();
