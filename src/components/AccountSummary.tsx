@@ -17,7 +17,9 @@ export function AccountSummary({ items, className }: { items: SummaryValue[]; cl
           <span className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
             {item.label}{item.onSelect && <ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden />}
           </span>
-          <bdi className="num block text-[1.4rem] font-bold leading-snug [overflow-wrap:anywhere] sm:text-2xl">{item.value}</bdi>
+          <span className="block w-full text-start text-[1.4rem] font-bold leading-snug [overflow-wrap:anywhere] sm:text-2xl">
+            <bdi className="num">{item.value}</bdi>
+          </span>
           {item.detail && <span className="text-sm text-muted-foreground">{item.detail}</span>}
         </>;
         return item.onSelect ? (

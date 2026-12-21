@@ -74,7 +74,10 @@ export default function DashboardPage() {
               <Link to={receiptLink({ ...period, kind: "posted", productId: product.productId })}
                 className="flex items-center gap-3 py-3 hover:text-primary">
                 <span className="min-w-0 break-words font-medium">{catalogName(product, locale)}
-                  <span className="block text-sm text-muted-foreground">{t("orders.column.items")} · <bdi>{formatQuantity(product.quantity, product.unit, locale)}</bdi></span>
+                  {product.quantity != null && product.unit && <span className="block text-sm text-muted-foreground">
+                    {product.unit === "piece" || product.unit === "box" ? t(`products.unit.${product.unit}`) : t("orders.column.items")}
+                    {" · "}<bdi dir="ltr">{formatQuantity(product.quantity, product.unit, locale)}</bdi>
+                  </span>}
                 </span>
                 <bdi className="num ms-auto shrink-0 font-bold">{money(product.total)}</bdi><ChevronRight className="size-4 shrink-0 rtl:rotate-180" />
               </Link>

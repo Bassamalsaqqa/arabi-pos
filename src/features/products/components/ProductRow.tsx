@@ -8,7 +8,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { Category, Product } from "@/types";
-import { catalogImage, catalogName, categoryColor } from "@/utils/catalog";
+import { catalogImage, catalogName, categoryColor, stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
 
@@ -24,6 +24,7 @@ interface Props {
 export function ProductRow({ product: p, category, selected, onSelect, act }: Props) {
   const { t, locale, dir } = useI18n();
   const name = catalogName(p, locale);
+  const label = stockLabel(name, p);
   const photo = catalogImage(p.imageUrl);
   const qty = p.stockQty ?? 0;
   const low = qty <= (p.lowStockThreshold ?? 0);
@@ -37,7 +38,7 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
 
   return <li className="grid min-w-0 grid-cols-[44px_minmax(0,1fr)_auto_44px] items-center gap-y-1 py-2 pe-1 hover:bg-muted/40 has-[:checked]:bg-primary-soft sm:pe-3 lg:grid-cols-[44px_minmax(0,1.8fr)_minmax(9rem,1fr)_minmax(8rem,1fr)_44px] lg:gap-x-3">
     {p.active ? <label className="grid min-h-11 cursor-pointer place-items-center">
-      <input className="size-5 accent-primary" type="checkbox" aria-label={name} checked={selected} onChange={onSelect} />
+      <input className="size-5 accent-primary" type="checkbox" aria-label={label} checked={selected} onChange={onSelect} />
     </label> : <span />}
     <button className="col-span-2 flex min-h-12 min-w-0 items-center gap-3 rounded-lg text-start hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:col-span-1"
       onClick={() => act("edit")}>
@@ -63,11 +64,11 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
     </div>
     <div className="col-span-2 col-start-3 row-start-2 max-w-40 justify-self-end lg:col-span-1 lg:col-start-4 lg:row-start-1 lg:max-w-none lg:justify-self-start">
       {p.active && p.trackStock ?
-        <Button variant="ghost" className="h-auto max-w-full gap-2 px-2 text-base" aria-label={t("products.adjustStock") + " " + name + " " + formatQuantity(qty, p.unit, locale)} onClick={() => act("adjust")}>
+        <Button variant="ghost" className="h-auto max-w-full gap-2 px-2 text-base" aria-label={t("products.adjustStock") + " " + label + " " + formatQuantity(qty, p.unit, locale)} onClick={() => act("adjust")}>
           <Boxes className="text-muted-foreground" />{stock}</Button> : stock}
     </div>
     <DropdownMenu dir={dir}>
-      <DropdownMenuTrigger asChild><Button className="col-start-4 row-start-1 lg:col-start-5" size="icon" variant="ghost" aria-label={t("common.actions") + " " + name}><Ellipsis /></Button></DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild><Button className="col-start-4 row-start-1 lg:col-start-5" size="icon" variant="ghost" aria-label={t("common.actions") + " " + label}><Ellipsis /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56 [&_[role=menuitem]]:min-h-11">
         <DropdownMenuItem onSelect={() => act("edit")}><Pencil />{t("common.edit")}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => act("history")}><History />{t("products.history")}</DropdownMenuItem>

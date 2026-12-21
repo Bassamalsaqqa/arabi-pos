@@ -59,6 +59,7 @@ export default function App() {
   const locale: MenuLocale = choice === "ar" || choice === "en" ? choice : menu?.defaultLocale ?? "ar";
   const ar = locale === "ar";
   useEffect(() => {
+    if (!slug) return;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 15000);
     let active = true;
@@ -95,9 +96,11 @@ export default function App() {
 
   if (!menu) return <main className="notice">
     {actions}
-    {problem ? <>
-      <h1>{problem === "hidden" ? ar ? "القائمة غير متاحة" : "Menu unavailable" : ar ? "تعذّر تحميل القائمة" : "Couldn’t load menu"}</h1>
-      <button onClick={() => { setProblem(undefined); retry(value => value + 1); }}>{ar ? "إعادة المحاولة" : "Try again"}</button>
+    {!slug || problem ? <>
+      <h1>{problem === "offline" ? ar ? "تعذّر تحميل القائمة" : "Couldn’t load menu" : ar ? "القائمة غير متاحة" : "Menu unavailable"}</h1>
+      {slug
+        ? <button onClick={() => { setProblem(undefined); retry(value => value + 1); }}>{ar ? "إعادة المحاولة" : "Try again"}</button>
+        : <p>{ar ? "افتح رابط قائمة المتجر أو امسح رمزها بالكاميرا." : "Open the shop’s menu link or scan its QR code."}</p>}
     </> : <p role="status">{ar ? "تحميل القائمة…" : "Loading menu…"}</p>}
   </main>;
   return <Storefront menu={menu} setMenu={setMenu} locale={locale} dark={dark} actions={actions} />;

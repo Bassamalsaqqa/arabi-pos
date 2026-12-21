@@ -123,7 +123,7 @@ export function HistoryDialog({ product, onClose }: Props) {
         <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
       <div className="scroll-soft min-h-0 overflow-y-auto px-1">
         <Balance product={product} />
-        {rows?.length === 0 && <p className="py-8 text-center text-muted-foreground">{t("common.empty")}</p>}
+        {query.isSuccess && rows?.length === 0 && <p className="py-8 text-center text-muted-foreground">{t("products.emptyHistory")}</p>}
         <ol className="divide-y">
           {rows?.map(row => <li key={row.id} className="grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-1 py-3">
             <span className="font-semibold">{t(movementKey(row))}</span>

@@ -102,6 +102,32 @@ function routes(scope: "merchant" | "admin" | "public" | "menu", views: View[]) 
             await expect(ready).toBeEnabled();
             await expect(main.getByText(dictionaries[locale]["common.loading"], { exact: true })).toHaveCount(0);
             await expect(main.getByText(dictionaries[locale]["common.loadError"], { exact: true })).toHaveCount(0);
+            if (scope === "menu" && path === "/") {
+              await expect(main.getByRole("button", { name: /إعادة المحاولة|Try again/ })).toHaveCount(0);
+            }
+            if (size === phone) {
+              await page.evaluate(() => document.fonts.ready);
+              if (scope === "admin") {
+                const title = page.locator('header a[href="/admin"] span:last-child').first();
+                await expect(title).toHaveText(label(platformText.console, locale));
+                expect(await title.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+              }
+              if (["/pos", "/products", "/customer-debts", "/admin/tenants", "/admin/invoices"].includes(path)) {
+                const hints = main.locator("input[placeholder]:visible");
+                await expect(hints.first()).toBeVisible();
+                const clipped = await hints.evaluateAll(inputs => {
+                  const ctx = document.createElement("canvas").getContext("2d")!;
+                  return inputs.flatMap(input => {
+                    const hint = input.getAttribute("placeholder")!;
+                    const style = getComputedStyle(input);
+                    ctx.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+                    const width = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                    return ctx.measureText(hint).width > width + 1 ? [hint] : [];
+                  });
+                });
+                expect(clipped, "Search hints should fit at phone width").toEqual([]);
+              }
+            }
             await capture(page, name);
             expect(failures).toEqual([]);
           });
@@ -121,9 +147,9 @@ routes("merchant", [
   ["/modifiers", "modifier-groups", "modifiers.title", text("modifiers.first")],
   ["/cash-sessions", "cash-sessions/current", "nav.cashSessions", m => m.getByTestId("cash-movement")],
   ["/reports", "reports/range", "reports.title", text("figures.empty")],
-  ["/expenses", "expenses", "expenses.title", text("common.empty")],
-  ["/supplier-bills", "supplier-bills", "bills.title", text("common.empty")],
-  ["/customer-debts", "customers", "debts.accounts", text("common.empty")],
+  ["/expenses", "expenses", "expenses.title", text("expense.emptyToday")],
+  ["/supplier-bills", "supplier-bills", "bills.title", text("bills.empty")],
+  ["/customer-debts", "customers", "debts.accounts", text("debts.emptyCustomers")],
   ["/stock-counts", "stock-counts", "nav.stockCounts", text("count.empty")],
   ["/purchase-orders", "purchase-orders", "nav.purchaseOrders", text("purchase.empty")],
   ["/inventory-transfers", "inventory-transfers", "nav.inventoryTransfers", text("transfer.empty")],
@@ -149,7 +175,8 @@ routes("public", [
 ]);
 
 routes("menu", [
-  ["/", "", ["القائمة غير متاحة", "Menu unavailable"], (m, l) => m.getByRole("button", { name: l === "ar" ? "إعادة المحاولة" : "Try again" })],
+  ["/", "", ["القائمة غير متاحة", "Menu unavailable"],
+    text(["افتح رابط قائمة المتجر أو امسح رمزها بالكاميرا.", "Open the shop’s menu link or scan its QR code."])],
 ]);
 
 test.describe("published menu", () => {

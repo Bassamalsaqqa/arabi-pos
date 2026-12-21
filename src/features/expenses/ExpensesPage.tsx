@@ -49,7 +49,7 @@ export default function ExpensesPage() {
         </label>
       </div>
       {list.isError || list.isPending ? <QueryState query={list} /> : !list.data.length ?
-        <EmptyState icon={<Receipt />} title={t("common.empty")} /> : <>
+        <EmptyState icon={<Receipt />} title={t(today ? "expense.emptyToday" : "expense.empty")} /> : <>
           <AccountSummary className="mb-5" items={[
             { label: t("expense.total"), value: money(total()) },
             { label: t("ledger.expenseCash"), value: money(total(true)) },

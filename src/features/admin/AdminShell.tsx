@@ -51,10 +51,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return <div className="platform min-h-dvh">
     <NetworkStatusBanner />
     <header className="border-b bg-card">
-      <div className="mx-auto flex min-h-16 max-w-[1500px] items-center justify-between gap-1 px-2 sm:px-6">
-        <div className="flex min-w-0 items-center gap-1">
+      <div className="mx-auto flex min-h-16 max-w-[1500px] flex-wrap items-center justify-between gap-1 px-2 sm:px-6">
+        <div className="flex min-w-28 flex-1 items-center gap-1">
           <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger asChild><Button variant="ghost" size="icon" className="lg:hidden" aria-label={text("menu")}><Menu /></Button></SheetTrigger>
+            <SheetTrigger asChild><Button variant="ghost" size="icon" className="shrink-0 lg:hidden" aria-label={text("menu")}><Menu /></Button></SheetTrigger>
             <SheetContent side={dir === "rtl" ? "right" : "left"} aria-describedby={undefined} className="overflow-y-auto px-4">
               <SheetHeader className="mb-6 px-3"><SheetTitle>{text("console")}</SheetTitle></SheetHeader>
               <Navigation onSelect={() => setOpen(false)} />
@@ -63,13 +63,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <Link to="/admin" className="flex min-h-11 min-w-0 items-center gap-2.5 font-bold">
             <ShieldCheck className="hidden size-6 shrink-0 text-primary sm:block" />
             <span className="hidden sm:inline">{t("app.name")}</span><span aria-hidden className="hidden h-5 border-s sm:block" />
-            <span className="truncate text-sm font-semibold">{text("console")}</span>
+            <span className="break-words text-sm font-semibold">{text("console")}</span>
           </Link>
         </div>
-        <div className="flex items-center gap-0.5 sm:gap-2">
+        <div className="ms-auto flex flex-wrap items-center gap-0.5 sm:gap-2">
           <LangSwitch /><SunMoonSwitch />
           <Button variant="ghost" size="sm" aria-label={t("nav.logout")} data-testid="platform-logout" onClick={logout}
-            disabled={busy} className="px-2 sm:px-3"><LogOut className="rtl:rotate-180" /><span className="hidden sm:inline">{t("nav.logout")}</span></Button>
+            disabled={busy} className="min-w-11 px-2 sm:px-3"><LogOut className="rtl:rotate-180" /><span className="hidden sm:inline">{t("nav.logout")}</span></Button>
         </div>
       </div>
       <nav aria-label={text("recent")} className="flex items-stretch border-t px-1 lg:hidden">

@@ -54,7 +54,7 @@ export function StockPicker({ products, chosen, onPick }: {
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]"><bdi className="font-medium">{label}</bdi>
           <bdi className="block text-sm text-muted-foreground">{stockCodes(product)}</bdi></span>
         <bdi className="text-sm">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi>
-      </button>) : <p role="status" className="p-3 text-muted-foreground">{t("common.empty")}</p>}
+      </button>) : <p role="status" className="p-3 text-muted-foreground">{t("catalog.none")}</p>}
     </div>}
   </div>;
 }

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ListFilter, ReceiptText, Search, X } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { hasAbility } from "@/app/abilities";
 import { useAuth } from "@/app/AuthProvider";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { BusinessDates } from "@/components/BusinessDates";
@@ -23,7 +24,9 @@ import { receiptFilters } from "./receiptLinks";
 
 export default function OrdersPage() {
   const [params, setParams] = useSearchParams();
-  return <History key={params.toString()} initial={receiptFilters(params)} clear={() => setParams({}, { replace: true })} />;
+  // Clearing a report link remounts History. Keep All dates for that entry only.
+  return <History key={params.toString()} initial={receiptFilters(params)}
+    clear={() => setParams({}, { replace: true, state: { allDates: true } })} />;
 }
 
 function History({ initial, clear }: { initial: ReceiptFilters; clear: () => void }) {
@@ -31,9 +34,12 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
   const { abilities, restricted } = useAuth();
   const { zone, day: today } = useBusinessDay();
   const money = useMoney();
+  const { state } = useLocation();
   const linked = Object.keys(initial).length > 0;
   const partial = !!(initial.categoryId || initial.productId);
-  const [period, setPeriod] = useState<Period>(initial.from && initial.to ? "custom" : linked ? "all" : "today");
+  const [period, setPeriod] = useState<Period>(
+    initial.from && initial.to ? "custom" : linked || state?.allDates ? "all" : "today",
+  );
   const [range, setRange] = useState({ from: initial.from ?? today, to: initial.to ?? today });
   const [search, setSearch] = useState("");
   const [showFilters, toggle] = useState(false);
@@ -55,7 +61,8 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
   const sessionId = shift.isSuccess ? shift.data?.id : undefined;
   const rows = list.data?.pages.flatMap(page => page.rows) ?? [];
   const totals = list.data?.pages[0].control;
-  const canExport = abilities.includes("*") || abilities.includes("reports.read");
+  const canExport = hasAbility(abilities, "reports.read");
+  const canSell = !restricted && hasAbility(abilities, "pos.sell");
   const reset = () => {
     setStatus(undefined);
     setMethod(undefined);
@@ -68,8 +75,17 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
     initial.kind && t(({ sale: "figures.sales", return: "reports.refunds", discount: "pos.discount", posted: "history.fromReport" } as const)[initial.kind]),
     method && t(`receipt.method.${method}`), status && t(`orders.status.${status}`),
   ].filter(Boolean);
+  const hasSummary = !!(status || method || initial.kind || partial || initial.id ||
+    initial.cashierId || initial.customerId || initial.sessionId);
+  const filtered = hasSummary || !!query || period !== "all";
+  // A visible filter summary already has its own reset.
+  const emptyAction = hasSummary ? undefined
+    : filtered ? <Button variant="outline" onClick={reset}>{t(query ? "history.clear" : "history.showAll")}</Button>
+    : canSell && shift.isSuccess && <Button asChild>
+      {sessionId ? <Link to="/pos">{t("history.openPos")}</Link> : <Link to="/cash-sessions">{t("session.open")}</Link>}
+    </Button>;
   return <PageContainer>
-    <PageHeader title={t("orders.title")} subtitle={linked && valid && period !== "all"
+    <PageHeader title={t("orders.title")} subtitle={linked && hasSummary && valid && period !== "all"
       ? [formatDate(dates.from, locale), dates.to !== dates.from && formatDate(dates.to, locale)].filter(Boolean).join(" – ") : undefined}
       actions={canExport && <CsvExport choices={[{ label: t("orders.title"), download: () => api.orders.csv(filters) }]}
         disabled={!valid || !searchReady || list.isError || !rows.length || list.isFetching} />} />
@@ -79,7 +95,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
         <Input type="search" value={search} autoComplete="off" maxLength={180} onChange={e => setSearch(e.target.value)}
           placeholder={t("orders.searchPlaceholder")} aria-label={t("orders.searchPlaceholder")} className="h-12 bg-card ps-9" />
       </div>
-      {(!linked || showFilters) && <BusinessDates period={period} options={["today","all","custom"]} range={range} onChange={setRange} onPeriod={setPeriod} />}
+      {(!linked || !hasSummary || showFilters) && <BusinessDates period={period} options={["today","all","custom"]} range={range} onChange={setRange} onPeriod={setPeriod} />}
       <Button variant="outline" onClick={() => toggle(!showFilters)} aria-expanded={showFilters}><ListFilter />{t("history.filters")}</Button>
       {showFilters && <div className="flex basis-full flex-wrap gap-2">
         <Select value={status ?? "any"} onValueChange={value => setStatus(value === "any" ? undefined : value as ReceiptFilters["status"])}>
@@ -99,16 +115,16 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
           </SelectContent>
         </Select>}
       </div>}
-      {(linked || filterLabels.length > 0) && <div className="flex basis-full flex-wrap items-center gap-x-3 text-sm">
+      {hasSummary && <div className="flex basis-full flex-wrap items-center gap-x-3 text-sm">
         <span className="font-semibold">{filterLabels.join(" · ") || t("history.fromReport")}</span>
         <Button size="sm" variant="ghost" onClick={reset}><X />{t("history.clear")}</Button>
       </div>}
     </div>
-    {shift.isError ? <QueryState query={shift} /> : shift.isSuccess && !shift.data && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 rounded-xl border bg-card px-4 py-2 text-sm">
+    {shift.isError ? <QueryState query={shift} /> : canSell && rows.length > 0 && shift.isSuccess && !shift.data && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 rounded-xl border bg-card px-4 py-2 text-sm">
       {t("history.needSession")}<Button asChild variant="link"><Link to="/cash-sessions">{t("session.open")}</Link></Button>
     </div>}
     {valid && (list.isPending || !searchReady || (list.isError && !list.isFetchNextPageError) ? <QueryState query={list} /> : !rows.length
-      ? <EmptyState title={t("history.none")} icon={<ReceiptText />} action={<Button variant="outline" onClick={reset}>{t("history.clear")}</Button>} />
+      ? <EmptyState title={t(filtered ? "history.none" : "history.empty")} icon={<ReceiptText />} action={emptyAction} />
       : <>
         {canExport && totals && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 text-sm text-muted-foreground">
           <span>{t("history.results", { count: totals.receipts })}</span>

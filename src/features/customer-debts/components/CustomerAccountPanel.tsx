@@ -81,7 +81,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
           <TabsTrigger value="profile">{t("debts.profile")}</TabsTrigger>
         </TabsList>
         <TabsContent value="statement">
-          {movements.length === 0 ? <EmptyState title={t("common.empty")} /> : (
+          {movements.length === 0 ? <EmptyState title={t("debts.emptyStatement")} /> : (
             <div className="divide-y">
               {movements.map(movement => {
                 const label = movement.source === "opening" ? t("ledger.opening")
@@ -114,7 +114,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
           )}
         </TabsContent>
         <TabsContent value="store-credit">
-          {storeCreditMovements.length === 0 ? <EmptyState title={t("common.empty")} /> : (
+          {storeCreditMovements.length === 0 ? <EmptyState title={t("storeCredit.empty")} /> : (
             <div className="divide-y">
               {storeCreditMovements.map((movement) => {
                 const increasesBalance = movement.type !== "redeem";
@@ -138,7 +138,7 @@ export function CustomerAccountPanel({ account, canManage, lifecyclePending, onE
           )}
         </TabsContent>
         <TabsContent value="orders">
-          {orders.length === 0 ? <EmptyState title={t("common.empty")} /> : (
+          {orders.length === 0 ? <EmptyState title={t("debts.emptyOrders")} /> : (
             <div className="divide-y">
               {orders.map((order) => (
                 <div key={order.id} className="flex items-center justify-between gap-3 py-3">
@@ -168,5 +168,5 @@ function Metric({ label, value, alert = false }: { label: string; value: string;
 
 function Profile({ label, value }: { label: string; value?: string }) {
   const { t } = useI18n();
-  return <div><dt className="text-muted-foreground">{label}</dt><dd className="mt-1 whitespace-pre-wrap font-medium">{value || t("common.empty")}</dd></div>;
+  return <div><dt className="text-muted-foreground">{label}</dt><dd className="mt-1 whitespace-pre-wrap font-medium">{value || t("figures.missing")}</dd></div>;
 }

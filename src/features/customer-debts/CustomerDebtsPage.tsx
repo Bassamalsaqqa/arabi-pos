@@ -105,7 +105,7 @@ export default function CustomerDebtsPage() {
               </button>
             ))}
             {list.isError || list.isPending ? <QueryState query={list} /> :
-              !list.data.pages[0].rows.length && <p className="p-6 text-center text-muted-foreground">{t("common.empty")}</p>}
+              !list.data.pages[0].rows.length && <p className="p-6 text-center text-muted-foreground">{t(search ? "debts.noMatch" : "debts.emptyCustomers")}</p>}
             {list.hasNextPage && <Button variant="ghost" className="w-full" disabled={list.isFetchingNextPage}
               onClick={() => void list.fetchNextPage()}>{t(list.isFetchingNextPage ? "common.loading" : "ledger.moreCustomers")}</Button>}
           </div>

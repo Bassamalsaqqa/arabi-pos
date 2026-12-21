@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Ban, Printer, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusPill, type StatusPillTone } from "@/components/StatusPill";
@@ -22,8 +23,10 @@ export function ReceiptList({ rows, sessionId, choose, zone, showMatch }: {
   const { t, locale } = useI18n();
   const { restricted } = useAuth();
   const money = useMoney();
+  const listId = useId();
   return <ul className="divide-y rounded-2xl border bg-card">
     {rows.map(row => {
+      const receiptId = listId + "-" + row.id;
       const returned = !!row.refundOfOrderId;
       const canReturn = !restricted && !returned && ["completed", "partially_refunded"].includes(row.status);
       const canVoid = canReturn && row.status === "completed" && !!sessionId && row.cashSessionId === sessionId;
@@ -33,7 +36,7 @@ export function ReceiptList({ rows, sessionId, choose, zone, showMatch }: {
           onClick={() => choose({ id: row.id, kind: "copy" })}>
           <span className="min-w-0 space-y-1">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <bdi className="num font-bold">{row.receiptNumber}</bdi>
+              <bdi id={receiptId} className="num font-bold">{row.receiptNumber}</bdi>
               <StatusPill tone={returned ? "info" : tones[row.status]}>
                 {returned ? t("history.refund") : t(`orders.status.${row.status}`)}
               </StatusPill>
@@ -51,12 +54,12 @@ export function ReceiptList({ rows, sessionId, choose, zone, showMatch }: {
           </span>
         </button>
         <div className="flex flex-wrap items-center gap-1 lg:w-[21rem] lg:justify-end">
-          <Button size="sm" variant="outline" className="min-h-11 max-sm:px-2" onClick={() => choose({ id: row.id, kind: "copy" })}>
+          <Button size="sm" aria-describedby={receiptId} variant="outline" className="min-h-11 max-sm:px-2" onClick={() => choose({ id: row.id, kind: "copy" })}>
             <Printer className="hidden sm:block" />{t("history.reprint")}
           </Button>
-          {canReturn && <Button size="sm" variant="ghost" className="min-h-11 text-primary max-sm:px-2" disabled={!sessionId}
+          {canReturn && <Button size="sm" aria-describedby={receiptId} variant="ghost" className="min-h-11 text-primary max-sm:px-2" disabled={!sessionId}
             onClick={() => choose({ id: row.id, kind: "refund" })}><RotateCcw className="hidden sm:block" />{t("history.return")}</Button>}
-          {canVoid && <Button size="sm" variant="ghost" aria-label={t("orders.void")} className="ms-auto min-h-11 text-muted-foreground hover:text-destructive max-sm:px-2 lg:ms-0"
+          {canVoid && <Button size="sm" aria-describedby={receiptId} variant="ghost" aria-label={t("orders.void")} className="ms-auto min-h-11 text-muted-foreground hover:text-destructive max-sm:px-2 lg:ms-0"
             onClick={() => choose({ id: row.id, kind: "void" })}><Ban className="hidden sm:block" />{t("orders.voidShort")}</Button>}
         </div>
       </li>;

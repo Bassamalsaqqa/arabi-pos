@@ -34,9 +34,9 @@ function Attention({ rows }: { rows: FollowUp[] }) {
   const { text, name, amount, day } = usePlatform();
   const [limit, setLimit] = useState(6);
   return <section aria-labelledby="follow-up" data-testid="follow-up" className="rounded-xl border bg-card">
-    <header className="flex items-baseline justify-between gap-2 border-b px-4 py-3 sm:px-5">
+    <header className="flex flex-wrap items-center justify-between gap-x-2 border-b px-4 py-3 sm:px-5 lg:py-1">
       <h2 id="follow-up" className="text-lg font-semibold">{text("follow")} <span className="num ms-2 text-sm text-muted-foreground">{rows.length}</span></h2>
-      <Link className="text-sm font-medium text-primary underline-offset-4 hover:underline" to="/admin/tenants">{text("shops")}</Link>
+      <Link className="hidden min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline lg:inline-flex" to="/admin/tenants">{text("shops")}</Link>
     </header>
     {rows.length === 0 ? <p className="p-5 text-sm text-muted-foreground">{text("noAlerts")}</p> : <ul className="divide-y">
       {rows.slice(0, limit).map(row => {
