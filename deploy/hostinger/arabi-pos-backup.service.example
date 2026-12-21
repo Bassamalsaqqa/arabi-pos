@@ -1,7 +1,0 @@
-[Unit]
-Description=Arabi POS MySQL Backup
-
-[Service]
-Type=oneshot
-User=root
-ExecStart=/var/www/arabi-pos/deploy-tools/backup-db.sh

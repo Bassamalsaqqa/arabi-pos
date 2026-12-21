@@ -1,2 +1,0 @@
-# Install inside Nginx's http context, for example /etc/nginx/conf.d/arabi-pos-rate-limits.conf.
-limit_req_zone $binary_remote_addr zone=arabi_pos_api:10m rate=30r/s;
