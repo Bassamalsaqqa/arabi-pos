@@ -72,6 +72,10 @@ class UserController extends Controller
         if (is_string($request->input('username'))) {
             $request->merge(['username' => mb_strtolower(trim($request->input('username')))]);
         }
+        $changingRole = $user && $request->has('role') && $request->input('role') !== $user->pivot->role;
+        if ($changingRole && is_string($request->input('reason'))) {
+            $request->merge(['reason' => trim(preg_replace('/[\p{Z}\p{Cc}\p{Cf}]+/u', ' ', $request->input('reason')))]);
+        }
         $required = $user ? ['sometimes', 'required'] : ['required'];
         $unique = Rule::unique('users', 'username')->where('tenant_id', $store->tenant_id);
         if ($user) {
@@ -84,6 +88,7 @@ class UserController extends Controller
             'email' => $user ? ['prohibited'] : ['nullable', 'email', 'max:190', Rule::unique('users', 'email')->where('tenant_id', $store->tenant_id)],
             'password' => [...$required, 'string', $passwords->rule(), 'max:255'],
             'role' => [...$required, Rule::in(['owner', 'manager', 'cashier'])],
+            'reason' => [Rule::excludeIf(! $changingRole), 'bail', 'required', 'string', 'max:500', 'regex:/^(?:[^\p{L}]*\p{L}){3}/u'],
             'active' => ['sometimes', 'boolean'],
             'pin' => ['sometimes', 'nullable', 'string', 'regex:/^[0-9]{4,6}$/D'],
         ]);

@@ -20,6 +20,7 @@ use App\Models\SupplierCredit;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\ApprovalService;
+use App\Support\CashDrawerLedger;
 use App\Support\CheckoutService;
 use App\Support\PasswordPolicy;
 use App\Support\SupplierCredits;
@@ -292,7 +293,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $task = function (string $id) use ($store): int {
             $actor = User::findOrFail($id);
             $actor->withAccessToken($actor->createToken('staff', ['users.manage', 'store:'.$store->id])->accessToken->refresh());
-            $request = Request::create('/api/v1/users/'.$id, 'PATCH', ['role' => 'manager']);
+            $request = Request::create('/api/v1/users/'.$id, 'PATCH', ['role' => 'manager', 'reason' => 'Hand over management']);
             $request->setUserResolver(fn () => $actor);
             $request->attributes->set('store', $store);
             $request->headers->set('Idempotency-Key', 'demote-'.$id);
@@ -460,6 +461,114 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseCount('collection_return_claims', 1);
         $this->assertDatabaseCount('customer_debt_movements', 1);
         $this->assertEquals(0, $customer->fresh()->total_debt);
+    }
+
+    public static function supplierPaymentRaces(): array
+    {
+        return [
+            'two independent corrections' => ['reverse', 'reverse', 'supplierPayment'],
+            'correction invalidates drawer review' => ['reverse', 'close', 'review'],
+            'closed drawer blocks correction' => ['close', 'reverse', 'paymentPeriod'],
+        ];
+    }
+
+    #[DataProvider('supplierPaymentRaces')]
+    public function test_cash_supplier_payment_correction_is_serialized(string $first, string $second, string $field): void
+    {
+        [$store, $owner, $session] = $this->fixture();
+        $session->update(['opening_float' => 100]);
+        app(CashDrawerLedger::class)->record(
+            $session, 'opening_float', 100, 'cash_session', $session->id, $owner, currency: $store->currency,
+        );
+        $manager = $store->tenant->users()->create([
+            'name' => 'Manager', 'username' => 'manager', 'password' => 'example-test', 'active' => true,
+        ]);
+        $store->users()->attach($manager->id, ['role' => 'manager']);
+        $abilities = ['bills.pay', 'pos.sell', 'store:'.$store->id];
+        $token = $manager->createToken('manager', $abilities)->plainTextToken;
+        $this->withToken($owner->createToken('owner', $abilities)->plainTextToken);
+
+        $supplier = $store->suppliers()->create(['name' => 'Supplier']);
+        $bill = $store->supplierBills()->create([
+            'supplier_id' => $supplier->id, 'supplier_name' => $supplier->name,
+            'total_amount' => 40, 'paid_amount' => 0, 'remaining_amount' => 40, 'status' => 'unpaid',
+        ]);
+        $path = "/api/v1/supplier-bills/{$bill->id}/payments";
+        $this->postJson($path, [
+            'amount' => 10, 'method' => 'cash', 'cashSessionId' => $session->id,
+        ], ['Idempotency-Key' => 'original'])->assertCreated()->assertJsonPath('data.remainingAmount', 30);
+        $original = $bill->payments()->sole();
+        $drawer = "/api/v1/cash-sessions/{$session->id}";
+        $review = $this->getJson("$drawer/stats")->assertOk()->assertJsonPath('data.expectedCash', 90)->json('data.review');
+        $commands = [
+            'reverse' => ["$path/{$original->id}/reverse", ['reason' => 'Cash stayed in drawer', 'confirmedUnpaid' => true]],
+            'close' => ["$drawer/close", ['review' => $review, 'closingAmount' => 90]],
+        ];
+        [$url, $body] = $commands[$first];
+        $other = static function () use ($token, $url, $body): int {
+            $request = Request::create($url, 'POST', [], [], [], [
+                'HTTP_AUTHORIZATION' => 'Bearer '.$token, 'HTTP_ACCEPT' => 'application/json',
+                'HTTP_IDEMPOTENCY_KEY' => 'manager-command', 'CONTENT_TYPE' => 'application/json',
+            ], json_encode($body, JSON_THROW_ON_ERROR));
+
+            return app(Kernel::class)->handle($request)->getStatusCode();
+        };
+
+        // Both requests hold the shared tenant lock. Let the manager commit before the owner locks the store.
+        $status = null;
+        DB::listen(function ($event) use (&$status, $other): void {
+            if ($status === null && str_contains($event->sql, 'from `tenants`')
+                && str_contains(strtolower($event->sql), 'lock in share mode')) {
+                $status = Concurrency::driver('process')->run([$other])[0];
+            }
+        });
+        [$url, $body] = $commands[$second];
+        $result = $this->postJson($url, $body, ['Idempotency-Key' => 'owner-command']);
+        $corrected = $first === 'reverse';
+        $this->assertSame($corrected ? 201 : 200, $status, 'The manager must commit inside the overlapping request.');
+        $result->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => [$field]]]);
+
+        $this->assertSame($original->getRawOriginal(), $original->fresh()->getRawOriginal());
+        $this->assertDatabaseCount('supplier_bill_payments', $corrected ? 2 : 1);
+        $this->assertDatabaseCount('cash_drawer_events', $corrected ? 3 : 2);
+        $this->assertDatabaseHas('cash_drawer_events', [
+            'cash_session_id' => $session->id, 'source_type' => 'supplier_bill_payment',
+            'source_id' => $original->id, 'type' => 'supplier_payment', 'amount' => -10,
+        ]);
+        $this->assertDatabaseHas('supplier_bills', [
+            'id' => $bill->id, 'status' => $corrected ? 'unpaid' : 'partial',
+            'paid_amount' => $corrected ? 0 : 10, 'remaining_amount' => $corrected ? 40 : 30,
+        ]);
+        $audits = BusinessAuditLog::where('action', 'supplier_bill.payment_reversed');
+        $this->assertSame($corrected ? 1 : 0, $audits->count());
+        if ($corrected) {
+            $reversal = $bill->payments()->where('reversal_of_id', $original->id)->sole();
+            $this->assertSame([-10.0, 'cash', 'ILS', $session->id, $manager->id, 'manager-command'], [
+                $reversal->amount, $reversal->method, $reversal->currency, $reversal->cash_session_id,
+                $reversal->created_by_user_id, $reversal->idempotency_key,
+            ]);
+            $this->assertDatabaseHas('cash_drawer_events', [
+                'cash_session_id' => $session->id, 'type' => 'supplier_payment_reversal', 'amount' => 10,
+                'source_type' => 'supplier_bill_reversal', 'source_id' => $reversal->id,
+                'reason_code' => 'supplier_payment_reversal', 'reason_note' => 'Cash stayed in drawer',
+            ]);
+            $audit = $audits->sole();
+            $this->assertSame([$store->id, $bill->id, $manager->id], [$audit->store_id, $audit->target_id, $audit->user_id]);
+            $this->assertSame('open', $session->fresh()->status);
+            $this->getJson("$drawer/stats")->assertOk()->assertJsonPath('data.expectedCash', 100)
+                ->assertJsonPath('data.supplierPayments', 0)->assertJsonPath('data.movementCount', 3);
+            if ($second === 'close') {
+                $this->postJson("$drawer/close", ['review' => $this->drawerReview($session->id), 'closingAmount' => 100])->assertOk();
+            }
+        }
+        if ($first === 'close' || $second === 'close') {
+            $session->refresh();
+            $this->assertSame('closed', $session->status);
+            $this->assertEquals($corrected ? 100 : 90, $session->expected_cash);
+            $this->assertEquals($corrected ? 100 : 90, $session->closing_snapshot['expectedCash']);
+            $this->assertEquals($corrected ? 0 : 10, $session->closing_snapshot['supplierPayments']);
+            $this->assertEquals(0, $session->difference);
+        }
     }
 
     public static function closingOrder(): array

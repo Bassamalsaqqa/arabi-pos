@@ -80,7 +80,13 @@ final class StaffMembership
                 ->whereNull('used_at')->where('expires_at', '>', now())->update(['expires_at' => now()]);
         }
 
-        return ['before' => $before, 'after' => self::snapshot($member), 'changed' => $changed];
+        $details = ['before' => $before, 'after' => self::snapshot($member), 'changed' => $changed];
+        if ($roleChanged) {
+            $details['tenantId'] = $store->tenant_id;
+            $details['reason'] = $data['reason'];
+        }
+
+        return $details;
     }
 
     public static function snapshot(User $member): array

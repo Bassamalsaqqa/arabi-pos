@@ -137,9 +137,33 @@ class IdentityApiTest extends TestCase
             ->assertNotFound();
         $this->assertDatabaseHas('users', ['id' => $foreignUser->id, 'name' => 'Test User']);
 
-        $this->withToken($token)->patchJson('/api/v1/users/'.$createdId, ['role' => 'manager'])
-            ->assertOk()
-            ->assertJsonPath('data.role', 'manager');
+        $url = '/api/v1/users/'.$createdId;
+        $this->withHeader('Idempotency-Key', 'cover-evening-shift');
+        foreach ([[], ['reason' => " \t "], ['reason' => '١٢٣٤'], ['reason' => 'a!b'], ['reason' => ['text']], ['reason' => str_repeat('a', 501)]] as $invalid) {
+            $this->patchJson($url, $invalid + ['role' => 'manager', 'active' => false])
+                ->assertUnprocessable()->assertJsonValidationErrors(['reason'], 'error.fields');
+        }
+        $member = $store->users()->findOrFail($createdId);
+        $this->assertTrue($member->active);
+        $this->assertSame('cashier', $member->pivot->role);
+        $this->assertSame(0, BusinessAuditLog::where('action', 'staff.updated')->count());
+
+        $patch = ['role' => 'manager', 'reason' => "  تغطية\u{202E}  الوردية\nالمسائية  "];
+        $this->patchJson($url, $patch)->assertOk()->assertJsonPath('data.role', 'manager')->assertJsonMissingPath('data.reason');
+        $this->patchJson($url, $patch)->assertOk();
+        $this->patchJson($url, ['reason' => 'Different note'] + $patch)
+            ->assertUnprocessable()->assertJsonValidationErrors(['idempotencyKey'], 'error.fields');
+
+        $audit = BusinessAuditLog::where('action', 'staff.updated')->sole();
+        $this->assertSame($owner->id, $audit->user_id);
+        $this->assertSame($store->id, $audit->store_id);
+        $this->assertSame($tenant->id, $audit->metadata['tenantId']);
+        $this->assertSame('user', $audit->target_type);
+        $this->assertSame($createdId, $audit->target_id);
+        $this->assertSame('cashier', $audit->metadata['before']['role']);
+        $this->assertSame('manager', $audit->metadata['after']['role']);
+        $this->assertSame(['role'], $audit->metadata['changed']);
+        $this->assertSame('تغطية الوردية المسائية', $audit->metadata['reason']);
     }
 
     public function test_role_capability_contract_matches_enforced_templates_and_requires_user_management(): void
@@ -185,7 +209,7 @@ class IdentityApiTest extends TestCase
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'cannot_deactivate_self');
 
-        $this->withToken($token)->patchJson('/api/v1/users/'.$owner->id, ['role' => 'manager'])
+        $this->withToken($token)->patchJson('/api/v1/users/'.$owner->id, ['role' => 'manager', 'reason' => 'Hand over management'])
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'last_owner_required');
     }
@@ -197,6 +221,7 @@ class IdentityApiTest extends TestCase
             $this->withToken($this->login($tenant, $user))->getJson('/api/v1/users')
                 ->assertForbidden()
                 ->assertJsonPath('error.code', 'forbidden');
+            $this->patchJson('/api/v1/users/'.$user->id, ['role' => 'owner', 'reason' => 'Manage the branch'])->assertForbidden();
             $this->getJson('/api/v1/role-capabilities')
                 ->assertForbidden()
                 ->assertJsonPath('error.code', 'forbidden');
@@ -379,10 +404,13 @@ class IdentityApiTest extends TestCase
             ['name' => 'New display name', 'active' => true, 'role' => 'owner'])->assertOk();
         Auth::forgetGuards();
         $this->withToken($token)->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.user.name', 'New display name');
+        $profile = BusinessAuditLog::where('action', 'staff.updated')->where('target_id', $owner->id)->sole();
+        $this->assertArrayNotHasKey('reason', $profile->metadata);
+        $this->assertSame(['name'], $profile->metadata['changed']);
         $other = User::create(['tenant_id' => $tenant->id, 'name' => 'Employee', 'username' => 'other', 'password' => 'password', 'active' => true]);
         $other->stores()->attach($store, ['role' => 'manager']);
         $other->createToken('other', ['store:'.$store->id]);
-        $patch = ['role' => 'cashier', 'pin' => '5678'];
+        $patch = ['role' => 'cashier', 'reason' => 'Shift cover ended', 'pin' => '5678'];
         $this->withHeader('Idempotency-Key', 'change-role');
         $this->patchJson('/api/v1/users/'.$other->id, $patch)->assertOk()->assertJsonPath('data.role', 'cashier');
         $this->assertSame(0, $other->tokens()->count());
@@ -390,6 +418,7 @@ class IdentityApiTest extends TestCase
         $this->patchJson('/api/v1/users/'.$other->id, $patch)->assertOk();
         $this->assertSame(1, $other->tokens()->count());
         $audit = BusinessAuditLog::where('action', 'staff.updated')->where('target_id', $other->id)->sole();
+        $this->assertSame('Shift cover ended', $audit->metadata['reason']);
         $this->assertSame('manager', $audit->metadata['before']['role']);
         $this->assertSame('cashier', $audit->metadata['after']['role']);
         $this->assertStringNotContainsString('5678', json_encode($audit->metadata));
@@ -405,7 +434,7 @@ class IdentityApiTest extends TestCase
         $url = '/api/v1/users/'.$shared->id;
         $this->patchJson($url, ['active' => false])->assertConflict()->assertJsonPath('error.code', 'last_owner_required');
         $this->assertTrue($shared->refresh()->active);
-        $this->patchJson($url, ['role' => 'manager'])->assertOk();
+        $this->patchJson($url, ['role' => 'manager', 'reason' => 'Cover evening shift'])->assertOk();
         $this->assertSame('owner', $b->users()->findOrFail($shared->id)->pivot->role);
         $this->patchJson($url, ['password' => 'new-password'])->assertForbidden();
         $owner->stores()->attach($b, ['role' => 'owner']);
@@ -421,7 +450,7 @@ class IdentityApiTest extends TestCase
         $this->withToken($this->login($tenant, $owner));
         $this->getJson('/api/v1/users')->assertOk()->assertJsonCount(1, 'data');
         $this->patchJson('/api/v1/users/'.$foreign->id, ['active' => false])->assertNotFound();
-        $this->patchJson('/api/v1/users/'.$owner->id, ['role' => 'manager'])->assertConflict();
+        $this->patchJson('/api/v1/users/'.$owner->id, ['role' => 'manager', 'reason' => 'Hand over management'])->assertConflict();
         $this->assertTrue($foreign->refresh()->active);
     }
 
