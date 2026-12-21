@@ -36,6 +36,18 @@ final class StockCountPayload
         return self::format(self::lines($count)->where('i.id', $itemId)->firstOrFail());
     }
 
+    /** Replays return the current rows, in command order, even after another count edit. */
+    public static function observed(StockCount $count, array $ids): array
+    {
+        if (! $ids) {
+            return [];
+        }
+        $rows = self::lines($count)->whereIn('i.id', $ids)->get()->keyBy('id');
+        abort_unless($rows->count() === count($ids), 404);
+
+        return array_map(fn (string $id) => self::format($rows->get($id)), $ids);
+    }
+
     private static function lines(StockCount $count): Builder
     {
         $query = DB::table('stock_count_items as i')

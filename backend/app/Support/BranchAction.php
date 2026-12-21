@@ -17,6 +17,15 @@ final class BranchAction
         return self::save($request, $store, $action, $targetType, $write, TicketInput::key($request), false, $reconciledTicket);
     }
 
+    /** The collection PATCH carries individual retries of PATCH .../items/{itemId}?line=1. */
+    public static function recordObservation(Request $request, Store $store, string $itemId, string $key, array $input, Closure $write): BusinessAuditLog
+    {
+        $action = 'stock_count.observed';
+        $hash = Posting::hash($request, $action.'/'.$request->path().'/'.$itemId, [...$input, 'line' => '1']);
+
+        return self::save($request, $store, $action, 'stock_count_item', $write, $key, false, hash: $hash);
+    }
+
     /** Older staff clients send no key. Still serialize, check the actor again and record the change. */
     public static function manage(Request $request, Store $store, string $action, string $targetType, Closure $write): BusinessAuditLog
     {
@@ -39,9 +48,9 @@ final class BranchAction
             || hash_equals($prior->request_hash, hash_hmac('sha256', $hash, config('app.key')));
     }
 
-    private static function save(Request $request, Store $store, string $action, string $targetType, Closure $write, ?string $key, bool $management, ?string $reconciledTicket = null): BusinessAuditLog
+    private static function save(Request $request, Store $store, string $action, string $targetType, Closure $write, ?string $key, bool $management, ?string $reconciledTicket = null, ?string $hash = null): BusinessAuditLog
     {
-        $hash = $key !== null ? Posting::hash($request, $action.'/'.$request->path(), $request->all()) : null;
+        $hash ??= $key !== null ? Posting::hash($request, $action.'/'.$request->path(), $request->all()) : null;
         // Staff payloads can contain short PINs. Never store their plain digest in an audit record.
         if ($management && $hash) {
             $hash = hash_hmac('sha256', $hash, config('app.key'));

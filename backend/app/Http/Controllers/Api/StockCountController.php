@@ -16,9 +16,17 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class StockCountController extends Controller
 {
+    private const OBSERVATION = [
+        'scannedCodes' => ['sometimes', 'array', 'max:2'],
+        'scannedCodes.*' => ['required', 'string', 'max:120'],
+        'countedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'],
+        'revision' => ['required', 'integer', 'min:0'], 'stockVersion' => ['required', 'integer', 'min:0'],
+    ];
+
     public function __construct(private StockCountService $counts) {}
 
     public function index(Request $request, Store $store): JsonResponse
@@ -64,22 +72,11 @@ class StockCountController extends Controller
     public function updateItem(Request $request, Store $store, string $countId, string $itemId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('inventory.read'), 403);
-        $data = $request->validate([
-            'scannedCodes' => ['sometimes', 'array', 'max:2'],
-            'scannedCodes.*' => ['required', 'string', 'max:120'],
-            'countedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'],
-            'revision' => ['required', 'integer', 'min:0'], 'stockVersion' => ['required', 'integer', 'min:0'],
-        ]);
+        $data = $request->validate(self::OBSERVATION);
         BranchAction::record($request, $store, 'stock_count.observed', 'stock_count_item', function () use ($store, $request, $countId, $itemId, $data) {
             $count = $store->stockCounts()->whereKey($countId)->lockForUpdate()->firstOrFail();
-            abort_unless($count->status === 'counting', 409);
-            $item = $count->items()->whereKey($itemId)->lockForUpdate()->firstOrFail();
-            $this->counts->observe($store, $item, $data, $request->user());
 
-            return [$item->id, [
-                'countId' => $count->id, 'revision' => $item->revision, 'atCount' => $item->stock_at_count,
-                'scannedCodes' => $data['scannedCodes'] ?? [], 'observed' => $item->counted_quantity, 'stockVersion' => $item->counted_version,
-            ]];
+            return $this->observe($request, $store, $count, $itemId, $data);
         });
         $count = $store->stockCounts()->whereKey($countId)->firstOrFail();
         if ($request->boolean('line')) {
@@ -87,6 +84,83 @@ class StockCountController extends Controller
         }
 
         return $this->detail($count);
+    }
+
+    public function updateItems(Request $request, Store $store, string $countId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('inventory.read'), 403);
+        $lines = $this->batchLines($request);
+        // EnsureSubscriptionAccess holds the store lock and commits only a successful response.
+        $count = $store->stockCounts()->whereKey($countId)->lockForUpdate()->firstOrFail();
+        $ids = [];
+        $stopped = null;
+        foreach ($lines as ['itemId' => $id, 'key' => $key, 'input' => $input]) {
+            try {
+                $audit = BranchAction::recordObservation($request, $store, $id, $key, $input,
+                    fn () => $this->observe($request, $store, $count, $id, $input));
+                $ids[] = $audit->target_id;
+            } catch (ValidationException $e) {
+                $fields = $e->errors();
+                if (isset($fields['items.0.scannedCodes'])) {
+                    $fields['scannedCodes'] = $fields['items.0.scannedCodes'];
+                    unset($fields['items.0.scannedCodes']);
+                }
+                $stopped = ['itemId' => $id, 'status' => 422, 'fields' => (object) $fields];
+                break;
+            } catch (HttpExceptionInterface $e) {
+                if ($e->getStatusCode() !== 409) {
+                    throw $e;
+                }
+                $stopped = ['itemId' => $id, 'status' => 409, 'fields' => (object) []];
+                break;
+            }
+        }
+
+        return response()->json(['data' => ['items' => StockCountPayload::observed($count, $ids), 'stopped' => $stopped]]);
+    }
+
+    private function batchLines(Request $request): array
+    {
+        // Bound the list before expanding wildcard rules. Only the server supplies the line query.
+        if ($request->query->count() || $request->hasHeader('Idempotency-Key')) {
+            throw ValidationException::withMessages(['lines' => ['Send only the individual line commands.']]);
+        }
+        validator(['body' => $request->all()], [
+            'body' => ['required', 'array:lines'],
+            'body.lines' => ['required', 'list', 'max:50'],
+        ])->validate();
+        $rules = [
+            'lines.*' => ['required', 'array:itemId,key,input'],
+            'lines.*.itemId' => ['bail', 'required', 'string', 'ulid', 'lowercase', 'distinct:strict'],
+            'lines.*.key' => ['bail', 'required', 'string', 'regex:/^[ -~]{1,100}$/D'],
+            'lines.*.input' => ['required', 'array:countedQuantity,revision,stockVersion,scannedCodes'],
+        ];
+        foreach (self::OBSERVATION as $field => $rule) {
+            $rules['lines.*.input.'.$field] = $rule;
+        }
+        $rules['lines.*.input.scannedCodes'][] = 'list';
+        $rules['lines.*.input.countedQuantity'][] = 'numeric:strict';
+        $rules['lines.*.input.revision'][] = 'integer:strict';
+        $rules['lines.*.input.stockVersion'][] = 'integer:strict';
+        $lines = $request->validate($rules)['lines'];
+        $keys = array_map('strtolower', array_column($lines, 'key'));
+        if (count(array_unique($keys)) !== count($lines)) {
+            throw ValidationException::withMessages(['lines' => ['Use a distinct key for each observation.']]);
+        }
+
+        return $lines;
+    }
+
+    private function observe(Request $request, Store $store, StockCount $count, string $itemId, array $data): array
+    {
+        abort_unless($count->status === 'counting', 409);
+        $item = $count->items()->whereKey($itemId)->lockForUpdate()->firstOrFail();
+        $this->counts->observe($store, $item, $data, $request->user());
+
+        return [$item->id, [
+            'countId' => $count->id, 'revision' => $item->revision, 'atCount' => $item->stock_at_count,
+            'scannedCodes' => $data['scannedCodes'] ?? [], 'observed' => $item->counted_quantity, 'stockVersion' => $item->counted_version,
+        ]];
     }
 
     public function submit(Request $request, Store $store, string $countId): JsonResponse
