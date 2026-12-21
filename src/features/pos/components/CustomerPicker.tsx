@@ -39,12 +39,14 @@ export function CustomerPicker({ customer, onChange, locked }: {
   const [draft, setDraft] = useState("");
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors[cursors.length - 1];
-  const term = toWesternDigits(draft.trim());
-  const search = useDebouncedValue(term);
+  const search = toWesternDigits(draft.trim());
+  const debouncedSearch = useDebouncedValue(search);
+  // Bare codes can also be names or partial phone numbers.
+  const ready = !search || /^#[a-z0-9_]{6}$/i.test(search) || search === debouncedSearch;
   const query = useQuery({
     queryKey: ["customers", "picker", store?.id, search, cursor],
     queryFn: ({ signal }) => api.customerDebts.pickerPage(search, cursor, signal),
-    enabled: !customer && !locked && !!store?.id && search === term,
+    enabled: !customer && !locked && !!store?.id && ready,
     gcTime: 0,
   });
   const next = query.data?.nextCursor;
@@ -76,7 +78,7 @@ export function CustomerPicker({ customer, onChange, locked }: {
         <Input id={id} value={draft} onChange={e => { setDraft(e.target.value); setCursors([]); }} className="h-11 ps-9"
           placeholder={locale === "ar" ? "الاسم أو الهاتف أو رمز العميل" : "Name, phone or customer code"} disabled={locked} />
       </div>
-      {search !== term || query.isPending ? <p role="status">{t("common.loading")}</p>
+      {!ready || query.isPending ? <p role="status">{t("common.loading")}</p>
         : query.isError ? <Button type="button" variant="outline" onClick={() => void query.refetch()}>{t("common.retry")}</Button>
         : <div key={cursor} className="max-h-36 divide-y overflow-y-auto rounded-lg border">
           {query.data.rows.map(c => <button key={c.id} type="button" className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-start text-sm hover:bg-muted focus-visible:bg-muted"
@@ -89,7 +91,7 @@ export function CustomerPicker({ customer, onChange, locked }: {
           </button>)}
           {!query.data.rows.length && <p role="status" className="p-2 text-sm">{t(search ? "debts.noMatch" : "debts.emptyCustomers")}</p>}
         </div>}
-      {search === term && (cursor || next) && <div className="flex justify-between gap-2">
+      {ready && (cursor || next) && <div className="flex justify-between gap-2">
         <Button type="button" variant="outline" disabled={!cursor} onClick={() => setCursors(cursors.slice(0, -1))}>
           {locale === "ar" ? "السابق" : "Previous"}
         </Button>
