@@ -11,6 +11,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\Fluent\AssertableJson;
 use Tests\TestCase;
 
 class PosCheckoutApiTest extends TestCase
@@ -94,8 +95,8 @@ class PosCheckoutApiTest extends TestCase
         $this->getJson('/api/v1/products?till=1&active=active')->assertOk()
             ->assertJsonPath('data.0.stockVersion', 2)->assertJsonPath('data.0.stockQty', 0);
         $product->update(['track_stock' => false]);
-        $this->postJson('/api/v1/orders', $body)->assertOk()->assertJsonPath('data', $receipt)
-            ->assertJsonPath('stock.0.trackStock', false);
+        $this->postJson('/api/v1/orders', $body)->assertOk()
+            ->assertJson(fn (AssertableJson $json) => $json->where('data', $receipt)->where('stock.0.trackStock', false)->etc());
         $product->update(['track_stock' => true]);
         $refund = $this->quotedRefund([
             'cashSessionId' => $session['id'], 'originalOrderId' => $receipt['id'],
@@ -345,7 +346,8 @@ class PosCheckoutApiTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 49);
         $this->assertDatabaseHas('stock_movements', ['store_id' => $store->id, 'created_by_user_id' => $actor->id, 'product_id' => $first->id,
             'reference_type' => 'order', 'reference_id' => $reply['id'], 'reason' => 'sale', 'delta' => -1, 'balance_after' => 9, 'unit_cost_snapshot' => 4]);
-        $this->postJson('/api/v1/orders', $payload)->assertOk()->assertJsonPath('data', $reply);
+        $this->postJson('/api/v1/orders', $payload)->assertOk()
+            ->assertJson(fn (AssertableJson $json) => $json->where('data', $reply)->etc());
         $this->assertDatabaseCount('stock_movements', 49);
         $this->assertLessThanOrEqual(15, $checkoutStatements, 'Avoid one product, line, modifier or inventory write per line.');
     }

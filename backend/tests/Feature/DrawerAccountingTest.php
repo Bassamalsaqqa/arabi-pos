@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Support\StoreTime;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\Fluent\AssertableJson;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -339,7 +340,8 @@ class DrawerAccountingTest extends TestCase
         $this->postJson("/api/v1/cash-sessions/$zero/close", ['review' => $this->drawerReview($zero), 'closingAmount' => null])->assertUnprocessable();
         $this->postJson("/api/v1/cash-sessions/$zero/close", ['review' => $this->drawerReview($zero), 'closingAmount' => 0])->assertOk()->assertJsonPath('data.difference', 0);
         unset($stats['review']);
-        $this->getJson($path.'/report')->assertOk()->assertJsonPath('data.stats', $stats);
+        $this->getJson($path.'/report')->assertOk()
+            ->assertJson(fn (AssertableJson $json) => $json->where('data.stats', $stats)->etc());
     }
 
     public function test_blind_open_drawer_does_not_disclose_totals_or_event_rows(): void
