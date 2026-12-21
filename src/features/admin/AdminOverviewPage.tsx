@@ -122,7 +122,7 @@ function Totals({ data }: { data: PlatformOverview }) {
         </div>
       </div>
     </div>}
-    <AccountSummary className="grid-cols-2 xl:grid-cols-4" items={totals.map(([key, hint, target]) => ({
+    <AccountSummary items={totals.map(([key, hint, target]) => ({
       label: text(key), value: <span data-testid={key}>{amount(data[key], data.currency)}</span>, detail: text(hint),
       onSelect: target ? () => navigate(target) : undefined,
     }))} />

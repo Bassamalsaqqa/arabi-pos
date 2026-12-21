@@ -6,28 +6,35 @@ export interface SummaryValue {
   label: string;
   value: ReactNode;
   detail?: ReactNode;
+  emphasis?: boolean;
   onSelect?: () => void;
 }
 
 export function AccountSummary({ items, className }: { items: SummaryValue[]; className?: string }) {
   return (
-    <div className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-px overflow-hidden rounded-2xl border bg-border", className)}>
+    <div className={cn("flex flex-wrap gap-px overflow-hidden rounded-2xl border bg-border [container-type:inline-size]", className)}>
       {items.map(item => {
+        const layout = cn(
+          "flex min-w-0 grow basis-full flex-wrap items-baseline sm:basis-56 gap-x-3 gap-y-0.5 px-3 py-2.5 text-start [overflow-wrap:anywhere] sm:flex-col sm:flex-nowrap sm:items-stretch sm:gap-1.5 sm:p-4",
+          // Keep four totals in pairs when only three 14rem columns would fit.
+          items.length === 4 && "[@container(min-width:42rem)_and_(max-width:57rem)]:basis-[45%]",
+          item.emphasis ? "bg-primary-soft text-primary" : "bg-card",
+        );
         const contents = <>
-          <span className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-muted-foreground max-sm:flex-[1_1_7rem] sm:justify-between">
             {item.label}{item.onSelect && <ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden />}
           </span>
-          <span className="block w-full text-start text-[1.4rem] font-bold leading-snug [overflow-wrap:anywhere] sm:text-2xl">
+          <span className="max-w-full text-xl font-bold leading-snug max-sm:ms-auto max-sm:w-max max-[360px]:text-lg sm:text-2xl">
             <bdi className="num">{item.value}</bdi>
           </span>
-          {item.detail && <span className="text-sm text-muted-foreground">{item.detail}</span>}
+          {item.detail && <span className="text-sm text-muted-foreground max-sm:basis-full">{item.detail}</span>}
         </>;
         return item.onSelect ? (
-          <button key={item.label} onClick={item.onSelect}
-            className="flex min-w-0 flex-col gap-1.5 bg-card p-4 text-start hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>span]:w-full">
+          <button key={item.label} type="button" onClick={item.onSelect}
+            className={cn(layout, "min-h-11 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring")}>
             {contents}
           </button>
-        ) : <div key={item.label} className="min-w-0 space-y-1.5 bg-card p-3 sm:p-4">{contents}</div>;
+        ) : <div key={item.label} className={layout}>{contents}</div>;
       })}
     </div>
   );

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { platformText } from "../src/i18n/platform";
 import type { PlatformOverview } from "../src/types/platform";
+import { expectSummaryAmount, ils } from "./summary-amount";
 import { capture, platform } from "./platform";
 import { admin, base, shop } from "./shop";
 
@@ -71,6 +72,47 @@ async function dueCompanyBeyondSix({ get, change }: Awaited<ReturnType<typeof pl
 }
 
 for (const locale of ["ar", "en"] as const) {
+  test("phone billing totals keep the currency and full amount on one line · " + locale, async ({ page, request }) => {
+    const language = locale === "ar" ? 0 : 1;
+    const amount = 13_612;
+    const expected = ils(amount, locale);
+    await page.route("**/api/v1/admin/overview", async route => {
+      const response = await route.fetch();
+      const json: { data: PlatformOverview } = await response.json();
+      // Keep the summary independent of companies and invoices created by other tests.
+      json.data = {
+        ...json.data, attention: [], incomplete: false,
+        collected: amount, issued: amount, overdue: amount, monthlyEstimate: amount,
+      };
+      await route.fulfill({ response, json });
+    });
+    await page.setViewportSize({ width: 320, height: 740 });
+    await platform(page, request, "", locale);
+    const totals = page.getByTestId("billing-totals");
+    await expect(totals).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
+
+    for (const size of [100, 125]) {
+      await page.evaluate(percent => { document.documentElement.style.fontSize = percent + "%"; }, size);
+      for (const width of [320, 360, 412]) {
+        await test.step(`${width}px at ${size}% text`, async () => {
+          await page.setViewportSize({ width, height: 740 });
+          await totals.getByTestId("monthlyEstimate").scrollIntoViewIfNeeded();
+          await capture(page, `platform-totals-${locale}-${width}-${size}`);
+          for (const key of ["collected", "issued", "overdue", "monthlyEstimate"] as const) {
+            const value = totals.getByTestId(key);
+            await expectSummaryAmount(value, expected);
+            if (key !== "collected") {
+              const action = totals.getByRole("button", { name: platformText[key][language] });
+              await expect(action).toContainText(expected);
+              await action.click({ trial: true });
+            }
+          }
+        });
+      }
+    }
+  });
+
   test("home leads with company follow-up and separates four amounts · " + locale, async ({ page, request }) => {
     const language = locale === "ar" ? 0 : 1;
     if (locale === "ar") await page.setViewportSize({ width: 360, height: 740 });
@@ -80,11 +122,8 @@ for (const locale of ["ar", "en"] as const) {
     const totals = page.getByTestId("billing-totals");
     await expect(totals).toBeVisible({ timeout: 3500 });
     const overview: PlatformOverview = await api.get("/overview");
-    const money = new Intl.NumberFormat(locale === "ar" ? "ar-PS" : "en-US", {
-      style: "currency", currency: "ILS", numberingSystem: "latn", minimumFractionDigits: 2, maximumFractionDigits: 2,
-    });
     for (const key of ["collected", "monthlyEstimate", "issued", "overdue"] as const) {
-      await expect(totals.getByTestId(key)).toHaveText(money.format(Number(overview[key])));
+      await expect(totals.getByTestId(key)).toHaveText(ils(Number(overview[key]), locale));
     }
     const attention = page.getByTestId("follow-up");
     const rows = attention.getByRole("listitem");

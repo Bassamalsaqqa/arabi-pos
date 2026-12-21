@@ -23,7 +23,7 @@ export function ReportSummaryGrid({ summary, period, live, zone }: {
     enabled: live && !!session && !shift.isError, staleTime: 0 });
   const receipts = (filters: ReceiptFilters) => () => navigate(receiptLink({ ...period, ...filters }));
   const items: SummaryValue[] = [
-    { label: t("figures.net"), value: money(summary.netSales), detail: t("figures.orderCount", { count: summary.orderCount }),
+    { label: t("figures.net"), emphasis: true, value: money(summary.netSales), detail: t("figures.orderCount", { count: summary.orderCount }),
       onSelect: receipts({ kind: "posted" }) },
     { label: t("figures.cash"), value: money(summary.cashReceived), detail: t("figures.cashApplied"),
       onSelect: receipts({ method: "cash", kind: "sale" }) },
@@ -45,7 +45,7 @@ export function ReportSummaryGrid({ summary, period, live, zone }: {
       current?.expectedCash == null ? "—" : money(current.expectedCash),
       detail: t("figures.opening", { date: formatDateTime(session.openedAt, locale, zone) }), onSelect: () => navigate("/cash-sessions") });
   }
-  return <AccountSummary items={items} className="grid-cols-2 lg:grid-cols-4 [&>button:first-child]:bg-primary-soft [&>button:first-child]:text-primary" />;
+  return <AccountSummary items={items} />;
 }
 
 export function Balances({ current }: { current: CurrentBalances }) {
@@ -54,7 +54,7 @@ export function Balances({ current }: { current: CurrentBalances }) {
   const navigate = useNavigate();
   return <section className="space-y-3">
     <h2 className="text-lg font-bold">{t("figures.current")}</h2>
-    <AccountSummary className="grid-cols-1 sm:grid-cols-3 max-sm:[&>button]:grid max-sm:[&>button]:grid-cols-[1fr_auto] max-sm:[&>button]:items-center" items={[
+    <AccountSummary items={[
       { label: t("dashboard.totalDebt"), value: money(current.customerDebt), onSelect: () => navigate("/customer-debts") },
       { label: t("reports.suppliersPayable"), value: money(current.outstandingBills), onSelect: () => navigate("/supplier-bills") },
       { label: t("reports.lowStockCount"), value: String(current.lowStock), onSelect: () => navigate("/products?lowStock=1") },
