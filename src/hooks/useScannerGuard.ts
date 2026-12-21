@@ -1,9 +1,23 @@
-import { useEffect } from "react";
-import { toast } from "sonner";
-import { useI18n } from "@/i18n/I18nProvider";
+import { createContext, useCallback, useEffect, useState } from "react";
 import { moneyText, readQuantity, toWesternDigits } from "@/utils/numbers";
 
 export const scanEvent = "pos:barcode";
+
+type ScanWarning = "pos.scan.wrongField" | "pos.scan.notReady";
+export const ScanFeedbackContext = createContext<(key: ScanWarning) => void>(() => {});
+
+const popupSelector = '[role="dialog"],[role="alertdialog"],[role="listbox"]';
+const burstGapMs = 55;
+const wholeCodeMs = 500;
+
+function feedbackHost() {
+  // Radix hides everything outside the active dialog from assistive technology.
+  const popup = document.activeElement?.closest(popupSelector) ?? document.querySelector(popupSelector);
+  if (popup) return popup.querySelector("[data-scan-feedback]") ?? popup;
+  const till = document.querySelector(".pos-canvas");
+  const ticket = till?.querySelector("[data-scan-feedback]");
+  return ticket?.getClientRects().length ? ticket : till;
+}
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 const input = (target: EventTarget | null): target is Field =>
@@ -30,16 +44,34 @@ function looksLikeScan(field: Field, keys: string, numpad: boolean) {
  * by Enter or Tab in other fields, including controls in a portalled dialog.
  */
 export function useScannerGuard() {
-  const { t } = useI18n();
+  const [warning, setWarning] = useState<{ key: ScanWarning; host: Element | null; id: number }>();
+  const warn = useCallback((key: ScanWarning) => {
+    const host = feedbackHost();
+    setWarning(previous => ({ key, host, id: (previous?.id ?? 0) + 1 }));
+  }, []);
   useEffect(() => {
-    let capture: { prefixed: boolean; target: EventTarget | null; original: string; keys: string; numpad: boolean; time: number } | undefined;
+    if (!warning) return;
+    const expiry = window.setTimeout(() => setWarning(undefined), 5000);
+    return () => window.clearTimeout(expiry);
+  }, [warning]);
+
+  const onFocus = (event: React.FocusEvent) => {
+    if (warning && input(event.target) && event.target.hasAttribute("data-barcode")) setWarning(undefined);
+  };
+  useEffect(() => {
+    let capture: { prefixed: boolean; notReady?: boolean; target: EventTarget | null; original: string; keys: string; numpad: boolean; time: number } | undefined;
+    let whole: { target: Field; original: string; digits: string; start: number; quickKeys: number } | undefined;
     let timer: number;
     const reset = () => {
       capture = undefined;
+      whole = undefined;
       window.clearTimeout(timer);
     };
+    const cancelWhole = () => {
+      if (whole) reset();
+    };
     const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return cancelWhole();
       const target = event.target;
       const time = event.timeStamp;
       const consume = () => {
@@ -49,25 +81,39 @@ export function useScannerGuard() {
       if (event.key === "F9") {
         reset();
         consume();
-        capture = { prefixed: true, target, original: "", keys: "", numpad: false, time };
+        // Readiness can change before the suffix, even if focus stays on the same field.
+        const notReady = !!document.querySelector('[data-scan-ready="false"]');
+        capture = { prefixed: true, notReady, target, original: "", keys: "", numpad: false, time };
         timer = window.setTimeout(reset, 1500);
         return;
       }
       if (input(target) && target.hasAttribute("data-barcode") && !capture?.prefixed) {
+        setWarning(undefined);
         reset();
         return;
       }
       if (event.key === "Shift") return;
       if (event.key === "Enter" || event.key === "Tab") {
         const burst = capture;
+        const code = whole;
         reset();
         if (!burst) return;
         if (!burst.prefixed) {
-          if (burst.target !== target || time - burst.time > 55 || !burst.keys) return;
-          if (input(target) && !looksLikeScan(target, burst.keys, burst.numpad)) return;
+          if (burst.target !== target || !burst.keys) return;
+          // A busy till can pause between digits or before the suffix. Require
+          // at least half the digits in a long, zero-prefixed code to be rapid.
+          if (code && code.target === target && code.digits.length >= 6 &&
+            time - code.start <= wholeCodeMs && code.quickKeys * 2 >= code.digits.length &&
+            moneyText(code.target.value) === code.digits) {
+            burst.original = code.original;
+          } else if (time - burst.time > burstGapMs || (input(target) && !looksLikeScan(target, burst.keys, burst.numpad))) return;
         }
         consume();
-        const modal = document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"]');
+        if (burst.notReady && burst.keys) {
+          warn("pos.scan.notReady");
+          return;
+        }
+        const modal = document.querySelector(popupSelector);
         if (!burst.prefixed && input(target)) {
           const proto = target instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
           Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(target, burst.original);
@@ -77,32 +123,50 @@ export function useScannerGuard() {
           target.hasAttribute("data-barcode") && !target.closest(".pos-canvas") && !target.disabled && !target.readOnly) {
           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(target, burst.keys);
           target.dispatchEvent(new Event("input", { bubbles: true }));
+          setWarning(undefined);
           target.dispatchEvent(new CustomEvent(scanEvent, { bubbles: false, detail: burst.keys }));
           return;
         }
         const canScan = !modal || modal.hasAttribute("data-modifier-options");
         if (burst.keys && canScan && (burst.prefixed || !input(target)) && document.querySelector(".pos-canvas")) {
+          setWarning(undefined);
           window.dispatchEvent(new CustomEvent(scanEvent, { detail: burst.keys }));
         } else {
-          toast.warning(t("pos.scan.wrongField"));
+          warn("pos.scan.wrongField");
         }
         return;
       }
       if (event.key.length !== 1) { reset(); return; }
+      // A stalled key or suffix can split a scan. Keep the pre-scan draft only
+      // while zero-prefixed keystrokes account for the entire decimal field.
+      const amount = !capture?.prefixed && input(target) && target.inputMode === "decimal" ? target : undefined;
+      const digit = amount ? toWesternDigits(event.key) : "";
+      if (whole && whole.target === amount && time - whole.start <= wholeCodeMs &&
+        /^\d$/.test(digit) && moneyText(whole.target.value) === whole.digits) {
+        if (capture && time - capture.time <= burstGapMs) whole.quickKeys++;
+        whole.digits += digit;
+      } else if (amount && digit === "0" && (!amount.value || (amount.selectionStart === 0 && amount.selectionEnd === amount.value.length))) {
+        whole = { target: amount, original: amount.value, digits: digit, start: time, quickKeys: 0 };
+      } else whole = undefined;
       if (capture?.prefixed) consume();
-      else if (!capture || capture.target !== target || time - capture.time > 55) {
+      else if (!capture || capture.target !== target || time - capture.time > burstGapMs) {
         capture = { prefixed: false, target, original: input(target) ? target.value : "", keys: "", numpad: true, time };
       }
       capture.numpad &&= event.code.startsWith("Numpad");
       capture.keys += event.key;
       capture.time = time;
       window.clearTimeout(timer);
-      timer = window.setTimeout(reset, capture.prefixed ? 1500 : 80);
+      timer = window.setTimeout(reset, capture.prefixed ? 1500 : whole ? wholeCodeMs : 80);
     };
     window.addEventListener("keydown", onKey, true);
+    window.addEventListener("paste", cancelWhole, true);
+    window.addEventListener("focusout", cancelWhole, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("paste", cancelWhole, true);
+      window.removeEventListener("focusout", cancelWhole, true);
       reset();
     };
-  }, [t]);
+  }, [warn]);
+  return { warning, warn, onFocus };
 }

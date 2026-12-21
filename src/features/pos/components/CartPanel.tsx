@@ -143,6 +143,7 @@ export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired
         </div>}
       </div>
 
+      <div data-scan-feedback="" />
       <div className="till-payment">
         <div className="till-amounts" aria-live="polite">
           <div>

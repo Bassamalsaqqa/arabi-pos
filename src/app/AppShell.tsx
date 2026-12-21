@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeftRight, BarChart3, ClipboardList, LayoutDashboard, ListOrdered, LogOut, Menu, Monitor, Package,
@@ -22,7 +23,7 @@ import { hasAbility, routeAbilities } from "@/app/abilities";
 import { useSavedTender } from "@/hooks/useTenderRecord";
 import { AccessNotice } from "@/components/AccessNotice";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
-import { useScannerGuard } from "@/hooks/useScannerGuard";
+import { ScanFeedbackContext, useScannerGuard } from "@/hooks/useScannerGuard";
 import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
 import { catalogName } from "@/utils/catalog";
 import { StaffSwitchDialog } from "@/features/auth/StaffSwitchDialog";
@@ -112,7 +113,7 @@ function ShopLinks({ onClose }: { onClose?: () => void }) {
 }
 
 function Workspace({ children }: { children: ReactNode }) {
-  useScannerGuard();
+  const { warning, warn, onFocus } = useScannerGuard();
   const { visible } = useSidebarVisibility();
   const { t, dir, locale } = useI18n();
   const { logout, abilities, user, register, selectedStore } = useAuth();
@@ -126,8 +127,13 @@ function Workspace({ children }: { children: ReactNode }) {
     await logout();
     navigate("/login", { replace: true });
   };
+  const feedback = warning && (
+    <div key={warning.id} role="alert" aria-atomic="true" className="shrink-0 border-s-4 border-destructive bg-muted px-2 text-center text-sm font-semibold text-foreground">
+      {t(warning.key)}
+    </div>
+  );
   return (
-    <div className="flex h-dvh w-full bg-background">
+    <div className="flex h-dvh w-full bg-background" onFocusCapture={onFocus}>
       {visible && <aside className="hidden w-56 shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground xl:flex" aria-label={t("nav.sidebar")}>
         <ShopLinks />
       </aside>}
@@ -170,8 +176,9 @@ function Workspace({ children }: { children: ReactNode }) {
           {failed ? <div role="alert" className="grid h-full place-content-center justify-items-center gap-3 p-5 text-center">
             {t("auth.unavailable")}
             <Button onClick={() => void refresh().catch(() => undefined)}>{t("common.retry")}</Button>
-          </div> : children}
+          </div> : <ScanFeedbackContext.Provider value={warn}>{children}</ScanFeedbackContext.Provider>}
         </main>
+        {warning?.host ? createPortal(feedback, warning.host) : feedback}
       </div>
       {switching === "staff" && <StaffSwitchDialog onClose={() => setSwitching(undefined)} />}
       {switching === "register" && <OpenSessionDialog open switching onClose={() => setSwitching(undefined)} />}

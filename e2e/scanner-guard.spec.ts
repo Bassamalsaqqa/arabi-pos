@@ -31,6 +31,58 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 });
 
+for (const locale of ["ar", "en"] as const) {
+  test(`${locale} a misplaced scan protects cash and leaves Note reachable before and after F2`, async ({ page, request }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const { product, stats } = await prepare(request, page);
+    if (ar) await page.getByRole("button", { name: "العربية", exact: true }).click();
+
+    const cash = page.getByLabel(ar ? "استلمت" : "Received", { exact: true });
+    const name = ar ? "ملاحظة" : "Note";
+    const note = page.getByRole("button", { name, exact: true });
+    const warning = page.getByText(ar ? "استخدم حقل البحث لمسح الرمز. لم تُسجّل دفعة."
+      : "Scan in product search. No payment was recorded.", { exact: true });
+    await cash.fill("10.00");
+    await cash.selectText();
+    await note.hover();
+    await page.keyboard.type(product.barcode);
+    await page.keyboard.press("Enter");
+
+    await expect(warning).toBeVisible();
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    // A retrying click could wait out the warning. Hit-test while the pointer is still over Note.
+    expect(await note.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+    expect(await warning.isVisible()).toBe(true);
+    await expect(cash).toHaveValue("10.00");
+    await expect(cash).toBeFocused();
+    await expect(page.getByTestId("change-due")).toContainText("7.00");
+
+    const search = page.getByRole("textbox", { name: ar ? "امسح الباركود أو ابحث عن منتج" : "Scan or search products" });
+    await page.keyboard.press("F2");
+    await expect(search).toBeFocused();
+    await expect(warning).toBeHidden({ timeout: 1000 });
+    await expect(cash).toHaveValue("10.00");
+
+    // Cash locks ticket edits and the fixture has only one unit. Scan it back onto the empty ticket.
+    await cash.clear();
+    await page.getByRole("button", { name: ar ? /^حذف Still water/ : /^Delete Still water/ }).click();
+    const lines = page.getByTestId("ticket-lines");
+    await expect(lines).not.toContainText("Still water");
+    await page.keyboard.press("F2");
+    await page.keyboard.type(product.barcode);
+    await page.keyboard.press("Enter");
+    await expect(lines).toContainText("Still water");
+    await note.click();
+    await expect(page.getByRole("dialog", { name, exact: true }).getByRole("textbox", { name })).toBeVisible();
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+}
+
 test("cash entry keeps fast amounts, keypad digits and pasted text and allows Tab", async ({ page, request }) => {
   const { stats } = await prepare(request, page);
   const cash = page.locator("#cash-received");
