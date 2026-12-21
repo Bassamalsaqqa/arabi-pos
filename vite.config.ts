@@ -69,8 +69,6 @@ export default defineConfig(({ command, mode }) => {
             if (/node_modules[\\/](@?react|react-dom|react-router)/.test(id)) return "react-vendor";
             if (id.includes("@tanstack")) return "query-vendor";
             if (/node_modules[\\/](@radix-ui|lucide-react|sonner)/.test(id)) return "ui-vendor";
-            if (/node_modules[\\/](react-hook-form|@hookform|zod)/.test(id)) return "forms-vendor";
-            if (id.includes("recharts")) return "charts-vendor";
             return undefined;
           },
         },
