@@ -1,4 +1,5 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, beforeEach } from "vitest";
+import { SESSION_KEYS } from "@/services/session";
 import { supplierBillsApi } from "@/services/api/supplierBills";
 import { cashSessions, supplierBills, suppliers } from "@/services/api/mockData";
 
@@ -15,6 +16,36 @@ function reset() {
 
 describe("supplierBills api", () => {
   beforeEach(reset);
+  afterEach(() => localStorage.removeItem(SESSION_KEYS.user));
+
+  it("checks the selected payment with the current balance, including corrections and drawer close", async () => {
+    localStorage.setItem(SESSION_KEYS.user, "u_ak_owner");
+    const { id } = await supplierBillsApi.create({ supplierId: "sp_t", supplierName: "Acme", totalAmount: 40 });
+    const cash = { amount: 10, method: "cash" as const, cashSessionId: "cs_1" };
+    const first = (await supplierBillsApi.pay(id, cash))!.payments[0];
+    expect(await supplierBillsApi.getBalance(id, first.id)).toMatchObject({ remainingAmount: 30, canReverse: true });
+    expect(await supplierBillsApi.getBalance(id, "missing")).toMatchObject({ canReverse: false });
+    await supplierBillsApi.reversePayment(id, first.id, { reason: "Duplicate", confirmedUnpaid: true });
+    expect(await supplierBillsApi.getBalance(id, first.id)).toMatchObject({ remainingAmount: 40, canReverse: false });
+    const next = (await supplierBillsApi.pay(id, cash))!.payments[2];
+    expect(await supplierBillsApi.getBalance(id, next.id)).toMatchObject({ remainingAmount: 30, canReverse: true });
+    cashSessions[0].status = "closed";
+    expect(await supplierBillsApi.getBalance(id, next.id)).toMatchObject({ remainingAmount: 30, canReverse: false });
+  });
+
+  it("rejects a still-affordable payment after the due changes and accepts the reviewed draft", async () => {
+    const { id } = await supplierBillsApi.create({ supplierId: "sp_t", supplierName: "Acme", totalAmount: 30.25 });
+    const preview = await supplierBillsApi.getBalance(id);
+    const draft = { amount: 10, method: "transfer" as const, note: "Part payment" };
+    await supplierBillsApi.pay(id, { amount: 5, method: "card" });
+    await expect(async () => supplierBillsApi.pay(id, { ...draft, expectedRemainingAmount: preview.remainingAmount }))
+      .rejects.toThrow("bill/balance");
+    const reviewed = await supplierBillsApi.getBalance(id);
+    expect(reviewed.remainingAmount).toBe(25.25);
+    const paid = await supplierBillsApi.pay(id, { ...draft, expectedRemainingAmount: reviewed.remainingAmount });
+    expect(paid?.remainingAmount).toBe(15.25);
+    expect(paid?.payments).toHaveLength(2);
+  });
 
   it("stores cashSessionId on cash payments only", async () => {
     const bill = await supplierBillsApi.create({

@@ -12,7 +12,7 @@ import { formatQuantity } from "@/utils/numbers";
 
 const tabs = ["products", "categories", "hours", "cashiers", "discountReasons"] as const;
 type Group = typeof tabs[number];
-type Row = { label: string; info: string; value: number; filter?: ReceiptFilters };
+type Row = { label: string; quantity?: string; info: string; value: number; filter?: ReceiptFilters };
 
 export function ReportBreakdowns({ report }: { report: SalesRangeReport }) {
   const { t, locale, dir } = useI18n();
@@ -24,8 +24,9 @@ export function ReportBreakdowns({ report }: { report: SalesRangeReport }) {
       case "products":
       case "categories": return report[group].slice(0, limit).map(row => ({
         label: catalogName(row, locale) || t("figures.uncategorized"),
-        info: [group === "products" && formatQuantity(row.quantity, row.unit, locale),
-          row.margin != null && t("figures.margin") + " " + money(row.margin)].filter(Boolean).join(" · "),
+        quantity: row.quantity != null && row.unit ? formatQuantity(row.quantity, row.unit, locale)
+          + (row.unit === "piece" || row.unit === "box" ? " " + t(`products.unit.${row.unit}`) : "") : undefined,
+        info: row.margin != null ? t("figures.margin") + " " + money(row.margin) : "",
         value: row.sales, filter: row.id ? { [group === "products" ? "productId" : "categoryId"]: row.id } : undefined,
       }));
       case "hours": return report.hours.map(row => ({ label: t("figures.time", { hour: row.hour }),
@@ -51,11 +52,13 @@ export function ReportBreakdowns({ report }: { report: SalesRangeReport }) {
         {tabs.map(tab => <TabsTrigger key={tab} value={tab} className="min-h-11 whitespace-normal px-2 last:col-span-2 sm:last:col-span-1">{t(`figures.${tab}`)}</TabsTrigger>)}
       </TabsList>
       <TabsContent value={group} className="rounded-2xl border bg-card px-4">
-        {!rows.length ? <p className="py-6 text-muted-foreground">{t("common.empty")}</p> : <ul className="divide-y">
-          {rows.slice(0,limit).map(({label, info, value, filter}, index) => {
+        {!rows.length ? <p className="py-6 text-muted-foreground">{t("figures.emptyBreakdown")}</p> : <ul className="divide-y">
+          {rows.slice(0,limit).map(({label, quantity, info, value, filter}, index) => {
             const display = <>
               <span className="min-w-0 break-words font-semibold">{label}
-                {info && <span className="mt-0.5 block text-sm font-normal text-muted-foreground">{info}</span>}
+                {(quantity || info) && <span className="mt-0.5 block text-sm font-normal text-muted-foreground">
+                  {quantity && <bdi dir="ltr">{quantity}</bdi>}{quantity && info && " · "}{info}
+                </span>}
               </span>
               <bdi className="num ms-auto font-semibold">{money(value)}</bdi>
               {filter && <ChevronRight className="size-4 shrink-0 rtl:rotate-180" />}

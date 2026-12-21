@@ -18,6 +18,7 @@ import type { Supplier, SupplierBill } from "@/types";
 import { storeDay } from "@/utils/storeTime";
 import { BillDialog } from "./components/BillDialog";
 import { BillPayment } from "./components/BillPayment";
+import { PaymentHistory } from "./components/PaymentHistory";
 import { SupplierEditor } from "./components/SupplierEditor";
 
 export default function SupplierBillsPage() {
@@ -89,7 +90,8 @@ export default function SupplierBillsPage() {
             <div><strong>{selected.name}</strong><p className="text-sm text-muted-foreground">{[selected.phone, selected.note].filter(Boolean).join(" · ")}</p></div>
             <Button variant="outline" onClick={() => setSelected(undefined)}>{t("ledger.previous")}</Button>
           </div>}
-          {bills.isError || bills.isPending ? <QueryState query={bills} /> : !rows?.length ? <EmptyState title={t("common.empty")} /> :
+          {bills.isError || bills.isPending ? <QueryState query={bills} /> : !rows?.length ?
+            <EmptyState title={t(needle || unpaid || selected || bill ? "bills.none" : "bills.empty")} /> :
             <ul className="surface-panel divide-y">
               {rows.map(b => {
                 const pending = api.supplierBills.pendingPayment(b.id);
@@ -133,11 +135,7 @@ export default function SupplierBillsPage() {
                       <span>{formatDate(c.createdAt, locale, zone)} · {t("supplier.creditFrom")} <bdi>{c.invoiceNumber}</bdi></span>
                       <bdi className="num">{money(c.amount)}</bdi>
                     </div>)}
-                    <h3 className="mt-2 text-sm font-semibold">{t("bills.paymentHistory")}</h3>
-                    {!b.payments.length && <p className="pt-2 text-sm text-muted-foreground">{t("common.empty")}</p>}
-                    {b.payments.map(p => <div key={p.id} className="flex flex-wrap justify-between gap-1 border-t py-2 text-sm">
-                      <span>{formatDate(p.paidAt, locale, zone)} · {t(`expenses.method.${p.method}`)} {p.note}</span><bdi className="num">{money(p.amount)}</bdi>
-                    </div>)}
+                    <PaymentHistory bill={b} blocked={!!pending || bills.fetchStatus !== "idle"} />
                   </details>
                 </li>;
               })}
@@ -146,7 +144,7 @@ export default function SupplierBillsPage() {
         <aside className="surface-panel min-w-0 divide-y">
           <h2 className="flex items-center gap-2 p-4 font-semibold"><Users className="size-4" />{t("suppliers.title")}</h2>
           {suppliers.isError || suppliers.isPending ? <QueryState query={suppliers} /> : !vendors?.length ?
-            <p className="p-4 text-sm text-muted-foreground">{t("common.empty")}</p> : vendors.map(s =>
+            <p className="p-4 text-sm text-muted-foreground">{t(needle ? "suppliers.none" : "suppliers.empty")}</p> : vendors.map(s =>
               <div key={s.id} className="flex min-w-0 items-center gap-1 pe-2">
                 <button className="flex min-w-0 flex-1 items-center justify-between gap-2 p-3 text-start hover:bg-muted" onClick={() => {
                   focusBill(); setSelected(s); setSearch(""); setUnpaid(false);

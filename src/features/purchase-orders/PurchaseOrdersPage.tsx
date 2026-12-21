@@ -130,7 +130,7 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh }: PurchaseE
     <OrderHistory order={order} onReturn={receipt => setTask({ action: "return", receipt })}
       onPay={receipt => setTask({ action: "pay", receipt })} onLink={receipt => setTask({ action: "bill", receipt })} />
     {typeof task === "object" && task.action === "pay" && task.receipt.bill && <BillPayment
-      bill={{ ...task.receipt.bill, supplierName: order.supplierName, invoiceNumber: task.receipt.supplierInvoiceNumber }} onClose={done} />}
+      bill={{ id: task.receipt.bill.id, supplierId: order.supplierId, supplierName: order.supplierName, invoiceNumber: task.receipt.supplierInvoiceNumber }} onClose={done} />}
     {(task === "close" || task === "cancel") && <Dialog open onOpenChange={open => !open && !post.isPending && done()}>
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle>{t(closing ? "purchase.close" : "purchase.cancel")}</DialogTitle>

@@ -34,7 +34,8 @@ export default function ReportsPage() {
   });
   const report = valid && query.isSuccess ? query.data : null;
   const s = report?.summary;
-  const empty = s && !(s.orderCount || s.refundCount || s.voidCount || s.expenseCount || s.collectionCount || s.supplierPayments);
+  const empty = s && !(s.orderCount || s.refundCount || s.voidCount || s.expenseCount || s.collectionCount
+    || s.supplierPaymentCount || s.supplierPayments);
   const choices = [{ label: t("file.summary"), download: () => api.reports.rangeCsv(from, to) }];
   if (runtimeConfig.apiMode === "remote") {
     choices.push({ label: t("file.postings"), download: () => api.reports.accountantCsv(from, to) },
@@ -70,7 +71,7 @@ export default function ReportsPage() {
         <ExceptionInbox key={from + "/" + to} {...report.exceptions} zone={zone} />
       </>}
     </div>
-    {valid && (entries === "supplier" || entries === "expense" || entries === "collection") &&
+    {valid && (entries === "supplier" || entries === "expense" || entries === "collection" || entries === "cash_collection") &&
       <EntriesDialog type={entries} from={from} to={to} zone={zone} close={() => {
         const next = new URLSearchParams(params);
         next.delete("entries");

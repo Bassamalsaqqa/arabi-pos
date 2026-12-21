@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, ChevronRight, RefreshCw, Wallet } from "lucide-react";
 import { toast } from "sonner";
+import { hasAbility } from "@/app/abilities";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { AccountSummary } from "@/components/AccountSummary";
@@ -64,6 +65,7 @@ export default function CashSessionsPage() {
   const shift = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, staleTime: 0 });
   const history = useQuery({ queryKey: ["sessions"], queryFn: api.cashSessions.list, staleTime: 0 });
   const current = shift.data;
+  const canReadJournal = hasAbility(abilities, "reports.read");
   const canReview = abilities.includes("expenses.write") || abilities.includes("*");
   const returns = usePendingReturns(canReview);
   const role = selectedStore && (user?.rolesByStore?.[selectedStore.id] ?? user?.role);
@@ -101,7 +103,7 @@ export default function CashSessionsPage() {
     (reviewCards && cardReturns.fetchStatus !== "idle") || (canReview && returns.fetchStatus !== "idle");
   const devices = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, enabled: !!current, staleTime: 0 });
   const choose = !!devices.data?.length && !devices.data.some(r => r.id === register?.id && r.active);
-  const [dialog, setDialog] = useState<"open" | "close" | "movement" | "history" | "register" | "review" | null>(null);
+  const [dialog, setDialog] = useState<"open" | "close" | "movement" | "history" | "journal" | "register" | "review" | null>(null);
   const movementContext = current && user ? ticketScope(current.storeId, user.id, register?.id) + "." + current.id : undefined;
   const [moveAt, setMoveAt] = useState<string>();
   const [approval, setApproval] = useState<(Action & { id: string }) | null>(null);
@@ -263,13 +265,16 @@ export default function CashSessionsPage() {
               <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t("drawer.details")}</summary>
               <div className="max-w-xl"><DrawerBreakdown stats={figures} /></div>
             </details>
-            <Button variant="outline" onClick={() => open("history")}>{t("drawer.manual")}</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => open("history")}>{t("drawer.manual")}</Button>
+              {canReadJournal && <Button variant="outline" onClick={() => open("journal")}>{t("drawer.history")}</Button>}
+            </div>
           </>}
         </section>
       )}
       <section className="mt-7">
         <h2 className="mb-3 text-lg font-bold">{t("session.history")}</h2>
-        {history.isPending || history.isError ? <QueryState query={history} /> : !past.length ? <p className="text-muted-foreground">{t("common.empty")}</p> :
+        {history.isPending || history.isError ? <QueryState query={history} /> : !past.length ? <p className="text-muted-foreground">{t("session.emptyHistory")}</p> :
           <div className="surface-panel divide-y overflow-hidden">
             {past.map(s => <button key={s.id} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 p-4 text-start hover:bg-muted sm:grid-cols-[1.5fr_1fr_1fr_auto]" onClick={() => setReport(s.id)}>
               <span className="min-w-0"><ReceiptDateTime iso={s.closedAt || s.openedAt} timeZone={zone} />
@@ -292,7 +297,8 @@ export default function CashSessionsPage() {
         onSubmit={draft => submit({ type: "close", draft })} />}
       {!restricted && dialog === "movement" && current && !!moveAt && moveAt === movementContext && <DrawerEventDialog open submitting={busy} onClose={() => open(null)}
         onSubmit={draft => submit({ type: "movement", draft })} />}
-      {dialog === "history" && current && figures && !figures.blindClose && <MovementHistory id={current.id} onClose={() => open(null)} />}
+      {(dialog === "history" || (dialog === "journal" && canReadJournal)) && current && figures && !figures.blindClose &&
+        <MovementHistory id={current.id} manual={dialog === "history"} onClose={() => open(null)} />}
       {dialog === "review" && supervisor && storeId && <DeviceReview storeId={storeId} onClose={() => open(null)} onDone={() => {
         open(null);
         void refresh();

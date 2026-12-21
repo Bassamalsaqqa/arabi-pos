@@ -1,7 +1,7 @@
 import type { CurrentBalances, DailySalesSummary, Order, PaymentMethod, ReportEntry, ReportEntryType, PageResult, ReportException, ReportSummary, SalesRangeReport } from "@/types";
 import { cents } from "@/features/pos/utils/cart";
 import { addDays } from "@/utils/storeTime";
-import { orders, expenses, products, customers, customerDebts, supplierBills, cashSessions, users } from "./mockData";
+import { orders, expenses, products, categories, customers, customerDebts, supplierBills, cashSessions, users } from "./mockData";
 import { getCurrentStore, getCurrentStoreId, ok } from "./_utils";
 import { branchDay, mockCsv, postingSign } from "./receipts.mock";
 
@@ -30,16 +30,20 @@ function documents(from: string, to: string, type: ReportEntryType): ReportEntry
   if (type === "supplier") {
     return supplierBills.filter(b => b.storeId === sid).flatMap(b => b.payments.filter(p => includes(p.paidAt)).map(p => ({
       id: p.id, documentId: b.id, label: b.supplierName, reference: b.invoiceNumber, postedAt: p.paidAt,
-      amount: p.amount, method: p.method, reversed: false,
+      amount: p.amount, method: p.method, reversed: !!p.reversalOfId,
     })));
   }
-  if (type === "collection") {
+  if (type === "collection" || type === "cash_collection") {
     return customerDebts.filter(d => d.storeId === sid && includes(d.createdAt) &&
+      (type === "collection" || d.method === "cash") &&
       (d.source === "collection" || d.source === "collection_reversal" || (!d.source && !d.orderId && d.type === "payment")))
-      .map(d => ({
-        id: d.id, documentId: d.customerId, label: d.customerName, reference: d.referenceNumber, postedAt: d.createdAt,
-        amount: d.reversalOfId ? -d.amount : d.amount, method: d.method, reversed: !!d.reversalOfId,
-      }));
+      .map(d => {
+        const reversed = d.source === "collection_reversal" || !!d.reversalOfId;
+        return {
+          id: d.id, documentId: d.customerId, label: d.customerName, reference: d.referenceNumber, postedAt: d.createdAt,
+          amount: reversed ? -d.amount : d.amount, method: d.method, reversed,
+        };
+      });
   }
   return expenses.filter(e => e.storeId === sid).flatMap(e => {
     const entry = { id: e.id, documentId: e.id, label: e.category, reference: e.reference, postedAt: e.createdAt,
@@ -60,6 +64,7 @@ function period(from: string, to: string) {
   const refunds = entries.flatMap(({ o }) => o.refundOfOrderId ? [o] : []);
   const voids = storeOrders.filter(o => o.status === "voided" && includes(o.voidedAt));
   const collections = documents(from, to, "collection");
+  const supplierPayments = documents(from, to, "supplier");
   const expensesPosted = documents(from, to, "expense");
   const collected = (method?: string) => sum(collections.filter(d => !method || (d.method ?? "unknown") === method)
     .map(d => d.amount));
@@ -91,7 +96,7 @@ function period(from: string, to: string) {
     creditRedeemed: tender(sales,"store_credit"), creditIssued: Math.abs(tender(refunds,"store_credit")),
     collections: collected(), cashCollected: collected("cash"), cardCollected: collected("card"),
     transferCollected: collected("transfer"), unclassifiedCollected: collected("unknown"),
-    supplierPayments: sum(documents(from, to, "supplier").map(p => p.amount)),
+    supplierPaymentCount: supplierPayments.length, supplierPayments: sum(supplierPayments.map(p => p.amount)),
   };
   const group = <T,>(all: T[], key: (row: T) => string) => {
     const map = new Map<string, T[]>();
@@ -103,11 +108,19 @@ function period(from: string, to: string) {
     }
     return [...map.entries()];
   };
-  const byItem = (category: boolean) => group(lines, r => category ? (r.item.categoryIdSnapshot ?? "") : r.item.productId)
-    .map(([id, rows]) => {
+  const byCategoryId = new Map(categories.filter(c => c.storeId === sid).map(c => [c.id, c]));
+  const byItem = (category: boolean) => group(lines, ({ item }) => category
+    ? item.categoryIdSnapshot ?? "name:" + (item.categoryNameSnapshot ?? "") : item.productId)
+    .map(([, rows]) => {
       const { item } = rows[0];
-      return { id, name: category ? item.categoryNameSnapshot ?? "" : item.name, nameAr: category ? undefined : item.nameAr, unit: category ? undefined : item.unit,
-        quantity: rows.reduce((n, r) => n + r.units, 0) / 1000, sales: rows.reduce((n, r) => n + r.amount, 0) / 100, margin: margin(rows) };
+      const id = category ? item.categoryIdSnapshot ?? "" : item.productId;
+      const current = category && id ? byCategoryId.get(id) : undefined;
+      const translation = current && rows.every(r => r.item.categoryNameSnapshot === current.name) ? current.nameAr : undefined;
+      const unit = item.unit && ["piece", "box", "kg", "liter"].includes(item.unit)
+        && rows.every(r => r.item.unit === item.unit) ? item.unit : null;
+      return { id, name: category ? item.categoryNameSnapshot ?? "" : item.name, nameAr: category ? translation : item.nameAr, unit,
+        quantity: unit ? rows.reduce((n, r) => n + r.units, 0) / 1000 : null,
+        sales: rows.reduce((n, r) => n + r.amount, 0) / 100, margin: margin(rows) };
     }).sort((a,b) => b.sales - a.sales);
   const reasons = new Map<string, SalesRangeReport["discounts"][number]>();
   const discount = (reasonCode: SalesRangeReport["discounts"][number]["reasonCode"], amount: number) => {
@@ -147,8 +160,9 @@ function rangeReport(from: string, to: string): SalesRangeReport {
   })) as SalesRangeReport["comparison"]["changes"];
   const items: ReportException[] = [];
   const sid = getCurrentStoreId();
-  function flag(type: ReportException["type"], entityId: string, label: string | undefined, value: number, high: boolean, occurredAt?: string) {
-    items.push({ id: type + entityId, entityId, type, value, label, severity: high ? "high" : "medium", occurredAt,
+  function flag(type: ReportException["type"], entityId: string, label: string | undefined, value: number, high: boolean,
+    occurredAt?: string, stock?: Pick<ReportException, "unit" | "nameAr">) {
+    items.push({ id: type + entityId, entityId, type, value, label, ...stock, severity: high ? "high" : "medium", occurredAt,
       scope: ["negative_stock","customer_debt","overdue_bill"].includes(type) ? "current" : "period" });
   }
   for (const o of orders.filter(o => o.storeId === sid && postingSign(o,from,to) > 0)) {
@@ -162,7 +176,9 @@ function rangeReport(from: string, to: string): SalesRangeReport {
   const current = to === branchDay() ? currentBalances() : null;
   if (current) {
     for (const c of customers.filter(c => c.storeId === sid && c.totalDebt)) flag("customer_debt", c.id, c.name, c.totalDebt, false);
-    for (const p of products.filter(p => p.storeId === sid && p.trackStock && (p.stockQty ?? 0) < 0)) flag("negative_stock",p.id,p.name,p.stockQty!,true);
+    for (const p of products.filter(p => p.storeId === sid && p.trackStock && (p.stockQty ?? 0) < 0)) {
+      flag("negative_stock", p.id, p.name, p.stockQty!, true, undefined, { unit: p.unit, nameAr: p.nameAr });
+    }
     for (const b of supplierBills.filter(b => b.storeId === sid && b.remainingAmount > 0 && b.dueDate && b.dueDate < branchDay())) {
       flag("overdue_bill", b.id, b.supplierName, b.remainingAmount, true, b.dueDate);
     }
@@ -172,12 +188,24 @@ function rangeReport(from: string, to: string): SalesRangeReport {
     comparison: { range: previous, summary: prior, changes }, exceptions: { items, counts: { high, medium: items.length - high, total: items.length } } };
 }
 
-function summaryCsv(from: string, to: string) {
+function summaryCsv(from: string, to: string, daily = false) {
   const report = rangeReport(from,to);
+  const breakdown = (section: "products" | "categories") => [
+    [], [section], ["id", "name", "quantity", "sales", "margin", "nameAr", "unit"],
+    ...report[section].map(p => [p.id, p.name, p.quantity, p.sales.toFixed(2), p.margin?.toFixed(2), p.nameAr, p.unit]),
+  ];
   return ok(mockCsv("sales-" + from + "-" + to + ".csv", [["metric","value"],
     ...Object.entries(report.summary).map(([key, value]) => [key, value == null || /Count|Lines/.test(key) ? value : value.toFixed(2)]),
     [], ["method", "amount"], ...report.payments.map(p => [p.method,p.amount.toFixed(2)]),
-    [], ["name", "quantity", "sales"], ...report.products.map(p => [p.name, p.quantity, p.sales.toFixed(2)]),
+    ...(daily ? [
+      [], ["productId", "name", "quantity", "total", "nameAr", "unit"],
+      ...report.products.map(p => [p.id, p.name, p.quantity, p.sales.toFixed(2), p.nameAr, p.unit]),
+    ] : [
+      ...breakdown("products"), ...breakdown("categories"),
+      [], ["exceptions"], ["type", "severity", "entityId", "label", "value", "occurredAt", "scope", "nameAr", "unit"],
+      ...report.exceptions.items.map(e => [e.type, e.severity, e.entityId, e.label,
+        e.type === "negative_stock" ? e.value : e.value.toFixed(2), e.occurredAt, e.scope, e.nameAr, e.unit]),
+    ]),
   ]));
 }
 
@@ -194,13 +222,13 @@ export const reportsApi = {
       discountBreakdown: discounts,
     });
   },
-  csv: (date = branchDay()) => summaryCsv(date, date),
+  csv: (date = branchDay()) => summaryCsv(date, date, true),
   range: (from: string, to: string) => ok(rangeReport(from,to)),
   entries: (from: string, to: string, type: ReportEntryType, cursor?: string) => {
     const offset = Number(cursor) || 0;
     const rows = documents(from, to, type).sort((a, b) => b.postedAt.localeCompare(a.postedAt) || b.id.localeCompare(a.id));
     return ok<PageResult<ReportEntry>>({ rows: rows.slice(offset, offset + 40), nextCursor: rows.length > offset + 40 ? String(offset + 40) : null });
   },
-  rangeCsv: summaryCsv,
+  rangeCsv: (from: string, to: string) => summaryCsv(from, to),
   accountantCsv: async (): Promise<ReportCsvExport> => { throw new Error("Accounting files require a connected branch"); },
 };

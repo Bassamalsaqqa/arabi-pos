@@ -1,6 +1,6 @@
 import { pendingReservations } from "./cardRecovery.mock";
 import { cardReturnPending, pendingCardReturns } from "./cardReturns.mock";
-import type { CashDrawerEvent, CashDrawerEventType, CashSession, CashSessionReport, CashSessionStats, DrawerAmounts, PaymentMethod } from "@/types";
+import type { CashDrawerEvent, CashDrawerEventType, CashSession, CashSessionReport, CashSessionStats, DrawerAmounts, PageResult, PaymentMethod } from "@/types";
 import { drawerPending } from "./collectionReturns.mock";
 import { signedMovement } from "../drawerMovement";
 import { heldByKey } from "./heldOrders";
@@ -47,8 +47,9 @@ function report(s: CashSession): CashSessionReport {
     for (const p of o.payments) if (p.method === "cash") add(o.refundOfOrderId ? "refund" : "sale", p.id, p.amount, o.createdAt);
   }
   for (const d of customerDebts) {
-    if (d.storeId === s.storeId && d.cashSessionId === s.id && d.method === "cash")
-      add(d.reversalOfId ? "collection_reversal" : "collection", d.id, d.reversalOfId ? -d.amount : d.amount, d.createdAt, d.referenceNumber);
+    if (d.storeId !== s.storeId || d.cashSessionId !== s.id || d.method !== "cash") continue;
+    const reversed = d.source === "collection_reversal" || !!d.reversalOfId;
+    add(reversed ? "collection_reversal" : "collection", d.id, reversed ? -d.amount : d.amount, d.createdAt, d.referenceNumber);
   }
   for (const e of expenses) {
     if (e.storeId !== s.storeId || e.cashSessionId !== s.id || e.paymentMethod !== "cash") continue;
@@ -57,7 +58,16 @@ function report(s: CashSession): CashSessionReport {
   }
   for (const bill of supplierBills) {
     if (bill.storeId !== s.storeId) continue;
-    for (const p of bill.payments) if (p.cashSessionId === s.id && p.method === "cash") add("supplier_payment", p.id, -p.amount, p.paidAt, bill.invoiceNumber);
+    for (const p of bill.payments) {
+      if (p.cashSessionId !== s.id || p.method !== "cash") continue;
+      const type = p.reversalOfId ? "supplier_payment_reversal" : "supplier_payment";
+      events.push({
+        id: type + p.id, cashSessionId: s.id, type, amount: -p.amount, createdAt: p.paidAt, createdByUserId: p.createdByUserId,
+        sourceType: p.reversalOfId ? "supplier_bill_reversal" : "supplier_bill_payment", sourceId: p.id,
+        reasonCode: p.reversalOfId ? "supplier_payment_reversal" : "supplier_bill",
+        reasonNote: p.reversalOfId ? p.note : bill.invoiceNumber,
+      });
+    }
   }
   const tender = (method: PaymentMethod) => sum(documents.flatMap(o => o.payments).filter(p => p.method === method).map(p => p.amount));
   const amount = (...types: CashDrawerEventType[]) => sum(events.filter(e => types.includes(e.type)).map(e => e.amount));
@@ -66,7 +76,8 @@ function report(s: CashSession): CashSessionReport {
     openingFloat: s.openingFloat ?? 0, grossSales: sum(sales.map(o => o.total)), returns: -sum(returns.map(o => o.total)),
     totalSales: sum(documents.map(o => o.total)), cashSales: tender("cash"), cardSales: tender("card"),
     debtSales: tender("debt"), storeCreditSales: tender("store_credit"), expenses: -amount("expense"),
-    supplierPayments: -amount("supplier_payment"), safeDrops: -amount("safe_drop"), corrections: amount("correction"),
+    supplierPayments: -amount("supplier_payment", "supplier_payment_reversal") || 0,
+    safeDrops: -amount("safe_drop"), corrections: amount("correction"),
     collections: amount("collection", "collection_reversal"), payIns: amount("pay_in"), payOuts: -amount("pay_out"),
     expectedCash: s.expectedCash ?? sum(events.map(e => e.amount)), movementCount: events.length,
   };
@@ -164,6 +175,22 @@ export const cashSessionsApi = {
     if (blind(s)) throw new Error("session/blind");
     const { events } = report(s);
     return ok(onlyManual ? events.filter(event => event.sourceType === "manual").reverse() : events);
+  },
+  eventPage: async (id: string, onlyManual: boolean, cursor?: string) => {
+    const s = sessionFor(id);
+    if (blind(s)) throw new Error("session/blind");
+    if (s.status !== "open") throw new Error("session/closed");
+    const user = getCurrentUser();
+    if (!user?.active || !(user.storeIds ?? [user.storeId]).includes(s.storeId)) throw new Error("Access denied");
+    const role = user.rolesByStore?.[s.storeId] ?? user.role;
+    if (!onlyManual && role !== "owner" && role !== "manager") throw new Error("Access denied");
+
+    const events = onlyManual ? manual.filter(event => event.cashSessionId === id) : report(s).events;
+    events.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
+    const offset = cursor === undefined ? 0 : events.findIndex(event => event.id === cursor) + 1;
+    if (cursor !== undefined && !offset) throw new Error("session/invalid-cursor");
+    const rows = events.slice(offset, offset + 25);
+    return ok<PageResult<CashDrawerEvent>>({ rows, nextCursor: offset + rows.length < events.length ? rows[rows.length - 1].id : null });
   },
   addEvent: (id: string, data: CreateCashDrawerEventInput) => {
     const user = getCurrentUser();

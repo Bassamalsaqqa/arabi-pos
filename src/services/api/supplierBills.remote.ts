@@ -1,12 +1,14 @@
 import { postDocument } from "@/services/documentPost";
 import { pendingDocument } from "@/services/pendingDocument";
-import type { Supplier, SupplierBill, SupplierBillPayment, SupplierCredit } from "@/types";
+import type { Supplier, SupplierBill, SupplierBillBalance, SupplierBillPaymentInput, SupplierCredit, SupplierPaymentCorrection } from "@/types";
 import { apiRequest } from "@/services/http";
+import { readMoney } from "@/utils/numbers";
 
-type Payment = Pick<SupplierBillPayment, "amount" | "method" | "note" | "cashSessionId">;
-const payments = pendingDocument<Payment, SupplierBill>({
+const payments = pendingDocument<SupplierBillPaymentInput, SupplierBill>({
   path: id => `supplier-bills/${id}/payments`,
   valid: body => Number.isFinite(body.amount) && body.amount > 0 && ["cash", "card", "transfer"].includes(body.method)
+    && (body.expectedRemainingAmount === undefined || (body.expectedRemainingAmount > 0
+      && readMoney(String(body.expectedRemainingAmount)) === body.expectedRemainingAmount))
     && (body.method !== "cash" || !!body.cashSessionId) && (body.note === undefined || typeof body.note === "string"),
   confirmed: (bill, body, id) => bill.id === id && !!bill.payments?.some(p => p.billId === id && p.amount === body.amount
     && p.method === body.method && (p.cashSessionId ?? undefined) === body.cashSessionId && (p.note ?? undefined) === body.note),
@@ -27,6 +29,12 @@ export const remoteSupplierBillsApi = {
   list: () => apiRequest<SupplierBill[]>("supplier-bills", { auth: "merchant" }),
   create: (data: { supplierId: string; supplierName: string; invoiceNumber?: string; totalAmount: number; dueDate?: string; note?: string }) =>
     postDocument<SupplierBill>("supplier-bills", data),
+  getBalance: (id: string, paymentId?: string) => {
+    const query = paymentId === undefined ? "" : `?paymentId=${encodeURIComponent(paymentId)}`;
+    return apiRequest<SupplierBillBalance>(`supplier-bills/${id}/balance${query}`, { auth: "merchant" });
+  },
+  reversePayment: (billId: string, paymentId: string, data: SupplierPaymentCorrection) =>
+    postDocument<SupplierBill>(`supplier-bills/${billId}/payments/${paymentId}/reverse`, data),
   pendingPayment: payments.read,
   pay: payments.post,
 };

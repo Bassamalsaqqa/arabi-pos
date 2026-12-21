@@ -17,7 +17,14 @@ export function EntriesDialog({ type, from, to, zone, close }: DateRange & {
 }) {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const title = t(({ expense: "figures.expenses", collection: "figures.collections", supplier: "figures.suppliers" } as const)[type]);
+  const title = t(({
+    expense: "figures.expenses", supplier: "figures.suppliers",
+    collection: "figures.collections", cash_collection: "figures.cashCollection",
+  } as const)[type]);
+  const collection = type === "collection" || type === "cash_collection";
+  const target = type === "supplier" ? "/supplier-bills?bill=" : collection ? "/customer-debts?customer=" : "";
+  const reversal = t(type === "supplier" ? "ledger.supplierPaymentCorrection"
+    : collection ? "ledger.collectionReturn" : "ledger.reversed");
   const list = useInfiniteQuery({
     queryKey: ["reports", "entries", from, to, type],
     queryFn: ({ signal, pageParam }) => api.reports.entries(from, to, type, pageParam, signal),
@@ -26,22 +33,23 @@ export function EntriesDialog({ type, from, to, zone, close }: DateRange & {
     staleTime: 0,
   });
   const entries = list.data?.pages.flatMap(p => p.rows);
+  const total = list.isSuccess && !list.hasNextPage && entries?.length
+    ? entries.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) / 100 : null;
   return <Dialog open onOpenChange={open => { if (!open) close(); }}>
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
+        <DialogTitle className="leading-snug">{title}</DialogTitle>
         <DialogDescription>{formatDate(from, locale)}{to !== from && " – " + formatDate(to, locale)}</DialogDescription>
       </DialogHeader>
       {!entries || (list.isError && !list.isFetchNextPageError) ? <QueryState query={list} /> :
-        !entries.length ? <p className="text-muted-foreground">{t("common.empty")}</p> :
+        !entries.length ? <p className="text-muted-foreground">{t("figures.emptyEntries")}</p> :
         <ul className="divide-y border-y">
           {entries.map(entry => {
-            const target = type === "supplier" ? "/supplier-bills?bill=" : type === "collection" ? "/customer-debts?customer=" : "";
             const row = <>
               <span className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
                 <bdi className="block font-medium">{entry.label || title}</bdi>
                 <span className="block text-sm text-muted-foreground">
-                  {entry.reversed && t("ledger.reversed") + " · "}
+                  {entry.reversed && reversal + " · "}
                   {entry.method ? t(`expenses.method.${entry.method}`) : t("figures.unknown")}
                   {entry.reference && <> · <bdi>{entry.reference}</bdi></>}
                 </span>
@@ -56,6 +64,9 @@ export function EntriesDialog({ type, from, to, zone, close }: DateRange & {
             </Link> : <div className={layout}>{row}</div>}</li>;
           })}
         </ul>}
+      {total !== null && <p className="flex flex-wrap justify-between gap-x-2 font-semibold" role="status">
+        <span>{t("common.total")} ({entries?.length})</span><bdi className="num">{money(total)}</bdi>
+      </p>}
       {list.isFetchNextPageError && <p role="alert">{t("common.loadError")}</p>}
       {list.hasNextPage && <Button variant="outline" disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
         {t(list.isFetching ? "common.loading" : list.isFetchNextPageError ? "common.retry" : "figures.showMore")}

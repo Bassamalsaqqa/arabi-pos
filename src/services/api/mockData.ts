@@ -435,7 +435,7 @@ function mkOrder(id: string, storeId: string, cashierId: string, i: number, tota
     const p = products.find((x) => x.id === it.pid)!;
     return {
       id: `oi_${id}_${idx}`,
-      productId: p.id, name: p.name, nameAr: p.nameAr, unitPrice: p.price, unitCostSnapshot: p.cost ?? null, quantity: it.qty,
+      productId: p.id, name: p.name, nameAr: p.nameAr, unit: p.unit, unitPrice: p.price, unitCostSnapshot: p.cost ?? null, quantity: it.qty,
       categoryIdSnapshot: p.categoryId, categoryNameSnapshot: categories.find(c => c.id === p.categoryId)?.name,
       modifiers: [], lineTotal: p.price * it.qty,
     };

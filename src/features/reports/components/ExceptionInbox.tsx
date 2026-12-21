@@ -7,6 +7,7 @@ import { receiptLink } from "@/features/orders/receiptLinks";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, formatNumber, useI18n } from "@/i18n/I18nProvider";
 import type { ReportException, SalesRangeReport } from "@/types";
+import { catalogName } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 
 function linkFor(item: ReportException) {
@@ -35,17 +36,20 @@ export function ExceptionInbox({ items, counts, zone }: SalesRangeReport["except
       <ul className="divide-y rounded-2xl border bg-card px-4">
         {items.slice(0, limit).map(item => {
           const link = linkFor(item);
-          const value = item.type === "negative_stock" ? formatQuantity(item.value)
+          const label = item.type === "negative_stock"
+            ? catalogName({ name: item.label ?? "", nameAr: item.nameAr }, locale) : item.label;
+          const value = item.type === "negative_stock" ? formatQuantity(item.value, item.unit, locale)
+            + (item.unit === "piece" || item.unit === "box" ? " " + t(`products.unit.${item.unit}`) : "")
             : item.type === "high_discount" ? formatNumber(item.value, locale, { maximumFractionDigits: 2 }) + "%"
             : item.type === "integration_failure" ? null : money(item.value);
           const contents = <>
             <span className="min-w-0 space-y-1 break-words">
-              <span className="block font-semibold">{t(`flags.${item.type}`)} {item.label && <>· <bdi>{item.label}</bdi></>}</span>
+              <span className="block font-semibold">{t(`flags.${item.type}`)} {label && <>· <bdi>{label}</bdi></>}</span>
               <span className="block text-sm text-muted-foreground">
                 {[item.scope === "current" && t("figures.now"), item.occurredAt && formatDateTime(item.occurredAt, locale, zone)].filter(Boolean).join(" · ")}
               </span>
             </span>
-            {!!value && <bdi className="num ms-auto font-semibold">{value}</bdi>}
+            {!!value && <bdi dir={item.type === "negative_stock" ? "ltr" : "auto"} className="num ms-auto font-semibold">{value}</bdi>}
             {link && <ChevronRight className="size-4 shrink-0 rtl:rotate-180" />}
           </>;
           return <li key={item.id}>

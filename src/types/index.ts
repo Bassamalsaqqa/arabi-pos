@@ -202,7 +202,7 @@ export interface User {
 }
 
 export type NewMember = Pick<User, "name" | "username" | "role" | "active"> & { password: string; pin?: string };
-export type MemberChange = Partial<Omit<NewMember, "pin" | "password">> & { pin?: string | null };
+export type MemberChange = Partial<Omit<NewMember, "pin" | "password">> & { pin?: string | null; reason?: string };
 
 export interface Register {
   id: ID;
@@ -513,6 +513,7 @@ export type CashDrawerEventType =
   | "void"
   | "expense"
   | "supplier_payment"
+  | "supplier_payment_reversal"
   | "collection"
   | "collection_reversal"
   | "pay_in"
@@ -794,7 +795,18 @@ export interface Supplier {
   note?: string;
 }
 
+export type SupplierBillBalance = Pick<SupplierBill, "id" | "supplierId" | "creditedAmount" | "remainingAmount" | "status" | "needsReview"> & {
+  canReverse?: boolean;
+};
+export type SupplierBillPaymentInput = Pick<SupplierBillPayment, "amount" | "method" | "note" | "cashSessionId"> & {
+  expectedRemainingAmount?: number;
+};
+export type SupplierPaymentCorrection = { reason: string; confirmedUnpaid: true };
+
 export interface SupplierBillPayment {
+  reversalOfId?: ID | null;
+  canReverse?: boolean;
+  createdByUserId?: ID;
   id: ID;
   billId: ID;
   amount: number;
@@ -1140,6 +1152,12 @@ export interface CurrentBalances {
   lowStock: number;
 }
 
+// Historical lines can lack a unit or disagree on it. Keep money independently.
+interface ReportQuantity {
+  unit: ProductUnit | null;
+  quantity: number | null;
+}
+
 export interface DailySalesSummary {
   summary: ReportSummary;
   current: CurrentBalances | null;
@@ -1154,7 +1172,7 @@ export interface DailySalesSummary {
   totalDiscount: number;
   totalExpenses: number;
   estimatedProfit: number | null;
-  topProducts: Array<{ productId: ID; name: string; nameAr?: string; unit?: ProductUnit; quantity: number; total: number }>;
+  topProducts: Array<ReportQuantity & { productId: ID; name: string; nameAr?: string; total: number }>;
   discountBreakdown: Array<{ reasonCode: DiscountReasonCode | "unclassified"; amount: number; count: number | null }>;
 }
 
@@ -1350,7 +1368,7 @@ export interface ReportRange {
   days: number;
 }
 
-export type ReportEntryType = "supplier" | "collection" | "expense";
+export type ReportEntryType = "supplier" | "collection" | "cash_collection" | "expense";
 
 export interface ReportEntry {
   id: ID;
@@ -1366,6 +1384,7 @@ export interface ReportEntry {
 export interface ReportSummary {
   expenseCount: number;
   collectionCount: number;
+  supplierPaymentCount: number;
   netSales: number;
   grossSales: number;
   orderCount: number;
@@ -1399,6 +1418,8 @@ export type ReportSummaryMetric = keyof ReportSummary;
 
 export interface ReportException {
   label?: string;
+  nameAr?: string;
+  unit?: ProductUnit;
   scope: "current" | "period";
   id: string;
   type: "cash_variance" | "negative_stock" | "high_discount" | "refund" | "customer_debt" | "overdue_bill" | "integration_failure";
@@ -1422,8 +1443,8 @@ export interface SalesRangeReport {
     changes: Record<ReportSummaryMetric, number | null>;
   };
   payments: Array<{ method: PaymentMethod; amount: number }>;
-  products: Array<{ id?: ID; name: string; nameAr?: string; unit?: ProductUnit; quantity: number; sales: number; margin: number | null }>;
-  categories: Array<{ id?: ID; name: string; nameAr?: string; unit?: ProductUnit; quantity: number; sales: number; margin: number | null }>;
+  products: Array<ReportQuantity & { id?: ID; name: string; nameAr?: string; sales: number; margin: number | null }>;
+  categories: Array<ReportQuantity & { id?: ID; name: string; nameAr?: string; sales: number; margin: number | null }>;
   hours: Array<{ hour: string; sales: number; orders: number }>;
   cashiers: Array<{ cashierId: ID; name: string; sales: number; orders: number; refunds: number; discountAmount: number }>;
   discounts: Array<{ reasonCode: DiscountReasonCode | "unclassified"; amount: number; count: number | null }>;

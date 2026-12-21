@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { receiptLink } from "@/features/orders/receiptLinks";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDate, useI18n } from "@/i18n/I18nProvider";
-import type { ReceiptFilters, SalesRangeReport } from "@/types";
+import type { ReceiptFilters, ReportEntryType, SalesRangeReport } from "@/types";
 
 function Entry({ label, value, to, emphasis }: { label: string; value: ReactNode; to?: string; emphasis?: boolean }) {
   const content = <>
@@ -23,7 +23,7 @@ export function TradingStatement({ report }: { report: SalesRangeReport }) {
   const money = useMoney();
   const { summary: s, range: { from, to } } = report;
   const link = (filter: ReceiptFilters) => receiptLink({ from, to, ...filter });
-  const totals = (type: "expense" | "collection" | "supplier") => "/reports?"+ new URLSearchParams({ from, to, entries: type });
+  const totals = (type: ReportEntryType) => "/reports?" + new URLSearchParams({ from, to, entries: type });
   return <div className="grid gap-4 lg:grid-cols-2">
     <div className="grid min-w-0 content-start gap-4">
       <section className="surface-panel p-4">
@@ -42,9 +42,10 @@ export function TradingStatement({ report }: { report: SalesRangeReport }) {
         <ul className="divide-y">
           <Entry label={t("figures.expenses")} value={money(s.expenseAmount)} to={totals("expense")} />
           <Entry label={t("figures.collections")} value={money(s.collections)} to={totals("collection")} />
-          <Entry label={t("figures.cashCollection")} value={money(s.cashCollected)} />
+          <Entry label={t("figures.cashCollection")} value={money(s.cashCollected)} to={totals("cash_collection")} />
           {!!s.unclassifiedCollected && <Entry label={t("figures.unknown")} value={money(s.unclassifiedCollected)} />}
-          <Entry label={t("figures.suppliers")} value={money(s.supplierPayments)} to={totals("supplier")} />
+          <Entry label={t("figures.suppliers") + (s.supplierPaymentCount ? " (" + s.supplierPaymentCount + ")" : "")}
+            value={money(s.supplierPayments)} to={totals("supplier")} />
         </ul>
       </section>
     </div>
