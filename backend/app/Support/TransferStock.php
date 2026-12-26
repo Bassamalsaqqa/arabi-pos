@@ -16,6 +16,7 @@ final class TransferStock
     {
         $this->lockContents($transfer);
         $balance = new TransferBalance($transfer);
+        $costs = TransferCosts::forTransfers($destination, [$transfer]);
         $receipt = $transfer->receipts()->create([
             'destination_store_id' => $destination->id, 'received_by_user_id' => $user->id, 'idempotency_key' => $key, 'request_hash' => $hash,
             'note' => $data['note'] ?? null, 'received_at' => now(),
@@ -34,7 +35,7 @@ final class TransferStock
             ]);
             $item->update(['received_quantity' => (StockQuantity::units($item->received_quantity) + $quantity) / 1000]);
             $this->stock->adjust($product, $quantity / 1000, 'transfer_in', $transfer->transfer_number, $user,
-                'inventory_transfer_receipt', $receipt->id, unitCostSnapshot: $item->unit_cost_snapshot);
+                'inventory_transfer_receipt', $receipt->id, unitCostSnapshot: $costs[$item->id]);
         }
         TransferBalance::advance($transfer);
 
@@ -63,8 +64,9 @@ final class TransferStock
             if ($product->unit !== $item->unit) {
                 TransferProducts::unmatched();
             }
+            $costs = TransferCosts::forTransfers($store, [$transfer]);
             $this->stock->adjust($product, $quantity / 1000, 'transfer_return', $data['reason'], $user,
-                'inventory_transfer_resolution', $event->id, unitCostSnapshot: $item->unit_cost_snapshot);
+                'inventory_transfer_resolution', $event->id, unitCostSnapshot: $costs[$item->id]);
         }
         TransferBalance::advance($transfer);
 

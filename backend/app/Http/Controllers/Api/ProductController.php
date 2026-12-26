@@ -15,6 +15,7 @@ use App\Support\ProductCode;
 use App\Support\StockBalance;
 use App\Support\StockQuantity;
 use App\Support\StockService;
+use App\Support\TransferCosts;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
@@ -284,8 +285,12 @@ class ProductController extends Controller
                 ->orWhere(fn (Builder $q) => $q->where('created_at', $cursor->created_at)->where('id', '<', $cursor->id)));
         }
 
-        return response()->json(['data' => $query->with(['product:id,name,name_ar,unit', 'user:id,name'])
-            ->latest()->orderByDesc('id')->limit($limit)->get()->map(CatalogPayload::stockMovement(...))->values()]);
+        $movements = $query->with(['product:id,name,name_ar,unit', 'user:id,name'])
+            ->latest()->orderByDesc('id')->limit($limit)->get();
+        $costs = TransferCosts::forHistory($store, $product, $movements);
+
+        return response()->json(['data' => $movements->map(fn ($row) => CatalogPayload::stockMovement($row)
+            + (array_key_exists($row->id, $costs) ? ['unitCostSnapshot' => $costs[$row->id]] : []))->values()]);
     }
 
     public function adjustStock(

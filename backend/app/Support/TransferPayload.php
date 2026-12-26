@@ -30,9 +30,10 @@ final class TransferPayload
         ];
     }
 
-    public static function detail(InventoryTransfer $transfer, Store $selectedStore): array
+    public static function detail(InventoryTransfer $transfer, Store $selectedStore, ?array $costs = null): array
     {
         $transfer->loadMissing(self::RELATIONS);
+        $costs ??= TransferCosts::forTransfers($selectedStore, [$transfer]);
         $balance = new TransferBalance($transfer);
 
         return self::summary($transfer, $selectedStore) + [
@@ -49,7 +50,7 @@ final class TransferPayload
                 'sku' => $item->sku,
                 'barcode' => $item->barcode,
                 'unit' => $item->unit,
-                'unitCostSnapshot' => $item->unit_cost_snapshot,
+                'unitCostSnapshot' => $costs[$item->id],
                 'requestedQuantity' => $item->requested_quantity,
                 'sentQuantity' => $item->sent_quantity,
                 'receivedQuantity' => $item->received_quantity,

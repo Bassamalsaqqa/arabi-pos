@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AmountInput } from "@/components/AmountInput";
+import { TransferUnitCost } from "@/components/TransferUnitCost";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -49,6 +50,7 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
               {choices.map(item => <option value={item.id} key={item.id}>{stockLabel(itemName(item, locale), item)}</option>)}
             </NativeSelect>
           </label> : <bdi className="block font-semibold">{stockLabel(itemName(selected, locale), selected)}</bdi>}
+          <TransferUnitCost cost={selected.unitCostSnapshot} />
           <label className="block">{t("transfer.decision")}
             <NativeSelect value={decision} onChange={e => setDecision(e.target.value as TransferDecision)}>
               {options.map(key => <option key={key} value={key}>{t(`transfer.${key}`)}</option>)}

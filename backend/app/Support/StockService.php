@@ -13,6 +13,9 @@ use Illuminate\Validation\ValidationException;
 
 class StockService
 {
+    // An omitted cost uses the locked product. Explicit null is an unknown snapshot.
+    private const USE_PRODUCT_COST = false;
+
     public function adjust(
         Product $product,
         float $delta,
@@ -22,7 +25,7 @@ class StockService
         ?string $referenceType = null,
         ?string $referenceId = null,
         ?OrderItem $returnSource = null,
-        ?float $unitCostSnapshot = null,
+        float|false|null $unitCostSnapshot = self::USE_PRODUCT_COST,
     ): StockMovement {
         return DB::transaction(function () use ($product, $delta, $reason, $note, $user, $referenceType, $referenceId, $returnSource, $unitCostSnapshot): StockMovement {
             $locked = Product::query()->when($returnSource, fn ($query) => $query->withTrashed())->whereKey($product->id)->where('store_id', $product->store_id)->lockForUpdate()->firstOrFail();
@@ -48,10 +51,12 @@ class StockService
             $balance = $after / 1000;
             $locked->forceFill(['stock_qty' => $balance, 'stock_version' => $locked->stock_version + 1])->save();
 
+            $cost = $unitCostSnapshot === self::USE_PRODUCT_COST ? $locked->cost : $unitCostSnapshot;
+
             return StockMovement::create([
                 'store_id' => $locked->store_id, 'product_id' => $locked->id,
                 'created_by_user_id' => $user?->id, 'delta' => $delta, 'balance_after' => $balance,
-                'unit_cost_snapshot' => $returnSource ? $returnSource->unit_cost_snapshot : ($unitCostSnapshot ?? $locked->cost), 'reason' => $reason, 'note' => $note,
+                'unit_cost_snapshot' => $returnSource ? $returnSource->unit_cost_snapshot : $cost, 'reason' => $reason, 'note' => $note,
                 'reference_type' => $referenceType, 'reference_id' => $referenceId,
             ]);
         });

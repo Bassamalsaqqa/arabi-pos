@@ -53,7 +53,7 @@ function build(data: InventoryTransferDraftInput, existing?: InventoryTransfer):
     return {
       id: uid("ti"), sourceProductId: product.id, destinationProductId: destination?.id,
       productName: product.name, productNameAr: product.nameAr, sku: product.sku, barcode: product.barcode, unit: product.unit ?? "piece",
-      unitCostSnapshot: product.cost ?? 0, requestedQuantity: quantity, sentQuantity: 0, receivedQuantity: 0, destinationMatched: !!destination,
+      unitCostSnapshot: product.cost ?? null, requestedQuantity: quantity, sentQuantity: 0, receivedQuantity: 0, destinationMatched: !!destination,
       inTransitQuantity: 0, receivableQuantity: 0, rejectedQuantity: 0, returnedQuantity: 0, damagedQuantity: 0, missingQuantity: 0,
     };
   });
@@ -111,10 +111,10 @@ function send(id: string, revision: number) {
     seen.add(target.id);
     row.destinationProductId = target.id;
     row.destinationMatched = true;
-    row.unitCostSnapshot = product.cost ?? 0;
+    row.unitCostSnapshot = product.cost ?? null;
     row.sentQuantity = row.requestedQuantity;
     recalculate(row);
-    return { product, delta: -row.sentQuantity, reason: "transfer_out" as const, note: next.transferNumber };
+    return { product, delta: -row.sentQuantity, reason: "transfer_out" as const, unitCostSnapshot: row.unitCostSnapshot, note: next.transferNumber };
   });
   recordStock(changes, "inventory_transfer", id);
   dispatchCurrency.set(saved, destination.currency);
@@ -142,10 +142,11 @@ function receive(id: string, data: InventoryTransferReceiptInput) {
     check(product && product.id === item.destinationProductId);
     item.receivedQuantity = (qtyUnits(item.receivedQuantity) + qtyUnits(input.quantity)) / 1000;
     recalculate(item);
-    return { product, input };
+    return { product, input, unitCostSnapshot: item.unitCostSnapshot };
   });
-  recordStock(lines.map(({ product, input }) => ({ product, delta: input.quantity, reason: "transfer_in", note: next.transferNumber })),
-    "inventory_transfer_receipt", receiptId);
+  recordStock(lines.map(({ product, input, unitCostSnapshot }) => ({
+    product, delta: input.quantity, reason: "transfer_in", note: next.transferNumber, unitCostSnapshot,
+  })), "inventory_transfer_receipt", receiptId);
   next.receipts.push({ id: receiptId, receivedAt: now(), note: data.note,
     items: lines.map(({ input, product }) => ({ ...input, destinationProductId: product.id })) });
   return posted(saved, next);
@@ -163,7 +164,8 @@ function resolve(id: string, { expectedRevision, ...data }: TransferResolutionIn
   if (action === "returned") {
     const product = source(item.sourceProductId);
     check((product.unit ?? "piece") === item.unit);
-    recordStock([{ product, delta: quantity, reason: "transfer_return", note: reason }], "inventory_transfer_resolution", event.id);
+    recordStock([{ product, delta: quantity, reason: "transfer_return", note: reason, unitCostSnapshot: item.unitCostSnapshot }],
+      "inventory_transfer_resolution", event.id);
   }
   if (fromRejected) item.rejectedQuantity = (qtyUnits(item.rejectedQuantity) - qtyUnits(quantity)) / 1000;
   const key = `${action}Quantity` as const;

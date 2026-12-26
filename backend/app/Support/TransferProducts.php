@@ -85,7 +85,8 @@ final class TransferProducts
             $transfer->items()->create([
                 'source_product_id' => $product->id, 'destination_product_id' => $lookup->match($product)?->id,
                 'product_name' => $product->name, 'product_name_ar' => $product->name_ar, 'sku' => $product->sku, 'barcode' => $product->barcode,
-                'unit' => $product->unit, 'unit_cost_snapshot' => $product->cost ?? 0, 'requested_quantity' => $quantity / 1000,
+                'unit' => $product->unit, 'requested_quantity' => $quantity / 1000,
+                ...TransferCosts::snapshot($product->cost),
             ]);
         }
     }
@@ -105,7 +106,10 @@ final class TransferProducts
                 self::unmatched();
             }
             $matched[$match->id] = true;
-            $item->update(['destination_product_id' => $match->id, 'sent_quantity' => $item->requested_quantity, 'unit_cost_snapshot' => $product->cost ?? 0]);
+            $item->update([
+                'destination_product_id' => $match->id, 'sent_quantity' => $item->requested_quantity,
+                ...TransferCosts::snapshot($product->cost),
+            ]);
             $stock->adjust($product, -$item->requested_quantity, 'transfer_out', $transfer->transfer_number, $user, 'inventory_transfer', $transfer->id);
         }
     }

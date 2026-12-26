@@ -36,13 +36,29 @@ it("validates every destination before touching source inventory", async () => {
   await expect(async () => api.send(ambiguous.id, ambiguous.revision)).rejects.toThrow();
 });
 
-it("keeps the destination cost and waits for a rejected item to physically return", async () => {
+it.each([
+  { draftCost: 0, cost: undefined },
+  { draftCost: undefined, cost: 0 },
+  { draftCost: 3, cost: 1.25 },
+])("keeps dispatch cost $cost through partial receipt and physical return", async ({ draftCost, cost }) => {
+  products[0].cost = draftCost;
+  products[2].price = products[0].price + 1;
+  const destinationPrice = products[2].price;
   const order = await draft();
-  await api.send(order.id, order.revision);
+  expect(order.items[0].unitCostSnapshot).toBe(draftCost ?? null);
+  products[0].cost = cost;
+  expect((await api.get(order.id)).items[0].unitCostSnapshot).toBe(draftCost ?? null);
+  const sent = await api.send(order.id, order.revision);
+  const unitCostSnapshot = cost ?? null;
+  expect(sent.items[0].unitCostSnapshot).toBe(unitCostSnapshot);
+  products[0].cost = 9;
+  expect((await api.send(order.id, order.revision)).items[0].unitCostSnapshot).toBe(unitCostSnapshot);
   branch("south");
   const itemId = order.items[0].id;
   const received = await api.receive(order.id, { items: [{ itemId, quantity: 3 }], expectedRevision: 2 });
-  expect(products[2]).toMatchObject({ cost: 5, stockQty: 13 });
+  expect(products[2]).toMatchObject({ price: destinationPrice, cost: 5, stockQty: 13 });
+  expect(received.items[0].unitCostSnapshot).toBe(unitCostSnapshot);
+  expect(await productsApi.movements("south1")).toMatchObject([{ reason: "transfer_in", unitCostSnapshot }]);
   expect(received.items[0].inTransitQuantity).toBe(2);
   expect(await productsApi.balance("south1")).toMatchObject({ incoming: 2, outgoing: 0, stockQty: 13, unexplained: 10, changes: { transfer_in: 3 } });
   const change = { itemId, quantity: 2, reason: "pack" };
@@ -52,7 +68,11 @@ it("keeps the destination cost and waits for a rejected item to physically retur
   const done = await api.resolve(order.id, { ...change, action: "returned", expectedRevision: 4, fromRejected: true });
   expect(done.status).toBe("resolved");
   expect(done.items[0].inTransitQuantity).toBe(0);
-  expect(products[0].stockQty).toBe(7);
+  expect(done.items[0].unitCostSnapshot).toBe(unitCostSnapshot);
+  expect(products[0]).toMatchObject({ cost: 9, stockQty: 7 });
+  expect(await productsApi.movements("north1")).toMatchObject([
+    { reason: "transfer_return", unitCostSnapshot }, { reason: "transfer_out", unitCostSnapshot },
+  ]);
   expect(await productsApi.balance("north1")).toMatchObject({ incoming: 0, outgoing: 0, stockQty: 7, net: -3, changes: { transfer_return: 2, transfer_out: -5 } });
   expect(stockMovements).toHaveLength(3);
 });

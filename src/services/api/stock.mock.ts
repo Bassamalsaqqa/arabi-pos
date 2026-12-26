@@ -19,6 +19,7 @@ type Change = {
   product: Product;
   delta: number;
   reason: StockMovementReason;
+  unitCostSnapshot?: number | null;
   note?: string;
 };
 
@@ -69,7 +70,7 @@ export function returnStock(sale: Order, lines?: RefundLineInput[]): Change[] {
 /** Validate every line, including repeated SKUs, before touching the demo balances. */
 export function recordStock(changes: Change[], referenceType: string, referenceId: string) {
   const totals = new Map<Product, number>();
-  const entries = changes.map<StockMovement>(({ product, delta, reason, note }) => {
+  const entries = changes.map<StockMovement>(({ product, delta, reason, note, unitCostSnapshot }) => {
     const reconcile = referenceType === "stock_count" && reason === "correction" && !fitsUnit(product.stockQty ?? 0, product.unit);
     if (!delta || (!reconcile && !fitsUnit(delta, product.unit)) || (reason !== "return" && (!product.active || !product.trackStock))) {
       throw new Error("Invalid stock movement");
@@ -80,6 +81,7 @@ export function recordStock(changes: Change[], referenceType: string, referenceI
     return {
       id: uid("sm"), storeId: product.storeId, productId: product.id, productName: product.name,
       productNameAr: product.nameAr, unit: product.unit, delta, balanceAfter: units / 1000, reason, note,
+      ...(unitCostSnapshot !== undefined && { unitCostSnapshot }),
       referenceType, referenceId, createdAt: new Date().toISOString(), createdByUserId: getCurrentUserId() ?? undefined,
     };
   });

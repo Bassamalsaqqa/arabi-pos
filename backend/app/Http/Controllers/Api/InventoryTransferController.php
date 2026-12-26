@@ -11,6 +11,7 @@ use App\Support\Money;
 use App\Support\Posting;
 use App\Support\StockService;
 use App\Support\TicketInput;
+use App\Support\TransferCosts;
 use App\Support\TransferPayload;
 use App\Support\TransferProducts;
 use App\Support\TransferStock;
@@ -36,8 +37,12 @@ class InventoryTransferController extends Controller
         abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
         $query = $this->visible($store)->latest()->orderByDesc('id');
         if (! $request->boolean('summary')) {
-            $transfers = DB::transaction(fn () => $query->with(TransferPayload::RELATIONS)->get());
-            $rows = $transfers->map(fn ($t) => TransferPayload::detail($t, $store));
+            $rows = DB::transaction(function () use ($query, $store) {
+                $transfers = $query->with(TransferPayload::RELATIONS)->get();
+                $costs = TransferCosts::forTransfers($store, $transfers);
+
+                return $transfers->map(fn ($t) => TransferPayload::detail($t, $store, $costs));
+            });
 
             return response()->json(['data' => $rows->values()]);
         }

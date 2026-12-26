@@ -335,6 +335,7 @@ export interface StockBalance {
 }
 
 export interface StockMovement {
+  unitCostSnapshot?: number | null;
   productNameAr?: string;
   unit?: ProductUnit;
   balanceAfter?: number;
@@ -918,7 +919,7 @@ export interface InventoryTransferItem {
   sku?: string;
   barcode?: string;
   unit: ProductUnit;
-  unitCostSnapshot: number;
+  unitCostSnapshot: number | null;
   requestedQuantity: number;
   sentQuantity: number;
   receivedQuantity: number;

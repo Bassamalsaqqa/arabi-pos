@@ -3,12 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\BusinessAuditLog;
+use App\Models\InventoryTransfer;
 use App\Models\Product;
+use App\Models\StockMovement;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class InventoryTransferApiTest extends TestCase
@@ -124,19 +128,27 @@ class InventoryTransferApiTest extends TestCase
         $this->assertDatabaseCount('inventory_transfers', 0);
     }
 
-    public function test_five_sent_three_received_and_two_rejected_do_not_create_sellable_stock_until_returned(): void
+    #[TestWith([0, null], 'unknown at dispatch')]
+    #[TestWith([null, 0], 'verified free at dispatch')]
+    #[TestWith([1.25, 1.25], 'priced at dispatch')]
+    public function test_five_sent_three_received_and_two_rejected_do_not_create_sellable_stock_until_returned(int|float|null $draftCost, int|float|null $cost): void
     {
-        [$source,$destination,$token,$out,$in,$path,$item] = $this->dispatch();
+        [$source,$destination,$token,$out,$in,$path,$item] = $this->dispatch($draftCost, $cost);
+        $out->update(['cost' => 9]);
         $this->withToken($token)->postJson($path.'/cancel')->assertConflict();
-        $this->postJson($path.'/send')->assertOk();
+        $this->postJson($path.'/send')->assertOk()->assertJsonPath('data.items.0.unitCostSnapshot', $cost);
+        $this->assertDatabaseHas('stock_movements', ['reason' => 'transfer_out', 'product_id' => $out->id, 'unit_cost_snapshot' => $cost]);
         $token = $this->selectStore($token, $destination);
         $receipt = ['items' => [['itemId' => $item, 'quantity' => 3]], 'expectedRevision' => 2];
         $this->withToken($token)->withHeader('Idempotency-Key', 'accept')->postJson($path.'/receipts', $receipt)->assertCreated()
-            ->assertJsonPath('data.items.0.inTransitQuantity', 2)->assertJsonPath('data.items.0.receivableQuantity', 2);
+            ->assertJsonPath('data.items.0.inTransitQuantity', 2)->assertJsonPath('data.items.0.receivableQuantity', 2)
+            ->assertJsonPath('data.items.0.unitCostSnapshot', $cost);
         $this->postJson($path.'/receipts', $receipt)->assertOk();
         $this->assertEquals(5, $in->fresh()->stock_qty);
-        $this->assertEquals(1, $in->fresh()->cost);
-        $this->assertDatabaseHas('stock_movements', ['reason' => 'transfer_in', 'product_id' => $in->id, 'unit_cost_snapshot' => 1.25]);
+        $this->assertDatabaseHas('products', ['id' => $in->id, 'cost' => 1, 'price' => 4]);
+        $this->assertDatabaseHas('stock_movements', ['reason' => 'transfer_in', 'product_id' => $in->id, 'unit_cost_snapshot' => $cost]);
+        $this->getJson("/api/v1/products/{$in->id}/stock-movements")->assertOk()
+            ->assertJsonStructure(['data' => [['unitCostSnapshot']]])->assertJsonPath('data.0.unitCostSnapshot', $cost);
         $decision = ['itemId' => $item, 'quantity' => 2, 'action' => 'rejected', 'reason' => 'Incorrect pack', 'expectedRevision' => 3];
         $this->withHeader('Idempotency-Key', 'reject')->postJson($path.'/resolutions', $decision)->assertCreated()
             ->assertJsonPath('data.items.0.inTransitQuantity', 2)->assertJsonPath('data.items.0.receivableQuantity', 0)
@@ -157,7 +169,13 @@ class InventoryTransferApiTest extends TestCase
         $this->postJson($path.'/resolutions', $returned)->assertOk();
         $this->assertEquals(7, $out->fresh()->stock_qty);
         $this->assertEquals(5, $in->fresh()->stock_qty);
-        $this->assertDatabaseHas('stock_movements', ['product_id' => $out->id, 'reason' => 'transfer_return', 'delta' => 2]);
+        $this->assertDatabaseHas('stock_movements', ['product_id' => $out->id, 'reason' => 'transfer_return', 'delta' => 2, 'unit_cost_snapshot' => $cost]);
+        $this->assertDatabaseHas('products', ['id' => $out->id, 'cost' => 9, 'price' => 3]);
+        $this->assertDatabaseHas('products', ['id' => $in->id, 'cost' => 1, 'price' => 4]);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.items.0.unitCostSnapshot', $cost);
+        $this->getJson("/api/v1/products/{$out->id}/stock-movements")->assertOk()
+            ->assertJsonCount(2, 'data')->assertJsonStructure(['data' => ['*' => ['unitCostSnapshot']]])
+            ->assertJsonPath('data.0.unitCostSnapshot', $cost)->assertJsonPath('data.1.unitCostSnapshot', $cost);
         $this->assertDatabaseCount('stock_movements', 3);
         $this->assertDatabaseCount('inventory_transfer_resolutions', 2);
         $this->getJson("/api/v1/products/{$out->id}/stock-balance")->assertOk()->assertJsonPath('data.outgoing', 0)
@@ -165,6 +183,85 @@ class InventoryTransferApiTest extends TestCase
             ->assertJsonPath('data.net', -3)->assertJsonPath('data.unexplained', 10);
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'inventory_transfer.rejected', 'store_id' => $destination->id]);
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'inventory_transfer.returned', 'store_id' => $source->id]);
+    }
+
+    public function test_legacy_zeroes_need_matching_dispatch_evidence_and_do_not_use_current_costs(): void
+    {
+        [$source, $destination, $token] = $this->merchantWithTwoStores();
+        [$out, $in] = $this->matchingProducts($source, $destination);
+        $owner = $source->users()->firstOrFail();
+        $base = '/api/v1/inventory-transfers';
+        $lines = [];
+        foreach (['unknown', 'free', 'missing', 'draft'] as $number) {
+            $sent = $number !== 'draft';
+            $transfer = InventoryTransfer::create([
+                'tenant_id' => $source->tenant_id, 'created_by_user_id' => $owner->id, 'transfer_number' => $number,
+                'source_store_id' => $source->id, 'destination_store_id' => $destination->id,
+                'status' => $sent ? 'sent' : 'draft', 'sent_at' => $sent ? now() : null,
+            ]);
+            $lines[$number] = $transfer->items()->create([
+                'source_product_id' => $out->id, 'destination_product_id' => $in->id, 'sku' => $out->sku, 'barcode' => $out->barcode,
+                'unit' => $out->unit, 'product_name' => $out->name, 'requested_quantity' => 5, 'sent_quantity' => $sent ? 5 : 0,
+                'unit_cost_snapshot' => 0,
+            ]);
+            if ($sent) {
+                StockMovement::create([
+                    'store_id' => $number === 'missing' ? $destination->id : $source->id,
+                    'product_id' => $out->id, 'reason' => 'transfer_out', 'reference_type' => 'inventory_transfer',
+                    'reference_id' => $transfer->id, 'delta' => -5, 'balance_after' => 5, 'unit_cost_snapshot' => $number === 'unknown' ? null : 0,
+                ]);
+            }
+        }
+
+        $token = $this->selectStore($token, $source);
+        $this->withToken($token)->getJson($base.'/'.$lines['draft']->inventory_transfer_id)->assertOk()
+            ->assertJsonPath('data.items.0.unitCostSnapshot', null);
+        $token = $this->selectStore($token, $destination);
+        $queries = 0;
+        DB::listen(function ($event) use (&$queries) {
+            if (str_contains($event->sql, 'stock_movements')) {
+                $queries++;
+            }
+        });
+        $rows = $this->withToken($token)->getJson($base)->assertOk()->assertJsonCount(3, 'data')->json('data');
+        $this->assertSame(1, $queries);
+        $byNumber = collect($rows)->keyBy('transferNumber');
+        $receipts = [];
+        foreach (['unknown' => null, 'free' => 0, 'missing' => null] as $number => $expected) {
+            $this->assertSame($expected, $byNumber[$number]['items'][0]['unitCostSnapshot']);
+            $line = $lines[$number];
+            $path = $base.'/'.$line->inventory_transfer_id;
+            $this->withHeader('Idempotency-Key', 'receive-'.$number)->postJson($path.'/receipts', [
+                'items' => [['itemId' => $line->id, 'quantity' => 3]],
+            ])->assertCreated()->assertJsonPath('data.items.0.unitCostSnapshot', $expected);
+            $this->assertSame(0.0, $line->fresh()->unit_cost_snapshot);
+            $receipts[$number] = $line->transfer->receipts()->sole()->id;
+            $this->assertDatabaseHas('stock_movements', [
+                'reference_id' => $receipts[$number], 'reason' => 'transfer_in', 'unit_cost_snapshot' => $expected,
+            ]);
+        }
+
+        // Simulate a receipt already posted by the old release. Keep the original row intact on read.
+        $legacy = StockMovement::where('reference_id', $receipts['unknown'])->sole();
+        $legacy->update(['unit_cost_snapshot' => 0]);
+        $history = $this->getJson("/api/v1/products/{$in->id}/stock-movements")->assertOk()->json('data');
+        $history = collect($history)->keyBy('referenceId');
+        $this->assertNull($history[$receipts['unknown']]['unitCostSnapshot']);
+        $this->assertSame(0, $history[$receipts['free']]['unitCostSnapshot']);
+        $this->assertSame(0.0, $legacy->fresh()->unit_cost_snapshot);
+
+        $token = $this->selectStore($token, $source);
+        $line = $lines['unknown'];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'return-unknown')
+            ->postJson($base.'/'.$line->inventory_transfer_id.'/resolutions', [
+                'action' => 'returned', 'expectedRevision' => 2, 'reason' => 'Returned', 'itemId' => $line->id, 'quantity' => 2,
+            ])->assertCreated();
+        $returned = StockMovement::where('reason', 'transfer_return')->sole();
+        $this->assertNull($returned->unit_cost_snapshot);
+        $returned->update(['unit_cost_snapshot' => 0]);
+        $history = $this->getJson("/api/v1/products/{$out->id}/stock-movements")->assertOk()->json('data');
+        $this->assertNull(collect($history)->keyBy('id')[$returned->id]['unitCostSnapshot']);
+        $this->assertSame(0.0, $returned->fresh()->unit_cost_snapshot);
     }
 
     public function test_missing_and_damaged_require_a_reason_and_do_not_move_either_shelf(): void
@@ -299,15 +396,21 @@ class InventoryTransferApiTest extends TestCase
         $this->getJson('/api/v1/store/settings?editor=1')->assertOk()->assertJsonPath('data.currencyLocked', true);
     }
 
-    private function dispatch(): array
+    private function dispatch(int|float|null $draftCost = 1.25, int|float|null $cost = 1.25): array
     {
         [$source,$destination,$token] = $this->merchantWithTwoStores();
         [$out,$in] = $this->matchingProducts($source, $destination);
         $token = $this->selectStore($token, $source);
         $payload = ['destinationStoreId' => $destination->id, 'items' => [['productId' => $out->id, 'quantity' => 5]]];
-        $transfer = $this->withToken($token)->withHeader('Idempotency-Key', 'draft')->postJson('/api/v1/inventory-transfers', $payload)->assertCreated()->json('data');
+        $in->update(['price' => 4]);
+        $out->update(['cost' => $draftCost]);
+        $transfer = $this->withToken($token)->withHeader('Idempotency-Key', 'draft')->postJson('/api/v1/inventory-transfers', $payload)
+            ->assertCreated()->assertJsonStructure(['data' => ['items' => [['unitCostSnapshot']]]])
+            ->assertJsonPath('data.items.0.unitCostSnapshot', $draftCost)->json('data');
         $path = '/api/v1/inventory-transfers/'.$transfer['id'];
-        $this->postJson($path.'/send')->assertOk();
+        $out->update(['cost' => $cost]);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.items.0.unitCostSnapshot', $draftCost);
+        $this->postJson($path.'/send')->assertOk()->assertJsonPath('data.items.0.unitCostSnapshot', $cost);
 
         return [$source, $destination, $token, $out, $in, $path, $transfer['items'][0]['id']];
     }
