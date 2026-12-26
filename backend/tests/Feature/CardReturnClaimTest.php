@@ -12,6 +12,7 @@ use App\Support\TicketRecovery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 final class CardReturnClaimTest extends TestCase
@@ -87,6 +88,78 @@ final class CardReturnClaimTest extends TestCase
             'mode' => 'refund', 'refundMethod' => 'original', 'reasonCode' => 'wrong_item',
             'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
         ]);
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_reserved_credit_and_card_refund_survives_settings_edits_and_posts_once(bool $supervisor): void
+    {
+        $customer = $this->store->customers()->create(['name' => 'Rana', 'active' => true, 'store_credit_balance' => 4]);
+        $sale = $this->postJson(self::API.'orders', [
+            'customerId' => $customer->id,
+            'payments' => [['method' => 'card', 'amount' => 6, 'terminalConfirmed' => true],
+                ['method' => 'store_credit', 'amount' => 4, 'customerId' => $customer->id]],
+        ] + $this->sale, ['Idempotency-Key' => 'mixed'])->assertCreated()->json('data');
+        $path = self::API.'store/settings?editor=1';
+        $form = $this->getJson($path)->assertOk()->assertJsonPath('data.paymentLocks.storeCreditEnabled', false)->json('data');
+        $body = $this->refund($sale);
+        $claim = $this->postJson(self::API.'orders/'.$sale['id'].'/card-return', ['kind' => 'refund', 'body' => $body], self::KEY)
+            ->assertCreated()->assertJsonPath('data.cardCents', 600)->json('data.id');
+        $this->getJson($path)->assertOk()->assertJsonPath('data.paymentLocks.storeCreditEnabled', true)
+            ->assertJsonPath('data.paymentLocks.cashEnabled', false);
+        $form['settings']['payments']['storeCreditEnabled'] = false;
+        $this->patchJson($path, $form)->assertUnprocessable()->assertJsonValidationErrors('settings.payments.storeCreditEnabled', 'error.fields');
+        $this->patchJson(self::API.'store/settings', ['settings' => $form['settings']])->assertUnprocessable()
+            ->assertJsonValidationErrors('settings.payments.storeCreditEnabled', 'error.fields');
+        $form['settings']['payments']['storeCreditEnabled'] = true;
+        $form['settings']['payments']['debtEnabled'] = false;
+        $form = $this->patchJson($path, $form)->assertOk()->assertJsonPath('data.paymentLocks.storeCreditEnabled', true)->json('data');
+
+        if ($supervisor) {
+            $url = self::PENDING."/$claim/resolve";
+            $review = ['decision' => 'returned', 'reason' => 'Terminal checked', 'verified' => true, 'stopped' => true,
+                'cashCents' => 0, 'cardCents' => 600] + self::PROOF;
+            $headers = ['Idempotency-Key' => 'verified'];
+            $this->postJson($url, $review, $headers)->assertOk();
+            $this->postJson($url, $review, $headers)->assertOk();
+        } else {
+            $this->postJson(self::API.'orders/refunds', $body + self::PROOF, self::KEY)->assertCreated();
+            $this->postJson(self::API.'orders/refunds', $body + self::PROOF, self::KEY)->assertOk();
+        }
+        $this->assertDatabaseCount('orders', 2);
+        $this->assertDatabaseCount('payments', 4);
+        $this->assertDatabaseHas('payments', ['amount' => -6, 'method' => 'card', 'terminal_reference' => 'T123']);
+        $this->assertDatabaseHas('payments', ['amount' => -4, 'method' => 'store_credit']);
+        $this->assertEquals(4, $customer->fresh()->store_credit_balance);
+        $form['settings']['payments']['storeCreditEnabled'] = false;
+        $this->patchJson($path, $form)->assertOk()->assertJsonPath('data.paymentLocks.storeCreditEnabled', false);
+    }
+
+    public function test_reserved_alternate_cash_refund_keeps_cash_available_for_collected_debt(): void
+    {
+        $customer = $this->store->customers()->create(['name' => 'Nour', 'active' => true]);
+        $sale = $this->postJson(self::API.'orders', [
+            'customerId' => $customer->id,
+            'payments' => [['method' => 'card', 'amount' => 6, 'terminalConfirmed' => true],
+                ['method' => 'debt', 'amount' => 4, 'customerId' => $customer->id]],
+        ] + $this->sale, ['Idempotency-Key' => 'mixed'])->assertCreated()->json('data');
+        $this->postJson(self::API."customers/{$customer->id}/payments", [
+            'method' => 'cash', 'amount' => 4, 'cashSessionId' => $this->id,
+        ], ['Idempotency-Key' => 'collect'])->assertCreated();
+        $body = $this->quotedRefund([
+            'originalOrderId' => $sale['id'], 'cashSessionId' => $this->id, 'expectedRegisterId' => null,
+            'mode' => 'refund', 'refundMethod' => 'cash', 'reasonCode' => 'wrong_item', 'reason' => 'Balance paid',
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+        ]);
+        $this->postJson(self::API.'orders/'.$sale['id'].'/card-return', ['kind' => 'refund', 'body' => $body], self::KEY)
+            ->assertCreated()->assertJsonPath('data.cashCents', 400);
+        $path = self::API.'store/settings?editor=1';
+        $form = $this->getJson($path)->assertOk()->assertJsonPath('data.paymentLocks.cashEnabled', true)
+            ->assertJsonPath('data.paymentLocks.storeCreditEnabled', false)->json('data');
+        $form['settings']['payments']['cashEnabled'] = false;
+        $this->patchJson($path, $form)->assertUnprocessable()->assertJsonValidationErrors('settings.payments.cashEnabled', 'error.fields');
+        $this->postJson(self::API.'orders/refunds', $body + self::PROOF, self::KEY)->assertCreated();
+        $this->patchJson($path, $form)->assertOk();
     }
 
     public function test_card_proof_alone_cannot_post_a_new_void_even_through_settlement(): void

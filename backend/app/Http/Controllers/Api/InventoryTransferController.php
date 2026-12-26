@@ -119,18 +119,25 @@ class InventoryTransferController extends Controller
         $data = $request->validate(['expectedRevision' => ['sometimes', 'integer', 'min:1'], 'reason' => ['nullable', 'string', 'max:300']]);
         DB::transaction(function () use ($store, $request, $id, $status, $data) {
             $source = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
-            $transfer = $this->visible($source)->where('source_store_id', $source->id)->whereKey($id)->lockForUpdate()->firstOrFail();
+            $outgoing = $this->visible($source)->where('source_store_id', $source->id)->whereKey($id);
+            // Settings lock the destination before checking transfers. Take that lock in the same order.
+            $to = $status === 'sent' ? (clone $outgoing)->where('status', 'draft')->value('destination_store_id') : null;
+            $destination = $to ? $this->destination($request, $source, $to, lock: true) : null;
+            $transfer = $outgoing->lockForUpdate()->firstOrFail();
             if ($transfer->status === $status) {
                 return;
             }
             abort_unless($transfer->status === 'draft', 409, 'Only draft transfers can be sent or cancelled.');
             $this->check($transfer, $data);
             if ($status === 'sent') {
-                $destination = $this->destination($request, $source, $transfer->destination_store_id);
+                abort_unless($destination?->id === $transfer->destination_store_id, 409, 'Review the latest transfer first.');
                 TransferProducts::dispatch($source, $destination, $transfer, $this->stock, $request->user());
             }
             $transfer->update(['status' => $status, $status.'_at' => now(), 'revision' => $transfer->revision + 1]);
-            $this->audit($request, $source, 'inventory_transfer.'.$status, $id, ['destinationStoreId' => $transfer->destination_store_id, 'reason' => $data['reason'] ?? null]);
+            $this->audit($request, $source, 'inventory_transfer.'.$status, $id, [
+                'destinationStoreId' => $transfer->destination_store_id, 'reason' => $data['reason'] ?? null,
+                ...($status === 'sent' ? ['currency' => $source->currency] : []),
+            ]);
         }, 3);
 
         return $this->writeResult($store, $id);
@@ -156,6 +163,15 @@ class InventoryTransferController extends Controller
             }
             abort_unless(in_array($transfer->status, ['sent', 'partially_received'], true), 409);
             $this->check($transfer, $data);
+            // Dispatch fixes both currencies. Locking the sender here would reverse the store and transfer lock order.
+            // Older dispatches have no currency snapshot, so require both branches to agree.
+            $sourceCurrency = $transfer->sourceStore()->where('tenant_id', $destination->tenant_id)->value('currency');
+            $dispatch = BusinessAuditLog::where('store_id', $transfer->source_store_id)
+                ->where('target_type', 'inventory_transfer')->where('target_id', $transfer->id)
+                ->where('action', 'inventory_transfer.sent')->sharedLock()->first(['metadata']);
+            if ($sourceCurrency !== $destination->currency || ($dispatch?->metadata['currency'] ?? $sourceCurrency) !== $destination->currency) {
+                throw ValidationException::withMessages(['transferCurrency' => ['Check the original dispatch currency and both branch currencies.']]);
+            }
             $receiptId = $this->posting->receive($destination, $transfer, $request->user(), $data, $key, $hash);
             $this->audit($request, $destination, 'inventory_transfer.received', $transferId, ['receiptId' => $receiptId]);
 
@@ -190,9 +206,10 @@ class InventoryTransferController extends Controller
         abort_if(isset($data['expectedRevision']) && (int) $data['expectedRevision'] !== $transfer->revision, 409, 'Review the latest transfer first.');
     }
 
-    private function destination(Request $request, Store $source, string $id): Store
+    private function destination(Request $request, Store $source, string $id, bool $lock = false): Store
     {
-        $destination = $request->user()->stores()->where('stores.tenant_id', $source->tenant_id)->whereKey($id)->firstOrFail();
+        $destination = $request->user()->stores()->where('stores.tenant_id', $source->tenant_id)->whereKey($id)
+            ->when($lock, fn ($query) => $query->sharedLock())->firstOrFail();
         if ($destination->id === $source->id || $destination->currency !== $source->currency) {
             throw ValidationException::withMessages(['destinationStoreId' => ['Choose another branch with the same currency.']]);
         }

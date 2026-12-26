@@ -12,6 +12,55 @@ async function view(page: Page, name: string) {
 }
 
 for (const ar of [true, false]) {
+  test("a new refund reservation protects store credit without losing other edits · " + (ar ? "ar" : "en"), async ({ page, request }) => {
+    const { session, headers } = await shop(request, "blank");
+    const post = async (path: string, data: object, key = crypto.randomUUID()) => {
+      const result = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": key }, data });
+      expect(result.ok(), await result.text()).toBeTruthy();
+      return (await result.json()).data;
+    };
+    const drawer = await post("/cash-sessions", { openingFloat: 0 });
+    const product = await post("/products", { name: "Tea", price: 10, unit: "piece", active: true, trackStock: false });
+    const customer = await post("/customers", { name: "Hala", paymentTermsDays: 0 });
+    const item = { customerId: customer.id, cashSessionId: drawer.id, items: [{ productId: product.id, quantity: 1 }] };
+    const refund = async (sale: { id: string; items: { id: string }[] }, refundMethod: string) => {
+      const input = { originalOrderId: sale.id, cashSessionId: drawer.id, mode: "refund", reasonCode: "changed_mind",
+        reason: "Customer request", lines: [{ orderItemId: sale.items[0].id, quantity: 1, disposition: "no_restock" }], refundMethod };
+      const quote = await post("/orders/refunds/quote", input);
+      return { ...input, quoteId: quote.quoteId, expectedRegisterId: null };
+    };
+    const first = await post("/orders", { ...item, payments: [{ method: "cash", amount: 10, tenderedAmount: 10 }] });
+    await post("/orders/refunds", await refund(first, "store_credit"));
+    const sale = await post("/orders", { ...item, payments: [
+      { method: "card", amount: 6, terminalConfirmed: true }, { method: "store_credit", amount: 4, customerId: customer.id },
+    ] });
+    await page.setViewportSize({ width: 375, height: 740 });
+    await visit(page, session.token, "/settings?section=payments", ar ? "ar" : "en");
+    const credit = page.locator('[data-payment-method="store_credit"] [role=switch]');
+    const debt = page.locator('[data-payment-method="debt"] [role=switch]');
+    await credit.click();
+    await debt.click();
+    const body = await refund(sale, "original");
+    const key = crypto.randomUUID();
+    await post("/orders/" + sale.id + "/card-return", { kind: "refund", body }, key);
+    const declined = saved(page);
+    const save = button(page, ar ? "حفظ التغييرات" : "Save changes");
+    await save.click();
+    expect((await declined).status()).toBe(422);
+    await expect(page.getByRole("alert")).toContainText(ar ? "رصيد" : "credit");
+    await credit.click();
+    await expect(debt).not.toBeChecked();
+    const accepted = saved(page);
+    await save.click();
+    expect((await accepted).status()).toBe(200);
+    await expect(credit).toBeDisabled();
+    await expect(credit).toHaveAccessibleDescription(ar ? /رصيد/ : /credit/);
+    await post("/orders/refunds", { ...body, terminalConfirmed: true, terminalReference: "REV-1" }, key);
+    await page.reload();
+    await expect(credit).toBeEnabled();
+    await expect(debt).not.toBeChecked();
+  });
+
   test("financial settings preserve decimal drafts and zero · " + (ar ? "ar" : "en"), async ({ page, request }) => {
     const { session, headers } = await shop(request);
     await page.setViewportSize(ar ? { width: 320, height: 568 } : { width: 1280, height: 768 });
@@ -87,6 +136,9 @@ for (const ar of [true, false]) {
     await visit(page, session.token, "/settings", ar ? "ar" : "en");
     const currency = page.getByRole("combobox", { name: ar ? "العملة" : "Currency", exact: true });
     await expect(currency).toBeDisabled();
+    const zone = page.getByRole("combobox", { name: ar ? "المنطقة الزمنية للمتجر" : "Business timezone", exact: true });
+    await expect(zone).toBeDisabled();
+    await expect(zone).toHaveAccessibleDescription(ar ? /التقارير/ : /reports/);
     await expect(page.getByRole("main")).toContainText(ar ? "أول حركة" : "first posting");
     await view(page, ar ? "shop-ar" : "shop-en");
     await field(page, ar ? "اسم المتجر بالعربية" : "Arabic store name").fill("دكّان الزيتون");

@@ -8,6 +8,7 @@ import { recordStock } from "./stock.mock";
 function check(condition: unknown): asserts condition {
   if (!condition) throw new Error("transfer/invalid");
 }
+const dispatchCurrency = new WeakMap<InventoryTransfer, string>();
 const now = () => new Date().toISOString();
 const code = (s?: string) => toWesternDigits(s ?? "").toLowerCase().trim();
 
@@ -43,7 +44,8 @@ function match(storeId: string, row: Pick<Product, "sku" | "barcode" | "unit">) 
 function build(data: InventoryTransferDraftInput, existing?: InventoryTransfer): InventoryTransfer {
   const from = branch(getCurrentStoreId());
   const to = branch(data.destinationStoreId);
-  check(from.id !== to.id && from.currency === to.currency && data.items.length && new Set(data.items.map(i => i.productId)).size === data.items.length);
+  if (from.currency !== to.currency) throw new Error("transfer/currency");
+  check(from.id !== to.id && data.items.length && new Set(data.items.map(i => i.productId)).size === data.items.length);
   const items = data.items.map(({ productId, quantity }) => {
     const product = source(productId);
     check(quantity > 0 && fitsUnit(quantity, product.unit));
@@ -99,6 +101,7 @@ function send(id: string, revision: number) {
   check(saved.status === "draft" && saved.revision === revision);
   const next = structuredClone(saved);
   const destination = branch(next.destinationStoreId);
+  if (branch(saved.sourceStoreId).currency !== destination.currency) throw new Error("transfer/currency");
   const seen = new Set<string>();
   const changes = next.items.map(row => {
     const product = source(row.sourceProductId);
@@ -114,6 +117,7 @@ function send(id: string, revision: number) {
     return { product, delta: -row.sentQuantity, reason: "transfer_out" as const, note: next.transferNumber };
   });
   recordStock(changes, "inventory_transfer", id);
+  dispatchCurrency.set(saved, destination.currency);
   next.status = "sent";
   next.sentAt = now();
   next.revision++;
@@ -123,6 +127,11 @@ function send(id: string, revision: number) {
 function receive(id: string, data: InventoryTransferReceiptInput) {
   const saved = get(id, data.expectedRevision);
   check(saved.destinationStoreId === getCurrentStoreId() && ["sent", "partially_received"].includes(saved.status));
+  const destination = branch(saved.destinationStoreId);
+  const from = stores.find(store => store.id === saved.sourceStoreId && store.tenantId === destination.tenantId);
+  if (!from || from.currency !== destination.currency || (dispatchCurrency.get(saved) ?? from.currency) !== destination.currency) {
+    throw new Error("transfer/currency");
+  }
   const next = structuredClone(saved);
   check(data.items.length && new Set(data.items.map(i => i.itemId)).size === data.items.length);
   const receiptId = uid("tir");

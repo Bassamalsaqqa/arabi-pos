@@ -15,7 +15,11 @@ import { ApiError } from "@/services/http";
 import { roleReason } from "@/utils/roleReason";
 import { validHours, validMenuSlug } from "@/utils/menuSettings";
 import { phoneDigits, validMenuPhone } from "@/utils/menuContact";
-import { currencies, stores, users, tenants, planDefinitions, cashSessions, orders, expenses, supplierBills, heldOrders } from "./mockData";
+import {
+  currencies, stores, users, tenants, planDefinitions, cashSessions, orders, expenses, supplierBills, heldOrders,
+  customerDebts, customerStoreCreditMovements, inventoryTransfers, purchaseOrders,
+} from "./mockData";
+import { pendingReservations } from "./cardRecovery.mock";
 import { branchRole, getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
 
 const AVAILABLE_LOCALES: StoreLocale[] = ["ar", "en"];
@@ -206,6 +210,12 @@ function applyStorePatch(patch: Partial<Store>) {
   if (patch.businessType !== undefined) nextSettings.profile.businessType = patch.businessType;
   if (patch.logoUrl !== undefined) nextSettings.sidebar.logoUrl = patch.logoUrl;
 
+  const { currencyLocked, timezoneLocked, paymentLocks } = settingsLocks(target.id);
+  if (currencyLocked && nextSettings.currency.code !== target.currency) throw new Error("settings.currency.code");
+  if (timezoneLocked && nextSettings.localization.timezone !== settingsBase.localization.timezone) throw new Error("settings.localization.timezone");
+  for (const key of ["storeCreditEnabled", "cashEnabled"] as const) {
+    if (paymentLocks[key] && settingsBase.payments[key] && !nextSettings.payments[key]) throw new Error("settings.payments." + key);
+  }
   target.settings = nextSettings;
   syncStoreShape(target);
 }
@@ -230,11 +240,24 @@ function menuIncluded() {
   return planDefinitions.find(plan => plan.code === tenant?.plan)?.capabilities?.onlineMenu === true;
 }
 
+function settingsLocks(id: string) {
+  const paymentLocks = { storeCreditEnabled: false, cashEnabled: false };
+  for (const { claim, command } of pendingReservations()) {
+    if (claim.kind !== "refund" || !("refundMethod" in command)) continue;
+    if (claim.payments.some(p => p.method === "store_credit")) paymentLocks.storeCreditEnabled = true;
+    if (command.refundMethod !== "original" && claim.cashCents > 0) paymentLocks.cashEnabled = true;
+  }
+  const timezoneLocked = [cashSessions, orders, expenses, supplierBills, customerDebts, customerStoreCreditMovements]
+    .some(list => list.some(row => row.storeId === id)) || purchaseOrders.some(row => row.storeId === id && row.receipts.length > 0);
+  const currencyLocked = timezoneLocked || [purchaseOrders, heldOrders].some(list => list.some(row => row.storeId === id))
+    || inventoryTransfers.some(row => row.sentAt && (row.sourceStoreId === id || row.destinationStoreId === id));
+  return { timezoneLocked, currencyLocked, paymentLocks };
+}
+
 function settingsDocument(): StoreSettingsDocument {
   const branch = cloneStore(syncStoreShape(getActiveStore()));
   const settings = branch.settings!;
-  const currencyLocked = [cashSessions, orders, expenses, supplierBills, heldOrders].some(list => list.some(row => row.storeId === branch.id));
-  return { settings, currencyLocked, revision: JSON.stringify(settings) };
+  return { settings, ...settingsLocks(branch.id), revision: JSON.stringify(settings) };
 }
 
 export const storeApi = {
@@ -247,7 +270,6 @@ export const storeApi = {
   updateStoreSettings: (settings: StoreSettings, revision: string) => {
     const current = settingsDocument();
     if (current.revision !== revision && JSON.stringify(settings) !== current.revision) throw new Error("revision");
-    if (current.currencyLocked && settings.currency.code !== current.settings.currency.code) throw new Error("settings.currency.code");
     applyStorePatch({ settings });
     return ok(settingsDocument());
   },

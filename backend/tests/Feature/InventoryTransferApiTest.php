@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BusinessAuditLog;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\Tenant;
@@ -236,6 +237,66 @@ class InventoryTransferApiTest extends TestCase
         Auth::forgetGuards();
         $this->withToken($cashier)->getJson('/api/v1/inventory-transfers')->assertForbidden();
         $this->getJson($path)->assertForbidden();
+    }
+
+    public function test_dispatch_fixes_both_currencies_and_receipt_rechecks_the_sent_currency_after_replay_lookup(): void
+    {
+        [$source, $destination, $token] = $this->merchantWithTwoStores();
+        [$out, $in] = $this->matchingProducts($source, $destination);
+        $token = $this->selectStore($token, $source);
+        $draft = $this->withToken($token)->postJson('/api/v1/inventory-transfers', [
+            'destinationStoreId' => $destination->id, 'items' => [['productId' => $out->id, 'quantity' => 5]],
+        ], ['Idempotency-Key' => 'draft'])->assertCreated()->json('data');
+        $path = '/api/v1/inventory-transfers/'.$draft['id'];
+        $editor = '/api/v1/store/settings?editor=1';
+        $form = $this->getJson($editor)->assertOk()->assertJsonPath('data.currencyLocked', false)->json('data');
+        $form['settings']['currency']['code'] = 'USD';
+        $form = $this->patchJson($editor, $form)->assertOk()->json('data');
+        $this->postJson($path.'/send')->assertUnprocessable()->assertJsonValidationErrors('destinationStoreId', 'error.fields');
+        $this->assertDatabaseCount('stock_movements', 0);
+        $form['settings']['currency']['code'] = 'ILS';
+        $form = $this->patchJson($editor, $form)->assertOk()->json('data');
+        $this->postJson($path.'/send')->assertOk();
+        $this->getJson($editor)->assertOk()->assertJsonPath('data.currencyLocked', true);
+        $form['settings']['currency']['code'] = 'USD';
+        $this->patchJson($editor, $form)->assertUnprocessable()->assertJsonValidationErrors('settings.currency.code', 'error.fields');
+
+        $token = $this->selectStore($token, $destination);
+        $form = $this->withToken($token)->getJson($editor)->assertOk()->assertJsonPath('data.currencyLocked', true)->json('data');
+        $form['settings']['currency']['code'] = 'USD';
+        $this->patchJson('/api/v1/store/settings', ['settings' => $form['settings']])->assertUnprocessable()
+            ->assertJsonValidationErrors('settings.currency.code', 'error.fields');
+        $receipt = ['items' => [['itemId' => $draft['items'][0]['id'], 'quantity' => 1]], 'expectedRevision' => 2];
+        $key = ['Idempotency-Key' => 'first-box'];
+        $this->postJson($path.'/receipts', $receipt, $key)->assertCreated()->assertJsonPath('data.status', 'partially_received');
+        $this->patchJson($editor, $form)->assertUnprocessable()->assertJsonValidationErrors('settings.currency.code', 'error.fields');
+
+        // Even matching branch currencies cannot relabel an earlier dispatch.
+        $source->update(['currency' => 'USD']);
+        $destination->update(['currency' => 'USD']);
+        $this->postJson($path.'/receipts', $receipt, $key)->assertOk();
+        $receipt['expectedRevision'] = 3;
+        $this->postJson($path.'/receipts', $receipt, ['Idempotency-Key' => 'second-box'])->assertUnprocessable()
+            ->assertJsonValidationErrors('transferCurrency', 'error.fields');
+        $this->assertDatabaseCount('inventory_transfer_receipts', 1);
+        $this->assertEquals(3, $in->fresh()->stock_qty);
+    }
+
+    public function test_legacy_dispatch_requires_matching_branches_and_does_not_require_sender_membership(): void
+    {
+        [$source, $destination, $token, , , $path, $item] = $this->dispatch();
+        $token = $this->selectStore($token, $destination);
+        $source->users()->detach();
+        BusinessAuditLog::where('store_id', $source->id)->where('action', 'inventory_transfer.sent')->sole()
+            ->update(['metadata' => ['destinationStoreId' => $destination->id]]);
+        $source->update(['currency' => 'USD']);
+        $receipt = ['items' => [['itemId' => $item, 'quantity' => 5]], 'expectedRevision' => 2];
+        $key = ['Idempotency-Key' => 'delivery'];
+        $this->withToken($token)->postJson($path.'/receipts', $receipt, $key)->assertUnprocessable()
+            ->assertJsonValidationErrors('transferCurrency', 'error.fields');
+        $source->update(['currency' => 'ILS']);
+        $this->postJson($path.'/receipts', $receipt, $key)->assertCreated()->assertJsonPath('data.status', 'received');
+        $this->getJson('/api/v1/store/settings?editor=1')->assertOk()->assertJsonPath('data.currencyLocked', true);
     }
 
     private function dispatch(): array

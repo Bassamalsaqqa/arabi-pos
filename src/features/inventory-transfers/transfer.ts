@@ -20,6 +20,8 @@ export function validateUnits(text: string, max: number, unit?: ProductUnit) {
 
 export function transferError(error: unknown) {
   if (error instanceof ApiError && error.status === 409) return "purchase.changed";
+  if ((error instanceof ApiError && (error.fields?.transferCurrency || error.fields?.destinationStoreId))
+    || (error instanceof Error && error.message === "transfer/currency")) return "transfer.currency";
   if (error instanceof ApiError && error.status === 422) return "transfer.check";
   return "ledger.retry";
 }

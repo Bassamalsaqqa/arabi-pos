@@ -52,12 +52,12 @@ class CashSessionController extends Controller
         $data = $request->validate(['openingFloat' => ['required', 'numeric', Money::AMOUNT, 'min:0'], 'notes' => ['nullable', 'string', 'max:2000']]);
         $key = TicketInput::key($request);
         $hash = Posting::hash($request, 'opening', $data);
-        [$session, $created] = DB::transaction(function () use ($store, $request, $data, $key, $hash): array {
-            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+        [$session, $created, $store] = DB::transaction(function () use ($store, $request, $data, $key, $hash): array {
+            $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             if ($existing = $store->cashSessions()->where('opening_key', $key)->first()) {
                 Posting::assertRetry($existing->opening_hash, $hash);
 
-                return [$existing, false];
+                return [$existing, false, $store];
             }
             $register = RegisterContext::forUser($request->user(), $store, true);
             if ($store->cashSessions()->where('status', 'open')->exists()) {
@@ -74,7 +74,7 @@ class CashSessionController extends Controller
                 registerId: $register?->id, currency: $store->currency,
             );
 
-            return [$session, true];
+            return [$session, true, $store];
         }, 3);
 
         return response()->json(['data' => $this->sessionPayload($store, $session)], $created ? 201 : 200);
@@ -151,7 +151,7 @@ class CashSessionController extends Controller
         }
         $hash = Posting::hash($request, $sessionId, $data);
         [$event, $created] = DB::transaction(function () use ($request, $store, $sessionId, $key, $hash, $data): array {
-            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
             if ($existing = CashDrawerEvent::query()->where('store_id', $store->id)->where('idempotency_key', $key)->first()) {
                 $matches = $existing->cash_session_id === $sessionId && $existing->created_by_user_id === $request->user()->id
                     && $existing->register_id === $request->user()->currentAccessToken()?->register_id;

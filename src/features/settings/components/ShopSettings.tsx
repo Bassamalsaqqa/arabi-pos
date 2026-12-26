@@ -13,7 +13,11 @@ import { SettingsSection } from "./SettingsSection";
 
 const zones = ["Asia/Hebron", "Asia/Gaza", "Asia/Jerusalem", "Asia/Amman", "Asia/Riyadh", "Asia/Dubai", "Africa/Cairo", "UTC"];
 
-export function ShopSettings({ settings, patch, locked, questionsAvailable }: Editor & { locked: boolean; questionsAvailable?: boolean }) {
+export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, questionsAvailable }: Editor & {
+  currencyLocked: boolean;
+  timezoneLocked: boolean;
+  questionsAvailable?: boolean;
+}) {
   const { locale, t } = useI18n();
   const { profile, localization, currency } = settings;
   const zoneOptions = Array.from(new Set([...zones, localization.timezone])).map(zone => [zone, zone] as const);
@@ -35,9 +39,10 @@ export function ShopSettings({ settings, patch, locked, questionsAvailable }: Ed
       </SettingsSection>
       <SettingsSection title={t("settings.local")}>
         <div className="space-y-4">
-          <Choice label={t("settings.currency")} value={currency.code} disabled={locked} hint={locked ? t("settings.lock") : undefined}
+          <Choice label={t("settings.currency")} value={currency.code} disabled={currencyLocked} hint={currencyLocked ? t("settings.lock") : undefined}
             options={currency.available.map(code => [code, code])} onChange={code => patch("currency", { code })} />
-          <Choice label={t("settings.zone")} value={localization.timezone} options={zoneOptions} hint={t("settings.zoneHint")}
+          <Choice label={t("settings.zone")} value={localization.timezone} options={zoneOptions}
+            disabled={timezoneLocked} hint={t(timezoneLocked ? "settings.zoneLocked" : "settings.zoneHint")}
             onChange={timezone => patch("localization", { timezone })} ltr />
           <Choice label={t("settings.language")} value={localization.defaultLocale} options={[["ar", "العربية"], ["en", "English"]]}
             onChange={defaultLocale => patch("localization", {

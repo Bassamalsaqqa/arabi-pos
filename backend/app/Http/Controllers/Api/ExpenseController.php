@@ -51,12 +51,12 @@ class ExpenseController extends Controller
 
         $key = TicketInput::key($request);
         $hash = Posting::hash($request, 'expense', $data);
-        [$expense, $created] = DB::transaction(function () use ($request, $store, $data, $key, $hash): array {
-            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+        [$expense, $created, $store] = DB::transaction(function () use ($request, $store, $data, $key, $hash): array {
+            $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             if ($existing = $store->expenses()->withTrashed()->where('idempotency_key', $key)->first()) {
                 Posting::assertRetry($existing->request_hash, $hash);
 
-                return [$existing, false];
+                return [$existing, false, $store];
             }
             $session = $data['paymentMethod'] === 'cash' ? $this->ledger->active($store, $request->user(), $data['cashSessionId']) : null;
             $expense = $store->expenses()->create([
@@ -81,7 +81,7 @@ class ExpenseController extends Controller
             }
             $this->audit($request, $store, 'expense.created', $expense, ['amount' => $expense->amount]);
 
-            return [$expense, true];
+            return [$expense, true, $store];
         }, 3);
 
         $canReverse = $this->reversalWindow($store);
@@ -94,7 +94,7 @@ class ExpenseController extends Controller
         abort_unless($request->user()->tokenCan('expenses.write'), 403);
         $reason = $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
         DB::transaction(function () use ($request, $store, $expenseId, $reason): void {
-            Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $expense = $store->expenses()->withTrashed()->whereKey($expenseId)->lockForUpdate()->firstOrFail();
             if ($expense->trashed()) {
                 if ($expense->reversed_by_user_id !== $request->user()->id || $expense->reversal_reason !== $reason) {

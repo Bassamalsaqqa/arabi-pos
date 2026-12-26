@@ -1,3 +1,4 @@
+import { storeApi } from "@/services/api/store";
 import { productsApi } from "@/services/api/products";
 import { beforeEach, expect, it } from "vitest";
 import { inventoryTransfersApi as api } from "@/services/api/inventoryTransfers";
@@ -13,7 +14,7 @@ beforeEach(() => {
   users.splice(0, users.length, owner);
   localStorage.setItem(SESSION_KEYS.user, owner.id);
   branch("north");
-  const rows = ["north", "south"].map(id => ({ ...stores[0], id, tenantId: "tenant" }));
+  const rows = ["north", "south"].map(id => ({ ...structuredClone(stores[0]), id, tenantId: "tenant" }));
   stores.splice(0, stores.length, ...rows);
   const data = { ...products[0], active: true, trackStock: true, unit: "piece" as const, stockQty: 10, cost: 3 };
   products.splice(0, products.length, ...rows.flatMap(({ id }) => ["1", "2"].map(code => ({
@@ -54,4 +55,32 @@ it("keeps the destination cost and waits for a rejected item to physically retur
   expect(products[0].stockQty).toBe(7);
   expect(await productsApi.balance("north1")).toMatchObject({ incoming: 0, outgoing: 0, stockQty: 7, net: -3, changes: { transfer_return: 2, transfer_out: -5 } });
   expect(stockMovements).toHaveLength(3);
+});
+
+it("allows draft changes, then binds both branches to the dispatch currency", async () => {
+  const transfer = await draft();
+  branch("south");
+  await storeApi.updateStore({ currency: "USD" });
+  branch("north");
+  expect(() => api.send(transfer.id, transfer.revision)).toThrow("transfer/currency");
+  expect(stockMovements).toHaveLength(0);
+  branch("south");
+  await storeApi.updateStore({ currency: "ILS" });
+  branch("north");
+  await api.send(transfer.id, transfer.revision);
+  for (const id of ["north", "south"]) {
+    branch(id);
+    const form = await storeApi.getStoreSettings();
+    expect(form.currencyLocked).toBe(true);
+    form.settings.currency.code = "USD";
+    expect(() => storeApi.updateStoreSettings(form.settings, form.revision)).toThrow("settings.currency.code");
+    expect(() => storeApi.updateStore({ currency: "USD" })).toThrow("settings.currency.code");
+  }
+  const itemId = transfer.items[0].id;
+  await api.receive(transfer.id, { items: [{ itemId, quantity: 1 }], expectedRevision: 2 });
+  expect((await storeApi.getStoreSettings()).currencyLocked).toBe(true);
+  for (const store of stores) store.currency = "USD";
+  expect(() => api.receive(transfer.id, { items: [{ itemId, quantity: 1 }], expectedRevision: 3 })).toThrow("transfer/currency");
+  expect(products[2].stockQty).toBe(11);
+  for (const store of stores) store.currency = "ILS";
 });

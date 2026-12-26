@@ -161,6 +161,8 @@ export interface StoreSettingsDocument {
   questionsAvailable?: boolean;
   settings: StoreSettings;
   currencyLocked: boolean;
+  timezoneLocked: boolean;
+  paymentLocks: Partial<StorePaymentSettings>;
   revision: string;
 }
 

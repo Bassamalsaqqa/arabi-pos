@@ -32,6 +32,7 @@ use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -55,6 +56,101 @@ class MysqlConcurrentCheckoutTest extends TestCase
         if (config('database.default') !== 'mysql') {
             $this->markTestSkipped('MySQL-only concurrency test.');
         }
+    }
+
+    #[TestWith(['expenses'])]
+    #[TestWith(['cash-sessions'])]
+    #[TestWith(['opening-balance'])]
+    public function test_first_post_uses_the_settings_committed_after_authentication(string $operation): void
+    {
+        [$main, $user] = $this->fixture();
+        $branch = Store::create(['tenant_id' => $main->tenant_id, 'name' => 'Fresh', 'currency' => 'ILS']);
+        $user->stores()->attach($branch->id, ['role' => 'owner']);
+        $token = $user->createToken('owner', ['pos.sell', 'expenses.write', 'settings.manage', 'store:'.$branch->id])->plainTextToken;
+        $url = '/api/v1/store/settings';
+        $settings = $this->withToken($token)->getJson($url)->assertOk()->json('data');
+        $settings['currency']['code'] = 'USD';
+        $settings['localization']['timezone'] = 'UTC';
+        $settings['cashControl']['blindClose'] = true;
+        $save = $this->branchPost($url, $token, 'change', compact('settings'), 'PATCH');
+        $path = '/api/v1/'.$operation;
+        if ($operation === 'opening-balance') {
+            $customer = $branch->customers()->create(['name' => 'Buyer', 'active' => true]);
+            $path = "/api/v1/customers/{$customer->id}/opening-balance";
+            // Already tomorrow in Hebron, still today in UTC.
+            $this->travelTo(now('UTC')->setTime(22, 30));
+            $body = ['amount' => 5, 'note' => 'Account', 'effectiveDate' => now('UTC')->addDay()->toDateString()];
+        } else {
+            $body = $operation === 'expenses' ? ['category' => 'Taxi', 'amount' => 5, 'paymentMethod' => 'other'] : ['openingFloat' => 5];
+        }
+        $post = fn () => $this->postJson($path, $body, ['Idempotency-Key' => 'first']);
+        $response = $this->postAfterConcurrentCommit($post, $save, fn () => $branch->expenses()->count(), 200);
+        if ($operation === 'opening-balance') {
+            $response->assertUnprocessable()->assertJsonValidationErrors('effectiveDate', 'error.fields');
+            $this->assertDatabaseCount('customer_debt_movements', 0);
+            $this->travelBack();
+
+            return;
+        }
+        $response->assertCreated();
+        $post()->assertOk()->assertJsonPath('data.id', $response->json('data.id'));
+        if ($operation === 'cash-sessions') {
+            $response->assertJsonPath('data.openingFloat', null);
+            $this->assertDatabaseHas('cash_drawer_events', ['store_id' => $branch->id, 'type' => 'opening_float', 'currency' => 'USD']);
+        } else {
+            $this->assertSame('USD', $branch->expenses()->sole()->currency);
+        }
+        $this->getJson($url.'?editor=1')->assertOk()->assertJsonPath('data.currencyLocked', true)->assertJsonPath('data.timezoneLocked', true);
+    }
+
+    public function test_settings_cannot_relabel_an_expense_committed_after_the_request_snapshot(): void
+    {
+        [$main, $user] = $this->fixture();
+        $branch = Store::create(['tenant_id' => $main->tenant_id, 'name' => 'Fresh', 'currency' => 'ILS']);
+        $user->stores()->attach($branch->id, ['role' => 'owner']);
+        $token = $user->createToken('owner', ['expenses.write', 'settings.manage', 'store:'.$branch->id])->plainTextToken;
+        $url = '/api/v1/store/settings?editor=1';
+        $form = $this->withToken($token)->getJson($url)->assertOk()->json('data');
+        $form['settings']['localization']['timezone'] = 'UTC';
+        $expense = $this->branchPost('/api/v1/expenses', $token, 'first', [
+            'category' => 'Taxi', 'amount' => 5, 'paymentMethod' => 'other',
+        ]);
+        $this->postAfterConcurrentCommit(
+            fn () => $this->patchJson($url, $form), $expense, fn () => $branch->expenses()->count(),
+        )->assertUnprocessable()->assertJsonValidationErrors('settings.localization.timezone', 'error.fields');
+        $this->assertSame('ILS', $branch->expenses()->sole()->currency);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.settings.localization.timezone', 'Asia/Hebron');
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_dispatch_and_destination_currency_change_cannot_both_commit_from_an_older_snapshot(bool $dispatchFirst): void
+    {
+        [$source, $user, , $product] = $this->fixture();
+        $destination = Store::create(['tenant_id' => $source->tenant_id, 'name' => 'New', 'currency' => 'ILS']);
+        $user->stores()->attach($destination->id, ['role' => 'owner']);
+        $product->update(['sku' => '007']);
+        $product->replicate()->fill(['store_id' => $destination->id, 'category_id' => null])->save();
+        $owner = $user->createToken('owner', ['settings.manage', 'store:'.$destination->id])->plainTextToken;
+        $url = '/api/v1/store/settings';
+        $settings = $this->withToken($owner)->getJson($url)->assertOk()->json('data');
+        $settings['currency']['code'] = 'USD';
+        $save = $this->branchPost($url, $owner, 'change', compact('settings'), 'PATCH');
+        Auth::forgetGuards();
+        $sender = $user->createToken('sender', ['inventory.adjust', 'store:'.$source->id])->plainTextToken;
+        $id = $this->withToken($sender)->postJson('/api/v1/inventory-transfers', [
+            'destinationStoreId' => $destination->id, 'items' => [['productId' => $product->id, 'quantity' => 1]],
+        ], ['Idempotency-Key' => 'draft'])->assertCreated()->json('data.id');
+        $path = "/api/v1/inventory-transfers/$id/send";
+        $send = $this->branchPost($path, $sender, 'dispatch', []);
+        Auth::forgetGuards();
+        $this->postAfterConcurrentCommit(
+            fn () => $dispatchFirst ? $this->withToken($owner)->patchJson($url, ['settings' => $settings]) : $this->withToken($sender)->postJson($path),
+            $dispatchFirst ? $send : $save, fn () => $destination->inboundInventoryTransfers()->whereNotNull('sent_at')->count(), 200,
+        )->assertUnprocessable()->assertJsonValidationErrors($dispatchFirst ? 'settings.currency.code' : 'destinationStoreId', 'error.fields');
+        $this->assertDatabaseCount('stock_movements', $dispatchFirst ? 1 : 0);
+        $this->assertDatabaseHas('inventory_transfers', ['id' => $id, 'status' => $dispatchFirst ? 'sent' : 'draft']);
+        $this->assertSame($dispatchFirst ? 'ILS' : 'USD', $destination->fresh()->currency);
     }
 
     public function test_concurrent_duplicate_checkout_commits_once(): void
@@ -838,10 +934,10 @@ class MysqlConcurrentCheckoutTest extends TestCase
         return [$source, $destination, $user, $product, $to, $transfer, $item];
     }
 
-    private function branchPost(string $path, string $token, string $key, array $body): Closure
+    private function branchPost(string $path, string $token, string $key, array $body, string $method = 'POST'): Closure
     {
-        return static function () use ($path, $token, $key, $body): int {
-            $request = Request::create($path, 'POST', [], [], [], [
+        return static function () use ($path, $token, $key, $body, $method): int {
+            $request = Request::create($path, $method, [], [], [], [
                 'HTTP_AUTHORIZATION' => 'Bearer '.$token, 'HTTP_ACCEPT' => 'application/json',
                 'HTTP_IDEMPOTENCY_KEY' => $key, 'CONTENT_TYPE' => 'application/json',
             ], json_encode($body, JSON_THROW_ON_ERROR));
@@ -870,7 +966,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
         return $response;
     }
 
-    private function postAfterConcurrentCommit(Closure $request, Closure $otherBranch, Closure $countBefore): TestResponse
+    private function postAfterConcurrentCommit(Closure $request, Closure $otherBranch, Closure $countBefore, int $expected = 201): TestResponse
     {
         // Establish the snapshot before either branch locks the stores. Keep the request's
         // transaction outermost so MariaDB can restart the write on a snapshot conflict.
@@ -882,7 +978,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
             }
         });
         $response = $request();
-        $this->assertSame(201, $status, 'The other branch must commit during this request.');
+        $this->assertSame($expected, $status, 'The other write must commit during this request.');
 
         return $response;
     }

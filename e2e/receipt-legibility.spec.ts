@@ -65,8 +65,19 @@ for (const locale of ["ar", "en"] as const) {
       const paid = await post(account + "/payments", { method: "cash", amount: 8.25, cashSessionId: drawer.id });
 
       Object.assign(settings.profile, { storeName: "New shop", storeNameAr: "الفرع الجديد" });
-      settings.localization.timezone = "UTC";
+      const rejected = await request.patch(settingsUrl, {
+        headers, data: { settings: { ...settings, localization: { ...settings.localization, timezone: "UTC" } } },
+      });
+      expect(rejected.status()).toBe(422);
+      expect((await rejected.json()).error.fields["settings.localization.timezone"]).toBeTruthy();
       await save();
+      // Emulate an older installation where the current zone differs from the receipt snapshots.
+      await page.route("**/api/v1/store", async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        json.data.settings.localization.timezone = "UTC";
+        await route.fulfill({ response, json });
+      });
       await page.setViewportSize({ width: 320, height: 568 });
       await page.addInitScript(() => { window.print = () => { document.body.dataset.printRequested = "yes"; }; });
       await visit(page, session.token, "/orders", locale);

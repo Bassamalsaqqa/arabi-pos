@@ -108,13 +108,21 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
     onSuccess: doc => { load(doc); toast.success(t("settings.saved")); },
   });
   const fields = save.error instanceof ApiError ? save.error.fields : undefined;
-  const stale = !!fields?.revision || save.error?.message === "revision";
-  const currencyLocked = !!fields?.["settings.currency.code"] || save.error?.message === "settings.currency.code";
-  const error = reload.isError ? "settings.error" : stale ? "settings.stale" : currencyLocked ? "settings.lock" :
-    fields?.["settings.sidebar.logoUrl"] ? "settings.logoError" : save.isError ? "settings.error" : null;
+  const rejected = (field: string) => !!fields?.[field] || save.error?.message === field;
+  const stale = rejected("revision");
+  const lockError = rejected("settings.currency.code") ? "settings.lock"
+    : rejected("settings.localization.timezone") ? "settings.zoneLocked"
+    : rejected("settings.payments.storeCreditEnabled") ? "settings.creditLocked"
+    : rejected("settings.payments.cashEnabled") ? "settings.cashLocked" : null;
+  const error = reload.isError ? "settings.error" : stale ? "settings.stale" : lockError ??
+    (fields?.["settings.sidebar.logoUrl"] ? "settings.logoError" : save.isError ? "settings.error" : null);
   const busy = save.isPending || reload.isPending;
   const patch: Editor["patch"] = (key, change) => {
     if (busy) return;
+    if (lockError && Object.keys(change).some(field => rejected("settings." + key + "." + field))) {
+      save.reset();
+      reload.reset();
+    }
     edit(current => {
       const next = { ...current, [key]: { ...current[key], ...change } };
       if (key === "profile" && current.sidebar.displayName === current.profile.storeName) {
@@ -134,8 +142,10 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
       </button>)}
     </nav>
     <fieldset disabled={busy} className="min-w-0">
-      {active === "store" && <ShopSettings {...editor} locked={base.currencyLocked} questionsAvailable={base.questionsAvailable} />}
-      {active === "payments" && <PaymentSettings {...editor} limit={limit} setLimit={setLimit} threshold={threshold} setThreshold={setThreshold} />}
+      {active === "store" && <ShopSettings {...editor} currencyLocked={base.currencyLocked} timezoneLocked={base.timezoneLocked}
+        questionsAvailable={base.questionsAvailable} />}
+      {active === "payments" && <PaymentSettings {...editor} paymentLocks={base.paymentLocks}
+        limit={limit} setLimit={setLimit} threshold={threshold} setThreshold={setThreshold} />}
       {active === "receipt" && <ReceiptSettings {...editor} />}
       {active === "staff" && <StaffSettings />}
     </fieldset>
@@ -149,14 +159,14 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
       <div className="sticky bottom-0 z-10 space-y-2 border-t bg-background py-3">
         {(problem || error) && <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-destructive" role="alert">
           {t((problem ?? error)!)}
-          {(stale || currencyLocked) && <Button variant="outline" disabled={busy} onClick={() => reload.mutate(undefined, { onSuccess: () => save.reset() })}>
+          {(stale || lockError) && <Button variant="outline" disabled={busy} onClick={() => reload.mutate(undefined, { onSuccess: () => save.reset() })}>
             {t("settings.reload")}
           </Button>}
         </div>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {dirty && <span className="me-auto hidden text-sm text-muted-foreground sm:block">{t("settings.dirty")}</span>}
-          {dirty && !stale && !currencyLocked && <Button disabled={busy} variant="ghost" onClick={() => { resetDraft(base); save.reset(); reload.reset(); }}>{t("settings.revert")}</Button>}
-          <Button className="min-h-11" disabled={!dirty || busy || !!problem || stale || currencyLocked} onClick={() => save.mutate()}>
+          {dirty && !stale && !lockError && <Button disabled={busy} variant="ghost" onClick={() => { resetDraft(base); save.reset(); reload.reset(); }}>{t("settings.revert")}</Button>}
+          <Button className="min-h-11" disabled={!dirty || busy || !!problem || stale || !!lockError} onClick={() => save.mutate()}>
             <Check />{t(busy ? "common.loading" : "settings.save")}
           </Button>
         </div>

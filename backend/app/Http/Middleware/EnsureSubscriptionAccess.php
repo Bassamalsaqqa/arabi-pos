@@ -45,7 +45,9 @@ final class EnsureSubscriptionAccess
                 ->firstOrFail();
             abort_if($tenant->status === 'suspended', 403);
             // Lock before the first non-locking read so a waiting till sees the winner's writes on MySQL.
-            Store::whereKey($store->id)->where('tenant_id', $tenant->id)->lockForUpdate()->firstOrFail(['id']);
+            $locked = Store::whereKey($store->id)->where('tenant_id', $tenant->id)->lockForUpdate()->firstOrFail();
+            // Refresh the same request-bound model, including settings used by validation before a controller's write.
+            $store->setRawAttributes($locked->getAttributes(), true);
             $request->user()->setRelation('tenant', $tenant);
             $store->setRelation('tenant', $tenant);
             $access = SubscriptionAccess::for($tenant);

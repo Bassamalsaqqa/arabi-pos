@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CardReturnClaim;
 use App\Models\Store;
 use App\Support\Money;
 use App\Support\StoreDefaults;
+use App\Support\StoreTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -65,7 +67,7 @@ class StoreController extends Controller
         return hash('sha256', json_encode($settings, JSON_THROW_ON_ERROR));
     }
 
-    private function settingsResponse(Request $request, Store $store, array $settings): JsonResponse
+    private function settingsResponse(Request $request, Store $store, array $settings, ?array $locks = null): JsonResponse
     {
         if (! $request->boolean('editor')) {
             return response()->json(['data' => $settings]);
@@ -74,7 +76,8 @@ class StoreController extends Controller
 
         return response()->json(['data' => [
             'settings' => $settings,
-            'currencyLocked' => $this->hasPostings($store), 'questionsAvailable' => config('app.owner_questions'),
+            ...($locks ?? $this->settingsLocks($store)),
+            'questionsAvailable' => config('app.owner_questions'),
             'revision' => $this->revision($settings),
         ]])->header('Cache-Control', 'private, no-store');
     }
@@ -165,8 +168,8 @@ class StoreController extends Controller
             $values = $validated['settings'];
             $values['operations']['ownerQuestions'] = (bool) ($values['operations']['ownerQuestions'] ?? data_get($store->settings, 'operations.ownerQuestions', false));
             $settings = StoreDefaults::resolved($store, $values);
+            $current = StoreDefaults::resolved($store);
             if (isset($validated['revision'])) {
-                $current = StoreDefaults::resolved($store);
                 if ($this->revision($settings) === $this->revision($current)) {
                     return $this->settingsResponse($request, $store, $current);
                 }
@@ -177,8 +180,17 @@ class StoreController extends Controller
             if (! array_filter($settings['payments'])) {
                 throw ValidationException::withMessages(['settings.payments' => ['Enable at least one payment method.']]);
             }
-            if ($settings['currency']['code'] !== $store->currency && $this->hasPostings($store)) {
-                throw ValidationException::withMessages(['settings.currency.code' => ['Currency is fixed after the first posting.']]);
+            $locks = $this->settingsLocks($store, lock: true);
+            if ($locks['currencyLocked'] && $settings['currency']['code'] !== $store->currency) {
+                throw ValidationException::withMessages(['settings.currency.code' => ['Currency is fixed after posting, holding a ticket, ordering stock or dispatching a transfer.']]);
+            }
+            if ($locks['timezoneLocked'] && $settings['localization']['timezone'] !== StoreTime::timezone($store)) {
+                throw ValidationException::withMessages(['settings.localization.timezone' => ['The reporting timezone is fixed after the first financial posting.']]);
+            }
+            foreach ($locks['paymentLocks'] as $key => $locked) {
+                if ($locked && $current['payments'][$key] && ! $settings['payments'][$key]) {
+                    throw ValidationException::withMessages(["settings.payments.$key" => ['A pending card refund needs this payment method.']]);
+                }
             }
             $profile = $settings['profile'];
             $store->update([
@@ -188,17 +200,37 @@ class StoreController extends Controller
                 'currency' => $settings['currency']['code'], 'logo_url' => $settings['sidebar']['logoUrl'] ?: null,
             ]);
 
-            return $this->settingsResponse($request, $store, $settings);
+            return $this->settingsResponse($request, $store, $settings, $locks);
         });
     }
 
-    private function hasPostings(Store $store): bool
+    private function settingsLocks(Store $store, bool $lock = false): array
     {
-        return $store->cashSessions()->exists() || $store->orders()->exists()
-            || $store->expenses()->withTrashed()->exists() || $store->supplierBills()->exists()
-            || $store->purchaseOrders()->exists() || $store->heldOrders()->exists()
-            || DB::table('customer_store_credit_movements')->where('store_id', $store->id)->exists()
-            || DB::table('customer_debt_movements')->where('store_id', $store->id)->exists();
+        // The writer holds the branch lock. Use current reads even if a MySQL snapshot predates the wait.
+        $exists = static fn ($query): bool => $lock ? $query->sharedLock()->first(['id']) !== null : $query->exists();
+        $financial = $exists($store->cashSessions()) || $exists($store->orders())
+            || $exists($store->expenses()->withTrashed()) || $exists($store->supplierBills())
+            || $exists(DB::table('purchase_receipts')->where('store_id', $store->id))
+            || $exists(DB::table('customer_store_credit_movements')->where('store_id', $store->id))
+            || $exists(DB::table('customer_debt_movements')->where('store_id', $store->id));
+        $currency = $financial || $exists($store->purchaseOrders()) || $exists($store->heldOrders())
+            || $exists($store->outboundInventoryTransfers()->where('tenant_id', $store->tenant_id)->whereNotNull('sent_at'))
+            || $exists($store->inboundInventoryTransfers()->where('tenant_id', $store->tenant_id)->whereNotNull('sent_at'));
+
+        // RefundQuote rechecks credit and alternate cash. Original cash, card and voids need no enabled switch.
+        $payments = ['storeCreditEnabled' => false, 'cashEnabled' => false];
+        $pending = CardReturnClaim::pending($store)->where('kind', 'refund')->when($lock, fn ($q) => $q->sharedLock());
+        foreach ($pending->get(['snapshot', 'body']) as $claim) {
+            $methods = array_column($claim->snapshot['payments'], 'method');
+            if (in_array('store_credit', $methods, true)) {
+                $payments['storeCreditEnabled'] = true;
+            }
+            if ($claim->body['refundMethod'] !== 'original' && in_array('cash', $methods, true)) {
+                $payments['cashEnabled'] = true;
+            }
+        }
+
+        return ['currencyLocked' => $currency, 'timezoneLocked' => $financial, 'paymentLocks' => $payments];
     }
 
     private function data(Store $store): array

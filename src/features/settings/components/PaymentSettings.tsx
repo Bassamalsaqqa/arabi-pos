@@ -1,6 +1,7 @@
 import { Banknote, CircleDollarSign, CreditCard, UserRound } from "lucide-react";
 import { AmountInput } from "@/components/AmountInput";
 import { useI18n } from "@/i18n/I18nProvider";
+import type { StorePaymentSettings } from "@/types";
 import { readMoney } from "@/utils/numbers";
 import { Field, SettingToggle, type Editor } from "./SettingsControls";
 import { SettingsSection } from "./SettingsSection";
@@ -12,7 +13,8 @@ const methods = [
   ["storeCreditEnabled", "store_credit", "settings.creditHint", CircleDollarSign],
 ] as const;
 
-export function PaymentSettings({ settings, patch, limit, setLimit, threshold, setThreshold }: Editor & {
+export function PaymentSettings({ settings, patch, paymentLocks, limit, setLimit, threshold, setThreshold }: Editor & {
+  paymentLocks: Partial<StorePaymentSettings>;
   limit: string;
   setLimit: (value: string) => void;
   threshold: string;
@@ -25,10 +27,15 @@ export function PaymentSettings({ settings, patch, limit, setLimit, threshold, s
     <div className="space-y-5">
       <SettingsSection title={t("settings.methods")}>
         <div className="divide-y">
-          {methods.map(([key, method, hint, Icon]) => <div key={key} data-payment-method={method}>
-            <SettingToggle icon={<Icon className="size-5 shrink-0 text-muted-foreground" />} checked={settings.payments[key]}
-              onChange={enabled => patch("payments", { [key]: enabled })} label={t(`receipt.method.${method}`)} hint={t(hint)} />
-          </div>)}
+          {methods.map(([key, method, hint, Icon]) => {
+            const locked = paymentLocks?.[key];
+            const lockHint = key === "cashEnabled" ? "settings.cashLocked" : "settings.creditLocked";
+            return <div key={key} data-payment-method={method}>
+              <SettingToggle icon={<Icon className="size-5 shrink-0 text-muted-foreground" />} checked={settings.payments[key]}
+                disabled={locked && settings.payments[key]} hint={t(locked ? lockHint : hint)}
+                onChange={enabled => patch("payments", { [key]: enabled })} label={t(`receipt.method.${method}`)} />
+            </div>;
+          })}
         </div>
       </SettingsSection>
       <SettingsSection title={t("ops.permissionMode")} description={t("settings.controlledHint")}>

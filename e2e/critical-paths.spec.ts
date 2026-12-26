@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { shop, visit } from "./shop";
 
 const apiBase = "http://127.0.0.1:8001/api/v1";
 
@@ -113,17 +114,10 @@ test("locale controls document and authenticated sidebar direction", async ({ pa
   await expect.poll(async () => Math.round((await sidebar.boundingBox())?.x ?? -1)).toBe(0);
 });
 
-test("owner can preview, persist, and restore manual theme colors", async ({ page }) => {
+test("owner can preview, persist, and restore manual theme colors", async ({ page, request }) => {
   test.setTimeout(110_000);
-  await page.goto("/login");
-  await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
-  await page.reload();
-  await page.locator("#companyCode").fill("demo-shop");
-  await page.locator("#username").fill("owner");
-  await page.locator("#password").fill("owner123");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/pos$/);
-  await page.goto("/settings");
+  const { session } = await shop(request, "blank");
+  await visit(page, session.token, "/settings");
 
   const themeSection = page.locator("section").filter({
     has: page.getByRole("heading", { name: "Theme customization" }),

@@ -7,7 +7,7 @@ import type { CreateRefundInput } from "./orders";
 import { customers, customerDebts, orders } from "./mockData";
 import { returnPending } from "./collectionReturns.mock";
 import { returnStock } from "./stock.mock";
-import { getCurrentStoreId } from "./_utils";
+import { getCurrentStore, getCurrentStoreId } from "./_utils";
 
 export function customerLabel(customer?: Customer): CustomerLabel | undefined {
   if (!customer) return;
@@ -138,7 +138,9 @@ export function mockQuote(input: CreateRefundInput): MockQuote {
   if (alternate && !input.reason?.trim()) throw new Error("Explain the alternate payout");
   const payments = Object.entries(payouts).filter(([, amount]) => amount > 0)
     .map(([key, amountCents]) => ({ method: key as PaymentMethod, amountCents }));
-  if (payments.some(p => p.method === "store_credit" && !customer?.active
+  const enabled = getCurrentStore()?.settings?.payments;
+  if (alternate && payouts.cash && enabled?.cashEnabled === false) throw new Error("Cash is disabled");
+  if (payments.some(p => p.method === "store_credit" && (!customer?.active || enabled?.storeCreditEnabled === false)
     || p.method === "debt" && (!customer || p.amountCents > cents(customer.totalDebt)))) throw new Error("Check customer balance");
   const parts = allocateCards(sale, history, sources.card ?? 0);
   const cardDestinations = payouts.card ? parts : parts && [];

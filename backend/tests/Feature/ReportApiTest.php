@@ -299,6 +299,42 @@ class ReportApiTest extends TestCase
         $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', null);
     }
 
+    public function test_first_posting_fixes_the_reporting_day_for_consecutive_exports_and_controls(): void
+    {
+        [$token, $product] = $this->fixture();
+        $start = CarbonImmutable::parse('2026-01-03 23:55:00', 'Asia/Hebron')->utc();
+        $this->travelTo($start);
+        $editor = '/api/v1/store/settings?editor=1';
+        $form = $this->withToken($token)->getJson($editor)->assertOk()->assertJsonPath('data.timezoneLocked', false)->json('data');
+        foreach (['UTC', 'Asia/Hebron'] as $zone) {
+            $form['settings']['localization']['timezone'] = $zone;
+            $form = $this->patchJson($editor, $form)->assertOk()->assertJsonPath('data.settings.localization.timezone', $zone)->json('data');
+        }
+        $export = fn (string $day, int $controls) => $this->getJson("/api/v1/reports/accountant.csv?from=$day&to=$day&controls=$controls")
+            ->assertOk()->assertJsonPath('data.timezone', 'Asia/Hebron')->json('data.content');
+        $previous = [$export('2026-01-03', 0), $export('2026-01-03', 1)];
+        $this->travelTo($start->addMinutes(35));
+        $id = $this->postJson('/api/v1/cash-sessions', ['openingFloat' => 0], ['Idempotency-Key' => 'open'])->assertCreated()->json('data.id');
+        $payment = $this->postJson('/api/v1/orders', [
+            'cashSessionId' => $id, 'items' => [['productId' => $product->id, 'quantity' => 4]],
+            'payments' => [['method' => 'cash', 'amount' => 40, 'tenderedAmount' => 40]],
+        ], ['Idempotency-Key' => 'late'])->assertCreated()->json('data.payments.0.id');
+        $this->postJson("/api/v1/cash-sessions/$id/close", ['review' => $this->drawerReview($id), 'closingAmount' => 40])->assertOk();
+        $form['settings']['localization']['timezone'] = 'UTC';
+        $this->patchJson($editor, $form)->assertUnprocessable()->assertJsonValidationErrors('settings.localization.timezone', 'error.fields');
+        $this->patchJson('/api/v1/store/settings', ['settings' => $form['settings']])->assertUnprocessable()
+            ->assertJsonValidationErrors('settings.localization.timezone', 'error.fields');
+        $this->getJson($editor)->assertOk()->assertJsonPath('data.timezoneLocked', true)
+            ->assertJsonPath('data.settings.localization.timezone', 'Asia/Hebron');
+
+        $this->assertSame($previous, [$export('2026-01-03', 0), $export('2026-01-03', 1)]);
+        $next = [$export('2026-01-04', 0), $export('2026-01-04', 1)];
+        $this->assertSame(1, substr_count($next[0], 'payment-'.$payment));
+        $this->assertStringContainsString('2026-01-04,ILS,sale,cash,40.00', $next[1]);
+        $this->assertSame($next, [$export('2026-01-04', 0), $export('2026-01-04', 1)]);
+        $this->travelBack();
+    }
+
     public function test_existing_receipt_values_cannot_be_relabelled_with_another_currency(): void
     {
         [$token,$product] = $this->fixture();

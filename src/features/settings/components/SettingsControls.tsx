@@ -19,7 +19,7 @@ export function Field({ label, children, hint, className }: {
   return <div className={`min-w-0 space-y-1.5 [&_input]:min-h-11 ${className ?? ""}`}>
     <Label htmlFor={id} className="leading-5">{label}</Label>
     {children(id)}
-    {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+    {hint && <p id={id + "-hint"} className="text-sm text-muted-foreground">{hint}</p>}
   </div>;
 }
 
@@ -34,7 +34,8 @@ export function Choice<T extends string>({ label, value, options, onChange, hint
 }) {
   return <Field label={label} hint={hint}>{id =>
     <Select value={value} disabled={disabled} onValueChange={next => onChange(next as T)}>
-      <SelectTrigger id={id} aria-label={label} dir={ltr ? "ltr" : undefined} className="min-h-11"><SelectValue /></SelectTrigger>
+      <SelectTrigger id={id} aria-label={label} aria-describedby={hint ? id + "-hint" : undefined}
+        dir={ltr ? "ltr" : undefined} className="min-h-11"><SelectValue /></SelectTrigger>
       <SelectContent>
         {options.map(([key, name]) => <SelectItem key={key} value={key} className="min-h-11"><bdi>{name}</bdi></SelectItem>)}
       </SelectContent>
@@ -55,8 +56,9 @@ export function SettingToggle({ label, hint, checked, onChange, icon, disabled }
     {icon}
     <Label htmlFor={id} className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center gap-0.5 py-2 leading-5">
       {label}
-      {hint && <span className="font-normal text-muted-foreground">{hint}</span>}
+      {hint && <span id={id + "-hint"} className="font-normal text-muted-foreground">{hint}</span>}
     </Label>
-    <Switch id={id} aria-label={label} disabled={disabled} checked={checked} onCheckedChange={onChange} />
+    <Switch id={id} aria-label={label} aria-describedby={hint ? id + "-hint" : undefined}
+      disabled={disabled} checked={checked} onCheckedChange={onChange} />
   </div>;
 }
