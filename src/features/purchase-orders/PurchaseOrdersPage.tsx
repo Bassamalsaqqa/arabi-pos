@@ -14,7 +14,8 @@ import { useRecordParam } from "@/hooks/useRecordParam";
 import { formatDate, formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
-import type { PurchaseOrder, PurchaseOrderStatus, PurchaseReceipt } from "@/types";
+import type { Pending } from "@/services/pendingDocument";
+import type { PurchaseOrder, PurchaseOrderStatus, PurchaseReceipt, PurchaseReceiptInput, SupplierReturnInput } from "@/types";
 import { DraftPurchase } from "./DraftPurchase";
 import { MatchBill } from "./MatchBill";
 import { OrderHistory } from "./OrderHistory";
@@ -29,9 +30,17 @@ function Status({ value }: { value: PurchaseOrderStatus }) {
   </StatusPill>;
 }
 
+function PendingNotice({ id }: { id: string }) {
+  const { t } = useI18n();
+  const pending = api.purchaseOrders.pendingReceipt(id) || api.purchaseOrders.pendingReturn(id);
+  return pending && <span className="block text-sm font-medium">
+    {t(pending === "unavailable" ? "ledger.entryUnavailable" : "ledger.entryPending")}
+  </span>;
+}
+
 export default function PurchaseOrdersPage() {
   const { t, locale } = useI18n();
-  const { selectedStore } = useAuth();
+  const { tenant, selectedStore, user, register } = useAuth();
   const { store } = useStore();
   const client = useQueryClient();
   const money = useMoney();
@@ -59,7 +68,7 @@ export default function PurchaseOrdersPage() {
   const rows = history.data?.pages.flatMap(page => page.rows);
   if (adding) return <PageContainer><DraftPurchase onSaved={save} onCancel={() => setAdding(false)} /></PageContainer>;
   if (id) return <PageContainer>{query.data
-    ? <PurchaseDetail key={id} order={query.data} onSaved={save} refresh={() => void query.refetch()} onCancel={() => select()} />
+    ? <PurchaseDetail key={[tenant?.id, selectedStore?.id, user?.id, register?.id, id].join(":")} order={query.data} onSaved={save} refresh={() => void query.refetch()} onCancel={() => select()} />
     : <><Button variant="ghost" onClick={() => select()}>{t("purchase.back")}</Button><QueryState query={query} /></>}
   </PageContainer>;
   return <PageContainer>
@@ -73,7 +82,9 @@ export default function PurchaseOrdersPage() {
           <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-4 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[minmax(0,1fr)_auto_auto_auto] md:gap-6"
             onClick={() => select(row.id)}>
             <span className="min-w-0 [overflow-wrap:anywhere]"><bdi className="block font-semibold">{row.supplierName}</bdi>
-              <bdi className="num text-sm text-muted-foreground">{row.orderNumber}</bdi></span>
+              <bdi className="num text-sm text-muted-foreground">{row.orderNumber}</bdi>
+              <PendingNotice id={row.id} />
+            </span>
             <Status value={row.status} />
             <time className="text-sm text-muted-foreground" dateTime={row.createdAt}>{formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}</time>
             <span className="text-end"><span className="block text-sm text-muted-foreground">{t("purchase.estimate")}</span>
@@ -85,17 +96,53 @@ export default function PurchaseOrdersPage() {
   </PageContainer>;
 }
 
-type Task = "draft" | "receive" | "cancel" | "close" | { action: "pay" | "bill" | "return"; receipt: PurchaseReceipt };
+type Task = "draft" | "cancel" | "close" | "unavailable" | { action: "pay" | "bill"; receipt: PurchaseReceipt }
+  | { action: "receive"; saved?: Pending<PurchaseReceiptInput> }
+  | { action: "return"; receipt: PurchaseReceipt; saved?: Pending<SupplierReturnInput> };
+
+function recovery(order: PurchaseOrder): Task | undefined {
+  const receipt = api.purchaseOrders.pendingReceipt(order.id);
+  const returned = api.purchaseOrders.pendingReturn(order.id);
+  if (receipt === "unavailable" || returned === "unavailable") return "unavailable";
+  // An acknowledged last line can remove both normal entry points. Locate the
+  // original source by line identity, independent of today's returnable quantity.
+  if (receipt && (!returned || receipt.body.expectedRevision <= returned.body.expectedRevision)) {
+    return receipt.body.items.every(row => order.items.some(item => item.id === row.itemId))
+      ? { action: "receive", saved: receipt } : "unavailable";
+  }
+  if (returned) {
+    const source = order.receipts.find(r => returned.body.items.every(row =>
+      r.items.some(line => line.id === row.receiptItemId && line.itemId === row.itemId)));
+    return source ? { action: "return", receipt: source, saved: returned } : "unavailable";
+  }
+}
+
+function nextTask(order: PurchaseOrder, next?: Task) {
+  const task = recovery(order) ?? next;
+  return task && { task, order };
+}
 
 function PurchaseDetail({ order: latest, onCancel, onSaved, refresh }: PurchaseEdit & { refresh: () => void }) {
   const { t, locale } = useI18n();
-  const [active, setActive] = useState<{ task: Task; order: PurchaseOrder }>();
+  const [active, setActive] = useState(() => nextTask(latest));
   const task = active?.task;
   const order = active?.order ?? latest;
-  const setTask = (next?: Task) => setActive(next && { task: next, order: latest });
+  const setTask = (next: Task) => setActive(nextTask(latest, next));
   const [reason, setReason] = useState("");
-  const done = () => { setTask(undefined); setReason(""); };
-  const edit = { order, onCancel: () => { done(); refresh(); }, onSaved: (updated: PurchaseOrder) => { done(); onSaved(updated); } };
+  const done = () => { setActive(undefined); setReason(""); };
+  const edit = {
+    order,
+    onCancel: () => {
+      if (recovery(order)) return onCancel();
+      done();
+      refresh();
+    },
+    onSaved: (updated: PurchaseOrder) => {
+      setActive(nextTask(updated));
+      setReason("");
+      onSaved(updated);
+    },
+  };
   const post = useMutation({
     mutationFn: (action: "send" | "cancel" | "close") => action === "send"
       ? api.purchaseOrders.send(order.id, order.revision)
@@ -103,9 +150,13 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh }: PurchaseE
     onSuccess: edit.onSaved,
   });
   if (task === "draft") return <DraftPurchase {...edit} />;
-  if (task === "receive") return <ReceivePurchase {...edit} />;
+  if (task === "unavailable") return <>
+    <Button variant="ghost" onClick={onCancel}>{t("purchase.back")}</Button>
+    <p role="alert" className="text-destructive">{t("ledger.entryUnavailable")}</p>
+  </>;
   if (typeof task === "object") {
-    if (task.action === "return") return <ReturnPurchase {...edit} receipt={task.receipt} />;
+    if (task.action === "receive") return <ReceivePurchase key={task.saved?.key} {...edit} initial={task.saved} />;
+    if (task.action === "return") return <ReturnPurchase key={task.saved?.key} {...edit} receipt={task.receipt} initial={task.saved} />;
     if (task.action === "bill") return <MatchBill {...edit} receipt={task.receipt} />;
   }
   const draft = order.status === "draft";
@@ -121,7 +172,7 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh }: PurchaseE
       actions={<>
         {draft && <Button disabled={post.isPending} onClick={() => post.mutate("send")}>{t("purchase.send")}</Button>}
         {draft && <Button variant="outline" disabled={post.isPending} onClick={() => setTask("draft")}>{t("common.edit")}</Button>}
-        {open && <Button onClick={() => setTask("receive")}><PackageCheck />{t("purchase.receive")}</Button>}
+        {open && <Button onClick={() => setTask({ action: "receive" })}><PackageCheck />{t("purchase.receive")}</Button>}
         {(draft || open) && <Button variant="ghost" disabled={post.isPending}
           onClick={() => { post.reset(); setTask(order.status === "partial" ? "close" : "cancel"); }}>
           {t(order.status === "partial" ? "purchase.close" : "purchase.cancel")}</Button>}

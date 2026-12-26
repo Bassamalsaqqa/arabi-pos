@@ -180,5 +180,7 @@ export const purchaseOrdersApi = {
     order.revision++;
     return show(order);
   },
+  pendingReceipt: () => null,
+  pendingReturn: () => null,
   receive, createReturn,
 };

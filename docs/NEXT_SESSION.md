@@ -14,7 +14,7 @@ npm run typecheck && npm run lint && npm test &&
 
 Run both [MySQL test groups](LOCAL_DEVELOPMENT.md) on a dedicated disposable database. The concurrency cases require a separate writer. They check that customer balances, aging, supplier bills and payment details agree during a sale or collection. For layout changes, switch languages in the running app and check the [device matrix](UI_BILINGUAL_ACCEPTANCE.md).
 
-Use two local tills to check concurrent bill corrections. For competing cash voids, verify one payout, one stock restoration and one review of the interrupted request. Interrupt a card return, cancel its reservation from the second till after verifying zero payout, then confirm the original tab cannot pay out. For stock counts, drop the second batch reply, reload and verify a newer observation survives retry and approval. Exercise a drawer with over 75 movements, then verify all entries in the closed report. Check that mixed units have no combined quantity in the CSV.
+Use two local tills to check concurrent bill corrections. For competing cash voids, verify one payout, one stock restoration and one review of the interrupted request. Interrupt a card return, cancel its reservation from the second till after verifying zero payout, then confirm the original tab cannot pay out. Reopen an interrupted purchase delivery in the same browser. Retry its saved quantities before starting a second delivery. For stock counts, drop the second batch reply, reload and verify a newer observation survives retry and approval. Exercise a drawer with over 75 movements, then verify all entries in the closed report. Check that mixed units have no combined quantity in the CSV.
 
 ## Protect transactions across upgrades
 

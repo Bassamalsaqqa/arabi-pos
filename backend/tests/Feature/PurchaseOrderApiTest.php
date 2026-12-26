@@ -18,6 +18,36 @@ class PurchaseOrderApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_replay_identifies_the_original_posting_even_after_an_equal_delivery_and_return(): void
+    {
+        [$store, $product, $path, $line] = $this->purchase(8);
+        $row = ['itemId' => $line, 'acceptedQuantity' => 4, 'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0, 'unitCost' => 3];
+        $input = ['expectedRevision' => 2, 'items' => [$row]];
+        $first = $this->withHeader('Idempotency-Key', 'one')->postJson("$path/receipts", $input)->assertCreated()->json('data');
+        $receipt = $first['receipts'][0];
+        $this->assertSame(['key' => 'one', 'receiptId' => $receipt['id']], $first['posting']);
+        $this->withHeader('Idempotency-Key', 'other')->postJson("$path/receipts", ['expectedRevision' => 3] + $input)->assertCreated();
+        $this->withHeader('Idempotency-Key', 'one')->postJson("$path/receipts", $input)->assertOk()
+            ->assertJsonPath('data.posting.receiptId', $receipt['id'])->assertJsonPath('data.posting.key', 'one');
+        $this->withHeader('Idempotency-Key', 'unseen')->postJson("$path/receipts", $input)->assertConflict()
+            ->assertJsonPath('error.code', 'validation_failed')->assertJsonStructure(['error' => ['fields' => ['expectedRevision']]]);
+
+        $return = $this->returnItems($line, $receipt['items'][0]['id'], 2) + ['expectedRevision' => 4, 'expectedAmount' => 6];
+        $saved = $this->withHeader('Idempotency-Key', 'back')->postJson("$path/returns", $return)->assertCreated()->json('data');
+        $this->assertSame(['key' => 'back', 'returnId' => $saved['returns'][0]['id']], $saved['posting']);
+        $this->withHeader('Idempotency-Key', 'again')->postJson("$path/returns", ['expectedRevision' => 5] + $return)->assertCreated();
+        $this->withHeader('Idempotency-Key', 'back')->postJson("$path/returns", $return)->assertOk()
+            ->assertJsonPath('data.posting.returnId', $saved['returns'][0]['id'])->assertJsonPath('data.posting.key', 'back');
+        $this->postJson("$path/returns", ['reason' => 'Changed'] + $return)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->getJson($path)->assertOk()->assertJsonMissingPath('data.posting')->assertJsonPath('data.revision', 6);
+        $this->assertDatabaseCount('purchase_receipts', 2);
+        $this->assertDatabaseCount('supplier_returns', 2);
+        $this->assertDatabaseCount('stock_movements', 4);
+        $this->assertEquals(4, $product->fresh()->stock_qty);
+        $this->assertSame(0, $store->supplierBills()->count());
+    }
+
     public function test_partial_receiving_links_bill_updates_cost_and_posts_stock_once(): void
     {
         [$store, $token] = $this->merchant();

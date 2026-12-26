@@ -1,4 +1,3 @@
-import { useDocumentSave } from "@/hooks/useDocumentSave";
 import { useState } from "react";
 import { AmountInput } from "@/components/AmountInput";
 import { DocumentBar } from "@/components/DocumentBar";
@@ -8,11 +7,13 @@ import { Input } from "@/components/ui/input";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import type { PurchaseOrderItem, PurchaseReceiptRow } from "@/types";
+import type { Pending } from "@/services/pendingDocument";
+import type { PurchaseOrderItem, PurchaseReceiptInput, PurchaseReceiptRow } from "@/types";
 import { stockCodes, stockLabel } from "@/utils/catalog";
 import { formatQuantity, readMoney } from "@/utils/numbers";
 import { outstanding, qtyUnits, receiptAmounts } from "@/utils/purchases";
 import { countOf, productName, purchaseError, type PurchaseEdit } from "./purchase";
+import { usePurchaseSave } from "./usePurchaseSave";
 
 const other = ["damaged", "rejected", "backordered"] as const;
 type Draft = { item: PurchaseOrderItem; accepted: string; unitCost: string; damaged: string; rejected: string; backordered: string };
@@ -28,48 +29,61 @@ function calculate(row: Draft): PurchaseReceiptRow | null {
     rejectedQuantity: rejected, backorderedQuantity: backordered };
 }
 
-export function ReceivePurchase({ order, onCancel, onSaved }: PurchaseEdit) {
+export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseEdit & { initial?: Pending<PurchaseReceiptInput> }) {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const [rows, setRows] = useState<Draft[]>(() => order.items.filter(item => outstanding(item) > 0).map(item => ({
-    item, accepted: "", damaged: "", rejected: "", backordered: "", unitCost: item.estimatedUnitCost.toFixed(2),
-  })));
-  const [invoice, setInvoice] = useState("");
-  const [discount, setDiscount] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [createBill, setCreateBill] = useState(false);
-  const [note, setNote] = useState("");
+  const original = initial?.body;
+  const [rows, setRows] = useState<Draft[]>(() => order.items.flatMap(item => {
+    const row = original?.items.find(line => line.itemId === item.id);
+    if (!row && outstanding(item) <= 0) return [];
+    return [{ item, accepted: String(row?.acceptedQuantity || ""), damaged: String(row?.damagedQuantity || ""),
+      rejected: String(row?.rejectedQuantity || ""), backordered: String(row?.backorderedQuantity || ""),
+      unitCost: (row?.unitCost ?? item.estimatedUnitCost).toFixed(2) }];
+  }));
+  const [invoice, setInvoice] = useState(original?.supplierInvoiceNumber ?? "");
+  const [discount, setDiscount] = useState(original?.discountAmount?.toFixed(2) ?? "");
+  const [dueDate, setDueDate] = useState(original?.billDueDate ?? "");
+  const [createBill, setCreateBill] = useState(original?.createBill ?? false);
+  const [note, setNote] = useState(original?.note ?? "");
   const calculated = rows.map(calculate);
   const items = calculated.flatMap(line => line && (line.acceptedQuantity || line.damagedQuantity || line.rejectedQuantity || line.backorderedQuantity) ? [line] : []);
   const reduction = readMoney(discount || "0");
   const amount = reduction != null && calculated.every(Boolean) ? receiptAmounts(items, reduction) : null;
   const valid = items.length > 0 && !!amount && (!createBill || (!!invoice.trim() && amount.total > 0));
-  const save = useDocumentSave(() => api.purchaseOrders.receive(order.id, { items, createBill, expectedRevision: order.revision,
-      discountAmount: reduction ?? 0, billTotal: amount?.total, supplierInvoiceNumber: invoice.trim() || undefined,
-      billDueDate: createBill && dueDate ? dueDate : undefined, note: note.trim() || undefined }), onSaved);
+  const save = usePurchaseSave<PurchaseReceiptInput>(order.id, {
+    items, createBill, expectedRevision: order.revision, discountAmount: reduction ?? 0,
+    billTotal: amount?.total, supplierInvoiceNumber: invoice.trim() || undefined,
+    billDueDate: createBill && dueDate ? dueDate : undefined, note: note.trim() || undefined,
+  }, initial, api.purchaseOrders.pendingReceipt, api.purchaseOrders.receive, onSaved);
+  const total = save.saved
+    ? save.saved.body.billTotal ?? receiptAmounts(save.saved.body.items, save.saved.body.discountAmount ?? 0)?.total
+    : amount?.total;
+  const warning = save.unavailable ? t("ledger.entryUnavailable") : save.error ? t(purchaseError(save.error))
+    : save.retryOnly ? t("ledger.entryPending") : !amount && calculated.every(Boolean) ? t("purchase.amountCheck") : undefined;
   const update = (item: Draft, patch: Partial<Draft>) => setRows(current => current.map(row => row === item ? { ...row, ...patch } : row));
   return <>
     <PageHeader title={t("purchase.receive")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} divider={false} />
     <fieldset disabled={save.locked} className="min-w-0 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {!save.retryOnly && <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-prose text-sm text-muted-foreground">{t("purchase.partialHint")}</p>
         <Button variant="outline" onClick={() => setRows(rows.map(row => {
           const taken = other.reduce((n, key) => n + qtyUnits(countOf(row[key], row.item.unit) ?? 0), 0);
           return { ...row, accepted: String(Math.max(0, qtyUnits(outstanding(row.item)) - taken) / 1000) };
         }))}>{t("purchase.fill")}</Button>
-      </div>
+      </div>}
       <ul className="surface-panel divide-y">{rows.map((row, i) => {
         const { item } = row;
+        if (save.saved && !save.saved.body.items.some(line => line.itemId === item.id)) return null;
         const name = productName(item, locale);
         return <li key={item.id} className="grid min-w-0 gap-x-4 gap-y-2 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0 self-center [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
-            <span className="text-sm text-muted-foreground">{t("purchase.left")} <bdi>{formatQuantity(outstanding(item), item.unit, locale)}</bdi> · {t(`products.unit.${item.unit}`)}</span>
+            <span className="text-sm text-muted-foreground">{!save.retryOnly && <>{t("purchase.left")} <bdi>{formatQuantity(outstanding(item), item.unit, locale)}</bdi> · </>}{t(`products.unit.${item.unit}`)}</span>
           </div>
           <div className="grid grid-cols-2 items-start gap-2 text-sm">
             <label>{t("purchase.accepted")}<AmountInput quantity value={row.accepted} aria-label={t("purchase.accepted") + " " + stockLabel(name, item)}
-              onValueChange={accepted => update(row, { accepted })} placeholder="0" aria-invalid={!calculated[i]} /></label>
+              onValueChange={accepted => update(row, { accepted })} placeholder="0" aria-invalid={!save.retryOnly && !calculated[i]} /></label>
             <label>{t("purchase.cost")}<AmountInput value={row.unitCost} aria-label={t("purchase.cost") + " " + stockLabel(name, item)}
               onValueChange={unitCost => update(row, { unitCost })} /></label>
           </div>
@@ -83,7 +97,7 @@ export function ReceivePurchase({ order, onCancel, onSaved }: PurchaseEdit) {
               </label>)}
             </div>
           </details>
-          {!calculated[i] && <p role="alert" className="text-sm text-destructive lg:col-span-2">{t("purchase.invalid")}</p>}
+          {!save.retryOnly && !calculated[i] && <p role="alert" className="text-sm text-destructive lg:col-span-2">{t("purchase.invalid")}</p>}
         </li>;
       })}</ul>
       <div className="surface-panel grid min-w-0 items-start gap-3 p-3 text-sm sm:grid-cols-2 sm:p-4">
@@ -97,10 +111,11 @@ export function ReceivePurchase({ order, onCancel, onSaved }: PurchaseEdit) {
         <label>{t("common.note")}<Input value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
       </div>
     </fieldset>
-    <DocumentBar label={t("purchase.receiving")} disabled={!valid} onConfirm={() => save.mutate()} busy={save.isPending} onCancel={onCancel}
-      error={save.error ? t(purchaseError(save.error)) : !amount && calculated.every(Boolean) ? t("purchase.amountCheck") : undefined}>
-      <span className="text-sm">{t(createBill ? "bills.remaining" : "purchase.net")}</span>
-      <bdi className="num text-xl font-bold">{amount ? money(amount.total) : "—"}</bdi>
+    <DocumentBar label={t(initial && save.retryOnly ? "common.retry" : "purchase.receiving")}
+      disabled={save.unavailable || save.stale || (!save.retryOnly && !valid)}
+      onConfirm={() => save.mutate()} busy={save.isPending} onCancel={onCancel} error={warning}>
+      <span className="text-sm">{t(createBill && !save.retryOnly ? "bills.remaining" : "purchase.net")}</span>
+      <bdi className="num text-xl font-bold">{total !== undefined ? money(total) : "—"}</bdi>
     </DocumentBar>
   </>;
 }

@@ -1,10 +1,16 @@
-import type { PageResult, PurchaseBillInput, PurchaseOrder, PurchaseOrderDraftInput, PurchaseOrderSummary, PurchaseReceiptInput, SupplierReturnInput } from "@/types";
+import type { PageResult, PurchaseBillInput, PurchaseOrder, PurchaseOrderDraftInput, PurchaseOrderSummary } from "@/types";
 import { postDocument } from "@/services/documentPost";
 import { apiRequest } from "@/services/http";
+import { deliveries, returns } from "./purchasePosting.remote";
 
 const path = (id: string) => "purchase-orders/" + id;
 const transition = (id: string, action: string, expectedRevision: number, reason?: string) =>
   apiRequest<PurchaseOrder>(path(id) + "/" + action, { method: "POST", body: { expectedRevision, reason }, auth: "merchant" });
+
+// The acknowledgement belongs to this POST only, never to cached purchase history.
+function orderOnly({ posting, ...order }: PurchaseOrder & { posting?: unknown }): PurchaseOrder {
+  return order;
+}
 
 export const remotePurchaseOrdersApi = {
   page: (cursor?: string) => apiRequest<PageResult<PurchaseOrderSummary>>("purchase-orders?summary=1" +
@@ -17,6 +23,8 @@ export const remotePurchaseOrdersApi = {
   close: (id: string, revision: number, reason: string) => transition(id, "close", revision, reason),
   bill: (id: string, receiptId: string, data: PurchaseBillInput) =>
     postDocument<PurchaseOrder>(path(id) + "/receipts/" + receiptId + "/bill", data),
-  receive: (id: string, data: PurchaseReceiptInput) => postDocument<PurchaseOrder>(path(id) + "/receipts", data),
-  createReturn: (id: string, data: SupplierReturnInput) => postDocument<PurchaseOrder>(path(id) + "/returns", data),
+  pendingReceipt: deliveries.read,
+  pendingReturn: returns.read,
+  receive: (...args: Parameters<typeof deliveries.post>) => deliveries.post(...args).then(orderOnly),
+  createReturn: (...args: Parameters<typeof returns.post>) => returns.post(...args).then(orderOnly),
 };

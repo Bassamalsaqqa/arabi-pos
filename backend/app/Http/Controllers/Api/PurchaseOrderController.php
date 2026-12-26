@@ -202,7 +202,7 @@ class PurchaseOrderController extends Controller
         $key = TicketInput::key($request);
         $action = $isReturn ? 'supplier_return.completed' : 'purchase_order.received';
         $hash = Posting::hash($request, $action.'/'.$orderId, $data);
-        $created = DB::transaction(function () use ($request, $store, $orderId, $isReturn, $data, $key, $action, $hash) {
+        [$created, $postingId] = DB::transaction(function () use ($request, $store, $orderId, $isReturn, $data, $key, $action, $hash) {
             $locked = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $order = $locked->purchaseOrders()->whereKey($orderId)->lockForUpdate()->firstOrFail();
             $relation = $isReturn ? $order->returns() : $order->receipts();
@@ -210,9 +210,9 @@ class PurchaseOrderController extends Controller
                 $actor = $isReturn ? $prior->created_by_user_id : $prior->received_by_user_id;
                 Posting::assertRetry($prior->request_hash, $hash, $actor === $request->user()->id ? $data : null);
 
-                return false;
+                return [false, $prior->id];
             }
-            $this->checkRevision($order, $data);
+            $this->checkRevision($order, $data, afterReplayLookup: true);
             $affected = $order->items->whereInStrict('id', array_column($data['items'], 'itemId'));
             if ($affected->count() !== count($data['items'])) {
                 throw ValidationException::withMessages(['items' => ['Choose distinct lines from the current order.']]);
@@ -234,10 +234,14 @@ class PurchaseOrderController extends Controller
             }
             $this->audit($request, $locked, $action, $order, $meta);
 
-            return true;
+            return [true, $isReturn ? $return->id : $receipt->id];
         }, 3);
 
-        return $this->detail($store, $orderId, $created);
+        // Only acknowledge this caller's validated POST. Equal quantities in history
+        // cannot identify which delivery or return was committed.
+        return $this->detail($store, $orderId, $created, [
+            'key' => $key, ($isReturn ? 'returnId' : 'receiptId') => $postingId,
+        ]);
     }
 
     private function products(Store $store, array $ids)
@@ -250,14 +254,26 @@ class PurchaseOrderController extends Controller
         return $products;
     }
 
-    private function checkRevision(PurchaseOrder $order, array $data): void
+    private function checkRevision(PurchaseOrder $order, array $data, bool $afterReplayLookup = false): void
     {
-        abort_if(isset($data['expectedRevision']) && (int) $data['expectedRevision'] !== $order->revision, 409, 'The purchase has changed. Review it before continuing.');
+        if (! isset($data['expectedRevision']) || (int) $data['expectedRevision'] === $order->revision) {
+            return;
+        }
+        $message = 'The purchase has changed. Review it before continuing.';
+        if ($afterReplayLookup) {
+            throw ValidationException::withMessages(['expectedRevision' => [$message]])->status(409);
+        }
+        abort(409, $message);
     }
 
-    private function detail(Store $store, string $orderId, bool $created = false): JsonResponse
+    private function detail(Store $store, string $orderId, bool $created = false, ?array $posting = null): JsonResponse
     {
-        return response()->json(['data' => PurchasePayload::detail($store->purchaseOrders()->whereKey($orderId)->firstOrFail())], $created ? 201 : 200);
+        $data = PurchasePayload::detail($store->purchaseOrders()->whereKey($orderId)->firstOrFail());
+        if ($posting !== null) {
+            $data['posting'] = $posting;
+        }
+
+        return response()->json(['data' => $data], $created ? 201 : 200);
     }
 
     private function authorizePurchases(Request $request): void
