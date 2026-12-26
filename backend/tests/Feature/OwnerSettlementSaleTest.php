@@ -128,6 +128,126 @@ final class OwnerSettlementSaleTest extends TestCase
         return $receipt;
     }
 
+    private function discountedSale(): array
+    {
+        unset($this->body['customerId']);
+        $this->body['orderDiscount'] = ['type' => 'percentage', 'value' => 20, 'reasonCode' => 'promotion'];
+        $this->body['payments'] = [['method' => 'cash', 'amount' => 8, 'tenderedAmount' => 10, 'changeAmount' => 2]];
+        [$decision, $summary] = $this->review(local: true);
+        $this->assertTrue($summary['discountApprovalRequired']);
+
+        return $decision;
+    }
+
+    private function resumeTrading(): void
+    {
+        $this->store->tenant->subscription->update(['status' => 'trialing', 'billing_status' => 'ok']);
+    }
+
+    public function test_after_renewal_only_the_original_live_sale_decision_can_be_recovered_without_posting(): void
+    {
+        $decision = $this->discountedSale();
+        $this->approve($decision);
+        $this->resumeTrading();
+        $operation = $decision['operation'];
+        $url = self::SETTLE.'/resume';
+        $this->postJson(self::SETTLE.'/review', compact('operation'))->assertForbidden();
+        $this->postJson('/api/v1/orders', $this->body, ['Idempotency-Key' => $operation['idempotencyKey']])
+            ->assertUnprocessable()->assertJsonValidationErrors('approval', 'error.fields');
+        $this->postJson($url, ['operation' => ['idempotencyKey' => 'another.sale'] + $operation])
+            ->assertOk()->assertExactJson(['data' => ['state' => 'none']]);
+        $changed = $operation;
+        $changed['body']['orderDiscount']['reasonCode'] = 'other';
+        $this->postJson($url, ['operation' => $changed])->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+
+        $this->asToken($this->ownerToken);
+        $this->postJson($url, compact('operation'))->assertForbidden();
+        $this->asToken($this->cashier->createToken('another', ['store:'.$this->store->id, 'pos.sell'])->plainTextToken);
+        $this->postJson($url, compact('operation'))->assertOk()->assertExactJson(['data' => ['state' => 'unavailable']]);
+        $this->asToken($this->cashierToken);
+        $found = $this->postJson($url, compact('operation'))->assertOk()
+            ->assertExactJson(['data' => ['state' => 'approved', 'review' => $decision['review']]]);
+        $this->assertStringContainsString('no-store', $found->headers->get('Cache-Control'));
+        $this->assertSame(1, BusinessAuditLog::where('action', 'payment.interrupted')->count());
+        $this->assertUnposted();
+        $receipt = $this->postOnce(['operation' => $operation, 'review' => $found->json('data.review')]);
+        $this->assertSame($this->owner->id, $receipt['discountApprovedByUserId']);
+        $this->assertSame(8, $receipt['total']);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->postJson($url, compact('operation'))->assertOk()->assertExactJson(['data' => ['state' => 'unavailable']]);
+    }
+
+    public function test_a_waiting_review_can_be_confirmed_after_renewal_but_resume_does_not_extend_the_decision(): void
+    {
+        $decision = $this->discountedSale();
+        $operation = $decision['operation'];
+        $this->resumeTrading();
+        $url = self::SETTLE.'/resume';
+        $this->asToken($this->cashierToken);
+        $this->postJson($url, compact('operation'))->assertOk()
+            ->assertExactJson(['data' => ['state' => 'waiting', 'review' => $decision['review']]]);
+        $this->postJson(self::SETTLE, $decision)->assertUnprocessable()->assertJsonValidationErrors('pending', 'error.fields');
+        $this->asToken($this->ownerToken);
+        $this->approve($decision);
+        $this->travel(100)->seconds();
+        $this->postJson($url, compact('operation'))->assertOk()->assertJsonPath('data.state', 'approved');
+        $this->travel(21)->seconds();
+        $this->postJson($url, compact('operation'))->assertOk()->assertExactJson(['data' => ['state' => 'unavailable']]);
+        $this->postJson(self::SETTLE, $decision)->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+        $this->postJson(self::SETTLE.'/review', compact('operation'))->assertForbidden();
+        $this->assertUnposted();
+    }
+
+    public function test_resume_cannot_refresh_an_unconfirmed_reference(): void
+    {
+        $decision = $this->discountedSale();
+        $operation = $decision['operation'];
+        $this->resumeTrading();
+        $this->asToken($this->cashierToken);
+        $this->travel(590)->seconds();
+        $this->postJson(self::SETTLE.'/resume', compact('operation'))->assertOk()->assertJsonPath('data.state', 'waiting');
+        $this->travel(11)->seconds();
+        $this->postJson(self::SETTLE.'/resume', compact('operation'))->assertOk()->assertExactJson(['data' => ['state' => 'unavailable']]);
+        $this->asToken($this->ownerToken);
+        $this->postJson(self::SETTLE.'/lookup', $decision['review'])->assertUnprocessable();
+        $this->assertUnposted();
+    }
+
+    public function test_resuming_an_active_sale_cannot_start_a_review_or_restore_a_signed_out_owners_decision(): void
+    {
+        $decision = $this->discountedSale();
+        $this->approve($decision);
+        $this->resumeTrading();
+        $this->owner->tokens()->delete();
+        $operation = $decision['operation'];
+        $this->postJson(self::SETTLE.'/resume', compact('operation'))->assertOk()->assertExactJson(['data' => ['state' => 'unavailable']]);
+        $this->postJson(self::SETTLE.'/resume', ['operation' => ['path' => 'orders/refunds'] + $operation])->assertUnprocessable();
+        $new = ['idempotencyKey' => 'other.sale'] + $operation;
+        $this->postJson(self::SETTLE.'/resume', ['operation' => $new])->assertOk()->assertExactJson(['data' => ['state' => 'none']]);
+        $this->postJson(self::SETTLE.'/review', ['operation' => $new])->assertForbidden();
+        $this->assertSame(1, BusinessAuditLog::where('action', 'payment.interrupted')->count());
+        $this->assertUnposted();
+    }
+
+    public function test_an_ordinary_active_receipt_wins_even_after_the_cashier_resumes_a_live_decision(): void
+    {
+        [$decision] = $this->review();
+        $this->approve($decision);
+        $this->resumeTrading();
+        $operation = $decision['operation'];
+        $review = $this->postJson(self::SETTLE.'/resume', compact('operation'))->assertOk()
+            ->assertJsonPath('data.state', 'approved')->json('data.review');
+        $id = $this->postJson('/api/v1/orders', $this->body, ['Idempotency-Key' => $operation['idempotencyKey']])
+            ->assertCreated()->json('data.id');
+        $this->postJson(self::SETTLE, compact('operation', 'review'))->assertOk()->assertJsonPath('data.id', $id);
+        $this->postJson(self::SETTLE.'/resume', compact('operation'))->assertOk()->assertExactJson(['data' => ['state' => 'unavailable']]);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseCount('stock_movements', 1);
+    }
+
     #[TestWith(['cash'])]
     #[TestWith(['card'])]
     public function test_original_received_part_and_both_account_tenders_post_together_only_once(string $method): void

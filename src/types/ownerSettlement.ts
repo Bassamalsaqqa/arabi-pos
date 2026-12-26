@@ -5,6 +5,10 @@ export interface PaymentReview {
   reviewId: string;
 }
 
+export type SaleReviewStatus =
+  | { state: "none" | "unavailable" }
+  | { state: "waiting" | "approved"; review: PaymentReview };
+
 export interface ReviewDiscount extends Pick<DiscountInput, "type" | "value" | "reasonCode"> {
   reasonNote: string | null;
   amount: number;

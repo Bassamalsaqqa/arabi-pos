@@ -22,14 +22,17 @@ final class OwnerSettlement
     {
         // The default cache can be process-local. Both devices must use the same short-lived record.
         $review = [
-            'reviewId' => strtolower((string) Str::ulid()), 'storeId' => $store->id, 'originalId' => $original->id,
+            'storeId' => $store->id, 'originalId' => $original->id,
             'drawer' => $original->target_id, 'command' => $request->input('operation.idempotencyKey'),
             'cashierId' => $request->user()->id, 'cashierSession' => $request->user()->currentAccessToken()->id,
             'registerId' => $request->user()->currentAccessToken()->register_id, 'summary' => $summary,
             'until' => now()->addMinutes(10)->timestamp,
         ];
         for ($i = 0; $i < 3; $i++) {
-            $reference = (string) random_int(10000000, 99999999);
+            $review['reviewId'] = strtolower((string) Str::ulid());
+            $reference = $summary['kind'] === 'sale'
+                ? self::saleReference($store, $review['reviewId'])
+                : (string) random_int(10000000, 99999999);
             $key = self::key($store, $reference);
             if (Cache::store('database')->add($key, self::seal($review), 600)) {
                 self::index($store, $review);
@@ -38,6 +41,44 @@ final class OwnerSettlement
             }
         }
         self::reject();
+    }
+
+    // Recover the same eight digits from the existing short-lived index without saving
+    // another copy of the reference. Neither a ticket key nor a review ID authorizes a sale.
+    private static function saleReference(Store $store, string $id): string
+    {
+        $digest = hash_hmac('sha256', 'sale-review/'.$store->id.'/'.$id, config('app.key'));
+
+        return (string) (10000000 + hexdec(substr($digest, 0, 12)) % 90000000);
+    }
+
+    public static function resumeSale(Request $request, Store $store, BusinessAuditLog $original, string $key): array
+    {
+        $ticket = TicketRecovery::key('sale', $request->user()->id, $key);
+        $waiting = null;
+        foreach (array_reverse(self::entries($store, $original->target_id), true) as $id => $entry) {
+            if ($entry['ticket'] !== $ticket || $entry['order'] !== $key) {
+                continue;
+            }
+            $reference = self::saleReference($store, $id);
+            try {
+                $review = self::load($store, $reference, $id);
+                self::checkSession($request, $original, $review);
+                self::pendingCashier($store, $review);
+                $identity = ['reference' => $reference, 'reviewId' => $id];
+                if (isset($review['ownerId'])) {
+                    self::verifiedOwner($store, $review);
+
+                    return ['state' => 'approved', 'review' => $identity];
+                }
+                $waiting ??= ['state' => 'waiting', 'review' => $identity];
+            } catch (ValidationException) {
+                // A spent, expired or superseded entry cannot mask a live decision for this session.
+                continue;
+            }
+        }
+
+        return $waiting ?? ['state' => 'unavailable'];
     }
 
     public static function load(Store $store, string $reference, ?string $id = null): array
@@ -139,15 +180,26 @@ final class OwnerSettlement
     {
         $original = InterruptedPayment::match($request, $store, $data['operation']);
         $review = self::load($store, $data['review']['reference'], $data['review']['reviewId']);
+        self::checkSession($request, $original, $review);
+        if (! isset($review['ownerId'])) {
+            throw ValidationException::withMessages(['pending' => ['Wait for the owner to confirm.']]);
+        }
+        self::cashier($store, $review);
+
+        return self::verifiedOwner($store, $review);
+    }
+
+    private static function checkSession(Request $request, BusinessAuditLog $original, array $review): void
+    {
         if ($review['originalId'] !== $original->id || $review['cashierId'] !== $request->user()->id
             || $review['cashierSession'] !== $request->user()->currentAccessToken()->id
             || $review['registerId'] !== $request->user()->currentAccessToken()->register_id) {
             self::reject();
         }
-        if (! isset($review['ownerId'])) {
-            throw ValidationException::withMessages(['pending' => ['Wait for the owner to confirm.']]);
-        }
-        self::cashier($store, $review);
+    }
+
+    private static function verifiedOwner(Store $store, array $review): array
+    {
         $owner = self::member($store, $review['ownerId'], $review['ownerSession'], 'owner');
         if (! $owner || $owner->pivot->pin !== null || ! InterruptedPayment::needsOwner($store)
             || ! array_key_exists('ownerRegister', $review) || $review['ownerRegister'] !== $owner->currentAccessToken()->register_id) {

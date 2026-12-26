@@ -186,6 +186,21 @@ final class OwnerSettlementController extends Controller
         return $parts;
     }
 
+    /** After renewal, find an existing decision only. Never freeze or start a new sale here. */
+    public function resume(Request $request, Store $store): JsonResponse
+    {
+        $actor = $request->user();
+        abort_unless(OwnerSettlement::member($store, $actor->id, $actor->currentAccessToken()->id, 'cashier'), 403);
+        $operation = $request->validate(['operation.path' => ['required', 'in:orders']] + InterruptedPayment::OPERATION)['operation'];
+        $original = InterruptedPayment::original($store, $operation['idempotencyKey']);
+        if (! $original || $original->user_id !== $actor->id) {
+            return $this->reply(['state' => 'none']);
+        }
+        InterruptedPayment::match($request, $store, $operation);
+
+        return $this->reply(OwnerSettlement::resumeSale($request, $store, $original, $operation['idempotencyKey']));
+    }
+
     public function lookup(Request $request, Store $store): JsonResponse
     {
         $this->owner($request, $store);

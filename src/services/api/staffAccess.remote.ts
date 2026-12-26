@@ -1,5 +1,5 @@
 import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, CustomerDebt, Order, PinUser, Register, SettlementInput, SettlementOperation } from "@/types";
-import type { CashierPayment, ConfirmCashierPayment, PaymentReview } from "@/types/ownerSettlement";
+import type { CashierPayment, ConfirmCashierPayment, PaymentReview, SaleReviewStatus } from "@/types/ownerSettlement";
 import { authTokens } from "@/services/authTokens";
 import { postDocument } from "@/services/documentPost";
 import { apiRequest } from "@/services/http";
@@ -25,6 +25,15 @@ export const remoteStaffAccessApi = {
   },
   requestPaymentReview: (operation: SettlementOperation, inspection?: string) =>
     apiRequest<PaymentReview>("staff/settlements/review", { method: "POST", body: { operation, inspection }, auth: "merchant" }),
+  resumeSaleReview: async (operation: SettlementOperation) => {
+    const result = await apiRequest<SaleReviewStatus>("staff/settlements/resume", {
+      method: "POST", body: { operation }, auth: "merchant", cache: "no-store",
+    });
+    if (result?.state === "none" || result?.state === "unavailable") return result;
+    if ((result?.state === "waiting" || result?.state === "approved")
+      && result.review?.reviewId && /^[0-9]{8}$/.test(result.review.reference)) return result;
+    throw new Error("Invalid sale review status");
+  },
   findCashierPayment: (reference: string) =>
     apiRequest<CashierPayment>("staff/settlements/lookup", { method: "POST", body: { reference }, auth: "merchant" }),
   confirmCashierPayment: (input: ConfirmCashierPayment) =>

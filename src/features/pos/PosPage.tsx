@@ -126,6 +126,10 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     setPane("products");
     requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
   };
+  const hold = useHoldTicket(scope, cart, focusSearch);
+  const limit = store?.settings?.operations.permissionMode === "cashier_self_service" ? store.settings.discounts?.cashierMaxPercent ?? 10 : 0;
+  const approval = useDiscountApproval(cart, userId, session?.id, register?.id, user?.role === "cashier" ? limit : undefined, hold.draft);
+
   const checkout = usePosCheckout(scope, userId, session?.id, (order, clear) => {
     if (store?.settings?.receipt.enabled !== false) setLastReceipt(order);
     else {
@@ -134,11 +138,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     }
     if (clear) cart.clearCart();
     setPane("products");
-  }, cart.clearCart);
-
-  const hold = useHoldTicket(scope, cart, focusSearch);
-  const limit = store?.settings?.operations.permissionMode === "cashier_self_service" ? store.settings.discounts?.cashierMaxPercent ?? 10 : 0;
-  const approval = useDiscountApproval(cart, userId, session?.id, register?.id, user?.role === "cashier" ? limit : undefined, hold.draft);
+  }, cart.clearCart, approval.required);
 
   const claims = useHeldOrders(scope, cart, catalog.byId, () => {
     // Another register may have changed the product links or the rules during the hold.
@@ -489,9 +489,9 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           else if (approval.review?.kind === "hold") hold.submit(grant.token);
           else if (cart.canComplete && claims.valid && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
         }} />}
-      {needsRegister && !reconcileClaim && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
+      {!lastReceipt && needsRegister && !reconcileClaim && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         assign={!register && cart.lines.length ? cart.snapshot : undefined} />}
-      {shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
+      {!lastReceipt && shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         submitting={openSession.isPending} onSubmit={(openingFloat, note) => openSession.mutate({ openingFloat, note })} />}
       {lastReceipt && store && <ReceiptDialog key={lastReceipt.id} order={lastReceipt} autoPrint={store?.settings?.receipt.autoPrint ?? false}
         onClose={() => { setLastReceipt(null); focusSearch(); }} />}

@@ -7,25 +7,42 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
 import { api } from "@/services/api";
+import { orderBody } from "@/services/approvalOperation";
+import type { PaymentReview, SaleReviewStatus } from "@/types/ownerSettlement";
 import { acceptedCommand, clearReviewedCash, finishCheckout, reviewedCash, pendingCheckout, pendingKey, startCheckout, type PendingCheckout } from "@/services/ticketStorage";
 import type { CheckoutStock, Order, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { buildPosOrderInput } from "../utils/checkout";
+
+function saleOperation(command: PendingCheckout) {
+  return { path: "orders", idempotencyKey: command.idempotencyKey, body: orderBody(command) };
+}
+
+function receivedMoney(command: PendingCheckout) {
+  return command.payments.some(part => part.method === "cash" || (part.method === "card" && part.terminalConfirmed));
+}
 
 function initialState(scope: string) {
   try { return { pending: pendingCheckout(scope), corrupt: false }; }
   catch { return { pending: null, corrupt: true }; }
 }
 
-export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined, onCompleted: (order: Order, clear: boolean) => void, onSettled: () => void) {
+export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined,
+  onCompleted: (order: Order, clear: boolean) => void, onSettled: () => void, approvalRequired: boolean) {
   const qc = useQueryClient();
-  const { register, restricted, refreshSession } = useAuth();
+  const { register, restricted, refreshSession, user } = useAuth();
   const { refresh } = useStore();
   const { t } = useI18n();
   const [state, setState] = useState(() => initialState(scope));
   const { pending, corrupt } = state;
   const [busy, setBusy] = useState(false);
-  const [unposted, setUnposted] = useState(false);
+  // Keep the live decision in memory only, and bind it to the exact lookup and access mode.
+  const [recovery, setRecovery] = useState<{ key: string; status: SaleReviewStatus }>();
+  const mode = restricted ? "paused" : approvalRequired ? "review" : "active";
+  const lookupKey = mode + "." + pending?.idempotencyKey;
+  const ownerReview = pending && recovery?.key === lookupKey ? recovery.status : undefined;
+  const unposted = !!ownerReview;
+  const missingGrant = useRef("");
   const [reviewPrice, setReviewPrice] = useState(false);
   const lock = useRef(false);
   const checked = useRef("");
@@ -64,7 +81,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     }
     const { clear } = finishCheckout(scope, command.idempotencyKey, true);
     if (clear) settled.current();
-    setUnposted(false);
+    setRecovery(undefined);
     setState(initialState(scope));
     toast.info(t("pos.reconciled"));
     return true;
@@ -76,7 +93,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       ? await navigator.locks.request(pendingKey(scope) + ".receipt", claim)
       : claim();
     setState({ pending: null, corrupt: false });
-    setUnposted(false);
+    setRecovery(undefined);
     setReviewPrice(false);
     if (original) completed.current(order, clear);
     const queryKey = ["products", "pos", order.storeId];
@@ -112,13 +129,33 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     if (order.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
   }, [scope, qc]);
 
-  const send = async (command: PendingCheckout, approvalToken?: string) => {
+  async function settle(saved: PendingCheckout, posted: Order) {
+    if (saved.cashSessionId !== posted.cashSessionId || saved.cashierId !== posted.cashierId) throw new Error("Check the original ticket");
+    await finish(saved, posted);
+  }
+
+  const send = async (command: PendingCheckout, approvalToken?: string, decision?: PaymentReview) => {
     try {
+      if (decision) {
+        const posted = await api.staffAccess.settleReviewed(saleOperation(command), decision);
+        if (!("receiptNumber" in posted)) throw new Error("Expected the saved receipt");
+        await settle(command, posted);
+        return;
+      }
       const { data, stock } = await api.orders.checkout({ ...command, approvalToken });
       await finish(command, data, stock);
     } catch (error) {
       if (reviewed(command, error)) return;
       const { fields, status } = error as { status?: number; fields?: Record<string, string[]> };
+      // A rejected decision or missing grant cannot undo receipt of money. Check the original
+      // key again, including after a lost reply, before showing any further action.
+      if (decision || (pending && !approvalToken && receivedMoney(command) && error instanceof ApiError && status === 422 && fields?.approval)) {
+        if (fields?.approval) missingGrant.current = command.idempotencyKey;
+        setRecovery(undefined);
+        setState(initialState(scope));
+        if (decision) toast.error(t(status === 422 ? "access.checkPayment" : "access.notPosted"));
+        return;
+      }
       if (runtimeConfig.apiMode === "mock" || (error instanceof ApiError && status === 422 && fields && !fields.idempotencyKey)) {
         // A validation response is a definite rejection. An interrupted response is not.
         finishCheckout(scope, command.idempotencyKey, false);
@@ -147,7 +184,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
           : fields?.customerId ? "pos.checkCredit" : fields?.approval ? "pos.checkApproval" : "pos.checkPayment"));
         return;
       }
-      setUnposted(false);
+      setRecovery(undefined);
       setState(initialState(scope));
     }
   };
@@ -156,23 +193,33 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    setUnposted(false);
-    checked.current = command.idempotencyKey;
+    setRecovery(undefined);
+    const key = mode + "." + command.idempotencyKey;
+    checked.current = key;
     try {
       const { data, stock } = await api.orders.recoverCheckout(command.idempotencyKey, command.cashSessionId);
-      if (data) await finish(command, data, stock);
-      else setUnposted(true);
+      if (data) {
+        await finish(command, data, stock);
+        return;
+      }
+      let status: SaleReviewStatus = { state: "none" };
+      const denied = missingGrant.current === command.idempotencyKey;
+      if (mode !== "paused" && user?.role === "cashier" && receivedMoney(command) && (mode === "review" || denied)) {
+        status = await api.staffAccess.resumeSaleReview(saleOperation(command));
+        if (denied && status.state === "none") status = { state: "unavailable" };
+      }
+      setRecovery({ key, status });
     } catch (error) {
       if (!reviewed(command, error)) toast.error(t("pos.lookupFailed"));
     } finally {
       setBusy(false);
       lock.current = false;
     }
-  }, [finish, reviewed, t]);
+  }, [finish, reviewed, t, mode, user?.role]);
 
   useEffect(() => {
-    if (pending && !busy && pending.idempotencyKey !== checked.current) void lookup(pending);
-  }, [busy, pending, lookup]);
+    if (pending && !busy && lookupKey !== checked.current) void lookup(pending);
+  }, [busy, pending, lookup, lookupKey]);
   useEffect(() => {
     const refresh = (event: StorageEvent) => {
       if (event.key === pendingKey(scope) && !lock.current) setState(initialState(scope));
@@ -181,7 +228,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     return () => window.removeEventListener("storage", refresh);
   }, [scope]);
 
-  async function run(cart?: PosCartSnapshot, approvalToken?: string) {
+  async function run(cart?: PosCartSnapshot, approvalToken?: string, decision?: PaymentReview) {
     if (lock.current || corrupt || (cart && (!sessionId || !userId || pending))) return;
     lock.current = true;
     setBusy(true);
@@ -193,7 +240,10 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
           setState({ pending: saved, corrupt: false });
           return;
         }
-        if (!cart && (!saved || !unposted || saved.idempotencyKey !== pending?.idempotencyKey)) return;
+        if (!cart && (!saved || !unposted || saved.idempotencyKey !== pending?.idempotencyKey)) {
+          setState(initialState(scope));
+          return;
+        }
         const command = saved ?? startCheckout(scope, {
           ...buildPosOrderInput(cart!, userId, sessionId!, cart?.commandId), expectedRegisterId: register?.id ?? null,
         });
@@ -202,7 +252,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
           setState(initialState(scope));
           return;
         }
-        await send(command, approvalToken);
+        await send(command, approvalToken, decision);
       };
       if (navigator.locks) await navigator.locks.request(pendingKey(scope), execute);
       else await execute();
@@ -216,14 +266,12 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }
 
   return {
-    busy, pending, unposted, corrupt, reviewPrice,
+    busy, pending, unposted, corrupt, reviewPrice, ownerReview,
     dismissReview: () => setReviewPrice(false),
     submit: (cart: PosCartSnapshot, token?: string) => void run(cart, token),
     check: () => pending && void lookup(pending),
-    retry: () => void run(),
-    settle: async (saved: PendingCheckout, posted: Order) => {
-      if (saved.cashSessionId !== posted.cashSessionId || saved.cashierId !== posted.cashierId) throw new Error("Check the original ticket");
-      await finish(saved, posted);
-    },
+    retry: () => { if (ownerReview?.state === "none") void run(); },
+    recordReviewed: () => { if (ownerReview?.state === "approved") void run(undefined, undefined, ownerReview.review); },
+    settle,
   };
 }

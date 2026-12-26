@@ -19,7 +19,8 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
   const { restricted } = useAuth();
   const navigate = useNavigate();
   const [verify, setVerify] = useState(false);
-  const { pending, corrupt, busy, unposted } = checkout;
+  const { pending, corrupt, busy, unposted, ownerReview } = checkout;
+  const resumed = !restricted && ownerReview?.state !== "none" ? ownerReview : undefined;
   if (!pending && !corrupt) return null;
   if (verify && pending) {
     const lines = pending.items.map(item => stockLabel(catalogName(item, locale), item) + " × " + formatQuantity(item.quantity, item.unit, locale));
@@ -52,18 +53,36 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
               <span>{stockLabel(catalogName(item, locale), item)}</span><bdi>{formatQuantity(item.quantity, item.unit, locale)}</bdi>
             </div>)}
           </div>
-          {pending.payments.map((part, i) => <div key={i} className="flex items-center justify-between font-semibold">
-            {t(`receipt.method.${part.method}`)} <bdi>{money(part.amount)}</bdi>
+          {pending.payments.map((part, i) => <div key={i} className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+              {t(resumed && part.method === "cash" ? "access.cashApplied" : `receipt.method.${part.method}`)} <bdi>{money(part.amount)}</bdi>
+            </div>
+            {resumed && part.tenderedAmount != null && <div className="flex flex-wrap justify-between gap-2">
+              {t("access.returned")} <bdi>{money(part.tenderedAmount)}</bdi>
+            </div>}
+            {resumed && part.changeAmount != null && <div className="flex flex-wrap justify-between gap-2">
+              {t("access.change")} <bdi>{money(part.changeAmount)}</bdi>
+            </div>}
+            {resumed && part.terminalReference && <bdi className="block break-all">{part.terminalReference}</bdi>}
           </div>)}
-          {unposted && <p role="status">{t(restricted ? "access.saved" : "pos.notFoundYet")}</p>}
+          {resumed?.state === "waiting" ? <div role="status" className="space-y-2">
+            <p>{t("access.waitOwner")}</p>
+            <p>{t("access.reference")} · <bdi dir="ltr" data-testid="payment-reference" className="num text-xl font-bold tracking-wider">{resumed.review.reference}</bdi></p>
+            <p>{t("access.checkApproval")}</p>
+          </div> : resumed?.state === "approved" ? <p role="status">{t("access.saleApproved")}</p>
+            : resumed?.state === "unavailable" ? <p role="alert">{t("access.reviewUnavailable")}</p>
+            : unposted && <p role="status">{t(restricted ? "access.saved" : "pos.notFoundYet")}</p>}
           {restricted && <p className="text-sm text-muted-foreground">{t("access.contact")}</p>}
           <DialogFooter className="sm:flex-wrap">
-            <Button disabled={busy} variant={unposted ? "outline" : "default"}
+            <Button disabled={busy} variant={unposted && resumed?.state !== "waiting" ? "outline" : "default"}
               onClick={async () => { await network.retry(); checkout.check(); }}>
               {t(busy ? "common.loading" : "pos.checkResult")}
             </Button>
-            {restricted && <Button variant="outline" disabled={busy} onClick={() => navigate("/cash-sessions")}>{t("access.drawer")}</Button>}
-            {unposted && (restricted ? <Button disabled={busy || network.status === "offline"} className="h-auto min-h-11 whitespace-normal"
+            {(restricted || resumed?.state === "unavailable") && <Button variant={restricted ? "outline" : "default"} disabled={busy}
+              onClick={() => navigate("/cash-sessions")}>{t("access.drawer")}</Button>}
+            {resumed?.state === "approved" && <Button data-testid="record-reviewed-payment" className="h-auto min-h-11 whitespace-normal"
+              disabled={busy || network.status === "offline"} onClick={checkout.recordReviewed}>{t("access.record")}</Button>}
+            {unposted && !resumed && (restricted ? <Button disabled={busy || network.status === "offline"} className="h-auto min-h-11 whitespace-normal"
               onClick={() => setVerify(true)}>{t("access.settle")}</Button>
               : <Button disabled={busy || network.status === "offline"} onClick={checkout.retry}>{t("pos.pendingRetry")}</Button>)}
           </DialogFooter>

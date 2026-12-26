@@ -1,5 +1,5 @@
 import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, CustomerDebt, Order, PinUser, Register, SettlementInput, SettlementOperation } from "@/types";
-import type { CashierPayment, ConfirmCashierPayment, PaymentReview } from "@/types/ownerSettlement";
+import type { CashierPayment, ConfirmCashierPayment, PaymentReview, SaleReviewStatus } from "@/types/ownerSettlement";
 import { users } from "./mockData";
 import { branchRole, getCurrentStoreId, ok, SESSION_KEYS, uid } from "./_utils";
 import { assignHeldClaim } from "./heldOrders";
@@ -54,6 +54,7 @@ export const staffAccessApi = {
   requestPaymentReview: async (_operation: SettlementOperation): Promise<PaymentReview> => {
     throw new Error("Supervised settlement requires the local API.");
   },
+  resumeSaleReview: async (_operation: SettlementOperation): Promise<SaleReviewStatus> => ({ state: "none" }),
   findCashierPayment: async (_reference: string): Promise<CashierPayment> => {
     throw new Error("Supervised settlement requires the local API.");
   },

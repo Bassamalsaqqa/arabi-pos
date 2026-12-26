@@ -1,11 +1,11 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { base, shop, visit } from "./shop";
 
-async function pauseTrading(request: APIRequestContext, tenant: string, headers: Record<string, string>) {
+async function changeTrading(request: APIRequestContext, tenant: string, headers: Record<string, string>, action: "pause" | "resume") {
   const subscription = await request.get(base + "/admin/tenants/" + tenant + "/subscription", { headers });
   expect(subscription.ok()).toBeTruthy();
   const { id, revision } = (await subscription.json()).data;
-  const result = await request.post(base + "/admin/subscriptions/" + id + "/pause", {
+  const result = await request.post(base + "/admin/subscriptions/" + id + "/" + action, {
     headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { revision, reason: "Interrupted sale" },
   });
   expect(result.ok()).toBeTruthy();
@@ -48,10 +48,11 @@ async function discountedSale(page: Page, ar: boolean, reason: string) {
 }
 
 for (const locale of ["ar", "en"] as const) {
-  for (const kind of ["cash with store credit and debt", "above-limit discount and change"] as const) {
+  for (const kind of ["cash with store credit and debt", "above-limit discount and change", "above-limit discount after renewal and reload"] as const) {
     test(`owner reviews the original ${kind} on a second device after cutoff · ${locale}`, async ({ page, request, browser, baseURL }) => {
       const ar = locale === "ar";
       const mixed = kind === "cash with store credit and debt";
+      const renewed = kind === "above-limit discount after renewal and reload";
       const { headers, owner, session, adminHeaders } = await shop(request, "blank");
       const post = async (path: string, data: object) => {
         const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
@@ -94,7 +95,7 @@ for (const locale of ["ar", "en"] as const) {
       if (mixed) await mixedSale(page, ar);
       else await discountedSale(page, ar, reason);
 
-      await pauseTrading(request, session.tenant.id, adminHeaders);
+      await changeTrading(request, session.tenant.id, adminHeaders, "pause");
       const original = await (async () => {
         if (!mixed) return;
         const denied = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
@@ -106,9 +107,11 @@ for (const locale of ["ar", "en"] as const) {
       await page.reload();
       if (!mixed) await page.getByRole("button", { name: ar ? "مراجعة مبلغ مستلم" : "Review received money" }).click();
       await page.getByRole("button", { name: ar ? "التحقّق من الدفعة المسجّلة" : "Verify recorded payment" }).click();
-      const requested = page.waitForRequest(r => r.url().endsWith("/staff/settlements/review"));
+      const requested = page.waitForResponse(r => r.url().endsWith("/staff/settlements/review"));
       await page.getByTestId("request-owner-review").click();
-      const { operation } = (await requested).postDataJSON();
+      const started = await requested;
+      const { operation } = started.request().postDataJSON();
+      const reviewIdentity = (await started.json()).data;
       expect(operation.path).toBe("orders");
       if (original) {
         expect(operation.idempotencyKey).toBe(original.headers()["idempotency-key"]);
@@ -177,14 +180,47 @@ for (const locale of ["ar", "en"] as const) {
         expect(await stats()).toMatchObject({ orders: mixed ? 1 : 0, expectedCash: mixed ? 3 : 0 });
         if (mixed) expect((await read("/customers/" + customerId)).customer).toMatchObject({ totalDebt: 0, storeCreditBalance: 3 });
 
+        const writes: string[] = [];
+        if (renewed) {
+          await changeTrading(request, session.tenant.id, adminHeaders, "resume");
+          page.on("request", req => {
+            if (req.method() === "POST" && /\/(orders|staff\/(approvals|settlements(\/review)?))$/.test(req.url())) {
+              writes.push(new URL(req.url()).pathname);
+            }
+          });
+          const journal = () => page.evaluate(() => Object.entries(localStorage)
+            .filter(([key]) => /\.(pending|accepted)$/.test(key)).sort());
+          const saved = await journal();
+          expect(saved).toHaveLength(2);
+          const resumed = page.waitForResponse(r => r.url().endsWith("/staff/settlements/resume"));
+          await page.reload();
+          const found = await resumed;
+          expect(found.request().postDataJSON()).toEqual({ operation });
+          expect((await found.json()).data).toEqual({ state: "approved", review: reviewIdentity });
+          const recovery = page.getByRole("dialog");
+          await expect(recovery.getByTestId("record-reviewed-payment")).toBeEnabled();
+          await expect(recovery).toContainText(ar ? "وافق المالك" : "The owner approved");
+          for (const value of ["16.00", "25.00", "9.00"]) await expect(recovery).toContainText(value);
+          await expect(recovery.getByTestId("request-owner-review")).toHaveCount(0);
+          await expect(recovery.getByRole("button", { name: ar ? "إعادة إرسال البيع نفسه" : "Retry the same sale" })).toHaveCount(0);
+          expect(await journal()).toEqual(saved);
+          expect(await page.evaluate(({ reviewId, reference }) => [localStorage, sessionStorage].some(storage => {
+            const values = JSON.stringify(storage);
+            return values.includes(reviewId) || values.includes(reference) || values.includes("approvalToken");
+          }), reviewIdentity)).toBe(false);
+          expect(writes).toEqual([]);
+          expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+        }
         const posted = page.waitForResponse(r => r.url().endsWith("/staff/settlements"));
         await page.getByTestId("record-reviewed-payment").click();
         const response = await posted;
-        expect(response.request().postDataJSON().operation).toEqual(operation);
+        expect(response.request().postDataJSON()).toEqual({ operation, review: reviewIdentity });
+        if (renewed) expect(writes).toEqual(["/api/v1/staff/settlements"]);
         expect(response.status()).toBe(201);
         const receipt = (await response.json()).data;
         expect(receipt).toMatchObject({ cashierId: cashier.user.id, total: mixed ? 10 : 16 });
         await expect(page.locator("[data-receipt]")).toContainText(receipt.receiptNumber);
+        expect(await page.evaluate(() => Object.keys(localStorage).filter(key => /\.(pending|accepted)$/.test(key)))).toEqual([]);
         if (mixed) {
           const book = await read("/customers/" + customerId);
           expect(book.customer).toMatchObject({ totalDebt: 4, storeCreditBalance: 0 });
