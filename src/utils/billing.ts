@@ -63,5 +63,7 @@ export function serviceQuote(sub: Pick<Subscription, "billableFrom" | "priorPeri
     if (sub.periodEnd && sub.periodEnd < today && start < today && end && end > sub.periodEnd) return;
     return { rate: sub.rate, billingInterval: sub.billingInterval, anchorDate: sub.anchorDate, periodEnd: undefined };
   }
-  return sub.priorPeriods?.find(p => p.periodStart === start && (end === undefined || p.periodEnd === end));
+  const boundary = sub.billableFrom;
+  return sub.priorPeriods?.find(p => p.periodStart === start && validDay(p.periodEnd) && p.periodEnd > start
+    && p.periodEnd <= boundary && p.periodEnd <= today && (end === undefined || p.periodEnd === end));
 }

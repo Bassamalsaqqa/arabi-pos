@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\PlatformAuditLog;
 use App\Models\PlatformSubscription;
+use Carbon\CarbonImmutable;
 
 /** Date evidence for the selected subscription, independent of the shop's access deadline. */
 final class PaidService
@@ -19,61 +20,139 @@ final class PaidService
             return $unknown;
         }
 
-        // Early renewals keep their original anniversary. A new activation resets it.
-        // A later immediate switch cannot price service before the day it took effect.
-        $from = $sub->anchor_date;
         $verified = true;
-        $lastSwitch = null;
+        $since = null;
+        $renewed = [];
         $prior = [];
-        $events = PlatformAuditLog::where('tenant_id', $sub->tenant_id)
-            ->where('target_type', 'subscription')->where('target_id', $sub->id)
-            ->whereIn('action', ['plan.changed', 'subscription.renewed'])
-            ->orderBy('created_at')->orderBy('id')->get(['action', 'before_json', 'after_json', 'created_at']);
-        foreach ($events as $event) {
-            $before = $event->before_json ?? [];
-            $after = $event->after_json ?? [];
-            $renewal = $event->action === 'subscription.renewed';
-            $priced = ($before['currency'] ?? null) === 'ILS' && is_numeric($before['rate'] ?? null)
-                && in_array($before['billingInterval'] ?? null, ['monthly', 'yearly'], true);
-            if (! $renewal && $priced && isset($before['planId']) && $before['planId'] === ($after['planId'] ?? null)
-                && $before['billingInterval'] === ($after['billingInterval'] ?? null)
-                && ($after['currency'] ?? null) === 'ILS' && is_numeric($after['rate'] ?? null)
-                && Money::cents($before['rate']) === Money::cents($after['rate'])) {
-                continue;
-            }
-            $effective = $renewal ? ($after['periodStart'] ?? null) : BillingCalendar::date($event->created_at);
-            if (! $effective) {
-                $verified = false;
-
-                continue;
-            }
+        foreach (self::history($sub) as [$day, $action, $before, $after]) {
             $start = $before['periodStart'] ?? null;
             $end = $before['periodEnd'] ?? null;
-            // Only the exact completed period recorded before a change can be
-            // recovered. Never interpolate prices across a gap or a split period.
-            if ($verified && $start && $end && $start < $end && $end <= $effective
-                && (! $lastSwitch || $start >= $lastSwitch)
-                && (! array_key_exists('anchorDate', $before) || ($before['anchorDate'] && $start >= $before['anchorDate']))
+            $renewal = $action === 'subscription.renewed';
+            if ($action === 'subscription.extended' && $end && $end >= $day) {
+                continue;
+            }
+            $effective = $renewal ? ($after['periodStart'] ?? null) : $day;
+
+            // An early renewal can record dates that have yet to pass. Drop
+            // the entire snapshot if a later cancellation, switch or lapse cuts it.
+            if ($renewal && $verified && (($before['status'] ?? null) === 'cancelled' || isset($before['cancelledAt']))) {
+                // Imported rows can retain only a cancellation instant, even with active status.
+                $cancelled = self::cancellationDay($before['cancelledAt'] ?? null);
+                $prior = array_filter($prior, fn ($period) => $cancelled && $period['periodEnd'] <= $cancelled);
+                $verified = false;
+            } elseif (! $renewal || ! $effective) {
+                $prior = array_filter($prior, fn ($period) => $period['periodEnd'] <= $day);
+            }
+
+            // A missing legacy anchor needs independent confirmation from a renewal.
+            // Never turn a plan-only edit or a stretched window into paid history.
+            $anchor = $before['anchorDate'] ?? null;
+            if ($verified && $effective && $start && $end && $start < $end && $end <= $effective
+                && (! $since || $start >= $since)
+                && ($anchor ? $start >= $anchor : (! array_key_exists('anchorDate', $before) && self::samePeriod($renewed, $before)))
                 && in_array($before['status'] ?? null, ['active', 'past_due'], true)
-                && ($before['planId'] ?? null) === $sub->plan_id && $priced && Money::cents($before['rate']) > 0) {
+                && ($before['planId'] ?? null) === $sub->plan_id && self::priced($before) && Money::cents($before['rate']) > 0) {
                 $prior[] = ['periodStart' => $start, 'periodEnd' => $end,
                     'rate' => (float) $before['rate'], 'billingInterval' => $before['billingInterval'],
-                    'anchorDate' => $before['anchorDate'] ?? null];
+                    'anchorDate' => $anchor];
             }
-            if (! $renewal) {
-                // Older releases filled a missing anchor on plan-only edits.
-                // Their unpriced before-image proves that no start was agreed.
-                $verified = $verified && $priced;
-                $lastSwitch = $effective;
-                $from = max($from, $effective);
-            } elseif (! $verified) {
-                $from = max($from, $effective);
+
+            if ($renewal && $effective) {
+                if (! $verified) {
+                    $since = max($effective, $day);
+                }
                 $verified = true;
+                $renewed = $after;
+            } else {
+                $since = max($day, $since);
+                $renewed = [];
+                // An extension can restore access, but only a renewal can replace
+                // a cancelled or unverified agreement, including an old auto-anchor.
+                $verified = $verified && ($action === 'subscription.extended'
+                    || ($action === 'plan.changed' && self::priced($before)));
             }
         }
 
+        $from = max($sub->anchor_date, $since);
+        $completed = min($from, BillingCalendar::today()->toDateString());
+
         return $verified ? ['billableFrom' => $from, 'priorPeriods' => array_values(array_filter($prior,
-            fn ($period) => $period['periodEnd'] <= $from))] : $unknown;
+            fn ($period) => $period['periodEnd'] <= $completed))] : $unknown;
+    }
+
+    private static function cancellationDay(mixed $instant): ?string
+    {
+        if (! is_string($instant) || ! preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/D', $instant)) {
+            return null;
+        }
+
+        try {
+            return BillingCalendar::date(CarbonImmutable::parse($instant, 'UTC'));
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    private static function priced(array $terms): bool
+    {
+        return ($terms['currency'] ?? null) === 'ILS' && is_numeric($terms['rate'] ?? null)
+            && in_array($terms['billingInterval'] ?? null, ['monthly', 'yearly'], true);
+    }
+
+    private static function samePrice(array $a, array $b): bool
+    {
+        return self::priced($a) && self::priced($b) && isset($a['planId']) && $a['planId'] === ($b['planId'] ?? null)
+            && $a['billingInterval'] === $b['billingInterval'] && Money::cents($a['rate']) === Money::cents($b['rate']);
+    }
+
+    private static function samePeriod(array $a, array $b): bool
+    {
+        return isset($a['periodStart'], $a['periodEnd']) && $a['periodStart'] === ($b['periodStart'] ?? null)
+            && $a['periodEnd'] === ($b['periodEnd'] ?? null) && self::samePrice($a, $b)
+            && (! isset($a['anchorDate'], $b['anchorDate']) || $a['anchorDate'] === $b['anchorDate'])
+            && (($a['status'] ?? null) === 'trialing') === (($b['status'] ?? null) === 'trialing')
+            && (($a['status'] ?? null) === 'cancelled') === (($b['status'] ?? null) === 'cancelled');
+    }
+
+    /**
+     * Match tied writes backwards from the observed terms or the next before-image.
+     * Independent writers can produce ULIDs in a different order.
+     */
+    private static function history(PlatformSubscription $sub): array
+    {
+        $events = PlatformAuditLog::where('tenant_id', $sub->tenant_id)
+            ->where('target_type', 'subscription')->where('target_id', $sub->id)
+            ->whereIn('action', ['plan.changed', 'subscription.renewed', 'subscription.extended', 'subscription.cancelled'])
+            ->orderByDesc('created_at')->get(['action', 'before_json', 'after_json', 'created_at'])
+            ->reject(fn ($event) => $event->action === 'plan.changed' && self::samePrice($event->before_json ?? [], $event->after_json ?? []));
+        $next = ['periodStart' => BillingCalendar::date($sub->current_period_starts_at),
+            'periodEnd' => BillingCalendar::date($sub->current_period_ends_at), 'status' => $sub->status, 'anchorDate' => $sub->anchor_date,
+            'planId' => $sub->plan_id, 'rate' => $sub->rate, 'currency' => $sub->currency, 'billingInterval' => $sub->billing_interval];
+        $history = [];
+        foreach ($events->groupBy(fn ($event) => $event->getRawOriginal('created_at')) as $batch) {
+            $day = BillingCalendar::date($batch->first()->created_at);
+            $tied = $batch->count() > 1;
+            while ($batch->isNotEmpty()) {
+                $matches = $tied ? $batch->filter(fn ($event) => self::samePeriod($event->after_json ?? [], $next)) : $batch;
+                if ($matches->count() !== 1) {
+                    // Identical activations can bracket a cancellation. If every
+                    // matching exit is a renewal, keep only its agreed start.
+                    if ($matches->isNotEmpty() && $next['periodStart'] >= $day
+                        && $matches->every(fn ($event) => $event->action === 'subscription.renewed')) {
+                        $history[] = [$day, 'subscription.renewed', [], $next];
+                    }
+                    $history[] = [$day, null, [], []];
+                    $next = [];
+
+                    break;
+                }
+                $event = $batch->pull($matches->keys()->first());
+                $next = $event->before_json ?? [];
+                $history[] = [$day, $event->action, $next, $event->after_json ?? []];
+            }
+        }
+
+        return array_reverse($history);
     }
 
     public static function quote(PlatformSubscription $sub, string $start, string $end): ?array
