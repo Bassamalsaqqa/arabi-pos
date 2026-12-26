@@ -74,8 +74,11 @@ class SupplierBillController extends Controller
             $query->where('supplier_id', $supplierId);
         }
 
-        $bills = $query->get();
-        $review = new SupplierPaymentReversals($store, $bills);
+        [$bills, $review] = DB::transaction(function () use ($query, $store): array {
+            $bills = $query->get();
+
+            return [$bills, new SupplierPaymentReversals($store, $bills)];
+        });
 
         return response()->json(['data' => $bills->map(fn ($bill) => $this->billPayload($store, $bill, $review))->values()]);
     }
@@ -348,8 +351,8 @@ class SupplierBillController extends Controller
         if (! $review) {
             $bill->loadExists('unverifiedReturns as needs_review');
             $review = new SupplierPaymentReversals($store, $bill->newCollection([$bill]));
+            $bill->loadMissing('credits.credit.sourceBill');
         }
-        $bill->loadMissing('credits.credit.sourceBill');
 
         return [
             'id' => $bill->id, 'storeId' => $bill->store_id, 'supplierId' => $bill->supplier_id,

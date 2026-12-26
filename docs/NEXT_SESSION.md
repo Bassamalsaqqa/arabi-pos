@@ -12,7 +12,7 @@ npm run typecheck && npm run lint && npm test &&
   npm run test:e2e && npm run build && npm run build:menu
 ```
 
-Run both [MySQL test groups](LOCAL_DEVELOPMENT.md) on a dedicated disposable database. For layout changes, switch languages in the running app and check the [device matrix](UI_BILINGUAL_ACCEPTANCE.md).
+Run both [MySQL test groups](LOCAL_DEVELOPMENT.md) on a dedicated disposable database. The concurrency cases require a separate writer. They check that customer balances, aging, supplier bills and payment details agree during a sale or collection. For layout changes, switch languages in the running app and check the [device matrix](UI_BILINGUAL_ACCEPTANCE.md).
 
 Use two local tills to check concurrent bill corrections. Interrupt a card return, cancel its reservation from the second till after verifying zero payout, then confirm the original tab cannot pay out. For stock counts, drop the second batch reply, reload and verify a newer observation survives retry and approval. Exercise a drawer with over 75 movements, then verify all entries in the closed report. Check that mixed units have no combined quantity in the CSV.
 

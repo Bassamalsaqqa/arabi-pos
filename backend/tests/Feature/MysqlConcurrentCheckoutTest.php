@@ -22,7 +22,9 @@ use App\Models\User;
 use App\Support\ApprovalService;
 use App\Support\CashDrawerLedger;
 use App\Support\CheckoutService;
+use App\Support\Money;
 use App\Support\PasswordPolicy;
+use App\Support\StoreTime;
 use App\Support\SupplierCredits;
 use Closure;
 use Illuminate\Contracts\Http\Kernel;
@@ -211,6 +213,139 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertSame(0.0, $product->refresh()->stock_qty);
         $this->assertDatabaseCount('stock_movements', 1);
         $this->assertDatabaseCount('supplier_credits', 1);
+    }
+
+    public function test_customer_balances_read_one_snapshot_during_an_opening(): void
+    {
+        [$store, $user] = $this->fixture();
+        $customer = $store->customers()->create(['name' => 'Shopper', 'payment_terms_days' => 0]);
+        $this->withToken($user->createToken('reader', ['reports.read', 'store:'.$store->id])->plainTextToken);
+        $writer = $user->createToken('writer', ['expenses.write', 'store:'.$store->id])->plainTextToken;
+        $opening = $this->branchPost("/api/v1/customers/{$customer->id}/opening-balance", $writer, 'carry', [
+            'amount' => 20, 'effectiveDate' => now(StoreTime::timezone($store))->subDay()->toDateString(), 'note' => 'Carry',
+        ]);
+
+        $path = '/api/v1/customers/balances';
+        $this->getDuringCommit($path, 'AS debtors', $opening)
+            ->assertJsonPath('data.debt', 0)->assertJsonPath('data.debtors', 0)->assertJsonPath('data.overdue', 0);
+        $this->getJson($path)->assertOk()
+            ->assertJsonPath('data.debt', 20)->assertJsonPath('data.debtors', 1)->assertJsonPath('data.overdue', 20);
+    }
+
+    public function test_customer_balances_keep_one_snapshot_and_cutoff_across_aging_chunks(): void
+    {
+        [$store, $user] = $this->fixture();
+        $this->withToken($user->createToken('reader', ['reports.read', 'store:'.$store->id])->plainTextToken);
+        $writer = $user->createToken('writer', ['pos.sell', 'store:'.$store->id])->plainTextToken;
+        $now = now()->startOfSecond();
+        $this->travelTo($now);
+        $paidOff = sprintf('%026d', 252);
+        $customers = $charges = [];
+        // The second chunk contains a charge about to fall due and the debtor being paid off.
+        foreach (range(1, 252) as $i) {
+            $id = sprintf('%026d', $i);
+            $amount = $id === $paidOff ? 20 : 1;
+            $customers[] = ['id' => $id, 'store_id' => $store->id, 'name' => "Customer $i", 'total_debt' => $amount];
+            $charges[] = [
+                'id' => (string) Str::ulid(), 'store_id' => $store->id, 'customer_id' => $id, 'type' => 'charge',
+                'amount' => $amount, 'balance_after' => $amount, 'created_at' => $now->copy()->subDays(2),
+                'due_at' => $i === 251 ? $now->copy()->addHour() : $now->copy()->subDay(),
+            ];
+        }
+        DB::table('customers')->insert($customers);
+        DB::table('customer_debt_movements')->insert($charges);
+        $payment = $this->branchPost("/api/v1/customers/$paidOff/payments", $writer, 'paid', ['amount' => 20, 'method' => 'transfer']);
+
+        $chunks = 0;
+        DB::listen(function ($event) use (&$chunks, $now): void {
+            if (str_contains($event->sql, 'from `customer_debt_movements`') && ++$chunks === 1) {
+                $this->travelTo($now->copy()->addHours(2));
+            }
+        });
+        $path = '/api/v1/customers/balances';
+        $this->getDuringCommit($path, 'from `customer_debt_movements`', $payment)
+            ->assertJsonPath('data.debt', 271)->assertJsonPath('data.debtors', 252)->assertJsonPath('data.overdue', 270);
+        $this->assertSame(2, $chunks);
+        $this->getJson($path)->assertOk()
+            ->assertJsonPath('data.debt', 251)->assertJsonPath('data.debtors', 251)->assertJsonPath('data.overdue', 251);
+        $this->assertSame(4, $chunks);
+    }
+
+    #[TestWith(['', 'data.0'], 'full list')]
+    #[TestWith(['?page=1', 'data.rows.0'], 'cursor page')]
+    #[TestWith([null, 'data.customer'], 'statement')]
+    public function test_customer_debt_and_aging_read_one_snapshot_during_collection(?string $query, string $row): void
+    {
+        [$store, $user] = $this->fixture();
+        $customer = $store->customers()->create(['name' => 'Shopper', 'total_debt' => 20]);
+        $this->travelTo(now()->subDays(2), fn () => $customer->debtMovements()->create([
+            'store_id' => $store->id, 'type' => 'charge', 'amount' => 20, 'balance_after' => 20, 'due_at' => now()->addDay(),
+        ]));
+        $this->withToken($user->createToken('reader', ['reports.read', 'store:'.$store->id])->plainTextToken);
+        $writer = $user->createToken('writer', ['pos.sell', 'store:'.$store->id])->plainTextToken;
+        $account = "/api/v1/customers/{$customer->id}";
+        $payment = $this->branchPost("$account/payments", $writer, 'paid', ['amount' => 15, 'method' => 'transfer']);
+        $path = $query === null ? $account : '/api/v1/customers'.$query;
+
+        $before = $this->getDuringCommit($path, 'select * from `customers`', $payment)
+            ->assertJsonPath("$row.totalDebt", 20)->assertJsonPath("$row.aging.overdue", 20);
+        $after = $this->getJson($path)->assertOk()
+            ->assertJsonPath("$row.totalDebt", 5)->assertJsonPath("$row.aging.overdue", 5);
+        if ($query === null) {
+            $before->assertJsonCount(1, 'data.movements')->assertJsonPath('data.movements.0.balanceAfter', 20);
+            $after->assertJsonCount(2, 'data.movements')->assertJsonPath('data.movements.0.balanceAfter', 5);
+        }
+    }
+
+    public function test_supplier_bill_list_reads_one_snapshot_during_payment(): void
+    {
+        [$store, $user] = $this->fixture();
+        $this->withToken($user->createToken('reader', ['bills.pay', 'store:'.$store->id])->plainTextToken);
+        $writer = $user->createToken('writer', ['bills.pay', 'store:'.$store->id])->plainTextToken;
+        $supplier = $store->suppliers()->create(['name' => 'Supplier']);
+        $bill = $store->supplierBills()->create([
+            'supplier_id' => $supplier->id, 'supplier_name' => $supplier->name,
+            'total_amount' => 40, 'paid_amount' => 0, 'remaining_amount' => 40, 'status' => 'unpaid',
+        ]);
+        $path = '/api/v1/supplier-bills';
+        $payment = $this->branchPost("$path/{$bill->id}/payments", $writer, 'payment', [
+            'amount' => 15, 'method' => 'transfer', 'expectedRemainingAmount' => 40,
+        ]);
+
+        $before = $this->getDuringCommit($path, 'from `supplier_bills`', $payment);
+        $after = $this->getJson($path)->assertOk();
+        foreach ([$before, $after] as $response) {
+            $row = $response->assertJsonCount(1, 'data')->json('data.0');
+            $this->assertSame(Money::cents($row['paidAmount']), collect($row['payments'])->sum(fn ($p) => Money::cents($p['amount'])));
+        }
+        $before->assertJsonPath('data.0.status', 'unpaid')->assertJsonPath('data.0.remainingAmount', 40)
+            ->assertJsonPath('data.0.paidAmount', 0)->assertJsonCount(0, 'data.0.payments');
+        $after->assertJsonPath('data.0.status', 'partial')->assertJsonPath('data.0.remainingAmount', 25)
+            ->assertJsonPath('data.0.paidAmount', 15)->assertJsonCount(1, 'data.0.payments')->assertJsonPath('data.0.payments.0.amount', 15);
+    }
+
+    public function test_supplier_bill_list_reviews_the_same_snapshot_during_drawer_close(): void
+    {
+        [$store, $user, $session] = $this->fixture();
+        $this->freezeTime();
+        $this->withToken($user->createToken('reader', ['bills.pay', 'pos.sell', 'store:'.$store->id])->plainTextToken);
+        $writer = $user->createToken('writer', ['pos.sell', 'store:'.$store->id])->plainTextToken;
+        $supplier = $store->suppliers()->create(['name' => 'Supplier']);
+        $bill = $store->supplierBills()->create([
+            'supplier_id' => $supplier->id, 'supplier_name' => $supplier->name,
+            'total_amount' => 40, 'paid_amount' => 0, 'remaining_amount' => 40, 'status' => 'unpaid',
+        ]);
+        $path = '/api/v1/supplier-bills';
+        $this->postJson("$path/{$bill->id}/payments", ['amount' => 15, 'method' => 'transfer'], ['Idempotency-Key' => 'paid'])
+            ->assertCreated()->assertJsonPath('data.payments.0.canReverse', true);
+        $close = $this->branchPost("/api/v1/cash-sessions/{$session->id}/close", $writer, 'close', [
+            'review' => $this->drawerReview($session->id), 'closingAmount' => 0,
+        ]);
+
+        $filtered = "$path?supplierId={$supplier->id}";
+        $this->getDuringCommit($filtered, 'from `supplier_bill_payments`', $close, 200)
+            ->assertJsonPath('data.0.payments.0.canReverse', true);
+        $this->getJson($filtered)->assertOk()->assertJsonPath('data.0.payments.0.canReverse', false);
     }
 
     public function test_supplier_totals_read_one_snapshot_during_credit_application(): void
@@ -713,6 +848,26 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
             return app(Kernel::class)->handle($request)->getStatusCode();
         };
+    }
+
+    private function getDuringCommit(string $path, string $afterSelect, Closure $write, int $expectedStatus = 201): TestResponse
+    {
+        // MySQL and MariaDB use different names for the connection's isolation variable.
+        $isolation = DB::selectOne("SHOW SESSION VARIABLES WHERE Variable_name IN ('transaction_isolation', 'tx_isolation')");
+        $this->assertSame('REPEATABLE-READ', $isolation?->Value);
+
+        // QueryExecuted fires after fetching the rows, before Eloquent starts the next SELECT.
+        $status = null;
+        DB::listen(function ($event) use (&$status, $afterSelect, $write): void {
+            if ($status === null && str_contains($event->sql, $afterSelect)) {
+                $status = 0;
+                $status = Concurrency::driver('process')->run([$write])[0];
+            }
+        });
+        $response = $this->getJson($path)->assertOk();
+        $this->assertSame($expectedStatus, $status, "The writer must commit after $afterSelect during the GET.");
+
+        return $response;
     }
 
     private function postAfterConcurrentCommit(Closure $request, Closure $otherBranch, Closure $countBefore): TestResponse

@@ -57,18 +57,22 @@ class CustomerController extends Controller
             $customers = $query->limit(20)->get([
                 'id', 'store_id', 'name', 'phone', 'active', 'credit_limit', 'payment_terms_days', 'total_debt', 'store_credit_balance',
             ]);
-        } elseif ($request->boolean('page')) {
-            $page = $query->cursorPaginate(40, ['*'], 'cursor', PageCursor::read($request, 'name', 'id'));
 
-            return response()->json(['data' => [
-                'rows' => $accounts->enrich($page->getCollection())->map(PosPayload::customer(...))->values(),
-                'nextCursor' => $page->nextCursor()?->encode(),
-            ]]);
-        } else {
-            $customers = $accounts->enrich($query->limit(500)->get());
+            return response()->json(['data' => $customers->map(PosPayload::customer(...))->values()]);
         }
 
-        return response()->json(['data' => $customers->map(PosPayload::customer(...))->values()]);
+        $paginated = $request->boolean('page');
+        $cursor = $paginated ? PageCursor::read($request, 'name', 'id') : null;
+        [$customers, $nextCursor] = DB::transaction(function () use ($accounts, $query, $paginated, $cursor): array {
+            $asOf = now();
+            $page = $paginated ? $query->cursorPaginate(40, ['*'], 'cursor', $cursor) : null;
+            $rows = $page?->getCollection() ?? $query->limit(500)->get();
+
+            return [$accounts->enrich($rows, $asOf), $page?->nextCursor()?->encode()];
+        });
+        $rows = $customers->map(PosPayload::customer(...))->values();
+
+        return response()->json(['data' => $paginated ? ['rows' => $rows, 'nextCursor' => $nextCursor] : $rows]);
     }
 
     public function store(Request $request, Store $store): JsonResponse
@@ -82,21 +86,26 @@ class CustomerController extends Controller
 
     public function show(Request $request, Store $store, string $customerId, CustomerAccountService $accounts): JsonResponse
     {
-        $customer = $store->customers()->whereKey($customerId)->firstOrFail();
-        $customer->setAttribute('aging', $accounts->aging($customer));
-        $orders = $customer->orders()->where('store_id', $store->id)->with(['items.modifiers', 'payments'])->latest()->limit(100)->get();
-        $entries = $customer->debtMovements()->where('store_id', $store->id)->with('customer:id,name')->latest()->orderByDesc('id')->limit(500)->get();
-        $latest = $entries->first();
-        $pending = $latest && CollectionReturnClaim::pending($store, $customerId);
-        $reversible = ! $pending && $latest && $request->user()->tokenCan('expenses.write') && $accounts->canReverse($store, $customer, $latest);
+        $data = DB::transaction(function () use ($request, $store, $customerId, $accounts): array {
+            $asOf = now();
+            $customer = $store->customers()->whereKey($customerId)->firstOrFail();
+            $customer->setAttribute('aging', $accounts->aging($customer, $asOf));
+            $orders = $customer->orders()->where('store_id', $store->id)->with(['items.modifiers', 'payments'])->latest()->limit(100)->get();
+            $entries = $customer->debtMovements()->where('store_id', $store->id)->with('customer:id,name')->latest()->orderByDesc('id')->limit(500)->get();
+            $latest = $entries->first();
+            $pending = $latest && CollectionReturnClaim::pending($store, $customerId);
+            $reversible = ! $pending && $latest && $request->user()->tokenCan('expenses.write') && $accounts->canReverse($store, $customer, $latest);
 
-        return response()->json(['data' => [
-            'customer' => PosPayload::customer($customer),
-            'movements' => $entries->map(PosPayload::debt(...))->values(),
-            'reversibleId' => $reversible ? $latest->id : null, 'returnPending' => $pending,
-            'storeCreditMovements' => $customer->storeCreditMovements()->latest()->limit(500)->get()->map(PosPayload::storeCredit(...))->values(),
-            'orders' => $orders->map(PosPayload::order(...))->values(),
-        ]]);
+            return [
+                'customer' => PosPayload::customer($customer),
+                'movements' => $entries->map(PosPayload::debt(...))->values(),
+                'reversibleId' => $reversible ? $latest->id : null, 'returnPending' => $pending,
+                'storeCreditMovements' => $customer->storeCreditMovements()->latest()->limit(500)->get()->map(PosPayload::storeCredit(...))->values(),
+                'orders' => $orders->map(PosPayload::order(...))->values(),
+            ];
+        });
+
+        return response()->json(['data' => $data]);
     }
 
     public function update(Request $request, Store $store, string $customerId): JsonResponse
@@ -149,12 +158,17 @@ class CustomerController extends Controller
     public function balances(Request $request, Store $store, CustomerAccountService $accounts): JsonResponse
     {
         abort_unless($request->user()->tokenCan('reports.read'), 403);
-        $totals = $accounts->totals($store);
+        [$totals, $overdue] = DB::transaction(function () use ($accounts, $store): array {
+            // Keep the same aging cutoff even if a due date passes between chunks.
+            $asOf = now();
+
+            return [$accounts->totals($store), $accounts->overdue($store, $asOf)];
+        });
 
         return response()->json(['data' => [
             'debt' => round((float) $totals->debt, 2), 'credit' => round((float) $totals->credit, 2),
             'debtors' => (int) $totals->debtors, 'customers' => (int) $totals->customers,
-            'overdue' => $accounts->overdue($store),
+            'overdue' => $overdue,
         ]]);
     }
 

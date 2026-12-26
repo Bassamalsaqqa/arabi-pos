@@ -177,12 +177,13 @@ class CustomerAccountService
         return $charges;
     }
 
-    public function overdue(Store $store): float
+    public function overdue(Store $store, ?CarbonInterface $asOf = null): float
     {
+        $asOf ??= now();
         $total = 0;
         $store->customers()->where('total_debt', '>', 0)->select(['id', 'total_debt'])
-            ->chunkById(250, function ($rows) use (&$total): void {
-                foreach ($this->enrich($rows) as $row) {
+            ->chunkById(250, function ($rows) use (&$total, $asOf): void {
+                foreach ($this->enrich($rows, $asOf) as $row) {
                     $total += Money::cents($row->aging['overdue']);
                 }
             });
@@ -190,14 +191,15 @@ class CustomerAccountService
         return Money::decimal($total);
     }
 
-    public function enrich(Collection $customers): Collection
+    public function enrich(Collection $customers, ?CarbonInterface $asOf = null): Collection
     {
+        $asOf ??= now();
         $indebted = $customers->filter(fn (Customer $customer) => $customer->total_debt > 0);
         $indebted->load(['debtMovements' => fn ($q) => $q->orderBy('created_at')->orderBy('id'), 'debtMovements.order:id,refund_of_order_id']);
 
-        return $customers->map(function (Customer $customer): Customer {
+        return $customers->map(function (Customer $customer) use ($asOf): Customer {
             if ($customer->total_debt > 0) {
-                $customer->setAttribute('aging', $this->aging($customer));
+                $customer->setAttribute('aging', $this->aging($customer, $asOf));
             }
 
             return $customer;
