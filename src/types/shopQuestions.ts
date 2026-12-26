@@ -6,7 +6,8 @@ interface Source {
   timezone: string;
   asOf: string;
   currency: Currency;
-  intent: "sales_net" | "refunds_total" | "drawer_expected" | "low_stock" | "outstanding_count" | "profit_report" | "unsupported" | "clarify";
+  // sales_summary keeps net as value. Its message also shows sales before returns and any adjustments.
+  intent: "sales_net" | "sales_summary" | "sales_gross" | "refunds_total" | "drawer_expected" | "low_stock" | "outstanding_count" | "profit_report" | "unsupported" | "clarify";
   period: "today" | "yesterday" | "now" | "current_shift" | "unknown";
   range: { from: string; to: string } | null;
   message: string;

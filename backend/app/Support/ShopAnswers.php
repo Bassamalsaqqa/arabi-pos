@@ -26,7 +26,7 @@ final class ShopAnswers
             'storeId' => $store->id, 'branch' => $ar && $store->name_ar ? $store->name_ar : $store->name,
         ];
         $answer = match ($intent) {
-            'sales_net', 'refunds_total' => $this->sales($store, $date, $intent, $ar),
+            'sales_net', 'sales_summary', 'sales_gross', 'refunds_total' => $this->sales($store, $date, $intent, $ar),
             'drawer_expected' => $this->drawer($store, $ar),
             'low_stock' => $this->stock($store, $ar),
             'outstanding_count' => $this->debts($store, $ar),
@@ -57,6 +57,26 @@ final class ShopAnswers
         }
         $net = Money::cents($summary['totalSales']);
         $total = $this->money($net, $store);
+        if ($intent === 'sales_gross' || $intent === 'sales_summary') {
+            $gross = Money::cents($summary['grossSales']);
+            $before = $this->money($gross, $store);
+            $heading = $ar ? "المبيعات قبل المرتجعات {$before}" : "Sales before returns {$before}";
+            if ($intent === 'sales_gross') {
+                return $this->answer($gross, 'minor', 'reports', $heading);
+            }
+            $lines = [$heading];
+            if ($returns > 0) {
+                $lines[] = $ar ? "المرتجعات {$refunded}" : "Returns {$refunded}";
+            }
+            $voids = Money::cents($summary['priorVoidAmount']);
+            if ($voids > 0) {
+                $voided = $this->money($voids, $store);
+                $lines[] = $ar ? "إلغاء مبيعات سابقة {$voided}" : "Earlier sales voided {$voided}";
+            }
+            $lines[] = $ar ? "صافي المبيعات {$total}" : "Net sales {$total}";
+
+            return $this->answer($net, 'minor', 'reports', implode("\n", $lines));
+        }
         $message = $ar ? "صافي المبيعات {$total}" : "Net sales were {$total}";
         if ($returns > 0) {
             $message .= $ar ? " بعد إرجاع {$refunded}" : " after {$refunded} in refunds";

@@ -15,8 +15,20 @@ final class ShopPhrases
             'كم بعنا', 'قديش بعنا', 'مبيعات', 'المبيعات', 'شو مبيعات', 'قديش مبيعات', 'كم مبيعات',
             'كم كانت مبيعات', 'قديش المبيعات', 'كم المبيعات', 'قديش كانت مبيعات', 'صافي المبيعات',
             'صافي مبيعات', 'قديش صافي مبيعات', 'كم صافي المبيعات', 'كم صافي مبيعات',
-            'شو اجمالي مبيعات', 'كم مجموع مبيعات', 'كم اجمالي المبيعات',
-            'sales', 'net sales', 'how much did we sell', 'what were sales', 'how much did the shop sell',
+            'شو صافي مبيعات', 'شو صافي المبيعات',
+            'sales', 'net sales', 'what were net sales', 'what are net sales', 'how much did we sell', 'what were sales', 'how much did the shop sell',
+        ],
+        'sales_summary' => [
+            'اجمالي مبيعات', 'اجمالي المبيعات', 'شو اجمالي مبيعات', 'شو اجمالي المبيعات',
+            'كم اجمالي مبيعات', 'كم اجمالي المبيعات', 'قديش اجمالي مبيعات', 'قديش اجمالي المبيعات',
+            'مجموع مبيعات', 'مجموع المبيعات', 'كم مجموع مبيعات', 'كم مجموع المبيعات',
+            'total sales', 'what were total sales', 'what are total sales', 'what were the total sales', 'what are the total sales',
+            'what were our total sales', 'what are our total sales',
+        ],
+        'sales_gross' => [
+            'المبيعات قبل المرتجعات', 'مبيعات قبل المرتجعات', 'كم المبيعات قبل المرتجعات', 'شو المبيعات قبل المرتجعات',
+            'كم مبيعات قبل المرتجعات', 'شو مبيعات قبل المرتجعات', 'اجمالي المبيعات قبل المرتجعات', 'اجمالي مبيعات قبل المرتجعات',
+            'gross sales', 'what were gross sales', 'what are gross sales', 'sales before returns', 'what were sales before returns',
         ],
         'refunds_total' => [
             'مرتجعات', 'المرتجعات', 'كم رجعنا', 'قديش رجعنا', 'كم المرتجعات', 'قديش المرتجعات',
@@ -58,6 +70,17 @@ final class ShopPhrases
         }
         foreach (self::PERIODS as $period => $aliases) {
             foreach ($aliases as $date) {
+                if (in_array($text, [
+                    "مبيعات {$date} قبل المرتجعات", "المبيعات {$date} قبل المرتجعات",
+                    "شو مبيعات {$date} قبل المرتجعات", "كم مبيعات {$date} قبل المرتجعات",
+                    "شو المبيعات {$date} قبل المرتجعات", "كم المبيعات {$date} قبل المرتجعات",
+                    "اجمالي مبيعات {$date} قبل المرتجعات", "اجمالي المبيعات {$date} قبل المرتجعات",
+                    "شو اجمالي مبيعات {$date} قبل المرتجعات", "شو اجمالي المبيعات {$date} قبل المرتجعات",
+                    "كم اجمالي مبيعات {$date} قبل المرتجعات", "كم اجمالي المبيعات {$date} قبل المرتجعات",
+                    "sales {$date} before returns", "what were sales {$date} before returns",
+                ], true)) {
+                    return ['sales_gross', $period];
+                }
                 if (! str_ends_with($text, ' '.$date)) {
                     continue;
                 }
@@ -71,8 +94,12 @@ final class ShopPhrases
         }
 
         return match ($text) {
-            "today's sales" => ['sales_net', 'today'],
-            "yesterday's sales" => ['sales_net', 'yesterday'],
+            "today's sales", "today's net sales" => ['sales_net', 'today'],
+            "yesterday's sales", "yesterday's net sales" => ['sales_net', 'yesterday'],
+            "today's total sales", "what are today's total sales", "what were today's total sales" => ['sales_summary', 'today'],
+            "yesterday's total sales", "what were yesterday's total sales" => ['sales_summary', 'yesterday'],
+            "today's gross sales", "what are today's gross sales" => ['sales_gross', 'today'],
+            "yesterday's gross sales", "what were yesterday's gross sales" => ['sales_gross', 'yesterday'],
             'كم ربحنا', 'شو ربحنا', 'قديش ربحنا', 'شو ربحنا اليوم', 'كم ربحنا اليوم', 'profit today', 'how much profit did we make today' => ['profit_report', 'today'],
             default => preg_match('/^(?:رجع|ارجع|اعمل|احذف|ابعث|اعطيني|هات|غير|عدل|refund|send|give|delete|export|apply|update)(?:\s|$)/u', $text)
                 ? ['unsupported', 'unknown'] : ['clarify', 'unknown'],

@@ -111,6 +111,7 @@ class ShopQuestionsTest extends TestCase
                 'total_debt' => $balance, 'store_credit_balance' => 20, 'active' => $i !== 3]);
         }
         $summary = $this->getJson('/api/v1/reports/daily')->assertOk()->json('data.summary');
+        $this->assertSame(100, $summary['grossSales']);
         $this->assertSame(90, $summary['netSales']);
         $this->assertSame(10, $summary['refundAmount']);
         $this->getJson('/api/v1/customers/balances')->assertOk()->assertJsonPath('data.debtors', 4);
@@ -123,6 +124,8 @@ class ShopQuestionsTest extends TestCase
             }
         });
         foreach ([
+            ['شو إجمالي مبيعات اليوم؟', 'sales_summary', 'today', 9000, 'reports', '100.00'],
+            ['المبيعات قبل المرتجعات اليوم', 'sales_gross', 'today', 10000, 'reports', '100.00'],
             ['قديش بعنا اليوم؟', 'sales_net', 'today', 9000, 'reports', '90.00'],
             ['كم مبيعات امبارح؟', 'sales_net', 'yesterday', 7200, 'reports', '72.00'],
             ['كم لازم يكون بالدرج؟', 'drawer_expected', 'current_shift', 13500, 'drawer', '135.00'],
@@ -151,6 +154,32 @@ class ShopQuestionsTest extends TestCase
         }
         $this->assertSame([], $writes);
         Http::assertNothingSent();
+    }
+
+    public function test_total_sales_show_both_report_figures_while_explicit_questions_keep_their_own_amount(): void
+    {
+        $this->day();
+        $gross = "\u{2066}100.00 ₪\u{2069}";
+        $returns = "\u{2066}10.00 ₪\u{2069}";
+        $net = "\u{2066}90.00 ₪\u{2069}";
+        foreach ([
+            ['ar', 'شو إجمالي مبيعات اليوم؟', 'sales_summary', 9000,
+                "المبيعات قبل المرتجعات {$gross}\nالمرتجعات {$returns}\nصافي المبيعات {$net}"],
+            ['en', 'What were total sales today?', 'sales_summary', 9000,
+                "Sales before returns {$gross}\nReturns {$returns}\nNet sales {$net}"],
+            ['ar', 'شو مبيعات اليوم قبل المرتجعات؟', 'sales_gross', 10000, "المبيعات قبل المرتجعات {$gross}"],
+            ['en', 'Gross sales today?', 'sales_gross', 10000, "Sales before returns {$gross}"],
+            ['ar', 'صافي المبيعات اليوم', 'sales_net', 9000, "صافي المبيعات {$net} بعد إرجاع {$returns}."],
+            ['en', 'Net sales today?', 'sales_net', 9000, "Net sales were {$net} after {$returns} in refunds."],
+        ] as [$locale, $question, $intent, $value, $message]) {
+            $this->ask($question, $locale)->assertOk()->assertJsonPath('data.intent', $intent)
+                ->assertJsonPath('data.message', $message)->assertJsonPath('data.value', $value)
+                ->assertJsonPath('data.unit', 'minor')->assertJsonPath('data.complete', true)
+                ->assertJsonPath('data.destination', 'reports')->assertJsonPath('data.range.from', '2028-01-31');
+        }
+        $this->ask('Total sales yesterday?', 'en')->assertOk()->assertJsonPath('data.value', 7200)
+            ->assertJsonPath('data.range.from', '2028-01-30')
+            ->assertJsonPath('data.message', "Sales before returns \u{2066}72.00 ₪\u{2069}\nNet sales \u{2066}72.00 ₪\u{2069}");
     }
 
     public function test_unknown_dates_and_compound_questions_clarify_and_commands_never_run(): void
@@ -183,8 +212,10 @@ class ShopQuestionsTest extends TestCase
         $this->ask('sales today')->assertOk()->assertJsonPath('data.value', 0)->assertJsonPath('data.complete', true);
         $this->enable(false);
         $this->ask('sales today')->assertForbidden();
+        $this->ask('شو إجمالي مبيعات اليوم؟')->assertForbidden()->assertJsonMissingPath('data');
         $this->enable();
         config(['app.owner_questions' => false]);
+        $this->ask('gross sales today', 'en')->assertForbidden()->assertJsonMissingPath('data');
         $this->ask('sales today')->assertForbidden();
         config(['app.owner_questions' => true]);
         $second = Store::create(['tenant_id' => $this->branch->tenant_id, 'name' => 'Other', 'currency' => 'ILS']);
@@ -206,6 +237,9 @@ class ShopQuestionsTest extends TestCase
             'settings' => ['operations' => ['ownerQuestions' => true]]]);
         $manager = $this->grant($this->owner, $second, 'manager');
         $this->ask('شو ناقص؟', 'ar', $manager)->assertForbidden();
+        $this->ask('شو إجمالي مبيعات اليوم؟', 'ar', $manager)->assertForbidden()->assertJsonMissingPath('data');
+        $noReports = $this->owner->createToken('test', ['pos.sell', 'store:'.$this->branch->id])->plainTextToken;
+        $this->ask('gross sales today', 'en', $noReports)->assertForbidden()->assertJsonMissingPath('data');
         $second->customers()->create(['name' => 'من الفرع الشمالي', 'total_debt' => 100, 'active' => true]);
         $this->ask('مين عليه دين؟')->assertOk()->assertJsonPath('data.value', 0);
         $limited = $this->owner->createToken('test', ['reports.read', 'store:'.$this->branch->id])->plainTextToken;
@@ -215,6 +249,7 @@ class ShopQuestionsTest extends TestCase
         $this->ask('sales today')->assertForbidden();
         $cashier = $this->owner->createToken('test', [...RoleAbilities::for('cashier'), 'store:'.$this->branch->id])->plainTextToken;
         $this->ask('كم ربحنا؟', 'ar', $cashier)->assertForbidden();
+        $this->ask('total sales today', 'en', $cashier)->assertForbidden()->assertJsonMissingPath('data');
         $this->owner->update(['active' => false]);
         $this->ask('شو ناقص؟', 'ar', $cashier)->assertForbidden();
     }
@@ -246,6 +281,11 @@ class ShopQuestionsTest extends TestCase
         DB::table('order_items')->where('order_id', $receipt['id'])->update(['line_total' => 110]);
         $this->ask('مبيعات اليوم')->assertOk()->assertJsonPath('data.outcome', 'unavailable')
             ->assertJsonPath('data.value', null)->assertJsonPath('data.complete', false);
+        foreach (['شو إجمالي مبيعات اليوم؟', 'gross sales today'] as $question) {
+            $result = $this->ask($question)->assertOk()->assertJsonPath('data.outcome', 'unavailable')
+                ->assertJsonPath('data.value', null)->assertJsonPath('data.complete', false);
+            $this->assertStringNotContainsString('₪', $result->json('data.message'));
+        }
         DB::table('order_items')->where('order_id', $receipt['id'])->update(['line_total' => 100]);
         DB::table('payments')->where('order_id', $receipt['id'])->update(['amount' => 90]);
         $this->ask('sales today')->assertOk()->assertJsonPath('data.outcome', 'unavailable')->assertJsonPath('data.value', null);
@@ -357,6 +397,14 @@ class ShopQuestionsTest extends TestCase
         $this->postJson('/api/v1/orders/'.$receipt.'/void', ['reason' => 'Wrong ticket'])->assertOk();
         $this->ask('كم بعنا مبارح؟')->assertOk()->assertJsonPath('data.value', 105);
         $this->ask('قديش بعنا اليوم؟')->assertOk()->assertJsonPath('data.value', -105);
+        $this->ask('gross sales today', 'en')->assertOk()->assertJsonPath('data.value', 0);
+        $gross = "\u{2066}0.00 ₪\u{2069}";
+        $void = "\u{2066}1.05 ₪\u{2069}";
+        $net = "\u{2066}-1.05 ₪\u{2069}";
+        $this->ask('شو إجمالي مبيعات اليوم؟')->assertOk()->assertJsonPath('data.value', -105)
+            ->assertJsonPath('data.message', "المبيعات قبل المرتجعات {$gross}\nإلغاء مبيعات سابقة {$void}\nصافي المبيعات {$net}");
+        $this->ask('total sales today', 'en')->assertOk()->assertJsonPath('data.value', -105)
+            ->assertJsonPath('data.message', "Sales before returns {$gross}\nEarlier sales voided {$void}\nNet sales {$net}");
         $this->ask('كم رجعنا اليوم؟')->assertOk()->assertJsonPath('data.value', 0);
         $this->ask('كم بالصندوق؟')->assertOk()->assertJsonPath('data.value', 500);
     }

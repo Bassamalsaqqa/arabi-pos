@@ -15,10 +15,21 @@ class ShopPhrasesTest extends TestCase
             ['sales_net', 'today', [
                 'قديش بعنا اليوم؟', 'كم بعنا اليوم', 'مبيعات اليوم', 'شو مبيعات اليوم',
                 'كم مبيعات اليوم؟', 'كم كانت مبيعات اليوم', 'قديش المبيعات اليوم', 'صافي المبيعات اليوم',
-                'قَدّيش بِعنا اليَوم؟', 'شو إجمالي مبيعات اليوم؟', 'كم صافي المبيعات اليوم', 'قديش صافي مبيعات اليوم',
-                'كم مجموع مبيعات اليوم', 'Sales today?', 'net sales today', 'How much did we sell today?',
+                'قَدّيش بِعنا اليَوم؟', 'شو صافي مبيعات اليوم؟', 'كم صافي المبيعات اليوم', 'قديش صافي مبيعات اليوم',
+                'What were net sales today?', 'Sales today?', 'net sales today', 'How much did we sell today?',
                 'What were sales today?', 'Today’s sales',
             ]],
+            ['sales_summary', 'today', [
+                'شو إجمالي مبيعات اليوم؟', 'كم إجمالي المبيعات اليوم', 'كم مجموع مبيعات اليوم', 'إجمالي المبيعات اليوم',
+                'Total sales today?', 'What were total sales today?', 'What are our total sales today?', 'What are today’s total sales?', 'Today’s total sales',
+            ]],
+            ['sales_summary', 'yesterday', ['شو إجمالي مبيعات مبارح؟', 'Total sales yesterday?', "Yesterday's total sales"]],
+            ['sales_gross', 'today', [
+                'المبيعات قبل المرتجعات اليوم', 'شو مبيعات اليوم قبل المرتجعات؟', 'كم إجمالي مبيعات اليوم قبل المرتجعات؟',
+                'شو إجمالي المبيعات اليوم قبل المرتجعات؟', 'كم المبيعات اليوم قبل المرتجعات؟', 'شو مبيعات قبل المرتجعات اليوم؟',
+                'Gross sales today?', 'What were gross sales today?', 'Sales before returns today', 'Sales today before returns',
+            ]],
+            ['sales_gross', 'yesterday', ['مبيعات مبارح قبل المرتجعات', 'Gross sales yesterday', 'Yesterday’s gross sales']],
             ['sales_net', 'yesterday', [
                 'كم مبيعات امبارح؟', 'مبيعات مبارح', 'كم بعنا مبارح', 'كم كانت مبيعات الأمس؟',
                 'قديش بعنا امبارح؟', 'شو مبيعات مبارح؟', 'صافي مبيعات امبارح', 'كم المبيعات أمس',
@@ -58,6 +69,8 @@ class ShopPhrasesTest extends TestCase
         $this->assertGreaterThanOrEqual(50, $arabic);
         $this->assertGreaterThanOrEqual(20, $english);
         foreach (['sales', 'yesterday', 'مبيعات', 'مبيعات اليوم ومبارح', 'شو ناقص من فرع المنارة', 'drawer yesterday',
+            'إجمالي المبيعات', 'شو إجمالي مبيعات اليوم ومبارح؟', 'كم إجمالي مبيعات فرع نابلس اليوم؟',
+            'gross sales', 'total sales next week', 'total sales today and refunds today', 'sales before returns today yesterday',
             'sales today or refunds today', 'sales today - not store A', 'sales today 2025-01-01', 'كم بعنا في العيد؟', 'المبيعات بكرا', 'صافي اليوم', 'شو بعنا اليوم؟'] as $question) {
             $this->assertSame(['clarify', 'unknown'], ShopPhrases::match($question), $question);
         }

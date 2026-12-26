@@ -5,6 +5,7 @@ import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { cn } from "@/lib/utils";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import type { Store } from "@/types";
@@ -24,6 +25,12 @@ function destination(answer: ShopAnswer) {
   }
 }
 
+// The server isolates each formatted amount with LRI and PDI. Keep its currency on the same line.
+function keepAmountsTogether(line: string) {
+  return line.split(/(\u2066[^\u2069]+\u2069)/).map((part, i) =>
+    i % 2 ? <span key={i} className="money whitespace-nowrap">{part}</span> : part);
+}
+
 function Answer({ result }: { result: ShopAnswer }) {
   const { locale } = useI18n();
   const ar = locale === "ar";
@@ -32,11 +39,17 @@ function Answer({ result }: { result: ShopAnswer }) {
     : result.period === "current_shift" ? (ar ? "الوردية الحالية" : "Current shift") : null;
   return <div data-testid="shop-answer" className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t pt-3">
     <div className="min-w-0 flex-1 basis-64 break-words">
-      <p className="text-base font-semibold leading-relaxed">{result.message}</p>
-      <p className="mt-1 flex flex-wrap gap-x-2 text-sm text-muted-foreground">
-        <bdi>{result.branch}</bdi>
-        {when && <span>· {when}</span>}
-        <span>· {ar ? "حتى" : "As of"} <time dateTime={result.asOf}>{formatDateTime(result.asOf, locale, result.timezone)}</time></span>
+      <p className="text-base font-semibold leading-relaxed">
+        {result.message.split("\n").map((line, index) => (
+          <span key={index} className={cn("block", result.intent === "sales_summary" &&
+            "font-normal last:mt-1 last:border-t last:pt-1 last:font-bold")}>
+            {result.unit === "minor" ? keepAmountsTogether(line) : line}
+          </span>
+        ))}
+      </p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        <bdi>{result.branch}</bdi>{when && <span> · {when}</span>}
+        <span className="block">{ar ? "حتى" : "As of"} <time dateTime={result.asOf}>{formatDateTime(result.asOf, locale, result.timezone)}</time></span>
       </p>
     </div>
     {link && <Button asChild variant="link" className="px-0">
@@ -116,7 +129,7 @@ export default function ShopQuestions({ store }: { store: Store }) {
       </div>
       <form className="flex min-w-0 max-w-xl flex-1 basis-72 items-center gap-2" onSubmit={e => { e.preventDefault(); void ask(draft); }}>
         <Input dir="auto" className="h-11 min-w-0" value={draft} onChange={e => setDraft(e.target.value)}
-          placeholder={ar ? "مثلاً، كم رجّعنا اليوم؟" : "For example, refunds today?"}
+          placeholder={ar ? "كم رجّعنا اليوم؟" : "Refunds today?"}
           autoComplete="off" spellCheck={false} maxLength={160} aria-label={ar ? "سؤالك" : "Your question"} />
         <Button type="submit" className="min-h-11" disabled={!draft.trim()}>{ar ? "اسأل" : "Ask"}</Button>
       </form>

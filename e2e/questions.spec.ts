@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
 import { capture } from "./platform";
+import { expectSearchHint } from "./search-hint";
 import { base, shop, visit } from "./shop";
 
 const path = "/reports/questions";
@@ -27,8 +28,7 @@ async function fixture(request: APIRequestContext, enable = true) {
   return { headers, session, post, owner, configure };
 }
 
-test("owner opts in on a phone and opens one reconciled Arabic answer and its exact stock report", async ({ page, request }) => {
-  const { session, post } = await fixture(request, false);
+async function postSaleAndReturn(post: Awaited<ReturnType<typeof fixture>>["post"]) {
   const drawer = await post("/cash-sessions", { openingFloat: 45 });
   const category = await post("/categories", { name: "Dairy", nameAr: "ألبان" });
   const product = { price: 10, cost: 4, unit: "piece", productType: "retail_item", modifierGroupIds: [], active: true,
@@ -42,6 +42,11 @@ test("owner opts in on a phone and opens one reconciled Arabic answer and its ex
     refundMethod: "cash", reasonCode: "changed_mind", mode: "refund" };
   const quote = await post("/orders/refunds/quote", refund);
   await post("/orders/refunds", { ...refund, quoteId: quote.quoteId });
+}
+
+test("owner opts in on a phone and opens one reconciled Arabic answer and its exact stock report", async ({ page, request }) => {
+  const { session, post } = await fixture(request, false);
+  await postSaleAndReturn(post);
 
   await page.setViewportSize({ width: 360, height: 740 });
   await visit(page, session.token, "/", "ar");
@@ -80,6 +85,48 @@ test("owner opts in on a phone and opens one reconciled Arabic answer and its ex
   await expect(page.getByRole("main")).toContainText("لبن");
   await expect(page.getByRole("main")).not.toContainText("متوقف");
 });
+
+for (const locale of ["ar", "en"] as const) {
+  test("total sales separate returns and net on a narrow phone · " + locale, async ({ page, request }) => {
+    const { session, post, headers } = await fixture(request);
+    await postSaleAndReturn(post);
+    await page.setViewportSize({ width: 320, height: 640 });
+    const gross = "\u2066100.00 ₪\u2069";
+    const returns = "\u206610.00 ₪\u2069";
+    const net = "\u206690.00 ₪\u2069";
+    const ar = locale === "ar";
+    await visit(page, session.token, "/", locale);
+    await open(page).click();
+    const field = page.getByRole("textbox", { name: ar ? "سؤالك" : "Your question" });
+    const submit = async (question: string) => {
+      await field.fill(question);
+      const response = page.waitForResponse(r => r.url().endsWith(path) && r.request().method() === "POST");
+      await field.press("Enter");
+      return (await (await response).json()).data;
+    };
+    await expectSearchHint(field, ar ? "سؤالك" : "Your question");
+    const answer = await submit(ar ? "شو إجمالي مبيعات اليوم؟" : "What were total sales today?");
+    const daily = await request.get(base + "/reports/daily?date=" + answer.range.from, { headers });
+    expect((await daily.json()).data.summary).toMatchObject({ grossSales: 100, refundAmount: 10, netSales: 90 });
+    const before = ar ? "المبيعات قبل المرتجعات " + gross : "Sales before returns " + gross;
+    const returned = ar ? "المرتجعات " + returns : "Returns " + returns;
+    const after = ar ? "صافي المبيعات " + net : "Net sales " + net;
+    const message = reply(page).locator("p").first();
+    await expect.poll(() => message.innerText()).toBe([before, returned, after].join("\n"));
+    await expect(reply(page).getByRole("link")).toHaveAttribute("href", "/reports?from=" + answer.range.from + "&to=" + answer.range.to);
+    expect(await reply(page).evaluate(el => getComputedStyle(el).direction)).toBe(ar ? "rtl" : "ltr");
+    expect(await reply(page).evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= window.innerWidth && el.scrollWidth <= el.clientWidth;
+    })).toBe(true);
+    await capture(page, "questions-totals-" + locale);
+    await submit(ar ? "شو مبيعات اليوم قبل المرتجعات؟" : "Gross sales today?");
+    await expect(message).toHaveText(before);
+    await submit(ar ? "صافي المبيعات اليوم" : "Net sales today?");
+    await expect(message).toHaveText(ar ? "صافي المبيعات " + net + " بعد إرجاع " + returns + "."
+      : "Net sales were " + net + " after " + returns + " in refunds.");
+  });
+}
 
 test("questions load only when opened, lose their answer on language change and link to yesterday in local time", async ({ page, request }) => {
   const { session, headers } = await fixture(request);
