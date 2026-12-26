@@ -145,16 +145,63 @@ final class InvoiceLedger
             return null;
         }
         $payment = $source->events()->where('kind', 'payment')->find($reversed->related_payment_id);
-        if (! $payment || ! filled($payment->reference) || ! in_array($payment->payment_method, ['bank', 'cash', 'card', 'other'], true)
+        if (! $payment || ! in_array($payment->payment_method, ['bank', 'cash', 'card', 'other'], true)
             || $payment->currency !== $invoice->currency || Money::cents($payment->amount) !== Money::cents($invoice->amount)) {
             return null;
         }
 
-        return ['reversalId' => $reversed->id, 'date' => $payment->effective_date->toDateString(),
-            'method' => $payment->payment_method, 'reference' => $payment->reference];
+        $day = $payment->effective_date->toDateString();
+        $prior = ['reversalId' => $reversed->id, 'date' => $day, 'method' => $payment->payment_method, 'reference' => $payment->reference];
+        if (filled($payment->reference)) {
+            return $prior;
+        }
+
+        // Only the verified payment imported at revision 1 can lack its bank reference.
+        // A disputed date is a payment_review, never a receipt. Require the original
+        // payment, its exact offset and the void on the same direct predecessor.
+        if ($invoice->revision !== 1 || $invoice->terms_version === null || $source->id !== $invoice->replaces_invoice_id
+            || $source->status !== 'void' || $source->revision !== 3 || $source->terms_version !== null
+            || $source->currency !== $invoice->currency || Money::cents($source->amount) !== Money::cents($invoice->amount)
+            || $payment->revision !== 1 || $payment->platform_admin_id !== null || $payment->related_payment_id !== null
+            || $payment->payment_method !== 'bank' || $payment->reference !== null || $payment->currency !== 'ILS'
+            || $day < BillingCalendar::date($source->issued_at) || $day > BillingCalendar::date($payment->recorded_at)
+            || $day > BillingCalendar::today()->toDateString() || $reversed->effective_date->toDateString() !== $day
+            || $reversed->currency !== $payment->currency || Money::cents($reversed->amount) !== Money::cents($payment->amount)) {
+            return null;
+        }
+
+        return $prior + ['requiresBankEvidence' => true, 'originalNumber' => $source->invoice_number];
     }
 
-    public function pay(string $actor, PlatformInvoice $invoice, array $input): void
+    private function checkReceipt(PlatformInvoice $invoice, array $input): void
+    {
+        $prior = self::priorPayment($invoice);
+        if (! $prior || $prior['reversalId'] !== ($input['reversalId'] ?? null)
+            || $prior['date'] !== $input['paidAt'] || $prior['method'] !== $input['paymentMethod']
+            || ($prior['reference'] !== null && $prior['reference'] !== $input['paymentReference'])) {
+            $this->reject('reversalId', 'The earlier receipt does not match this correction.');
+        }
+        if (($prior['requiresBankEvidence'] ?? false) !== ($input['bankEvidenceVerified'] ?? false)) {
+            $this->reject('bankEvidenceVerified', 'Confirm the original transfer against the bank statement.');
+        }
+        if (! isset($prior['requiresBankEvidence'])) {
+            return;
+        }
+        // Invisible formatting characters could turn the same bank reference into a different database key.
+        if (preg_match('/\p{C}/u', $input['paymentReference']) || ! preg_match('/\S/u', $input['paymentReference'])) {
+            $this->reject('paymentReference', 'Enter the visible transfer reference from the bank statement.');
+        }
+        // Even an offset posting or a refund must not supply new evidence for an import.
+        if (PlatformInvoiceEvent::join('platform_invoices as bill', 'bill.id', 'platform_invoice_events.invoice_id')
+            ->where('bill.tenant_id', $invoice->tenant_id)->whereIn('kind', ['payment', 'refund'])
+            ->where('platform_invoice_events.payment_method', 'bank')
+            ->whereRaw('LOWER(TRIM(reference)) = ?', [mb_strtolower($input['paymentReference'])])
+            ->lockForUpdate()->first(['platform_invoice_events.id'])) {
+            $this->reject('paymentReference', 'This bank reference already appears in the company history.');
+        }
+    }
+
+    public function pay(string $actor, PlatformInvoice $invoice, array $input): PlatformInvoiceEvent
     {
         if (! in_array($invoice->status, self::RECEIVABLES, true)) {
             $this->reject('invoiceId', 'Only an unpaid issued invoice can receive payment.');
@@ -174,10 +221,8 @@ final class InvoiceLedger
             $this->reject('paymentReference', 'This transfer was already recorded for this company.');
         }
         $link = $input['reversalId'] ?? null;
-        if ($link && self::priorPayment($invoice) !== [
-            'reversalId' => $link, 'date' => $input['paidAt'], 'method' => $input['paymentMethod'], 'reference' => $input['paymentReference'],
-        ]) {
-            $this->reject('reversalId', 'The earlier receipt does not match this correction.');
+        if ($link || isset($input['bankEvidenceVerified'])) {
+            $this->checkReceipt($invoice, $input);
         }
         $paid = BillingCalendar::day($input['paidAt']);
         if ((! $link && $input['paidAt'] < BillingCalendar::date($invoice->issued_at)) || $paid->gt(BillingCalendar::today())) {
@@ -185,7 +230,8 @@ final class InvoiceLedger
         }
         $invoice->update(['status' => 'paid', 'paid_at' => $paid->utc(), 'payment_method' => $input['paymentMethod'],
             'payment_reference' => $input['paymentReference'], 'revision' => $invoice->revision + 1]);
-        $this->event($actor, $invoice, 'payment', $input['paidAt'], [
+
+        return $this->event($actor, $invoice, 'payment', $input['paidAt'], [
             'payment_method' => $input['paymentMethod'], 'reference' => $input['paymentReference'], 'related_payment_id' => $link,
         ]);
     }
@@ -258,9 +304,9 @@ final class InvoiceLedger
         return $number;
     }
 
-    private function event(string $actor, PlatformInvoice $invoice, string $kind, string $effectiveDate, array $details): void
+    private function event(string $actor, PlatformInvoice $invoice, string $kind, string $effectiveDate, array $details): PlatformInvoiceEvent
     {
-        $invoice->events()->create([
+        return $invoice->events()->create([
             'revision' => $invoice->revision, 'kind' => $kind, 'platform_admin_id' => $actor,
             'amount' => $invoice->amount, 'currency' => $invoice->currency, 'effective_date' => $effectiveDate,
             'recorded_at' => now(), ...$details,

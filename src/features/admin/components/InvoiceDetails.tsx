@@ -59,8 +59,9 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
   const canReverse = paid && (legacy || !row.collectionReview);
   const needsReview = needsInvoiceReview(row);
   const company = `/admin/tenants?tenant=${row.tenantId}&tab=invoices`;
-  const start = (operation: Entry["operation"]) => {
-    if (tenant) setEntry({ row, tenant, operation });
+  const canLinkBank = open && !needsReview && row.priorPayment?.requiresBankEvidence;
+  const start = (operation: Entry["operation"], linkBank = false) => {
+    if (tenant) setEntry({ row, tenant, operation, linkBank });
   };
   return <div data-testid="bill-details">
     <Back to={tenant && fromCompany ? company : "/admin/invoices"}>{tenant && fromCompany ? name(tenant) : text("invoices")}</Back>
@@ -82,7 +83,10 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
           </p>}
           {tenant && (open || canReverse || row.status === "draft") && <div className="space-y-2 border-y py-4">
             <div className="flex flex-wrap gap-2">
-              {open && !needsReview && <Button data-testid="bill-pay" disabled={refreshing || error} onClick={() => start("pay")}>{text("payBill")}</Button>}
+              {canLinkBank && <Button data-testid="bill-link-bank" disabled={refreshing || error}
+                onClick={() => start("pay", true)}>{text("linkBank")}</Button>}
+              {open && !needsReview && <Button data-testid="bill-pay" variant={canLinkBank ? "outline" : "default"}
+                disabled={refreshing || error} onClick={() => start("pay")}>{text(canLinkBank ? "newPayment" : "payBill")}</Button>}
               {open && <Button asChild variant="outline"><Link data-testid="bill-replace" to={"/admin/invoices?replace=" + row.id}>
                 {text("replaceBill")}
               </Link></Button>}

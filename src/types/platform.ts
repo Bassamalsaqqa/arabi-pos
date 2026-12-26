@@ -100,7 +100,7 @@ export interface InvoiceInput {
 
 interface FullPayment { amount: number; paymentReference: string; paymentMethod: PlatformMethod }
 export type InvoiceChange = { revision: number } & (
-  | ({ operation: "pay"; paidAt: string; reversalId?: string } & FullPayment)
+  | ({ operation: "pay"; paidAt: string; reversalId?: string; bankEvidenceVerified?: true; currency?: "ILS" } & FullPayment)
   | ({ operation: "refund"; refundedAt: string; reason: string; confirmed: true } & FullPayment)
   | { operation: "void" | "reverse-payment"; reason: string }
 );
@@ -118,8 +118,13 @@ export interface InvoiceEvent {
   reason?: string | null;
   relatedPaymentId?: string | null;
 }
+type PriorPayment = { reversalId: string; date: string } & (
+  | { method: PlatformMethod; reference: string; requiresBankEvidence?: false }
+  | { method: "bank"; reference: null; requiresBankEvidence: true; originalNumber: string }
+);
+
 export interface InvoiceDetails extends PlatformInvoice {
-  priorPayment?: { reversalId: string; date: string; method: PlatformMethod; reference: string } | null;
+  priorPayment?: PriorPayment | null;
   note?: string | null;
   paymentReference?: string | null;
   overrideReason?: string | null;

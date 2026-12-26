@@ -16,9 +16,9 @@ const actions = {
 const methods = ["cash", "bank", "card", "other"] as const;
 type Operation = InvoiceChange["operation"];
 
-export interface Entry { row: InvoiceDetails; tenant: Tenant; operation: Operation }
+export interface Entry { row: InvoiceDetails; tenant: Tenant; operation: Operation; linkBank?: boolean }
 
-export function InvoiceEntry({ row, tenant, operation, close, reload }: Entry & {
+export function InvoiceEntry({ row, tenant, operation, linkBank, close, reload }: Entry & {
   close: (result?: InvoiceDetails) => void; reload: () => void;
 }) {
   const { name, text, t, day, amount } = usePlatform();
@@ -33,9 +33,13 @@ export function InvoiceEntry({ row, tenant, operation, close, reload }: Entry & 
   const transfer = operation === "pay" || operation === "refund";
   const isRefund = operation === "refund";
   const firstDay = isRefund ? row.paidAt : row.issueDate;
-  const prior = operation === "pay" ? row.priorPayment : null;
-  const receipt = restore ? prior : null;
-  const [title, description] = row.collectionReview ? ["removeLegacy", "legacyImpact"] as const : actions[operation];
+  const imported = operation === "reverse-payment" && row.termsVersion == null && row.revision === 1
+    && row.events[0]?.kind === "payment" && !row.events[0].reference;
+  const prior = operation === "pay" && !row.priorPayment?.requiresBankEvidence ? row.priorPayment : null;
+  const bank = linkBank && row.priorPayment?.requiresBankEvidence ? row.priorPayment : null;
+  const receipt = bank ?? (restore ? prior : null);
+  const [title, description] = bank ? ["linkBank", "bankEvidenceHint"] as const
+    : row.collectionReview ? ["removeLegacy", "legacyImpact"] as const : actions[operation];
   const save = useAdminWrite(() => {
     const revision = row.revision;
     const payment = {
@@ -43,14 +47,17 @@ export function InvoiceEntry({ row, tenant, operation, close, reload }: Entry & 
       paymentMethod: receipt?.method ?? method as PlatformMethod,
     };
     const change: InvoiceChange = operation === "pay"
-      ? { operation, ...payment, paidAt: receipt?.date ?? date, reversalId: receipt?.reversalId }
+      ? { operation, ...payment, paidAt: receipt?.date ?? date, reversalId: receipt?.reversalId,
+        ...(bank && { bankEvidenceVerified: true as const, currency: "ILS" as const }) }
       : operation === "refund" ? { operation, ...payment, refundedAt: date, confirmed: true, reason: reason.trim() }
         : { operation, revision, reason: reason.trim() };
     return api.platform.changeInvoice(row.id, change);
   }, close);
   const stale = ["revision", "invoiceId", "periodStart", "reversalId", "amount"].includes(failedField(save.error) ?? "");
   const locked = save.isPending || save.interrupted || stale;
-  const validPayment = !!receipt || !!(validDay(date) && firstDay && date >= firstDay && date <= row.asOf && method && reference.trim());
+  const hiddenCharacters = !!bank && /\p{C}/u.test(reference.trim());
+  const validPayment = linkBank ? !!bank && !!reference.trim() && !hiddenCharacters
+    : !!receipt || !!(validDay(date) && firstDay && date >= firstDay && date <= row.asOf && method && reference.trim());
   const ready = !save.isPending && !stale && (!transfer || (confirmed && validPayment)) && (operation === "pay" || !!reason.trim());
   return <form data-testid="entry-form" className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5"
     onSubmit={event => { event.preventDefault(); if (ready) save.mutate(); }}>
@@ -63,6 +70,9 @@ export function InvoiceEntry({ row, tenant, operation, close, reload }: Entry & 
       <bdi className="num text-xl font-semibold">{amount(row.amount, row.currency)}</bdi>
     </div>
     <p className="text-sm">{text(description)}</p>
+    {imported && <p data-testid="legacy-transfer-warning" className="rounded-lg bg-muted p-3 text-sm font-medium">
+      {text(row.events[0].method === "bank" ? "legacyBankWarning" : "legacyNoLink")}
+    </p>}
     {row.paidAt && operation !== "pay" && <p className="text-sm text-muted-foreground">
       {text("paymentDate")} · {day(row.paidAt)} {row.paymentReference && <bdi> · {row.paymentReference}</bdi>}
     </p>}
@@ -76,7 +86,11 @@ export function InvoiceEntry({ row, tenant, operation, close, reload }: Entry & 
         <div>{day(prior.date)} · {text(prior.method)} · <bdi>{prior.reference}</bdi></div>
         {restore && <p className="mt-1 text-muted-foreground">{text("priorPaymentHint")}</p>}
       </div>}
-      {transfer && !receipt && <>
+      {bank && <div className="space-y-1 rounded-lg bg-muted p-3 text-sm">
+        <p>{text("oldInvoice")} · <bdi dir="ltr">{bank.originalNumber}</bdi></p>
+        <p>{text(bank.method)} · <time dateTime={bank.date}><bdi>{day(bank.date)}</bdi></time></p>
+      </div>}
+      {transfer && !receipt &&
         <div className="grid gap-4 sm:grid-cols-2">
           <Choice id="entryMethod" label={text(isRefund ? "refundMethod" : "method")} required value={method}
             onChange={e => setMethod(e.target.value as PlatformMethod)}>
@@ -86,21 +100,22 @@ export function InvoiceEntry({ row, tenant, operation, close, reload }: Entry & 
           <Field type="date" id="entryDate" label={text(isRefund ? "refundDate" : "paymentDate")} required
             min={firstDay ?? undefined} max={row.asOf} value={date} onChange={e => setDate(e.target.value)}
             hint={!validDay(date) || !firstDay || date < firstDay || date > row.asOf ? text(isRefund ? "invalidRefundDate" : "invalidPaymentDate") : undefined} />
-        </div>
-        <Field id="entryReference" label={text("reference")} value={reference} required maxLength={120}
-          onChange={e => setReference(e.target.value)} />
-      </>}
+        </div>}
+      {transfer && (!receipt || bank) && <Field id="entryReference" label={text(bank ? "bankReference" : "reference")}
+        value={reference} required maxLength={120} aria-invalid={hiddenCharacters}
+        hint={hiddenCharacters ? text("retypeBankReference") : undefined}
+        onChange={e => { setReference(e.target.value); if (bank) setConfirmed(false); }} />}
       {operation !== "pay" && <Field id="entryReason" required maxLength={500} label={text("reason")}
         value={reason} onChange={e => setReason(e.target.value)} />}
       {transfer && <Label htmlFor="entryConfirmed" className="flex min-h-11 cursor-pointer items-center gap-3">
-        <input id="entryConfirmed" required type="checkbox" className="size-5 shrink-0 accent-primary" checked={confirmed}
+        <input id="entryConfirmed" required type="checkbox" disabled={!!bank && !validPayment} className="size-5 shrink-0 accent-primary" checked={confirmed}
           onChange={e => setConfirmed(e.target.checked)} />
-        {text(isRefund ? "returnedAll" : "receivedAll")}
+        {text(bank ? "confirmBankEvidence" : isRefund ? "returnedAll" : "receivedAll")}
       </Label>}
     </fieldset>
     <SaveError error={save.error} reload={stale ? reload : undefined} labels={{
       paidAt: "invalidPaymentDate", refundedAt: "invalidRefundDate", periodStart: "periodOverlap", paymentReference: "paymentRefUsed",
-      revision: "pastInvoice", invoiceId: "pastInvoice", amount: "pastInvoice", reversalId: "paymentLink",
+      revision: "pastInvoice", invoiceId: "pastInvoice", amount: "pastInvoice", reversalId: "paymentLink", bankEvidenceVerified: "bankEvidenceHint",
     }} />
     <div className="flex flex-wrap gap-2">
       <Button data-testid="confirm-entry" type="submit" disabled={!ready} variant={operation === "pay" ? "default" : "destructive"}

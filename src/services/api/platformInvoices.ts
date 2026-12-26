@@ -35,8 +35,18 @@ function priorPayment(invoice: InvoiceDetails): InvoiceDetails["priorPayment"] {
   const reversal = source.events[source.events.length - (source.status === "void" ? 2 : 1)];
   if (reversal?.kind !== "payment_reversed") return null;
   const payment = source.events.find(e => e.kind === "payment" && e.id === reversal.relatedPaymentId);
-  if (!payment?.reference || !payment.method || payment.amount !== invoice.amount || payment.currency !== invoice.currency) return null;
-  return { reversalId: reversal.id, date: payment.date, method: payment.method as PlatformMethod, reference: payment.reference };
+  if (!payment?.method || payment.amount !== invoice.amount || payment.currency !== invoice.currency) return null;
+  const prior = { reversalId: reversal.id, date: payment.date };
+  if (payment.reference?.trim()) {
+    return { ...prior, method: payment.method as PlatformMethod, reference: payment.reference };
+  }
+  if (invoice.revision !== 1 || invoice.termsVersion == null || source.id !== invoice.replacesInvoiceId ||
+    source.status !== "void" || source.revision !== 3 || source.termsVersion != null || source.events[0] !== payment ||
+    source.amount !== invoice.amount || source.currency !== invoice.currency || payment.currency !== "ILS" ||
+    payment.actorAdminId !== null || payment.relatedPaymentId != null || payment.method !== "bank" || payment.reference != null ||
+    !validDay(payment.date) || payment.date < source.issueDate || payment.date > storeDay(undefined, payment.recordedAt) ||
+    payment.date > storeDay() || reversal.date !== payment.date || reversal.amount !== payment.amount || reversal.currency !== payment.currency) return null;
+  return { ...prior, method: "bank", reference: null, requiresBankEvidence: true, originalNumber: source.invoiceNumber };
 }
 
 function details(invoice: InvoiceDetails) {
@@ -120,9 +130,17 @@ async function changeInvoice(id: string, input: InvoiceChange) {
   if (input.operation === "pay") {
     if (!outstanding(invoice)) invalid("invoiceId");
     if (needsInvoiceReview(invoice)) invalid("periodStart");
+    if (input.currency !== undefined && input.currency !== invoice.currency) invalid("currency");
     const prior = before.priorPayment;
-    if (input.reversalId && (!prior || prior.reversalId !== input.reversalId || input.paidAt !== prior.date ||
-      input.paymentMethod !== prior.method || input.paymentReference.trim() !== prior.reference)) invalid("reversalId");
+    if (input.reversalId || input.bankEvidenceVerified !== undefined) {
+      if (!prior || prior.reversalId !== input.reversalId || input.paidAt !== prior.date || input.paymentMethod !== prior.method ||
+        (prior.reference !== null && input.paymentReference.trim() !== prior.reference)) invalid("reversalId");
+      if (prior.requiresBankEvidence !== input.bankEvidenceVerified) invalid("bankEvidenceVerified");
+      if (prior.requiresBankEvidence && (input.paymentReference.trim().length > 120 || /\p{C}/u.test(input.paymentReference.trim()))) invalid("paymentReference");
+      if (prior.requiresBankEvidence && platformInvoices.some(row => row.tenantId === invoice.tenantId &&
+        row.events.some(e => (e.kind === "payment" || e.kind === "refund") && e.method === "bank" &&
+          e.reference?.trim().toLowerCase() === input.paymentReference.trim().toLowerCase()))) invalid("paymentReference");
+    }
     if (!validDay(input.paidAt) || (!input.reversalId && input.paidAt < invoice.issueDate) || input.paidAt > today) invalid("paidAt");
     if (input.paymentMethod === "bank" && platformInvoices.some(row => row.tenantId === invoice.tenantId &&
       ["paid", "refunded"].includes(row.status) && row.paymentMethod === "bank" &&
@@ -153,7 +171,10 @@ async function changeInvoice(id: string, input: InvoiceChange) {
   }
   invoice.revision++;
   const verbs = { pay: "invoice.paid", void: "invoice.voided", refund: "invoice.refunded", "reverse-payment": "invoice.payment_reversed" } as const;
-  appendAuditLog({ action: verbs[input.operation], targetId: id, targetType: "invoice", tenantId: invoice.tenantId, before, after: invoice, reason });
+  const after = input.operation === "pay" && input.bankEvidenceVerified
+    ? { ...invoice, eventId: invoice.events[invoice.events.length - 1].id, reasonCode: "verified_legacy_bank_transfer" }
+    : invoice;
+  appendAuditLog({ action: verbs[input.operation], targetId: id, targetType: "invoice", tenantId: invoice.tenantId, before, after, reason });
   return ok(details(invoice));
 }
 

@@ -3,6 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { capture, platform } from "./platform";
 import { shop } from "./shop";
 import { accessibilityFailures } from "./accessibility";
+import { openFixture } from "./fixture";
+import { addDays } from "../src/utils/storeTime";
 
 const form = (page: Page) => page.getByTestId("issue-bill");
 const issue = (page: Page) => page.getByTestId("confirm-issue");
@@ -321,3 +323,120 @@ test("returning to a company reads renewed terms before starting its draft and k
   await refreshed;
   await expect(page.locator("#billNote")).toHaveValue("Keep this draft");
 });
+
+// Insert only the post-import rows for this new synthetic shop in the guarded local fixture.
+function importedBankReceipt(baseURL: string | undefined, tenantId: string, code: string, subscriptionId: string, day: string) {
+  expect(code).toMatch(/^shop-[a-f0-9]{8}-[a-f0-9]$/);
+  const id = () => "0" + crypto.randomUUID().replaceAll("-", "").slice(0, 25);
+  const invoice = id();
+  const db = openFixture(baseURL);
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const inserted = db.prepare(`
+      INSERT INTO platform_invoices (id, tenant_id, subscription_id, invoice_number, amount, currency,
+        period_start, period_end, issued_at, due_date, status, paid_at, payment_method,
+        service_from, service_until, due_on, created_at, updated_at)
+      SELECT :invoice, t.id, s.id, :number, 99, 'ILS', :day, :end, :day, :end, 'paid', :paid, 'bank',
+        :day, :end, :end, :day, :paid
+      FROM tenants t JOIN platform_subscriptions s ON t.id = s.tenant_id
+      WHERE t.id = :tenant AND t.company_code = :code AND t.owner_email = :email
+        AND s.id = :sub AND s.status = 'active' AND s.currency = 'ILS' AND s.rate = 99
+    `).run({ ":invoice": invoice, ":number": "OLD-" + code, ":tenant": tenantId, ":code": code,
+      ":email": code + "@example.test", ":sub": subscriptionId, ":day": day, ":end": addDays(day, 1), ":paid": day + " 09:00:00" });
+    expect(inserted.changes).toBe(1);
+    db.prepare(`INSERT INTO platform_invoice_events
+      (id, invoice_id, revision, kind, amount, currency, effective_date, recorded_at, payment_method)
+      VALUES (?, ?, 1, 'payment', 99, 'ILS', ?, ?, 'bank')`).run(id(), invoice, day, day + " 09:00:00");
+    db.exec("COMMIT");
+  } finally { db.close(); }
+  return invoice;
+}
+
+for (const locale of ["ar", "en"] as const) {
+  test("a billing admin links bank evidence to an imported payment across months · " + locale, async ({ page, request, baseURL }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize({ width: ar ? 360 : 1280, height: 800 });
+    const { tenant } = await shop(request, "blank", "pro");
+    const { get } = await platform(page, request, "/invoices", locale);
+    const sub = await get("/tenants/" + tenant.id + "/subscription");
+    const before = await get("/overview");
+    const day = addDays(before.periodStart, -1);
+    const id = importedBankReceipt(baseURL, tenant.id, tenant.companyCode, sub.id, day);
+    const source = () => get("/invoices/" + id);
+    const original = (await source()).events[0];
+    expect(original).toMatchObject({ kind: "payment", date: day, method: "bank", actorAdminId: null, reference: null });
+    await page.goto("/admin/invoices?invoice=" + id);
+    await page.getByTestId("bill-reverse-payment").click();
+    const warning = page.getByTestId("legacy-transfer-warning");
+    await expect(warning).toContainText(ar ? "كشف البنك" : "bank statement");
+    await expect(confirm(page)).toBeDisabled();
+    await capture(page, "legacy-bank-warning-" + locale);
+    await page.locator("#entryReason").fill(ar ? "تصحيح فترة الخدمة" : "Wrong service period");
+    await confirm(page).click();
+    await page.getByTestId("bill-replace").click();
+    await page.locator("#serviceStart").fill(sub.periodStart);
+    await page.locator("#serviceEnd").fill(sub.periodEnd);
+    await page.locator("#dueDate").fill(before.asOf);
+    await page.locator("#correctionReason").fill(ar ? "الفترة المتفق عليها" : "Agreed service dates");
+    await issue(page).click();
+    const action = page.getByTestId("bill-link-bank");
+    await expect(action).toHaveText(ar ? "ربط الحوالة الأصلية" : "Link original transfer");
+    const prior = await source();
+    expect(prior).toMatchObject({ status: "void", paymentReference: null });
+    const read = () => get("/invoices/" + prior.replacedById);
+    expect(await read()).toMatchObject({ status: "issued", paidAt: null, paymentReference: null,
+      priorPayment: { reference: null, requiresBankEvidence: true, date: day, reversalId: prior.events[1].id } });
+    await expect(page.getByTestId("bill-pay")).toHaveText(ar ? "تسجيل دفعة جديدة" : "Record a new payment");
+    await page.getByTestId("bill-pay").click();
+    await expect(page.locator("#entryDate")).toHaveAttribute("min", before.asOf);
+    await page.getByRole("button", { name: ar ? "إلغاء" : "Cancel", exact: true }).click();
+    await action.click();
+    const entry = page.getByTestId("entry-form");
+    await expect(entry).toContainText(prior.invoiceNumber);
+    await expect(entry.locator("time")).toHaveAttribute("datetime", day);
+    await expect(entry.locator("#entryDate, #entryMethod, #restorePayment")).toHaveCount(0);
+    const reference = page.locator("#entryReference");
+    const check = page.locator("#entryConfirmed");
+    await expect(reference).toHaveValue("");
+    await expect(check).not.toBeChecked();
+    await expect(confirm(page)).toBeDisabled();
+    const evidence = "TR-" + tenant.companyCode;
+    await reference.fill("\u200B");
+    await expect(check).toBeDisabled();
+    await reference.fill(evidence + "-typo");
+    await expect(confirm(page)).toBeDisabled();
+    await check.check();
+    await reference.fill(evidence);
+    await expect(check).not.toBeChecked();
+    await expect(confirm(page)).toBeDisabled();
+    await page.getByRole("button", { name: ar ? "English" : "العربية" }).click();
+    await expect(page.locator("html")).toHaveAttribute("dir", ar ? "ltr" : "rtl");
+    await expect(reference).toHaveValue(evidence);
+    await page.getByRole("button", { name: ar ? "العربية" : "English" }).click();
+    await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+    await check.check();
+    await capture(page, "legacy-bank-link-" + locale);
+    expect(await accessibilityFailures(page)).toEqual([]);
+    const keys = await lostReply(page, "invoices/*/pay");
+    await confirm(page).click();
+    await expect(entry.getByRole("alert")).toBeVisible();
+    await expect(reference).toBeDisabled();
+    await confirm(page).click();
+    await expect(page.getByTestId("bill-history")).toContainText(evidence);
+    expectRetry(keys);
+    const result = await read();
+    expect(result).toMatchObject({ status: "paid", paidAt: day, amount: 99, paymentMethod: "bank", paymentReference: evidence });
+    expect(result.events).toHaveLength(2);
+    expect(result.events[1]).toMatchObject({ kind: "payment", date: day, relatedPaymentId: prior.events[1].id, reference: evidence });
+    expect((await source()).events[0]).toEqual(original);
+    const logs = await get("/audit-logs?action=invoice.paid&targetId=" + result.id);
+    expect(logs).toHaveLength(1);
+    expect(logs[0].after).toMatchObject({ reasonCode: "verified_legacy_bank_transfer", eventId: result.events[1].id });
+    expect(JSON.stringify(logs)).not.toContain(evidence);
+    expect((await get("/overview")).collected).toBe(before.collected);
+    await page.goto("/admin/audit?tenant=" + tenant.id + "&action=invoice.paid");
+    const feed = page.getByTestId("activity-list");
+    await expect(feed).toContainText(ar ? "تم التحقق من الحوالة الأصلية" : "Original bank transfer verified");
+    await expect(feed).not.toContainText(evidence);
+  });
+}

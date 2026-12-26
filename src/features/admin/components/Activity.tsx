@@ -37,6 +37,8 @@ function Item({ row, company }: { row: PlatformAuditLog; company?: Tenant }) {
       <span className="text-muted-foreground">{text("actor")} · <bdi>{row.actorName || row.actorAdminId || "—"}</bdi></span>
     </div>
     {row.reason && <p className="pt-1 text-sm">{text("reason")} · <bdi>{row.reason}</bdi></p>}
+    {row.action === "invoice.paid" && row.after?.reasonCode === "verified_legacy_bank_transfer" &&
+      <p className="text-sm">{text("bankEvidenceLinked")}</p>}
     {row.after?.contactChanged === true && <p className="text-sm">{text("contactChanged")}</p>}
     <ActivityChanges row={row} />
   </li>;

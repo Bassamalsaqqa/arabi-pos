@@ -375,11 +375,164 @@ class PlatformInvoiceTest extends TestCase
         foreach ([['reversalId' => $first], ['paidAt' => '2028-02-01'], ['paymentMethod' => 'cash'], ['paymentReference' => 'OTHER']] as $index => $bad) {
             $this->pay($replacement, ['reversalId' => $reversal, ...$bad], 'mismatch-'.$index)->assertUnprocessable();
         }
+        $this->pay($replacement, ['reversalId' => $reversal, 'bankEvidenceVerified' => true, 'paymentReference' => 'OTHER'], 'replace-known')->assertUnprocessable();
         $this->pay($replacement, ['reversalId' => $reversal], 'restore')->assertOk()
             ->assertJsonPath('data.paidAt', '2028-01-31')->assertJsonPath('data.events.1.relatedPaymentId', $reversal);
         $this->pay($replacement, ['reversalId' => $reversal], 'restore')->assertOk();
         $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.issued', 99)->assertJsonPath('data.collected', 0);
         $this->assertSame(2, PlatformInvoiceEvent::where('kind', 'payment')->whereDate('effective_date', '2028-01-31')->count());
         $this->assertSame(1, PlatformInvoiceEvent::where('kind', 'payment_reversed')->whereDate('effective_date', '2028-01-31')->count());
+    }
+
+    private function importReceipt(string $method = 'bank', string $paid = '2028-01-31 07:30:00'): PlatformInvoice
+    {
+        $invoice = PlatformInvoice::create([
+            'tenant_id' => $this->shop->id, 'subscription_id' => $this->terms->id, 'invoice_number' => 'LEGACY-'.$this->shop->id,
+            'amount' => '99.00', 'currency' => 'ILS', 'issued_at' => '2028-01-30 09:00:00', 'status' => 'paid',
+            'period_start' => '2028-01-30', 'period_end' => '2028-02-29', 'due_date' => '2028-02-05',
+            'service_from' => '2028-01-30', 'service_until' => '2028-02-29', 'due_on' => '2028-02-05',
+            'paid_at' => $paid, 'payment_method' => $method,
+        ]);
+        $migration = require database_path('migrations/2026_12_20_170300_preserve_platform_terms_and_collections.php');
+        $migration->importCollections();
+
+        return $invoice->refresh();
+    }
+
+    private function correctReceipt(PlatformInvoice $source, array $changes = []): array
+    {
+        $reverse = $this->write('undo-'.$source->id, "invoices/{$source->id}/reverse-payment",
+            ['revision' => 1, 'reason' => 'Wrong service period'])->assertOk()->json('data');
+        $replacement = $this->invoice(['replacesInvoiceId' => $source->id, 'replacesRevision' => $reverse['revision'],
+            'correctionReason' => 'Start on the agreed day', ...$changes], 'replace-'.$source->id)->assertCreated()->json('data');
+
+        return [$replacement, $reverse['events'][1]['id']];
+    }
+
+    public function test_imported_bank_receipt_requires_verification_and_replays_once_in_the_original_month(): void
+    {
+        $source = $this->importReceipt();
+        $original = $source->events()->sole();
+        $this->assertNull($original->reference);
+        $this->assertNull($original->platform_admin_id);
+        $overview = fn () => $this->withToken($this->token)->getJson(self::API.'overview')->assertOk();
+        $overview()->assertJsonPath('data.collected', 99);
+
+        // It is already February in Hebron.
+        $this->travelTo(CarbonImmutable::parse('2028-01-31 22:30:00 UTC'));
+        [$next, $reversal] = $this->correctReceipt($source);
+        $this->assertSame('issued', $next['status']);
+        $this->assertSame('2028-02-01', $next['issueDate']);
+        $this->assertNull($next['paidAt']);
+        $this->assertSame($reversal, $next['priorPayment']['reversalId']);
+        $this->assertTrue($next['priorPayment']['requiresBankEvidence']);
+        $this->assertNull($next['priorPayment']['reference']);
+        $this->assertSame($source->invoice_number, $next['priorPayment']['originalNumber']);
+        $this->assertSame('2028-01-31', $next['priorPayment']['date']);
+        $this->assertSame('bank', $next['priorPayment']['method']);
+        $history = $source->events()->get()->toArray();
+        $this->assertSame(['payment', 'payment_reversed', 'void'], array_column($history, 'kind'));
+        $this->assertSame($original->id, $history[1]['related_payment_id']);
+        $this->assertSame('void', $source->fresh()->status);
+        $this->travelTo(CarbonImmutable::parse('2028-01-31 10:00:00 UTC'));
+        $overview()->assertJsonPath('data.collected', 0);
+        $this->travelTo(CarbonImmutable::parse('2028-01-31 22:30:00 UTC'));
+
+        $id = $next['id'];
+        $link = ['reversalId' => $reversal, 'bankEvidenceVerified' => true];
+        $this->pay($id)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['paidAt']]]);
+        $this->pay($id, ['reversalId' => $reversal])->assertUnprocessable();
+        $this->pay($id, ['bankEvidenceVerified' => true, 'paidAt' => '2028-02-01'])->assertUnprocessable();
+        foreach ([
+            ['bankEvidenceVerified' => false], ['paymentReference' => '   '], ['paymentReference' => "\u{200B}"], ['paidAt' => '2028-02-01'],
+            ['paidAt' => '2028-01-30'], ['paymentMethod' => 'cash'], ['currency' => 'USD'],
+            ['amount' => '98.99'], ['reversalId' => $original->id], ['revision' => 2],
+        ] as $index => $invalid) {
+            $this->pay($id, $invalid + $link, 'invalid-evidence-'.$index)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('platform_invoice_events', 4);
+        $this->assertDatabaseMissing('platform_audit_logs', ['action' => 'invoice.paid']);
+        $posted = $this->pay($id, $link, 'verified')->assertOk()->assertJsonPath('data.status', 'paid')
+            ->assertJsonPath('data.paidAt', '2028-01-31')->assertJsonPath('data.events.1.relatedPaymentId', $reversal)
+            ->assertJsonPath('data.events.1.reference', 'BANK-2028-12')->assertJsonPath('data.events.1.method', 'bank')
+            ->assertJsonPath('data.events.1.actorAdminId', PlatformAdmin::sole()->id)->json('data.events.1.id');
+        $this->pay($id, $link, 'verified')->assertOk()->assertJsonPath('data.events.1.id', $posted);
+        $this->pay($id, ['paymentReference' => 'changed'] + $link, 'verified')->assertUnprocessable();
+        $this->pay($id, $link, 'second-tab')->assertUnprocessable();
+        $this->assertDatabaseCount('platform_invoice_events', 5);
+        $this->assertSame($history, $source->events()->get()->toArray());
+        $this->assertSame($original->toArray(), $original->fresh()->toArray());
+        $audit = $this->getJson(self::API.'audit-logs?action=invoice.paid&targetId='.$id)->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.after.eventId', $posted)
+            ->assertJsonPath('data.0.after.reasonCode', 'verified_legacy_bank_transfer')
+            ->assertJsonPath('data.0.after.paidAt', '2028-01-31')->assertJsonPath('data.0.before.status', 'issued');
+        $this->assertStringNotContainsString('BANK-2028-12', $audit->getContent());
+        $overview()->assertJsonPath('data.collected', 0)->assertJsonPath('data.issued', 99);
+        $this->travelTo(CarbonImmutable::parse('2028-01-31 10:00:00 UTC'));
+        $overview()->assertJsonPath('data.collected', 99);
+    }
+
+    public function test_reversed_import_does_not_override_terms_or_retired_plan_checks(): void
+    {
+        $source = $this->importReceipt();
+        $this->write('undo-import', "invoices/{$source->id}/reverse-payment", ['revision' => 1, 'reason' => 'Fix period'])->assertOk();
+        $replace = ['replacesInvoiceId' => $source->id, 'replacesRevision' => 2, 'correctionReason' => 'Correct dates'];
+        $this->invoice(['termsVersion' => 2] + $replace, 'stale')->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['termsVersion']]]);
+        PlatformPlan::findOrFail('plan_pro')->update(['active' => false]);
+        $this->invoice($replace, 'retired')->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['planId']]]);
+        $this->assertSame('issued', $source->fresh()->status);
+        $this->assertDatabaseCount('platform_invoices', 1);
+        $this->assertDatabaseCount('platform_invoice_events', 2);
+    }
+
+    public function test_imported_evidence_cannot_be_moved_between_companies_or_reuse_another_transfer(): void
+    {
+        [$first, $foreign] = $this->correctReceipt($this->importReceipt());
+        $this->shop = $this->company('basic');
+        $this->terms = app(PlatformBillingService::class)->initialSubscription($this->shop);
+        $terms = ['rate' => 49, 'overrideReason' => 'Agreed same total'];
+        [$next, $reversal] = $this->correctReceipt($this->importReceipt(), $terms);
+        $verified = ['bankEvidenceVerified' => true];
+        $this->pay($next['id'], ['reversalId' => $foreign] + $verified)->assertUnprocessable();
+        $this->pay($first['id'], ['reversalId' => $reversal] + $verified)->assertUnprocessable();
+        $another = $this->invoice(['periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31'] + $terms, 'other-month')
+            ->assertCreated()->json('data.id');
+        $link = $verified + ['reversalId' => $reversal];
+        $this->pay($another, $link, 'unrelated')->assertUnprocessable();
+        $this->pay($another, ['paymentReference' => ' bank-2028-12 '], 'taken')->assertOk();
+        $this->pay($next['id'], $link, 'duplicate')->assertUnprocessable();
+        $this->write('undo-taken', "invoices/{$another}/reverse-payment", ['revision' => 2, 'reason' => 'Wrong account'])->assertOk();
+        $this->pay($next['id'], $link, 'historical-duplicate')->assertUnprocessable();
+        $this->pay($next['id'], ['paymentReference' => 'NEW-TRANSFER'] + $link, 'new')->assertOk();
+        $this->pay($another, ['revision' => 3, 'paymentReference' => 'new-transfer'], 'again')->assertUnprocessable();
+        $this->assertSame('issued', PlatformInvoice::findOrFail($first['id'])->status);
+        $this->assertSame(1, PlatformInvoiceEvent::where('related_payment_id', $reversal)->count());
+    }
+
+    public function test_imported_evidence_does_not_authorize_a_lower_replacement_or_a_guess_at_the_payment_method(): void
+    {
+        [$discounted, $reversal] = $this->correctReceipt($this->importReceipt(), ['amount' => '98.99', 'overrideReason' => 'Credit']);
+        $this->assertNull($discounted['priorPayment']);
+        $this->pay($discounted['id'], ['amount' => '98.99', 'reversalId' => $reversal, 'bankEvidenceVerified' => true])->assertUnprocessable();
+        $this->shop = $this->company('basic');
+        $this->terms = app(PlatformBillingService::class)->initialSubscription($this->shop);
+        [$cash, $reversal] = $this->correctReceipt($this->importReceipt('cash'), ['rate' => 49, 'overrideReason' => 'Agreed rate']);
+        $this->assertNull($cash['priorPayment']);
+        $this->pay($cash['id'], ['reversalId' => $reversal, 'bankEvidenceVerified' => true])->assertUnprocessable();
+    }
+
+    public function test_unconfirmed_legacy_day_and_non_billing_sessions_never_permit_a_bank_evidence_link(): void
+    {
+        [$review, $removed] = $this->correctReceipt($this->importReceipt('bank', '2028-01-29'));
+        $this->assertNull($review['priorPayment']);
+        $this->pay($review['id'], ['reversalId' => $removed, 'bankEvidenceVerified' => true, 'paidAt' => '2028-01-29'])->assertUnprocessable();
+        $this->shop = $this->company('basic');
+        $this->terms = app(PlatformBillingService::class)->initialSubscription($this->shop);
+        [$next, $reversal] = $this->correctReceipt($this->importReceipt(), ['rate' => 49, 'overrideReason' => 'Agreed rate']);
+        $this->token = PlatformAdmin::sole()->createToken('read', ['admin.tenants.manage'])->plainTextToken;
+        Auth::forgetGuards();
+        $this->pay($next['id'], ['reversalId' => $reversal, 'bankEvidenceVerified' => true])->assertForbidden();
+        $this->assertDatabaseMissing('platform_audit_logs', ['action' => 'invoice.paid']);
     }
 }

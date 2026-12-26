@@ -93,7 +93,8 @@ final class PlatformInvoiceController extends Controller
     {
         abort_unless($request->user()->tokenCan('admin.billing.manage'), 403);
         $rules = match ($operation) {
-            'pay' => [...self::PAYMENT, 'paidAt' => ['required', 'date_format:Y-m-d'], 'reversalId' => ['sometimes', 'ulid']],
+            'pay' => [...self::PAYMENT, 'paidAt' => ['required', 'date_format:Y-m-d'], 'reversalId' => ['required_with:bankEvidenceVerified', 'ulid'],
+                'bankEvidenceVerified' => ['sometimes', 'accepted'], 'currency' => ['sometimes', 'in:ILS']],
             'refund' => [...self::PAYMENT, 'reason' => self::REASON, 'confirmed' => ['required', 'accepted'],
                 'refundedAt' => ['required', 'date_format:Y-m-d']],
             'void', 'reverse-payment' => ['reason' => self::REASON],
@@ -106,14 +107,20 @@ final class PlatformInvoiceController extends Controller
             $data = $request->validate($rules + ['revision' => ['required', 'integer', 'min:1']]);
             $invoice = $ledger->lock($invoiceId, (int) $data['revision']);
             $before = $this->summary($invoice);
-            match ($operation) {
+            $payment = match ($operation) {
                 'pay' => $ledger->pay($actor, $invoice, $data),
                 'void' => $ledger->void($actor, $invoice, $data['reason']),
                 'refund', 'reverse-payment' => $ledger->reverse($actor, $invoice, $data, $operation === 'refund'),
             };
 
+            $after = $this->summary($invoice);
+            if ($operation === 'pay' && isset($data['bankEvidenceVerified'])) {
+                // Link the audited verification to the immutable posting. Keep bank references out of the activity feed.
+                $after += ['eventId' => $payment->id, 'reasonCode' => 'verified_legacy_bank_transfer'];
+            }
+
             return ['target' => $invoice->id, 'tenant' => $invoice->tenant_id, 'before' => $before,
-                'after' => $this->summary($invoice), 'reason' => $data['reason'] ?? null];
+                'after' => $after, 'reason' => $data['reason'] ?? null];
         }, requireKey: true);
 
         return $this->detail($action->target_id);
