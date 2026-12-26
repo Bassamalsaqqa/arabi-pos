@@ -364,6 +364,42 @@ class PlatformLifecycleTest extends TestCase
         $this->assertDatabaseCount('platform_invoice_events', 0);
     }
 
+    public function test_a_retired_plan_keeps_its_access_cutoff_but_only_a_real_deadline_delays_renewal(): void
+    {
+        $this->legacyPeriod();
+        $this->travelTo(CarbonImmutable::parse('2027-07-30 07:00 UTC'));
+        $plan = PlatformPlan::findOrFail('plan_pro');
+        $read = fn () => $this->withToken($this->token)->getJson(self::ROOT.'tenants/'.$this->tenant->id.'/subscription')->assertOk();
+        $terms = ['planId' => 'plan_basic', 'planRevision' => 1, 'billingInterval' => 'monthly', 'rate' => 49];
+        $today = ['expectedPeriodStart' => '2027-07-30', 'expectedPeriodEnd' => '2027-08-30', 'expectedEarly' => false];
+
+        $plan->update(['active' => false]);
+        $unmarked = $read();
+        $this->change('renew', $terms + $today, 'unmarked')->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['planId']]]);
+        $plan->update(['active' => true]);
+        $this->snapshotManualAccess();
+        $this->assertTrue($this->sub->fresh()->legacy_manual_access);
+        $plan->update(['active' => false]);
+        $marked = $read()->assertJsonPath('data.access.reason', 'renewal')
+            ->assertJsonPath('data.access.endsAt', $this->sub->current_period_ends_at->toISOString())
+            ->assertJsonMissingPath('data.legacy_manual_access')->assertJsonMissingPath('data.legacyManualAccess');
+        $this->assertFalse(PlanEntitlements::onlineMenu($this->tenant->fresh()));
+        $this->change('change-plan', $terms)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['servicePeriod']]]);
+        $this->change('renew', $this->paid() + $today, 'retired')->assertUnprocessable();
+        $this->change('renew', $terms + ['expectedEarly' => true] + $today, 'stale')->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['expectedPeriodStart']]]);
+        $this->assertDatabaseCount('platform_audit_logs', 0);
+        $this->change('renew', $terms + $today)->assertOk()->assertJsonPath('data.planId', 'plan_basic')
+            ->assertJsonPath('data.periodStart', '2027-07-30')->assertJsonPath('data.renewalPeriodEnd', '2027-08-30')
+            ->assertJsonPath('data.access.mode', 'full')->assertJsonPath('data.rate', 49);
+        $unmarked->assertJsonPath('data.renewalPeriodEnd', '2027-07-31');
+        $marked->assertJsonStructure(['data' => ['renewalPeriodEnd']])->assertJsonPath('data.renewalPeriodEnd', null);
+        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+        $this->assertDatabaseCount('platform_invoices', 0);
+        $this->assertDatabaseCount('platform_invoice_events', 0);
+    }
+
     public function test_manual_access_never_masks_an_explicit_restriction_or_a_missing_managed_row(): void
     {
         $this->legacyPeriod();

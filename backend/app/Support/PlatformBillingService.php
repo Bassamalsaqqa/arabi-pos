@@ -132,7 +132,7 @@ class PlatformBillingService
             // Evaluate the existing assignment before applying the newly confirmed plan.
             $early = $sub && in_array($sub->status, ['active', 'past_due'], true)
                 && ! $sub->cancelled_at && $sub->current_period_ends_at->gt($now)
-                && ! SubscriptionAccess::hasManualAccess($tenant, $sub, $now);
+                && ! SubscriptionAccess::hasAutomaticPeriod($tenant, $sub, $now);
             if ($early && ($sub->plan_id !== $plan->id || $sub->billing_interval !== $interval
                 || $sub->rate === null || Money::cents($sub->rate) !== Money::cents($rate) || $sub->currency !== $plan->currency)) {
                 $this->invalid('planId', 'Renew with the same terms or confirm an immediate plan change separately.');

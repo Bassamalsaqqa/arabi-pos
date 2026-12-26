@@ -11,7 +11,7 @@ import { invoiceQuery } from "../queries";
 import { usePlatform } from "../usePlatform";
 import { Back, Pair } from "./Fields";
 import { InvoiceEntry, type Entry } from "./InvoiceEntry";
-import { InvoiceStatus } from "./InvoiceList";
+import { InvoiceAction, InvoiceStatus } from "./InvoiceList";
 
 const events = {
   issued: "eventIssue", payment: "eventPay", refund: "eventRefund", void: "eventVoid",
@@ -87,9 +87,11 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
                 onClick={() => start("pay", true)}>{text("linkBank")}</Button>}
               {open && !needsReview && <Button data-testid="bill-pay" variant={canLinkBank ? "outline" : "default"}
                 disabled={refreshing || error} onClick={() => start("pay")}>{text(canLinkBank ? "newPayment" : "payBill")}</Button>}
-              {open && <Button asChild variant="outline"><Link data-testid="bill-replace" to={"/admin/invoices?replace=" + row.id}>
-                {text("replaceBill")}
-              </Link></Button>}
+              {open && <InvoiceAction tenantId={row.tenantId}>
+                <Button asChild variant="outline"><Link data-testid="bill-replace" to={"/admin/invoices?replace=" + row.id}>
+                  {text("replaceBill")}
+                </Link></Button>
+              </InvoiceAction>}
               {(open || row.status === "draft") && <Button variant="ghost" data-testid="bill-void" className="text-destructive"
                 disabled={refreshing || error} onClick={() => start("void")}>{text("voidBill")}</Button>}
               {paid && !row.collectionReview && <Button data-testid="bill-refund" variant="outline" disabled={refreshing || error}

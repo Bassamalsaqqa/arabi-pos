@@ -1,6 +1,6 @@
 import type { PlatformInvoice } from "@/types";
 import type { InvoiceChange, InvoiceDetails, InvoiceEvent, InvoiceInput, PlatformMethod } from "@/types/platform";
-import { anniversary, needsInvoiceReview, serviceQuote, validDay } from "@/utils/billing";
+import { anniversary, needsInvoiceReview, serviceQuote, subscriptionPaused, validDay } from "@/utils/billing";
 import { readMoney } from "@/utils/numbers";
 import { cloneApiState } from "@/utils/runtime";
 import { storeDay } from "@/utils/storeTime";
@@ -71,7 +71,7 @@ const record = (id: string) => platformInvoices.find(v => v.id === id) ?? invali
 async function createInvoice(input: InvoiceInput) {
   const tenant = tenants.find(t => t.id === input.tenantId);
   const sub = subscriptions.find(s => s.id === input.subscriptionId && s.tenantId === input.tenantId) ?? invalid("subscriptionId");
-  if (tenant?.status !== "active" || !["active", "past_due"].includes(sub.status) || sub.cancelledAt ||
+  if (tenant?.status !== "active" || subscriptionPaused(sub) || !["active", "past_due"].includes(sub.status) || sub.cancelledAt ||
     sub.currency !== "ILS" || !sub.rate || sub.rate < 0) invalid("subscriptionId");
   if (sub.revision !== input.termsVersion) invalid("termsVersion");
   const plan = planDefinitions.find(p => p.active && p.id === sub.planId && p.currency === "ILS" && p.code === tenant.plan) ?? invalid("planId");

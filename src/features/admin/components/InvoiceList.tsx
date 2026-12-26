@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChevronRight, Plus } from "lucide-react";
@@ -10,7 +10,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { searchKey } from "@/utils/searchKey";
 import { api } from "@/services/api";
 import type { PlatformInvoice, Tenant } from "@/types";
-import { needsInvoiceReview } from "@/utils/billing";
+import { needsInvoiceReview, subscriptionPaused } from "@/utils/billing";
+import { subscriptionQuery } from "../queries";
 import { usePlatform } from "../usePlatform";
 
 const states = {
@@ -31,6 +32,20 @@ function include(row: PlatformInvoice, view: string) {
   if (view === "month") return row.currency === "ILS" && !["draft", "void"].includes(row.status)
     && row.issueDate.slice(0, 7) === row.asOf.slice(0, 7) && row.issueDate <= row.asOf;
   return view === "all" || row.status === view;
+}
+
+// Only the new charge needs a subscription check. Keep existing documents and payments usable.
+export function InvoiceAction({ tenantId, children }: { tenantId: string; children: ReactNode }) {
+  const { text } = usePlatform();
+  const terms = useQuery(subscriptionQuery(tenantId));
+  if (!terms.isFetchedAfterMount || !terms.isSuccess) return <QueryState query={terms} />;
+  if (!subscriptionPaused(terms.data)) return children;
+  return <p role="status" className="w-full text-sm">
+    {text("pausedBilling")}{" "}
+    <Link className="font-medium text-primary underline" to={`/admin/tenants?tenant=${tenantId}&tab=subscription`}>
+      {text("manageTerms")}
+    </Link>
+  </p>;
 }
 
 export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant?: Tenant }) {
@@ -66,7 +81,8 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
   </Link></Button>;
   return <>
     {tenant ? <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold">{text("invoices")}</h2>{create}
+      <h2 className="text-lg font-semibold">{text("invoices")}</h2>
+      <InvoiceAction tenantId={tenant.id}>{create}</InvoiceAction>
     </div> : <PageHeader title={text("invoices")} actions={create} divider={false} />}
     <div className="mb-4 grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
       <Input aria-label={text("findBill")} placeholder={tenant ? text("invoiceNo") : text("findBill")}

@@ -13,7 +13,7 @@ final class PaidService
     public static function for(PlatformSubscription $sub): array
     {
         $unknown = ['billableFrom' => null, 'priorPeriods' => []];
-        if (! $sub->anchor_date || $sub->legacy_manual_access || $sub->cancelled_at
+        if (! $sub->anchor_date || $sub->legacy_manual_access || $sub->cancelled_at || $sub->billing_status === 'paused'
             || ! in_array($sub->status, ['active', 'past_due'], true)
             || ! in_array($sub->billing_interval, ['monthly', 'yearly'], true)
             || $sub->currency !== 'ILS' || $sub->rate === null || Money::cents($sub->rate) <= 0) {

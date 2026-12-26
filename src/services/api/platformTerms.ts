@@ -1,6 +1,6 @@
 import type { PlanDefinition, Subscription, SubscriptionAccess, TenantPlan, TenantStatus } from "@/types";
 import type { PlanUpdate, SubscriptionChange } from "@/types/platform";
-import { anniversary, planRate, renewal, validDay } from "@/utils/billing";
+import { anniversary, planRate, renewal, subscriptionPaused, validDay } from "@/utils/billing";
 import { addDays, defaultTimeZone, storeDay } from "@/utils/storeTime";
 import { ok } from "./_utils";
 import { auditLogs, planDefinitions, subscriptions, tenants, type DemoSubscription } from "./mockData";
@@ -43,27 +43,30 @@ function present(value: DemoSubscription): Subscription {
   const endsAt = trial ? sub.trialEndsAt ?? null : sub.currentPeriodEndsAt;
   if (trial) sub.periodEnd = endsAt ? storeDay(undefined, endsAt) : null;
   // Keep evidence on the private row across a pause, as PaidService does.
-  if (legacyManualAccess || sub.cancelledAt || !["active", "past_due"].includes(sub.status)
+  if (legacyManualAccess || subscriptionPaused(sub) || sub.cancelledAt || !["active", "past_due"].includes(sub.status)
     || !sub.anchorDate || !sub.billingInterval || sub.currency !== "ILS" || !sub.rate) sub.billableFrom = null;
   const today = storeDay(undefined, serverTime);
   sub.priorPeriods = sub.priorPeriods?.filter(p => sub.billableFrom && p.periodEnd <= sub.billableFrom && p.periodEnd <= today)
     .map(p => ({ ...p })) ?? [];
+  sub.renewalPeriodEnd = sub.periodEnd;
   const access = (mode: SubscriptionAccess["mode"], reason: SubscriptionAccess["reason"]): Subscription => ({
     ...sub, collectionStatus: collectionStatus(value), access: { mode, reason, serverTime, endsAt, graceEndsAt: sub.graceEndsAt ?? null },
   });
   if (tenant?.status === "suspended") return access("restricted", "account_locked");
   if (sub.status === "cancelled" || sub.cancelledAt) return access("restricted", "cancelled");
-  if (sub.status === "suspended" || sub.billingStatus === "paused") return access("restricted", "paused");
+  if (subscriptionPaused(sub)) return access("restricted", "paused");
   if (!endsAt || !sub.periodEnd) return access("restricted", "missing_subscription");
   if (legacyManualAccess && tenant?.status === "active" && sub.status === "active" && sub.billingStatus === "ok"
     && (!sub.trialEndsAt || (Date.parse(sub.trialEndsAt) < Date.parse(serverTime)
       && Date.parse(sub.trialEndsAt) < Date.parse(sub.currentPeriodEndsAt)))
-    && !sub.cancelledAt && !sub.graceDate && !sub.billingInterval && sub.rate == null && !sub.currency && !sub.anchorDate
-    && planDefinitions.some(p => p.id === sub.planId && p.active && p.code === tenant.plan && p.code !== "trial")) {
-    const result = access("review", "legacy_terms");
-    result.access.endsAt = null;
-    result.billableFrom = null;
-    return result;
+    && !sub.graceDate && !sub.graceEndsAt && !sub.billingInterval && sub.rate == null && !sub.currency && !sub.anchorDate) {
+    const plan = planDefinitions.find(p => p.id === sub.planId && p.code === tenant.plan && p.code !== "trial");
+    if (plan) sub.renewalPeriodEnd = null;
+    if (plan?.active) {
+      const result = access("review", "legacy_terms");
+      result.access.endsAt = null;
+      return result;
+    }
   }
   if (sub.status === "expired") return access("restricted", "expired");
   const now = Date.parse(serverTime);
@@ -149,7 +152,7 @@ async function changeSubscription(tenantId: string, id: string | undefined, chan
   if (!reason.trim()) invalid("reason");
   const cancelled = sub.status === "cancelled" || !!sub.cancelledAt;
   if (tenant.status === "suspended" || (cancelled && operation !== "renew")
-    || (!cancelled && (sub.status === "suspended" || sub.billingStatus === "paused") && !["resume", "cancel"].includes(operation))) invalid("status");
+    || (subscriptionPaused(sub) && !["resume", "cancel"].includes(operation))) invalid("status");
   const before = present(sub);
   if (sub.legacyManualAccess && (change.operation === "change-plan" || (change.operation === "edit"
     && (change.graceEndsAt || change.billingStatus === "due" || change.billingStatus === "overdue")))) invalid("servicePeriod");
@@ -162,8 +165,8 @@ async function changeSubscription(tenantId: string, id: string | undefined, chan
       if (planRate(plan, change.billingInterval) !== change.rate) invalid("rate");
       if (change.operation === "renew") {
         const { early, start, end } = renewal(before, change.billingInterval);
-        if (start !== change.expectedPeriodStart || end !== change.expectedPeriodEnd || early !== change.expectedEarly) invalid("expectedPeriodStart");
         if (early && (change.planId !== sub.planId || sub.rate !== change.rate || change.billingInterval !== sub.billingInterval)) invalid("planId");
+        if (start !== change.expectedPeriodStart || end !== change.expectedPeriodEnd || early !== change.expectedEarly) invalid("expectedPeriodStart");
         const startsAt = early ? before.currentPeriodEndsAt : before.access.serverTime;
         const endsAt = timestamp(end, startsAt);
         retainPeriods(sub, before, start);

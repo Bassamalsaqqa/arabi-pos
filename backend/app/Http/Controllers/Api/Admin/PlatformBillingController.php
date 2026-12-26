@@ -11,6 +11,7 @@ use App\Support\PaidService;
 use App\Support\PlatformAction;
 use App\Support\PlatformBillingService;
 use App\Support\SubscriptionAccess;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -101,7 +102,8 @@ class PlatformBillingController extends Controller
     {
         $shop = $sub->tenant;
         $shop->setRelation('subscription', $sub);
-        $access = SubscriptionAccess::for($shop);
+        $now = CarbonImmutable::now();
+        $access = SubscriptionAccess::for($shop, $now);
         $start = BillingCalendar::date($sub->current_period_starts_at);
         $end = BillingCalendar::date($sub->status === 'trialing' ? $sub->trial_ends_at : $sub->current_period_ends_at);
 
@@ -115,6 +117,7 @@ class PlatformBillingController extends Controller
             'rate' => $sub->rate === null ? null : (float) $sub->rate, 'currency' => $sub->currency,
             'billingInterval' => $sub->billing_interval, 'periodStart' => $start, 'periodEnd' => $end,
             'graceDate' => BillingCalendar::date($sub->grace_ends_at), 'anchorDate' => $sub->anchor_date,
+            'renewalPeriodEnd' => SubscriptionAccess::hasAutomaticPeriod($shop, $sub, $now) ? null : $end,
             'access' => $access,
         ];
     }

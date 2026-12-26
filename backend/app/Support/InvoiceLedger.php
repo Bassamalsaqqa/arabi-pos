@@ -37,7 +37,7 @@ final class InvoiceLedger
     {
         $shop = Tenant::whereKey($data['tenantId'])->lockForUpdate()->firstOrFail();
         $terms = PlatformSubscription::whereKey($data['subscriptionId'])->where('tenant_id', $shop->id)->lockForUpdate()->first();
-        if (! $terms || ! in_array($terms->status, ['active', 'past_due'], true) || $shop->status !== 'active'
+        if (! $terms || $terms->billing_status === 'paused' || ! in_array($terms->status, ['active', 'past_due'], true) || $shop->status !== 'active'
             || $terms->cancelled_at || $terms->currency !== 'ILS' || $terms->rate === null || Money::cents($terms->rate) <= 0) {
             $this->reject('subscriptionId', 'Confirm a paid subscription for this company first.');
         }

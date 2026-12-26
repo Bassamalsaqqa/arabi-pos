@@ -10,8 +10,9 @@ final class SubscriptionAccess
 {
     public const WARNING_DAYS = 7;
 
-    /** Only eligible upgrade snapshots have a recorded period without a service deadline. */
-    public static function hasManualAccess(Tenant $shop, PlatformSubscription $sub, CarbonImmutable $now): bool
+    // Retiring the matching plan stops manual access but cannot turn an
+    // automatic upgrade window into a confirmed period for early renewal.
+    public static function hasAutomaticPeriod(Tenant $shop, PlatformSubscription $sub, CarbonImmutable $now): bool
     {
         $end = $sub->current_period_ends_at;
 
@@ -22,7 +23,12 @@ final class SubscriptionAccess
             && (! $sub->trial_ends_at || ($sub->trial_ends_at->lt($now) && $sub->trial_ends_at->lt($end)))
             && $sub->billing_interval === null && $sub->rate === null
             && $sub->currency === null && $sub->anchor_date === null
-            && $sub->plan?->active && $sub->plan->code === $shop->plan;
+            && $sub->plan?->code === $shop->plan;
+    }
+
+    public static function hasManualAccess(Tenant $shop, PlatformSubscription $sub, CarbonImmutable $now): bool
+    {
+        return self::hasAutomaticPeriod($shop, $sub, $now) && $sub->plan->active;
     }
 
     /** No reads here create a subscription, extend a trial or infer a billing rate. */

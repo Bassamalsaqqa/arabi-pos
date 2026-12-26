@@ -11,7 +11,7 @@ import { useRecordParam } from "@/hooks/useRecordParam";
 import { api } from "@/services/api";
 import type { PlanDefinition, Subscription, Tenant } from "@/types";
 import type { InvoiceDetails } from "@/types/platform";
-import { anniversary, invoiceAllowed, serviceQuote, validDay } from "@/utils/billing";
+import { anniversary, invoiceAllowed, serviceQuote, subscriptionPaused, validDay } from "@/utils/billing";
 import { readMoney } from "@/utils/numbers";
 import { storeDay } from "@/utils/storeTime";
 import { companiesQuery, invoiceQuery, plansQuery, subscriptionQuery, useAdminWrite } from "../queries";
@@ -146,8 +146,9 @@ function InvoiceDraft({ snapshot, lock, reload, reloading }: {
 
   if (original && !["issued", "overdue"].includes(original.status)) return <p role="alert">{text("pastInvoice")}</p>;
   if (!invoiceAllowed(tenant, sub, plan) || !sub || !from) return <div className="max-w-xl space-y-4">
-    <p data-testid="unbillable" role="status">{text(sub && !from && sub.rate !== 0 && (sub.status === "active" || sub.status === "past_due")
-      ? "renewBeforeBilling" : "unbillable")}</p>
+    <p data-testid="unbillable" role="status">{text(subscriptionPaused(sub) ? "pausedBilling"
+      : sub && !from && sub.rate !== 0 && (sub.status === "active" || sub.status === "past_due")
+        ? "renewBeforeBilling" : "unbillable")}</p>
     <Button asChild variant="outline"><Link to={`/admin/tenants?tenant=${tenant.id}&tab=subscription`}>{text("manageTerms")}</Link></Button>
   </div>;
 

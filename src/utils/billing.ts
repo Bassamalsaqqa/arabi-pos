@@ -34,13 +34,20 @@ export function estimated(tenant: Tenant, sub: Subscription | null | undefined, 
   return currentTerms(tenant, sub, plan) && sub?.status === "active" && ["full", "warning"].includes(sub.access.mode);
 }
 
+export function hasAutomaticPeriod(sub: Subscription | null) {
+  if (!sub) return false;
+  // Older responses only identify undated manual access. Protect every other recorded deadline.
+  if (sub.renewalPeriodEnd === undefined) {
+    return sub.access.mode === "review" && sub.access.reason === "legacy_terms" && sub.access.endsAt === null;
+  }
+  return sub.renewalPeriodEnd === null && !!sub.periodEnd && sub.status === "active";
+}
+
 export function renewal(sub: Subscription | null, interval: BillingInterval) {
   const current = sub?.access.serverTime ?? new Date().toISOString();
-  // A dated review still protects its deadline. Only manual access has no cutoff.
-  const manual = sub?.access.mode === "review" && sub.access.reason === "legacy_terms" && sub.access.endsAt === null;
-  const early = !!sub && !manual && ["active", "past_due"].includes(sub.status) && !sub.cancelledAt &&
+  const early = !!sub && !hasAutomaticPeriod(sub) && ["active", "past_due"].includes(sub.status) && !sub.cancelledAt &&
     Date.parse(sub.currentPeriodEndsAt) > Date.parse(current);
-  const start = early ? sub.periodEnd ?? "" : storeDay(undefined, current);
+  const start = early ? sub.renewalPeriodEnd ?? sub.periodEnd ?? "" : storeDay(undefined, current);
   return { early, start, end: anniversary(start, interval, early ? sub?.anchorDate : null) };
 }
 
@@ -50,9 +57,14 @@ export function needsInvoiceReview(row: PlatformInvoice) {
     || !row.dueDate || row.conflict || row.collectionReview;
 }
 
+export function subscriptionPaused(sub: Pick<Subscription, "status" | "billingStatus" | "cancelledAt"> | null) {
+  return !!sub && sub.status !== "cancelled" && !sub.cancelledAt && (sub.status === "suspended" || sub.billingStatus === "paused");
+}
+
 export function invoiceAllowed(tenant: Tenant, terms: Subscription | null, plan?: PlanDefinition) {
   return currentTerms(tenant, terms, plan) && !!plan?.active && plan.currency === "ILS" && tenant.status === "active" &&
-    !!terms?.billableFrom && validDay(terms.billableFrom) && ["active", "past_due"].includes(terms.status) && !terms.cancelledAt && terms.rate != null && terms.rate > 0;
+    !subscriptionPaused(terms) && !!terms?.billableFrom && validDay(terms.billableFrom) &&
+    ["active", "past_due"].includes(terms.status) && !terms.cancelledAt && terms.rate != null && terms.rate > 0;
 }
 
 /** Use only a whole documented prior period before the current paid-service boundary. */

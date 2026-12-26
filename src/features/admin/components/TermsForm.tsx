@@ -7,7 +7,7 @@ import type { PlatformKey } from "@/i18n/platform";
 import { api } from "@/services/api";
 import type { PlanDefinition, Subscription, Tenant } from "@/types";
 import type { BillingInterval, SubscriptionChange, TermsAction } from "@/types/platform";
-import { planRate, renewal, validDay } from "@/utils/billing";
+import { hasAutomaticPeriod, planRate, renewal, validDay } from "@/utils/billing";
 import { addDays, storeDay } from "@/utils/storeTime";
 import { useAdminWrite } from "../queries";
 import { failedField, usePlatform } from "../usePlatform";
@@ -44,7 +44,8 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
   const today = storeDay(undefined, sub?.access.serverTime);
   const dates = renewal(sub, interval);
   const min = addDays(sub?.periodEnd && sub.periodEnd > today ? sub.periodEnd : today, 1);
-  const manual = sub?.access.mode === "review" && !sub.access.endsAt;
+  const manual = hasAutomaticPeriod(sub);
+  const retiredWindow = manual && !!sub?.access.endsAt;
   const blockedSwitch = manual && operation === "change-plan";
   const needsRenewal = blockedSwitch || (manual && operation === "edit" && (billing !== "ok" || !!grace));
   const choosing = operation === "renew" || (operation === "change-plan" && !manual);
@@ -117,7 +118,7 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
         {sub && <>
           <Pair label={text("rate")}>{sub.billingInterval && sub.currency === "ILS" && sub.rate != null
             ? amount(sub.rate) + " · " + text(sub.billingInterval) : text("unconfirmedPrice")}</Pair>
-          <Pair label={text("validTo")}>{manual ? text("noConfirmedEnd") : time(sub.access.endsAt)}</Pair>
+          <Pair label={text("validTo")}>{manual && !retiredWindow ? text("noConfirmedEnd") : time(sub.access.endsAt)}</Pair>
           <Pair label={text("billingStatus")}>{text(sub.billingStatus === "overdue" ? "late" : sub.billingStatus)}</Pair>
           {sub.graceDate && <Pair label={text("graceUntil")}>{day(sub.graceDate)}</Pair>}
         </>}
@@ -139,7 +140,8 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
           {text(operation === "resume" ? "resumeTerms" : operation === "cancel" ? "cancelled" : "paused")}
         </Pair>}
       </dl>}
-      {manual && (operation === "extend" || operation === "renew") &&
+      {retiredWindow && operation === "renew" && <p className="text-sm font-medium">{text("retiredRenewal")}</p>}
+      {manual && !retiredWindow && (operation === "extend" || operation === "renew") &&
         <p className="text-sm font-medium">{text("manualDeadline")}</p>}
       {operation === "renew" && sub?.collectionStatus && sub.collectionStatus !== "ok" &&
         <p className="text-sm font-medium">{text("unpaidReminder")}</p>}
@@ -151,10 +153,10 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
     <div className="min-w-0 space-y-4">
       {choosing && plan && <Usage tenant={tenant} plan={plan} />}
       <div className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
-        {choosing && plan && existing?.capabilities.onlineMenu && !plan.capabilities.onlineMenu &&
+        {choosing && plan && existing?.active && existing.capabilities.onlineMenu && !plan.capabilities.onlineMenu &&
           <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
         {needsRenewal && <div role="alert" className="space-y-3 text-sm font-medium">
-          <p>{text("manualStop")}</p>
+          <p>{text(retiredWindow ? "retiredRenewal" : "manualStop")}</p>
           <Button type="button" disabled={blocked} onClick={renew}>{text("renew")}</Button>
         </div>}
         <Field id="termsReason" label={text("manualConfirm")} maxLength={500} required value={reason}

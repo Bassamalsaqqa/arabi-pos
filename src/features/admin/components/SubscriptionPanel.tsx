@@ -6,7 +6,7 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import type { PlanDefinition, Subscription, Tenant } from "@/types";
 import type { TermsAction } from "@/types/platform";
-import { currentTerms, invoiceAllowed } from "@/utils/billing";
+import { currentTerms, invoiceAllowed, subscriptionPaused } from "@/utils/billing";
 import { subscriptionQuery } from "../queries";
 import { usePlatform } from "../usePlatform";
 import { Pair } from "./Fields";
@@ -18,7 +18,7 @@ const icons = {
 };
 function choices(sub: Subscription | null): TermsAction[] {
   if (!sub || sub.status === "cancelled" || sub.cancelledAt) return ["renew"];
-  if (sub.status === "suspended" || sub.billingStatus === "paused") return ["resume", "cancel"];
+  if (subscriptionPaused(sub)) return ["resume", "cancel"];
   return ["renew", "extend", "change-plan", "edit", "pause", "cancel"];
 }
 
@@ -46,7 +46,7 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
       </div>
       {saved && <p role="status" className="text-sm font-medium text-primary">{text("termsSaved")}</p>}
       {!confirmed && <p className="text-sm font-medium">{text(sub ? "reviewTerms" : "noSubscription")}</p>}
-      {sub && confirmed && !sub.billableFrom && !!sub.rate && ["active", "past_due"].includes(sub.status) &&
+      {sub && confirmed && !subscriptionPaused(sub) && !sub.billableFrom && !!sub.rate && ["active", "past_due"].includes(sub.status) &&
         <p className="text-sm font-medium">{text("renewBeforeBilling")}</p>}
       {sub && <>
         <dl className="divide-y">

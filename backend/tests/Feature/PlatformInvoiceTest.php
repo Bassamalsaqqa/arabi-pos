@@ -88,6 +88,36 @@ class PlatformInvoiceTest extends TestCase
             ->assertJsonCount(2, 'data')->assertJsonPath('data.0.action', 'invoice.created');
     }
 
+    public function test_billing_pause_stops_new_and_replacement_invoices_but_preserves_receipts_and_corrections(): void
+    {
+        $id = $this->invoice()->assertCreated()->json('data.id');
+        $original = PlatformInvoice::findOrFail($id)->getRawOriginal();
+        $this->terms->update(['billing_status' => 'paused']);
+        $paused = $this->withToken($this->token)->getJson(self::API.'tenants/'.$this->shop->id.'/subscription')
+            ->assertOk()->assertJsonPath('data.access.reason', 'paused');
+        $this->invoice()->assertCreated()->assertJsonPath('data.id', $id);
+        foreach ([
+            'advance' => ['periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31'],
+            'replace' => ['replacesInvoiceId' => $id, 'replacesRevision' => 1, 'correctionReason' => 'Correct note'],
+        ] as $key => $data) {
+            $this->invoice($data, $key)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['subscriptionId']]]);
+            $this->assertSame($original, PlatformInvoice::findOrFail($id)->getRawOriginal());
+            $this->assertDatabaseCount('platform_invoices', 1);
+            $this->assertDatabaseCount('platform_invoice_events', 1);
+            $this->assertDatabaseCount('platform_audit_logs', 1);
+            $this->assertDatabaseHas('platform_invoice_sequences', ['year' => 2028, 'next_number' => 2]);
+            $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.issued', 99)->assertJsonPath('data.collected', 0);
+        }
+        $paused->assertJsonPath('data.billableFrom', null)->assertJsonPath('data.priorPeriods', []);
+        $this->pay($id)->assertOk()->assertJsonPath('data.status', 'paid');
+        $this->write('reverse', "invoices/{$id}/reverse-payment", ['revision' => 2, 'reason' => 'Wrong reference'])
+            ->assertOk()->assertJsonPath('data.status', 'issued');
+        $this->write('resume', 'subscriptions/'.$this->terms->id.'/resume', ['revision' => 1, 'reason' => 'Reviewed'])
+            ->assertOk()->assertJsonPath('data.billableFrom', '2028-01-31');
+        $this->invoice(['termsVersion' => 2, 'replacesInvoiceId' => $id, 'replacesRevision' => 3,
+            'correctionReason' => 'Correct note'], 'resumed')->assertCreated()->assertJsonPath('data.invoiceNumber', 'INV-2028-0002');
+    }
+
     public function test_invoice_requires_a_confirmed_matching_subscription_and_an_approved_rate(): void
     {
         $other = app(PlatformBillingService::class)->initialSubscription($this->company('basic'));

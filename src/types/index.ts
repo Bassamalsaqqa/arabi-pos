@@ -1284,6 +1284,8 @@ export interface PaidPeriod {
 }
 
 export interface Subscription {
+  /** Period end protected on renewal. An automatic window has no agreed end, even if access has a cutoff. */
+  renewalPeriodEnd?: string | null;
   /** Only the individual subscription response includes invoice date evidence. */
   billableFrom?: string | null;
   priorPeriods?: PaidPeriod[];
