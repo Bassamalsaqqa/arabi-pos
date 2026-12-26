@@ -3,7 +3,7 @@ import type {
   AdminUser, BranchInput, CompanyChanges, CompanyDetails, CompanyInput, CompanySetup, PlatformPolicy, ResetOwner,
 } from "@/types/platform";
 import {
-  cashSessions, categories, makeStore, openingMovements, planDefinitions, products, stockMovements, stores,
+  auditLogs, cashSessions, categories, makeStore, openingMovements, planDefinitions, products, stockMovements, stores,
   subscriptions, tenants, users,
 } from "./mockData";
 import { mockOverview } from "./platformBilling";
@@ -142,7 +142,10 @@ export const adminApi = {
         next.status = "suspended";
       } else if (tenant.status === "suspended") {
         const sub = subscriptions.find(s => s.tenantId === id);
-        next.status = (sub?.status === "suspended" ? sub.pausedFrom?.status : sub?.status) === "trialing" ? "trial" : "active";
+        const prior = sub?.status === "suspended" ? sub.pausedFrom?.status : sub?.status;
+        const lock = sub && !prior && auditLogs.find(row => row.tenantId === id && row.targetType === "tenant"
+          && row.targetId === id && row.action === "tenant.suspended");
+        next.status = prior === "trialing" || (lock && lock.before?.status === "trial") ? "trial" : "active";
       } else throw new ValidationError("status");
     }
     Object.assign(target, next);

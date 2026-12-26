@@ -78,7 +78,7 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
   }
   const payload = proposed();
   const save = useAdminWrite(() => api.platform.changeSubscription(tenant.id, sub?.id, payload!), () => close(true));
-  const stale = ["servicePeriod", "expectedPeriodStart", "revision", "planId", "planRevision", "rate", "status"].includes(failedField(save.error) ?? "");
+  const stale = ["pauseReview", "servicePeriod", "expectedPeriodStart", "revision", "planId", "planRevision", "rate", "status"].includes(failedField(save.error) ?? "");
   const valid = (save.interrupted || (payload && common.reason && !stale)) && !save.isPending;
   const blocked = save.isPending || save.interrupted || stale;
   const action = operation === "renew" && (!sub || sub.status === "trialing") ? "activate" : operation;
@@ -159,7 +159,7 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
         </div>}
         <Field id="termsReason" label={text("manualConfirm")} maxLength={500} required value={reason}
           disabled={blocked || needsRenewal} onChange={e => setReason(e.target.value)} />
-        <SaveError error={save.error} labels={{ servicePeriod: "renewBeforeBilling", expectedPeriodStart: "renewalChanged", status: "changed", currentPeriodEndsAt: "noReductions", graceEndsAt: "noReductions" }}
+        <SaveError error={save.error} labels={{ pauseReview: "pauseReview", servicePeriod: "renewBeforeBilling", expectedPeriodStart: "renewalChanged", status: "changed", currentPeriodEndsAt: "noReductions", graceEndsAt: "noReductions" }}
           reload={stale ? async () => { await client.invalidateQueries({ queryKey: ["admin"] }); close(false); } : undefined} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" data-testid="confirm-terms" variant={destructive ? "destructive" : "default"}

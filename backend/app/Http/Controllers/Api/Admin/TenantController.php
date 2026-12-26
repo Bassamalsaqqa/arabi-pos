@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\CashSession;
+use App\Models\PlatformAuditLog;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
@@ -132,7 +133,16 @@ class TenantController extends Controller
                     }
                     $tenant->users()->each(fn (User $user) => $user->tokens()->delete());
                 } else {
-                    $status = $tenant->subscription?->unpausedStatus() === 'trialing' ? 'trial' : 'active';
+                    $sub = $tenant->subscription;
+                    $prior = $sub?->unpausedStatus();
+                    $status = $prior === 'trialing' ? 'trial' : 'active';
+                    if ($sub && $prior === null) {
+                        // A company lock is independent of an imported subscription pause.
+                        $lock = PlatformAuditLog::where('tenant_id', $tenant->id)->where('target_type', 'tenant')
+                            ->where('target_id', $tenant->id)->where('action', 'tenant.suspended')
+                            ->latest()->orderByDesc('id')->first(['before_json']);
+                        $status = ($lock?->before_json['status'] ?? null) === 'trial' ? 'trial' : 'active';
+                    }
                 }
             }
             if (isset($data['ownerEmail']) && $data['ownerEmail'] !== $tenant->owner_email) {

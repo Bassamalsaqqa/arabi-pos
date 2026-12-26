@@ -536,6 +536,7 @@ export const planDefinitions: PlanDefinition[] = [
 export type DemoSubscription = Omit<Subscription, "access"> & {
   pausedFrom?: Pick<Subscription, "status" | "billingStatus">;
   legacyManualAccess?: boolean;
+  originalTrialEnd?: string;
 };
 
 function seedSubscription(tenant: Tenant): DemoSubscription {

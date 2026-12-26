@@ -37,9 +37,14 @@ export default function AdminSubscriptionsPage() {
       if (selectedPlan && assigned?.id !== selectedPlan) return [];
       if (match && !searchKey([tenant.name, tenant.nameAr, tenant.companyCode, tenant.ownerName, tenant.city].join(" ")).includes(match)) return [];
       const confirmed = currentTerms(tenant, sub, plan);
+      const status = sub?.cancelledAt || sub?.status === "cancelled" ? "cancelled"
+        : sub?.status === "suspended" || sub?.billingStatus === "paused" ? "paused" : sub?.status;
       const include = view === "all" || (view === "review" ? !confirmed : view === "estimated" ? estimated(tenant, sub, plan)
-        : view === "paused" ? sub?.status === "suspended" : view === sub?.status || view === sub?.access.mode);
-      return include ? [{ tenant, sub, plan: assigned, confirmed }] : [];
+        : view === status || view === sub?.access.mode);
+      const access = sub?.access.reason ?? sub?.access.mode;
+      const detail = confirmed ? status : access === "legacy_terms" ? undefined : "reviewTerms";
+      const contract = status === "paused" && sub?.status !== "suspended" ? sub?.status : undefined;
+      return include ? [{ tenant, sub, plan: assigned, confirmed, access, detail, contract } as const] : [];
     }).sort((a, b) => (a.sub?.periodEnd ?? "").localeCompare(b.sub?.periodEnd ?? ""));
   }, [subs.data, companies.data, plans.data, search, selectedPlan, view]);
   if (id) return <Navigate to={`/admin/tenants?tenant=${id}&tab=subscription`} replace />;
@@ -62,18 +67,18 @@ export default function AdminSubscriptionsPage() {
         {rows.length ? text(view === "all" ? "shops" : view) + " · " + rows.length : text("none")}
       </div>
       <ul className="divide-y">
-        {rows.slice(0, limit).map(({ tenant, sub, plan, confirmed }) => <li key={tenant.id}>
+        {rows.slice(0, limit).map(({ tenant, sub, plan, confirmed, access, detail, contract }) => <li key={tenant.id}>
           <Link to={`/admin/tenants?tenant=${tenant.id}&tab=subscription`} className="grid min-w-0 grid-cols-2 items-center gap-3 p-4 hover:bg-muted/60 md:grid-cols-[1.4fr_1fr_1fr_1fr_auto]">
             <div>
               <bdi className="font-semibold">{name(tenant)}</bdi>
               <div className="text-sm text-muted-foreground"><bdi dir="ltr">{tenant.companyCode}</bdi></div>
             </div>
             <div className="text-end text-sm md:text-start">
-              {sub && <div className={sub.access.mode === "restricted" ? "font-semibold text-destructive" : "font-medium"}>
-                {text(sub.access.reason ?? sub.access.mode)}
+              {access && <div className={sub?.access.mode === "restricted" ? "font-semibold text-destructive" : "font-medium"}>
+                {text(access)}
               </div>}
-              {!confirmed && <span>{text("reviewTerms")}</span>}
-              {confirmed && sub && <span className="text-muted-foreground">{text(sub.status === "suspended" ? "paused" : sub.status)}</span>}
+              {contract && <div className="text-muted-foreground">{text("contractStatus")} · {text(contract)}</div>}
+              {detail && detail !== access && <span className={confirmed ? "text-muted-foreground" : "font-medium"}>{text(detail)}</span>}
             </div>
             <div className="text-sm">
               <bdi>{name(plan)}</bdi>

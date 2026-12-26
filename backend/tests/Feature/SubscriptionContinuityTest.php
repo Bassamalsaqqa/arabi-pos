@@ -5,12 +5,15 @@ namespace Tests\Feature;
 use App\Http\Controllers\Api\CollectionReturnController;
 use App\Http\Controllers\Api\CustomerPaymentController;
 use App\Models\BusinessAuditLog;
+use App\Models\PlatformAdmin;
+use App\Models\PlatformAuditLog;
 use App\Models\PlatformSubscription;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\PlatformBillingService;
 use App\Support\TicketRecovery;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -71,6 +74,69 @@ final class SubscriptionContinuityTest extends TestCase
     private function pause(): void
     {
         $this->sub->update(['status' => 'suspended', 'billing_status' => 'paused']);
+    }
+
+    public function test_a_suspended_legacy_pro_trial_restores_only_its_audited_time_for_trade_and_menu(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2028-01-20 07:00 UTC'));
+        $original = CarbonImmutable::parse('2028-01-15 10:15:30 UTC');
+        $until = CarbonImmutable::parse('2028-02-15 10:15:30 UTC');
+        $this->sub->update([
+            'status' => 'suspended', 'billing_status' => 'paused', 'paused_from' => null,
+            'billing_interval' => null, 'currency' => null, 'rate' => null, 'anchor_date' => null,
+            'starts_at' => '2028-01-01', 'current_period_starts_at' => '2028-01-01',
+            'trial_ends_at' => $original, 'current_period_ends_at' => $until, 'renews_at' => $until,
+        ]);
+        $admin = PlatformAdmin::create(['name' => 'Ops', 'email' => 'ops@example.test', 'active' => true, 'password' => 'example-test']);
+        PlatformAuditLog::create(['platform_admin_id' => $admin->id, 'tenant_id' => $this->sub->tenant_id,
+            'action' => 'subscription.extended', 'target_type' => 'subscription', 'target_id' => $this->sub->id,
+            'after_json' => ['status' => 'trialing', 'currentPeriodEndsAt' => $until->toISOString(), 'renewsAt' => $until->toISOString()]]);
+        $menu = $this->store->onlineMenu()->create(['slug' => 'trial-shop', 'enabled' => true,
+            'published_at' => now()->subDays(10), 'service_modes' => ['pickup'], 'availability_override' => 'open']);
+        $path = self::API.'public/menu/trial-shop';
+        $basket = ['lines' => [['key' => $this->sale['items'][0]['productId'], 'quantity' => 1]]];
+        $sale = fn (string $key) => $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => $key]);
+
+        $migration = require database_path('migrations/2026_12_20_170300_preserve_platform_terms_and_collections.php');
+        $migration->reconcileTrials();
+        $this->getJson(self::API.'auth/me')->assertOk()->assertJsonPath('data.access.reason', 'paused');
+        $sale('while-paused')->assertConflict()->assertJsonPath('error.access.reason', 'paused');
+        $this->getJson($path)->assertNotFound();
+        $this->postJson($path.'/check', $basket)->assertNotFound();
+        $this->assertDatabaseHas('platform_subscriptions', ['id' => $this->sub->id, 'status' => 'suspended',
+            'billing_status' => 'paused', 'trial_ends_at' => $original, 'original_trial_end' => null, 'revision' => 1]);
+
+        Auth::forgetGuards();
+        $this->withToken($admin->createToken('ops', ['admin.tenants.manage', 'admin.billing.manage'])->plainTextToken);
+        $resume = fn () => $this->postJson(self::API.'admin/subscriptions/'.$this->sub->id.'/resume',
+            ['revision' => 1, 'reason' => 'Resume original trial'], ['Idempotency-Key' => 'resume-trial']);
+        $resume()->assertOk()->assertJsonPath('data.status', 'trialing')->assertJsonPath('data.access.mode', 'review')
+            ->assertJsonPath('data.access.endsAt', $until->toISOString())->assertJsonPath('data.trialEndsAt', $until->toISOString());
+        $resume()->assertOk()->assertJsonPath('data.revision', 2);
+        $event = PlatformAuditLog::where('action', 'subscription.resumed')->sole();
+        $this->assertSame($original->toISOString(), $event->before_json['trialEndsAt']);
+        $this->assertSame($until->toISOString(), $event->after_json['trialEndsAt']);
+        $this->assertDatabaseHas('platform_subscriptions', ['id' => $this->sub->id, 'original_trial_end' => $original,
+            'trial_ends_at' => $until, 'current_period_ends_at' => $until, 'renews_at' => $until, 'billing_status' => 'ok']);
+        $this->assertSame('trial', $this->store->tenant->fresh()->status);
+        $this->assertSame('review', $this->signIn()['access']['mode']);
+        $this->getJson($path)->assertOk();
+
+        $this->travelTo($until->subSecond());
+        $this->getJson(self::API.'auth/me')->assertOk()->assertJsonPath('data.access.reason', 'trial_ending')
+            ->assertJsonPath('data.access.endsAt', $until->toISOString());
+        $sale('just-before')->assertCreated();
+        $this->assertSame('trial_ending', $this->signIn('cashier')['access']['reason']);
+        $this->getJson($path)->assertOk();
+        $this->postJson($path.'/check', $basket)->assertOk()->assertJsonPath('data.unavailable', []);
+
+        $this->travelTo($until);
+        $this->getJson(self::API.'auth/me')->assertOk()->assertJsonPath('data.access.reason', 'trial_expired');
+        $sale('at-cutoff')->assertConflict()->assertJsonPath('error.access.reason', 'trial_expired');
+        $this->getJson($path)->assertNotFound();
+        $this->postJson($path.'/check', $basket)->assertNotFound();
+        $this->assertTrue($menu->fresh()->enabled);
+        $this->assertDatabaseCount('orders', 1);
     }
 
     public function test_an_open_shift_and_published_pro_menu_survive_review_but_honor_a_new_pause(): void

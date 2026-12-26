@@ -15,6 +15,7 @@ use App\Support\SubscriptionAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PlatformLifecycleTest extends TestCase
@@ -513,6 +514,157 @@ class PlatformLifecycleTest extends TestCase
             'periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31', 'dueDate' => '2028-04-05',
             'rate' => 99, 'amount' => 99, 'currency' => 'ILS', 'billingInterval' => 'monthly',
         ], ['Idempotency-Key' => 'february'])->assertCreated()->assertJsonPath('data.rate', 99);
+    }
+
+    private function legacyPause(array $changes = []): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2028-01-20 07:00 UTC'));
+        $this->tenant->update(['plan' => 'pro']);
+        $this->sub->update($changes + [
+            'plan_id' => 'plan_pro', 'status' => 'suspended', 'billing_status' => 'paused', 'paused_from' => null,
+            'starts_at' => '2028-01-01', 'current_period_starts_at' => '2028-01-01', 'trial_ends_at' => '2028-01-15',
+            'current_period_ends_at' => '2028-02-15', 'renews_at' => '2028-02-15',
+            'billing_interval' => null, 'rate' => null, 'anchor_date' => null, 'currency' => null,
+        ]);
+    }
+
+    private function extensionEvent(array $changes = []): void
+    {
+        PlatformAuditLog::create($changes + ['platform_admin_id' => PlatformAdmin::sole()->id,
+            'tenant_id' => $this->tenant->id, 'target_type' => 'subscription', 'target_id' => $this->sub->id,
+            'action' => 'subscription.extended']);
+    }
+
+    public static function unverifiedTrialEnds(): array
+    {
+        return [
+            'generated 30 days' => [['current_period_ends_at' => '2028-01-31', 'renews_at' => '2028-01-31'], null],
+            'different subscription' => [[], ['target_id' => 'another-subscription']],
+            'different tenant' => [[], ['tenant_id' => 'another-tenant']],
+            'unlinked event' => [[], ['tenant_id' => null]],
+            'different resource' => [[], ['target_type' => 'invoice']],
+            'different action' => [[], ['action' => 'subscription.updated']],
+            'different renewal' => [['renews_at' => '2028-02-16'], []],
+            'contradictory renewal snapshot' => [[], ['after_json' => ['renewsAt' => '2028-02-16T00:00:00Z']]],
+            'earlier documented end' => [[], ['after_json' => ['currentPeriodEndsAt' => '2028-02-01T00:00:00Z']]],
+            'current pause' => [['paused_from' => ['status' => 'trialing', 'billing_status' => 'ok']], []],
+        ];
+    }
+
+    #[DataProvider('unverifiedTrialEnds')]
+    public function test_resume_never_substitutes_an_unverified_period_for_a_trial_deadline(array $changes, ?array $event): void
+    {
+        $this->legacyPause($changes);
+        if ($event !== null) {
+            $this->extensionEvent($event);
+        }
+        $this->change('resume')->assertOk()->assertJsonPath('data.status', 'trialing')
+            ->assertJsonPath('data.trialEndsAt', $this->sub->trial_ends_at->toISOString())
+            ->assertJsonPath('data.access.reason', 'trial_expired');
+        $this->assertNull($this->sub->fresh()->original_trial_end);
+    }
+
+    public function test_a_legacy_extension_without_a_snapshot_can_expire_while_paused_and_never_restarts(): void
+    {
+        $this->legacyPause();
+        $this->extensionEvent();
+        $this->travelTo($this->sub->current_period_ends_at);
+        $this->change('resume')->assertOk()->assertJsonPath('data.access.reason', 'trial_expired')
+            ->assertJsonPath('data.trialEndsAt', $this->sub->current_period_ends_at->toISOString());
+        $this->change('pause')->assertOk();
+        $this->change('resume')->assertOk()->assertJsonPath('data.access.reason', 'trial_expired');
+        $this->assertDatabaseHas('platform_subscriptions', ['id' => $this->sub->id,
+            'original_trial_end' => $this->sub->trial_ends_at, 'trial_ends_at' => $this->sub->current_period_ends_at]);
+    }
+
+    public function test_unlock_preserves_the_account_before_a_legacy_pause_and_never_turns_a_converted_shop_into_a_trial(): void
+    {
+        $this->legacyPause();
+        $this->tenant->update(['status' => 'active']);
+        $this->extensionEvent();
+        $account = fn ($status) => $this->withToken($this->token)->patchJson(self::ROOT.'tenants/'.$this->tenant->id,
+            ['status' => $status, 'reason' => 'Account verification']);
+        $account('suspended')->assertOk();
+        $account('active')->assertOk()->assertJsonPath('data.status', 'active');
+        $this->change('resume')->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['pauseReview']]]);
+        $this->assertSame('paused', $this->state()['reason']);
+        $this->assertDatabaseHas('platform_subscriptions', ['id' => $this->sub->id, 'revision' => 1,
+            'original_trial_end' => null, 'trial_ends_at' => $this->sub->trial_ends_at]);
+        $this->assertDatabaseMissing('platform_audit_logs', ['action' => 'subscription.resumed']);
+    }
+
+    public function test_a_paid_extension_snapshot_conflicting_with_the_trial_account_requires_review(): void
+    {
+        $this->legacyPause();
+        $this->extensionEvent(['after_json' => ['status' => 'active']]);
+        $this->change('resume')->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['pauseReview']]]);
+        $this->assertSame('paused', $this->state()['reason']);
+        $this->assertSame(1, $this->sub->fresh()->revision);
+    }
+
+    public function test_unlocking_an_imported_paused_trial_preserves_the_account_and_the_pause(): void
+    {
+        $this->legacyPause();
+        $this->extensionEvent();
+        $account = fn ($status) => $this->withToken($this->token)->patchJson(self::ROOT.'tenants/'.$this->tenant->id,
+            ['status' => $status, 'reason' => 'Account verification']);
+        $account('suspended')->assertOk();
+        $this->change('resume')->assertUnprocessable();
+        $account('active')->assertOk()->assertJsonPath('data.status', 'trial');
+        $this->assertSame('paused', $this->state()['reason']);
+        $this->change('resume')->assertOk()->assertJsonPath('data.status', 'trialing')
+            ->assertJsonPath('data.trialEndsAt', $this->sub->current_period_ends_at->toISOString());
+    }
+
+    public function test_explicit_paid_pause_and_billing_only_pause_keep_their_paid_status_despite_a_stale_trial_date(): void
+    {
+        $this->legacyPause(['status' => 'active']);
+        $this->tenant->update(['status' => 'active']);
+        $this->extensionEvent();
+        $this->change('resume')->assertOk()->assertJsonPath('data.status', 'active');
+        $this->change('pause')->assertOk();
+        $this->change('resume')->assertOk()->assertJsonPath('data.status', 'active');
+        $this->assertSame('active', $this->tenant->fresh()->status);
+        $this->assertNull($this->sub->fresh()->original_trial_end);
+        $this->assertTrue($this->sub->fresh()->trial_ends_at->eq($this->sub->trial_ends_at));
+    }
+
+    public function test_resumed_free_trial_is_never_manual_or_billed_as_a_prior_paid_period(): void
+    {
+        $this->legacyPause();
+        $this->extensionEvent();
+        $this->change('renew', $this->paid())->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['status']]]);
+        $this->change('resume')->assertOk()->assertJsonPath('data.status', 'trialing')
+            ->assertJsonPath('data.access.endsAt', $this->sub->current_period_ends_at->toISOString())
+            ->assertJsonPath('data.periodEnd', '2028-02-15')->assertJsonPath('data.billableFrom', null);
+        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+
+        $this->change('renew', $this->paid() + ['expectedEarly' => false, 'expectedPeriodStart' => '2028-01-20',
+            'expectedPeriodEnd' => '2028-02-20'])->assertOk()->assertJsonPath('data.trialEndsAt', null)
+            ->assertJsonPath('data.billableFrom', '2028-01-20')->assertJsonPath('data.priorPeriods', []);
+        $this->assertDatabaseHas('platform_subscriptions', ['id' => $this->sub->id, 'original_trial_end' => $this->sub->trial_ends_at]);
+        $this->assertDatabaseCount('platform_invoices', 0);
+    }
+
+    public function test_billing_only_pause_after_manual_renewal_cannot_restore_manual_access_or_reset_the_anniversary(): void
+    {
+        $this->legacyPeriod();
+        $this->snapshotManualAccess();
+        $this->assertTrue($this->sub->fresh()->legacy_manual_access);
+        $this->change('renew', $this->paid())->assertOk()->assertJsonPath('data.periodEnd', '2028-02-29');
+        $paid = $this->sub->fresh();
+        $paid->update(['status' => 'past_due', 'billing_status' => 'paused']);
+        $this->travelTo($paid->current_period_ends_at->toImmutable()->subSecond());
+        $this->assertSame('paused', $this->state()['reason']);
+        $this->change('resume')->assertOk()->assertJsonPath('data.status', 'past_due')
+            ->assertJsonPath('data.billingStatus', 'overdue')->assertJsonPath('data.access.reason', 'due')
+            ->assertJsonPath('data.access.endsAt', $paid->current_period_ends_at->toISOString());
+        $this->assertFalse($paid->fresh()->legacy_manual_access);
+        $this->change('renew', $this->paid() + ['expectedEarly' => true, 'expectedPeriodStart' => '2028-02-29',
+            'expectedPeriodEnd' => '2028-03-31'])->assertOk()->assertJsonPath('data.billingStatus', 'overdue')
+            ->assertJsonPath('data.periodEnd', '2028-03-31')->assertJsonPath('data.billableFrom', '2028-01-31');
+        $this->travelTo($paid->fresh()->current_period_ends_at);
+        $this->assertSame('expired', $this->state()['reason']);
     }
 
     public function test_upgrade_preserves_audited_trial_extensions_without_inventing_an_extra_month(): void

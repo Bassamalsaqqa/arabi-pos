@@ -23,13 +23,14 @@ class PlatformSubscription extends Model
         return $this->belongsTo(PlatformPlan::class);
     }
 
-    public function unpausedStatus(): string
+    /** A suspended import can lack a recorded prior state. Old paid conversions retained trial dates. */
+    public function unpausedStatus(): ?string
     {
         if ($this->status !== 'suspended') {
             return $this->status;
         }
 
-        return $this->paused_from['status'] ?? ($this->trial_ends_at ? 'trialing' : 'active');
+        return $this->paused_from['status'] ?? null;
     }
 
     public function collectionStatus(): string

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\PlatformAuditLog;
 use App\Models\PlatformPlan;
 use App\Models\PlatformSetting;
 use App\Models\PlatformSubscription;
@@ -174,11 +175,61 @@ class PlatformBillingService
         }
 
         $status = $sub->unpausedStatus();
+        if ($status === null) {
+            $trial = $tenant->status === 'trial';
+            if ($trial !== (bool) $sub->trial_ends_at || $sub->paused_from !== null) {
+                $this->invalid('pauseReview', 'Review the subscription history before resuming. The subscription is still paused.');
+            }
+            $status = $trial ? 'trialing' : 'active';
+            if ($trial && $this->hasLegacyTrialExtension($sub)) {
+                // The locked subscription is saved once, together with its revision and resume audit.
+                $sub->original_trial_end = $sub->trial_ends_at;
+                $sub->trial_ends_at = $sub->current_period_ends_at;
+            }
+        }
         $tenant->update(['status' => $status === 'trialing' ? 'trial' : 'active']);
 
         return [
             'status' => $status, 'billing_status' => $sub->collectionStatus(), 'paused_from' => null,
         ];
+    }
+
+    private function hasLegacyTrialExtension(PlatformSubscription $sub): bool
+    {
+        $end = $sub->current_period_ends_at;
+        if ($sub->revision !== 1 || $sub->original_trial_end !== null || $sub->billing_interval !== null
+            || $sub->rate !== null || $sub->currency !== null || $sub->anchor_date !== null
+            || ! $end || ! $end->gt($sub->trial_ends_at) || ! $sub->renews_at?->eq($end)) {
+            return false;
+        }
+
+        $extension = PlatformAuditLog::where('tenant_id', $sub->tenant_id)
+            ->where('target_type', 'subscription')->where('target_id', $sub->id)
+            ->where('action', 'subscription.extended')->latest()->orderByDesc('id')->first(['after_json']);
+        if (! $extension) {
+            return false;
+        }
+
+        // Older events can lack a snapshot. Never apply a different instant over documented dates.
+        $after = $extension->after_json ?? [];
+        if (! is_array($after)) {
+            return false;
+        }
+        if (isset($after['status']) && ! in_array($after['status'], ['trialing', 'suspended'], true)) {
+            $this->invalid('pauseReview', 'Review the subscription history before resuming. The subscription is still paused.');
+        }
+        foreach (['currentPeriodEndsAt', 'renewsAt'] as $field) {
+            if (! array_key_exists($field, $after)) {
+                continue;
+            }
+            $date = $after[$field];
+            if (! is_string($date) || ! preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.0+)?(?:Z|[+-]\d{2}:\d{2})?$/D', $date)
+                || strtotime($date) !== $end->getTimestamp()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function extension(PlatformSubscription $sub, string $date): array

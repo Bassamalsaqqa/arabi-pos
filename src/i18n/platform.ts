@@ -153,6 +153,8 @@ export const platformText = {
   "past_due": ["متأخر عن الدفع", "Past due"],
   "ok": ["منتظم", "Current"],
   "late": ["متأخر", "Overdue"],
+  "contractStatus": ["حالة العقد", "Contract status"],
+  "pauseReview": ["راجع سجل الاشتراك قبل استئنافه. ما زال الاشتراك متوقفًا.", "Review the subscription history before resuming. The subscription is still paused."],
   "termsStatus": ["حالة الاشتراك", "Subscription status"],
   "periodFrom": ["بداية الخدمة", "Service start"],
   "periodUntil": ["نهاية الخدمة", "Service end"],
