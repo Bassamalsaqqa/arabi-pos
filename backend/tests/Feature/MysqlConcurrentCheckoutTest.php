@@ -28,7 +28,9 @@ use App\Support\StoreTime;
 use App\Support\SupplierCredits;
 use Closure;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
@@ -695,7 +697,9 @@ class MysqlConcurrentCheckoutTest extends TestCase
             ->assertJsonPath("$row.items.0.inTransitQuantity", 0)->assertJsonPath("$row.items.0.receivableQuantity", 0);
     }
 
-    public function test_lock_timeout_during_return_cannot_commit_a_partial_receipt(): void
+    #[TestWith([false], 'product validation before posting')]
+    #[TestWith([true], 'audit after posting the receipt and cash')]
+    public function test_lock_timeout_during_return_cannot_commit_a_partial_receipt(bool $atAudit): void
     {
         [$store, $user, $session, $product] = $this->fixture();
         $token = $user->createToken('register', ['pos.sell', 'pos.refund', 'store:'.$store->id])->plainTextToken;
@@ -707,33 +711,102 @@ class MysqlConcurrentCheckoutTest extends TestCase
             'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
             'refundMethod' => 'original', 'reasonCode' => 'wrong_item', 'mode' => 'refund'];
         $refund['quoteId'] = $this->postJson('/api/v1/orders/refunds/quote', $refund)->assertOk()->json('data.quoteId');
+        $post = fn () => $this->postJson('/api/v1/orders/refunds', $refund, ['Idempotency-Key' => 'return']);
+
         config(['database.connections.till_lock' => config('database.connections.mysql')]);
         $other = DB::connection('till_lock');
-        $other->beginTransaction();
-        $post = fn () => $this->postJson('/api/v1/orders/refunds', $refund, ['Idempotency-Key' => 'return']);
-        $writes = 0;
-        DB::listen(function ($event) use (&$writes) {
-            if (str_contains($event->sql, 'insert into `orders`')) {
-                $writes++;
+        $timeout = (int) DB::scalar('SELECT @@SESSION.innodb_lock_wait_timeout');
+        $writes = [];
+        DB::listen(function (QueryExecuted $event) use (&$writes): void {
+            // Only successful statements on the posting connection, including any transaction retries.
+            if ($event->connectionName === 'mysql' && preg_match('/^(insert into|update) `(\w+)`/i', $event->sql, $match)) {
+                $writes[$match[2]][] = strtolower($match[1]);
             }
         });
         try {
+            foreach ([DB::connection(), $other] as $connection) {
+                $isolation = $connection->selectOne("SHOW SESSION VARIABLES WHERE Variable_name IN ('transaction_isolation', 'tx_isolation')");
+                $this->assertSame('REPEATABLE-READ', $isolation?->Value);
+            }
             DB::statement('SET SESSION innodb_lock_wait_timeout = 1');
-            $other->table('products')->where('id', $product->id)->lockForUpdate()->first();
-            $post()->assertServerError();
+            $other->beginTransaction();
+            if ($atAudit) {
+                // Under REPEATABLE READ, lock the entire store range, including the gap for its first audit.
+                // The ticket lookup is a consistent read. Only the final audit INSERT needs the gap.
+                $other->table('business_audit_logs')->where('store_id', $store->id)->lockForUpdate()->get(['id']);
+            } else {
+                $other->table('products')->where('id', $product->id)->lockForUpdate()->sole();
+            }
+            $response = $post()->assertServerError();
         } finally {
             $other->rollBack();
             DB::purge('till_lock');
-            DB::statement('SET SESSION innodb_lock_wait_timeout = DEFAULT');
+            DB::statement("SET SESSION innodb_lock_wait_timeout = $timeout");
         }
-        $this->assertGreaterThan(0, $writes, 'The wait must occur after starting the receipt.');
+
+        // Nested transactions can wrap the failing query in a DeadlockException.
+        $failure = $response->baseResponse->exception;
+        while ($failure && ! $failure instanceof QueryException) {
+            $failure = $failure->getPrevious();
+        }
+        $this->assertInstanceOf(QueryException::class, $failure);
+        $this->assertSame(1205, $failure->errorInfo[1], 'Expected an InnoDB lock wait timeout.');
+        if ($atAudit) {
+            $this->assertStringStartsWith('insert into `business_audit_logs`', $failure->getSql());
+            foreach (['orders', 'order_items', 'stock_movements', 'payments', 'cash_drawer_events'] as $table) {
+                $this->assertContains('insert into', $writes[$table] ?? [], "Expected a successful $table insert before the timeout.");
+            }
+            foreach (['store_receipt_sequences', 'products', 'orders'] as $table) {
+                $this->assertContains('update', $writes[$table] ?? [], "Expected a successful $table update before the timeout.");
+            }
+        } else {
+            $this->assertStringContainsString('from `products`', $failure->getSql());
+            $this->assertStringContainsString('for update', $failure->getSql());
+            $this->assertSame([], $writes['orders'] ?? [], 'Stock validation must precede all order writes.');
+            $this->assertSame([], $writes['store_receipt_sequences'] ?? []);
+        }
+
+        $this->assertSame(0, DB::transactionLevel());
         $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseHas('orders', ['id' => $sale['id'], 'status' => 'completed', 'refunded_amount' => 0]);
+        $this->assertDatabaseHas('store_receipt_sequences', ['store_id' => $store->id, 'next_number' => 2]);
+        $this->assertDatabaseCount('order_items', 1);
+        $this->assertDatabaseHas('order_items', ['id' => $sale['items'][0]['id'], 'order_id' => $sale['id'], 'quantity' => 1]);
         $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseHas('payments', ['id' => $sale['payments'][0]['id'], 'order_id' => $sale['id'], 'method' => 'cash', 'amount' => 10]);
+        $this->assertDatabaseCount('cash_drawer_events', 1);
+        $this->assertDatabaseHas('cash_drawer_events', ['source_id' => $sale['payments'][0]['id'], 'type' => 'sale', 'amount' => 10]);
         $this->assertDatabaseCount('stock_movements', 1);
-        $post()->assertCreated();
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $product->id, 'reason' => 'sale', 'delta' => -1, 'balance_after' => 1,
+            'reference_type' => 'order', 'reference_id' => $sale['id'], 'unit_cost_snapshot' => 4,
+        ]);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 1, 'stock_version' => 1]);
+        $this->assertDatabaseCount('business_audit_logs', 0);
+
+        $receipt = $post()->assertCreated()->assertJsonPath('data.receiptNumber', 'RF-000002')->json('data');
+        $post()->assertOk()->assertJsonPath('data.id', $receipt['id']);
         $this->assertDatabaseCount('orders', 2);
+        $this->assertDatabaseHas('orders', ['id' => $sale['id'], 'status' => 'refunded', 'refunded_amount' => 10]);
+        $this->assertDatabaseHas('orders', ['id' => $receipt['id'], 'refund_of_order_id' => $sale['id'], 'total' => -10]);
+        $this->assertDatabaseHas('store_receipt_sequences', ['store_id' => $store->id, 'next_number' => 3]);
+        $this->assertDatabaseCount('order_items', 2);
+        $this->assertDatabaseHas('order_items', ['order_id' => $receipt['id'], 'refund_of_order_item_id' => $sale['items'][0]['id'], 'quantity' => -1]);
         $this->assertDatabaseCount('payments', 2);
-        $this->assertEquals(2, $product->fresh()->stock_qty);
+        $this->assertDatabaseHas('payments', ['id' => $receipt['payments'][0]['id'], 'order_id' => $receipt['id'], 'method' => 'cash', 'amount' => -10]);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseHas('cash_drawer_events', [
+            'cash_session_id' => $session->id, 'type' => 'refund', 'amount' => -10,
+            'source_type' => 'payment', 'source_id' => $receipt['payments'][0]['id'],
+        ]);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $product->id, 'reason' => 'return', 'delta' => 1, 'balance_after' => 2,
+            'reference_type' => 'order', 'reference_id' => $receipt['id'], 'unit_cost_snapshot' => 4,
+        ]);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 2, 'stock_version' => 2]);
+        $this->assertDatabaseCount('business_audit_logs', 1);
+        $this->assertDatabaseHas('business_audit_logs', ['store_id' => $store->id, 'action' => 'order.refunded', 'target_id' => $receipt['id']]);
     }
 
     /** Each request enters its own middleware transaction. Let the other till post after
