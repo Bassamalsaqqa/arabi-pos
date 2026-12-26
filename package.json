@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "test": "vitest run && node --test scripts/*.test.mjs",
     "test:watch": "vitest",
-    "test:e2e": "node scripts/prepare-e2e.mjs && node scripts/run-e2e.mjs"
+    "test:e2e": "node scripts/run-e2e.mjs"
   },
   "dependencies": {
     "@fontsource-variable/alexandria": "5.3.1",

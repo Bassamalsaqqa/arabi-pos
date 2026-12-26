@@ -4,7 +4,7 @@ Read the [release checklist](PRODUCTION_CHECKLIST.md) for the verified revision 
 
 ## Verify a change
 
-After [local setup](LOCAL_DEVELOPMENT.md), run from the repository root. The browser suite rebuilds `backend/database/e2e.sqlite` and uses ports 8001, 4173 and 4174. Use installed Chrome locally or Playwright Chromium in CI. Hosted workflows are manual.
+After [local setup](LOCAL_DEVELOPMENT.md), run from the repository root. The browser suite uses a private temporary SQLite database and ports 8001, 4173 and 4174. Use installed Chrome locally or Playwright Chromium in CI. Hosted workflows are manual.
 
 ```bash
 npm run typecheck && npm run lint && npm test &&

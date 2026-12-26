@@ -45,7 +45,7 @@ npm run test:e2e
 
 Laravel tests default to in-memory SQLite. Only on a disposable MySQL test database, run `php artisan test --exclude-group=mysql-concurrency` then `php artisan test --group=mysql-concurrency` from `backend/`. Include a run with the server defaulting to `READ-COMMITTED` as on Hostinger. Laravel sets `REPEATABLE READ` per connection so drawer totals and transfer lines share one snapshot.
 
-E2E requires uncached Laravel config. Each run resets and seeds `backend/database/e2e.sqlite` and starts Laravel (8001), POS (4173) and the built menu (4174). Keep those ports free.
+After `npm ci` and `(cd backend && composer install)`, E2E needs no `.env` or manual key generation. Keep Laravel configuration uncached and `APP_CONFIG_CACHE` unset. Each run gives PHP a temporary app key, migrates and seeds a private SQLite database in the OS temporary directory, then removes the database on shutdown. Keep ports 8001 (Laravel), 4173 (POS) and 4174 (built menu) free.
 
 - Local runs use installed Chrome and the Vite dev server. Run `E2E_BUILD=1 npm run test:e2e` to preview the production POS build.
 - Manual CI uses Playwright Chromium and the production build. Reproduce with `npx playwright install chromium` then `CI=1 npm run test:e2e`. Use `CI=1 E2E_BUILD=0 npm run test:e2e` for Chromium with the dev server.

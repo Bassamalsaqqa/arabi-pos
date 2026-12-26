@@ -1,0 +1,88 @@
+import { randomBytes } from "node:crypto";
+import {
+  closeSync, lstatSync, mkdtempSync, openSync, realpathSync, rmdirSync, unlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+
+function checkConfig(path) {
+  // lstat also rejects a dangling symlink, unlike existsSync.
+  if (lstatSync(path, { throwIfNoEntry: false })) {
+    throw new Error("E2E requires uncached Laravel configuration.");
+  }
+}
+
+function privateEntry(stat) {
+  return !process.getuid || (stat.uid === BigInt(process.getuid()) && (stat.mode & 0o077n) === 0n);
+}
+
+function identity(directory, database) {
+  const dir = lstatSync(directory, { bigint: true });
+  const file = lstatSync(database, { bigint: true });
+  if (!dir.isDirectory() || !file.isFile() || file.nlink !== 1n ||
+      !privateEntry(dir) || !privateEntry(file) || realpathSync(database) !== database) {
+    throw new Error("E2E requires a private regular SQLite fixture.");
+  }
+  return [dir.dev, dir.ino, file.dev, file.ino].join(":");
+}
+
+// Workers receive a temporary directory name and file identity, never an arbitrary DB path.
+export function fixturePath({ E2E_DIR, E2E_ID }) {
+  if (!/^arabi-pos-e2e-[a-zA-Z0-9]{6}$/.test(E2E_DIR)) throw new Error("Invalid E2E fixture directory.");
+  const directory = join(realpathSync(tmpdir()), E2E_DIR);
+  const database = join(directory, "e2e.sqlite");
+  if (identity(directory, database) !== E2E_ID) throw new Error("E2E fixture was replaced.");
+  return database;
+}
+
+export async function withFixture(backend, inherited, run) {
+  if (Object.keys(inherited).some(key => key.toUpperCase() === "APP_CONFIG_CACHE")) {
+    throw new Error("Unset APP_CONFIG_CACHE before running E2E with uncached configuration.");
+  }
+  const cache = join(backend, "bootstrap/cache/config.php");
+  checkConfig(cache);
+  const clientEnv = Object.fromEntries(Object.entries(inherited).filter(([key]) =>
+    !/^(APP_KEY$|APP_PREVIOUS_KEYS$|DB_|E2E_DIR$|E2E_ID$|PHP_CLI_SERVER_WORKERS$)/i.test(key)));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "arabi-pos-e2e-"));
+  const database = join(directory, "e2e.sqlite");
+  let playwrightEnv;
+  try {
+    closeSync(openSync(database, "wx", 0o600));
+    playwrightEnv = { ...clientEnv, E2E_DIR: basename(directory), E2E_ID: identity(directory, database) };
+    const env = {
+      ...clientEnv,
+      APP_ENV: "testing",
+      APP_DEBUG: "false",
+      APP_KEY: "base64:" + randomBytes(32).toString("base64"),
+      APP_PREVIOUS_KEYS: "",
+      // Pin this even when a local .env specifies a different cache.
+      APP_CONFIG_CACHE: join(directory, "config.php"),
+      DB_CONNECTION: "sqlite",
+      DB_URL: "",
+      DB_DATABASE: database,
+      CACHE_STORE: "array",
+      SESSION_DRIVER: "array",
+      QUEUE_CONNECTION: "sync",
+    };
+    function phpEnv() {
+      checkConfig(cache);
+      checkConfig(env.APP_CONFIG_CACHE);
+      fixturePath(playwrightEnv);
+      return env;
+    }
+    return await run({ phpEnv, clientEnv, playwrightEnv });
+  } finally {
+    // Never recursively remove an unexpected file or a replaced fixture.
+    if (playwrightEnv) {
+      fixturePath(playwrightEnv);
+      // SQLite can leave a journal when a write is interrupted.
+      for (const suffix of ["-journal", "-shm", "-wal"]) {
+        const path = database + suffix;
+        const file = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+        if (file?.isFile() && file.nlink === 1n && privateEntry(file)) unlinkSync(path);
+      }
+      unlinkSync(database);
+    }
+    rmdirSync(directory);
+  }
+}
