@@ -1,8 +1,9 @@
 import { collectionReturns, returnable, returnPending } from "./collectionReturns.mock";
-import type { Customer, CustomerAccount, CustomerDebt, CustomerDebtAging, CustomerInput, CustomerOpeningInput, PageResult, CustomerPaymentInput } from "@/types";
-import { cashSessions, customers, customerDebts, customerStoreCreditMovements, orders } from "./mockData";
+import type { Customer, CustomerAccount, CustomerDebt, StatementSection, CustomerInput, CustomerOpeningInput, PageResult, CustomerPaymentInput } from "@/types";
+import { cashSessions, customers, customerDebts } from "./mockData";
 import { getCurrentStore, getCurrentStoreId, getCurrentUser, ok, SESSION_KEYS, uid } from "./_utils";
 import { defaultTimeZone } from "@/utils/storeTime";
+import { mockAging, openingDueAt, statementPage } from "./customerStatement.mock";
 import { readMoney } from "@/utils/numbers";
 
 function customerFields(data: CustomerInput, customer?: Customer) {
@@ -46,11 +47,12 @@ export const customerDebtsApi = {
     if (options?.picker) return ok<Customer[]>(pickerMatches(options.search ?? "", options.id).slice(0, 20)
       .map(({ id, storeId, name, phone, active, creditLimit, paymentTermsDays, totalDebt, storeCreditBalance }) =>
         ({ id, storeId, name, phone, active, creditLimit, paymentTermsDays, totalDebt, storeCreditBalance })));
+    const asOf = new Date();
     const search = options?.search?.toLocaleLowerCase();
     return ok<Customer[]>(customers.filter((c) =>
       c.storeId === getCurrentStoreId() && (!options?.id || options.id === c.id) && (options?.includeArchived || c.active) &&
       (!search || [c.name, c.phone, c.email].some((value) => value?.toLocaleLowerCase().includes(search)))
-    ).map((c) => ({ ...c, aging: mockAging(c.id) })));
+    ).map((c) => ({ ...c, aging: mockAging(c, asOf) })));
   },
   createCustomer: (data: CustomerInput) => {
     const c: Customer = { ...customerFields(data), id: uid("cu"), storeId: getCurrentStoreId(), totalDebt: 0, storeCreditBalance: 0, active: true };
@@ -60,14 +62,21 @@ export const customerDebtsApi = {
   account: (customerId: string) => {
     const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
     if (!customer) return ok(null);
+    const movements = statementPage(customer, "movements");
+    const credit = statementPage(customer, "storeCreditMovements");
+    const orders = statementPage(customer, "orders");
     const pending = returnPending(customer.id);
     return ok<CustomerAccount>({
       reversibleId: pending ? undefined : returnable(customer.id)?.id, returnPending: pending,
-      customer: { ...customer, aging: mockAging(customer.id) },
-      movements: customerDebts.filter((row) => row.customerId === customer.id).map((row) => ({ ...row })),
-      storeCreditMovements: customerStoreCreditMovements.filter((row) => row.customerId === customer.id).map((row) => ({ ...row })),
-      orders: orders.filter((row) => row.customerId === customer.id).map((row) => ({ ...row })),
+      customer: { ...customer, aging: mockAging(customer, new Date()) },
+      movements: movements.rows, storeCreditMovements: credit.rows, orders: orders.rows,
+      nextCursors: { movements: movements.nextCursor, storeCreditMovements: credit.nextCursor, orders: orders.nextCursor },
     });
+  },
+  statementPage: async <K extends StatementSection>(customerId: string, section: K, cursor: string) => {
+    const customer = customers.find(row => row.id === customerId && row.storeId === getCurrentStoreId());
+    if (!customer) throw new Error("customer/not-found");
+    return ok(statementPage(customer, section, cursor));
   },
   updateCustomer: (customerId: string, data: CustomerInput) => {
     const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
@@ -89,14 +98,15 @@ export const customerDebtsApi = {
     return ok({ ...customer });
   },
   history: (customerId: string) =>
-    ok<CustomerDebt[]>(customerDebts.filter((d) => d.customerId === customerId).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).map((d) => ({ ...d }))),
-  reprint: (id: string, movement: string) => ok({ ok: customerDebts.some(d => d.customerId === id && d.id === movement && d.storeId === getCurrentStoreId()) }),
+    ok<CustomerDebt[]>(customerDebts.filter((d) => d.storeId === getCurrentStoreId() && d.customerId === customerId).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).map((d) => ({ ...d }))),
+  reprint: (id: string, movement: string) => ok({ ok: customerDebts.some(d => d.customerId === id && d.id === movement && !!d.referenceNumber && d.storeId === getCurrentStoreId()) }),
   balances: () => {
+    const asOf = new Date();
     const rows = customers.filter(c => c.storeId === getCurrentStoreId());
     return ok({
       debt: rows.reduce((n, c) => n + Math.round(c.totalDebt * 100), 0) / 100,
       credit: rows.reduce((n, c) => n + Math.round(c.storeCreditBalance * 100), 0) / 100,
-      overdue: rows.reduce((n, c) => n + Math.round(mockAging(c.id).overdue * 100), 0) / 100,
+      overdue: rows.reduce((n, c) => n + Math.round(mockAging(c, asOf).overdue * 100), 0) / 100,
       customers: rows.length, debtors: rows.filter(c => c.totalDebt > 0).length,
     });
   },
@@ -106,8 +116,10 @@ export const customerDebtsApi = {
     return ok(entry(id, { ...data, source: "collection", type: "payment" }));
   },
   opening: (id: string, data: CustomerOpeningInput) => {
-    if (customerDebts.some(d => d.customerId === id) || customers.some(c => c.id === id && c.totalDebt > 0)) throw new Error("customer/already-open");
-    return ok(entry(id, { ...data, source: "opening", type: "charge", dueAt: data.effectiveDate }));
+    const customer = customers.find(c => c.id === id && c.storeId === getCurrentStoreId());
+    if (!customer) throw new Error("customer/not-found");
+    if (customer.totalDebt > 0 || customerDebts.some(d => d.customerId === id && d.storeId === customer.storeId)) throw new Error("customer/already-open");
+    return ok(entry(id, { ...data, source: "opening", type: "charge", dueAt: openingDueAt(data.effectiveDate, customer.paymentTermsDays) }));
   },
   ...collectionReturns(entry),
   totalOutstanding: () => ok(customers.filter((c) => c.storeId === getCurrentStoreId()).reduce((s, c) => s + c.totalDebt, 0)),
@@ -133,9 +145,4 @@ function entry(id: string, data: Pick<CustomerDebt, "amount" | "type"> & Partial
   customer.totalDebt = balance / 100;
   customerDebts.unshift(movement);
   return movement;
-}
-
-function mockAging(customerId: string): CustomerDebtAging {
-  const customer = customers.find((row) => row.id === customerId);
-  return { current: customer?.totalDebt ?? 0, days1To30: 0, days31To60: 0, days61Plus: 0, overdue: 0 };
 }

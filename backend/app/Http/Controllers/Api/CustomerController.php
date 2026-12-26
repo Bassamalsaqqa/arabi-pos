@@ -9,6 +9,7 @@ use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
 use App\Models\Store;
 use App\Support\CustomerAccountService;
+use App\Support\CustomerStatementPage;
 use App\Support\Money;
 use App\Support\PageCursor;
 use App\Support\PosPayload;
@@ -63,12 +64,12 @@ class CustomerController extends Controller
 
         $paginated = $request->boolean('page');
         $cursor = $paginated ? PageCursor::read($request, 'name', 'id') : null;
-        [$customers, $nextCursor] = DB::transaction(function () use ($accounts, $query, $paginated, $cursor): array {
+        [$customers, $nextCursor] = DB::transaction(function () use ($accounts, $query, $store, $paginated, $cursor): array {
             $asOf = now();
             $page = $paginated ? $query->cursorPaginate(40, ['*'], 'cursor', $cursor) : null;
             $rows = $page?->getCollection() ?? $query->limit(500)->get();
 
-            return [$accounts->enrich($rows, $asOf), $page?->nextCursor()?->encode()];
+            return [$accounts->enrich($rows, $store, $asOf), $page?->nextCursor()?->encode()];
         });
         $rows = $customers->map(PosPayload::customer(...))->values();
 
@@ -89,23 +90,37 @@ class CustomerController extends Controller
         $data = DB::transaction(function () use ($request, $store, $customerId, $accounts): array {
             $asOf = now();
             $customer = $store->customers()->whereKey($customerId)->firstOrFail();
-            $customer->setAttribute('aging', $accounts->aging($customer, $asOf));
-            $orders = $customer->orders()->where('store_id', $store->id)->with(['items.modifiers', 'payments'])->latest()->limit(100)->get();
-            $entries = $customer->debtMovements()->where('store_id', $store->id)->with('customer:id,name')->latest()->orderByDesc('id')->limit(500)->get();
-            $latest = $entries->first();
+            $accounts->enrich(collect([$customer]), $store, $asOf);
+            $movements = CustomerStatementPage::read($store, $customer, 'movements');
+            $credit = CustomerStatementPage::read($store, $customer, 'storeCreditMovements');
+            $orders = CustomerStatementPage::read($store, $customer, 'orders');
+            $latest = $movements->entries->first();
             $pending = $latest && CollectionReturnClaim::pending($store, $customerId);
             $reversible = ! $pending && $latest && $request->user()->tokenCan('expenses.write') && $accounts->canReverse($store, $customer, $latest);
 
             return [
                 'customer' => PosPayload::customer($customer),
-                'movements' => $entries->map(PosPayload::debt(...))->values(),
+                'movements' => $movements->rows(),
                 'reversibleId' => $reversible ? $latest->id : null, 'returnPending' => $pending,
-                'storeCreditMovements' => $customer->storeCreditMovements()->latest()->limit(500)->get()->map(PosPayload::storeCredit(...))->values(),
-                'orders' => $orders->map(PosPayload::order(...))->values(),
+                'storeCreditMovements' => $credit->rows(),
+                'orders' => $orders->rows(),
+                'nextCursors' => [
+                    'movements' => $movements->nextCursor,
+                    'storeCreditMovements' => $credit->nextCursor,
+                    'orders' => $orders->nextCursor,
+                ],
             ];
         });
 
         return response()->json(['data' => $data]);
+    }
+
+    public function statement(Request $request, Store $store, string $customerId, string $section): JsonResponse
+    {
+        $customer = $store->customers()->whereKey($customerId)->firstOrFail();
+        $page = CustomerStatementPage::read($store, $customer, $section, $request);
+
+        return response()->json(['data' => ['rows' => $page->rows(), 'nextCursor' => $page->nextCursor]]);
     }
 
     public function update(Request $request, Store $store, string $customerId): JsonResponse

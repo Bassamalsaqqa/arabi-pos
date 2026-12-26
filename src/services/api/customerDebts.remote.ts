@@ -1,5 +1,5 @@
 import { postDocument, postSaved } from "@/services/documentPost";
-import type { Customer, CustomerAccount, CustomerDebt, CustomerInput, CustomerPaymentInput, CustomerBalances, PageResult, CustomerOpeningInput, CollectionReturn, CollectionReturnDecision, CollectionReversalInput } from "@/types";
+import type { Customer, CustomerAccount, CustomerDebt, CustomerInput, CustomerPaymentInput, CustomerBalances, PageResult, StatementRows, StatementSection, CustomerOpeningInput, CollectionReturn, CollectionReturnDecision, CollectionReversalInput } from "@/types";
 import { apiRequest } from "@/services/http";
 
 export const remoteCustomerDebtsApi = {
@@ -25,6 +25,9 @@ export const remoteCustomerDebtsApi = {
     method: "POST", body: data, auth: "merchant",
   }),
   account: (customerId: string) => apiRequest<CustomerAccount>(`customers/${customerId}`, { auth: "merchant" }),
+  statementPage: <K extends StatementSection>(customerId: string, section: K, cursor: string) =>
+    apiRequest<PageResult<StatementRows[K]>>(`customers/${customerId}/statement/${section}?` + new URLSearchParams({ cursor }),
+      { auth: "merchant", cache: "no-store" }),
   updateCustomer: (customerId: string, data: CustomerInput) => apiRequest<Customer>(`customers/${customerId}`, {
     method: "PATCH", body: data, auth: "merchant",
   }),

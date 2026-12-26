@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { Archive, ArrowDownLeft, ArrowUpRight, Pencil, ReceiptText, RotateCcw } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ReceiptDateTime } from "@/components/ReceiptDateTime";
 import { EmptyState } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -8,6 +9,7 @@ import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDate, formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { StatementHistory } from "./StatementHistory";
 import type { AccountAction } from "./CustomerPaymentDialog";
 import type { Customer, CustomerAccount, CustomerDebt } from "@/types";
 
@@ -83,19 +85,21 @@ export const CustomerAccountPanel = memo(function CustomerAccountPanel({ account
         </TabsList>
         <TabsContent value="statement">
           {movements.length === 0 ? <EmptyState title={t("debts.emptyStatement")} /> : (
-            <div className="divide-y">
-              {movements.map(movement => {
+            <StatementHistory account={account} section="movements">
+              {movement => {
                 const label = movement.source === "opening" ? t("ledger.opening")
                   : movement.source === "collection_reversal" ? t("ledger.reversal")
                   : movement.source === "collection" ? t("ledger.collection")
                   : movement.source === "order_reversal" ? t("ledger.returns")
                   : movement.type === "charge" ? t("debts.charge") : t("debts.payment");
                 return (
-                  <div key={movement.id} className="flex flex-wrap items-start justify-between gap-2 py-3">
+                  <div key={movement.id} role="listitem" className="flex flex-wrap items-start justify-between gap-2 py-3">
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold">{label}{movement.method && " · " + t(`expenses.method.${movement.method}`)}</div>
                       <bdi className="text-sm text-muted-foreground">
-                        {movement.source === "opening" && movement.effectiveDate ? formatDate(movement.effectiveDate, locale) : formatDateTime(movement.createdAt, locale, zone)}
+                        {movement.source === "opening" && movement.effectiveDate ? formatDate(movement.effectiveDate, locale)
+                          : movement.referenceNumber ? <ReceiptDateTime iso={movement.createdAt} timeZone={movement.branchTimezone ?? zone} />
+                          : formatDateTime(movement.createdAt, locale, zone)}
                       </bdi>
                       {movement.note && <p className="text-sm text-muted-foreground">{movement.note}</p>}
                       {movement.referenceNumber && <div className="flex flex-wrap gap-1">
@@ -110,44 +114,49 @@ export const CustomerAccountPanel = memo(function CustomerAccountPanel({ account
                     </div>
                   </div>
                 );
-              })}
-            </div>
+              }}
+            </StatementHistory>
           )}
         </TabsContent>
         <TabsContent value="store-credit">
           {storeCreditMovements.length === 0 ? <EmptyState title={t("storeCredit.empty")} /> : (
-            <div className="divide-y">
-              {storeCreditMovements.map((movement) => {
+            <StatementHistory account={account} section="storeCreditMovements">
+              {movement => {
                 const increasesBalance = movement.type !== "redeem";
                 return (
-                  <div key={movement.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3">
+                  <div key={movement.id} role="listitem" className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3">
                     <div className={`flex h-9 w-9 items-center justify-center rounded ${increasesBalance ? "bg-success/10 text-success" : "bg-accent-soft text-accent-foreground"}`}>
                       {increasesBalance ? <ArrowDownLeft className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
                     </div>
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-medium">{t(`storeCredit.type.${movement.type}`)}</div>
-                      <div className="text-sm text-muted-foreground">{formatDateTime(movement.createdAt, locale, zone)} · {movement.note}</div>
+                      <div className="text-sm font-medium">{t(`storeCredit.type.${movement.type}`)}</div>
+                      <div className="text-sm text-muted-foreground"><bdi>{formatDateTime(movement.createdAt, locale, zone)}</bdi>
+                        {movement.note && <> · <bdi>{movement.note}</bdi></>}</div>
                     </div>
                     <div className="text-end">
-                      <div className="font-semibold">{increasesBalance ? "+" : "-"} {money(movement.amount)}</div>
-                      <div className="text-sm text-muted-foreground">{money(movement.balanceAfter)}</div>
+                      <bdi className="block font-semibold">{increasesBalance ? "+" : "-"} {money(movement.amount)}</bdi>
+                      <bdi className="block text-sm text-muted-foreground">{money(movement.balanceAfter)}</bdi>
                     </div>
                   </div>
                 );
-              })}
-            </div>
+              }}
+            </StatementHistory>
           )}
         </TabsContent>
         <TabsContent value="orders">
           {orders.length === 0 ? <EmptyState title={t("debts.emptyOrders")} /> : (
-            <div className="divide-y">
-              {orders.map((order) => (
-                <div key={order.id} className="flex items-center justify-between gap-3 py-3">
-                  <div className="flex min-w-0 items-center gap-3"><ReceiptText className="h-4 w-4 text-muted-foreground" /><div><div className="font-medium">{order.receiptNumber}</div><div className="text-sm text-muted-foreground">{formatDateTime(order.createdAt, locale, zone)}</div></div></div>
-                  <div className="font-semibold">{money(order.total)}</div>
+            <StatementHistory account={account} section="orders">
+              {order => (
+                <div key={order.id} role="listitem" className="flex items-center justify-between gap-3 py-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <ReceiptText className="size-4 shrink-0 text-muted-foreground" />
+                    <div><bdi className="block font-medium">{order.receiptNumber}</bdi>
+                      <bdi className="block text-sm text-muted-foreground">{formatDateTime(order.createdAt, locale, zone)}</bdi></div>
+                  </div>
+                  <bdi className="font-semibold">{money(order.total)}</bdi>
                 </div>
-              ))}
-            </div>
+              )}
+            </StatementHistory>
           )}
         </TabsContent>
         <TabsContent value="profile">

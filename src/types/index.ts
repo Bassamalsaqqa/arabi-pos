@@ -1139,13 +1139,22 @@ export interface PageResult<T> {
   nextCursor: string | null;
 }
 
+export interface StatementRows {
+  movements: CustomerDebt;
+  storeCreditMovements: CustomerStoreCreditMovement;
+  orders: Pick<Order, "id" | "storeId" | "customerId" | "receiptNumber" | "createdAt" | "total">;
+}
+
+export type StatementSection = keyof StatementRows;
+
 export interface CustomerAccount {
+  nextCursors?: Record<StatementSection, string | null>;
   returnPending?: boolean;
   reversibleId?: string;
   customer: Customer;
   movements: CustomerDebt[];
   storeCreditMovements: CustomerStoreCreditMovement[];
-  orders: Order[];
+  orders: StatementRows["orders"][];
 }
 
 export type CustomerStoreCreditMovementType = "issue" | "redeem" | "restore";

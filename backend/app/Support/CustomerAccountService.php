@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
 use App\Models\Store;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -18,14 +19,15 @@ class CustomerAccountService
     }
 
     /**
-     * Allocate payments against the oldest charges and return outstanding aging.
+     * Age allocated principal by branch calendar date. The due instant still decides whether it is overdue.
      *
+     * @param  array<string, array{remaining: int, dueAt: CarbonInterface|null}>  $charges
      * @return array{current: float, days1To30: float, days31To60: float, days61Plus: float, overdue: float}
      */
-    public function aging(Customer $customer, ?CarbonInterface $asOf = null): array
+    public function aging(array $charges, Store $store, CarbonInterface $asOf): array
     {
-        $asOf ??= now();
-        $charges = $this->charges($customer);
+        $zone = StoreTime::timezone($store);
+        $localNow = CarbonImmutable::instance($asOf)->setTimezone($zone);
         $buckets = ['current' => 0, 'days1To30' => 0, 'days31To60' => 0, 'days61Plus' => 0, 'overdue' => 0];
         foreach ($charges as $charge) {
             if ($charge['remaining'] <= 0) {
@@ -37,7 +39,8 @@ class CustomerAccountService
 
                 continue;
             }
-            $days = $dueAt->startOfDay()->diffInDays($asOf->copy()->startOfDay());
+            // StoreTime::days includes both dates. We need the number of midnights crossed.
+            $days = StoreTime::days(CarbonImmutable::instance($dueAt)->setTimezone($zone), $localNow) - 1;
             $key = $days <= 30 ? 'days1To30' : ($days <= 60 ? 'days31To60' : 'days61Plus');
             $buckets[$key] += $charge['remaining'];
             $buckets['overdue'] += $charge['remaining'];
@@ -134,47 +137,52 @@ class CustomerAccountService
             if ($row->reversal_of_id || $reversed->has($row->id)) {
                 continue;
             }
-            $amount = Money::cents($row->amount);
-            if ($row->type === 'charge') {
-                $key = $row->order_id ?? $row->id;
-                if ($strict && isset($charges[$key])) {
-                    $this->inconsistent();
-                }
-                $charges[$key] = ['remaining' => $amount, 'original' => $amount, 'orderId' => $row->order_id, 'dueAt' => $row->due_at];
-
-                continue;
-            }
-            // Old returns sometimes reduced unrelated debt. Age their residual
-            // FIFO, but never infer a cash payout from that ambiguous history.
-            if ($row->order_id) {
-                $source = $row->order?->refund_of_order_id ?? $row->order_id;
-                if (isset($charges[$source])) {
-                    $applied = min($charges[$source]['remaining'], $amount);
-                    $charges[$source]['remaining'] -= $applied;
-                    $amount -= $applied;
-                }
-                if (! $amount) {
-                    continue;
-                }
-                if ($strict) {
-                    $this->inconsistent();
-                }
-            }
-            foreach ($charges as &$charge) {
-                $applied = min($amount, $charge['remaining']);
-                $charge['remaining'] -= $applied;
-                $amount -= $applied;
-                if (! $amount) {
-                    break;
-                }
-            }
-            unset($charge);
-            if ($strict && $amount !== 0) {
-                $this->inconsistent();
-            }
+            $this->allocate($charges, $row, $strict);
         }
 
         return $charges;
+    }
+
+    private function allocate(array &$charges, CustomerDebtMovement $row, bool $strict): void
+    {
+        $amount = Money::cents($row->amount);
+        if ($row->type === 'charge') {
+            $key = $row->order_id ?? $row->id;
+            if ($strict && isset($charges[$key])) {
+                $this->inconsistent();
+            }
+            $charges[$key] = ['remaining' => $amount, 'original' => $amount, 'orderId' => $row->order_id, 'dueAt' => $row->due_at];
+
+            return;
+        }
+        // Old returns sometimes reduced unrelated debt. Age their residual
+        // FIFO, but never infer a cash payout from that ambiguous history.
+        if ($row->order_id) {
+            $source = $row->order?->refund_of_order_id ?? $row->order_id;
+            if (isset($charges[$source])) {
+                $applied = min($charges[$source]['remaining'], $amount);
+                $charges[$source]['remaining'] -= $applied;
+                $amount -= $applied;
+            }
+            if (! $amount) {
+                return;
+            }
+            if ($strict) {
+                $this->inconsistent();
+            }
+        }
+        foreach ($charges as &$charge) {
+            $applied = min($amount, $charge['remaining']);
+            $charge['remaining'] -= $applied;
+            $amount -= $applied;
+            if (! $amount) {
+                break;
+            }
+        }
+        unset($charge);
+        if ($strict && $amount !== 0) {
+            $this->inconsistent();
+        }
     }
 
     public function overdue(Store $store, ?CarbonInterface $asOf = null): float
@@ -182,8 +190,8 @@ class CustomerAccountService
         $asOf ??= now();
         $total = 0;
         $store->customers()->where('total_debt', '>', 0)->select(['id', 'total_debt'])
-            ->chunkById(250, function ($rows) use (&$total, $asOf): void {
-                foreach ($this->enrich($rows, $asOf) as $row) {
+            ->chunkById(250, function ($rows) use (&$total, $store, $asOf): void {
+                foreach ($this->enrich($rows, $store, $asOf) as $row) {
                     $total += Money::cents($row->aging['overdue']);
                 }
             });
@@ -191,18 +199,45 @@ class CustomerAccountService
         return Money::decimal($total);
     }
 
-    public function enrich(Collection $customers, ?CarbonInterface $asOf = null): Collection
+    public function enrich(Collection $customers, Store $store, CarbonInterface $asOf): Collection
     {
-        $asOf ??= now();
-        $indebted = $customers->filter(fn (Customer $customer) => $customer->total_debt > 0);
-        $indebted->load(['debtMovements' => fn ($q) => $q->orderBy('created_at')->orderBy('id'), 'debtMovements.order:id,refund_of_order_id']);
+        $empty = $this->aging([], $store, $asOf);
+        foreach ($customers as $customer) {
+            $customer->setAttribute('aging', $empty);
+        }
+        $indebted = $customers->filter(fn (Customer $customer) => $customer->total_debt > 0)->keyBy('id');
+        if ($indebted->isEmpty()) {
+            return $customers;
+        }
 
-        return $customers->map(function (Customer $customer) use ($asOf): Customer {
-            if ($customer->total_debt > 0) {
-                $customer->setAttribute('aging', $this->aging($customer, $asOf));
+        // Keep receipt JSON out of the FIFO scan. Exclude both halves of a return or
+        // correction before chunking, even when they fall in different batches.
+        $rows = CustomerDebtMovement::query()->where('store_id', $store->id)
+            ->whereIn('customer_id', $indebted->keys())->whereNull('reversal_of_id')
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('customer_debt_movements as offsets')
+                ->whereColumn('offsets.reversal_of_id', 'customer_debt_movements.id')
+                ->whereColumn('offsets.store_id', 'customer_debt_movements.store_id')
+                ->whereColumn('offsets.customer_id', 'customer_debt_movements.customer_id'))
+            ->select(['id', 'customer_id', 'order_id', 'type', 'amount', 'due_at'])
+            ->with(['order' => fn ($q) => $q->where('store_id', $store->id)->select(['id', 'refund_of_order_id'])])
+            ->orderBy('customer_id')->orderBy('created_at')->orderBy('id')->lazy(500);
+
+        $current = null;
+        $charges = [];
+        foreach ($rows as $row) {
+            if ($row->customer_id !== $current) {
+                if ($current !== null) {
+                    $indebted[$current]->setAttribute('aging', $this->aging($charges, $store, $asOf));
+                }
+                $charges = [];
+                $current = $row->customer_id;
             }
+            $this->allocate($charges, $row, false);
+        }
+        if ($current !== null) {
+            $indebted[$current]->setAttribute('aging', $this->aging($charges, $store, $asOf));
+        }
 
-            return $customer;
-        });
+        return $customers;
     }
 }

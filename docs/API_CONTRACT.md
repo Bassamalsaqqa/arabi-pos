@@ -31,6 +31,10 @@ Use status and code before displaying field errors. Handle 401 by signing in aga
 
 Platform admins use `POST /admin/auth/login` with `{email,password}` and a separate token. Subscription changes and invoice writes require `admin.billing.manage`, retry keys and current terms or revisions. See [admin controllers](../backend/app/Http/Controllers/Api/Admin).
 
+For a customer statement, `GET /customers/{id}` returns the full account balances and aging plus up to 50 newest rows each in `movements`, `storeCreditMovements` and `orders`. Order summaries contain `id`, `storeId`, `customerId`, `receiptNumber`, `createdAt` and `total`. Use that section’s `nextCursors[section]` with `GET /customers/{id}/statement/{section}?cursor=…` until `nextCursor` is null. Each continuation returns only `rows` and `nextCursor`. Keep balances and available actions from the initial read. Refresh the account to see newer postings. Cursors belong to one branch, customer and section, ordered by descending creation time and ID.
+
+A charge becomes overdue after its recorded due instant. Aging counts local calendar boundaries in the current branch timezone. Collections apply oldest first, invoice returns apply to the source first, and paired offsets cancel the original collection. For a numbered receipt, use its recorded snapshot and require an acknowledged `POST /customers/{id}/payments/{movementId}/reprints` before printing a duplicate, including during restricted access.
+
 For an open drawer, `GET /cash-sessions/{id}/events?page=1` returns up to 25 `rows`, newest first. Send `cursor=` with the previous `nextCursor` until null. Keep `manual=1` for manual events only. Pages require `pos.sell` and all-movement pages also require `reports.read`. Blind drawers hide both. Unpaged requests and closed reports still return the full history.
 
 ## Retries and interrupted trade
