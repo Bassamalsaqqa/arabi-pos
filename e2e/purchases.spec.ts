@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
-import { base, shop, visit } from "./shop";
+import { base, bearer, shop, visit } from "./shop";
 
 for (const locale of ["ar", "en"] as const) {
   test("receipt, supplier payment and credit stay together · " + locale, async ({ page, request }) => {
@@ -83,6 +83,63 @@ for (const locale of ["ar", "en"] as const) {
     expect((await result.json()).data.stockQty).toBe(8);
     const bills = await request.get(base + "/supplier-bills", { headers });
     expect((await bills.json()).data).toMatchObject([{ totalAmount: 40, paidAmount: 15, creditedAmount: 8, remainingAmount: 17 }]);
+  });
+}
+
+for (const locale of ["ar", "en"] as const) {
+  test("review a changed bill credit before returning stock · " + locale, async ({ request, page }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize(ar ? { width: 320, height: 568 } : { width: 1280, height: 720 });
+    const { headers, session, login } = await shop(request, "blank");
+    const peer = bearer((await login()).token);
+    const post = async (path: string, data: object, auth = headers) => {
+      const response = await request.post(base + path, { data, headers: { ...auth, "Idempotency-Key": crypto.randomUUID() } });
+      expect(response.ok()).toBe(true);
+      return (await response.json()).data;
+    };
+    const supplier = await post("/suppliers", { name: "Nablus" });
+    const product = await post("/products", { name: "Coffee", unit: "piece", price: 8, trackStock: true, stockQty: 0 });
+    const order = await post("/purchase-orders", { supplierId: supplier.id, items: [{ productId: product.id, quantity: 10, unitCost: 4 }] });
+    const path = "/purchase-orders/" + order.id;
+    await post(path + "/send", {});
+    const received = await post(path + "/receipts", { createBill: true, supplierInvoiceNumber: "SPLIT", items: [{
+      itemId: order.items[0].id, acceptedQuantity: 10, unitCost: 4, backorderedQuantity: 0, rejectedQuantity: 0, damagedQuantity: 0,
+    }] });
+    await visit(page, session.token, "/purchase-orders?purchase=" + order.id, locale);
+    const main = page.getByRole("main");
+    await main.getByRole("button", { name: ar ? "إرجاع للمورد" : "Return to supplier" }).click();
+    const quantity = main.getByRole("textbox", { name: ar ? /كمية الإرجاع/ : /Return quantity/ });
+    const reason = main.getByLabel(ar ? "سبب الإرجاع" : "Reason for return");
+    const confirm = main.getByRole("button", { name: ar ? "تأكيد الإرجاع" : "Confirm return" });
+    const applied = main.getByText(ar ? "خصم من المستحق" : "Applied to this bill").locator("..");
+    await quantity.fill(ar ? "٢" : "2");
+    await reason.fill("Damaged");
+    await expect(applied).toContainText("8.00");
+    await expect(main).toContainText("32.00");
+    await post("/supplier-bills/" + received.receipts[0].bill.id + "/payments", {
+      amount: 35, method: "transfer", expectedRemainingAmount: 40,
+    }, peer);
+    const submit = async () => {
+      const response = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith(path + "/returns"));
+      await confirm.click();
+      return response;
+    };
+    const stale = await submit();
+    expect(stale.status()).toBe(422);
+    expect(stale.request().postDataJSON()).toMatchObject({ expectedAmount: 8, expectedRemainingAmount: 40 });
+    await expect(main.getByRole("alert")).toContainText(ar ? "تغيّر الرصيد" : "The balance changed");
+    await expect(applied).toContainText("5.00");
+    await expect(main.getByText(ar ? "رصيد للمشتريات القادمة" : "Credit for future bills").locator("..")).toContainText("3.00");
+    await expect(main.getByText(ar ? "المتبقي بعد الإرجاع" : "Due after return").locator("bdi")).toContainText("0.00");
+    await expect(quantity).toHaveValue("2");
+    await expect(reason).toHaveValue("Damaged");
+    await expect(confirm).toBeDisabled();
+    await main.getByRole("checkbox").check();
+    const reviewed = await submit();
+    expect(reviewed.status()).toBe(201);
+    expect(reviewed.request().postDataJSON()).toMatchObject({ expectedAmount: 8, expectedRemainingAmount: 5 });
+    expect((await reviewed.json()).data.receipts[0].bill).toMatchObject({ creditedAmount: 5, paidAmount: 35, remainingAmount: 0 });
+    await expect(main).toContainText("Damaged");
   });
 }
 
@@ -173,13 +230,15 @@ for (const returning of [false, true]) {
       window.dispatchEvent(new Event("online"));
     });
     expect((await reloaded).ok()).toBeTruthy();
-    await expect(confirm).toBeEnabled();
+    const retry = returning ? button("Try again") : confirm;
+    await expect(retry).toBeEnabled();
     await expect(quantity).toBeDisabled();
     const replayed = page.waitForResponse(r => r.url().endsWith(endpoint));
-    await confirm.click();
+    await retry.click();
     expect((await replayed).status()).toBe(200);
     expect(commands).toHaveLength(2);
     expect(commands[0]).toEqual(commands[1]);
+    if (returning) expect(JSON.parse(commands[0].data)).toMatchObject({ expectedAmount: 8, expectedRemainingAmount: 24 });
     const saved = await request.get(base + path, { headers });
     const data = (await saved.json()).data;
     expect(data.receipts).toHaveLength(1);

@@ -19,7 +19,7 @@ class CorrectionReportingTest extends TestCase
 
     private const SECOND = 'from=2028-01-31&to=2028-01-31';
 
-    private const CORRECTION = ['reason' => 'Duplicate entry, no payout', 'confirmedUnpaid' => true];
+    private const CORRECTION = ['reason' => 'Duplicate entry, no payout', 'confirmedUnpaid' => true, 'expectedRemainingAmount' => 30];
 
     private Store $store;
 

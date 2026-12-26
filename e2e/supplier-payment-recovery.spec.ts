@@ -105,7 +105,7 @@ for (const locale of ["ar", "en"] as const) for (const source of ["bills", "purc
     await transfer.click();
     await amount.fill(ar ? "١٠" : "10");
     await note.fill("last");
-    await post(path + "/returns", { reason: "Quality", items: [{
+    await post(path + "/returns", { reason: "Quality", expectedAmount: 5, expectedRemainingAmount: 30, items: [{
       itemId: order.items[0].id, receiptItemId: received.receipts[0].items[0].id, quantity: 1,
     }] });
     await expect(after).toContainText("20.00");

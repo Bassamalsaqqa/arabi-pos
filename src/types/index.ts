@@ -811,7 +811,7 @@ export type SupplierBillBalance = Pick<SupplierBill, "id" | "supplierId" | "cred
 export type SupplierBillPaymentInput = Pick<SupplierBillPayment, "amount" | "method" | "note" | "cashSessionId"> & {
   expectedRemainingAmount?: number;
 };
-export type SupplierPaymentCorrection = { reason: string; confirmedUnpaid: true };
+export type SupplierPaymentCorrection = { reason: string; confirmedUnpaid: true; expectedRemainingAmount: number };
 
 export interface SupplierBillPayment {
   reversalOfId?: ID | null;
@@ -900,6 +900,8 @@ export interface PurchaseBillInput {
 }
 export interface SupplierReturnInput {
   expectedRevision: number; expectedAmount: number; reason: string;
+  /** Required for a linked bill, including a paid bill. Omit for stock-only returns. */
+  expectedRemainingAmount?: number;
   items: { itemId: ID; receiptItemId: ID; quantity: number }[];
 }
 

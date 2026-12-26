@@ -163,6 +163,7 @@ export const supplierBillsApi = {
     const { eligible, open } = eligibility(bill);
     if (!eligible(original)) throw new Error("bill/ineligible");
     if (!open(original)) throw new Error("bill/period");
+    if (data.expectedRemainingAmount !== bill.remainingAmount) throw new Error("bill/balance");
     bill.payments.push({
       id: uid("sbp"), billId, createdByUserId: actor.id, reversalOfId: original.id, amount: -original.amount,
       method: original.method, cashSessionId: original.cashSessionId, paidAt: new Date().toISOString(), note: reason,

@@ -8,7 +8,9 @@ use App\Models\Supplier;
 use App\Models\SupplierReturnItem;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\Posting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
 
@@ -93,13 +95,79 @@ class PurchaseOrderApiTest extends TestCase
         $this->assertDatabaseMissing('purchase_orders', ['store_id' => $foreign->id]);
     }
 
+    public function test_return_requires_review_of_the_new_credit_split_before_stock_moves_and_replays_once(): void
+    {
+        [$store, $product, $path, $line] = $this->purchase(10);
+        $receipt = $this->receive($path, $line, 10, 4, 'SPLIT');
+        $order = $store->purchaseOrders()->sole();
+        $bill = $receipt['bill'];
+        $this->assertEquals(40, $bill['remainingAmount']);
+        $draft = $this->returnItems($line, $receipt['items'][0]['id'], 2) + ['expectedRevision' => $order->revision, 'expectedAmount' => 8];
+        $this->withHeader('Idempotency-Key', 'elsewhere')->postJson("/api/v1/supplier-bills/{$bill['id']}/payments", [
+            'amount' => 35, 'method' => 'transfer', 'expectedRemainingAmount' => 40,
+        ])->assertCreated()->assertJsonPath('data.remainingAmount', 5);
+
+        $this->withHeader('Idempotency-Key', 'split');
+        foreach ([['expectedRemainingAmount' => 40], [], ['expectedRemainingAmount' => '5.001']] as $review) {
+            $this->postJson("$path/returns", $draft + $review)->assertUnprocessable()
+                ->assertJsonStructure(['error' => ['fields' => ['expectedRemainingAmount']]]);
+        }
+        $reviewed = $draft + ['expectedRemainingAmount' => 5];
+        $this->postJson("$path/returns", array_diff_key($reviewed, ['expectedAmount' => true]))
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedAmount']]]);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.revision', $order->revision)
+            ->assertJsonPath('data.receipts.0.bill.remainingAmount', 5)->assertJsonPath('data.receipts.0.items.0.returnableQuantity', 10);
+        $this->assertEquals(10, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('supplier_returns', 0);
+        $this->assertDatabaseCount('supplier_credits', 0);
+        $this->assertDatabaseCount('supplier_credit_applications', 0);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'supplier_return.completed']);
+
+        $this->postJson("$path/returns", $reviewed)->assertCreated()->assertJsonPath('data.receipts.0.bill.creditedAmount', 5)
+            ->assertJsonPath('data.receipts.0.bill.remainingAmount', 0)->assertJsonPath('data.returns.0.creditAmount', 8);
+        $this->postJson("$path/returns", $reviewed)->assertOk()->assertJsonCount(1, 'data.returns');
+        $this->postJson("$path/returns", ['expectedRemainingAmount' => 0] + $reviewed)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->getJson('/api/v1/supplier-credits')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.available', 3);
+        $this->assertEquals(8, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertDatabaseCount('supplier_returns', 1);
+        $this->assertDatabaseCount('supplier_credits', 1);
+        $this->assertDatabaseCount('supplier_credit_applications', 1);
+        $this->assertDatabaseCount('supplier_bill_payments', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 0);
+    }
+
+    public function test_pre_upgrade_billed_return_can_only_replay_its_original_request(): void
+    {
+        [$store, $product, $path, $line] = $this->purchase(10);
+        $this->receive($path, $line, 10, 4, 'OLD');
+        $order = $store->purchaseOrders()->sole();
+        $input = [
+            'reason' => 'Quality', 'items' => [['itemId' => $line, 'quantity' => 2]],
+            'expectedAmount' => 8, 'expectedRevision' => $order->revision,
+        ];
+        $reviewed = $input + ['expectedRemainingAmount' => 40];
+        $this->withHeader('Idempotency-Key', 'old-return')->postJson("$path/returns", $reviewed)->assertCreated();
+        $request = Request::create("$path/returns", 'POST', $input);
+        $request->setUserResolver(fn () => User::findOrFail($order->created_by_user_id));
+        $order->returns()->sole()->update(['request_hash' => Posting::hash($request, 'supplier_return.completed/'.$order->id, $input)]);
+
+        $this->postJson("$path/returns", $input)->assertOk()->assertJsonPath('data.receipts.0.bill.remainingAmount', 32);
+        $this->postJson("$path/returns", $reviewed)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->assertEquals(8, $product->fresh()->stock_qty);
+        $this->assertDatabaseCount('supplier_credits', 1);
+        $this->assertDatabaseCount('stock_movements', 2);
+    }
+
     public function test_credit_reduces_outstanding_without_making_a_payment_or_moving_cash(): void
     {
         [$store, $product, $path, $line] = $this->purchase(10);
         $receipt = $this->receive($path, $line, 10, 4, '101');
         $bill = $store->supplierBills()->sole();
         $this->withHeader('Idempotency-Key', 'transfer')->postJson("/api/v1/supplier-bills/{$bill->id}/payments", ['method' => 'transfer', 'amount' => 15])->assertCreated();
-        $payload = $this->returnItems($line, $receipt['items'][0]['id'] ?? null, 2);
+        $payload = $this->returnItems($line, $receipt['items'][0]['id'] ?? null, 2) + ['expectedAmount' => 8, 'expectedRemainingAmount' => 25];
         $this->withHeader('Idempotency-Key', 'ret-101')->postJson("$path/returns", $payload)->assertCreated();
         $this->assertEquals(8, $product->fresh()->stock_qty);
         $this->assertEquals(17, $bill->fresh()->remaining_amount);
@@ -125,7 +193,8 @@ class PurchaseOrderApiTest extends TestCase
         $this->travel(1)->second();
         $this->receive($path, $line, 2, 6, 'B');
         $id = $first['items'][0]['id'] ?? null;
-        $this->withHeader('Idempotency-Key', 'ret')->postJson("$path/returns", $this->returnItems($line, $id, 2))->assertCreated()
+        $this->withHeader('Idempotency-Key', 'ret')->postJson("$path/returns", $this->returnItems($line, $id, 2)
+            + ['expectedAmount' => 8, 'expectedRemainingAmount' => 40])->assertCreated()
             ->assertJsonPath('data.returns.0.items.0.unitCost', 4)->assertJsonPath('data.returns.0.items.0.amount', 8);
         $this->assertEquals(6, $product->fresh()->cost);
         $this->assertDatabaseHas('stock_movements', ['reason' => 'supplier_return', 'unit_cost_snapshot' => 4]);
@@ -161,7 +230,8 @@ class PurchaseOrderApiTest extends TestCase
         $this->assertEquals(1, $bill->total_amount);
         $this->withHeader('Idempotency-Key', 'card')->postJson("/api/v1/supplier-bills/{$bill->id}/payments", ['method' => 'card', 'amount' => 0.5])->assertCreated();
         foreach ([0.33, 0.34, 0.33] as $i => $amount) {
-            $this->withHeader('Idempotency-Key', "return-$i")->postJson("$path/returns", $this->returnItems($line, $receipt['items'][0]['id'], 1))
+            $this->withHeader('Idempotency-Key', "return-$i")->postJson("$path/returns", $this->returnItems($line, $receipt['items'][0]['id'], 1)
+                + ['expectedAmount' => $amount, 'expectedRemainingAmount' => [0.50, 0.17, 0][$i]])
                 ->assertCreated()->assertJsonPath("data.returns.$i.items.0.amount", $amount);
         }
         $this->assertDatabaseHas('supplier_bills', ['id' => $bill->id, 'credited_amount' => 0.5, 'paid_amount' => 0.5, 'remaining_amount' => 0]);
@@ -248,7 +318,8 @@ class PurchaseOrderApiTest extends TestCase
         $this->postJson("$path/close", ['reason' => 'No more available', 'expectedRevision' => 5])->assertOk()->assertJsonPath('data.status', 'closed');
         $this->withHeader('Idempotency-Key', 'r4')->postJson("$path/receipts", ['items' => [$row]])->assertConflict();
         $this->assertEquals(6, $product->fresh()->stock_qty);
-        $this->postJson("$path/returns", $this->returnItems($line, $first['items'][0]['id'], 1))->assertCreated();
+        $this->postJson("$path/returns", $this->returnItems($line, $first['items'][0]['id'], 1)
+            + ['expectedAmount' => 3, 'expectedRemainingAmount' => 6])->assertCreated();
         $this->assertEquals(5, $product->fresh()->stock_qty);
         $this->assertEquals(3, $store->supplierBills()->sole()->remaining_amount);
         $this->assertDatabaseCount('purchase_receipts', 3);
@@ -259,7 +330,7 @@ class PurchaseOrderApiTest extends TestCase
         [$store,$product,$path,$line] = $this->purchase(5);
         $first = $this->receive($path, $line, 2, 3, 'first');
         $this->receive($path, $line, 3, 2, 'second');
-        $payload = $this->returnItems($line, $first['items'][0]['id'], 1);
+        $payload = $this->returnItems($line, $first['items'][0]['id'], 1) + ['expectedAmount' => 3, 'expectedRemainingAmount' => 6];
         $this->withHeader('Idempotency-Key', 'one')->postJson("$path/returns", $payload)->assertCreated();
         SupplierReturnItem::query()->update(['purchase_receipt_item_id' => null, 'amount' => null]);
         $this->getJson($path)->assertOk()->assertJsonPath('data.receipts.0.items.0.returnableQuantity', null)
@@ -294,6 +365,7 @@ class PurchaseOrderApiTest extends TestCase
             $link = ['billId' => $id, 'invoiceNumber' => $ref, 'amount' => 40, 'expectedRevision' => $data['revision']];
             $this->withHeader('Idempotency-Key', 'link-'.$ref)->postJson($url, $link)->assertCreated();
             $this->postJson($url, $link)->assertOk();
+            $payload += ['expectedAmount' => 8, 'expectedRemainingAmount' => 25];
             $this->withHeader('Idempotency-Key', 'return-'.$ref)->postJson("$path/returns", $payload)->assertCreated();
             $this->assertDatabaseHas('supplier_bills', ['id' => $id, 'remaining_amount' => 17, 'paid_amount' => 15, 'credited_amount' => 8]);
         }

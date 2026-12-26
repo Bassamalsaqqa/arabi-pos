@@ -130,6 +130,7 @@ function createReturn(id: string, data: SupplierReturnInput) {
   const bill = supplierBills.find(b => b.storeId === order.storeId && b.purchaseReceiptId === receipt.id);
   check(bill || !receipt.supplierInvoiceNumber || !supplierBills.some(b => b.storeId === order.storeId &&
     b.supplierId === order.supplierId && b.invoiceNumber === receipt.supplierInvoiceNumber));
+  if (bill?.remainingAmount !== data.expectedRemainingAmount) throw new Error("bill/balance");
   recordStock(items.map(({ product, quantity }) => ({ product, delta: -quantity, reason: "supplier_return", note: data.reason })),
     "supplier_return", returnId);
   if (bill && total) creditReturn(bill, returnId, total);

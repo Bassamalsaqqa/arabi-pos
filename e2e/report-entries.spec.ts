@@ -103,7 +103,7 @@ test("supplier corrections remain visible when the period nets to zero and resto
   const payments = "/supplier-bills/" + bill.id + "/payments";
   const paid = await post(payments, { method: "cash", amount: 10, cashSessionId: drawer.id });
   const reason = "سُجّلت الدفعة مرتين";
-  await post(payments + "/" + paid.payments[0].id + "/reverse", { reason, confirmedUnpaid: true });
+  await post(payments + "/" + paid.payments[0].id + "/reverse", { reason, confirmedUnpaid: true, expectedRemainingAmount: 30 });
   await page.setViewportSize({ width: 360, height: 740 });
   await visit(page, session.token, "/reports?period=week", "ar");
   const suppliers = page.getByRole("link", { name: /دفعات للمورّدين/ });

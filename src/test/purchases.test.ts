@@ -26,6 +26,28 @@ it("leaves stock and cost alone if a later receipt line is invalid", async () =>
   expect(purchaseOrders[0].receipts).toEqual([]);
 });
 
+it("requires review before a supplier return can convert part of the credit to excess", async () => {
+  const order = await sent();
+  const itemId = order.items[0].id;
+  const saved = await purchases.receive(order.id, { items: [row(itemId, 10)], expectedRevision: order.revision,
+    createBill: true, billTotal: 40, supplierInvoiceNumber: "split" });
+  const receipt = saved.receipts[0];
+  const draft = { expectedRevision: saved.revision, reason: "Damaged", expectedAmount: 8,
+    items: [{ itemId, receiptItemId: receipt.items[0].id, quantity: 2 }] };
+  await bills.pay(receipt.bill!.id, { amount: 35, method: "transfer" });
+  await expect(async () => purchases.createReturn(order.id, { ...draft, expectedRemainingAmount: 40 })).rejects.toThrow("bill/balance");
+  await expect(async () => purchases.createReturn(order.id, draft)).rejects.toThrow("bill/balance");
+  expect(products[0].stockQty).toBe(10);
+  expect(stockMovements).toHaveLength(1);
+  expect(supplierCredits).toHaveLength(0);
+  expect((await purchases.get(order.id)).revision).toBe(saved.revision);
+  const result = await purchases.createReturn(order.id, { ...draft, expectedRemainingAmount: 5 });
+  expect(result.receipts[0].bill).toMatchObject({ creditedAmount: 5, remainingAmount: 0, paidAmount: 35 });
+  expect(products[0].stockQty).toBe(8);
+  expect(stockMovements).toHaveLength(2);
+  expect(supplierCredits).toMatchObject([{ amount: 8, available: 3 }]);
+});
+
 it("applies discounted returns to the original supplier without inventing cash", async () => {
   const order = await sent();
   const itemId = order.items[0].id;
@@ -36,6 +58,7 @@ it("applies discounted returns to the original supplier without inventing cash",
   await bills.pay(supplierBills[0].id, { amount: 0.5, method: "card" });
   for (const [index, expectedAmount] of [0.33, 0.34, 0.33].entries()) {
     const result = await purchases.createReturn(order.id, { expectedRevision: saved.revision + index, reason: "quality", expectedAmount,
+      expectedRemainingAmount: [0.5, 0.17, 0][index],
       items: [{ itemId, receiptItemId: line.id, quantity: 1 }] });
     expect(result.returns[index].items[0].amount).toBe(expectedAmount);
   }

@@ -1,6 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import type { SupplierBill } from "@/types";
+
+export function billBalanceChanged(error: unknown) {
+  return error instanceof ApiError ? !!error.fields?.expectedRemainingAmount
+    : error instanceof Error && error.message === "bill/balance";
+}
 
 // A selected list row or purchase receipt can predate another register's payment.
 export function useBillBalance(bill: Pick<SupplierBill, "id" | "supplierId">, enabled = true, paymentId?: string) {

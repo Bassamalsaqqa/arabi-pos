@@ -172,18 +172,39 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
             return app(SupplierBillController::class)->pay($request, Store::findOrFail($store->id), $bill->id)->getStatusCode();
         };
-        $return = function () use ($store, $user, $order, $item): int {
+        $return = function (int $due) use ($store, $user, $order, $item): int {
             $actor = User::findOrFail($user->id);
             $actor->withAccessToken($actor->createToken('stock', ['inventory.adjust', 'bills.pay'])->accessToken->refresh());
-            $request = Request::create('/', 'POST', ['reason' => 'Quality', 'items' => [['itemId' => $item->id, 'quantity' => 2]]]);
+            $request = Request::create('/', 'POST', [
+                'reason' => 'Quality', 'items' => [['itemId' => $item->id, 'quantity' => 2]],
+                'expectedAmount' => 8, 'expectedRemainingAmount' => $due,
+            ]);
             $request->setUserResolver(fn () => $actor);
             $request->headers->set('Idempotency-Key', 'return');
 
-            return app(PurchaseOrderController::class)->createReturn($request, Store::findOrFail($store->id), $order->id)->getStatusCode();
+            try {
+                return app(PurchaseOrderController::class)->createReturn($request, Store::findOrFail($store->id), $order->id)->getStatusCode();
+            } catch (ValidationException $e) {
+                if (! isset($e->errors()['expectedRemainingAmount'])) {
+                    throw $e;
+                }
+
+                return 422;
+            }
         };
-        $codes = Concurrency::driver('process')->run([$pay, $return, $return]);
+        $initial = static fn () => $return(40);
+        $codes = Concurrency::driver('process')->run([$pay, $initial, $initial]);
         sort($codes);
-        $this->assertSame([200, 201, 201], $codes);
+        if ($codes === [201, 422, 422]) {
+            // The transfer committed first. Neither copy may silently accept the lower due.
+            $this->assertSame(25.0, $bill->refresh()->remaining_amount);
+            $this->assertDatabaseCount('stock_movements', 0);
+            $this->assertDatabaseCount('supplier_credits', 0);
+            $reviewed = static fn () => $return(25);
+            $this->assertEqualsCanonicalizing([200, 201], Concurrency::driver('process')->run([$reviewed, $reviewed]));
+        } else {
+            $this->assertSame([200, 201, 201], $codes);
+        }
         $this->assertSame(17.0, $bill->refresh()->remaining_amount);
         $this->assertSame(15.0, $bill->paid_amount);
         $this->assertSame(8.0, $bill->credited_amount);
@@ -592,7 +613,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $drawer = "/api/v1/cash-sessions/{$session->id}";
         $review = $this->getJson("$drawer/stats")->assertOk()->assertJsonPath('data.expectedCash', 90)->json('data.review');
         $commands = [
-            'reverse' => ["$path/{$original->id}/reverse", ['reason' => 'Cash stayed in drawer', 'confirmedUnpaid' => true]],
+            'reverse' => ["$path/{$original->id}/reverse", ['reason' => 'Cash stayed in drawer', 'confirmedUnpaid' => true, 'expectedRemainingAmount' => 30]],
             'close' => ["$drawer/close", ['review' => $review, 'closingAmount' => 90]],
         ];
         [$url, $body] = $commands[$first];

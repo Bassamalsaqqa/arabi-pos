@@ -189,6 +189,7 @@ class PurchaseOrderController extends Controller
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:300'], 'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.itemId' => ['required', 'string', 'distinct'], 'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
+            'expectedRemainingAmount' => ['sometimes', 'required', 'numeric', Money::AMOUNT],
             'items.*.receiptItemId' => ['sometimes', 'nullable', 'string'], 'expectedAmount' => ['sometimes', 'numeric', Money::AMOUNT],
             'expectedRevision' => ['sometimes', 'integer', 'min:1'],
         ]);

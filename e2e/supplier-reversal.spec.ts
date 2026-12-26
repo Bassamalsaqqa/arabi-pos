@@ -36,7 +36,7 @@ for (const locale of ["ar", "en"] as const) {
       if (req.method() !== "POST") return route.continue();
       posts++;
       expect(!!(await req.headerValue("idempotency-key"))).toBe(true);
-      expect(req.postDataJSON()).toEqual({ reason, confirmedUnpaid: true });
+      expect(req.postDataJSON()).toEqual({ reason, confirmedUnpaid: true, expectedRemainingAmount: 30 });
       const result = await route.fetch();
       expect(result.status()).toBe(201);
       await route.abort("failed");
@@ -93,7 +93,7 @@ for (const locale of ["ar", "en"] as const) {
     expect(await get(stats)).toMatchObject({ expectedCash: 100, supplierPayments: 0 });
   });
 
-  for (const change of ["reversal", "drawer close"] as const) {
+  for (const change of ["reversal", "drawer close", "payment"] as const) {
     test(`stale supplier history blocks correction after another till's ${change} · ${locale}`, async ({ page, request }) => {
       const ar = locale === "ar";
       const { headers, session, login } = await shop(request, "blank");
@@ -119,8 +119,39 @@ for (const locale of ["ar", "en"] as const) {
       const open = row.getByRole("button", { name: ar ? "تصحيح الدفعة" : "Correct payment", exact: true });
       await expect(open).toBeVisible();
 
+      if (change === "payment") {
+        await open.click();
+        const dialog = page.getByRole("dialog");
+        const note = dialog.getByRole("textbox");
+        const unpaid = dialog.getByRole("checkbox");
+        const save = dialog.getByRole("button", { name: ar ? "حفظ التصحيح" : "Save correction" });
+        await note.fill("Entered twice");
+        await unpaid.check();
+        await expect(dialog).toContainText("40.00");
+        await post(path + "/payments", { amount: 5, method: "transfer", expectedRemainingAmount: 30 }, peer);
+        const submit = async () => {
+          const result = page.waitForResponse(r => r.url().endsWith(path + "/payments/" + payment.id + "/reverse"));
+          await save.click();
+          return result;
+        };
+        const stale = await submit();
+        expect(stale.status()).toBe(422);
+        expect(stale.request().postDataJSON().expectedRemainingAmount).toBe(30);
+        await expect(dialog).toContainText("35.00");
+        await expect(dialog.getByRole("alert")).toContainText(ar ? "تغيّر الرصيد" : "The balance changed");
+        await expect(note).toHaveValue("Entered twice");
+        await expect(unpaid).not.toBeChecked();
+        await expect(save).toBeDisabled();
+        await unpaid.check();
+        const reviewed = await submit();
+        expect(reviewed.status()).toBe(201);
+        expect(reviewed.request().postDataJSON().expectedRemainingAmount).toBe(25);
+        expect((await reviewed.json()).data).toMatchObject({ paidAmount: 5, remainingAmount: 35 });
+        await expect(dialog).toBeHidden();
+        return;
+      }
       if (change === "reversal") {
-        await post(path + "/payments/" + payment.id + "/reverse", { reason: "Entered twice", confirmedUnpaid: true }, peer);
+        await post(path + "/payments/" + payment.id + "/reverse", { reason: "Entered twice", confirmedUnpaid: true, expectedRemainingAmount: 30 }, peer);
       } else {
         const shift = "/cash-sessions/" + drawer.id;
         const stats = await request.get(base + shift + "/stats", { headers: peer });

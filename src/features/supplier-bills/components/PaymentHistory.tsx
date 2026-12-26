@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
 import { hasAbility } from "@/app/abilities";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
@@ -7,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { useDocumentSave } from "@/hooks/useDocumentSave";
 import { useLedger } from "@/hooks/useLedger";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
@@ -14,7 +14,7 @@ import { api } from "@/services/api";
 import type { SupplierBill, SupplierBillPayment } from "@/types";
 import { minor } from "@/utils/purchases";
 import { QueryState } from "@/components/QueryState";
-import { useBillBalance } from "../useBillBalance";
+import { billBalanceChanged, useBillBalance } from "../useBillBalance";
 
 function PaymentLine({ payment, label }: { payment: SupplierBillPayment; label?: string }) {
   const { t, locale } = useI18n();
@@ -76,24 +76,18 @@ function CorrectionDialog({ bill, payment, enabled, onClose }: {
   const { balance, current } = useBillBalance(bill, enabled, payment.id);
   const ineligible = !enabled || (!!current && (current.needsReview || current.canReverse !== true));
   const after = current && !ineligible ? (minor(current.remainingAmount) + minor(payment.amount)) / 100 : undefined;
-  const confirmed = after !== undefined && after === confirmedBalance;
+  const confirmed = after !== undefined && current?.remainingAmount === confirmedBalance;
   const valid = enabled && confirmed && !!reason.trim() && reason.trim().length <= 500;
-  const correction = useMutation({
-    retry: false,
-    networkMode: "always",
-    mutationFn: async () => {
-      if (!valid || api.supplierBills.pendingPayment(bill.id)) throw new Error("bill/ineligible");
-      return api.supplierBills.reversePayment(bill.id, payment.id, { reason: reason.trim(), confirmedUnpaid: true });
-    },
-    // A lost response can still mean a committed correction. The live bill's
-    // linked entry replaces this dialog, regardless of which reply arrived.
-    onSettled: async () => {
-      await refresh();
-      submitting.current = false;
-      setConfirmedBalance(undefined);
-    },
-  });
+  // Reconcile against the linked entry even after a lost reply. Until it appears,
+  // only the original request may be retried, regardless of a refreshed balance.
+  const correction = useDocumentSave(async () => {
+    if (!valid || confirmedBalance === undefined || api.supplierBills.pendingPayment(bill.id)) throw new Error("bill/ineligible");
+    return api.supplierBills.reversePayment(bill.id, payment.id, {
+      reason: reason.trim(), confirmedUnpaid: true, expectedRemainingAmount: confirmedBalance,
+    });
+  }, refresh);
   const busy = correction.isPending;
+  const canSubmit = enabled && (correction.retryOnly || valid) && !busy && !correction.isSuccess;
   return <Dialog open onOpenChange={open => { if (!open && !submitting.current) onClose(); }}>
     <DialogContent className="max-w-md [overflow-wrap:anywhere]">
       <DialogHeader>
@@ -102,28 +96,36 @@ function CorrectionDialog({ bill, payment, enabled, onClose }: {
       </DialogHeader>
       <div className="grid gap-2 rounded-lg bg-muted p-3 text-sm">
         <PaymentLine payment={payment} />
-        {ineligible ? <p role="alert">{t("bills.ineligible")}</p>
+        {!correction.retryOnly && (ineligible ? <p role="alert">{t("bills.ineligible")}</p>
           : after === undefined ? <QueryState query={balance} /> : <div className="flex flex-wrap justify-between gap-1 border-t pt-2">
             {t("bills.afterCorrection")}<bdi className="num font-bold">{money(after)}</bdi>
-          </div>}
+          </div>)}
       </div>
       <label className="grid gap-1 text-sm font-medium">{t("bills.correctionReason")}
-        <Textarea required maxLength={500} disabled={busy || ineligible} value={reason} onChange={e => setReason(e.target.value)} />
+        <Textarea required maxLength={500} disabled={correction.locked || ineligible} value={reason} onChange={e => setReason(e.target.value)} />
       </label>
       <label className="flex min-h-11 cursor-pointer items-start gap-3">
-        <Checkbox className="mt-0.5 size-5" checked={confirmed} disabled={busy || after === undefined}
-          onCheckedChange={v => setConfirmedBalance(v === true ? after : undefined)} />
+        <Checkbox className="mt-0.5 size-5" checked={correction.retryOnly || confirmed} disabled={correction.locked || after === undefined}
+          onCheckedChange={v => {
+            if (v && correction.isError) correction.reset();
+            setConfirmedBalance(v === true ? current?.remainingAmount : undefined);
+          }} />
         {t(payment.method === "cash" ? "bills.cashUnpaid" : "bills.unpaidConfirmed")}
       </label>
-      {correction.isError && <p role="alert" className="text-destructive">{explain(correction.error)}</p>}
+      {correction.isError && (billBalanceChanged(correction.error)
+        ? after !== undefined && <p role="alert" className="text-destructive">{t("bills.reviewCorrection")}</p>
+        : <p role="alert" className="text-destructive">{explain(correction.error)}</p>)}
       {correction.isSuccess && <p role="alert" className="text-destructive">{t("bills.checkCorrection")}</p>}
       <DialogFooter>
         <Button variant="outline" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button>
-        <Button disabled={!valid || busy || correction.isSuccess} onClick={() => {
-          if (!valid || submitting.current) return;
+        <Button disabled={!canSubmit} onClick={() => {
+          if (!canSubmit || submitting.current) return;
           submitting.current = true;
-          correction.mutate();
-        }}>{t(busy ? "common.loading" : "bills.saveCorrection")}</Button>
+          correction.mutate(undefined, {
+            onError: () => { setConfirmedBalance(undefined); void refresh(); },
+            onSettled: () => { submitting.current = false; },
+          });
+        }}>{t(busy ? "common.loading" : correction.retryOnly ? "common.retry" : "bills.saveCorrection")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

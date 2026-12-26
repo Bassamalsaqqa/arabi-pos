@@ -25,12 +25,25 @@ describe("supplierBills api", () => {
     const first = (await supplierBillsApi.pay(id, cash))!.payments[0];
     expect(await supplierBillsApi.getBalance(id, first.id)).toMatchObject({ remainingAmount: 30, canReverse: true });
     expect(await supplierBillsApi.getBalance(id, "missing")).toMatchObject({ canReverse: false });
-    await supplierBillsApi.reversePayment(id, first.id, { reason: "Duplicate", confirmedUnpaid: true });
+    await supplierBillsApi.reversePayment(id, first.id, { reason: "Duplicate", confirmedUnpaid: true, expectedRemainingAmount: 30 });
     expect(await supplierBillsApi.getBalance(id, first.id)).toMatchObject({ remainingAmount: 40, canReverse: false });
     const next = (await supplierBillsApi.pay(id, cash))!.payments[2];
     expect(await supplierBillsApi.getBalance(id, next.id)).toMatchObject({ remainingAmount: 30, canReverse: true });
     cashSessions[0].status = "closed";
     expect(await supplierBillsApi.getBalance(id, next.id)).toMatchObject({ remainingAmount: 30, canReverse: false });
+  });
+
+  it("keeps a mistaken payment until the new balance is reviewed", async () => {
+    localStorage.setItem(SESSION_KEYS.user, "u_ak_owner");
+    const { id } = await supplierBillsApi.create({ supplierId: "sp_t", supplierName: "Acme", totalAmount: 40 });
+    const first = (await supplierBillsApi.pay(id, { amount: 10, method: "cash", cashSessionId: "cs_1" }))!.payments[0];
+    const draft = { reason: "Duplicate", confirmedUnpaid: true as const, expectedRemainingAmount: 30 };
+    await supplierBillsApi.pay(id, { amount: 5, method: "transfer" });
+    await expect(async () => supplierBillsApi.reversePayment(id, first.id, draft)).rejects.toThrow("bill/balance");
+    expect(await supplierBillsApi.getBalance(id, first.id)).toMatchObject({ remainingAmount: 25, canReverse: true });
+    const bill = await supplierBillsApi.reversePayment(id, first.id, { ...draft, expectedRemainingAmount: 25 });
+    expect(bill).toMatchObject({ remainingAmount: 35, paidAmount: 5 });
+    expect(bill.payments).toHaveLength(3);
   });
 
   it("rejects a still-affordable payment after the due changes and accepts the reviewed draft", async () => {

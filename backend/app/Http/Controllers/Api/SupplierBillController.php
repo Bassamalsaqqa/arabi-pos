@@ -260,6 +260,8 @@ class SupplierBillController extends Controller
         abort_unless($request->user()->tokenCan('bills.pay'), 403);
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:500'],
+            // Accept an omitted balance only for an exact pre-upgrade replay.
+            'expectedRemainingAmount' => ['sometimes', 'required', 'numeric', Money::AMOUNT],
             'confirmedUnpaid' => ['required', 'boolean:strict', 'accepted'],
             'amount' => ['missing'], 'method' => ['missing'], 'cashSessionId' => ['missing'],
         ]);
@@ -279,6 +281,10 @@ class SupplierBillController extends Controller
             $original = $bill->payments->find($paymentId);
             abort_unless($original, 404);
             $review->assertEligible($original);
+
+            if (! isset($data['expectedRemainingAmount']) || Money::cents($data['expectedRemainingAmount']) !== Money::cents($bill->remaining_amount)) {
+                throw ValidationException::withMessages(['expectedRemainingAmount' => ['Review the new bill balance before correcting the payment.']]);
+            }
 
             $user = $request->user();
             $session = $original->method === 'cash' ? $this->ledger->active($store, $user, $original->cash_session_id) : null;

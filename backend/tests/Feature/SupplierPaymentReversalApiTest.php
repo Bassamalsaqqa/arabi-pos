@@ -9,9 +9,11 @@ use App\Models\SupplierBill;
 use App\Models\SupplierBillPayment;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\Posting;
 use App\Support\RoleAbilities;
 use App\Support\SupplierCredits;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -21,7 +23,7 @@ final class SupplierPaymentReversalApiTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const INPUT = ['reason' => 'Supplier was not paid', 'confirmedUnpaid' => true];
+    private const INPUT = ['reason' => 'Supplier was not paid', 'confirmedUnpaid' => true, 'expectedRemainingAmount' => 30];
 
     private const BILLS = '/api/v1/supplier-bills';
 
@@ -128,6 +130,50 @@ final class SupplierPaymentReversalApiTest extends TestCase
         $this->getJson($path.$other->id)->assertForbidden();
         $this->signIn('manager', $this->store->tenant->stores()->create(['name' => 'Other', 'currency' => 'ILS']));
         $this->getJson($path.$other->id.'&storeId='.$this->store->id)->assertNotFound();
+    }
+
+    public function test_correction_requires_the_reviewed_balance_after_another_till_pays_and_replays_once(): void
+    {
+        $session = $this->openDrawer();
+        $cash = $this->pay('cash', 'cash', $session);
+        $path = self::BILLS.'/'.$this->bill->id.'/balance?paymentId='.$cash->id;
+        $this->getJson($path)->assertOk()->assertJsonPath('data.remainingAmount', 30)->assertJsonPath('data.canReverse', true);
+        $this->signIn('manager');
+        $this->pay('transfer', 'elsewhere', amount: 5);
+        $this->signIn('owner');
+
+        $this->reverse($cash)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedRemainingAmount']]]);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.remainingAmount', 25)->assertJsonPath('data.canReverse', true);
+        foreach ([[], ['expectedRemainingAmount' => '25.001']] as $invalid) {
+            $this->reverse($cash, 'fix', $invalid + ['reason' => 'Duplicate', 'confirmedUnpaid' => true])
+                ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedRemainingAmount']]]);
+        }
+        $this->assertDatabaseCount('supplier_bill_payments', 2);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'supplier_bill.payment_reversed']);
+
+        $reviewed = ['expectedRemainingAmount' => 25] + self::INPUT;
+        $this->reverse($cash, 'fix', $reviewed)->assertCreated()->assertJsonPath('data.remainingAmount', 35)->assertJsonPath('data.paidAmount', 5);
+        $this->reverse($cash, 'fix', $reviewed)->assertOk()->assertJsonPath('data.remainingAmount', 35);
+        $this->reverse($cash)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->assertDatabaseCount('supplier_bill_payments', 3);
+        $this->assertDatabaseCount('cash_drawer_events', 3);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'supplier_bill.payment_reversed')->count());
+    }
+
+    public function test_pre_upgrade_correction_can_only_replay_its_original_request(): void
+    {
+        $payment = $this->pay('card', 'card');
+        $this->reverse($payment)->assertCreated();
+        $input = ['reason' => self::INPUT['reason'], 'confirmedUnpaid' => true];
+        $request = Request::create("$this->payments/$payment->id/reverse", 'POST', $input);
+        $request->setUserResolver(fn () => $this->owner);
+        $log = BusinessAuditLog::where('action', 'supplier_bill.payment_reversed')->sole();
+        $log->update(['request_hash' => Posting::hash($request, $log->action.'/'.$request->path(), $input)]);
+
+        $this->reverse($payment, body: $input)->assertOk()->assertJsonPath('data.remainingAmount', 40);
+        $this->reverse($payment)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->assertDatabaseCount('supplier_bill_payments', 2);
     }
 
     public function test_only_payment_previews_read_history_in_one_transaction_with_bounded_queries(): void
@@ -239,32 +285,33 @@ final class SupplierPaymentReversalApiTest extends TestCase
         $bill = $this->postJson(self::BILLS, $invoice, ['Idempotency-Key' => 'fix'])->assertCreated()->json('data.id');
         $path = self::BILLS."/$bill/payments";
         $id = $this->postJson($path, ['amount' => 5, 'method' => 'card'], ['Idempotency-Key' => 'payment'])->assertCreated()->json('data.payments.0.id');
-        $this->postJson("$path/$id/reverse", self::INPUT, ['Idempotency-Key' => 'invoice'])->assertCreated();
+        $this->postJson("$path/$id/reverse", ['expectedRemainingAmount' => 35] + self::INPUT, ['Idempotency-Key' => 'invoice'])->assertCreated();
     }
 
     public function test_confirmation_reason_actor_branch_and_command_identity_are_enforced(): void
     {
         $first = $this->pay('card', 'pay');
         $other = $this->pay('transfer', 'other');
-        $this->postJson("$this->payments/$first->id/reverse", self::INPUT)->assertUnprocessable();
+        $input = ['expectedRemainingAmount' => 20] + self::INPUT;
+        $this->postJson("$this->payments/$first->id/reverse", $input)->assertUnprocessable();
         foreach ([['reason' => '   '], ['reason' => str_repeat('x', 501)], ['confirmedUnpaid' => false],
             ['confirmedUnpaid' => 'true'], ['confirmedUnpaid' => null], ['amount' => 1], ['method' => 'cash']] as $invalid) {
-            $this->reverse($first, 'fix', $invalid + self::INPUT)->assertUnprocessable();
+            $this->reverse($first, 'fix', $invalid + $input)->assertUnprocessable();
         }
         $this->signIn('cashier');
-        $this->reverse($first)->assertForbidden();
+        $this->reverse($first, body: $input)->assertForbidden();
         $this->signIn('manager', $this->store->tenant->stores()->create(['name' => 'Other', 'currency' => 'ILS']));
-        $this->reverse($first)->assertNotFound();
+        $this->reverse($first, body: $input)->assertNotFound();
         $this->signIn('owner');
-        $this->reverse($first, 'pay')->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
-        $this->reverse($first)->assertCreated()->assertJsonPath('data.status', 'partial')->assertJsonPath('data.paidAmount', 10);
-        $this->reverse($first, 'fix', ['reason' => 'Changed'] + self::INPUT)->assertUnprocessable();
+        $this->reverse($first, 'pay', $input)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->reverse($first, body: $input)->assertCreated()->assertJsonPath('data.status', 'partial')->assertJsonPath('data.paidAmount', 10);
+        $this->reverse($first, 'fix', ['reason' => 'Changed'] + $input)->assertUnprocessable();
         $this->reverse($other)->assertUnprocessable();
         $this->postJson($this->payments, ['amount' => 10, 'method' => 'card'], ['Idempotency-Key' => 'fix'])->assertUnprocessable();
         $register = $this->store->registers()->create(['code' => 'R1', 'name' => 'Front', 'active' => true]);
         $this->owner->tokens()->update(['register_id' => $register->id]);
         Auth::forgetGuards();
-        $this->reverse($first)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->reverse($first, body: $input)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
         $this->assertDatabaseCount('supplier_bill_payments', 3);
         $this->assertDatabaseCount('cash_drawer_events', 0);
     }
@@ -282,7 +329,7 @@ final class SupplierPaymentReversalApiTest extends TestCase
         $after = $this->pay('transfer', 'after');
         $this->assertSame(1, $after->closed_sessions_at_posting);
         $this->assertSame([false, false, true], $this->flags([$cash, $card, $after]));
-        $this->reverse($after)->assertCreated();
+        $this->reverse($after, body: ['expectedRemainingAmount' => 10] + self::INPUT)->assertCreated();
         $ambiguous = $this->pay('card', 'ambiguous');
         $ambiguous->update(['closed_sessions_at_posting' => null]);
         $this->reverse($ambiguous, 'ambiguous-fix')->assertUnprocessable();
@@ -290,7 +337,7 @@ final class SupplierPaymentReversalApiTest extends TestCase
         $legacy = $this->pay('transfer', 'legacy');
         $legacy->update(['closed_sessions_at_posting' => null]);
         $this->assertSame([false, true], $this->flags([$ambiguous, $legacy]));
-        $this->reverse($legacy, 'legacy-fix')->assertCreated();
+        $this->reverse($legacy, 'legacy-fix', ['expectedRemainingAmount' => 0] + self::INPUT)->assertCreated();
         $this->assertDatabaseCount('cash_drawer_events', 3);
     }
 
@@ -299,11 +346,12 @@ final class SupplierPaymentReversalApiTest extends TestCase
         $this->travelTo(now('UTC')->setTime(21, 59));
         $card = $this->pay('card', 'card');
         $transfer = $this->pay('transfer', 'transfer');
-        $this->reverse($card)->assertCreated();
+        $input = ['expectedRemainingAmount' => 20] + self::INPUT;
+        $this->reverse($card, body: $input)->assertCreated();
         $this->travel(2)->minutes();
         $this->assertSame([false], $this->flags([$transfer]));
         $this->reverse($transfer, 'late')->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['paymentPeriod']]]);
-        $this->reverse($card)->assertOk();
+        $this->reverse($card, body: $input)->assertOk();
         $this->assertDatabaseCount('supplier_bill_payments', 3);
     }
 
@@ -346,7 +394,7 @@ final class SupplierPaymentReversalApiTest extends TestCase
             ['Idempotency-Key' => 'before-credit'])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['amount']]]);
         $payment = $this->pay('card', 'settle', amount: 39.75);
         $this->assertSame('paid', $this->bill->fresh()->status);
-        $this->reverse($payment)->assertCreated()->assertJsonPath('data.status', 'partial')->assertJsonPath('data.paidAmount', 0)
+        $this->reverse($payment, body: ['expectedRemainingAmount' => 0] + self::INPUT)->assertCreated()->assertJsonPath('data.status', 'partial')->assertJsonPath('data.paidAmount', 0)
             ->assertJsonPath('data.creditedAmount', 0.25)->assertJsonPath('data.remainingAmount', 39.75)->assertJsonCount(1, 'data.credits');
         $later = $this->pay('transfer', 'later');
         $product = $this->store->products()->create(['name' => 'Beans', 'price' => 1, 'unit' => 'piece', 'stock_qty' => 4]);
