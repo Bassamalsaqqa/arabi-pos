@@ -66,8 +66,22 @@ export interface CompanyDetails { tenant: Tenant; stores: Store[]; users: User[]
 export interface CompanySetup { tenant: Tenant; store: Store; owner: User }
 export interface ResetOwner { companyCode: string; password: string; reason: string }
 
+export interface RetirementImpact {
+  token: string;
+  companies: {
+    id: string;
+    companyCode?: string | null;
+    name: string;
+    nameAr?: string | null;
+    menuStops: boolean;
+    sales: "stop" | "deadline" | "restricted" | "unchanged";
+    deadline: string | null;
+  }[];
+}
+
 export type PlanUpdate = Partial<Omit<PlanDefinition, "id" | "code" | "revision" | "limitsPolicy">> & {
   reason: string; revision: number;
+  retirement?: { token: string; confirmed: boolean };
 };
 type PlanChoice = { planId: string; planRevision: number; rate: number; billingInterval: BillingInterval };
 export type SubscriptionChange = { reason: string; revision: number } & (

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\PlatformPlan;
 use App\Models\PlatformSubscription;
 use App\Models\Tenant;
 use App\Support\BillingCalendar;
@@ -81,6 +82,10 @@ class PlatformBillingController extends Controller
             $data = $request->validate($rules + [
                 'revision' => ['required', 'integer', 'min:0'], 'reason' => ['required', 'string', 'max:500'],
             ]);
+            if (in_array($operation, ['change-plan', 'renew'], true)) {
+                // Match retirement's lock order. The service still validates terms after the subscription checks.
+                PlatformPlan::whereKey($data['planId'])->lockForUpdate()->first(['id']);
+            }
             $tenant = Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
             $sub = PlatformSubscription::where('tenant_id', $tenantId)->lockForUpdate()->first();
             if ($expectedId && $sub?->id !== $expectedId) {

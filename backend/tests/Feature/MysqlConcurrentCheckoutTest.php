@@ -16,6 +16,10 @@ use App\Models\Customer;
 use App\Models\HeldOrder;
 use App\Models\InventoryTransfer;
 use App\Models\PlatformAdmin;
+use App\Models\PlatformAuditLog;
+use App\Models\PlatformInvoice;
+use App\Models\PlatformInvoiceEvent;
+use App\Models\PlatformPlan;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\SupplierCredit;
@@ -30,8 +34,10 @@ use App\Support\DrawerSummary;
 use App\Support\Money;
 use App\Support\PasswordPolicy;
 use App\Support\PeriodLedger;
+use App\Support\PlanEntitlements;
 use App\Support\PlatformBillingService;
 use App\Support\StoreTime;
+use App\Support\SubscriptionAccess;
 use App\Support\SupplierCredits;
 use Closure;
 use Illuminate\Contracts\Http\Kernel;
@@ -1343,18 +1349,449 @@ class MysqlConcurrentCheckoutTest extends TestCase
         return [$session, $customer, $cashier, $owner, compact('operation', 'review'), $confirm];
     }
 
+    #[TestWith(['change-plan', false], 'assignment invalidates the reviewed companies')]
+    #[TestWith(['change-plan', true], 'retirement blocks a new assignment')]
+    #[TestWith(['renew', false], 'renewal invalidates the reviewed period')]
+    #[TestWith(['renew', true], 'retirement blocks renewal but preserves paid service')]
+    #[TestWith(['change-plan', null], 'parallel assignment and retirement')]
+    #[TestWith(['renew', null], 'parallel renewal and retirement')]
+    public function test_plan_retirement_and_existing_tenant_terms_respect_the_first_commit(string $operation, ?bool $retireFirst): void
+    {
+        $billing = app(PlatformBillingService::class);
+        $billing->ensurePlans();
+        $renew = $operation === 'renew';
+        $incumbent = Tenant::create(['company_code' => 'incumbent', 'name' => 'Incumbent', 'owner_name' => 'Owner',
+            'owner_email' => 'incumbent@example.test', 'plan' => 'pro', 'status' => 'active']);
+        $sub = $billing->initialSubscription($incumbent);
+        $shop = $incumbent;
+        if (! $renew) {
+            $shop = Tenant::create(['company_code' => 'moving', 'name' => 'Moving', 'owner_name' => 'Owner',
+                'owner_email' => 'moving@example.test', 'plan' => 'basic', 'status' => 'active']);
+            $sub = $billing->initialSubscription($shop);
+        }
+        [$reviewer, $reviewToken] = $this->billingAdmin('reviewer');
+        [$operator, $termsToken] = $this->billingAdmin('operator');
+        $planUrl = '/api/v1/admin/plans/plan_pro';
+        $termsUrl = "/api/v1/admin/tenants/{$shop->id}/{$operation}";
+        $impact = $this->withToken($reviewToken)->getJson("$planUrl/retirement-impact")->assertOk()
+            ->assertJsonCount(1, 'data.companies')->assertJsonPath('data.companies.0.id', $incumbent->id)
+            ->assertJsonPath('data.companies.0.menuStops', true)->json('data');
+        $retire = ['revision' => 1, 'active' => false, 'reason' => 'Retire reviewed plan',
+            'retirement' => ['confirmed' => true, 'token' => $impact['token']]];
+        $terms = ['revision' => $sub->revision, 'planId' => 'plan_pro', 'planRevision' => 1,
+            'billingInterval' => 'monthly', 'rate' => 99, 'reason' => 'Confirm current terms'];
+        $start = $sub->current_period_starts_at->toImmutable();
+        $end = $sub->current_period_ends_at->toImmutable();
+        if ($renew) {
+            // Both PHP processes use the persisted anniversary, even across local midnight.
+            $local = $end->setTimezone(StoreTime::DEFAULT_TIMEZONE);
+            $until = BillingCalendar::next($local, 'monthly', $sub->anchor_date)->setTimeFrom($local)->utc();
+            $terms += ['expectedEarly' => true, 'expectedPeriodStart' => $local->toDateString(),
+                'expectedPeriodEnd' => BillingCalendar::date($until)];
+        }
+
+        $patch = $this->branchPost($planUrl, $reviewToken, 'retire', $retire, 'PATCH');
+        $post = $this->branchPost($termsUrl, $termsToken, 'terms', $terms);
+        $parallel = $retireFirst === null;
+        if ($parallel) {
+            // Also let both processes take their locks freely. The four ordered cases require both outcomes.
+            $statuses = Concurrency::driver('process')->run([$patch, $post]);
+            $this->assertContains([$statuses[0], $statuses[1]], [[200, 422], [422, 200]]);
+            $retireFirst = $statuses[0] === 200;
+        }
+        Auth::forgetGuards();
+        $this->withToken($retireFirst ? $termsToken : $reviewToken);
+        $waiting = $retireFirst
+            ? fn () => $this->postJson($termsUrl, $terms, ['Idempotency-Key' => 'terms'])
+            : fn () => $this->patchJson($planUrl, $retire, ['Idempotency-Key' => 'retire']);
+        $winner = $retireFirst ? $patch : $post;
+        $field = $retireFirst ? 'planId' : 'retirement';
+        if (! $parallel) {
+            $this->afterCompetingAdminPost($waiting, $winner, $retireFirst ? $operator : $reviewer)
+                ->assertUnprocessable()->assertJsonValidationErrors($field, 'error.fields');
+        }
+        $this->assertDatabaseCount('platform_audit_logs', 1);
+        $waiting()->assertUnprocessable()->assertJsonValidationErrors($field, 'error.fields');
+        $this->assertSame(200, Concurrency::driver('process')->run([$winner])[0]);
+
+        $audit = PlatformAuditLog::sole();
+        $this->assertSame($retireFirst ? $reviewer->id : $operator->id, $audit->platform_admin_id);
+        $this->assertSame($retireFirst ? 'plan' : 'subscription', $audit->target_type);
+        $this->assertSame($retireFirst ? 'plan_pro' : $sub->id, $audit->target_id);
+        $this->assertSame($retireFirst ? null : $shop->id, $audit->tenant_id);
+        $this->assertSame($renew && ! $retireFirst ? 'subscription.renewed' : 'plan.changed', $audit->action);
+        $plan = PlatformPlan::findOrFail('plan_pro');
+        $this->assertSame(! $retireFirst, $plan->active);
+        $this->assertSame($retireFirst ? 2 : 1, $plan->revision);
+        $saved = $sub->fresh();
+        $this->assertSame($sub->revision + ($retireFirst ? 0 : 1), $saved->revision);
+        $this->assertSame($retireFirst ? $sub->plan_id : 'plan_pro', $saved->plan_id);
+        $this->assertSame($retireFirst ? $sub->rate : '99.00', $saved->rate);
+        $this->assertSame($sub->anchor_date, $saved->anchor_date);
+        if ($renew && ! $retireFirst) {
+            [$start, $end] = [$end, $until];
+        }
+        $this->assertSame($start->toISOString(), $saved->current_period_starts_at->toISOString());
+        $this->assertSame($end->toISOString(), $saved->current_period_ends_at->toISOString());
+        $this->assertSame($end->toISOString(), $saved->renews_at->toISOString());
+        $this->assertSame($retireFirst ? $shop->plan : 'pro', $shop->fresh()->plan);
+        $companies = $renew ? [$incumbent] : [$incumbent, $shop];
+        foreach ($companies as $company) {
+            $current = $company->fresh();
+            $this->assertSame('full', SubscriptionAccess::for($current)['mode']);
+            $this->assertSame(! $retireFirst, PlanEntitlements::onlineMenu($current));
+        }
+        if (! $retireFirst) {
+            $latest = $this->getJson("$planUrl/retirement-impact")->assertOk()->json('data');
+            $this->assertNotSame($impact['token'], $latest['token']);
+            $this->assertEqualsCanonicalizing(collect($companies)->pluck('id')->all(), array_column($latest['companies'], 'id'));
+        }
+    }
+
+    #[TestWith(['pro', false], 'paid onboarding invalidates an empty review')]
+    #[TestWith(['pro', true], 'retirement blocks paid onboarding')]
+    #[TestWith(['trial', false], 'default trial onboarding invalidates an empty review')]
+    #[TestWith(['trial', true], 'retirement blocks default trial onboarding')]
+    #[TestWith(['pro', null], 'parallel onboarding and retirement')]
+    public function test_plan_retirement_and_tenant_onboarding_respect_the_first_commit(string $code, ?bool $retireFirst): void
+    {
+        app(PlatformBillingService::class)->ensurePlans();
+        [$reviewer, $reviewToken] = $this->billingAdmin('reviewer');
+        [$operator, $createToken] = $this->billingAdmin('operator');
+        $planId = 'plan_'.$code;
+        $planUrl = "/api/v1/admin/plans/$planId";
+        $tenantUrl = '/api/v1/admin/tenants';
+        $impact = $this->withToken($reviewToken)->getJson("$planUrl/retirement-impact")->assertOk()
+            ->assertJsonCount(0, 'data.companies')->json('data');
+        $retire = ['revision' => 1, 'active' => false, 'reason' => 'Retire unused plan',
+            'retirement' => ['confirmed' => true, 'token' => $impact['token']]];
+        $create = ['companyCode' => 'opening', 'name' => 'Opening', 'branchName' => 'First branch',
+            'ownerName' => 'Owner', 'ownerUsername' => 'owner', 'ownerEmail' => 'owner@example.test',
+            'ownerPassword' => Str::random(32)];
+        $trial = $code === 'trial';
+        if (! $trial) {
+            $create += ['plan' => $code, 'planRevision' => 1, 'status' => 'active', 'billingInterval' => 'monthly', 'rate' => 99];
+        }
+        $patch = $this->branchPost($planUrl, $reviewToken, 'retire', $retire, 'PATCH');
+        $post = $this->branchPost($tenantUrl, $createToken, 'onboard', $create);
+        $parallel = $retireFirst === null;
+        if ($parallel) {
+            $statuses = Concurrency::driver('process')->run([$patch, $post]);
+            $this->assertContains([$statuses[0], $statuses[1]], [[200, 422], [422, 201]]);
+            $retireFirst = $statuses[0] === 200;
+        }
+
+        Auth::forgetGuards();
+        $this->withToken($retireFirst ? $createToken : $reviewToken);
+        $waiting = $retireFirst
+            ? fn () => $this->postJson($tenantUrl, $create, ['Idempotency-Key' => 'onboard'])
+            : fn () => $this->patchJson($planUrl, $retire, ['Idempotency-Key' => 'retire']);
+        $winner = $retireFirst ? $patch : $post;
+        $expected = $retireFirst ? 200 : 201;
+        $field = $retireFirst ? 'plan' : 'retirement';
+        if (! $parallel) {
+            $this->afterCompetingAdminPost($waiting, $winner, $retireFirst ? $operator : $reviewer, $expected, $retireFirst ? $code : $planId)
+                ->assertUnprocessable()->assertJsonValidationErrors($field, 'error.fields');
+        }
+        $this->assertDatabaseCount('platform_audit_logs', 1);
+        $waiting()->assertUnprocessable()->assertJsonValidationErrors($field, 'error.fields');
+        $this->assertSame($expected, Concurrency::driver('process')->run([$winner])[0]);
+
+        $plan = PlatformPlan::findOrFail($planId);
+        $this->assertSame(! $retireFirst, $plan->active);
+        $this->assertSame($retireFirst ? 2 : 1, $plan->revision);
+        foreach (['tenants', 'platform_subscriptions', 'users', 'stores', 'store_user'] as $table) {
+            $this->assertDatabaseCount($table, $retireFirst ? 0 : 1);
+        }
+        $audit = PlatformAuditLog::sole();
+        if ($retireFirst) {
+            $this->assertSame([$reviewer->id, 'plan.changed', 'plan', $planId, null],
+                [$audit->platform_admin_id, $audit->action, $audit->target_type, $audit->target_id, $audit->tenant_id]);
+
+            return;
+        }
+
+        $tenant = Tenant::sole();
+        $this->assertSame([$operator->id, 'tenant.created', 'tenant', $tenant->id, $tenant->id],
+            [$audit->platform_admin_id, $audit->action, $audit->target_type, $audit->target_id, $audit->tenant_id]);
+        $this->assertSame(['opening', $code, $trial ? 'trial' : 'active'], [$tenant->company_code, $tenant->plan, $tenant->status]);
+        $sub = $tenant->subscription()->sole();
+        $this->assertSame([$planId, 1, $trial ? 'trialing' : 'active', 'monthly', $trial ? '0.00' : '99.00', 'ILS'],
+            [$sub->plan_id, $sub->revision, $sub->status, $sub->billing_interval, $sub->rate, $sub->currency]);
+        $this->assertTrue(PlanEntitlements::onlineMenu($tenant));
+        $latest = $this->getJson("$planUrl/retirement-impact")->assertOk()->assertJsonCount(1, 'data.companies')
+            ->assertJsonPath('data.companies.0.id', $tenant->id)->assertJsonPath('data.companies.0.menuStops', true)->json('data');
+        $this->assertNotSame($impact['token'], $latest['token']);
+    }
+
+    #[TestWith([true], 'retirement blocks invoice issue')]
+    #[TestWith([false], 'issued invoice survives retirement')]
+    public function test_plan_retirement_and_invoice_issue_respect_the_first_commit(bool $retireFirst): void
+    {
+        $billing = app(PlatformBillingService::class);
+        $billing->ensurePlans();
+        $tenant = Tenant::create(['company_code' => 'billed', 'name' => 'Billed', 'owner_name' => 'Owner',
+            'owner_email' => 'billed@example.test', 'plan' => 'pro', 'status' => 'active']);
+        $sub = $billing->initialSubscription($tenant);
+        [$reviewer, $reviewToken] = $this->billingAdmin('reviewer');
+        [$operator, $issueToken] = $this->billingAdmin('operator');
+        $planUrl = '/api/v1/admin/plans/plan_pro';
+        $invoiceUrl = '/api/v1/admin/invoices';
+        $impact = $this->withToken($reviewToken)->getJson("$planUrl/retirement-impact")->assertOk()
+            ->assertJsonPath('data.companies.0.id', $tenant->id)->json('data');
+        $retire = ['revision' => 1, 'active' => false, 'reason' => 'Retire reviewed plan',
+            'retirement' => ['confirmed' => true, 'token' => $impact['token']]];
+        $issue = ['tenantId' => $tenant->id, 'subscriptionId' => $sub->id, 'termsVersion' => $sub->revision,
+            'billingInterval' => 'monthly', 'rate' => 99, 'amount' => 99, 'currency' => 'ILS',
+            'periodStart' => $sub->anchor_date, 'periodEnd' => BillingCalendar::date($sub->current_period_ends_at),
+            'dueDate' => BillingCalendar::today()->addDays(7)->toDateString()];
+        $patch = $this->branchPost($planUrl, $reviewToken, 'retire', $retire, 'PATCH');
+        $post = $this->branchPost($invoiceUrl, $issueToken, 'issue', $issue);
+        Auth::forgetGuards();
+        if ($retireFirst) {
+            $this->withToken($issueToken);
+            $this->afterCompetingAdminPost(fn () => $this->postJson($invoiceUrl, $issue, ['Idempotency-Key' => 'issue']), $patch, $operator)
+                ->assertUnprocessable()->assertJsonValidationErrors('planId', 'error.fields');
+        } else {
+            // An invoice does not change the reviewed assignment or its service deadline.
+            $this->withToken($reviewToken);
+            $this->afterCompetingAdminPost(fn () => $this->patchJson($planUrl, $retire, ['Idempotency-Key' => 'retire']), $post, $reviewer, 201)
+                ->assertOk();
+            $this->assertSame(201, Concurrency::driver('process')->run([$post])[0]);
+            $this->assertDatabaseHas('platform_invoices', ['tenant_id' => $tenant->id, 'subscription_id' => $sub->id,
+                'plan_id' => 'plan_pro', 'amount' => '99.00', 'terms_version' => 1, 'status' => 'issued']);
+        }
+        $this->assertFalse(PlatformPlan::findOrFail('plan_pro')->active);
+        $this->assertDatabaseCount('platform_invoices', $retireFirst ? 0 : 1);
+        $this->assertDatabaseCount('platform_invoice_events', $retireFirst ? 0 : 1);
+        $this->assertDatabaseCount('platform_audit_logs', $retireFirst ? 1 : 2);
+    }
+
+    #[TestWith(['correction'], 'verified import wins the transfer')]
+    #[TestWith(['ordinary'], 'ordinary payment wins the transfer')]
+    #[TestWith([null], 'parallel claims on one company transfer')]
+    public function test_one_bank_reference_cannot_pay_both_an_imported_correction_and_another_invoice(?string $first): void
+    {
+        [$verifier, $verifyToken] = $this->billingAdmin('verifier');
+        [$collector, $collectToken] = $this->billingAdmin('collector');
+        [$source, $correction, $ordinary, $reversal, $day] = $this->bankReferenceInvoices($verifyToken);
+        $history = $source->events()->get()->toArray();
+        $this->assertSame(['payment', 'payment_reversed', 'void'], array_column($history, 'kind'));
+        $this->assertSame($history[0]['id'], $history[1]['related_payment_id']);
+        $this->assertSame('void', $source->status);
+        $this->assertNotSame($verifier->id, $collector->id);
+        $this->assertNotSame($correction->id, $ordinary->id);
+        $this->assertSame([$source->tenant_id, $source->tenant_id], [$correction->tenant_id, $ordinary->tenant_id]);
+
+        $payment = ['revision' => 1, 'amount' => '99.00', 'currency' => 'ILS', 'paymentMethod' => 'bank',
+            'paymentReference' => 'BANK-A07-001', 'paidAt' => $day];
+        $claims = [
+            'correction' => [$verifier, $verifyToken, $correction, $payment + ['reversalId' => $reversal, 'bankEvidenceVerified' => true]],
+            'ordinary' => [$collector, $collectToken, $ordinary, $payment],
+        ];
+        $process = $post = [];
+        foreach ($claims as $key => [, $token, $invoice, $body]) {
+            $path = "/api/v1/admin/invoices/{$invoice->id}/pay";
+            $process[$key] = $this->branchPost($path, $token, $key, $body);
+            $post[$key] = function () use ($path, $token, $key, $body): TestResponse {
+                Auth::forgetGuards();
+
+                return $this->withToken($token)->postJson($path, $body, ['Idempotency-Key' => $key]);
+            };
+        }
+
+        $parallel = $first === null;
+        if ($parallel) {
+            $statuses = Concurrency::driver('process')->run([$process['correction'], $process['ordinary']]);
+            $this->assertContains([$statuses[0], $statuses[1]], [[200, 422], [422, 200]]);
+            $first = $statuses[0] === 200 ? 'correction' : 'ordinary';
+        }
+        $second = $first === 'correction' ? 'ordinary' : 'correction';
+        [$winner, , $paid] = $claims[$first];
+        [$waiting, , $unpaid] = $claims[$second];
+        if (! $parallel) {
+            $this->afterCompetingBankPayment($post[$second], $process[$first], $waiting, $source->tenant_id)
+                ->assertUnprocessable()->assertJsonValidationErrors('paymentReference', 'error.fields');
+        }
+
+        // Capture the committed posting before retrying either request with its original token, key and body.
+        $event = PlatformInvoiceEvent::where('kind', 'payment')->whereNotNull('platform_admin_id')->sole();
+        $audit = PlatformAuditLog::where('action', 'invoice.paid')->sole();
+        $this->assertSame([$paid->id, $winner->id, 2, '99.00', 'ILS', 'bank', $payment['paymentReference'], $day],
+            [$event->invoice_id, $event->platform_admin_id, $event->revision, $event->amount, $event->currency,
+                $event->payment_method, $event->reference, $event->effective_date->toDateString()]);
+        $this->assertSame($first === 'correction' ? $reversal : null, $event->related_payment_id);
+        $this->assertSame([$winner->id, $source->tenant_id, 'invoice', $paid->id, hash('sha256', $first)],
+            [$audit->platform_admin_id, $audit->tenant_id, $audit->target_type, $audit->target_id, $audit->idempotency_key]);
+        if ($first === 'correction') {
+            $this->assertSame($event->id, $audit->after_json['eventId']);
+            $this->assertSame('verified_legacy_bank_transfer', $audit->after_json['reasonCode']);
+        }
+
+        $allocation = PlatformInvoice::where('tenant_id', $source->tenant_id)->where('status', 'paid')->sole();
+        $this->assertSame([$paid->id, 2, '99.00', 'ILS', 'bank', $payment['paymentReference'], $day],
+            [$allocation->id, $allocation->revision, $allocation->amount, $allocation->currency,
+                $allocation->payment_method, $allocation->payment_reference, BillingCalendar::date($allocation->paid_at)]);
+
+        $post[$second]()->assertUnprocessable()->assertJsonValidationErrors('paymentReference', 'error.fields');
+        $post[$first]()->assertOk()->assertJsonPath('data.id', $paid->id)->assertJsonPath('data.revision', 2)
+            ->assertJsonPath('data.status', 'paid')->assertJsonPath('data.paidAt', $day)
+            ->assertJsonCount(2, 'data.events')->assertJsonPath('data.events.1.id', $event->id);
+        $this->assertDatabaseCount('platform_invoice_events', 6); // Import, reversal, void, two issues and one payment.
+        $this->assertDatabaseCount('platform_audit_logs', 5); // Two issues, reversal, void and one payment.
+        $this->assertSame($event->getAttributes(), $event->fresh()->getAttributes());
+        $this->assertSame($audit->getAttributes(), $audit->fresh()->getAttributes());
+        $this->assertSame($history, $source->events()->get()->toArray());
+        $this->assertSame($source->getAttributes(), $source->fresh()->getAttributes());
+        $this->assertSame($unpaid->getAttributes(), $unpaid->fresh()->getAttributes());
+        $this->assertSame($allocation->getAttributes(), $allocation->fresh()->getAttributes());
+        $this->assertSame(3, PlatformInvoice::where('tenant_id', $source->tenant_id)->count());
+
+        $this->getJson('/api/v1/admin/overview')->assertOk()->assertJsonPath('data.collected', 0);
+        $this->travelTo(BillingCalendar::day($day)->setTime(12, 0)->utc());
+        $this->getJson('/api/v1/admin/overview')->assertOk()->assertJsonPath('data.collected', 99);
+    }
+
+    private function bankReferenceInvoices(string $token): array
+    {
+        // Issue the adjacent invoice in advance so both requests can truthfully use the same prior-month receipt day.
+        $today = BillingCalendar::today();
+        $start = $today->startOfMonth()->subDay();
+        $day = $start->toDateString();
+        $this->travelTo($start->setTime(8, 0)->utc());
+        $billing = app(PlatformBillingService::class);
+        $billing->ensurePlans();
+        $shop = Tenant::create(['company_code' => 'bank-race', 'name' => 'Bank Race', 'owner_name' => 'Owner',
+            'owner_email' => 'bank@example.test', 'plan' => 'pro', 'status' => 'active']);
+        $sub = $billing->initialSubscription($shop);
+        $end = BillingCalendar::next($start, 'monthly', $sub->anchor_date);
+        $due = $today->addWeek();
+        $url = '/api/v1/admin/invoices';
+        $terms = ['tenantId' => $shop->id, 'subscriptionId' => $sub->id, 'termsVersion' => $sub->revision,
+            'billingInterval' => 'monthly', 'rate' => '99.00', 'amount' => '99.00', 'currency' => 'ILS', 'dueDate' => $due->toDateString()];
+        $ordinary = $this->withToken($token)->postJson($url, $terms + ['periodStart' => $end->toDateString(),
+            'periodEnd' => BillingCalendar::next($end, 'monthly', $sub->anchor_date)->toDateString()],
+            ['Idempotency-Key' => 'advance'])->assertCreated()->assertJsonPath('data.issueDate', $day)->json('data.id');
+
+        $this->travelTo($start->setTime(12, 0)->utc());
+        $source = PlatformInvoice::create([
+            'tenant_id' => $shop->id, 'subscription_id' => $sub->id, 'invoice_number' => 'LEGACY-A07',
+            'amount' => '99.00', 'currency' => 'ILS', 'status' => 'paid', 'payment_method' => 'bank',
+            'issued_at' => $start->subDay()->utc(), 'paid_at' => $start->setTime(10, 0)->utc(),
+            'period_start' => $start->subDay()->utc(), 'period_end' => $end->utc(), 'due_date' => $due->utc(),
+            'service_from' => $start->subDay()->toDateString(), 'service_until' => $end->toDateString(), 'due_on' => $due->toDateString(),
+        ]);
+        $migration = require database_path('migrations/2026_12_20_170300_preserve_platform_terms_and_collections.php');
+        $migration->importCollections();
+        $import = $source->events()->sole();
+        $this->assertNull($import->reference);
+        $this->assertNull($import->platform_admin_id);
+        $this->withToken($token)->getJson('/api/v1/admin/overview')->assertOk()->assertJsonPath('data.collected', 99);
+
+        $this->travelBack();
+        $undo = $this->postJson("$url/{$source->id}/reverse-payment", ['revision' => 1, 'reason' => 'Wrong service start'],
+            ['Idempotency-Key' => 'undo'])->assertOk()->assertJsonPath('data.revision', 2)->json('data.events.1.id');
+        $correction = $this->postJson($url, $terms + ['periodStart' => $day, 'periodEnd' => $end->toDateString(),
+            'replacesInvoiceId' => $source->id, 'replacesRevision' => 2, 'correctionReason' => 'Use the agreed start'],
+            ['Idempotency-Key' => 'replace'])->assertCreated()->assertJsonPath('data.priorPayment.reversalId', $undo)
+            ->assertJsonPath('data.priorPayment.requiresBankEvidence', true)->assertJsonPath('data.priorPayment.date', $day)
+            ->assertJsonPath('data.priorPayment.reference', null)->json('data.id');
+
+        $this->travelTo($start->setTime(12, 0)->utc());
+        $this->getJson('/api/v1/admin/overview')->assertOk()->assertJsonPath('data.collected', 0);
+        $this->travelBack();
+
+        return [$source->refresh(), PlatformInvoice::findOrFail($correction), PlatformInvoice::findOrFail($ordinary), $undo, $day];
+    }
+
+    private function afterCompetingBankPayment(Closure $request, Closure $winner, PlatformAdmin $waiting, string $tenantId): TestResponse
+    {
+        $isolation = DB::selectOne("SHOW SESSION VARIABLES WHERE Variable_name IN ('transaction_isolation', 'tx_isolation')");
+        $this->assertSame('REPEATABLE-READ', $isolation?->Value);
+        $lockedTenant = null;
+        DB::listen(static function (QueryExecuted $event) use (&$lockedTenant): void {
+            if ($lockedTenant === null && str_contains($event->sql, 'from `tenants`') && str_contains(strtolower($event->sql), 'for update')) {
+                $lockedTenant = [$event->connection->transactionLevel(), $event->bindings[0]];
+            }
+        });
+        $response = $this->afterCompetingPost($request, $winner, 200, function (QueryExecuted $event) use ($waiting, $tenantId): bool {
+            if (! str_contains($event->sql, 'from `platform_admins`') || ! str_contains(strtolower($event->sql), 'for update')) {
+                return false;
+            }
+            // Pin the old view before the missing retry key can gap-lock the other administrator's audit insert.
+            $this->assertSame(1, $event->connection->transactionLevel());
+            $this->assertSame($waiting->id, $event->bindings[0]);
+            $this->assertSame(0, PlatformInvoice::where('tenant_id', $tenantId)->where('status', 'paid')->count());
+
+            return true;
+        });
+        $this->assertSame([1, $tenantId], $lockedTenant);
+
+        return $response;
+    }
+
+    private function billingAdmin(string $name): array
+    {
+        $admin = PlatformAdmin::create(['name' => $name, 'email' => "$name@example.test", 'password' => Str::random(32), 'active' => true]);
+
+        return [$admin, $admin->createToken($name, ['admin.tenants.manage', 'admin.billing.manage'])->plainTextToken];
+    }
+
+    private function afterCompetingAdminPost(
+        Closure $request,
+        Closure $winner,
+        PlatformAdmin $actor,
+        int $expected = 200,
+        string $planBinding = 'plan_pro',
+    ): TestResponse {
+        $isolation = DB::selectOne("SHOW SESSION VARIABLES WHERE Variable_name IN ('transaction_isolation', 'tx_isolation')");
+        $this->assertSame('REPEATABLE-READ', $isolation?->Value);
+        $firstLock = null;
+        DB::listen(static function (QueryExecuted $event) use (&$firstLock): void {
+            if ($firstLock !== null) {
+                return;
+            }
+            // A tenant insert takes a row lock even without an explicit SELECT FOR UPDATE.
+            if (str_starts_with(strtolower($event->sql), 'insert into `tenants`')) {
+                $firstLock = ['tenants', 'insert'];
+            } elseif (preg_match('/from `(platform_plans|tenants|platform_subscriptions)` .*for update/i', $event->sql, $match)) {
+                $firstLock = [$match[1], $event->bindings[0] ?? null];
+            }
+        });
+        $response = $this->afterCompetingPost($request, $winner, $expected, function (QueryExecuted $event) use ($actor): bool {
+            if (! str_contains($event->sql, 'from `platform_admins`') || ! str_contains(strtolower($event->sql), 'for update')) {
+                return false;
+            }
+            // Pin the old snapshot after locking this actor, before a missing retry key can gap-lock the winner's audit.
+            $this->assertSame(1, $event->connection->transactionLevel());
+            $this->assertSame($actor->id, $event->bindings[0]);
+            $this->assertSame(0, PlatformAuditLog::count());
+
+            return true;
+        });
+        $this->assertSame(['platform_plans', $planBinding], $firstLock, 'Both writers must lock the destination plan before the tenant.');
+
+        return $response;
+    }
+
     private function afterCompetingBranchPost(Closure $request, Closure $winner, int $expected): TestResponse
     {
         // The waiting HTTP request has authenticated but has not yet taken the store lock or read a snapshot.
+        return $this->afterCompetingPost($request, $winner, $expected, static fn (QueryExecuted $event) => str_contains($event->sql, 'from `tenants`')
+            && str_contains(strtolower($event->sql), 'lock in share mode'));
+    }
+
+    private function afterCompetingPost(Closure $request, Closure $winner, int $expected, Closure $atLock): TestResponse
+    {
         $status = null;
-        DB::listen(function ($event) use (&$status, $winner): void {
-            if ($status === null && str_contains($event->sql, 'from `tenants`')
-                && str_contains(strtolower($event->sql), 'lock in share mode')) {
+        DB::listen(function (QueryExecuted $event) use (&$status, $winner, $atLock): void {
+            if ($status === null && $atLock($event)) {
+                $status = 0;
                 $status = Concurrency::driver('process')->run([$winner])[0];
             }
         });
         $response = $request();
-        $this->assertSame($expected, $status, 'The competing HTTP request must commit before the branch lock.');
+        $this->assertSame($expected, $status, 'The competing HTTP request must commit at the selected lock.');
 
         return $response;
     }

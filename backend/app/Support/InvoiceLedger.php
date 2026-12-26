@@ -35,16 +35,20 @@ final class InvoiceLedger
     /** @return array{PlatformInvoice, ?PlatformInvoice} New invoice and the locked original before any change. */
     public function issue(string $actor, array $data): array
     {
+        // Locate the plan without locking the subscription ahead of retirement. Recheck the hint under lock.
+        $hint = PlatformSubscription::whereKey($data['subscriptionId'])->where('tenant_id', $data['tenantId'])
+            ->first(['plan_id', 'revision']);
+        $plan = $hint ? PlatformPlan::whereKey($hint->plan_id)->lockForUpdate()->first() : null;
         $shop = Tenant::whereKey($data['tenantId'])->lockForUpdate()->firstOrFail();
         $terms = PlatformSubscription::whereKey($data['subscriptionId'])->where('tenant_id', $shop->id)->lockForUpdate()->first();
         if (! $terms || $terms->billing_status === 'paused' || ! in_array($terms->status, ['active', 'past_due'], true) || $shop->status !== 'active'
             || $terms->cancelled_at || $terms->currency !== 'ILS' || $terms->rate === null || Money::cents($terms->rate) <= 0) {
             $this->reject('subscriptionId', 'Confirm a paid subscription for this company first.');
         }
-        if ($terms->revision !== (int) $data['termsVersion']) {
+        if ($terms->revision !== (int) $data['termsVersion'] || ! $hint
+            || $terms->revision !== $hint->revision || $terms->plan_id !== $hint->plan_id) {
             $this->reject('termsVersion', 'The subscription terms changed. Review the current rate.');
         }
-        $plan = PlatformPlan::whereKey($terms->plan_id)->lockForUpdate()->first();
         if (! $plan?->active || $plan->code !== $shop->plan || $plan->currency !== $terms->currency) {
             $this->reject('planId', 'Confirm the active plan before billing.');
         }

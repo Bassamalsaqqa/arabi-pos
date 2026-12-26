@@ -220,7 +220,14 @@ class PlatformAdminApiTest extends TestCase
         $this->merchant();
         $this->withToken($token)->getJson('/api/v1/admin/subscriptions')->assertOk()->assertJsonCount(0, 'data');
         $this->assertDatabaseCount('platform_subscriptions', 0);
-        $this->withToken($token)->patchJson('/api/v1/admin/plans/plan_trial', ['revision' => 1, 'active' => false, 'reason' => 'Retired'], ['Idempotency-Key' => 'retire-plan'])->assertOk();
+        $path = '/api/v1/admin/plans/plan_trial';
+        $impact = $this->withToken($token)->getJson($path.'/retirement-impact')->assertOk()
+            ->assertJsonCount(1, 'data.companies')->assertJsonPath('data.companies.0.companyCode', 'merchant')->json('data');
+        $this->withToken($token)->patchJson($path, [
+            'revision' => 1, 'active' => false, 'reason' => 'Retired',
+            'retirement' => ['confirmed' => true, 'token' => $impact['token']],
+        ], ['Idempotency-Key' => 'retire-plan'])->assertOk();
+        $this->assertDatabaseCount('platform_subscriptions', 0);
         $this->withToken($token)->postJson('/api/v1/admin/tenants', $this->tenantPayload())->assertUnprocessable();
         $this->assertDatabaseCount('tenants', 1);
     }

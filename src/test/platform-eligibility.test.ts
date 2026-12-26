@@ -22,19 +22,31 @@ async function fixture(code: string) {
 
 it("preserves a real deadline but renews a retired automatic period on confirmed terms today", async () => {
   const { tenant, row, current, plan } = await fixture("retired-period");
+  const agreed = await fixture("agreed-period");
   const end = "2028-02-01T07:00:00Z";
-  Object.assign(row, { billingInterval: null, currency: null, rate: null, anchorDate: null, billableFrom: null,
+  const imported = { billingInterval: null, currency: null, rate: null, anchorDate: null, billableFrom: null,
     startsAt: "2028-01-02T07:00:00Z", currentPeriodStartsAt: "2028-01-02T07:00:00Z", periodStart: "2028-01-02",
-    currentPeriodEndsAt: end, renewsAt: end, periodEnd: "2028-02-01" });
+    currentPeriodEndsAt: end, renewsAt: end, periodEnd: "2028-02-01" };
+  Object.assign(agreed.row, imported);
+  Object.assign(row, imported, { legacyManualAccess: true });
   const basic = await api.platform.getPlan("plan_basic");
   const terms = { planId: basic.id, planRevision: basic.revision, billingInterval: "monthly" as const, rate: basic.monthlyPrice,
     revision: row.revision, reason: "Owner approved Basic" };
   const today = { operation: "renew" as const, ...terms, expectedPeriodStart: "2028-01-31", expectedPeriodEnd: "2028-02-29", expectedEarly: false };
-  const retired = await api.platform.updatePlan(plan.id, { revision: plan.revision, active: false, reason: "Retire" });
+  expect((await current()).access).toMatchObject({ mode: "review", reason: "legacy_terms", endsAt: null });
+  const review = await api.platform.retirementImpact(plan.id);
+  expect(review.companies.find(c => c.id === agreed.tenant.id)).toMatchObject({
+    companyCode: agreed.tenant.companyCode, sales: "unchanged", deadline: null, menuStops: true,
+  });
+  expect(review.companies.find(c => c.id === tenant.id)).toMatchObject({
+    companyCode: tenant.companyCode, sales: "deadline", deadline: end, menuStops: true,
+  });
+  const retired = await api.platform.updatePlan(plan.id, { revision: plan.revision, active: false, reason: "Retire",
+    retirement: { token: review.token, confirmed: true } });
   try {
-    expect(renewal(await current(), "monthly")).toMatchObject({ early: true, start: "2028-02-01" });
-    await expect(api.platform.changeSubscription(tenant.id, row.id, today)).rejects.toThrow();
-    row.legacyManualAccess = true;
+    expect(renewal(await agreed.current(), "monthly")).toMatchObject({ early: true, start: "2028-02-01" });
+    await expect(api.platform.changeSubscription(agreed.tenant.id, agreed.row.id, { ...today, revision: agreed.row.revision }))
+      .rejects.toMatchObject({ field: "planId" });
     const before = await current();
     expect(before).not.toHaveProperty("legacyManualAccess");
     expect(before.access).toMatchObject({ mode: "warning", reason: "renewal", endsAt: end });

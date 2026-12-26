@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\PlatformPlan;
 use App\Support\Money;
+use App\Support\PlanRetirement;
 use App\Support\PlatformAction;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,15 @@ class PlatformPlanController extends Controller
     public function show(string $planId): JsonResponse
     {
         return response()->json(['data' => $this->payload(PlatformPlan::findOrFail($planId))]);
+    }
+
+    public function retirementImpact(Request $request, string $planId): JsonResponse
+    {
+        abort_unless($request->user()->tokenCan('admin.billing.manage'), 403);
+        $plan = PlatformPlan::findOrFail($planId);
+
+        return response()->json(['data' => PlanRetirement::review($plan, $request->user()->id)])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function update(Request $request, string $planId): JsonResponse
@@ -42,6 +52,9 @@ class PlatformPlanController extends Controller
             ]);
             if ((int) $data['revision'] !== $plan->revision) {
                 throw ValidationException::withMessages(['revision' => ['This plan changed. Review the current terms.']]);
+            }
+            if ($plan->active && ! ($data['active'] ?? true)) {
+                PlanRetirement::verify($plan, $request->user()->id, $request->input('retirement'));
             }
             $before = $this->snapshot($plan);
             $reason = $data['reason'];

@@ -1,8 +1,8 @@
 import type { PlanDefinition, Subscription, SubscriptionAccess, TenantPlan, TenantStatus } from "@/types";
-import type { PlanUpdate, SubscriptionChange } from "@/types/platform";
+import type { PlanUpdate, RetirementImpact, SubscriptionChange } from "@/types/platform";
 import { anniversary, planRate, renewal, subscriptionPaused, validDay } from "@/utils/billing";
 import { addDays, defaultTimeZone, storeDay } from "@/utils/storeTime";
-import { ok } from "./_utils";
+import { ok, uid } from "./_utils";
 import { auditLogs, planDefinitions, subscriptions, tenants, type DemoSubscription } from "./mockData";
 import { appendAuditLog, invalid } from "./platformActivity";
 
@@ -35,10 +35,9 @@ function collectionStatus(value: DemoSubscription) {
   return status === "past_due" ? "overdue" : "ok";
 }
 
-function present(value: DemoSubscription): Subscription {
+function present(value: DemoSubscription, serverTime = new Date().toISOString()): Subscription {
   const { pausedFrom: _, legacyManualAccess, originalTrialEnd: _original, ...sub } = value;
   const tenant = tenants.find(t => t.id === sub.tenantId);
-  const serverTime = new Date().toISOString();
   const trial = sub.status === "trialing";
   const endsAt = trial ? sub.trialEndsAt ?? null : sub.currentPeriodEndsAt;
   if (trial) sub.periodEnd = endsAt ? storeDay(undefined, endsAt) : null;
@@ -267,8 +266,42 @@ async function changeSubscription(tenantId: string, id: string | undefined, chan
   return ok(result);
 }
 
+// One opaque review per plan in the single-admin demo. Keep the evidence off plans and audit records.
+const reviews = new Map<string, { snapshot: string; token: string }>();
+
+function retirementImpact(id: string): RetirementImpact {
+  const plan = planDefinitions.find(p => p.id === id) ?? invalid("planId");
+  const now = new Date();
+  const serverTime = now.toISOString();
+  const companies: RetirementImpact["companies"] = [];
+  const assigned = tenants.filter(t => t.plan === plan.code).sort((a, b) => a.id.localeCompare(b.id));
+  const access = assigned.map(tenant => {
+    const sub = subscriptions.find(s => s.tenantId === tenant.id);
+    const state = sub && present(sub, serverTime).access;
+    // Demo companies are created with managed subscriptions. Only live manual access hides a recorded end.
+    const restricted = !state || state.mode === "restricted";
+    const manual = state?.mode === "review" && state.reason === "legacy_terms" && state.endsAt === null;
+    const end = sub?.currentPeriodEndsAt ?? null;
+    const sales = restricted ? "restricted" : !manual || !end ? "unchanged"
+      : now.getTime() >= Date.parse(end) ? "stop" : "deadline";
+    companies.push({
+      id: tenant.id, companyCode: tenant.companyCode, name: tenant.name, nameAr: tenant.nameAr,
+      menuStops: plan.active && plan.capabilities.onlineMenu && !restricted && (tenant.status === "active" || tenant.status === "trial"),
+      sales, deadline: sales === "deadline" ? end : null,
+    });
+    // The hidden end still matters after cutoff. Advancing server time alone does not invalidate consent.
+    return [tenant.status, sub?.id, sub?.planId, sub?.status, sub?.billingStatus, state?.mode, state?.reason,
+      state?.endsAt, state?.graceEndsAt, manual, end, sub?.graceDate];
+  });
+  const snapshot = JSON.stringify([plan.id, plan.revision, plan.active, companies, access]);
+  const last = reviews.get(id);
+  const token = last?.snapshot === snapshot ? last.token : uid("impact");
+  reviews.set(id, { snapshot, token });
+  return { token, companies };
+}
+
 export const mockTerms = {
-  listSubscriptions: () => ok(subscriptions.map(present)),
+  listSubscriptions: () => ok(subscriptions.map(row => present(row))),
   getSubscriptionByTenant: (id: string) => {
     const row = subscriptions.find(s => s.tenantId === id);
     return ok(row ? present(row) : null);
@@ -279,10 +312,16 @@ export const mockTerms = {
     const plan = planDefinitions.find(row => row.id === id) ?? invalid("planId");
     return ok<PlanDefinition>({ ...plan });
   },
-  updatePlan: async (id: string, { reason, revision, ...patch }: PlanUpdate) => {
+  retirementImpact: async (id: string) => ok(retirementImpact(id)),
+  updatePlan: async (id: string, { reason, revision, retirement, ...patch }: PlanUpdate) => {
     const row = planDefinitions.find(p => p.id === id) ?? invalid("planId");
     if (row.revision !== revision) invalid("revision");
     if (!reason.trim()) invalid("reason");
+    if (row.active && patch.active === false) {
+      const impact = retirementImpact(id);
+      if ((retirement != null && retirement.token !== impact.token)
+        || (impact.companies.length > 0 && retirement?.confirmed !== true)) invalid("retirement");
+    }
     const before = { ...row };
     Object.assign(row, patch, { revision: revision + 1 });
     appendAuditLog({ action: "plan.changed", targetType: "plan", targetId: id, reason,

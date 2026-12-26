@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\CashSession;
 use App\Models\PlatformAuditLog;
+use App\Models\PlatformPlan;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
@@ -73,10 +74,13 @@ class TenantController extends Controller
                     && (int) $data['expectedTrialDurationDays'] !== $billing::trialDurationDays()) {
                     throw ValidationException::withMessages(['expectedTrialDurationDays' => ['Trial length changed. Review the new terms.']]);
                 }
+                // Retirement locks the plan before scanning tenants. The insert itself locks a tenant.
+                $planCode = $data['plan'] ?? 'trial';
+                PlatformPlan::where('code', $planCode)->lockForUpdate()->first(['id']);
                 $tenant = Tenant::create([
                     'company_code' => $data['companyCode'], 'name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null,
                     'owner_name' => $data['ownerName'], 'owner_email' => $data['ownerEmail'],
-                    'city' => $data['city'] ?? null, 'plan' => $data['plan'] ?? 'trial', 'status' => $data['status'] ?? 'trial',
+                    'city' => $data['city'] ?? null, 'plan' => $planCode, 'status' => $data['status'] ?? 'trial',
                 ]);
                 $billing->initialSubscription($tenant, $data['billingInterval'] ?? 'monthly', $data['rate'] ?? null, $data['planRevision'] ?? null);
                 $owner = $tenant->users()->create([

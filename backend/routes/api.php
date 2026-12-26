@@ -83,6 +83,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/tenants/{tenantId}/stores', [TenantController::class, 'createStore']);
         Route::get('/plans', [PlatformPlanController::class, 'index']);
         Route::get('/plans/{planId}', [PlatformPlanController::class, 'show']);
+        Route::get('/plans/{planId}/retirement-impact', [PlatformPlanController::class, 'retirementImpact']);
         Route::patch('/plans/{planId}', [PlatformPlanController::class, 'update']);
         Route::get('/subscriptions', [PlatformBillingController::class, 'subscriptions']);
         Route::get('/tenants/{tenantId}/subscription', [PlatformBillingController::class, 'tenantSubscription']);

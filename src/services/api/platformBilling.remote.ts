@@ -1,6 +1,6 @@
 import type { PlanDefinition, PlatformAuditLog, PlatformInvoice, Subscription } from "@/types";
 import { ApiError } from "@/services/http";
-import type { PlanUpdate, SubscriptionChange } from "@/types/platform";
+import type { PlanUpdate, RetirementImpact, SubscriptionChange } from "@/types/platform";
 import { platformRead, platformWrite } from "./platformRequest";
 import type { ActivityFilters, ActivityPage, InvoiceDetails, InvoiceInput, InvoiceChange } from "@/types/platform";
 
@@ -15,6 +15,7 @@ function query<T extends object>(params: T): string {
 export const remotePlatformBillingApi = {
   listPlans: () => platformRead<PlanDefinition[]>("plans"),
   getPlan: (id: string) => platformRead<PlanDefinition>("plans/" + id),
+  retirementImpact: (id: string) => platformRead<RetirementImpact>("plans/" + id + "/retirement-impact"),
   updatePlan: (id: string, patch: PlanUpdate) => platformWrite<PlanDefinition>("plans/" + id, patch, "PATCH"),
   listSubscriptions: () => platformRead<Subscription[]>("subscriptions"),
   getSubscriptionByTenant: async (tenantId: string) => {

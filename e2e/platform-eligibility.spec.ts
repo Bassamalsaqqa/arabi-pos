@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { RetirementImpact } from "../src/types/platform";
 import { openFixture } from "./fixture";
 import { capture, platform } from "./platform";
 import { shop } from "./shop";
@@ -33,12 +34,19 @@ for (const locale of ["ar", "en"] as const) {
     const { get, change } = await platform(page, request, "/tenants", locale);
     const current = () => get("/tenants/" + tenant.id + "/subscription");
     importTerms(baseURL, tenant, (await current()).id, "automatic");
-    expect((await current()).access.endsAt).toBeNull();
+    const imported = await current();
+    expect(imported.access).toMatchObject({ mode: "review", reason: "legacy_terms", endsAt: null });
+    expect(Date.parse(imported.currentPeriodEndsAt)).toBeGreaterThan(Date.parse(imported.access.serverTime));
     const plan = await get("/plans/plan_pro");
-    const retired = await change("/plans/plan_pro", { active: false, revision: plan.revision, reason: "Retire" }, "PATCH");
+    const review: RetirementImpact = await get("/plans/plan_pro/retirement-impact");
+    expect(review.companies.find(c => c.id === tenant.id)).toMatchObject({
+      companyCode: tenant.companyCode, sales: "deadline", deadline: imported.currentPeriodEndsAt, menuStops: true,
+    });
+    const retired = await change("/plans/plan_pro", { active: false, revision: plan.revision, reason: "Retire",
+      retirement: { token: review.token, confirmed: true } }, "PATCH");
     try {
       const today = (await get("/overview")).asOf;
-      expect((await current()).access.reason).toBe("renewal");
+      expect((await current()).access).toMatchObject({ mode: "warning", reason: "renewal", endsAt: imported.currentPeriodEndsAt });
       await page.goto("/admin/tenants?tenant=" + tenant.id + "&tab=subscription");
       await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
       await page.getByTestId("action-change-plan").click();

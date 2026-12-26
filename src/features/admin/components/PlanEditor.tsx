@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { AmountInput } from "@/components/AmountInput";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/services/api";
 import type { PlanDefinition, Tenant } from "@/types";
+import type { RetirementImpact } from "@/types/platform";
 import { storeDay } from "@/utils/storeTime";
 import { readMoney, toWesternDigits } from "@/utils/numbers";
 import { plansQuery, useAdminWrite } from "../queries";
@@ -31,6 +32,32 @@ function validCount(value: string, max: number, minimum = 1) {
   return /^\d+$/.test(value) && +value >= minimum && +value <= max;
 }
 
+function RetirementCompanies({ companies }: Pick<RetirementImpact, "companies">) {
+  const { name, text, time } = usePlatform();
+  const labels = { stop: "salesStopNow", deadline: "salesDeadline", restricted: "salesAlreadyStopped", unchanged: "salesUnchanged" } as const;
+  const priority = { stop: 0, deadline: 1, unchanged: 2, restricted: 3 };
+  const ordered = [...companies].sort((a, b) => priority[a.sales] - priority[b.sales]);
+  return <>
+    <dl>
+      <Pair label={text("salesStopNow")}>{companies.filter(c => c.sales === "stop").length}</Pair>
+      <Pair label={text("salesDeadline")}>{companies.filter(c => c.sales === "deadline").length}</Pair>
+      <Pair label={text("menuStops")}>{companies.filter(c => c.menuStops).length}</Pair>
+    </dl>
+    <ul className="max-h-64 divide-y overflow-y-auto rounded-md border px-3 focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={text("affected")} tabIndex={0} data-testid="retirement-companies">
+      {ordered.map(company => <li key={company.id} className="space-y-1 py-2 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap justify-between gap-x-2 font-semibold">
+          <bdi>{name(company)}</bdi><bdi dir="ltr">{company.companyCode}</bdi>
+        </div>
+        <p className={company.sales === "stop" || company.sales === "deadline" ? "text-destructive" : undefined}>
+          {text(labels[company.sales])}{company.deadline && <> · <bdi>{time(company.deadline)}</bdi></>}
+        </p>
+        {company.menuStops && <p className="text-destructive">{text("menuStops")}</p>}
+      </li>)}
+    </ul>
+  </>;
+}
+
 export function PlanEditor({ plan, affected, close }: {
   plan: PlanDefinition; affected: Tenant[]; close: (success: boolean) => void;
 }) {
@@ -39,8 +66,13 @@ export function PlanEditor({ plan, affected, close }: {
   const [initial] = useState(() => editPlan(plan));
   const [form, update] = useState(initial);
   const [reason, setReason] = useState("");
-  const [retirementConfirmed, setRetirementConfirmed] = useState(false);
-  const retiringAssignedPlan = plan.active && !form.active && affected.length > 0;
+  // Keep the displayed review fixed until the operator requests a new one.
+  const review = useMutation({ mutationFn: () => api.platform.retirementImpact(plan.id), gcTime: 0, retry: false });
+  const [confirmedToken, setConfirmedToken] = useState<string>();
+  const retiring = plan.active && !form.active;
+  const impact = retiring ? review.data : undefined;
+  const retiringAssignedPlan = !!impact?.companies.length;
+  const retirementConfirmed = !!impact && confirmedToken === impact.token;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   const monthlyPrice = readMoney(form.monthlyPrice);
@@ -52,16 +84,23 @@ export function PlanEditor({ plan, affected, close }: {
     monthlyPrice: monthlyPrice!, yearlyPrice: yearlyPrice!, currency: "ILS", maxUsers: +form.maxUsers, maxBranches: +form.maxBranches,
     maxProducts: form.maxProducts ? +form.maxProducts : null, capabilities: { onlineMenu: form.menu }, active: form.active,
     features, featuresAr, sortOrder: +form.sortOrder, reason: reason.trim(), revision: plan.revision,
+    ...(impact && { retirement: { token: impact.token, confirmed: retirementConfirmed } }),
   }), () => close(true));
   const stale = failedField(save.error) === "revision";
+  const staleImpact = failedField(save.error) === "retirement";
   const locked = save.isPending || stale || save.interrupted;
+  function refreshImpact() {
+    setConfirmedToken(undefined);
+    if (staleImpact) save.reset();
+    review.mutate();
+  }
   const changed = (Object.keys(form) as (keyof typeof form)[]).some(key => form[key] !== initial[key]);
   const valid = changed && !!form.name.trim() && !!form.nameAr.trim() && monthlyPrice != null && yearlyPrice != null
     && validCount(form.maxUsers, 1e6) && validCount(form.maxBranches, 1e6) && validCount(form.sortOrder, 1e6, 0)
     && (!form.maxProducts || validCount(form.maxProducts, 1e9))
     && [features, featuresAr].every(rows => rows.length <= 40 && rows.every(line => line.length <= 120));
   const ready = valid && !!reason.trim() && !save.isPending && !stale
-    && (!retiringAssignedPlan || retirementConfirmed || save.interrupted);
+    && !staleImpact && (!retiring || (impact && (!retiringAssignedPlan || retirementConfirmed)) || save.interrupted);
   const limits = [
     ["maxBranches", text("branches")], ["maxUsers", text("activeUsers")], ["maxProducts", t("products.title")],
   ] as const;
@@ -82,7 +121,14 @@ export function PlanEditor({ plan, affected, close }: {
           {(["menu", "active"] as const).map(key => <label key={key} className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium">
             <input type="checkbox" id={key === "menu" ? "planMenu" : "planActive"} checked={form[key]} className="size-5 accent-primary"
               onChange={e => {
-                if (key === "active") setRetirementConfirmed(false);
+                if (key === "active" && plan.active) {
+                  if (!e.target.checked) refreshImpact();
+                  else {
+                    setConfirmedToken(undefined);
+                    review.reset();
+                    if (staleImpact) save.reset();
+                  }
+                }
                 update({ ...form, [key]: e.target.checked });
               }} />
             {text(key === "menu" ? "onlineMenu" : "planActive")}
@@ -120,30 +166,36 @@ export function PlanEditor({ plan, affected, close }: {
         <Pair label={text("onlineMenu")}>{text(form.active && form.menu ? "available" : "unavailable")}</Pair>
       </dl>
       <p className="text-sm text-muted-foreground">{text("planImpact")}</p>
-      <div className="space-y-1 border-y py-3 text-sm">
+      {(!retiring || impact) && !staleImpact && <div className="space-y-1 border-y py-3 text-sm">
         <Link to={"/admin/subscriptions?plan=" + plan.id} className="font-semibold text-primary underline underline-offset-4">
-          {text("affected")} · {affected.length}
+          {text("affected")} · {impact ? impact.companies.length : affected.length}
         </Link>
-        {affected.slice(0, 4).map(c => <div className="flex flex-wrap justify-between gap-x-3" key={c.id}>
+        {!retiring && affected.slice(0, 4).map(c => <div className="flex flex-wrap justify-between gap-x-3" key={c.id}>
           <bdi>{name(c)}</bdi><bdi className="text-muted-foreground" dir="ltr">{c.companyCode}</bdi>
         </div>)}
-      </div>
-      {plan.active && plan.capabilities.onlineMenu && (!form.active || !form.menu) &&
+      </div>}
+      {retiring && review.isPending && <p role="status" className="text-sm">{t("common.loading")}</p>}
+      {retiring && review.isError && <div role="alert" className="space-y-2 text-sm">
+        <p className="text-destructive">{text("connection")}</p>
+        <Button type="button" variant="outline" onClick={refreshImpact}>{t("common.retry")}</Button>
+      </div>}
+      {!staleImpact && plan.active && plan.capabilities.onlineMenu && (retiring ? impact?.companies.some(c => c.menuStops) : !form.menu) &&
         <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
       {!form.active && <p className="text-sm">{text("planDisable")}</p>}
-      {retiringAssignedPlan && <div className="space-y-2 rounded-lg border border-destructive p-3 text-sm font-medium">
+      {impact && retiringAssignedPlan && !staleImpact && <div className="space-y-2 rounded-lg border border-destructive p-3 text-sm font-medium">
         <p role="alert" id="retirementImpact" className="text-destructive">{text("retirementImpact")}</p>
+        <RetirementCompanies companies={impact.companies} />
         <label className="flex min-h-11 cursor-pointer items-center gap-2.5">
           <input type="checkbox" required disabled={locked} aria-describedby="retirementImpact"
             className="size-5 shrink-0 accent-destructive" checked={retirementConfirmed}
-            onChange={e => setRetirementConfirmed(e.target.checked)} />
+            onChange={e => setConfirmedToken(e.target.checked ? impact.token : undefined)} />
           {text("confirmRetirement")}
         </label>
       </div>}
       <Field label={text("manualConfirm")} id="planReason" value={reason} required maxLength={500} disabled={locked}
         onChange={e => setReason(e.target.value)} />
       {changed && !valid && <p role="alert" className="text-sm text-destructive">{text("invalid")}</p>}
-      <SaveError error={save.error} reload={stale ? async () => {
+      <SaveError error={save.error} labels={{ retirement: "retirementChanged" }} reload={staleImpact ? refreshImpact : stale ? async () => {
         await client.invalidateQueries({ queryKey: plansQuery.queryKey });
         close(false);
       } : undefined} />
