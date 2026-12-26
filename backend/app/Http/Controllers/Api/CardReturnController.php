@@ -12,6 +12,7 @@ use App\Support\CardReturns;
 use App\Support\Money;
 use App\Support\OrderReversalService;
 use App\Support\RegisterContext;
+use App\Support\ReturnStock;
 use App\Support\TicketInput;
 use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
@@ -67,6 +68,13 @@ final class CardReturnController extends Controller
             $grant = $approvals->authorize($command, $store, 'pos.'.$kind, consume: false);
             if ($prior = CardReturnClaim::byKey($store, $key)) {
                 $prior->verify($kind, $orderId, $key, $body, $user);
+                // A pre-upgrade claim may have admitted an impossible restock. Keep it for review.
+                $sale = $store->orders()->whereKey($orderId)->with('items')->lockForUpdate()->firstOrFail();
+                try {
+                    ReturnStock::check($sale, $kind === 'void' ? null : $body['lines'], lock: true);
+                } catch (ValidationException) {
+                    CardReturnClaim::conflict();
+                }
 
                 return response()->json(['data' => ['replayed' => true, ...$prior->payload()]])->header('Cache-Control', 'private, no-store');
             }
@@ -81,7 +89,7 @@ final class CardReturnController extends Controller
                 $customerId = $quote['customerId'];
                 $exchangeId = $quote['exchangeOrderId'];
             } else {
-                $sale = $store->orders()->whereKey($orderId)->with('payments')->lockForUpdate()->firstOrFail();
+                $sale = $store->orders()->whereKey($orderId)->with(['items', 'payments'])->lockForUpdate()->firstOrFail();
                 [$session, , , $destinations] = $reversal->voidContext($store, $sale, lock: true);
                 $payments = CardReturnClaim::voidPayments($sale);
                 $customerId = $sale->customer_id;

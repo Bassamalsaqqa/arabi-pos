@@ -74,6 +74,7 @@ export function ReversalApproval({ command, order, direct, onReserve, busy, erro
         if (!await unchanged(command, order)) return null;
         return await onReserve(approved.token);
       } catch (cause) {
+        if (cause instanceof ApiError && cause.fields?.restock) throw cause;
         if (cause instanceof ApiError && [403, 404, 409, 422].includes(cause.status)) return null;
         throw cause;
       }
@@ -131,7 +132,8 @@ export function ReversalApproval({ command, order, direct, onReserve, busy, erro
       else submit(approved);
     }} />;
   const needsApproval = !direct && !retry && (expired || invalidGrant);
-  const changed = card && check.isSuccess && !check.data;
+  const restockBlocked = check.error instanceof ApiError && !!check.error.fields?.restock;
+  const changed = card && (restockBlocked || (check.isSuccess && !check.data));
   const ready = !card || (!!claim && !!destinations && !needsApproval);
   const close = () => changed ? onChanged() : onClose(reserved);
   return <Dialog open onOpenChange={open => { if (!open && !busy && !check.isPending) close(); }}>
@@ -142,7 +144,8 @@ export function ReversalApproval({ command, order, direct, onReserve, busy, erro
       </DialogHeader>
       {card && check.isPending && <p role="status">{t("approval.checkingReceipt")}</p>}
       {(changed || check.isError) && <p role="alert" className="font-medium text-destructive">
-        {t(changed ? "approval.changedReceipt" : "approval.cannotVerify")}
+        {t(restockBlocked ? reserved ? "cardReturn.elsewhere" : refund ? "orders.restockBlocked" : "orders.voidRestockBlocked"
+          : changed ? "approval.changedReceipt" : "approval.cannotVerify")}
       </p>}
       {ready && claim && destinations && <div className="space-y-3">
         {claim.replayed && <p role="alert" className="text-sm font-medium text-destructive">{t("cardReturn.locked")}</p>}

@@ -6,6 +6,7 @@ import { prorate, refundPreviewCents } from "@/features/pos/utils/refundPreview"
 import type { CreateRefundInput } from "./orders";
 import { customers, customerDebts, orders } from "./mockData";
 import { returnPending } from "./collectionReturns.mock";
+import { returnStock } from "./stock.mock";
 import { getCurrentStoreId } from "./_utils";
 
 export function customerLabel(customer?: Customer): CustomerLabel | undefined {
@@ -103,6 +104,7 @@ export function mockQuote(input: CreateRefundInput): MockQuote {
     return { ...line, creditedCents, amountCents, remainingCents: net(item) - creditedCents - amountCents,
       remainingQuantity: (units(item.quantity) - count) / 1000 };
   });
+  returnStock(sale, lines);
   const amountCents = lines.reduce((sum, l) => sum + l.amountCents, 0);
   const remaining = [...funds.values()].reduce((sum, x) => sum + x, 0);
   const method = input.refundMethod;

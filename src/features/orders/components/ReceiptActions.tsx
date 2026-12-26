@@ -81,6 +81,11 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     queryFn: () => api.orders.getById(order!.refundOfOrderId!),
     enabled: !!order?.refundOfOrderId && !order.originalReceiptNumber,
   });
+  const reviewStock = (command: Reversal) => {
+    setApproval(undefined);
+    if (command.action === "pos.void") setError(t("orders.voidRestockBlocked"));
+    else void client.invalidateQueries({ queryKey: ["orders", "refund-quote"] });
+  };
   const submit = useMutation({
     gcTime: 0, networkMode: "always",
     mutationFn: async (command: Post) => {
@@ -112,7 +117,10 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       if (!unconfirmedPost && cause instanceof ApiError && cause.status === 422
         && !cause.fields?.idempotencyKey && !cause.fields?.reconciled) tender.rejectReversal();
       setUnconfirmedPost(runtimeConfig.apiMode === "remote" && !rejected ? command : undefined);
-      if (cause instanceof ApiError && cause.status === 422 && command.action === "pos.refund" && !cause.fields?.approval) {
+      if (cause instanceof ApiError && cause.fields?.restock) {
+        if (command.proof?.terminalConfirmed || unconfirmedPost) setError(t("cardReturn.elsewhere"));
+        else reviewStock(command);
+      } else if (cause instanceof ApiError && cause.status === 422 && command.action === "pos.refund" && !cause.fields?.approval) {
         setError(t("orders.returnChange"));
         void client.invalidateQueries({ queryKey: ["orders"] });
       } else setError(ledger.explain(cause));
@@ -141,8 +149,10 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     networkMode: "always", gcTime: 0,
     mutationFn: (command: Reversal) => reserve(command),
     onSuccess: (_, command) => setApproval(command),
-    onError: cause => setError(t(cause instanceof ApiError && cause.fields?.cardReturn
-      ? "cardReturn.elsewhere" : "approval.cannotVerify")),
+    onError: (cause, command) => {
+      if (cause instanceof ApiError && cause.fields?.restock) reviewStock(command);
+      else setError(t(cause instanceof ApiError && cause.fields?.cardReturn ? "cardReturn.elsewhere" : "approval.cannotVerify"));
+    },
   });
   const request = (command: Reversal) => {
     if (submit.isPending || direct.isPending || !order) return;
@@ -176,7 +186,8 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent><DialogHeader>
         <DialogTitle>{t("history.detail")}</DialogTitle>
-        <DialogDescription role="alert">{t(ineligible ? "approval.changedReceipt" : "pos.finishOtherTab")}</DialogDescription>
+        <DialogDescription role="alert">{t(receipt.error instanceof ApiError && receipt.error.fields?.restock
+          ? "orders.voidRestockBlocked" : ineligible ? "approval.changedReceipt" : "pos.finishOtherTab")}</DialogDescription>
       </DialogHeader>
       <Button onClick={close}>{t("common.close")}</Button></DialogContent>
     </Dialog>;

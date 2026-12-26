@@ -1,4 +1,7 @@
-import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
+import type { Order, Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
+import { ApiError } from "@/services/http";
+import type { RefundLineInput } from "./orders";
+import { pendingReservations, trackedAtSale } from "./cardRecovery.mock";
 import { fitsUnit, toWesternDigits } from "@/utils/numbers";
 import { getCurrentUserId, uid } from "./_utils";
 import { inventoryTransfers, orders, products, stockMovements } from "./mockData";
@@ -19,6 +22,50 @@ type Change = {
   note?: string;
 };
 
+function restorations(sale: Order, lines?: RefundLineInput[]) {
+  const selected = lines && new Map(lines.filter(line => line.disposition === "restock").map(line => [line.orderItemId, line.quantity]));
+  return sale.items.flatMap(item => {
+    const delta = selected ? selected.get(item.id) : item.quantity;
+    return delta != null && trackedAtSale(sale, item) ? [{ item, delta }] : [];
+  });
+}
+
+function restockBlocked(): never {
+  throw new ApiError(422, "VALIDATION", "Cannot restock this quantity.", { restock: ["Check stock and disposition."] });
+}
+
+function checkPendingSpace(balances: Map<Product, number>, exceptSale?: string) {
+  const remaining = new Map([...balances].map(([product, units]) => [product.id, { storeId: product.storeId, units: 1e12 - 1 - units }]));
+  for (const { claim, command, storeId } of pendingReservations()) {
+    if (claim.orderId === exceptSale) continue;
+    const sale = orders.find(row => row.storeId === storeId && row.id === claim.orderId);
+    if (!sale) throw new Error("card-return/pending");
+    for (const { item, delta } of restorations(sale, "lines" in command ? command.lines : undefined)) {
+      const space = remaining.get(item.productId);
+      if (space?.storeId !== storeId) continue;
+      space.units -= Math.round(delta * 1000);
+      if (space.units < 0) {
+        if (exceptSale) restockBlocked();
+        throw new Error("card-return/pending");
+      }
+    }
+  }
+}
+
+export function returnStock(sale: Order, lines?: RefundLineInput[]): Change[] {
+  const balances = new Map<Product, number>();
+  const changes = restorations(sale, lines).map(({ item, delta }) => {
+    const product = products.find(p => p.storeId === sale.storeId && p.id === item.productId);
+    if (!product || (item.unit != null && item.unit !== product.unit) || delta <= 0 || !fitsUnit(delta, product.unit)) restockBlocked();
+    const after = (balances.get(product) ?? Math.round((product.stockQty ?? 0) * 1000)) + Math.round(delta * 1000);
+    if (after < 0 || after >= 1e12) restockBlocked();
+    balances.set(product, after);
+    return { product, delta, reason: "return" as const };
+  });
+  if (balances.size) checkPendingSpace(balances, sale.id);
+  return changes;
+}
+
 /** Validate every line, including repeated SKUs, before touching the demo balances. */
 export function recordStock(changes: Change[], referenceType: string, referenceId: string) {
   const totals = new Map<Product, number>();
@@ -36,6 +83,7 @@ export function recordStock(changes: Change[], referenceType: string, referenceI
       referenceType, referenceId, createdAt: new Date().toISOString(), createdByUserId: getCurrentUserId() ?? undefined,
     };
   });
+  if (changes.some(change => change.delta > 0 && change.reason !== "return")) checkPendingSpace(totals);
   for (const [product, units] of totals) product.stockQty = units / 1000;
   stockMovements.unshift(...entries.slice().reverse());
   return entries;

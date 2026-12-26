@@ -28,11 +28,7 @@ class StockService
             $locked = Product::query()->when($returnSource, fn ($query) => $query->withTrashed())->whereKey($product->id)->where('store_id', $product->store_id)->lockForUpdate()->firstOrFail();
             $units = StockQuantity::units($delta);
             if ($returnSource) {
-                $unit = $returnSource->unit ?? $locked->unit;
-                if ($locked->unit !== $unit) {
-                    throw ValidationException::withMessages(['productId' => ['Restore the original unit before restocking this return.']]);
-                }
-                StockQuantity::check('delta', $unit, $units);
+                ReturnStock::checkLine($locked, $returnSource, $units);
             } else {
                 if (! $locked->active || ! $locked->track_stock) {
                     throw ValidationException::withMessages(['productId' => ['Choose an active, stock-tracked product.']]);
@@ -44,7 +40,12 @@ class StockService
                     StockQuantity::check('delta', $locked->unit, $units);
                 }
             }
-            $balance = $this->balance(StockQuantity::units($locked->stock_qty), $units) / 1000;
+            $after = StockQuantity::balance(StockQuantity::units($locked->stock_qty), $units);
+            // Returns already checked their full batch under these locks, excluding their own claim.
+            if (! $returnSource && $units > 0) {
+                ReturnStock::ensureRoom($locked->store_id, [$locked->id => $after]);
+            }
+            $balance = $after / 1000;
             $locked->forceFill(['stock_qty' => $balance, 'stock_version' => $locked->stock_version + 1])->save();
 
             return StockMovement::create([
@@ -78,7 +79,7 @@ class StockService
             $delta = -StockQuantity::units($line['quantity']);
             StockQuantity::check('delta', $product->unit, $delta);
             $changes[$id] ??= ['units' => StockQuantity::units($product->stock_qty), 'initial' => $product->stock_version, 'count' => 0];
-            $units = $this->balance($changes[$id]['units'], $delta);
+            $units = StockQuantity::balance($changes[$id]['units'], $delta);
             $changes[$id]['units'] = $units;
             $changes[$id]['count']++;
             $stock[$id]['stockQty'] = $units / 1000;
@@ -102,16 +103,6 @@ class StockService
         }
 
         return array_values($stock);
-    }
-
-    private function balance(int $before, int $delta): int
-    {
-        $after = $before + $delta;
-        if ($delta === 0 || $after < 0 || $after >= 1_000_000_000_000) {
-            throw ValidationException::withMessages(['delta' => ['The stock movement would make inventory negative.']]);
-        }
-
-        return $after;
     }
 
     private function updateBalances(Order $order, array $batch): void

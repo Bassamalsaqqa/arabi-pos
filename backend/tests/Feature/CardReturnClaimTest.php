@@ -312,4 +312,207 @@ final class CardReturnClaimTest extends TestCase
         $this->assertSame(1, BusinessAuditLog::where('action', 'settlement.recorded')->count());
         $this->assertDatabaseMissing('cash_drawer_events', ['type' => 'void']);
     }
+
+    private function legacyWeighedReturn(bool $tracked = true): array
+    {
+        $product = $this->store->products()->sole();
+        $product->update(['unit' => 'kg', 'price' => 8, 'track_stock' => $tracked, 'stock_qty' => $tracked ? 4 : 0]);
+        $sale = $this->postJson(self::API.'orders', [
+            'cashSessionId' => $this->id, 'items' => [['productId' => $product->id, 'quantity' => .375]],
+            'payments' => [['method' => 'card', 'amount' => 3, 'terminalConfirmed' => true]],
+        ], ['Idempotency-Key' => 'weighed'])->assertCreated()->json('data');
+        $order = $this->store->orders()->findOrFail($sale['id']);
+        $order->items()->update(['stock_tracked' => null, 'unit' => null]);
+        $body = [
+            'originalOrderId' => $order->id, 'cashSessionId' => $this->id, 'expectedRegisterId' => null,
+            'mode' => 'refund', 'refundMethod' => 'original', 'reasonCode' => 'wrong_item',
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => .125, 'disposition' => 'restock']],
+        ];
+        if ($tracked) {
+            $this->assertDatabaseHas('stock_movements', ['reference_id' => $order->id, 'product_id' => $product->id, 'reason' => 'sale', 'delta' => -.375]);
+        }
+
+        return [$order, $product->refresh(), $body];
+    }
+
+    public function test_legacy_piece_restock_fails_before_payout_but_an_explicit_non_restock_posts_once(): void
+    {
+        [$order, $product, $body] = $this->legacyWeighedReturn();
+        $product->update(['unit' => 'piece']);
+        $path = self::API.'orders/refunds';
+        $this->postJson($path.'/quote', $body)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['restock']]])->assertJsonMissingPath('data');
+        $body['lines'][0]['disposition'] = 'no_restock';
+        $body = $this->quotedRefund($body);
+        $this->postJson(self::API."orders/$order->id/card-return", ['kind' => 'refund', 'body' => $body], self::KEY)
+            ->assertCreated()->assertJsonPath('data.cardCents', 100);
+        $id = $this->postJson($path, $body + self::PROOF, self::KEY)->assertCreated()
+            ->assertJsonPath('data.total', -1)->assertJsonPath('data.items.0.returnDisposition', 'no_restock')->json('data.id');
+        $this->postJson($path, $body + self::PROOF, self::KEY)->assertOk()->assertJsonPath('data.id', $id);
+        $this->assertSame(3.625, $product->refresh()->stock_qty);
+        $this->assertDatabaseMissing('stock_movements', ['reason' => 'return']);
+        $this->assertDatabaseCount('orders', 2);
+        $this->getJson(self::PENDING)->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_a_valid_legacy_quote_cannot_reserve_after_the_restock_becomes_impossible(): void
+    {
+        [$order, $product, $body] = $this->legacyWeighedReturn();
+        $reserve = ['kind' => 'refund', 'body' => $this->quotedRefund($body)];
+        $product->update(['unit' => 'piece']);
+        $this->postJson(self::API."orders/$order->id/card-return", $reserve, self::KEY)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['restock']]])->assertJsonMissingPath('data');
+        $this->assertDatabaseCount('card_return_claims', 0);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'card_return.reserved']);
+        $this->assertSame('completed', $order->refresh()->status);
+        $this->assertDatabaseCount('stock_movements', 1);
+    }
+
+    public function test_full_void_checks_legacy_stock_on_preview_and_locked_reservation(): void
+    {
+        [$order, $product] = $this->legacyWeighedReturn();
+        $path = self::API."orders/$order->id";
+        $this->getJson($path.'?forVoid=1')->assertOk();
+        $product->update(['unit' => 'piece']);
+        $this->getJson($path)->assertOk();
+        $this->getJson($path.'?forVoid=1')->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['restock']]]);
+        $void = ['kind' => 'void', 'body' => ['reason' => 'Duplicate', 'expectedRegisterId' => null]];
+        $this->postJson($path.'/card-return', $void, self::KEY)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['restock']]])->assertJsonMissingPath('data');
+        $this->assertDatabaseCount('card_return_claims', 0);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertSame('completed', $order->refresh()->status);
+    }
+
+    public function test_an_explicit_untracked_snapshot_wins_even_with_a_sale_movement_for_the_product(): void
+    {
+        [$order, $product, $body] = $this->legacyWeighedReturn();
+        $order->items()->update(['stock_tracked' => false]);
+        $product->update(['unit' => 'piece']);
+        $this->postJson(self::API.'orders/refunds/quote', $body)->assertOk()->assertJsonPath('data.amountCents', 100);
+        $path = self::API."orders/$order->id";
+        $void = ['reason' => 'Duplicate', 'expectedRegisterId' => null];
+        $this->getJson($path.'?forVoid=1')->assertOk();
+        $this->postJson($path.'/card-return', ['kind' => 'void', 'body' => $void], self::KEY)->assertCreated();
+        $this->postJson($path.'/void', $void + self::PROOF, self::KEY)->assertOk()->assertJsonPath('data.status', 'voided');
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertSame(3.625, $product->refresh()->stock_qty);
+    }
+
+    public function test_another_receipts_sale_movement_does_not_turn_an_untracked_legacy_line_into_a_restock(): void
+    {
+        [$order, $product, $body] = $this->legacyWeighedReturn(tracked: false);
+        $product->update(['track_stock' => true, 'stock_qty' => 4]);
+        $this->postJson(self::API.'orders', [
+            'cashSessionId' => $this->id, 'items' => [['productId' => $product->id, 'quantity' => 1]],
+            'payments' => [['method' => 'card', 'amount' => 8, 'terminalConfirmed' => true]],
+        ], ['Idempotency-Key' => 'other-sale'])->assertCreated();
+        $product->update(['unit' => 'piece']);
+        $body = $this->quotedRefund($body);
+        $this->postJson(self::API."orders/$order->id/card-return", ['kind' => 'refund', 'body' => $body], self::KEY)->assertCreated();
+        $this->postJson(self::API.'orders/refunds', $body + self::PROOF, self::KEY)->assertCreated();
+        $this->assertDatabaseMissing('stock_movements', ['reason' => 'return']);
+        $this->assertSame(3.0, $product->refresh()->stock_qty);
+    }
+
+    public function test_a_tracked_line_without_a_local_product_cannot_reserve_stock_from_another_store(): void
+    {
+        [$order, , $body] = $this->legacyWeighedReturn();
+        $reserve = ['kind' => 'refund', 'body' => $this->quotedRefund($body)];
+        $branch = $this->store->tenant->stores()->create(['name' => 'Other', 'currency' => 'ILS']);
+        $other = $branch->products()->create(['name' => 'Coffee', 'price' => 8, 'unit' => 'kg', 'track_stock' => true, 'stock_qty' => 2]);
+        $order->items()->update(['product_id' => $other->id, 'stock_tracked' => true]);
+        $this->postJson(self::API.'orders/refunds/quote', $body)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['restock']]]);
+        $this->postJson(self::API."orders/$order->id/card-return", $reserve, self::KEY)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['restock']]]);
+        $this->assertDatabaseCount('card_return_claims', 0);
+        $this->assertSame(2.0, $other->refresh()->stock_qty);
+    }
+
+    public function test_replaying_an_older_claim_rechecks_stock_and_preserves_the_claim_for_review(): void
+    {
+        [$order, $product, $body] = $this->legacyWeighedReturn();
+        $path = self::API."orders/$order->id/card-return";
+        $reserve = ['kind' => 'refund', 'body' => $this->quotedRefund($body)];
+        $claim = $this->postJson($path, $reserve, self::KEY)->assertCreated()->json('data.id');
+        // Simulate a claim admitted by an older release against incompatible inventory.
+        $product->update(['unit' => 'piece']);
+        $this->postJson($path, $reserve, self::KEY)->assertUnprocessable()->assertJsonMissingPath('data');
+        $this->assertDatabaseHas('card_return_claims', ['id' => $claim, 'active' => true, 'document_id' => null]);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $product->update(['unit' => 'kg']);
+        $product->delete();
+        $this->postJson($path, $reserve, self::KEY)->assertOk()->assertJsonPath('data.id', $claim)->assertJsonPath('data.replayed', true);
+        $refund = self::API.'orders/refunds';
+        $id = $this->postJson($refund, $reserve['body'] + self::PROOF, self::KEY)->assertCreated()->json('data.id');
+        $this->postJson($refund, $reserve['body'] + self::PROOF, self::KEY)->assertOk()->assertJsonPath('data.id', $id);
+        $this->assertSoftDeleted($product);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 3.75]);
+        $this->assertDatabaseCount('stock_movements', 2);
+    }
+
+    public function test_restock_checks_snapshotted_unit_even_when_both_units_allow_fractions(): void
+    {
+        [$order, $product, $body] = $this->legacyWeighedReturn();
+        $order->items()->update(['stock_tracked' => true, 'unit' => 'kg']);
+        $product->update(['unit' => 'liter']);
+        $this->postJson(self::API.'orders/refunds/quote', $body)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['restock']]]);
+        $this->getJson(self::API."orders/$order->id?forVoid=1")->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['restock']]]);
+    }
+
+    public function test_repeated_product_lines_share_one_stock_limit_and_only_restocked_lines_consume_it(): void
+    {
+        $item = $this->sale['items'][0];
+        $sale = $this->postJson(self::API.'orders', [
+            'cashSessionId' => $this->id, 'items' => [$item, $item],
+            'payments' => [['method' => 'card', 'amount' => 20, 'terminalConfirmed' => true]],
+        ], ['Idempotency-Key' => 'two-lines'])->assertCreated()->json('data');
+        $id = $sale['id'];
+        $body = $this->refund($sale);
+        $body['lines'][] = ['orderItemId' => $sale['items'][1]['id'], 'quantity' => 1, 'disposition' => 'restock'];
+        $quoted = $this->quotedRefund($body);
+        $product = $this->store->products()->sole();
+        $product->update(['stock_qty' => 999999998]);
+        $path = self::API."orders/$id/card-return";
+        $this->postJson(self::API.'orders/refunds/quote', $body)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['restock']]]);
+        $this->getJson(self::API."orders/$id?forVoid=1")->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['restock']]]);
+        $this->postJson($path, ['kind' => 'refund', 'body' => $quoted], self::KEY)->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['restock']]]);
+        $this->assertDatabaseCount('card_return_claims', 0);
+        $body['lines'][1]['disposition'] = 'damaged';
+        $body = $this->quotedRefund($body);
+        $this->postJson($path, ['kind' => 'refund', 'body' => $body], self::KEY)->assertCreated();
+        $refund = self::API.'orders/refunds';
+        $posted = $this->postJson($refund, $body + self::PROOF, self::KEY)->assertCreated()->json('data.id');
+        $this->postJson($refund, $body + self::PROOF, self::KEY)->assertOk()->assertJsonPath('data.id', $posted);
+        $this->assertSame(999999999.0, $product->refresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 3);
+    }
+
+    public function test_another_reservation_or_stock_adjustment_cannot_take_space_needed_for_a_pending_void(): void
+    {
+        $first = $this->split()['id'];
+        $second = $this->postJson(self::API.'orders', ['payments' => [
+            ['method' => 'card', 'amount' => 10, 'terminalConfirmed' => true],
+        ]] + $this->sale, ['Idempotency-Key' => 'second-sale'])->assertCreated()->json('data');
+        $product = $this->store->products()->sole();
+        $product->update(['stock_qty' => 999999998]);
+        $other = ['kind' => 'refund', 'body' => $this->refund($second)];
+        $void = ['reason' => 'Duplicate', 'expectedRegisterId' => null];
+        $this->postJson(self::API."orders/$first/card-return", ['kind' => 'void', 'body' => $void], self::KEY)->assertCreated();
+        $this->postJson(self::API.'orders/'.$second['id'].'/card-return', $other, ['Idempotency-Key' => 'device-b'])
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['restock']]]);
+        $this->postJson(self::API."products/$product->id/stock-movements", ['reason' => 'restock', 'delta' => 1],
+            ['Idempotency-Key' => 'stock'])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['cardReturn']]]);
+        $this->assertDatabaseCount('card_return_claims', 1);
+        $this->assertSame(999999998.0, $product->refresh()->stock_qty);
+        $this->postJson(self::API."orders/$first/void", $void + self::PROOF, self::KEY)->assertOk();
+        $this->postJson(self::API."orders/$first/void", $void + self::PROOF, self::KEY)->assertOk();
+        $this->assertSame(999999999.0, $product->refresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 3);
+    }
 }

@@ -5,7 +5,7 @@ import { returnPending } from "./collectionReturns.mock";
 import { accountIssue, accountLimits, cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
 import { prorate } from "@/features/pos/utils/refundPreview";
 import { selectedOptions } from "./modifiers";
-import { recordStock, scanStillMatches } from "./stock.mock";
+import { recordStock, returnStock, scanStillMatches } from "./stock.mock";
 import { fitsUnit } from "@/utils/numbers";
 import { verifyHeldClaim } from "./heldOrders";
 import { customerLabel, mockQuote } from "./refunds.mock";
@@ -98,6 +98,7 @@ const sales = {
   getById: (id: string, forVoid = false) => {
     const order = orders.find((o) => o.id === id && o.storeId === getCurrentStoreId());
     if (forVoid && order && (order.status !== "completed" || order.refundOfOrderId || orders.some(x => x.storeId === order.storeId && x.exchangeOrderId === id))) return ok(null);
+    if (forVoid && order) returnStock(order);
     return ok(order ? { ...order, ...(forVoid ? { cardDestinations: allocateCards(order) } : {}) } : null);
   },
   /** Returns refunded quantity per original order item id for the given order. */
@@ -272,13 +273,7 @@ const reversals = cardReturnCommands({
       returnMode: input.mode,
       exchangeOrderId: input.exchangeOrderId,
     };
-    recordStock(quote.lines.flatMap(line => {
-      const source = original.items.find(item => item.id === line.orderItemId)!;
-      return line.disposition === "restock" && source.stockTracked ? [{
-        product: products.find(p => p.storeId === original.storeId && p.id === source.productId)!,
-        delta: line.quantity, reason: "return" as const,
-      }] : [];
-    }), "refund", refund.id);
+    recordStock(returnStock(original, quote.lines), "refund", refund.id);
     orders.unshift(refund);
 
     original.refundedAmount = (cents(original.refundedAmount ?? 0) + quote.amountCents) / 100;
@@ -301,10 +296,7 @@ const reversals = cardReturnCommands({
     return refund;
   },
   voidCompleted(input, o, { customer, debt, credit }) {
-    recordStock(o.items.filter(item => item.stockTracked).map(item => ({
-      product: products.find(p => p.storeId === o.storeId && p.id === item.productId)!,
-      delta: item.quantity, reason: "return",
-    })), "void", o.id);
+    recordStock(returnStock(o), "void", o.id);
     o.status = "voided";
     o.voidReason = input.reason;
     o.voidedAt = new Date().toISOString();

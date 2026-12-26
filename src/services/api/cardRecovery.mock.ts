@@ -1,7 +1,8 @@
 import { getCurrentStoreId } from "./_utils";
 import { runtimeConfig } from "@/config/env";
+import type { Order, OrderItem } from "@/types";
 import type { CardReturnClaim } from "@/types/cardReturns";
-import { cashSessions, customerDebts, customers, orders, products } from "./mockData";
+import { cashSessions, customerDebts, customers, orders, products, stockMovements } from "./mockData";
 import type { CreateRefundInput, VoidOrderInput } from "./orders";
 
 export interface Reservation {
@@ -18,18 +19,27 @@ export interface Reservation {
 const prefix = (storeId: string) => "pos.mock.pending-card.v1." + JSON.stringify(storeId) + ".";
 const storageKey = (r: Reservation) => prefix(r.storeId) + r.key;
 
+export function trackedAtSale(sale: Order, item: OrderItem) {
+  return item.stockTracked ?? stockMovements.some(row => row.storeId === sale.storeId && row.productId === item.productId &&
+    row.referenceType === "order" && row.referenceId === sale.id && row.reason === "sale");
+}
+
 function snapshot(r: Reservation) {
   const { command, claim, storeId, customerId } = r;
   const sale = orders.find(o => o.storeId === storeId && o.id === claim.orderId)!;
   const refund = "originalOrderId" in command ? command : undefined;
+  // Demo movements reset on reload. Keep only the tracking decision needed for this sale.
+  const items = sale.items.map(item => item.stockTracked == null && trackedAtSale(sale, item)
+    ? { ...item, stockTracked: true } : item);
   const session = cashSessions.find(s => s.storeId === storeId && s.id === claim.cashSessionId)!;
   return {
     reservation: r,
     session: { id: session.id, storeId, openedAt: session.openedAt, openedByUserId: session.openedByUserId,
       openingFloat: session.openingFloat, status: session.status },
     receipts: orders.filter(o => o.storeId === storeId &&
-      (o.id === sale.id || o.refundOfOrderId === sale.id || o.id === refund?.exchangeOrderId)),
-    stock: products.filter(p => p.storeId === storeId && sale.items.some(i => i.stockTracked && i.productId === p.id)),
+      (o.id === sale.id || o.refundOfOrderId === sale.id || o.id === refund?.exchangeOrderId))
+      .map(o => o.id === sale.id ? { ...o, items } : o),
+    stock: products.filter(p => p.storeId === storeId && items.some(i => i.stockTracked && i.productId === p.id)),
     buyers: customers.filter(c => c.storeId === storeId && c.id === customerId),
     debts: customerDebts.filter(d => d.storeId === storeId && d.customerId === customerId),
   };

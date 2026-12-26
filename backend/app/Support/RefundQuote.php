@@ -128,6 +128,7 @@ final class RefundQuote
             ];
             $returned[$id] = $cumulative;
         }
+        ReturnStock::check($sale, $lines, $lock);
         $amount = array_sum(array_column($lines, 'amountCents'));
         $customerId = $sale->customer_id ?? ($input['customerId'] ?? null);
         if ($customerId && $replacement?->customer_id && $customerId !== $replacement->customer_id) {

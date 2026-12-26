@@ -9,9 +9,7 @@ use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
 use App\Models\CustomerDebtMovement;
 use App\Models\Order;
-use App\Models\OrderItem;
 use App\Models\Product;
-use App\Models\StockMovement;
 use App\Models\Store;
 use App\Models\StoreReceiptSequence;
 use App\Models\User;
@@ -129,10 +127,8 @@ class OrderReversalService
                         'name' => $modifier->name, 'name_ar' => $modifier->name_ar, 'price_delta' => $modifier->price_delta,
                     ]);
                 }
-                if ($disposition === 'restock') {
-                    $this->restoreStock($store, $user, $source, $quantity, 'order', $refund->id, 'Refund '.$receipt);
-                }
             }
+            $this->restoreStock($original, $quote['lines'], $user, 'order', $refund->id, 'Refund '.$receipt);
             $cardSources = $quote['cardSources'] ?? [];
             foreach ($quote['payments'] as $part) {
                 $method = $part['method'];
@@ -214,6 +210,8 @@ class OrderReversalService
             throw ValidationException::withMessages(['orderId' => ['This order has already been returned.']]);
         }
 
+        ReturnStock::check($order, null, $lock);
+
         return [$session, $debtCents, $customer, $cards?->destinations()];
     }
 
@@ -259,9 +257,7 @@ class OrderReversalService
             CardReturns::verify($destinations, $input);
             $claim = CardReturnClaim::forPosting($store, $order, $user, 'void', $key, $input, CardReturnClaim::voidPayments($order), $recovery, $destinations);
             $registerId = $claim ? $claim->register_id : $user->currentAccessToken()?->register_id;
-            foreach ($order->items as $item) {
-                $this->restoreStock($store, $user, $item, $item->quantity, 'order_void', $order->id, 'Void '.$order->receipt_number);
-            }
+            $this->restoreStock($order, null, $user, 'order_void', $order->id, 'Void '.$order->receipt_number);
             if ($customer) {
                 $this->reduceDebt($store, $customer, $order, $user, $debtCents, 'Void '.$order->receipt_number);
             }
@@ -306,16 +302,12 @@ class OrderReversalService
         }
     }
 
-    private function restoreStock(Store $store, User $user, OrderItem $source, float $quantity, string $type, string $id, string $note): void
+    private function restoreStock(Order $sale, ?array $lines, User $user, string $type, string $id, string $note): void
     {
-        $tracked = $source->stock_tracked ?? StockMovement::where('store_id', $store->id)
-            ->where('reference_type', 'order')->where('reference_id', $source->order_id)
-            ->where('product_id', $source->product_id)->where('reason', 'sale')->exists();
-        if (! $tracked) {
-            return;
+        foreach (ReturnStock::lines($sale, $lines) as [$source, $units]) {
+            $product = Product::withTrashed()->where('store_id', $sale->store_id)->whereKey($source->product_id)->firstOrFail();
+            $this->stock->adjust($product, $units / 1000, 'return', $note, $user, $type, $id, $source);
         }
-        $product = Product::withTrashed()->where('store_id', $store->id)->whereKey($source->product_id)->firstOrFail();
-        $this->stock->adjust($product, $quantity, 'return', $note, $user, $type, $id, $source);
     }
 
     private function reduceDebt(Store $store, Customer $customer, Order $order, User $user, int $amount, string $note): void

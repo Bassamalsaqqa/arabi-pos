@@ -107,3 +107,78 @@ it("requires each original card and the exact cash amount to recover a mixed voi
   await cashSessionsApi.resolveCardReturn(claim.id, { ...decision, terminalReturns });
   expect(sale.status).toBe("voided");
 });
+
+it("checks legacy sale movements before offering a card payout and honors explicit no restock", async () => {
+  const cashierId = "u_ak_owner";
+  localStorage.setItem(SESSION_KEYS.user, cashierId);
+  const { ordersApi, cashSessionsApi } = await demo();
+  const { products, stockMovements } = await import("@/services/api/mockData");
+  const session = await cashSessionsApi.open({ openingFloat: 0, openedByUserId: cashierId });
+  products.push({ id: "weighed", storeId: "store_1", categoryId: "food", name: "Coffee", nameAr: "قهوة",
+    active: true, price: 8, unit: "kg", trackStock: true, stockQty: 4, modifierGroupIds: [] });
+  const product = products.find(p => p.id === "weighed")!;
+  const sale = await ordersApi.create({
+    cashierId, cashSessionId: session.id, items: [{ productId: product.id, name: product.name, unitPrice: 8, quantity: .375, modifiers: [] }],
+    payments: [{ method: "card", amount: 3, terminalConfirmed: true }],
+  });
+  const [item] = sale.items;
+  delete item.unit;
+  delete item.stockTracked;
+  const input: CreateRefundInput = {
+    cashierId, cashSessionId: session.id, originalOrderId: sale.id, expectedRegisterId: null,
+    lines: [{ orderItemId: item.id, quantity: .125, disposition: "restock" }],
+    mode: "refund", reasonCode: "changed_mind", refundMethod: "original",
+  };
+  const quote = await ordersApi.quoteRefund(input);
+  product.unit = "piece";
+  expect(() => ordersApi.quoteRefund(input)).toThrow("restock");
+  expect(() => ordersApi.getById(sale.id, true)).toThrow("restock");
+  await expect(ordersApi.reserveCardReturn(sale.id, "refund", { ...input, quoteId: quote.quoteId }, "first")).rejects.toThrow("restock");
+  await expect(ordersApi.reserveCardReturn(sale.id, "void", { reason: "Duplicate" }, "void")).rejects.toThrow("restock");
+  expect(await cashSessionsApi.pendingCardReturns()).toEqual([]);
+  item.stockTracked = false;
+  expect((await ordersApi.quoteRefund(input)).amountCents).toBe(100);
+  delete item.stockTracked;
+  input.lines[0].disposition = "no_restock";
+  const body = { ...input, quoteId: (await ordersApi.quoteRefund(input)).quoteId };
+  const claim = await ordersApi.reserveCardReturn(sale.id, "refund", body, "corrected");
+  expect(claim.cardCents).toBe(100);
+  const post = { ...body, terminalConfirmed: true, idempotencyKey: "corrected" };
+  const result = await ordersApi.refund(post);
+  expect(result.total).toBe(-1);
+  expect((await ordersApi.refund(post)).id).toBe(result.id);
+  expect(product.stockQty).toBe(3.625);
+  expect(stockMovements.filter(row => row.productId === product.id).map(row => row.reason)).toEqual(["sale"]);
+});
+
+it("keeps space for each pending card restock until posting, including repeated product lines", async () => {
+  const cashierId = "u_ak_owner";
+  localStorage.setItem(SESSION_KEYS.user, cashierId);
+  const { ordersApi, cashSessionsApi } = await demo();
+  const { productsApi } = await import("@/services/api/products");
+  const { products } = await import("@/services/api/mockData");
+  const session = await cashSessionsApi.open({ openingFloat: 0, openedByUserId: cashierId });
+  products.push({ id: "piece", storeId: "store_1", categoryId: "food", name: "Coffee",
+    active: true, price: 5, unit: "piece", trackStock: true, stockQty: 4, modifierGroupIds: [] });
+  const product = products.find(p => p.id === "piece")!;
+  const line = { productId: product.id, name: product.name, unitPrice: 5, quantity: 1, modifiers: [] };
+  const sale = await ordersApi.create({ cashierId, cashSessionId: session.id, items: [line, line],
+    payments: [{ method: "card", amount: 10, terminalConfirmed: true }] });
+  product.stockQty = 999999998;
+  const input: CreateRefundInput = {
+    cashierId, cashSessionId: session.id, originalOrderId: sale.id, expectedRegisterId: null,
+    lines: sale.items.map(item => ({ orderItemId: item.id, quantity: 1, disposition: "restock" })),
+    mode: "refund", reasonCode: "changed_mind", refundMethod: "original",
+  };
+  expect(() => ordersApi.quoteRefund(input)).toThrow("restock");
+  expect(() => ordersApi.getById(sale.id, true)).toThrow("restock");
+  input.lines[1].disposition = "damaged";
+  const body = { ...input, quoteId: (await ordersApi.quoteRefund(input)).quoteId };
+  await ordersApi.reserveCardReturn(sale.id, "refund", body, "reserved");
+  expect(() => productsApi.adjustStock(product.id, { delta: 1, reason: "restock" })).toThrow("card-return/pending");
+  expect(product.stockQty).toBe(999999998);
+  const post = { ...body, idempotencyKey: "reserved", terminalConfirmed: true };
+  const result = await ordersApi.refund(post);
+  expect((await ordersApi.refund(post)).id).toBe(result.id);
+  expect(product.stockQty).toBe(999999999);
+});

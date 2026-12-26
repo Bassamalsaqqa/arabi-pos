@@ -8,6 +8,7 @@ import { cashSessions, customers, orders } from "./mockData";
 import { allocateCards, type MockQuote } from "./cardAllocation.mock";
 import { pendingReservations, releaseReservation, saveReservation, type Reservation } from "./cardRecovery.mock";
 import { returnPending } from "./collectionReturns.mock";
+import { returnStock } from "./stock.mock";
 import { mockQuote, outstandingDebt } from "./refunds.mock";
 import type { CreateRefundInput, VoidOrderInput } from "./orders";
 
@@ -73,6 +74,7 @@ function voidContext(sale: Order) {
   if ((debt || credit) && !customer) throw new Error("Check customer balance");
   if (debt && customer && returnPending(customer.id)) throw new Error("return/pending");
   if (debt && outstandingDebt(sale, customer) < debt) throw new Error("Part of the debt was collected. Use a refund.");
+  returnStock(sale);
   return { customer, debt, credit };
 }
 
@@ -103,6 +105,10 @@ export async function reserveCardReturn(orderId: string, kind: CardReturnClaim["
   const prior = pendingReservations().find(r => r.key === key);
   if (prior) {
     checkCommand(prior, input);
+    const sale = orders.find(row => row.storeId === prior.storeId && row.id === orderId);
+    if (!sale) conflict();
+    try { returnStock(sale, "lines" in input ? input.lines : undefined); }
+    catch { conflict(); }
     return ok({ ...cloneApiState(prior.claim), replayed: true });
   }
   ensureClear(orderId, input);

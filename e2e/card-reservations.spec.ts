@@ -230,4 +230,45 @@ for (const locale of ["ar", "en"] as const) {
     expect(await get("/orders")).toMatchObject([{ id: sale.id, status: "completed", total: 10, payments: sale.payments }]);
     expect(await get(pending)).toEqual([]);
   });
+
+  test("review an impossible restock before any card instructions · " + locale, async ({ page, request }) => {
+    const { sale, session, get, headers } = await cardSale(request, [10]);
+    const { reservations, writes } = watchTill(page);
+    const text = labels[locale];
+    const noStock = locale === "ar" ? "لا يعاد للمخزون" : "Do not restock";
+    const dialog = page.getByRole("dialog");
+    await page.setViewportSize({ width: 375, height: 740 });
+    await prepare(page, session.token, locale, sale, "refund");
+    // The shelf changes after the first quote, before the cashier reserves the return.
+    const fill = await request.post(base + "/products/" + sale.items[0].productId + "/stock-movements", {
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { reason: "restock", delta: 999999998 },
+    });
+    expect(fill.status(), await fill.text()).toBe(201);
+    await dialog.getByTestId("review-card-return").click();
+    await expect(dialog.getByRole("alert").filter({ hasText: noStock }).first()).toBeVisible();
+    await noTerminal(page, locale);
+    expect(reservations).toHaveLength(1);
+    expect(await get(pending)).toEqual([]);
+
+    const open = async (kind: "void" | "refund") => {
+      await visit(page, session.token, "/orders", locale);
+      await page.locator("main li").filter({ hasText: sale.receiptNumber })
+        .getByRole("button", { name: text[kind], exact: true }).click();
+    };
+    await open("void");
+    await expect(dialog.getByRole("alert")).toContainText(locale === "ar" ? "إرجاع" : "Return");
+    await noTerminal(page, locale);
+    await open("refund");
+    await dialog.getByRole("button", { name: text.all }).click();
+    await expect(dialog.getByRole("alert").filter({ hasText: noStock }).first()).toBeVisible();
+    await noTerminal(page, locale);
+    await dialog.getByRole("combobox", { name: /حالة الصنف|Item disposition/ }).click();
+    await page.getByRole("option", { name: noStock, exact: true }).click();
+    await expect(dialog.getByTestId("review-card-return")).toBeEnabled();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await noTerminal(page, locale);
+    expect(reservations).toHaveLength(1);
+    expect(writes).toHaveLength(0);
+    expect(await get(pending)).toEqual([]);
+  });
 }

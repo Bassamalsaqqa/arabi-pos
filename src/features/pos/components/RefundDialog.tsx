@@ -99,8 +99,9 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   const result = current && !quote.isFetching && quote.isSuccess ? quote.data : null;
   const card = !managerRequired && result?.payments.find(p => p.method === "card");
   const fields = (quote.error as { fields?: Record<string, string[]> } | null)?.fields;
-  const error = fields?.reason ? t("orders.alternate") : fields?.refundMethod && order.payments.some(p => p.method === "debt")
-    ? t("orders.paidDebt") : fields?.customerId || fields?.originalOrderId ? t("orders.refundReview") : t("orders.refundDialog.verify");
+  const error = fields?.restock ? t("orders.restockBlocked") : fields?.reason ? t("orders.alternate")
+    : fields?.refundMethod && order.payments.some(p => p.method === "debt") ? t("orders.paidDebt")
+    : fields?.customerId || fields?.originalOrderId ? t("orders.refundReview") : t("orders.refundDialog.verify");
   const difference = result?.exchangeDifferenceCents;
   const submit = () => {
     if (!input || !result || submitting) return;
