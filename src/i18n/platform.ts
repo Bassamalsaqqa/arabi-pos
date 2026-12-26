@@ -112,6 +112,8 @@ export const platformText = {
   "above": ["فوق العدد الإرشادي", "Above guidance"],
   "branchHint": ["يُمنح المالك صلاحية الدخول. يضيف موظفي الفرع من إعدادات المتجر.", "The owner gets access and can add staff in shop settings."],
   "addBranch": ["إضافة فرع", "Add branch"],
+  "recoverBranch": ["أعد المحاولة لتأكيد إضافة الفرع دون تكرار المخزون الافتتاحي.", "Retry to confirm this branch without duplicating opening stock."],
+  "branchStorage": ["تعذّر التحقق من طلب الفرع. تحقّق من تخزين المتصفح ثم أعد تحميل الصفحة.", "Couldn’t check the branch request. Check browser storage and reload."],
   "saveBranch": ["حفظ الفرع", "Save branch"],
   "noOwner": ["تأكد من وجود مالك نشط للشركة أولًا.", "Confirm an active company owner first."],
   "reason": ["السبب", "Reason"],

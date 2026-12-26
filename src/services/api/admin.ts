@@ -155,6 +155,7 @@ export const adminApi = {
       after: { ...next, ...(contactChanged && { contactChanged }) }, reason: patch.reason });
     return ok(company(id).tenant);
   },
+  pendingTenantStore: () => null,
   createTenantStore: async (id: string, input: BranchInput) => {
     const owner = users.find(u => u.tenantId === id && u.active && (u.storeIds ?? [u.storeId]).some(s => branchRole(u, s) === "owner"));
     if (!owner) throw new ValidationError("owner");

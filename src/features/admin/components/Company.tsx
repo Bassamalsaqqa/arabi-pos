@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { cn } from "@/lib/utils";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import type { PlanDefinition, Tenant } from "@/types";
 import type { BranchInput, CompanyDetails } from "@/types/platform";
 import { plansQuery, useAdminWrite } from "../queries";
@@ -104,30 +105,46 @@ function Contact({ tenant, reload, close }: { tenant: Tenant; reload: () => void
 
 function Branches({ data: { stores, tenant, users }, plan }: { data: CompanyDetails; plan?: PlanDefinition }) {
   const { text, t, name } = usePlatform();
+  const pending = api.admin.pendingTenantStore(tenant.id);
+  const blocked = pending === "unavailable";
+  const saved = blocked ? null : pending;
   const [add, setAdd] = useState(false);
-  const [branch, setBranch] = useState<BranchInput>({ name: "" });
-  const save = useAdminWrite(() => api.admin.createTenantStore(tenant.id, branch), () => {
+  const [draft, setDraft] = useState<BranchInput>({ name: "" });
+  const branch = saved?.body ?? draft;
+  const save = useAdminWrite(() => api.admin.createTenantStore(tenant.id, branch, saved?.key), () => {
     setAdd(false);
-    setBranch({ name: "" });
-  });
+    setDraft({ name: "" });
+  }, "stored");
   return <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(17rem,1fr)]">
     <section className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">{text("branches")} · {stores.length}</h2>
-        {!add && <Button onClick={() => { save.reset(); setAdd(true); }} disabled={save.isPending}><Plus />{text("addBranch")}</Button>}
+        {!add && !pending && <Button onClick={() => { save.reset(); setAdd(true); }} disabled={save.isPending}><Plus />{text("addBranch")}</Button>}
       </div>
-      {add && <form className="space-y-4 rounded-xl border bg-card p-4" onSubmit={e => {
+      {blocked && <p role="alert" className="text-sm text-destructive">{text("branchStorage")}</p>}
+      {!blocked && (add || saved) && <form className="space-y-4 rounded-xl border bg-card p-4" onSubmit={e => {
         e.preventDefault();
-        if (branch.name.trim() && !save.isPending) save.mutate();
+        if (branch.name.trim() && !save.isPending) {
+          setAdd(true);
+          setDraft(branch);
+          save.mutate();
+        }
       }}>
-        <p className="text-sm">{text("branchHint")}</p>
-        <fieldset disabled={save.isPending || save.interrupted} className="grid min-w-0 gap-3 sm:grid-cols-2">
-          <BranchFields value={branch} update={setBranch} />
+        {saved && !save.isPending
+          ? <p role="alert" className="text-sm font-medium">{text("recoverBranch")}</p>
+          : <p className="text-sm">{text("branchHint")}</p>}
+        <fieldset disabled={save.isPending || !!saved} className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <BranchFields value={branch} update={setDraft} />
         </fieldset>
-        <SaveError error={save.error} />
+        {!saved && (save.error instanceof ApiError && save.error.code === "BRANCH_STORAGE"
+          ? <p role="alert" className="text-sm text-destructive">{text("branchStorage")}</p>
+          : <SaveError error={save.error} />)}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!branch.name.trim() || save.isPending}>{save.interrupted ? t("common.retry") : text("saveBranch")}</Button>
-          <Button type="button" disabled={save.isPending || save.interrupted} variant="outline" onClick={() => { setBranch({ name: "" }); setAdd(false); }}>{t("common.cancel")}</Button>
+          <Button type="submit" disabled={!branch.name.trim() || save.isPending}>{saved ? t("common.retry") : text("saveBranch")}</Button>
+          {!saved && <Button type="button" disabled={save.isPending} variant="outline" onClick={() => {
+            setDraft({ name: "" });
+            setAdd(false);
+          }}>{t("common.cancel")}</Button>}
         </div>
       </form>}
       {save.isSuccess && <p role="status" className="text-sm text-primary">{text("branchSaved")}</p>}

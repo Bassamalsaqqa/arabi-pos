@@ -16,7 +16,7 @@ export const subscriptionQuery = (id: string) => ({
   queryKey: ["admin", "subscription", id], queryFn: () => api.platform.getSubscriptionByTenant(id), staleTime: 0, retry: false,
 });
 
-export function useAdminWrite<T>(submit: () => Promise<T>, saved?: (result: T) => void) {
+export function useAdminWrite<T>(submit: () => Promise<T>, saved?: (result: T) => void, retry: "snapshot" | "stored" = "snapshot") {
   const network = useNetworkStatus();
   const client = useQueryClient();
   const write = useMutation({
@@ -35,8 +35,9 @@ export function useAdminWrite<T>(submit: () => Promise<T>, saved?: (result: T) =
   const interrupted = write.isError && (write.error instanceof ApiError
     ? [0, 408].includes(write.error.status) || write.error.status >= 500
     : !("field" in write.error));
+  // For durable commands the current submit function references the stored key and payload.
   const mutate = () => {
-    if (!write.isPending) write.mutate(interrupted && write.variables ? write.variables : submit);
+    if (!write.isPending) write.mutate(retry === "snapshot" && interrupted && write.variables ? write.variables : submit);
   };
   return { ...write, interrupted, mutate };
 }
