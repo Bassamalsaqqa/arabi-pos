@@ -12,7 +12,6 @@ use App\Support\CardReturns;
 use App\Support\Money;
 use App\Support\OrderReversalService;
 use App\Support\RegisterContext;
-use App\Support\ReturnStock;
 use App\Support\TicketInput;
 use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
@@ -37,6 +36,7 @@ final class CardReturnController extends Controller
         OrderController $orders,
         OrderReversalService $reversal,
         ApprovalService $approvals,
+        ?string $claimId = null,
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $key = TicketInput::key($request);
@@ -56,7 +56,7 @@ final class CardReturnController extends Controller
             CardReturnClaim::conflict();
         }
 
-        return DB::transaction(function () use ($store, $command, $key, $kind, $orderId, $body, $reversal, $approvals) {
+        return DB::transaction(function () use ($store, $command, $key, $kind, $orderId, $body, $reversal, $approvals, $claimId) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $user = $command->user();
             $register = RegisterContext::forTicket($user, $store, $body);
@@ -66,41 +66,60 @@ final class CardReturnController extends Controller
             abort_unless($member && (! $user->tokenCan('pos.'.$kind)
                 || in_array($member->pivot->role, ['owner', 'manager'], true)), 403);
             $grant = $approvals->authorize($command, $store, 'pos.'.$kind, consume: false);
-            if ($prior = CardReturnClaim::byKey($store, $key)) {
-                $prior->verify($kind, $orderId, $key, $body, $user);
-                // A pre-upgrade claim may have admitted an impossible restock. Keep it for review.
-                $sale = $store->orders()->whereKey($orderId)->with('items')->lockForUpdate()->firstOrFail();
-                try {
-                    ReturnStock::check($sale, $kind === 'void' ? null : $body['lines'], lock: true);
-                } catch (ValidationException) {
-                    CardReturnClaim::conflict();
-                }
-
-                return response()->json(['data' => ['replayed' => true, ...$prior->payload()]])->header('Cache-Control', 'private, no-store');
+            // The check route is read-only. A missing key or replacement claim must never create a reservation.
+            $prior = CardReturnClaim::byKey($store, $key);
+            if ($claimId !== null && $prior?->id !== $claimId) {
+                CardReturnClaim::conflict();
             }
+            $prior?->verify($kind, $orderId, $key, $body, $user);
             if (TicketRecovery::resolution($store, $kind, $user->id, $key)
                 || $store->orders()->where('idempotency_key', $key)->exists()) {
                 CardReturnClaim::conflict();
             }
-            if ($kind === 'refund') {
-                [$sale, $session, $quote] = $reversal->refundContext($store, $body);
-                $payments = $quote['payments'];
-                $destinations = $quote['cardDestinations'] ?? null;
-                $customerId = $quote['customerId'];
-                $exchangeId = $quote['exchangeOrderId'];
-            } else {
-                $sale = $store->orders()->whereKey($orderId)->with(['items', 'payments'])->lockForUpdate()->firstOrFail();
-                [$session, , , $destinations] = $reversal->voidContext($store, $sale, lock: true);
-                $payments = CardReturnClaim::voidPayments($sale);
-                $customerId = $sale->customer_id;
-                $exchangeId = null;
-                if (array_sum(array_column($payments, 'amountCents')) !== Money::cents($sale->total)) {
+            try {
+                if ($kind === 'refund') {
+                    [$sale, $session, $quote] = $reversal->refundContext($store, $body);
+                    $payments = $quote['payments'];
+                    $destinations = $quote['cardDestinations'] ?? null;
+                    $customerId = $quote['customerId'];
+                    $exchangeId = $quote['exchangeOrderId'];
+                } else {
+                    $sale = $store->orders()->whereKey($orderId)->with(['items', 'payments'])->lockForUpdate()->firstOrFail();
+                    [$session, , , $destinations] = $reversal->voidContext($store, $sale, lock: true);
+                    $payments = CardReturnClaim::voidPayments($sale);
+                    $customerId = $sale->customer_id;
+                    $exchangeId = null;
+                    if (array_sum(array_column($payments, 'amountCents')) !== Money::cents($sale->total)) {
+                        CardReturnClaim::conflict();
+                    }
+                }
+            } catch (ValidationException $error) {
+                // Keep older claims for supervised review if their saved restock is no longer possible.
+                if ($prior && isset($error->errors()['restock'])) {
                     CardReturnClaim::conflict();
                 }
+                throw $error;
             }
             $amounts = CardReturnClaim::amounts($payments);
             if ($sale->id !== $orderId || $amounts['cardCents'] <= 0 || min(array_column($payments, 'amountCents')) < 0) {
                 CardReturnClaim::conflict();
+            }
+            if ($prior) {
+                $snapshot = $prior->snapshot;
+                if ($prior->cash_session_id !== $session->id || $prior->register_id !== $register?->id
+                    || $prior->customer_id !== $customerId || $prior->exchange_order_id !== $exchangeId
+                    || $snapshot['number'] !== $sale->receipt_number
+                    || $snapshot['currency'] !== ($sale->seller_snapshot['currency'] ?? $store->currency)
+                    || $snapshot['cardCents'] !== $amounts['cardCents'] || $snapshot['cashCents'] !== $amounts['cashCents']
+                    || CardReturns::orderedFields($snapshot['payments']) !== CardReturns::orderedFields($payments)
+                    || CardReturns::orderedFields($snapshot['cardDestinations'] ?? null) !== CardReturns::orderedFields($destinations)) {
+                    CardReturnClaim::conflict();
+                }
+
+                return response()->json(['data' => [
+                    ...$prior->payload(), 'replayed' => true,
+                    ...($claimId !== null ? ['operatorId' => $user->id, 'storeId' => $store->id] : []),
+                ]])->header('Cache-Control', 'private, no-store');
             }
             CardReturnClaim::ensureClear($store, $sale->id, $exchangeId, $customerId);
             $claim = CardReturnClaim::create([

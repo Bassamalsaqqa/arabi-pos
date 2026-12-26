@@ -139,6 +139,35 @@ final class CardReturnClaimTest extends TestCase
         $this->assertSame(4.0, (float) $this->store->products()->sole()->stock_qty);
     }
 
+    public function test_resume_checks_only_the_exact_live_claim_and_never_reserves_or_posts(): void
+    {
+        $sale = $this->split();
+        $id = $sale['id'];
+        $path = self::API."orders/$id/card-return";
+        $input = ['kind' => 'refund', 'body' => $this->refund($sale)];
+        $this->postJson("$path/$id/check", $input, self::KEY)->assertUnprocessable();
+        $this->assertDatabaseCount('card_return_claims', 0);
+        $claim = $this->postJson($path, $input, self::KEY)->assertCreated()->json('data.id');
+        $check = "$path/$claim/check";
+        $this->postJson($check, $input, self::KEY)->assertOk()->assertJsonPath('data.id', $claim)
+            ->assertJsonPath('data.operatorId', $this->owner->id)->assertJsonPath('data.storeId', $this->store->id)
+            ->assertJsonPath('data.cashSessionId', $this->id)->assertJsonPath('data.cardCents', 700)
+            ->assertJsonMissingPath('data.command_key')->assertJsonMissingPath('data.body');
+        $this->postJson("$path/$id/check", $input, self::KEY)->assertUnprocessable();
+        $this->postJson($check, $input, ['Idempotency-Key' => 'other'])->assertUnprocessable();
+        $this->postJson($check, ['body' => $input['body'] + ['note' => 'Changed']] + $input, self::KEY)->assertUnprocessable();
+        $this->postJson($check, ['body' => $input['body'] + self::PROOF] + $input, self::KEY)->assertUnprocessable();
+        $this->store->orders()->whereKey($id)->update(['status' => 'voided']);
+        $this->postJson($check, $input, self::KEY)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['originalOrderId']]]);
+        $this->store->orders()->whereKey($id)->update(['status' => 'completed']);
+        $this->store->cashSessions()->whereKey($this->id)->update(['status' => 'closed']);
+        $this->postJson($check, $input, self::KEY)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['cashSessionId']]]);
+        $this->assertDatabaseCount('card_return_claims', 1);
+        $this->assertDatabaseHas('card_return_claims', ['id' => $claim, 'active' => true, 'document_id' => null]);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'card_return.reserved')->count());
+        $this->assertSame(1, $this->store->orders()->count());
+    }
+
     public function test_only_matching_approval_can_reserve_and_it_is_consumed_at_posting(): void
     {
         $id = $this->split()['id'];
@@ -157,12 +186,19 @@ final class CardReturnClaimTest extends TestCase
         $claim = $this->postJson($reserve, $input, $headers)->assertCreated()->json('data.id');
         $this->postJson($reserve, $input, self::KEY)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
         $this->postJson($reserve, $input, $headers)->assertOk()->assertJsonPath('data.id', $claim);
+        $this->postJson("$reserve/$claim/check", $input, self::KEY)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
+        $this->postJson("$reserve/$claim/check", $input, $headers)->assertOk()->assertJsonPath('data.operatorId', $this->cashier->id);
+        $this->signIn();
+        $this->postJson("$reserve/$claim/check", $input, self::KEY)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['cardReturn']]]);
+        $this->signIn('cashier');
         $this->assertDatabaseHas('approval_grants', ['used_at' => null]);
         $this->postJson(self::API.$path, $body + self::PROOF, self::KEY)->assertUnprocessable();
         $this->postJson(self::API.$path, $body + self::PROOF, $headers)->assertOk();
         $this->postJson(self::API.$path, $body + self::PROOF, self::KEY)->assertOk();
         $this->assertSame(1, BusinessAuditLog::where('action', 'approval.used')->count());
         $this->assertDatabaseHas('card_return_claims', ['id' => $claim, 'active' => null, 'document_id' => $id]);
+        $this->signIn();
+        $this->postJson("$reserve/$claim/check", $input, self::KEY)->assertUnprocessable();
     }
 
     public function test_only_a_verified_zero_payout_fences_a_late_post_and_releases_the_receipt(): void
@@ -197,6 +233,7 @@ final class CardReturnClaimTest extends TestCase
             ->assertJsonMissing(['resolutionId' => null]);
         $this->postJson(self::API."orders/$id/void", $body + self::PROOF, self::KEY)->assertUnprocessable();
         $this->postJson($reserve, $input, self::KEY)->assertUnprocessable();
+        $this->postJson("$reserve/$claim/check", $input, self::KEY)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['cardReturn']]]);
         $this->postJson($reserve, $input, ['Idempotency-Key' => 'fresh'])->assertCreated();
         $this->assertSame('completed', $this->store->orders()->sole()->status);
     }
@@ -216,6 +253,7 @@ final class CardReturnClaimTest extends TestCase
         $claim = $this->postJson($path, $input, self::KEY + ['X-Approval-Token' => $grant])->assertCreated()->json('data.id');
         $this->travel(10)->minutes();
         $expired = self::KEY + ['X-Approval-Token' => $grant];
+        $this->postJson("$path/$claim/check", $input, $expired)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
         $this->postJson($path, $input, $expired)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['approval']]]);
         $this->postJson(self::API.'orders/refunds', $body + self::PROOF, self::KEY + ['X-Approval-Token' => $grant])->assertUnprocessable();
         $this->pause();
@@ -261,6 +299,7 @@ final class CardReturnClaimTest extends TestCase
             ->assertJsonStructure(['error' => ['fields' => ['cardReturn']]]);
         $this->signIn();
         $this->postJson(self::API.'registers/select', ['registerId' => $second->id])->assertOk();
+        $this->postJson("$reserve/$claim/check", $input, self::KEY)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['register']]]);
         $this->postJson($reserve, $input, self::KEY)->assertUnprocessable();
         $this->postJson(self::API."orders/$id/void", ['expectedRegisterId' => $second->id] + $body + self::PROOF, self::KEY)->assertUnprocessable();
         $this->postJson(self::PENDING."/$claim/resolve", [
@@ -284,6 +323,7 @@ final class CardReturnClaimTest extends TestCase
         $this->withToken($token);
         $this->getJson(self::PENDING)->assertOk()->assertJsonCount(0, 'data');
         $this->postJson($path, $input, self::KEY)->assertNotFound();
+        $this->postJson("$path/$claim/check", $input, self::KEY)->assertUnprocessable();
         $this->postJson(self::PENDING."/$claim/resolve", [
             'decision' => 'cancelled', 'reason' => 'Check', 'verified' => true, 'stopped' => true,
             'cashCents' => 0, 'cardCents' => 0,

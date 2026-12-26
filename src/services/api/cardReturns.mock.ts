@@ -4,6 +4,7 @@ import { cents } from "@/features/pos/utils/cart";
 import { cloneApiState } from "@/utils/runtime";
 import { returnDestinations } from "@/utils/cardReturns";
 import { getCurrentStore, getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
+import { authApi } from "./auth";
 import { cashSessions, customers, orders } from "./mockData";
 import { allocateCards, type MockQuote } from "./cardAllocation.mock";
 import { pendingReservations, releaseReservation, saveReservation, type Reservation } from "./cardRecovery.mock";
@@ -125,6 +126,23 @@ export async function reserveCardReturn(orderId: string, kind: CardReturnClaim["
     payout.payments.reduce((sum, p) => sum + p.amountCents, 0) !== cents(sale.total))) conflict();
   saveReservation({ storeId: sale.storeId, userId: user.id, customerId: quote?.customerId ?? sale.customerId, key, command: input, claim });
   return ok(cloneApiState(claim));
+}
+
+export async function checkCardReturn(claim: CardReturnClaim, body: object, key: string, _approvalToken?: string, signal?: AbortSignal) {
+  const session = await authApi.current();
+  signal?.throwIfAborted();
+  const current = pendingReservations().find(row => row.key === key && row.claim.id === claim.id);
+  if (!current || current.claim.orderId !== claim.orderId || current.claim.kind !== claim.kind
+    || (session?.register?.id ?? null) !== current.claim.registerId || "terminalConfirmed" in body ||
+    "terminalReference" in body || "terminalReturns" in body) conflict();
+  const input = command(claim.orderId, claim.kind, body, operator().id);
+  checkCommand(current, input);
+  const { sale, payout } = prepare(input);
+  const { payments, cardCents, cashCents, cardDestinations, cashSessionId } = current.claim;
+  const drawer = "originalOrderId" in input ? input.cashSessionId : sale.cashSessionId;
+  if (drawer !== cashSessionId || !cashSessions.some(s => s.id === drawer && s.storeId === current.storeId && s.status === "open")
+    || JSON.stringify(payout) !== JSON.stringify({ payments, cardCents, cashCents, cardDestinations })) conflict();
+  return { ...cloneApiState(current.claim), replayed: true, operatorId: current.userId, storeId: current.storeId };
 }
 
 function proofKey(proof: Proof) {

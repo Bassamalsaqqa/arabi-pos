@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -72,6 +72,13 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const reversal = order && !refund && selection.kind !== "copy";
   const tender = useTenderWriter(reversal ? order.id : undefined);
   const access = tender.ready;
+  // openTender releases its browser locks on pagehide. A restored page cannot reuse them.
+  const [released, setReleased] = useState(false);
+  useLayoutEffect(() => {
+    const release = () => setReleased(true);
+    window.addEventListener("pagehide", release);
+    return () => window.removeEventListener("pagehide", release);
+  }, []);
   const checkpoint = (command: Post) => {
     const record = order && reversalRecord(order, command);
     return !!record && tender.checkpoint(record);
@@ -127,7 +134,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     },
   });
   const reserve = async (command: Reversal, token?: string) => {
-    if (!order || !access) throw new Error("Receipt unavailable");
+    if (!order || !access || released) throw new Error("Receipt unavailable");
     const draft = reversalRecord(order, command);
     if (!draft || (draft.kind !== "refund" && draft.kind !== "void")) throw new Error("Missing payout");
     if (network.status === "offline") await network.retry();
@@ -135,12 +142,13 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     void client.invalidateQueries({ queryKey: ["session", "card-returns"] });
     const expected = command.action === "pos.refund" ? command.quote.cardDestinations : order.cardDestinations;
     const sum = (method: string) => draft.parts.reduce((total, p) => total + (p.method === method ? Math.round(p.amount * 100) : 0), 0);
-    if (!claim || claim.orderId !== order.id || claim.kind !== draft.kind || claim.cashSessionId !== draft.cashSessionId
+    if (!claim?.id || claim.number !== order.receiptNumber || claim.orderId !== order.id || claim.kind !== draft.kind || claim.cashSessionId !== draft.cashSessionId
       || claim.registerId !== expectedRegisterId || !returnDestinations(claim)
       || sum("card") !== claim.cardCents || sum("cash") !== claim.cashCents
       || (claim.cardDestinations?.length ?? 0) !== (expected?.length ?? 0)
       || expected?.some((part, index) => part.paymentId !== claim.cardDestinations?.[index]?.paymentId
-        || part.amountCents !== claim.cardDestinations?.[index]?.amountCents)) {
+        || part.amountCents !== claim.cardDestinations?.[index]?.amountCents
+        || part.terminalReference !== claim.cardDestinations?.[index]?.terminalReference)) {
       throw new Error("Card destinations changed");
     }
     return claim;
@@ -192,7 +200,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       <Button onClick={close}>{t("common.close")}</Button></DialogContent>
     </Dialog>;
   }
-  if (!order || (reversal && !access) || (!approval && (receipt.isFetching || receipt.isError))) {
+  if (!order || (!approval && ((reversal && !access) || receipt.isFetching || receipt.isError))) {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent><DialogHeader><DialogTitle>{t("history.detail")}</DialogTitle></DialogHeader>
         <QueryState query={{ isError: receipt.isError || receipt.data === null, refetch: receipt.refetch }} />
@@ -205,7 +213,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   }
   const card = !managerRequired && order.payments.some(p => p.method === "card");
   return <>
-    {selection.kind === "refund"
+    {!direct.data && (selection.kind === "refund"
       ? <RefundDialog open order={order} sessionId={sessionId} cashierId={user?.id} onClose={close}
         managerRequired={managerRequired}
         onSubmit={(input, quote) => request({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })} submitting={busy} failure={error} />
@@ -243,10 +251,11 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
             </Button>
           </DialogFooter>
         </DialogContent>
-      </Dialog>}
+      </Dialog>)}
     {approval && <ReversalApproval command={approval} order={order} busy={busy} error={error}
+      reservationKey={tender.key ?? demoKey} released={released || !access}
       direct={direct.data} onReserve={token => reserve(approval, token)}
-      invalidGrant={submit.error instanceof ApiError && !!submit.error.fields?.approval}
+      invalidGrant={submit.error instanceof ApiError && submit.error.fields?.approval ? submit.variables?.approvalToken : undefined}
       onChanged={() => {
         for (const key of ["orders", "receipt", "session"]) void client.invalidateQueries({ queryKey: [key] });
         close();

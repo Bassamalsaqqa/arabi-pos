@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
+import { dictionaries } from "../src/i18n/dictionaries";
 import type { Order } from "../src/types";
 import { base, bearer, shop, visit } from "./shop";
 
@@ -272,3 +273,222 @@ for (const locale of ["ar", "en"] as const) {
     expect(await get(pending)).toEqual([]);
   });
 }
+
+async function cancelStopped(request: APIRequestContext, token: string, claimId: string) {
+  const response = await request.post(base + pending + "/" + claimId + "/resolve", {
+    headers: { ...bearer(token), "Idempotency-Key": crypto.randomUUID() },
+    data: { decision: "cancelled", reason: "Stopped device, verified zero", stopped: true, verified: true, cardCents: 0, cashCents: 0 },
+  });
+  expect(response.status(), await response.text()).toBe(200);
+}
+
+for (const locale of ["ar", "en"] as const) {
+  test("a mounted till cannot resume a cancelled card payout after a replacement refund · " + locale,
+    async ({ page, browser, baseURL, request }) => {
+      const t = dictionaries[locale];
+      const { sale, session, login, get } = await cardSale(request, [10]);
+      const first = watchTill(page);
+      await page.setViewportSize({ width: 360, height: 740 });
+      await prepare(page, session.token, locale, sale, "refund");
+      const stopped = await reserve(page, locale, sale, "refund", 201);
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByRole("checkbox")).toHaveAccessibleName(/10\.00/);
+      // Keep the original component, key and tab mounted throughout supervisor recovery.
+      const lifetime = await page.evaluateHandle(() => document);
+      if (locale === "ar") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      else await page.context().setOffline(true);
+      await noTerminal(page, locale);
+      await expect(dialog).not.toContainText("10.00");
+
+      const other = await browser.newContext({ baseURL });
+      try {
+        const second = await other.newPage();
+        const supervisor = await login();
+        const replacement = watchTill(second);
+        await cancelStopped(other.request, supervisor.token, stopped.claim.id);
+        await prepare(second, supervisor.token, locale, sale, "refund");
+        const current = await reserve(second, locale, sale, "refund", 201);
+        expect(current.key).not.toBe(stopped.key);
+        expect(current.claim.id).not.toBe(stopped.claim.id);
+        await second.getByRole("dialog").getByLabel(labels[locale].reference).fill("ONLY-PAYOUT");
+        await second.getByRole("dialog").getByRole("checkbox").check();
+        const posted = second.waitForResponse(r => r.url().endsWith("/orders/refunds") && r.request().method() === "POST");
+        await second.getByRole("dialog").getByRole("button", { name: labels[locale].confirm, exact: true }).click();
+        expect((await posted).status()).toBe(201);
+        expect(replacement.writes).toHaveLength(1);
+
+        const path = "/orders/" + sale.id + "/card-return/" + stopped.claim.id + "/check";
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const checks: Request[] = [];
+        await page.route("**" + path, async route => {
+          checks.push(route.request());
+          await gate;
+          await route.continue();
+        });
+        const result = page.waitForResponse(r => r.url().endsWith(path));
+        try {
+          await page.bringToFront();
+          if (locale === "en") await page.context().setOffline(false);
+          await page.evaluate(() => {
+            window.dispatchEvent(new Event("pageshow"));
+            window.dispatchEvent(new Event("focus"));
+          });
+          await expect.poll(() => checks.length).toBe(1);
+          await expect(dialog.getByRole("status")).toContainText(t["approval.checkingReceipt"]);
+          await noTerminal(page, locale);
+          await expect(dialog).not.toContainText("10.00");
+        } finally {
+          release();
+        }
+        const response = await result;
+        expect(response.status(), await response.text()).toBe(422);
+        expect(response.request().headers()["idempotency-key"]).toBe(stopped.key);
+        expect(response.request().postDataJSON()).toEqual({ kind: "refund", body: stopped.body });
+        await expect(dialog.getByRole("alert")).toContainText(t["cardReturn.stopped"]);
+        await noTerminal(page, locale);
+        expect(await lifetime.evaluate(original => original === document)).toBe(true);
+        expect(first.reservations).toHaveLength(1);
+        expect(first.writes).toHaveLength(0);
+        expect(checks).toHaveLength(1);
+        expect(await get(pending)).toEqual([]);
+        expect(await get("/orders?kind=return")).toMatchObject([
+          { refundOfOrderId: sale.id, total: -10, payments: [{ terminalReference: "ONLY-PAYOUT" }] },
+        ]);
+      } finally {
+        await other.close();
+      }
+    });
+}
+
+test("a failed resume check preserves an accepted void and only retries the check", async ({ page, request }) => {
+  const { sale, session } = await cardSale(request, [10]);
+  const till = watchTill(page);
+  await prepare(page, session.token, "en", sale, "void");
+  const { key, claim, body } = await reserve(page, "en", sale, "void", 201);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(labels.en.reference).fill("ALREADY-VOIDED");
+  await dialog.getByRole("checkbox").check();
+  const saved = () => page.evaluate(() => Object.entries(localStorage).filter(([name]) => name.endsWith(".tender")));
+  const proof = await saved();
+  expect(proof).toHaveLength(1);
+  expect(proof[0][1]).toContain("ALREADY-VOIDED");
+  const path = "/orders/" + sale.id + "/card-return/" + claim.id + "/check";
+  await page.route("**" + path, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.evaluate(() => document.dispatchEvent(new Event("freeze")));
+  await noTerminal(page, "en");
+  await page.evaluate(() => document.dispatchEvent(new Event("resume")));
+  await expect(dialog.getByRole("alert")).toContainText(dictionaries.en["approval.cannotVerify"]);
+  await noTerminal(page, "en");
+  expect(await saved()).toEqual(proof);
+
+  const checked = page.waitForResponse(r => r.url().endsWith(path));
+  await dialog.getByRole("button", { name: dictionaries.en["common.retry"] }).click();
+  expect((await checked).status()).toBe(200);
+  await expect(dialog).toContainText(dictionaries.en["approval.verified"]);
+  await expect(dialog).toContainText("ALREADY-VOIDED");
+  await noTerminal(page, "en");
+  expect(till.writes).toHaveLength(0);
+  expect(till.reservations).toHaveLength(1);
+  expect(await saved()).toEqual(proof);
+  const posted = page.waitForResponse(r => r.url().endsWith("/orders/" + sale.id + "/void"));
+  await dialog.getByRole("button", { name: dictionaries.en["cardReturn.void"], exact: true }).click();
+  const response = await posted;
+  expect(response.status(), await response.text()).toBe(200);
+  expect(response.request().headers()["idempotency-key"]).toBe(key);
+  expect(response.request().postDataJSON()).toEqual({ ...body, terminalConfirmed: true, terminalReference: "ALREADY-VOIDED" });
+  expect(till.writes).toHaveLength(1);
+});
+
+test("a still-visible card prompt notices supervisor release without focus events", async ({ page, request }) => {
+  test.setTimeout(45_000);
+  const { sale, session, login } = await cardSale(request, [10]);
+  const till = watchTill(page);
+  await prepare(page, session.token, "ar", sale, "void");
+  const { claim } = await reserve(page, "ar", sale, "void", 201);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox")).toBeVisible();
+  await cancelStopped(request, (await login()).token, claim.id);
+  await expect(dialog.getByRole("alert")).toContainText(dictionaries.ar["cardReturn.stopped"], { timeout: 17_000 });
+  await noTerminal(page, "ar");
+  expect(till.reservations).toHaveLength(1);
+  expect(till.writes).toHaveLength(0);
+});
+
+test("interrupted split stays with the supervisor and preserves partial card proof", async ({ page, request }) => {
+  const { sale, session, get } = await cardSale(request, [5, 5]);
+  const till = watchTill(page);
+  await prepare(page, session.token, "ar", sale, "refund");
+  const { claim } = await reserve(page, "ar", sale, "refund", 201);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(labels.ar.reference).nth(0).fill("FIRST-PAID");
+  await dialog.getByRole("checkbox").nth(0).check();
+  await dialog.getByLabel(labels.ar.reference).nth(1).fill("SECOND-UNKNOWN");
+  const path = "/orders/" + sale.id + "/card-return/" + claim.id + "/check";
+  const checked = page.waitForResponse(r => r.url().endsWith(path));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await noTerminal(page, "ar");
+  expect((await checked).status()).toBe(200);
+  await expect(dialog).toContainText(dictionaries.ar["cardReturn.hint"]);
+  await expect(dialog).toContainText("FIRST-PAID");
+  await expect(dialog).toContainText("SECOND-UNKNOWN");
+  await expect(dialog.getByText(/FIRST-PAID/).locator("..")).toContainText(dictionaries.ar["cardReturn.confirmed"]);
+  await expect(dialog.getByText(/SECOND-UNKNOWN/).locator("..")).toContainText(dictionaries.ar["cardReturn.uncertain"]);
+  await noTerminal(page, "ar");
+  const records = await page.evaluate(() => Object.entries(localStorage).filter(([name]) => name.endsWith(".tender")));
+  expect(records).toHaveLength(1);
+  expect(JSON.parse(records[0][1]).operation.body.terminalReturns).toEqual([
+    { paymentId: claim.cardDestinations[0].paymentId, amountCents: 500, terminalReference: "FIRST-PAID", terminalConfirmed: true },
+  ]);
+  expect(till.writes).toHaveLength(0);
+  expect(await get(pending)).toMatchObject([{ id: claim.id }]);
+});
+
+test("a successful check from before a second interruption cannot reopen the terminal", async ({ page, request }) => {
+  const { sale, session, login } = await cardSale(request, [10]);
+  const till = watchTill(page);
+  await prepare(page, session.token, "en", sale, "refund");
+  const { claim } = await reserve(page, "en", sale, "refund", 201);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox")).toBeVisible();
+  const path = "/orders/" + sale.id + "/card-return/" + claim.id + "/check";
+  const resume = dialog.getByRole("button", { name: /I checked the terminal and drawer/ });
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  await expect(resume).toBeVisible();
+  await noTerminal(page, "en");
+  await resume.click();
+  await expect(dialog.getByRole("checkbox")).toBeVisible();
+  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let captured = false;
+  let finished = false;
+  await page.route("**" + path, async route => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    captured = true;
+    await gate;
+    await route.fulfill({ response });
+    finished = true;
+  }, { times: 1 });
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => captured).toBe(true);
+    await noTerminal(page, "en");
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await cancelStopped(request, (await login()).token, claim.id);
+    const newer = page.waitForResponse(r => r.url().endsWith(path) && r.status() === 422);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await newer;
+    await expect(dialog.getByRole("alert")).toContainText(dictionaries.en["cardReturn.stopped"]);
+  } finally {
+    release();
+  }
+  await expect.poll(() => finished).toBe(true);
+  await expect(dialog.getByRole("alert")).toContainText(dictionaries.en["cardReturn.stopped"]);
+  await expect(resume).toHaveCount(0);
+  await noTerminal(page, "en");
+  expect(till.reservations).toHaveLength(1);
+  expect(till.writes).toHaveLength(0);
+});

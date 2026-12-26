@@ -1,5 +1,5 @@
 import { allocateCards, refundPayments } from "./cardAllocation.mock";
-import { cardReturnCommands, reserveCardReturn } from "./cardReturns.mock";
+import { cardReturnCommands, checkCardReturn, reserveCardReturn } from "./cardReturns.mock";
 import type { TerminalReturn } from "@/types/cardReturns";
 import { returnPending } from "./collectionReturns.mock";
 import { accountIssue, accountLimits, cents, discountAmount, extendedPrice } from "@/features/pos/utils/cart";
@@ -229,6 +229,7 @@ const sales = {
     return ok(order);
   },
   reserveCardReturn,
+  checkCardReturn,
   quoteRefund: (input: CreateRefundInput) => {
     const { cardSources: _sources, ...quote } = mockQuote(input);
     return ok(quote);

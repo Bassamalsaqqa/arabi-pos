@@ -47,6 +47,12 @@ export const remoteOrdersApi = {
     apiRequest<RefundQuote>("orders/refunds/quote", { method: "POST", body: input, auth: "merchant", signal }),
   reserveCardReturn: (orderId: string, kind: "refund" | "void", body: object, key: string, approvalToken?: string) =>
     postSaved<CardReturnClaim>(`orders/${orderId}/card-return`, { kind, body }, key, approvalToken),
+  checkCardReturn: (claim: CardReturnClaim, body: object, key: string, approvalToken?: string, signal?: AbortSignal) =>
+    apiRequest<CardReturnClaim & { operatorId: string; storeId: string }>(
+      `orders/${encodeURIComponent(claim.orderId)}/card-return/${encodeURIComponent(claim.id)}/check`, {
+        method: "POST", auth: "merchant", cache: "no-store", signal, body: { kind: claim.kind, body },
+        headers: { "Idempotency-Key": key, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
+      }),
   refund: (input: CreateRefundInput) =>
     postSaved<Order>("orders/refunds", refundBody(input), input.idempotencyKey, input.approvalToken),
   voidCompleted: ({ orderId, reason, approvalToken, idempotencyKey, expectedRegisterId, terminalConfirmed, terminalReference, terminalReturns }: VoidOrderInput) =>

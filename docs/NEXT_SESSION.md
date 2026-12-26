@@ -14,7 +14,7 @@ npm run typecheck && npm run lint && npm test &&
 
 Run both [MySQL test groups](LOCAL_DEVELOPMENT.md) on a dedicated disposable database. For layout changes, switch languages in the running app and check the [device matrix](UI_BILINGUAL_ACCEPTANCE.md).
 
-Use two local tills to check a changed bill balance and a concurrent correction. For stock counts, drop the second batch reply, reload and verify a newer observation survives retry and approval. Exercise a drawer with over 75 movements, then verify all entries in the closed report. Check that mixed units have no combined quantity in the CSV.
+Use two local tills to check concurrent bill corrections. Interrupt a card return, cancel its reservation from the second till after verifying zero payout, then confirm the original tab cannot pay out. For stock counts, drop the second batch reply, reload and verify a newer observation survives retry and approval. Exercise a drawer with over 75 movements, then verify all entries in the closed report. Check that mixed units have no combined quantity in the CSV.
 
 ## Protect transactions across upgrades
 

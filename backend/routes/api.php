@@ -189,6 +189,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::get('/cash-sessions/card-returns', [CardReturnController::class, 'index']);
             Route::post('/cash-sessions/card-returns/{claimId}/resolve', [CardReturnController::class, 'resolve']);
             Route::post('/orders/{orderId}/card-return', [CardReturnController::class, 'reserve']);
+            Route::post('/orders/{orderId}/card-return/{claimId}/check', [CardReturnController::class, 'reserve']);
             Route::get('/cash-sessions/collection-returns', [CollectionReturnController::class, 'index']);
             Route::post('/cash-sessions/collection-returns/{claimId}/resolve', [CollectionReturnController::class, 'resolve']);
             Route::get('/cash-sessions/current', [CashSessionController::class, 'current']);

@@ -76,8 +76,17 @@ it("retires a cancelled void key and keeps the receipt eligible for a new reserv
   sale.cashSessionId = session.id;
   const body = { reason: "Correction", expectedRegisterId: null };
   const claim = await ordersApi.reserveCardReturn(sale.id, "void", body, "one");
+  const check = () => ordersApi.checkCardReturn(claim, body, "one");
+  expect(await check()).toMatchObject({ id: claim.id, operatorId: "u_ak_owner", storeId: sale.storeId });
+  await expect(ordersApi.checkCardReturn(claim, body, "other")).rejects.toThrow();
+  await expect(ordersApi.checkCardReturn({ ...claim, id: "another" }, body, "one")).rejects.toThrow();
+  localStorage.setItem(SESSION_KEYS.user, "u_ak_mgr");
+  await expect(check()).rejects.toThrow();
+  localStorage.setItem(SESSION_KEYS.user, "u_ak_owner");
   await cashSessionsApi.resolveCardReturn(claim.id, { decision: "cancelled", verified: true, stopped: true,
     reason: "Nothing returned", cardCents: 0, cashCents: 0 });
+  await expect(check()).rejects.toThrow();
+  expect(await cashSessionsApi.pendingCardReturns()).toEqual([]);
   const post = { ...body, orderId: sale.id, terminalConfirmed: true, idempotencyKey: "one" };
   expect(() => ordersApi.voidCompleted(post)).toThrow();
   await ordersApi.reserveCardReturn(sale.id, "void", body, "two");
