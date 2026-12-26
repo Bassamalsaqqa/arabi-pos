@@ -80,7 +80,7 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
     }
     start("php", ["-S", "127.0.0.1:8001", "../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"],
       resolve(backend, "public"), phpEnv(), true);
-    start(process.execPath, [vite, ...(built ? ["preview"] : []), "--host", "127.0.0.1", "--port", "4173", "--strictPort"],
+    start(process.execPath, [vite, ...(built ? ["preview", "--config", "scripts/vite.e2e-preview.config.mjs"] : []), "--host", "127.0.0.1", "--port", "4173", "--strictPort"],
       root, frontendEnv, true);
     await Promise.all([
       waitFor("http://127.0.0.1:8001/api/v1/health", 60, signal),

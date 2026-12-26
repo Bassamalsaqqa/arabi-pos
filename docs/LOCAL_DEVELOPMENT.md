@@ -47,6 +47,6 @@ Laravel tests default to in-memory SQLite. Only on a disposable MySQL test datab
 
 After `npm ci` and `(cd backend && composer install)`, E2E needs no `.env` or manual key generation. Keep Laravel configuration uncached and `APP_CONFIG_CACHE` unset. Each run gives PHP a temporary app key, migrates and seeds a private SQLite database in the OS temporary directory, then removes the database on shutdown. Keep ports 8001 (Laravel), 4173 (POS) and 4174 (built menu) free.
 
-- Local runs use installed Chrome and the Vite dev server. Run `E2E_BUILD=1 npm run test:e2e` to preview the production POS build.
+- Local runs use installed Chrome and the Vite dev server. Run `E2E_BUILD=1 npm run test:e2e` to test the production POS build with Hostinger caching for fingerprinted assets.
 - Manual CI uses Playwright Chromium and the production build. Reproduce with `npx playwright install chromium` then `CI=1 npm run test:e2e`. Use `CI=1 E2E_BUILD=0 npm run test:e2e` for Chromium with the dev server.
 - Video is off by default. Install Playwright’s FFmpeg with `npx playwright install ffmpeg` and set `E2E_VIDEO=1` to retain failed runs only.
