@@ -313,6 +313,79 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseCount('supplier_credits', 1);
     }
 
+    #[TestWith([true], 'detail')]
+    #[TestWith([false], 'full list')]
+    public function test_purchase_order_reads_one_snapshot_during_receiving(bool $detail): void
+    {
+        [$product, $writer, $order, $receipt] = $this->sentPurchaseFixture();
+        $base = '/api/v1/purchase-orders';
+        $path = "$base/{$order['id']}";
+        $read = $detail ? $path : $base;
+        $row = $detail ? 'data' : 'data.0';
+        $receive = $this->branchPost("$path/receipts", $writer, 'receive', $receipt);
+
+        $before = $this->getDuringCommit($read, 'select * from `purchase_orders`', $receive);
+        $this->assertSame(12.0, $product->refresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $after = $this->getJson($read)->assertOk();
+        foreach ([$before, $after] as $response) {
+            $response->assertJsonPath("$row.id", $order['id'])->assertJsonPath("$row.items.0.id", $order['items'][0]['id'])
+                ->assertJsonPath("$row.items.0.orderedQuantity", 10)->assertJsonPath("$row.items.0.returnedQuantity", 0)
+                ->assertJsonCount(0, "$row.returns");
+        }
+        $after->assertJsonPath("$row.revision", 3)->assertJsonPath("$row.status", 'received')
+            ->assertJsonPath("$row.items.0.acceptedQuantity", 10)->assertJsonCount(1, "$row.receipts")
+            ->assertJsonPath("$row.receipts.0.items.0.itemId", $order['items'][0]['id'])
+            ->assertJsonPath("$row.receipts.0.items.0.acceptedQuantity", 10)->assertJsonPath("$row.receipts.0.items.0.returnableQuantity", 10)
+            ->assertJsonPath("$row.receipts.0.netAmount", 40)->assertJsonPath("$row.receipts.0.bill.totalAmount", 40)
+            ->assertJsonPath("$row.receipts.0.bill.remainingAmount", 40)->assertJsonPath("$row.receipts.0.bill.creditedAmount", 0);
+        $before->assertJsonPath("$row.revision", 2)->assertJsonPath("$row.status", 'sent')
+            ->assertJsonPath("$row.items.0.acceptedQuantity", 0)->assertJsonCount(0, "$row.receipts");
+    }
+
+    #[TestWith([true], 'detail')]
+    #[TestWith([false], 'full list')]
+    public function test_purchase_order_reads_one_snapshot_during_a_billed_return(bool $detail): void
+    {
+        [$product, $writer, $order, $receipt] = $this->sentPurchaseFixture();
+        $base = '/api/v1/purchase-orders';
+        $path = "$base/{$order['id']}";
+        $read = $detail ? $path : $base;
+        $row = $detail ? 'data' : 'data.0';
+        $source = $this->postJson("$path/receipts", $receipt, ['Idempotency-Key' => 'receive'])
+            ->assertCreated()->assertJsonPath('data.revision', 3)->assertJsonPath('data.receipts.0.bill.remainingAmount', 40)
+            ->json('data.receipts.0');
+        $this->assertSame(12.0, $product->refresh()->stock_qty);
+        $line = $order['items'][0]['id'];
+        $receiptLine = $source['items'][0]['id'];
+        $return = $this->branchPost("$path/returns", $writer, 'return', [
+            'reason' => 'Quality', 'expectedRevision' => 3, 'expectedAmount' => 8, 'expectedRemainingAmount' => 40,
+            'items' => [['itemId' => $line, 'receiptItemId' => $receiptLine, 'quantity' => 2]],
+        ]);
+
+        $before = $this->getDuringCommit($read, 'select * from `purchase_orders`', $return);
+        $this->assertSame(10.0, $product->refresh()->stock_qty);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertDatabaseCount('supplier_credits', 1);
+        $this->assertDatabaseCount('supplier_credit_applications', 1);
+        $after = $this->getJson($read)->assertOk();
+        foreach ([$before, $after] as $response) {
+            $response->assertJsonPath("$row.id", $order['id'])->assertJsonPath("$row.status", 'received')
+                ->assertJsonPath("$row.items.0.id", $line)->assertJsonPath("$row.items.0.acceptedQuantity", 10)
+                ->assertJsonCount(1, "$row.receipts")->assertJsonPath("$row.receipts.0.items.0.id", $receiptLine)
+                ->assertJsonPath("$row.receipts.0.bill.id", $source['bill']['id'])->assertJsonPath("$row.receipts.0.bill.totalAmount", 40)
+                ->assertJsonPath("$row.receipts.0.bill.paidAmount", 0);
+        }
+        $after->assertJsonPath("$row.revision", 4)->assertJsonPath("$row.items.0.returnedQuantity", 2)
+            ->assertJsonPath("$row.receipts.0.items.0.returnableQuantity", 8)->assertJsonCount(1, "$row.returns")
+            ->assertJsonPath("$row.returns.0.items.0.receiptItemId", $receiptLine)->assertJsonPath("$row.returns.0.items.0.quantity", 2)
+            ->assertJsonPath("$row.returns.0.items.0.amount", 8)->assertJsonPath("$row.returns.0.creditAmount", 8)
+            ->assertJsonPath("$row.receipts.0.bill.creditedAmount", 8)->assertJsonPath("$row.receipts.0.bill.remainingAmount", 32);
+        $before->assertJsonPath("$row.revision", 3)->assertJsonPath("$row.items.0.returnedQuantity", 0)
+            ->assertJsonPath("$row.receipts.0.items.0.returnableQuantity", 10)->assertJsonCount(0, "$row.returns")
+            ->assertJsonPath("$row.receipts.0.bill.creditedAmount", 0)->assertJsonPath("$row.receipts.0.bill.remainingAmount", 40);
+    }
+
     public function test_customer_balances_read_one_snapshot_during_an_opening(): void
     {
         [$store, $user] = $this->fixture();
@@ -990,6 +1063,31 @@ class MysqlConcurrentCheckoutTest extends TestCase
     public static function closingOrder(): array
     {
         return ['payment before count' => [true], 'count before payment' => [false]];
+    }
+
+    private function sentPurchaseFixture(): array
+    {
+        [$store, $user, , $product] = $this->fixture();
+        $abilities = ['inventory.adjust', 'bills.pay', 'store:'.$store->id];
+        $this->withToken($user->createToken('reader', $abilities)->plainTextToken);
+        $writer = $user->createToken('writer', $abilities)->plainTextToken;
+        $supplier = $store->suppliers()->create(['name' => 'Supplier']);
+        $base = '/api/v1/purchase-orders';
+        $order = $this->postJson($base, [
+            'supplierId' => $supplier->id, 'items' => [['productId' => $product->id, 'quantity' => 10, 'unitCost' => 4]],
+        ], ['Idempotency-Key' => 'draft'])->assertCreated()->json('data');
+        $this->postJson("$base/{$order['id']}/send", ['expectedRevision' => 1])
+            ->assertOk()->assertJsonPath('data.status', 'sent')->assertJsonPath('data.revision', 2);
+        $this->assertSame(2.0, $product->refresh()->stock_qty);
+        $receipt = [
+            'expectedRevision' => 2, 'supplierInvoiceNumber' => 'INV-1', 'createBill' => true, 'billTotal' => 40,
+            'items' => [[
+                'itemId' => $order['items'][0]['id'], 'acceptedQuantity' => 10, 'damagedQuantity' => 0,
+                'rejectedQuantity' => 0, 'backorderedQuantity' => 0, 'unitCost' => 4,
+            ]],
+        ];
+
+        return [$product, $writer, $order, $receipt];
     }
 
     private function sentTransferFixture(int $units = 10): array

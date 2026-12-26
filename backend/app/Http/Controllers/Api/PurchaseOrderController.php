@@ -30,7 +30,9 @@ class PurchaseOrderController extends Controller
         $this->authorizePurchases($request);
         $query = $store->purchaseOrders()->latest()->orderByDesc('id');
         if (! $request->boolean('summary')) {
-            return response()->json(['data' => $query->with(PurchasePayload::RELATIONS)->get()->map(PurchasePayload::detail(...))->values()]);
+            $orders = DB::transaction(fn () => $query->with(PurchasePayload::RELATIONS)->get());
+
+            return response()->json(['data' => $orders->map(PurchasePayload::detail(...))->values()]);
         }
         $page = $query->cursorPaginate(25);
 
@@ -44,7 +46,7 @@ class PurchaseOrderController extends Controller
     {
         $this->authorizePurchases($request);
 
-        return $this->detail($store, $orderId);
+        return DB::transaction(fn () => $this->detail($store, $orderId));
     }
 
     public function store(Request $request, Store $store): JsonResponse
