@@ -9,12 +9,13 @@ import type { PaymentReview } from "@/types/ownerSettlement";
 
 interface Props {
   operation: SettlementOperation;
+  inspection?: string;
   summary: string;
   onClose: () => void;
   onSettled: (document: Order | CustomerDebt) => void | Promise<void>;
 }
 
-export function RequestOwnerReview({ operation, summary, onClose, onSettled }: Props) {
+export function RequestOwnerReview({ operation, inspection, summary, onClose, onSettled }: Props) {
   const { t } = useI18n();
   const [review, setReview] = useState<PaymentReview>();
   const [pending, setPending] = useState(false);
@@ -27,7 +28,7 @@ export function RequestOwnerReview({ operation, summary, onClose, onSettled }: P
     setError("");
     try {
       if (review) await onSettled(await api.staffAccess.settleReviewed(operation, review));
-      else setReview(await api.staffAccess.requestPaymentReview(operation));
+      else setReview(await api.staffAccess.requestPaymentReview(operation, inspection));
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 429) setError(t("login.attempts"));
       else if (cause instanceof ApiError && cause.fields?.pending) setError(t("access.waitOwner"));

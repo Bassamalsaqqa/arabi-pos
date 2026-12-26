@@ -57,12 +57,17 @@ final class InterruptedPayment
             && ! $members->wherePivotIn('role', ['manager', 'owner'])->whereNotNull('store_user.pin')->exists();
     }
 
+    public static function original(Store $store, string $key): ?BusinessAuditLog
+    {
+        return BusinessAuditLog::where('store_id', $store->id)
+            ->where('action', 'payment.interrupted')->where('idempotency_key', self::key($key))
+            ->lockForUpdate()->first();
+    }
+
     public static function match(Request $request, Store $store, array $operation): BusinessAuditLog
     {
-        $original = BusinessAuditLog::where('store_id', $store->id)->where('user_id', $request->user()->id)
-            ->where('action', 'payment.interrupted')->where('idempotency_key', self::key($operation['idempotencyKey']))
-            ->lockForUpdate()->first();
-        if (! $original) {
+        $original = self::original($store, $operation['idempotencyKey']);
+        if (! $original || $original->user_id !== $request->user()->id) {
             throw ValidationException::withMessages(['operation' => ['Check the original interrupted payment.']]);
         }
         Posting::assertRetry($original->request_hash, Posting::hash($request, 'settlement/'.$operation['path'], $operation['body']));

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { deviceTickets } from "@/services/deviceTickets";
-import { readTender, tenderWriter, type TenderDraft } from "@/services/savedTender";
+import { readTender, savedCashCollection, tenderWriter, type TenderDraft } from "@/services/savedTender";
 import { ticketScope, unsettledTicket, unresolvedCount } from "@/services/ticketStorage";
 
 const payment: TenderDraft = {
@@ -11,6 +11,24 @@ const payment: TenderDraft = {
 
 describe("confirmed tender outside checkout", () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
+
+  it("retries only the unchanged submitted cash collection on the original customer, register and drawer", () => {
+    const writer = tenderWriter("store", "staff", "one");
+    writer.save(payment);
+    expect(savedCashCollection(readTender(writer.scope)!)).toBeUndefined();
+    const key = writer.save(payment, true);
+    const record = readTender(writer.scope)!;
+    const { identity, operation, parts } = record;
+    expect(savedCashCollection(record)).toBe(operation.body);
+    expect(operation.idempotencyKey).toBe(key);
+    for (const changes of [{ key: "other" }, { subjectId: "other" }, { cashSessionId: "other" }, { registerId: "other" }]) {
+      expect(savedCashCollection({ ...record, identity: { ...identity, ...changes } })).toBeUndefined();
+    }
+    expect(savedCashCollection({ ...record, parts: [...parts, ...parts] })).toBeUndefined();
+    for (const changes of [{ amount: 7 }, { method: "card" }, { expectedRegisterId: undefined }, { terminalConfirmed: true }]) {
+      expect(savedCashCollection({ ...record, operation: { ...operation, body: { ...operation.body, ...changes } } })).toBeUndefined();
+    }
+  });
 
   it("restores only on the original employee and register, while any unresolved payment blocks close", () => {
     const writer = tenderWriter("store", "staff", "one");

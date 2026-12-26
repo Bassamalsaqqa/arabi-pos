@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\BusinessAuditLog;
+use App\Models\CustomerDebtMovement;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -22,6 +23,7 @@ final class OwnerSettlement
         // The default cache can be process-local. Both devices must use the same short-lived record.
         $review = [
             'reviewId' => strtolower((string) Str::ulid()), 'storeId' => $store->id, 'originalId' => $original->id,
+            'drawer' => $original->target_id, 'command' => $request->input('operation.idempotencyKey'),
             'cashierId' => $request->user()->id, 'cashierSession' => $request->user()->currentAccessToken()->id,
             'registerId' => $request->user()->currentAccessToken()->register_id, 'summary' => $summary,
             'until' => now()->addMinutes(10)->timestamp,
@@ -30,6 +32,8 @@ final class OwnerSettlement
             $reference = (string) random_int(10000000, 99999999);
             $key = self::key($store, $reference);
             if (Cache::store('database')->add($key, self::seal($review), 600)) {
+                self::index($store, $review);
+
                 return ['reference' => $reference, 'reviewId' => $review['reviewId']];
             }
         }
@@ -51,18 +55,83 @@ final class OwnerSettlement
         return $review;
     }
 
+    // Keep discovery separate from approval. The existing drawer read returns only a boolean.
+    // Review writes already run under the branch lock. Each reference retains its own deadline.
+    private static function index(Store $store, array $review): void
+    {
+        $drawer = $review['drawer'];
+        $entries = self::entries($store, $drawer);
+        $kind = $review['summary']['kind'];
+        $entries[$review['reviewId']] = [
+            'until' => $review['until'], 'ticket' => TicketRecovery::key($kind, $review['cashierId'], $review['command']),
+            'order' => $kind === 'sale' ? $review['command'] : null,
+        ];
+        if (! Cache::store('database')->put('drawer-reviews:'.$store->id.':'.$drawer, $entries, 600)) {
+            self::reject();
+        }
+    }
+
+    private static function entries(Store $store, string $drawer): array
+    {
+        $entries = Cache::store('database')->get('drawer-reviews:'.$store->id.':'.$drawer, []);
+
+        $now = now()->timestamp;
+
+        return array_filter($entries, fn ($entry) => $entry['until'] > $now);
+    }
+
+    public static function pending(Store $store, string $drawer): bool
+    {
+        $entries = self::entries($store, $drawer);
+        if (! $entries || ! InterruptedPayment::needsOwner($store)) {
+            return false;
+        }
+        $resolved = BusinessAuditLog::where('store_id', $store->id)->whereIn('reconciled_ticket', array_column($entries, 'ticket'))
+            ->pluck('reconciled_ticket');
+        $sales = array_filter(array_column($entries, 'order'));
+        $posted = $sales ? $store->orders()->whereIn('idempotency_key', $sales)->pluck('idempotency_key') : collect();
+
+        return collect($entries)->contains(fn ($entry) => ! $resolved->containsStrict($entry['ticket']) && ! $posted->containsStrict($entry['order']));
+    }
+
+    /** Owner lookup and confirmation cannot attest to a resolved or superseded payment. */
+    public static function pendingCashier(Store $store, array $review): void
+    {
+        self::cashier($store, $review);
+        $kind = $review['summary']['kind'];
+        $key = $review['command'] ?? null;
+        if ($key === null || ! InterruptedPayment::needsOwner($store)
+            || ! $store->cashSessions()->whereKey($review['drawer'])->where('status', 'open')->exists()
+            || TicketRecovery::resolution($store, $kind, $review['cashierId'], $key)
+            || ($kind === 'sale' ? $store->orders() : CustomerDebtMovement::where('store_id', $store->id))
+                ->where('idempotency_key', $key)->exists()) {
+            self::reject();
+        }
+    }
+
     public static function approve(Store $store, string $reference, array $review, User $owner, string $reason): void
     {
-        if (isset($review['ownerId'])) {
+        if ($review['until'] <= now()->timestamp) {
             self::reject();
+        }
+        if (isset($review['ownerId'])) {
+            if ($review['ownerId'] !== $owner->id || $review['ownerSession'] !== $owner->currentAccessToken()->id
+                || $review['ownerRegister'] !== $owner->currentAccessToken()->register_id || $review['reason'] !== $reason) {
+                self::reject();
+            }
+
+            // A lost reply can be read again, never refreshed or replaced.
+            return;
         }
         $review['ownerId'] = $owner->id;
         $review['ownerSession'] = $owner->currentAccessToken()->id;
+        $review['ownerRegister'] = $owner->currentAccessToken()->register_id;
         $review['reason'] = $reason;
         $review['until'] = now()->addMinutes(2)->timestamp;
         if (! Cache::store('database')->put(self::key($store, $reference), self::seal($review), 120)) {
             self::reject();
         }
+        self::index($store, $review);
     }
 
     /** Both the original fingerprint and the one settlement audit are under the branch write lock. */
@@ -80,7 +149,8 @@ final class OwnerSettlement
         }
         self::cashier($store, $review);
         $owner = self::member($store, $review['ownerId'], $review['ownerSession'], 'owner');
-        if (! $owner || $owner->pivot->pin !== null || ! InterruptedPayment::needsOwner($store)) {
+        if (! $owner || $owner->pivot->pin !== null || ! InterruptedPayment::needsOwner($store)
+            || ! array_key_exists('ownerRegister', $review) || $review['ownerRegister'] !== $owner->currentAccessToken()->register_id) {
             self::reject();
         }
 
@@ -103,6 +173,7 @@ final class OwnerSettlement
         if (! $cashier || $cashier->currentAccessToken()->register_id !== $review['registerId']) {
             self::reject();
         }
+        RegisterContext::forUser($cashier, $store, true);
 
         return $cashier;
     }
@@ -118,7 +189,12 @@ final class OwnerSettlement
             return null;
         }
 
-        return $member->withAccessToken($token);
+        $member->withAccessToken($token);
+        if ($role === 'owner' && $token->register_id !== null) {
+            RegisterContext::forUser($member, $store, true);
+        }
+
+        return $member;
     }
 
     private static function key(Store $store, string $reference): string

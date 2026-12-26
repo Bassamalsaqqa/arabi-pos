@@ -23,8 +23,8 @@ export const remoteStaffAccessApi = {
     const { token: _token, ...result } = session;
     return result;
   },
-  requestPaymentReview: (operation: SettlementOperation) =>
-    apiRequest<PaymentReview>("staff/settlements/review", { method: "POST", body: { operation }, auth: "merchant" }),
+  requestPaymentReview: (operation: SettlementOperation, inspection?: string) =>
+    apiRequest<PaymentReview>("staff/settlements/review", { method: "POST", body: { operation, inspection }, auth: "merchant" }),
   findCashierPayment: (reference: string) =>
     apiRequest<CashierPayment>("staff/settlements/lookup", { method: "POST", body: { reference }, auth: "merchant" }),
   confirmCashierPayment: (input: ConfirmCashierPayment) =>

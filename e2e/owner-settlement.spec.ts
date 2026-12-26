@@ -163,3 +163,147 @@ for (const locale of ["ar", "en"] as const) {
     });
   }
 }
+
+for (const locale of ["ar", "en"] as const) {
+  for (const interrupted of ["before delivery", "renewed before lookup"] as const) {
+    test(`cash collection recovery after a lost owner reply · ${interrupted} · ${locale}`, async ({ page, request, browser, baseURL }) => {
+      const ar = locale === "ar";
+      const renew = interrupted === "renewed before lookup";
+      const { owner, headers, session, adminHeaders } = await shop(request, "blank");
+      const post = async (path: string, data: object) => {
+        const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+        expect(response.ok()).toBeTruthy();
+        return (await response.json()).data;
+      };
+      const credentials = { username: "sara", password: "test-cashier-4321" };
+      await post("/users", { ...credentials, role: "cashier", name: "سارة" });
+      const drawer = await post("/cash-sessions", { openingFloat: 0 });
+      const customer = await post("/customers", { name: "Test Buyer", paymentTermsDays: 7 });
+      const account = "/customers/" + customer.id;
+      const path = account + "/payments";
+      await post(account + "/opening-balance", { amount: 30, effectiveDate: "2025-01-01", note: "Opening" });
+      const cashier = await post("/auth/login", { ...credentials, companyCode: owner.companyCode });
+      const ownerPage = await browser.newPage({ baseURL, viewport: { width: 375, height: 812 } });
+      const ownerAction = ownerPage.getByRole("button", { name: ar ? "مراجعة دفعة الكاشير" : "Review cashier payment" });
+      const access = (action: "pause" | "resume") => changeAccess(request, session.tenant.id, adminHeaders, action);
+      try {
+        let staffRequests = 0;
+        ownerPage.on("request", r => { if (r.url().endsWith("/staff/pin-users")) staffRequests++; });
+        await visit(ownerPage, session.token, "/cash-sessions", locale);
+        await expect(ownerPage.getByTestId("cash-movement")).toBeVisible();
+        await expect(ownerAction).toHaveCount(0);
+        expect(staffRequests).toBe(0);
+        await page.setViewportSize({ width: 375, height: 812 });
+        await visit(page, cashier.token, "/customer-debts?customer=" + customer.id, locale);
+        await page.getByRole("button", { name: ar ? "تسجيل سداد" : "Record payment", exact: true }).click();
+        await page.locator("#account-amount").fill(ar ? "١٠٫٠٠" : "10.00");
+        await page.getByRole("dialog").locator("textarea").fill("First part");
+        if (renew) await access("pause");
+        else await page.route("**" + path, route => route.abort("failed"), { times: 1 });
+        const first = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith(path));
+        await page.getByRole("dialog").getByRole("button", { name: ar ? "تأكيد" : "Confirm", exact: true }).click();
+        const original = await first;
+        const key = original.headers()["idempotency-key"];
+        const body = original.postDataJSON();
+        expect(key).toBeTruthy();
+        expect(body).toMatchObject({ amount: 10, method: "cash", expectedRegisterId: null, cashSessionId: drawer.id, note: "First part" });
+        if (renew) expect((await original.response())?.status()).toBe(409);
+        else {
+          expect(await original.response()).toBeNull();
+          await access("pause");
+        }
+        await page.reload();
+        await page.getByTestId("saved-tender-link").click();
+        const saved = page.getByTestId("saved-tender");
+        await saved.getByRole("button", { name: ar ? "التحقّق من الدفعة المسجّلة" : "Verify recorded payment" }).click();
+        const reviewRequest = page.waitForRequest(r => r.url().endsWith("/staff/settlements/review"));
+        await page.getByTestId("request-owner-review").click();
+        const submitted = (await reviewRequest).postDataJSON();
+        expect(submitted.operation).toEqual({ idempotencyKey: key, path: path.slice(1), body });
+        expect(submitted.inspection).toBeTruthy();
+        const reference = page.getByTestId("payment-reference");
+        await expect(reference).toHaveText(/^\d{8}$/);
+        const code = await reference.innerText();
+        if (renew) {
+          await access("resume");
+          await page.reload();
+          await expect(saved).toContainText(ar ? "لا تطلب" : "Do not collect again");
+          await expect(page.getByTestId("request-owner-review")).toHaveCount(0);
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+        }
+        await ownerPage.reload();
+        await ownerAction.click();
+        if (renew) expect(staffRequests).toBe(0);
+        const dialog = ownerPage.getByRole("dialog");
+        await dialog.locator("#payment-reference").fill(code);
+        await dialog.getByTestId("find-payment").click();
+        await expect(dialog).toContainText("Test Buyer");
+        await expect(dialog).toContainText("10.00");
+        const reason = ar ? "طابقت المبلغ مع الدرج" : "Counted the cash";
+        await dialog.locator("#settlement-reason").fill(reason);
+        await dialog.getByRole("checkbox").check();
+        const password = dialog.locator("#approval-pin");
+        const confirm = dialog.getByTestId("approve-verified");
+        await password.fill(owner.password);
+        let reviewId = "";
+        await ownerPage.route("**/staff/settlements/confirm", async route => {
+          reviewId = route.request().postDataJSON().reviewId;
+          expect((await route.fetch()).status()).toBe(200);
+          await route.abort("failed");
+        }, { times: 1 });
+        await confirm.click();
+        await expect(dialog.getByRole("alert")).toBeVisible();
+        await expect(password).toHaveValue("");
+        await expect(dialog.locator("#settlement-reason")).toHaveValue(reason);
+        await password.fill(owner.password);
+        const recovered = ownerPage.waitForResponse(r => r.url().endsWith("/staff/settlements/confirm"));
+        await confirm.click();
+        const response = await recovered;
+        expect(response.request().postDataJSON()).toMatchObject({ reviewId, reference: code, reason, verified: true });
+        expect(response.status()).toBe(200);
+        await expect(dialog).toHaveCount(0);
+        for (const tab of [ownerPage, page]) {
+          expect(await tab.evaluate(values => [localStorage, sessionStorage].some(storage =>
+            values.some(value => JSON.stringify(storage).includes(value))), [reviewId, code, owner.password, submitted.inspection, "approvalToken"])).toBe(false);
+        }
+        const stats = async () => (await (await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers })).json()).data;
+        expect(await stats()).toMatchObject({ collections: 0, expectedCash: 0 });
+        const target = renew ? path : "/staff/settlements";
+        let receipt = "";
+        await page.route("**/api/v1" + target, async route => {
+          if (renew) {
+            expect(route.request().headers()["idempotency-key"]).toBe(key);
+            expect(route.request().postDataJSON()).toEqual(body);
+          } else expect(route.request().postDataJSON().operation).toEqual(submitted.operation);
+          const result = await route.fetch();
+          expect(result.status()).toBe(201);
+          receipt = (await result.json()).data.id;
+          await route.abort("failed");
+        }, { times: 1 });
+        if (renew) {
+          const retry = saved.getByTestId("retry-saved-cash");
+          await expect(retry).toBeDisabled();
+          await saved.getByRole("checkbox").check();
+          await retry.click();
+        } else await page.getByTestId("record-reviewed-payment").click();
+        await expect.poll(() => receipt).toBeTruthy();
+        await page.reload();
+        await expect(saved).toContainText("CP-000002");
+        await expect(saved.getByTestId("retry-saved-cash")).toHaveCount(0);
+        await saved.getByRole("button", { name: ar ? "تم" : "Done", exact: true }).click();
+        await expect(saved).toHaveCount(0);
+        const replay = await request.post(base + path, { data: body, headers: { ...bearer(cashier.token), "Idempotency-Key": key } });
+        expect(replay.status()).toBe(200);
+        expect((await replay.json()).data.id).toBe(receipt);
+        const ledger = (await (await request.get(base + account, { headers })).json()).data;
+        expect(ledger.customer.totalDebt).toBe(20);
+        expect(ledger.movements).toHaveLength(2);
+        const amounts = await stats();
+        expect(amounts).toMatchObject({ collections: 10, expectedCash: 10 });
+        expect(amounts.ownerReviewPending).toBeUndefined();
+      } finally {
+        await ownerPage.close();
+      }
+    });
+  }
+}

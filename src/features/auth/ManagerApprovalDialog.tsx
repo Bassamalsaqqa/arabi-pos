@@ -28,6 +28,7 @@ type ApprovalProps = {
 } | {
   action: "settle";
   operation: SettlementOperation;
+  inspection?: string;
   funds?: "cash" | "transfer" | "reversal";
   returnedCashCents?: number;
   onSettled: (document: Order | CustomerDebt) => void | Promise<void>;

@@ -418,6 +418,7 @@ export type TicketMatch = { status: "active" } | {
   resolutionId?: ID | null;
   returnClaimId?: ID | null;
   cardReturnId?: ID | null;
+  cashConflict?: boolean;
   review?: string;
   number?: string | null;
   total?: number | null;
@@ -576,7 +577,7 @@ export interface DrawerAmounts {
   movementCount: number;
 }
 
-export type CashSessionStats = { review?: string } & ((DrawerAmounts & { blindClose: false }) |
+export type CashSessionStats = { review?: string; ownerReviewPending?: boolean } & ((DrawerAmounts & { blindClose: false }) |
   ({ [Field in keyof DrawerAmounts]: null } & { blindClose: true }));
 
 export interface CashSessionReport {

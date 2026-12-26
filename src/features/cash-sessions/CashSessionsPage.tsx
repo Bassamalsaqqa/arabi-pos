@@ -226,8 +226,8 @@ export default function CashSessionsPage() {
       </>}
       {canReview && (returns.isError ? <QueryState query={returns} /> : !!returns.data?.length &&
         <PendingReturns claims={returns.data} />)}
-      {role === "owner" && <OwnerPaymentReview key={storeId} restricted={restricted} />}
-      <SavedTenderReview review={supervisor && unresolved === 1 ? () => open("review") : undefined} />
+      {role === "owner" && <OwnerPaymentReview key={storeId} restricted={restricted} pendingReview={figures?.ownerReviewPending} />}
+      <SavedTenderReview drawerId={shift.isSuccess ? current?.id : undefined} review={supervisor && unresolved === 1 ? () => open("review") : undefined} />
       {storeId && pendingMove && !post.isPending && <MovementRecovery key={pendingMove} storeId={storeId} cashierId={user?.id}
         register={register?.id} supervisor={supervisor} review={() => open("review")} refresh={refresh} />}
       {warning && !((record || pendingMove) && unresolved === 1) && <div role="alert" className="mb-4 space-y-1 rounded-lg border border-warning/60 bg-card p-3">

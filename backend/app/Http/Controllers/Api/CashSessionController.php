@@ -13,6 +13,7 @@ use App\Support\ApprovalService;
 use App\Support\CashDrawerLedger;
 use App\Support\DrawerSummary;
 use App\Support\Money;
+use App\Support\OwnerSettlement;
 use App\Support\PosPayload;
 use App\Support\Posting;
 use App\Support\RegisterContext;
@@ -85,7 +86,13 @@ class CashSessionController extends Controller
         return DB::transaction(function () use ($store, $sessionId): JsonResponse {
             $session = $store->cashSessions()->whereKey($sessionId)->firstOrFail();
 
-            return response()->json(['data' => DrawerSummary::for($store, $session)]);
+            $stats = DrawerSummary::for($store, $session);
+            if ($session->status === 'open' && $store->pivot->role === 'owner' && $store->pivot->pin === null
+                && OwnerSettlement::pending($store, $session->id)) {
+                $stats['ownerReviewPending'] = true;
+            }
+
+            return response()->json(['data' => $stats])->header('Cache-Control', 'private, no-store');
         });
     }
 

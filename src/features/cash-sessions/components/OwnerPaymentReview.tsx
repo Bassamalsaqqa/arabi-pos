@@ -1,38 +1,39 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import type { CashierPayment } from "@/types/ownerSettlement";
-import { catalogName } from "@/utils/catalog";
-import { formatQuantity, toWesternDigits } from "@/utils/numbers";
+import { toWesternDigits } from "@/utils/numbers";
+import { OwnerPaymentDetails } from "./OwnerPaymentDetails";
 
-export function OwnerPaymentReview({ restricted }: { restricted: boolean }) {
+export function OwnerPaymentReview({ restricted, pendingReview }: { restricted: boolean; pendingReview?: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const staff = useQuery({
-    queryKey: ["staff", "pin-users"], queryFn: api.staffAccess.listPinUsers, enabled: restricted, staleTime: 0,
+    queryKey: ["staff", "pin-users"], queryFn: api.staffAccess.listPinUsers, enabled: restricted && !pendingReview, staleTime: 0,
   });
   if (open) return <ReviewDialog close={() => setOpen(false)} />;
-  if (!restricted || !staff.isSuccess || staff.data.some(member => member.role === "owner" || member.role === "manager")) return null;
+  if (!pendingReview && (!restricted || !staff.isSuccess || staff.data.some(member => member.role === "owner" || member.role === "manager"))) return null;
   return <Button variant="outline" className="mb-4 h-auto min-h-11 whitespace-normal" onClick={() => setOpen(true)}>
     {t("access.ownerReview")}
   </Button>;
 }
 
 function ReviewDialog({ close }: { close: () => void }) {
-  const { locale, t } = useI18n();
-  const money = useMoney();
+  const { t } = useI18n();
+  const network = useNetworkStatus();
   const [reference, setReference] = useState("");
   const [payment, setPayment] = useState<CashierPayment>();
   const [reason, setReason] = useState("");
+  const [retrying, setRetrying] = useState(false);
   const [verified, setVerified] = useState(false);
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
@@ -44,19 +45,47 @@ function ReviewDialog({ close }: { close: () => void }) {
     if (pending || !ready) return;
     setPending(true);
     setError("");
+    if (payment) setPassword("");
     try {
+      if (network.status === "offline") await network.retry();
       if (!payment) {
-        setPayment(await api.staffAccess.findCashierPayment(reference));
+        const found = await api.staffAccess.findCashierPayment(reference);
+        // A reference cached before the upgrade may lack the sale and discount totals.
+        if (found.kind === "sale" && !Number.isFinite(found.total)) {
+          setError(t("access.checkReference"));
+          return;
+        }
+        setPayment(found);
         return;
       }
-      setPassword("");
-      await api.staffAccess.confirmCashierPayment({ reference, reviewId: payment.reviewId, reason: reason.trim(), verified: true, password });
+      const result = await api.staffAccess.confirmCashierPayment({
+        reference, reviewId: payment.reviewId, reason: reason.trim(), verified: true, password,
+      });
+      if (result?.confirmed !== true) {
+        setRetrying(true);
+        setError(t("access.ownerRetry"));
+        return;
+      }
       toast.success(t("access.ownerApproved"));
       close();
     } catch (cause) {
-      setError(t(cause instanceof ApiError && cause.status === 429 ? "login.attempts"
-        : cause instanceof ApiError && cause.fields?.password ? "access.ownerWrong"
-        : cause instanceof ApiError && cause.status === 422 ? "access.checkReference" : "drawer.reviewRetry"));
+      if (cause instanceof ApiError && cause.status === 429) setError(t("login.attempts"));
+      else if (cause instanceof ApiError && cause.fields?.password) setError(t("access.ownerWrong"));
+      else if (cause instanceof ApiError && cause.status === 422) {
+        setError(t("access.checkReference"));
+        if (cause.fields?.review) {
+          setPayment(undefined);
+          setVerified(false);
+          setReason("");
+          setRetrying(false);
+        }
+      } else if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        setError(t("access.checkPayment"));
+      } else if (payment) {
+        // The first confirmation may have succeeded. Only its original reason can be replayed.
+        setRetrying(true);
+        setError(t("access.ownerRetry"));
+      } else setError(t("login.offline"));
     } finally {
       setPending(false);
     }
@@ -74,23 +103,10 @@ function ReviewDialog({ close }: { close: () => void }) {
             setReference(toWesternDigits(event.target.value)); setError("");
           }} />
       </div> : <>
-        <div className="space-y-1 break-words rounded-lg bg-muted p-3">
-          <p><bdi>{payment.cashier}</bdi>{payment.register && <> · <bdi>{payment.register}</bdi></>} · <bdi dir="ltr">{reference}</bdi></p>
-          <p>{t(payment.kind === "sale" ? "access.ownerSale" : "debts.recordPayment")}{payment.customer && <> · <bdi>{payment.customer}</bdi></>}</p>
-          {!!payment.items.length && <div className="max-h-28 overflow-y-auto">
-            {payment.items.map((item, index) => <p key={index}>
-              <bdi>{catalogName(item, locale)}</bdi> × <bdi>{formatQuantity(item.quantity, item.unit, locale)}</bdi>
-            </p>)}
-          </div>}
-          {payment.payments.map((part, index) => <div key={index}>
-            <p className="font-bold">{t(`receipt.method.${part.method}`)} · <bdi>{money(part.amount)}</bdi></p>
-            {!!part.changeAmount && <p>{t("access.returned")} <bdi>{money(part.tenderedAmount ?? 0)}</bdi> · {t("access.change")} <bdi>{money(part.changeAmount)}</bdi></p>}
-            {part.terminalReference && <p><bdi>{part.terminalReference}</bdi></p>}
-          </div>)}
-        </div>
+        <OwnerPaymentDetails payment={payment} reference={reference} />
         <div className="space-y-2">
           <Label htmlFor="settlement-reason">{t("access.reason")}</Label>
-          <Input id="settlement-reason" className="h-11" maxLength={500} disabled={pending}
+          <Input id="settlement-reason" className="h-11" maxLength={500} disabled={pending} readOnly={retrying}
             value={reason} onChange={event => setReason(event.target.value)} />
         </div>
         <Label className="flex min-h-11 cursor-pointer items-start gap-3 leading-relaxed">

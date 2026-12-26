@@ -307,16 +307,139 @@ final class OwnerSettlementTest extends TestCase
     {
         $operation = $this->block();
         $decision = $this->approved($operation);
+        $this->postJson(self::SETTLE, $decision)->assertCreated();
         $this->asToken($this->ownerToken);
         $this->confirm($decision['review'])->assertUnprocessable();
         $this->asToken($this->cashierToken);
-        $this->postJson(self::SETTLE, $decision)->assertCreated();
         $this->postJson(self::API.'orders', $operation['body'], ['Idempotency-Key' => 'second'])->assertConflict();
         $decision['operation']['idempotencyKey'] = 'second';
         $this->postJson(self::SETTLE, $decision)->assertUnprocessable();
         $this->assertDatabaseCount('orders', 1);
         $this->assertDatabaseCount('stock_movements', 1);
         $this->assertSame(1, BusinessAuditLog::where('action', 'settlement.recorded')->count());
+    }
+
+    public function test_resumed_drawer_signals_only_live_owner_work_and_an_ordinary_retry_wins_once(): void
+    {
+        $stats = self::API."cash-sessions/{$this->id}/stats";
+        $this->getJson($stats)->assertOk()->assertJsonMissingPath('data.ownerReviewPending');
+        $operation = $this->block(true);
+        $review = $this->requestReview($operation);
+        $this->sub->update(['status' => 'trialing', 'billing_status' => 'ok']);
+        $this->getJson($stats)->assertOk()->assertJsonMissingPath('data.ownerReviewPending');
+        $this->postJson(self::SETTLE.'/review', compact('operation'))->assertForbidden();
+        $identity = ['kind' => 'collection', 'key' => $operation['idempotencyKey'], 'cashierId' => $this->cashier->id,
+            'registerId' => $operation['body']['expectedRegisterId'], 'cashSessionId' => $this->id, 'subjectId' => $this->store->customers()->sole()->id];
+        $inspect = self::API.'cash-sessions/recoveries/inspect';
+        $this->postJson($inspect, $identity + ['cashPayment' => ['note' => 'Changed'] + $operation['body']])
+            ->assertOk()->assertJsonPath('data.cashConflict', true)->assertJsonMissingPath('data.review');
+        $this->postJson($inspect, $identity + ['cashPayment' => $operation['body']])
+            ->assertOk()->assertJsonMissingPath('data.cashConflict')->assertJsonPath('data.status', 'unposted');
+        $this->asToken($this->ownerToken);
+        $this->getJson($stats)->assertOk()->assertJsonPath('data.ownerReviewPending', true)
+            ->assertJsonMissingPath('data.reference')->assertJsonMissingPath('data.reviewId');
+        $this->postJson(self::SETTLE.'/lookup', $review)->assertOk()->assertJsonPath('data.customer', 'Buyer');
+        $this->confirm($review)->assertOk();
+        $this->asToken($this->cashierToken);
+        $path = self::API.$operation['path'];
+        $headers = ['Idempotency-Key' => $operation['idempotencyKey']];
+        $receipt = $this->postJson($path, $operation['body'], $headers)->assertCreated()->assertJsonPath('data.balanceAfter', 20)->json();
+        $this->postJson($path, $operation['body'], $headers)->assertOk()->assertExactJson($receipt);
+        $this->asToken($this->ownerToken);
+        $this->getJson($stats)->assertOk()->assertJsonMissingPath('data.ownerReviewPending');
+        $this->confirm($review)->assertUnprocessable();
+        $this->assertDatabaseCount('customer_debt_movements', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+    }
+
+    public function test_unseen_cash_collection_needs_its_own_live_inspection_and_the_first_command_is_final(): void
+    {
+        $customer = $this->store->customers()->create(['name' => 'Buyer', 'active' => true, 'total_debt' => 30]);
+        $register = $this->store->registers()->create(['name' => 'Front', 'code' => 'R1', 'active' => true]);
+        $this->cashierToken = $this->signIn('cashier')['token'];
+        $this->postJson(self::API.'registers/select', ['registerId' => $register->id])->assertOk();
+        $key = '616f236b-b761-423a-a0e1-63c66c07677a';
+        $operation = ['idempotencyKey' => $key, 'path' => "customers/{$customer->id}/payments", 'body' => [
+            'cashSessionId' => $this->id, 'expectedRegisterId' => $register->id, 'amount' => 10, 'method' => 'cash', 'note' => 'First part',
+        ]];
+        $this->pause();
+        $identity = ['key' => $key, 'kind' => 'collection', 'cashierId' => $this->cashier->id,
+            'registerId' => $register->id, 'cashSessionId' => $this->id, 'subjectId' => $customer->id];
+        $inspection = $this->postJson(self::API.'cash-sessions/recoveries/inspect', $identity + ['cashPayment' => $operation['body']])->assertOk()
+            ->assertJsonPath('data.status', 'unposted')->json('data.review');
+        $url = self::SETTLE.'/review';
+        $this->postJson($url, compact('operation'))->assertUnprocessable();
+        $this->postJson($url, ['operation' => ['idempotencyKey' => 'other'] + $operation, 'inspection' => $inspection])->assertUnprocessable();
+        $this->asToken($this->cashier->createToken('other-device', ['pos.sell', 'store:'.$this->store->id])->plainTextToken);
+        $this->postJson(self::API.'registers/select', ['registerId' => $register->id])->assertOk();
+        $this->postJson($url, compact('operation', 'inspection'))->assertUnprocessable();
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'payment.interrupted']);
+        $this->asToken($this->cashierToken);
+        $review = $this->postJson($url, compact('operation', 'inspection'))->assertOk()->json('data');
+        $changed = $operation;
+        $changed['body']['amount'] = 11;
+        $this->postJson($url, ['operation' => $changed, 'inspection' => $inspection])->assertUnprocessable()
+            ->assertJsonValidationErrors('review', 'error.fields');
+        $this->postJson($url, ['operation' => $changed])->assertTooManyRequests();
+        $this->travel(61)->seconds();
+        $this->postJson($url, ['operation' => $changed])->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->postJson(self::SETTLE, compact('operation', 'review'))->assertUnprocessable()->assertJsonValidationErrors('pending', 'error.fields');
+        $this->asToken($this->ownerToken);
+        $this->postJson(self::SETTLE.'/lookup', $review)->assertOk()->assertJsonPath('data.customer', 'Buyer')
+            ->assertJsonPath('data.register', 'Front')->assertJsonPath('data.payments.0.amount', 10);
+        $this->confirm($review)->assertOk();
+        $this->asToken($this->cashierToken);
+        $this->postJson(self::SETTLE, ['operation' => $changed, 'review' => $review])->assertUnprocessable();
+        $id = $this->postJson(self::SETTLE, compact('operation', 'review'))->assertCreated()->assertJsonPath('data.balanceAfter', 20)->json('data.id');
+        $this->postJson(self::SETTLE, compact('operation', 'review'))->assertOk()->assertJsonPath('data.id', $id);
+        $this->assertDatabaseCount('customer_debt_movements', 1);
+        $this->assertDatabaseHas('customer_debt_movements', ['id' => $id, 'customer_id' => $customer->id, 'idempotency_key' => $key, 'note' => 'First part']);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseHas('cash_drawer_events', ['register_id' => $register->id, 'type' => 'collection', 'amount' => 10]);
+    }
+
+    public function test_lost_owner_confirmation_reply_recovers_only_the_same_decision_without_extending_it(): void
+    {
+        $decision = $this->approved($this->block(true));
+        $review = $decision['review'];
+        $this->asToken($this->ownerToken);
+        $this->confirm($review, 'wrong')->assertUnprocessable()->assertJsonValidationErrors('password', 'error.fields');
+        $this->confirm(['reason' => 'A different decision'] + $review)->assertUnprocessable();
+        $this->confirm(['reviewId' => $this->id] + $review)->assertUnprocessable();
+        $this->asToken($this->owner->createToken('second-device', ['users.manage', 'store:'.$this->store->id])->plainTextToken);
+        $this->confirm($review)->assertUnprocessable();
+        $this->asToken($this->ownerToken);
+        $this->travel(90)->seconds();
+        $this->confirm($review)->assertOk()->assertExactJson(['data' => ['confirmed' => true]]);
+        $this->travel(31)->seconds();
+        $this->confirm($review)->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+        $this->getJson(self::API."cash-sessions/{$this->id}/stats")->assertOk()->assertJsonMissingPath('data.ownerReviewPending');
+        $this->asToken($this->cashierToken);
+        $this->postJson(self::SETTLE, $decision)->assertUnprocessable();
+        $this->assertDatabaseCount('customer_debt_movements', 0);
+        $this->assertDatabaseCount('cash_drawer_events', 1);
+    }
+
+    public function test_confirmation_replay_rechecks_live_roles_registers_and_drawer(): void
+    {
+        $decision = $this->approved($this->block());
+        $this->asToken($this->ownerToken);
+        $register = $this->store->registers()->sole();
+        $register->update(['active' => false]);
+        $this->confirm($decision['review'])->assertUnprocessable();
+        $register->update(['active' => true]);
+        $this->cashier->update(['active' => false]);
+        $this->confirm($decision['review'])->assertUnprocessable();
+        $this->cashier->update(['active' => true]);
+        $this->store->cashSessions()->whereKey($this->id)->update(['status' => 'closed', 'open_key' => null]);
+        $this->confirm($decision['review'])->assertUnprocessable();
+        $this->store->cashSessions()->whereKey($this->id)->update(['status' => 'open', 'open_key' => $this->store->id]);
+        $this->postJson(self::API.'registers/select', ['registerId' => $register->id])->assertOk();
+        $this->confirm($decision['review'])->assertUnprocessable();
+        $this->asToken($this->cashierToken);
+        $this->postJson(self::SETTLE, $decision)->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 0);
     }
 
     public function test_a_cashier_cannot_approve_use_the_owners_password_or_edit_staff(): void

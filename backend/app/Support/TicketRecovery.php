@@ -6,10 +6,25 @@ use App\Models\BusinessAuditLog;
 use App\Models\CashDrawerEvent;
 use App\Models\Order;
 use App\Models\Store;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\ValidationException;
 
 final class TicketRecovery
 {
+    public static function reviewed(Request $request, Store $store, array $input, string $status, string $review): bool
+    {
+        try {
+            $proof = json_decode(Crypt::decryptString($review), true);
+        } catch (DecryptException) {
+            return false;
+        }
+        $identity = Posting::hash($request, 'review/'.$store->id.'/'.$status, $input);
+
+        return ($proof['until'] ?? 0) > now()->timestamp && hash_equals($identity, $proof['ticket'] ?? '');
+    }
+
     // Moving a device to another register or shift cannot revive an already resolved command.
     public static function key(string $kind, string $cashier, string $command): string
     {

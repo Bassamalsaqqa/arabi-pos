@@ -10,11 +10,11 @@ use App\Models\CollectionReturnClaim;
 use App\Models\CustomerDebtMovement;
 use App\Models\Store;
 use App\Support\BranchAction;
+use App\Support\InterruptedPayment;
 use App\Support\Money;
 use App\Support\Posting;
 use App\Support\SubscriptionAccess;
 use App\Support\TicketRecovery;
-use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -31,7 +31,17 @@ final class TicketRecoveryController extends Controller
     {
         $input = $this->validateIdentity($request, true);
         $match = $this->match($store, $input);
-        if ($match['status'] !== 'active' && ! isset($match['resolutionId'])) {
+        if ($input['kind'] === 'collection' && $match['status'] === 'unposted' && ! isset($match['resolutionId']) && $request->has('cashPayment')) {
+            abort_unless($input['cashierId'] === $request->user()->id && $input['registerId'] === $request->user()->currentAccessToken()->register_id, 403);
+            $cash = $request->validate(['cashPayment' => ['required', 'array:amount,method,cashSessionId,expectedRegisterId,note']])['cashPayment'];
+            $input['session'] = $request->user()->currentAccessToken()->id;
+            $input['cashHash'] = Posting::hash($request, 'settlement/customers/'.$input['subjectId'].'/payments', $cash);
+            $prior = InterruptedPayment::original($store, $input['key']);
+            if ($prior && ($prior->user_id !== $input['cashierId'] || ! hash_equals((string) $prior->request_hash, $input['cashHash']))) {
+                $match['cashConflict'] = true;
+            }
+        }
+        if ($match['status'] !== 'active' && ! isset($match['resolutionId']) && ! isset($match['cashConflict'])) {
             // A subscription can renew while the supervisor is still checking the till.
             $match['review'] = Crypt::encryptString(json_encode([
                 'until' => now()->addMinutes(10)->timestamp,
@@ -67,7 +77,7 @@ final class TicketRecoveryController extends Controller
             $manager = $store->users()->whereKey($request->user()->id)->where('users.active', true)
                 ->where('users.tenant_id', $store->tenant_id)->wherePivotIn('role', ['owner', 'manager'])->lockForUpdate()->first();
             abort_unless($manager, 403);
-            $inspected = isset($review['review']) && $this->reviewed($request, $store, $input, $review);
+            $inspected = isset($review['review']) && TicketRecovery::reviewed($request, $store, $input, $review['status'], $review['review']);
             if (in_array($input['kind'], self::RECOVERABLE, true) && (! $inspected || ! $review['observed'])) {
                 throw ValidationException::withMessages(['review' => ['Inspect the original payment and verify the funds first.']]);
             }
@@ -103,18 +113,6 @@ final class TicketRecoveryController extends Controller
         }, TicketRecovery::key($input['kind'], $input['cashierId'], $input['key']));
 
         return response()->json(['data' => ['resolutionId' => $audit->id]]);
-    }
-
-    private function reviewed(Request $request, Store $store, array $input, array $review): bool
-    {
-        try {
-            $proof = json_decode(Crypt::decryptString($review['review']), true);
-        } catch (DecryptException) {
-            return false;
-        }
-        $identity = Posting::hash($request, 'review/'.$store->id.'/'.$review['status'], $input);
-
-        return ($proof['until'] ?? 0) > now()->timestamp && hash_equals($identity, $proof['ticket'] ?? '');
     }
 
     private function validateIdentity(Request $request, bool $inspect = false): array

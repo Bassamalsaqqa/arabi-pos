@@ -1,5 +1,5 @@
 import type { PendingPayment } from "@/features/pos/types";
-import type { SettlementOperation, TicketIdentity } from "@/types";
+import type { CustomerPaymentInput, SettlementOperation, TicketIdentity } from "@/types";
 import { createClientId } from "@/utils/runtime";
 import { branchTickets, savedTenderKey, ticketScope } from "./ticketStorage";
 
@@ -20,6 +20,20 @@ export interface SavedTender {
   parts: TenderPart[];
   number?: string;
   submitted: boolean;
+}
+
+// The retry must send the submitted command verbatim. A partial tender or a mismatch
+// between the drawer record and its command needs review, never a reconstructed payment.
+export function savedCashCollection({ identity, operation, parts, submitted }: SavedTender): CustomerPaymentInput | undefined {
+  const body = operation.body as CustomerPaymentInput;
+  if (submitted !== true || identity.kind !== "collection" || !identity.subjectId || !identity.cashSessionId
+    || !identity.key || operation.idempotencyKey !== identity.key || operation.path !== "customers/" + identity.subjectId + "/payments"
+    || parts.length !== 1 || parts[0].method !== "cash" || body.method !== "cash"
+    || !Number.isFinite(body.amount) || body.amount <= 0 || body.amount !== parts[0].amount
+    || body.cashSessionId !== identity.cashSessionId || body.expectedRegisterId !== identity.registerId
+    || (body.note !== undefined && typeof body.note !== "string")
+    || Object.keys(body).some(key => !["amount", "method", "cashSessionId", "expectedRegisterId", "note"].includes(key))) return;
+  return body;
 }
 
 export function readTender(scope: string, raw = tenderSnapshot(scope)): SavedTender | null {
