@@ -57,7 +57,7 @@ final class DrawerSummary
         $totals = [
             ...$sales,
             'openingFloat' => $amount('opening_float'),
-            'collections' => Money::decimal($cents->get('collection', 0) + $cents->get('collection_reversal', 0)),
+            'collections' => Money::decimal($cents->get('collection', 0) + $cents->get('collection_reversal', 0) + $cents->get('collection_correction', 0)),
             'expenses' => $amount('expense', -1), 'supplierPayments' => $amount('supplier_payment', -1),
             'safeDrops' => $amount('safe_drop', -1), 'payIns' => $amount('pay_in'), 'payOuts' => $amount('pay_out', -1),
             'corrections' => $amount('correction'), 'expectedCash' => Money::decimal($expected),

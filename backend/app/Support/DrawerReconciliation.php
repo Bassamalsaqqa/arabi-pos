@@ -35,7 +35,7 @@ final class DrawerReconciliation
                 ->on('e.source_type', '=', 'd.source_type')->on('e.source_id', '=', 'd.id'))
             ->selectRaw("COUNT(*) AS documents, COUNT(CASE WHEN e.type = d.kind AND d.currency = ?
                 AND ((d.kind IN ('sale', 'collection', 'correction') AND d.amount >= 0)
-                    OR (d.kind IN ('refund', 'void', 'expense', 'collection_reversal') AND d.amount <= 0)
+                    OR (d.kind IN ('refund', 'void', 'expense', 'collection_reversal', 'collection_correction') AND d.amount <= 0)
                     OR (d.kind = 'supplier_payment' AND d.amount < 0)
                     OR (d.kind = 'supplier_payment_reversal' AND d.amount > 0))
                 AND (e.currency IS NULL OR e.currency = d.currency)
@@ -67,10 +67,16 @@ final class DrawerReconciliation
                 CASE WHEN p.reversal_of_id IS NULL THEN 'supplier_bill_payment' ELSE 'supplier_bill_reversal' END,
                 CASE WHEN p.reversal_of_id IS NULL THEN 'supplier_payment' ELSE 'supplier_payment_reversal' END,
                 CASE WHEN p.reversal_of_id IS NULL OR original.id IS NOT NULL THEN -p.amount END");
-        $collections = DB::table('customer_debt_movements')->where('store_id', $store->id)
-            ->where('cash_session_id', $shift->id)->where('method', 'cash')
-            ->selectRaw("id, currency, 'customer_debt_movement', source,
-                CASE WHEN source = 'collection_reversal' THEN -amount ELSE amount END");
+        $collections = DB::table('customer_debt_movements as m')->where('m.store_id', $store->id)
+            ->where('m.cash_session_id', $shift->id)->where('m.method', 'cash')
+            ->leftJoin('customer_debt_movements as original', fn ($join) => $join
+                ->on('original.id', '=', 'm.reversal_of_id')->where('original.source', 'collection')
+                ->on('original.store_id', '=', 'm.store_id')->on('original.customer_id', '=', 'm.customer_id')
+                ->on('original.cash_session_id', '=', 'm.cash_session_id')->on('original.method', '=', 'm.method')
+                ->on('original.currency', '=', 'm.currency')->on('original.amount', '=', 'm.amount'))
+            ->selectRaw("m.id, m.currency, 'customer_debt_movement', m.source,
+                CASE WHEN m.source = 'collection_correction' AND original.id IS NULL THEN NULL
+                    WHEN m.source IN ('collection_reversal', 'collection_correction') THEN -m.amount ELSE m.amount END");
 
         return $payments->unionAll($voids)
             ->unionAll($expenses->selectRaw("id, currency, 'expense', 'expense', -amount"))

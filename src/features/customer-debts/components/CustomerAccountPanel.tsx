@@ -88,6 +88,7 @@ export const CustomerAccountPanel = memo(function CustomerAccountPanel({ account
             <StatementHistory account={account} section="movements">
               {movement => {
                 const label = movement.source === "opening" ? t("ledger.opening")
+                  : movement.source === "collection_correction" ? t("collection.correction")
                   : movement.source === "collection_reversal" ? t("ledger.reversal")
                   : movement.source === "collection" ? t("ledger.collection")
                   : movement.source === "order_reversal" ? t("ledger.returns")
@@ -101,6 +102,9 @@ export const CustomerAccountPanel = memo(function CustomerAccountPanel({ account
                           : movement.referenceNumber ? <ReceiptDateTime iso={movement.createdAt} timeZone={movement.branchTimezone ?? zone} />
                           : formatDateTime(movement.createdAt, locale, zone)}
                       </bdi>
+                      {movement.source === "collection_correction" && <p className="text-sm">
+                        {t("ledger.collection")} <bdi>{movement.originalReference}</bdi> · {t("collection.noFunds")}
+                      </p>}
                       {movement.note && <p className="text-sm text-muted-foreground">{movement.note}</p>}
                       {movement.referenceNumber && <div className="flex flex-wrap gap-1">
                         <Button size="sm" variant="link" className="px-0" onClick={() => onReceipt(customer, movement)}><ReceiptText /><bdi>{movement.referenceNumber}</bdi></Button>
@@ -112,6 +116,11 @@ export const CustomerAccountPanel = memo(function CustomerAccountPanel({ account
                       <bdi className="num font-bold">{money(movement.type === "charge" ? movement.amount : -movement.amount)}</bdi>
                       {movement.balanceAfter != null && <p className="text-sm text-muted-foreground">{t("debts.balance")} <bdi>{money(movement.balanceAfter)}</bdi></p>}
                     </div>
+                    {!restricted && canManage && account.correctableId === movement.id &&
+                      <div className="w-full">
+                        <Button size="sm" variant="outline" className="max-w-full whitespace-normal py-2"
+                          onClick={() => onEntry({ type: "correct", customer, original: movement })}>{t("collection.correct")}</Button>
+                      </div>}
                   </div>
                 );
               }}

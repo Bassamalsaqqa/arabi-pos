@@ -13,6 +13,8 @@ export function useLedger() {
     if (error instanceof ApiError && error.code === "subscription_restricted") return t("access.paused");
     const fields = error instanceof ApiError ? error.fields : undefined;
     if (fields?.review || (error instanceof Error && error.message === "session/changed")) return t("drawer.changed");
+    if (fields?.collectionCorrection || (error instanceof Error && error.message === "collection/ineligible")) return t("collection.ineligible");
+    if (fields?.cardReturn || (error instanceof Error && error.message === "card-return/pending")) return t("cardReturn.pending");
     if (fields?.returnClaim || (error instanceof Error && error.message === "return/pending")) return t("collection.pending");
     if (fields?.approval) return t("ledger.approval");
     if (fields?.varianceReason || (error instanceof Error && error.message === "session/reason")) return t("drawer.reasonRequired");

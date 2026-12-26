@@ -74,6 +74,7 @@ export function MovementRows({ events }: { events: CashDrawerEvent[] }) {
     void: locale === "ar" ? "إلغاء بيع" : "Voided sale", expense: t("expenses.title"),
     supplier_payment: t("ledger.paidToSuppliers"), supplier_payment_reversal: t("ledger.supplierPaymentCorrection"),
     collection: t("ledger.collection"), collection_reversal: t("ledger.collectionReturn"),
+    collection_correction: t("collection.correction"),
     pay_in: t(manualLabels.pay_in), pay_out: t(manualLabels.pay_out),
     safe_drop: t(manualLabels.safe_drop), correction: t(manualLabels.correction),
   };

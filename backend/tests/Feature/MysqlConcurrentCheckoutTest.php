@@ -24,8 +24,11 @@ use App\Models\User;
 use App\Support\ApprovalService;
 use App\Support\CashDrawerLedger;
 use App\Support\CheckoutService;
+use App\Support\DrawerReconciliation;
+use App\Support\DrawerSummary;
 use App\Support\Money;
 use App\Support\PasswordPolicy;
+use App\Support\PeriodLedger;
 use App\Support\PlatformBillingService;
 use App\Support\StoreTime;
 use App\Support\SupplierCredits;
@@ -957,6 +960,129 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertEquals(0, $customer->fresh()->total_debt);
     }
 
+    public function test_correcting_an_unreceived_collection_and_reserving_a_payout_are_mutually_exclusive(): void
+    {
+        [$buyer, $correct, $reserve] = $this->collectionRace('transfer');
+        $statuses = Concurrency::driver('process')->run([$this->branchPost(...$correct), $this->branchPost(...$reserve)]);
+        $this->assertEqualsCanonicalizing([201, 422], $statuses);
+        $corrected = $statuses[0] === 201;
+        $this->assertDatabaseCount('collection_return_claims', $corrected ? 0 : 1);
+        $this->assertDatabaseCount('customer_debt_movements', $corrected ? 2 : 1);
+        $this->assertEquals($corrected ? 100 : 80, $buyer->fresh()->total_debt);
+        $this->assertDatabaseCount('cash_drawer_events', 0);
+    }
+
+    #[TestWith(['transfer', true], 'transfer correction first')]
+    #[TestWith(['transfer', false], 'transfer reservation first')]
+    #[TestWith(['cash', true], 'cash correction first')]
+    #[TestWith(['cash', false], 'cash reservation first')]
+    public function test_collection_correction_and_return_reservation_respect_the_first_commit(string $method, bool $correctFirst): void
+    {
+        [$buyer, $correct, $reserve, $store, $session, $id] = $this->collectionRace($method);
+        [$winner, $loser] = $correctFirst ? [$correct, $reserve] : [$reserve, $correct];
+        $post = function (array $command): TestResponse {
+            [$path, $token, $key, $body] = $command;
+            Auth::forgetGuards();
+
+            return $this->withToken($token)->postJson($path, $body, ['Idempotency-Key' => $key]);
+        };
+
+        // Both tills have authenticated. Commit the designated writer before the waiting till locks the store.
+        $field = $correctFirst ? 'movement' : 'returnClaim';
+        $this->afterCompetingBranchPost(fn () => $post($loser), $this->branchPost(...$winner), 201)
+            ->assertUnprocessable()->assertJsonValidationErrors($field, 'error.fields');
+        $this->assertEquals($correctFirst ? 100 : 80, $buyer->fresh()->total_debt);
+        $this->assertDatabaseCount('collection_return_claims', $correctFirst ? 0 : 1);
+        $this->assertDatabaseCount('customer_debt_movements', $correctFirst ? 2 : 1);
+
+        // Capture the committed identity before replay so a retry cannot replace the document.
+        $document = $correctFirst
+            ? $buyer->debtMovements()->where('reversal_of_id', $id)->sole()->id
+            : DB::table('collection_return_claims')->where('movement_id', $id)->where('active', true)->sole()->id;
+        $retry = $post($winner)->assertOk()->assertJsonPath('data.id', $document)
+            ->assertJsonPath('data.customerId', $buyer->id)->assertJsonPath('data.amount', 20)
+            ->assertJsonPath('data.method', $method)->assertJsonPath('data.currency', 'ILS')
+            ->assertJsonPath('data.cashSessionId', $method === 'cash' ? $session->id : null);
+        if ($correctFirst) {
+            $retry->assertJsonPath('data.source', 'collection_correction')->assertJsonPath('data.reversalOfId', $id)
+                ->assertJsonPath('data.type', 'charge')->assertJsonPath('data.balanceAfter', 100);
+        } else {
+            $retry->assertJsonPath('data.movementId', $id)->assertJsonPath('data.balanceBefore', 80);
+        }
+        $post($loser)->assertUnprocessable()->assertJsonValidationErrors($field, 'error.fields');
+        $this->assertDatabaseCount('collection_return_claims', $correctFirst ? 0 : 1);
+        $this->assertDatabaseCount('customer_debt_movements', $correctFirst ? 2 : 1);
+        $this->assertEquals($correctFirst ? 100 : 80, $buyer->fresh()->total_debt);
+        $this->assertDatabaseHas('customer_debt_movements', [
+            'id' => $id, 'source' => 'collection', 'method' => $method, 'amount' => 20, 'balance_after' => 80,
+        ]);
+        if ($correctFirst) {
+            $this->assertDatabaseHas('customer_debt_movements', [
+                'id' => $document, 'source' => 'collection_correction', 'reversal_of_id' => $id, 'amount' => 20, 'balance_after' => 100,
+            ]);
+        } else {
+            $this->assertDatabaseHas('collection_return_claims', [
+                'id' => $document, 'movement_id' => $id, 'active' => true, 'reversal_id' => null,
+            ]);
+        }
+        $this->assertDatabaseMissing('customer_debt_movements', ['source' => 'collection_reversal']);
+        $this->assertSame($correctFirst ? 1 : 0, BusinessAuditLog::where('action', 'customer_debt.collection_correction')->count());
+        $this->assertSame($correctFirst ? 0 : 1, BusinessAuditLog::where('action', 'collection_return.reserved')->count());
+
+        $totals = (new PeriodLedger($store, StoreTime::todayBoundsUtc($store)))->amounts();
+        $this->assertSame($correctFirst ? 2 : 1, $totals['collectionCount']);
+        $this->assertEquals($correctFirst ? 0 : 20, $totals['collections']);
+        $this->assertEquals($correctFirst ? 0 : 20, $totals[$method.'Collected']);
+        if ($method === 'transfer') {
+            $this->assertDatabaseCount('cash_drawer_events', 0);
+
+            return;
+        }
+
+        $this->assertDatabaseCount('cash_drawer_events', $correctFirst ? 3 : 2);
+        $this->assertDatabaseHas('cash_drawer_events', [
+            'cash_session_id' => $session->id, 'source_id' => $id, 'type' => 'collection', 'amount' => 20,
+        ]);
+        if ($correctFirst) {
+            $this->assertDatabaseHas('cash_drawer_events', [
+                'cash_session_id' => $session->id, 'source_id' => $document, 'type' => 'collection_correction', 'amount' => -20,
+            ]);
+        }
+        $stats = DrawerSummary::for($store, $session->fresh());
+        $this->assertEquals($correctFirst ? 100 : 120, $stats['expectedCash']);
+        $this->assertEquals($correctFirst ? 0 : 20, $stats['collections']);
+        $this->assertEquals(0, $stats['payOuts']);
+        $this->assertTrue(DrawerReconciliation::matches($store, $session, $stats));
+    }
+
+    private function collectionRace(string $method): array
+    {
+        [$store, $user, $session] = $this->fixture();
+        // Both PHP processes use real clocks. Keep the transfer and ledger checks away from branch midnight.
+        $zone = now('UTC')->hour < 12 ? 'UTC' : 'Pacific/Honolulu';
+        $store->update(['settings' => ['localization' => ['timezone' => $zone]]]);
+        $payment = ['method' => $method, 'amount' => 20];
+        if ($method === 'cash') {
+            $session->update(['opening_float' => 100]);
+            app(CashDrawerLedger::class)->record(
+                $session, 'opening_float', 100, 'cash_session', $session->id, $user, currency: $store->currency,
+            );
+            $payment['cashSessionId'] = $session->id;
+        }
+        $buyer = $store->customers()->create(['name' => 'Buyer', 'total_debt' => 100, 'active' => true]);
+        $abilities = ['pos.sell', 'expenses.write', 'store:'.$store->id];
+        $first = $user->createToken('first', $abilities)->plainTextToken;
+        $second = $user->createToken('second', $abilities)->plainTextToken;
+        $path = "/api/v1/customers/{$buyer->id}/payments";
+        $id = $this->withToken($first)->postJson($path, $payment, ['Idempotency-Key' => 'paid'])
+            ->assertCreated()->assertJsonPath('data.balanceAfter', 80)->json('data.id');
+        $body = ['expectedRegisterId' => null, 'reason' => 'Checked'];
+        $correct = ["$path/$id/reverse", $first, 'reverse', $body + ['confirmedUnreceived' => true]];
+        $reserve = ["$path/$id/reserve-return", $second, 'reserve-return', $body];
+
+        return [$buyer, $correct, $reserve, $store, $session, $id];
+    }
+
     public static function supplierPaymentRaces(): array
     {
         return [
@@ -1075,7 +1201,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
         if ($collectFirst) {
             $payment = $this->branchPost(self::OWNER_SETTLEMENT, $cashier, 'retry', $decision);
-            $this->duringOwnerReview(fn () => $this->postJson($close, $count), $payment, 201)
+            $this->afterCompetingBranchPost(fn () => $this->postJson($close, $count), $payment, 201)
                 ->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
             $this->assertSame('open', $session->fresh()->status);
             $count['review'] = $this->drawerReview($session->id);
@@ -1084,7 +1210,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
         } else {
             Auth::forgetGuards();
             $this->withToken($cashier);
-            $this->duringOwnerReview(fn () => $this->postJson(self::OWNER_SETTLEMENT, $decision),
+            $this->afterCompetingBranchPost(fn () => $this->postJson(self::OWNER_SETTLEMENT, $decision),
                 $this->branchPost($close, $owner, 'close', $count), 200)
                 ->assertUnprocessable()->assertJsonValidationErrors('cashSessionId', 'error.fields');
             $this->postJson(self::OWNER_SETTLEMENT, $decision)->assertUnprocessable()
@@ -1126,13 +1252,13 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $op = $decision['operation'];
         $path = '/api/v1/'.$op['path'];
         if ($reviewedFirst) {
-            $this->duringOwnerReview(
+            $this->afterCompetingBranchPost(
                 fn () => $this->postJson($path, $op['body'], ['Idempotency-Key' => $op['idempotencyKey']]),
                 $this->branchPost(self::OWNER_SETTLEMENT, $cashier, 'settle', $decision), 201,
             )->assertOk()->assertJsonPath('data.id', $customer->debtMovements()->sole()->id);
         } else {
             // A normal posting has no supervisor audit. A late review cannot claim it.
-            $this->duringOwnerReview(
+            $this->afterCompetingBranchPost(
                 fn () => $this->postJson(self::OWNER_SETTLEMENT, $decision),
                 $this->branchPost($path, $cashier, $op['idempotencyKey'], $op['body']), 201,
             )->assertOk()->assertJsonPath('data.id', $customer->debtMovements()->sole()->id);
@@ -1144,7 +1270,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
     {
         [$session, $customer, $cashier, $owner, $decision, $confirm] = $this->interruptedCashCollection();
         $url = self::OWNER_SETTLEMENT.'/confirm';
-        $this->duringOwnerReview(fn () => $this->postJson($url, ['reason' => 'تأكيد آخر'] + $confirm),
+        $this->afterCompetingBranchPost(fn () => $this->postJson($url, ['reason' => 'تأكيد آخر'] + $confirm),
             $this->branchPost($url, $owner, 'first', $confirm), 200)
             ->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
 
@@ -1160,7 +1286,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
         Auth::forgetGuards();
         $this->withToken($cashier);
         $other = $session->store->registers()->create(['name' => 'Back', 'code' => 'R2', 'active' => true]);
-        $this->duringOwnerReview($settle, $this->branchPost($select, $cashier, 'switch', ['registerId' => $other->id]), 200)
+        $this->afterCompetingBranchPost($settle, $this->branchPost($select, $cashier, 'switch', ['registerId' => $other->id]), 200)
             ->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
         $this->assertDatabaseCount('customer_debt_movements', 0);
         $this->assertDatabaseCount('cash_drawer_events', 1);
@@ -1168,7 +1294,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
 
         Auth::forgetGuards();
         $this->postJson($select, $original)->assertOk();
-        $response = $this->duringOwnerReview($settle, $this->branchPost(self::OWNER_SETTLEMENT, $cashier, 'duplicate', $decision), 201);
+        $response = $this->afterCompetingBranchPost($settle, $this->branchPost(self::OWNER_SETTLEMENT, $cashier, 'duplicate', $decision), 201);
         $response->assertOk()->assertJsonPath('data.id', $customer->debtMovements()->sole()->id);
         $this->assertCashCollectionOnce($session, $customer, $cashier, $decision);
     }
@@ -1213,7 +1339,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
         return [$session, $customer, $cashier, $owner, compact('operation', 'review'), $confirm];
     }
 
-    private function duringOwnerReview(Closure $request, Closure $winner, int $expected): TestResponse
+    private function afterCompetingBranchPost(Closure $request, Closure $winner, int $expected): TestResponse
     {
         // The waiting HTTP request has authenticated but has not yet taken the store lock or read a snapshot.
         $status = null;

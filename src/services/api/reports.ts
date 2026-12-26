@@ -36,12 +36,13 @@ function documents(from: string, to: string, type: ReportEntryType): ReportEntry
   if (type === "collection" || type === "cash_collection") {
     return customerDebts.filter(d => d.storeId === sid && includes(d.createdAt) &&
       (type === "collection" || d.method === "cash") &&
-      (d.source === "collection" || d.source === "collection_reversal" || (!d.source && !d.orderId && d.type === "payment")))
+      (d.source === "collection" || d.source === "collection_reversal" || d.source === "collection_correction" || (!d.source && !d.orderId && d.type === "payment")))
       .map(d => {
-        const reversed = d.source === "collection_reversal" || !!d.reversalOfId;
+        const correction = d.source === "collection_correction";
+        const reversed = correction || d.source === "collection_reversal" || !!d.reversalOfId;
         return {
           id: d.id, documentId: d.customerId, label: d.customerName, reference: d.referenceNumber, postedAt: d.createdAt,
-          amount: reversed ? -d.amount : d.amount, method: d.method, reversed,
+          amount: reversed ? -d.amount : d.amount, method: d.method, reversed, correction,
         };
       });
   }

@@ -38,7 +38,7 @@ final readonly class PeriodLedger
     {
         return DB::table('customer_debt_movements')->where('store_id', $this->store->id)
             ->whereBetween('created_at', $this->bounds)
-            ->where(fn ($q) => $q->whereIn('source', ['collection', 'collection_reversal'])
+            ->where(fn ($q) => $q->whereIn('source', ['collection', 'collection_reversal', 'collection_correction'])
                 ->orWhere(fn ($old) => $old->whereNull('source')->whereNull('order_id')->where('type', 'payment')));
     }
 
@@ -68,7 +68,7 @@ final readonly class PeriodLedger
                 ->when($type === 'cash_collection', fn ($query) => $query->where('method', 'cash'))
                 ->select('receipt_snapshot->customerName as label')
                 ->selectRaw("id as entry_id, customer_id as document_id, reference_number as reference, created_at as posted_at, method,
-                    CASE WHEN source = 'collection_reversal' THEN -amount ELSE amount END as amount,
+                    CASE WHEN source IN ('collection_reversal', 'collection_correction') THEN -amount ELSE amount END as amount,
                     COALESCE(source, 'collection') as kind"),
         };
         $page = DB::query()->fromSub($source, 'entries')->orderByDesc('posted_at')->orderByDesc('entry_id')->orderBy('kind')
@@ -79,7 +79,9 @@ final readonly class PeriodLedger
                 'id' => $entry->kind.'-'.$entry->entry_id, 'documentId' => $entry->document_id,
                 'label' => $entry->label, 'reference' => $entry->reference, 'method' => $entry->method,
                 'postedAt' => CarbonImmutable::parse($entry->posted_at, 'UTC')->toISOString(),
-                'amount' => Money::decimal(Money::cents($entry->amount)), 'reversed' => str_ends_with($entry->kind, '_reversal'),
+                'amount' => Money::decimal(Money::cents($entry->amount)),
+                'reversed' => str_ends_with($entry->kind, '_reversal') || $entry->kind === 'collection_correction',
+                'correction' => $entry->kind === 'collection_correction',
             ]),
             'nextCursor' => $page->nextCursor()?->encode(),
         ];
@@ -88,7 +90,7 @@ final readonly class PeriodLedger
     public function amounts(): array
     {
         $collections = $this->collections()->groupBy('method')
-            ->selectRaw("method, COUNT(*) AS documents, SUM(CASE WHEN source = 'collection_reversal' THEN -amount ELSE amount END) AS amount")->get();
+            ->selectRaw("method, COUNT(*) AS documents, SUM(CASE WHEN source IN ('collection_reversal', 'collection_correction') THEN -amount ELSE amount END) AS amount")->get();
         $collected = $collections->pluck('amount', 'method')->map(fn ($value) => Money::cents($value));
         $expenseTotals = fn (bool $reversal) => $this->expenses($reversal)->selectRaw('COUNT(*) AS documents, SUM(amount) AS amount')->first();
         $expenses = $expenseTotals(false);

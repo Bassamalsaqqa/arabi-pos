@@ -531,6 +531,7 @@ export type CashDrawerEventType =
   | "supplier_payment_reversal"
   | "collection"
   | "collection_reversal"
+  | "collection_correction"
   | "pay_in"
   | "pay_out"
   | "safe_drop"
@@ -1085,6 +1086,12 @@ export type CollectionReturnDecision = {
   terminalReference?: string;
 };
 
+export interface CollectionCorrectionInput {
+  confirmedUnreceived: true;
+  expectedRegisterId: ID | null;
+  reason: string;
+}
+
 export interface CollectionReversalInput {
   claimId: ID;
   fundsReturned: true;
@@ -1111,7 +1118,7 @@ export interface CustomerDebt {
   originalReference?: string;
   historicalIdentity?: boolean;
   method?: CustomerPaymentInput["method"];
-  source?: "opening" | "sale" | "order_reversal" | "collection" | "collection_reversal" | "legacy";
+  source?: "opening" | "sale" | "order_reversal" | "collection" | "collection_reversal" | "collection_correction" | "legacy";
   reversalOfId?: ID;
   effectiveDate?: string;
   terminalReference?: string;
@@ -1151,6 +1158,7 @@ export interface CustomerAccount {
   nextCursors?: Record<StatementSection, string | null>;
   returnPending?: boolean;
   reversibleId?: string;
+  correctableId?: ID | null;
   customer: Customer;
   movements: CustomerDebt[];
   storeCreditMovements: CustomerStoreCreditMovement[];
@@ -1397,6 +1405,7 @@ export interface ReportRange {
 export type ReportEntryType = "supplier" | "collection" | "cash_collection" | "expense";
 
 export interface ReportEntry {
+  correction?: boolean;
   id: ID;
   documentId: ID;
   label?: string | null;

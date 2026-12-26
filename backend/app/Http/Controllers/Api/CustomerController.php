@@ -8,6 +8,7 @@ use App\Models\CardReturnClaim;
 use App\Models\CollectionReturnClaim;
 use App\Models\Customer;
 use App\Models\Store;
+use App\Support\CollectionCorrection;
 use App\Support\CustomerAccountService;
 use App\Support\CustomerStatementPage;
 use App\Support\Money;
@@ -102,6 +103,8 @@ class CustomerController extends Controller
                 'customer' => PosPayload::customer($customer),
                 'movements' => $movements->rows(),
                 'reversibleId' => $reversible ? $latest->id : null, 'returnPending' => $pending,
+                'correctableId' => $reversible && CollectionCorrection::eligible($store, $latest, $asOf->toImmutable())
+                    && ! CardReturnClaim::pending($store)->where('customer_id', $customerId)->exists() ? $latest->id : null,
                 'storeCreditMovements' => $credit->rows(),
                 'orders' => $orders->rows(),
                 'nextCursors' => [

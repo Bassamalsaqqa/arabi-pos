@@ -49,7 +49,7 @@ export function EntriesDialog({ type, from, to, zone, close }: DateRange & {
               <span className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
                 <bdi className="block font-medium">{entry.label || title}</bdi>
                 <span className="block text-sm text-muted-foreground">
-                  {entry.reversed && reversal + " · "}
+                  {entry.reversed && (entry.correction ? t("collection.correction") : reversal) + " · "}
                   {entry.method ? t(`expenses.method.${entry.method}`) : t("figures.unknown")}
                   {entry.reference && <> · <bdi>{entry.reference}</bdi></>}
                 </span>

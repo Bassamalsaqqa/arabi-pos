@@ -10,6 +10,13 @@ const registers: Register[] = [{
   code: "POS-1", active: true,
 }];
 
+export function matchesMockRegister(expected: string | null) {
+  const branch = registers.filter(row => row.storeId === getCurrentStoreId());
+  if (!branch.length) return expected === null;
+  const selected = JSON.parse(sessionStorage.getItem("pos.mock.register") ?? "null") as Register | null;
+  return selected?.id === expected && branch.some(row => row.active && row.id === expected);
+}
+
 export const staffAccessApi = {
   listRegisters: () => ok(registers.filter((item) => item.storeId === getCurrentStoreId()).map((item) => ({ ...item }))),
   createRegister: (input: { name: string; code: string }) => {

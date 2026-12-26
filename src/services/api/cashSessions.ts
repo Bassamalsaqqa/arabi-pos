@@ -48,8 +48,11 @@ function report(s: CashSession): CashSessionReport {
   }
   for (const d of customerDebts) {
     if (d.storeId !== s.storeId || d.cashSessionId !== s.id || d.method !== "cash") continue;
-    const reversed = d.source === "collection_reversal" || !!d.reversalOfId;
-    add(reversed ? "collection_reversal" : "collection", d.id, reversed ? -d.amount : d.amount, d.createdAt, d.referenceNumber);
+    const type = d.source === "collection_correction" ? d.source
+      : d.source === "collection_reversal" || d.reversalOfId ? "collection_reversal" : "collection";
+    events.push({ id: type + d.id, type, cashSessionId: s.id, createdAt: d.createdAt, reasonNote: d.referenceNumber,
+      sourceType: "customer_debt_movement", sourceId: d.id, createdByUserId: d.createdByUserId, createdByName: d.operatorName,
+      amount: type === "collection" ? d.amount : -d.amount });
   }
   for (const e of expenses) {
     if (e.storeId !== s.storeId || e.cashSessionId !== s.id || e.paymentMethod !== "cash") continue;
@@ -78,7 +81,7 @@ function report(s: CashSession): CashSessionReport {
     debtSales: tender("debt"), storeCreditSales: tender("store_credit"), expenses: -amount("expense"),
     supplierPayments: -amount("supplier_payment", "supplier_payment_reversal") || 0,
     safeDrops: -amount("safe_drop"), corrections: amount("correction"),
-    collections: amount("collection", "collection_reversal"), payIns: amount("pay_in"), payOuts: -amount("pay_out"),
+    collections: amount("collection", "collection_reversal", "collection_correction"), payIns: amount("pay_in"), payOuts: -amount("pay_out"),
     expectedCash: s.expectedCash ?? sum(events.map(e => e.amount)), movementCount: events.length,
   };
   return { session: { ...s }, stats, events: events.sort((a, b) => a.createdAt.localeCompare(b.createdAt)) };

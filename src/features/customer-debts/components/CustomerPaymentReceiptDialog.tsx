@@ -18,6 +18,7 @@ export function CustomerPaymentReceiptDialog({ receipt, onClose }: {
   const { movement, customer } = receipt;
   const money = (value: number) => formatMoney(value, movement.currency ?? currency, locale);
   const title = t(movement.source === "opening" ? "ledger.opening" :
+    movement.source === "collection_correction" ? "collection.correction" :
     movement.source === "collection_reversal" ? "ledger.reversal" : "debts.paymentReceipt");
   // Never pair an older captured name with today's Arabic translation.
   const recorded = [movement.branchName, movement.branchNameAr].find(name => name?.trim());
@@ -34,6 +35,7 @@ export function CustomerPaymentReceiptDialog({ receipt, onClose }: {
         <div className="space-y-0.5 text-center">
           <div className="text-base font-bold"><bdi>{branch}</bdi></div>
           <div className="hidden font-bold print:block">{title}</div>
+          {movement.source === "collection_correction" && <div className="font-bold">{t("collection.noFunds")}</div>}
           {printer.duplicate && <div className="border border-black font-bold">{t("receipt.copy")}</div>}
         </div>
         <div className="my-3 border-t border-dashed border-black" />

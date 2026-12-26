@@ -19,11 +19,12 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { Customer, CustomerDebt, CustomerPaymentInput } from "@/types";
 import { readMoney } from "@/utils/numbers";
+import { CollectionCorrectionDialog } from "./CollectionCorrectionDialog";
 import { CollectionReturnDialog } from "./CollectionReturnDialog";
 import { storeDay } from "@/utils/storeTime";
 
 export type AccountAction = { customer: Customer } & (
-  { type: "collection" | "opening" } | { type: "reverse"; original: CustomerDebt }
+  { type: "collection" | "opening" } | { type: "reverse" | "correct"; original: CustomerDebt }
 );
 
 export interface PaymentEvents {
@@ -32,6 +33,7 @@ export interface PaymentEvents {
 }
 
 export function CustomerPaymentDialog({ action, ...events }: PaymentEvents & { action: AccountAction }) {
+  if (action.type === "correct") return <CollectionCorrectionDialog customer={action.customer} original={action.original} {...events} />;
   return action.type === "reverse"
     ? <CollectionReturnDialog customer={action.customer} original={action.original} {...events} />
     : <PaymentEntry customer={action.customer} opening={action.type === "opening"} {...events} />;

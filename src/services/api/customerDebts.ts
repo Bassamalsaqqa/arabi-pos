@@ -1,8 +1,8 @@
-import { collectionReturns, returnable, returnPending } from "./collectionReturns.mock";
+import { collectionReturns, collectionStatement, correctable, returnPending } from "./collectionReturns.mock";
 import type { Customer, CustomerAccount, CustomerDebt, StatementSection, CustomerInput, CustomerOpeningInput, PageResult, CustomerPaymentInput } from "@/types";
 import { cashSessions, customers, customerDebts } from "./mockData";
 import { getCurrentStore, getCurrentStoreId, getCurrentUser, ok, SESSION_KEYS, uid } from "./_utils";
-import { defaultTimeZone } from "@/utils/storeTime";
+import { defaultTimeZone, storeDay } from "@/utils/storeTime";
 import { mockAging, openingDueAt, statementPage } from "./customerStatement.mock";
 import { readMoney } from "@/utils/numbers";
 
@@ -60,15 +60,18 @@ export const customerDebtsApi = {
     return ok(c);
   },
   account: (customerId: string) => {
-    const customer = customers.find((row) => row.id === customerId && row.storeId === getCurrentStoreId());
-    if (!customer) return ok(null);
-    const movements = statementPage(customer, "movements");
+    const asOf = new Date();
+    const statement = collectionStatement(customerId);
+    if (!statement) return ok(null);
+    const { customer, movements } = statement;
     const credit = statementPage(customer, "storeCreditMovements");
     const orders = statementPage(customer, "orders");
     const pending = returnPending(customer.id);
+    const latest = pending ? undefined : statement.latest;
+    const correctableId = latest && correctable(latest, asOf) ? latest.id : null;
     return ok<CustomerAccount>({
-      reversibleId: pending ? undefined : returnable(customer.id)?.id, returnPending: pending,
-      customer: { ...customer, aging: mockAging(customer, new Date()) },
+      reversibleId: latest?.id, correctableId, returnPending: pending,
+      customer: { ...customer, aging: mockAging(customer, asOf) },
       movements: movements.rows, storeCreditMovements: credit.rows, orders: orders.rows,
       nextCursors: { movements: movements.nextCursor, storeCreditMovements: credit.nextCursor, orders: orders.nextCursor },
     });
@@ -113,7 +116,10 @@ export const customerDebtsApi = {
   recordPayment: (id: string, data: CustomerPaymentInput) => {
     if (data.method === "card" && !data.terminalConfirmed) throw new Error("customer/terminal");
     if (returnPending(id)) throw new Error("return/pending");
-    return ok(entry(id, { ...data, source: "collection", type: "payment" }));
+    const payment = entry(id, { amount: data.amount, method: data.method, note: data.note, source: "collection", type: "payment",
+      cashSessionId: data.method === "cash" ? data.cashSessionId : undefined,
+      terminalReference: data.method === "card" ? data.terminalReference : undefined });
+    return ok({ ...payment });
   },
   opening: (id: string, data: CustomerOpeningInput) => {
     const customer = customers.find(c => c.id === id && c.storeId === getCurrentStoreId());
@@ -133,14 +139,18 @@ function entry(id: string, data: Pick<CustomerDebt, "amount" | "type"> & Partial
     throw new Error("customer/drawer");
   const balance = Math.round(customer.totalDebt * 100) + (data.type === "charge" ? 1 : -1) * Math.round(data.amount * 100);
   if (balance < 0) throw new Error("customer/overpayment");
-  const prefix = data.source === "opening" ? "OB-" : data.reversalOfId ? "CR-" : "CP-";
+  const prefix = data.source === "opening" ? "OB-" : data.source === "collection_correction" ? "CC-" : data.reversalOfId ? "CR-" : "CP-";
   const store = getCurrentStore();
+  const user = getCurrentUser();
+  const createdAt = new Date().toISOString();
+  const branchTimezone = store?.settings?.localization.timezone ?? defaultTimeZone;
   const movement: CustomerDebt = {
     ...data, id: uid("d"), storeId, customerId: id, customerName: customer.name, balanceAfter: balance / 100,
     branchName: store?.name, branchNameAr: store?.nameAr || null,
-    branchTimezone: store?.settings?.localization.timezone ?? defaultTimeZone,
+    branchTimezone, currency: data.currency ?? store?.currency, operatorName: user?.name, createdByUserId: user?.id,
+    effectiveDate: data.effectiveDate ?? storeDay(branchTimezone, createdAt),
     referenceNumber: prefix + String(customerDebts.filter(row => row.storeId === storeId).length + 1).padStart(6, "0"),
-    createdAt: new Date().toISOString(),
+    createdAt,
   };
   customer.totalDebt = balance / 100;
   customerDebts.unshift(movement);

@@ -19,8 +19,8 @@
 
 ## Accounts and close
 
-- Opening debt must come first. Collections reduce oldest charges first. Snapshot due dates at sale. Missing due dates age as current. Debt, credit or pending returns block archival.
-- Reverse only the latest eligible collection with unchanged balance and invoice returns. Cash requires the original open drawer. Claims never expire. Stop the originating till and verify funds before supervisor resolution.
+- Opening debt must come first. Collections reduce oldest charges first. Age from each saved due instant by branch date. Undated charges stay current. Debt, credit or pending returns block archival.
+- Only the latest eligible collection can change. Correct unreceived cash in the original open drawer or a missing transfer the same day before close. Keep the linked receipt. For actual payouts, reserve the return. Claims never expire. Stop the original till and verify funds before resolution.
 - A pending card claim blocks session close, even for a card-only payout. Stop the original till before supervisor review. Record a verified full payout once or cancel only after verifying zero cash and zero card payouts. Partial or uncertain results stay pending. Cancellation blocks late posting.
 - Sum signed drawer events once, including float, cash sales, collections, reversals, expenses, supplier payments, pay-ins, payouts, drops and corrections. Blind close hides open totals and events. Variance equals counted minus expected. Above the absolute threshold require reason and authority.
 

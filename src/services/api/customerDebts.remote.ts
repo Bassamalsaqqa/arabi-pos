@@ -1,5 +1,5 @@
 import { postDocument, postSaved } from "@/services/documentPost";
-import type { Customer, CustomerAccount, CustomerDebt, CustomerInput, CustomerPaymentInput, CustomerBalances, PageResult, StatementRows, StatementSection, CustomerOpeningInput, CollectionReturn, CollectionReturnDecision, CollectionReversalInput } from "@/types";
+import type { Customer, CustomerAccount, CustomerDebt, CustomerInput, CustomerPaymentInput, CustomerBalances, PageResult, StatementRows, StatementSection, CustomerOpeningInput, CollectionReturn, CollectionReturnDecision, CollectionCorrectionInput, CollectionReversalInput } from "@/types";
 import { apiRequest } from "@/services/http";
 
 export const remoteCustomerDebtsApi = {
@@ -45,6 +45,8 @@ export const remoteCustomerDebtsApi = {
   pendingReturns: () => apiRequest<CollectionReturn[]>("cash-sessions/collection-returns", { auth: "merchant", cache: "no-store" }),
   resolveReturn: (claimId: string, input: CollectionReturnDecision) =>
     postDocument<{ resolutionId: string }>(`cash-sessions/collection-returns/${claimId}/resolve`, input),
+  correct: (id: string, movement: string, input: CollectionCorrectionInput, key: string) =>
+    postSaved<CustomerDebt>(`customers/${id}/payments/${movement}/reverse`, input, key),
   reverse: (id: string, movement: string, input: CollectionReversalInput, key?: string) =>
     postSaved<CustomerDebt>(`customers/${id}/payments/${movement}/reverse`, input, key),
   totalOutstanding: () => apiRequest<number>("customers/total-outstanding", { auth: "merchant" }),

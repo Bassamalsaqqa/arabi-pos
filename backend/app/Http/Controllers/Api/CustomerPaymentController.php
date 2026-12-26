@@ -10,6 +10,7 @@ use App\Models\CustomerDebtMovement;
 use App\Models\CustomerPaymentSequence;
 use App\Models\Store;
 use App\Support\CashDrawerLedger;
+use App\Support\CollectionCorrection;
 use App\Support\CustomerAccountService;
 use App\Support\Money;
 use App\Support\PosPayload;
@@ -76,6 +77,20 @@ final class CustomerPaymentController extends Controller
     public function reverse(Request $request, Store $store, string $customerId, string $movementId): JsonResponse
     {
         abort_unless($request->user()->tokenCan('expenses.write'), 403);
+        if ($request->has('confirmedUnreceived')) {
+            // An unreceived collection can never settle a saved tender or a payout claim.
+            if ($request->attributes->has('settlement') || $request->except(['reason', 'confirmedUnreceived', 'expectedRegisterId'])) {
+                throw ValidationException::withMessages(['movement' => ['Use only the original receipt for a recording error.']]);
+            }
+            $data = $request->validate([
+                'reason' => ['required', 'string', 'max:500'],
+                'confirmedUnreceived' => ['required', 'boolean:strict', 'accepted'],
+                'expectedRegisterId' => ['present', 'nullable', 'ulid'],
+            ]);
+
+            return $this->post($request, $store, $customerId, 'collection_correction', $data, $movementId);
+        }
+
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:500'],
             'claimId' => ['sometimes', 'ulid'], 'fundsReturned' => ['sometimes', 'accepted'],
@@ -101,6 +116,14 @@ final class CustomerPaymentController extends Controller
         $hash = Posting::hash($request, "$source/$customerId/$movementId", $data);
         [$entry, $created] = DB::transaction(function () use ($request, $store, $customerId, $source, $movementId, $data, $key, $hash, $recovery) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            $user = $request->user();
+            $correction = $source === 'collection_correction';
+            if ($correction) {
+                // Membership may have changed while waiting for the branch lock.
+                $member = $store->users()->whereKey($user->id)->where('users.tenant_id', $store->tenant_id)->where('users.active', true)
+                    ->wherePivotIn('role', ['owner', 'manager'])->lockForUpdate()->first();
+                abort_unless($member, 403);
+            }
             $existing = CustomerDebtMovement::where('store_id', $store->id)->where('idempotency_key', $key)->first();
             if ($existing) {
                 Posting::assertRetry($existing->request_hash, $hash);
@@ -108,7 +131,6 @@ final class CustomerPaymentController extends Controller
                 return [$existing, false];
             }
 
-            $user = $request->user();
             $kind = $source === 'collection' ? 'collection' : 'reversal';
             $operatorId = $recovery?->user_id ?? $user->id;
             if ($source !== 'opening') {
@@ -119,13 +141,13 @@ final class CustomerPaymentController extends Controller
                 }
             }
             $claim = $recovery;
-            if ($movementId && ! $claim) {
+            if ($source === 'collection_reversal' && ! $claim) {
                 $claim = CollectionReturnClaim::where('store_id', $store->id)->whereKey($data['claimId'] ?? '')->lockForUpdate()->first();
                 if (! $claim || empty($data['fundsReturned'])) {
                     CollectionReturnClaim::conflict();
                 }
                 $claim->verify($user->id, $user->currentAccessToken()?->register_id, $customerId, $movementId, $key, $data['reason']);
-            } elseif (! $movementId) {
+            } elseif (! $claim) {
                 CardReturnClaim::ensureCustomerClear($store, $customerId);
                 CollectionReturnClaim::ensureClear($store, $customerId);
                 if (CollectionReturnClaim::where('store_id', $store->id)->where('command_key', $key)->exists()) {
@@ -133,7 +155,11 @@ final class CustomerPaymentController extends Controller
                 }
             }
             $customer = $store->customers()->whereKey($customerId)->where('active', true)->lockForUpdate()->firstOrFail();
-            $original = $movementId ? $this->accounts->returnable($store, $customer, $movementId) : null;
+            $original = $movementId !== null ? $this->accounts->returnable($store, $customer, $movementId) : null;
+            $postedAt = CarbonImmutable::now('UTC');
+            if ($correction && ! CollectionCorrection::eligible($store, $original, $postedAt)) {
+                throw ValidationException::withMessages(['collectionCorrection' => ['Check the collection and its posting period.']]);
+            }
             $method = $original?->method ?? $data['method'] ?? null;
             if ($original && $method === 'card' && empty($data['terminalConfirmed'])) {
                 throw ValidationException::withMessages(['terminalConfirmed' => ['Confirm the refund on the card terminal.']]);
@@ -166,13 +192,13 @@ final class CustomerPaymentController extends Controller
             ];
             $customer->update(['total_debt' => Money::decimal($balance)]);
             $opening = $source === 'opening';
-            $entry = $customer->debtMovements()->create([
+            $entry = $customer->debtMovements()->make([
                 'currency' => $original ? $original->currency : $store->currency,
                 'store_id' => $store->id, 'created_by_user_id' => $user->id,
                 'idempotency_key' => $key, 'request_hash' => $hash,
                 'receipt_snapshot' => $receipt, 'reference_number' => $this->nextReference($store, $source),
                 'source' => $source, 'method' => $method, 'type' => $collect ? 'payment' : 'charge',
-                'effective_date' => $data['effectiveDate'] ?? StoreTime::today($store),
+                'effective_date' => $data['effectiveDate'] ?? $postedAt->setTimezone($receipt['branchTimezone'])->toDateString(),
                 'due_at' => $opening ? CarbonImmutable::parse($data['effectiveDate'], StoreTime::timezone($store))
                     ->addDays((int) $customer->payment_terms_days)->endOfDay()->utc() : null,
                 'cash_session_id' => $session?->id, 'reversal_of_id' => $movementId,
@@ -180,10 +206,14 @@ final class CustomerPaymentController extends Controller
                 'amount' => Money::decimal($amount), 'balance_after' => Money::decimal($balance),
                 'note' => $data['reason'] ?? $data['note'] ?? null,
             ]);
+            // Use the same instant for the period guard, business date and signed reports.
+            $entry->created_at = $postedAt;
+            $entry->save();
             if ($session) {
                 $this->ledger->record($session, $source, Money::decimal($collect ? $amount : -$amount),
                     'customer_debt_movement', $entry->id, $user, reasonNote: $entry->reference_number,
-                    registerId: $claim ? $claim->register_id : $user->currentAccessToken()?->register_id);
+                    registerId: $claim ? $claim->register_id : $user->currentAccessToken()?->register_id,
+                    currency: $correction ? $entry->currency : null);
             }
             if ($claim) {
                 $claim->update(['active' => null, 'resolved_by_user_id' => $user->id, 'reversal_id' => $entry->id]);
@@ -191,11 +221,15 @@ final class CustomerPaymentController extends Controller
             BusinessAuditLog::create([
                 'store_id' => $store->id, 'user_id' => $user->id, 'action' => 'customer_debt.'.($collect ? 'payment' : $source),
                 'target_type' => 'customer', 'target_id' => $customer->id,
-                'reconciled_ticket' => $opening ? null : TicketRecovery::key($kind, $operatorId, $key),
+                'reconciled_ticket' => $opening || $correction ? null : TicketRecovery::key($kind, $operatorId, $key),
                 'metadata' => ['amount' => $entry->amount, 'balanceAfter' => $entry->balance_after, 'method' => $method,
                     'subjectId' => $customer->id, 'result' => 'posted', 'documentId' => $entry->id, 'number' => $entry->reference_number,
                     'registerId' => $claim ? $claim->register_id : $user->currentAccessToken()?->register_id,
-                    'returnClaimId' => $claim?->id, 'originalOperatorId' => $operatorId,
+                    'returnClaimId' => $claim?->id, 'originalOperatorId' => $correction ? $original->created_by_user_id : $operatorId,
+                    ...($correction ? [
+                        'reason' => $entry->note, 'confirmedUnreceived' => true, 'actorRole' => $member->pivot->role,
+                        'currency' => $entry->currency, 'balanceBefore' => Money::decimal($prior),
+                    ] : []),
                     'movementId' => $entry->id, 'reversalOfId' => $movementId, 'cashSessionId' => $session?->id],
                 'ip_address' => $request->ip(), 'user_agent' => $request->userAgent(),
             ]);
@@ -210,7 +244,7 @@ final class CustomerPaymentController extends Controller
     {
         $sequence = CustomerPaymentSequence::firstOrCreate(['store_id' => $store->id], ['next_number' => 1]);
         $prefix = match ($source) {
-            'opening' => 'OB-', 'collection_reversal' => 'CR-', default => 'CP-',
+            'opening' => 'OB-', 'collection_reversal' => 'CR-', 'collection_correction' => 'CC-', default => 'CP-',
         };
         $reference = $prefix.str_pad((string) $sequence->next_number, 6, '0', STR_PAD_LEFT);
         $sequence->increment('next_number');
