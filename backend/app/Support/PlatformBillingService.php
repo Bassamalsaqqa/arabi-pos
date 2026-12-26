@@ -76,6 +76,12 @@ class PlatformBillingService
         if ($paused && ! in_array($operation, ['resume', 'cancel'], true)) {
             $this->invalid('status', 'Resume the subscription first.');
         }
+        // An automatic period has no enforceable deadline. Never convert it by
+        // choosing a price, marking a balance due or changing grace.
+        if ($sub?->legacy_manual_access && ($operation === 'change-plan'
+            || ($operation === 'edit' && (isset($data['graceEndsAt']) || in_array($data['billingStatus'] ?? null, ['due', 'overdue'], true))))) {
+            $this->invalid('servicePeriod', 'Renew first to confirm the service dates. Sales and menu access have not changed.');
+        }
         if (in_array($operation, ['change-plan', 'renew'], true)) {
             return $this->acceptTerms($tenant, $sub, $operation === 'renew', $data);
         }
@@ -96,9 +102,7 @@ class PlatformBillingService
             'extend' => $this->extension($sub, $data['currentPeriodEndsAt']),
             'edit' => $this->collectionState($sub, $data),
         };
-        // A new deadline or collection hold supersedes manual access. A note alone does not.
-        if (in_array($operation, ['extend', 'cancel'], true) || isset($values['grace_ends_at'])
-            || in_array($values['billing_status'] ?? null, ['due', 'overdue'], true)) {
+        if (in_array($operation, ['extend', 'cancel'], true)) {
             $sub->legacy_manual_access = false;
         }
         $sub->update($values + ['revision' => $sub->revision + 1]);
@@ -135,8 +139,9 @@ class PlatformBillingService
             $start = ($early ? $sub->current_period_ends_at->toImmutable() : $now)->setTimezone(StoreTime::DEFAULT_TIMEZONE);
             $anchor = ($early ? $sub->anchor_date : null) ?? $start->toDateString();
             $until = BillingCalendar::next($start, $interval, $anchor)->setTimeFrom($start)->utc();
-            if (isset($data['expectedPeriodStart']) && ($data['expectedPeriodStart'] !== $start->toDateString()
-                || $data['expectedPeriodEnd'] !== BillingCalendar::date($until) || (bool) $data['expectedEarly'] !== $early)) {
+            if (($data['expectedPeriodStart'] ?? null) !== $start->toDateString()
+                || ($data['expectedPeriodEnd'] ?? null) !== BillingCalendar::date($until)
+                || ! isset($data['expectedEarly']) || (bool) $data['expectedEarly'] !== $early) {
                 $this->invalid('expectedPeriodStart', 'Renewal dates changed. Review the current service period.');
             }
             $changes += [
@@ -145,15 +150,15 @@ class PlatformBillingService
                 'trial_ends_at' => null, 'cancelled_at' => null, 'grace_ends_at' => $sub?->grace_ends_at?->gt($until) ? $sub->grace_ends_at : null, 'paused_from' => null,
             ];
             $tenant->status = 'active';
-        } elseif ($sub) {
-            // A plan switch takes effect now, with no automated proration, restart or payment.
-            $changes['anchor_date'] = $sub->anchor_date ?? BillingCalendar::date($sub->current_period_starts_at);
         }
+        // A switch changes price and entitlements now. Only a renewal establishes an anchor.
         $tenant->plan = $plan->code;
         $tenant->billing_managed = true;
         $tenant->save();
         if ($sub) {
-            $sub->legacy_manual_access = false;
+            if ($renew) {
+                $sub->legacy_manual_access = false;
+            }
             $sub->update($changes);
 
             return $sub->refresh();

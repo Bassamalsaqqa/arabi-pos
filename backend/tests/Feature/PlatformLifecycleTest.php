@@ -8,6 +8,8 @@ use App\Models\PlatformPlan;
 use App\Models\PlatformSubscription;
 use App\Models\Store;
 use App\Models\Tenant;
+use App\Support\BillingCalendar;
+use App\Support\PlanEntitlements;
 use App\Support\PlatformBillingService;
 use App\Support\SubscriptionAccess;
 use Carbon\CarbonImmutable;
@@ -43,6 +45,16 @@ class PlatformLifecycleTest extends TestCase
         $path = in_array($op, ['change-plan', 'renew'], true)
             ? 'tenants/'.$this->tenant->id.'/'.$op : 'subscriptions/'.$this->sub->id.($op === 'edit' ? '' : '/'.$op);
         $body = $data + ['revision' => $this->sub->fresh()->revision, 'reason' => 'Owner request'];
+        if ($op === 'renew' && ! array_key_exists('expectedPeriodStart', $data)) {
+            $sub = $this->sub->fresh();
+            $early = in_array($sub->status, ['active', 'past_due'], true) && ! $sub->legacy_manual_access
+                && $sub->current_period_ends_at->isFuture();
+            $start = $early ? BillingCalendar::day(BillingCalendar::date($sub->current_period_ends_at)) : BillingCalendar::today();
+            $body += [
+                'expectedPeriodStart' => $start->toDateString(), 'expectedEarly' => $early,
+                'expectedPeriodEnd' => BillingCalendar::next($start, $data['billingInterval'], $early ? $sub->anchor_date : null)->toDateString(),
+            ];
+        }
         $headers = ['Idempotency-Key' => $key ?: $op.'-'.$body['revision']];
         $this->withToken($this->token);
 
@@ -59,6 +71,32 @@ class PlatformLifecycleTest extends TestCase
         $this->assertSame('trialing', $this->sub->fresh()->status);
         $this->change('renew', ['planRevision' => $revision + 1] + $this->paid())->assertOk();
         $this->assertSame('active', $this->sub->fresh()->status);
+    }
+
+    public function test_renewal_requires_all_three_reviewed_values_and_immediate_changes_reject_each_one(): void
+    {
+        $url = self::ROOT.'tenants/'.$this->tenant->id;
+        $today = ['expectedPeriodStart' => '2028-01-31', 'expectedPeriodEnd' => '2028-02-29', 'expectedEarly' => false];
+        foreach ([[], ...array_map(fn ($key) => array_diff_key($today, [$key => true]), array_keys($today))] as $index => $partial) {
+            $this->withToken($this->token)->postJson($url.'/renew',
+                $this->paid() + $partial + ['planRevision' => 1, 'revision' => 1, 'reason' => 'Activate'],
+                ['Idempotency-Key' => 'incomplete-'.$index])->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('platform_audit_logs', 0);
+        $this->change('renew', $this->paid() + $today)->assertOk();
+        $this->travelTo(CarbonImmutable::parse('2028-02-10 07:00 UTC'));
+        $next = ['expectedPeriodStart' => '2028-02-29', 'expectedPeriodEnd' => '2028-03-31', 'expectedEarly' => true];
+        $basic = ['planId' => 'plan_basic', 'planRevision' => 1, 'rate' => 49, 'billingInterval' => 'monthly'];
+        foreach ([$next, ['expectedEarly' => false], ['expectedPeriodStart' => null], ['expectedPeriodEnd' => '2028-03-31']] as $index => $dates) {
+            $this->change('change-plan', $basic + $dates, 'future-'.$index)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('platform_audit_logs', 1);
+        $this->assertTrue(PlanEntitlements::onlineMenu($this->tenant->fresh()));
+        $this->assertSame('full', $this->state()['mode']);
+        $this->assertSame('plan_pro', $this->sub->fresh()->plan_id);
+        $this->change('renew', $this->paid() + $next)->assertOk()->assertJsonPath('data.periodEnd', '2028-03-31');
+        $this->change('change-plan', $basic)->assertOk()->assertJsonPath('data.planId', 'plan_basic');
+        $this->assertFalse(PlanEntitlements::onlineMenu($this->tenant->fresh()));
     }
 
     public function test_renewal_reconfirms_local_dates_after_midnight_or_crossing_the_service_boundary(): void
@@ -198,7 +236,8 @@ class PlatformLifecycleTest extends TestCase
 
     public function test_stale_tabs_lost_replies_and_missing_subscriptions_require_explicit_action(): void
     {
-        $input = $this->paid() + ['revision' => 1];
+        $input = $this->paid() + ['revision' => 1, 'expectedPeriodStart' => '2028-01-31',
+            'expectedPeriodEnd' => '2028-02-29', 'expectedEarly' => false];
         $this->change('renew', $input, 'confirmed')->assertOk();
         $this->change('renew', $input, 'confirmed')->assertOk()->assertJsonPath('data.revision', 2);
         $this->change('renew', $input, 'another-tab')->assertUnprocessable();
@@ -208,7 +247,7 @@ class PlatformLifecycleTest extends TestCase
         $this->withToken($this->token)->getJson(self::ROOT.'tenants/'.$this->tenant->id.'/subscription')->assertNotFound();
         $this->assertDatabaseCount('platform_subscriptions', 0);
         $response = $this->withToken($this->token)->postJson(self::ROOT.'tenants/'.$this->tenant->id.'/renew',
-            $this->paid() + ['revision' => 0, 'reason' => 'Confirmed existing subscription'],
+            ['revision' => 0, 'reason' => 'Confirmed existing subscription'] + $input,
             ['Idempotency-Key' => 'repair'])->assertOk();
         $this->assertSame('full', $response->json('data.access.mode'));
         $this->assertDatabaseCount('platform_subscriptions', 1);
@@ -386,31 +425,94 @@ class PlatformLifecycleTest extends TestCase
         $this->assertSame('expired', $this->state()['reason']);
     }
 
-    public function test_removing_new_grace_cannot_restore_manual_access(): void
+    public function test_a_payment_edit_cannot_turn_tomorrows_placeholder_into_a_sales_or_menu_cutoff(): void
     {
         $this->legacyPeriod();
+        $this->travelTo(CarbonImmutable::parse('2027-07-30 07:00 UTC'));
         $this->snapshotManualAccess();
-        $this->change('edit', ['graceEndsAt' => '2028-02-05'])->assertOk()->assertJsonPath('data.access.mode', 'grace');
-        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
-        $this->change('edit', ['graceEndsAt' => null])->assertOk()->assertJsonPath('data.access.reason', 'expired');
+        $this->change('edit', ['manualNote' => 'Call owner'])->assertOk()->assertJsonPath('data.access.endsAt', null);
+        $terms = $this->paid() + ['expectedPeriodStart' => '2027-07-30', 'expectedPeriodEnd' => '2027-08-30', 'expectedEarly' => false];
+        foreach (['2027-07-30', '2027-07-31'] as $date) {
+            $this->travelTo(CarbonImmutable::parse($date.' 07:00 UTC'));
+            foreach ([['billingStatus' => 'due'], ['billingStatus' => 'overdue'], ['graceEndsAt' => '2027-08-05']] as $index => $edit) {
+                $this->change('edit', $edit, 'hold-'.$date.'-'.$index)->assertUnprocessable();
+            }
+            $this->change('change-plan', $this->paid(), 'plan-'.$date)->assertUnprocessable();
+            $this->assertSame('review', $this->state()['mode']);
+            $this->assertNull($this->state()['endsAt']);
+            $this->assertTrue(PlanEntitlements::onlineMenu($this->tenant->fresh()));
+        }
+        $this->change('renew', $terms)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedPeriodStart']]]);
+        $this->assertDatabaseCount('platform_audit_logs', 1);
+        $this->assertTrue($this->sub->fresh()->legacy_manual_access);
+        $this->change('renew', $this->paid())->assertOk()->assertJsonPath('data.periodStart', '2027-07-31');
+        $this->change('edit', ['billingStatus' => 'due'])->assertOk()->assertJsonPath('data.access.reason', 'due');
+        $this->change('edit', ['graceEndsAt' => '2027-09-02'])->assertOk();
+        $this->travelTo($this->sub->fresh()->current_period_ends_at);
+        $this->assertSame('grace', $this->state()['mode']);
+        $this->change('edit', ['billingStatus' => 'ok', 'graceEndsAt' => null])->assertOk()->assertJsonPath('data.access.reason', 'expired');
     }
 
-    public function test_a_collection_hold_supersedes_manual_access_even_when_later_cleared(): void
+    public function test_an_exact_month_placeholder_cannot_be_invoiced_even_after_a_price_is_chosen(): void
     {
         $this->legacyPeriod();
+        $this->sub->update(['starts_at' => '2027-04-01', 'current_period_starts_at' => '2027-04-01',
+            'current_period_ends_at' => '2027-05-01', 'renews_at' => '2027-05-01']);
         $this->snapshotManualAccess();
-        $this->change('edit', ['billingStatus' => 'due'])->assertOk()->assertJsonPath('data.access.mode', 'restricted');
-        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
-        $this->change('edit', ['billingStatus' => 'ok'])->assertOk()->assertJsonPath('data.access.reason', 'expired');
+        $this->change('change-plan', $this->paid())->assertUnprocessable();
+        $this->assertSame('review', $this->state()['mode']);
+        $this->assertNull($this->sub->fresh()->anchor_date);
+        $this->assertDatabaseCount('platform_audit_logs', 0);
+        $invoice = fn (array $dates, string $key) => $this->withToken($this->token)->postJson(self::ROOT.'invoices', $dates + [
+            'tenantId' => $this->tenant->id, 'subscriptionId' => $this->sub->id, 'termsVersion' => $this->sub->fresh()->revision,
+            'billingInterval' => 'monthly', 'rate' => 99, 'amount' => 99, 'currency' => 'ILS', 'dueDate' => '2028-02-05',
+        ], ['Idempotency-Key' => $key]);
+        $old = ['periodStart' => '2027-04-01', 'periodEnd' => '2027-05-01', 'overrideReason' => 'Exact anniversary'];
+        $invoice($old, 'manual')->assertUnprocessable();
+        $this->change('renew', $this->paid())->assertOk()->assertJsonPath('data.periodStart', '2028-01-31');
+        $invoice($old, 'historical')->assertUnprocessable();
+        $this->assertDatabaseCount('platform_invoice_events', 0);
+        $this->assertDatabaseCount('platform_invoice_sequences', 0);
+        $this->getJson(self::ROOT.'overview')->assertOk()->assertJsonPath('data.issued', 0)->assertJsonPath('data.overdue', 0);
+        $real = ['periodStart' => '2028-01-31', 'periodEnd' => '2028-02-29'];
+        $invoice($real, 'confirmed')->assertCreated()->assertJsonPath('data.invoiceNumber', 'INV-2028-0001');
+        $invoice($real, 'confirmed')->assertCreated();
+        $this->assertDatabaseCount('platform_invoice_events', 1);
     }
 
-    public function test_confirming_a_plan_alone_neither_renews_nor_extends_the_historical_period(): void
+    public function test_a_legacy_plan_switch_that_already_filled_the_anchor_needs_a_real_renewal(): void
     {
         $this->legacyPeriod();
-        $this->snapshotManualAccess();
-        $this->change('change-plan', $this->paid())->assertOk()->assertJsonPath('data.access.reason', 'expired')
-            ->assertJsonPath('data.periodEnd', '2027-07-31');
-        $this->assertFalse($this->sub->fresh()->legacy_manual_access);
+        $this->sub->update(['billing_interval' => 'monthly', 'anchor_date' => '2027-07-01',
+            'rate' => 99, 'currency' => 'ILS', 'revision' => 2]);
+        PlatformAuditLog::create(['platform_admin_id' => PlatformAdmin::sole()->id, 'action' => 'plan.changed',
+            'tenant_id' => $this->tenant->id, 'target_type' => 'subscription', 'target_id' => $this->sub->id,
+            'before_json' => ['status' => 'active', 'rate' => null, 'billingInterval' => null, 'currency' => null],
+            'after_json' => ['status' => 'active', 'rate' => 99, 'billingInterval' => 'monthly', 'currency' => 'ILS']]);
+        $this->withToken($this->token)->getJson(self::ROOT.'tenants/'.$this->tenant->id.'/subscription')
+            ->assertOk()->assertJsonStructure(['data' => ['billableFrom']])->assertJsonPath('data.billableFrom', null);
+        $this->postJson(self::ROOT.'invoices', [
+            'tenantId' => $this->tenant->id, 'subscriptionId' => $this->sub->id, 'termsVersion' => 2,
+            'periodStart' => '2028-01-31', 'periodEnd' => '2028-02-29', 'dueDate' => '2028-02-05',
+            'rate' => 99, 'amount' => 99, 'currency' => 'ILS', 'billingInterval' => 'monthly',
+        ], ['Idempotency-Key' => 'before-review'])->assertUnprocessable();
+        $this->assertDatabaseCount('platform_invoice_sequences', 0);
+        $this->change('renew', $this->paid())->assertOk()->assertJsonPath('data.billableFrom', '2028-01-31')
+            ->assertJsonPath('data.priorPeriods', []);
+    }
+
+    public function test_unbilled_february_keeps_its_march_anniversary_after_an_april_price_change(): void
+    {
+        $this->change('renew', $this->paid())->assertOk();
+        $this->change('renew', $this->paid())->assertOk()->assertJsonPath('data.periodEnd', '2028-03-31');
+        $this->travelTo(CarbonImmutable::parse('2028-04-01 07:00 UTC'));
+        PlatformPlan::findOrFail('plan_pro')->update(['monthly_price' => 115]);
+        $this->change('renew', ['rate' => 115] + $this->paid())->assertOk();
+        $this->postJson(self::ROOT.'invoices', [
+            'tenantId' => $this->tenant->id, 'subscriptionId' => $this->sub->id, 'termsVersion' => 4,
+            'periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31', 'dueDate' => '2028-04-05',
+            'rate' => 99, 'amount' => 99, 'currency' => 'ILS', 'billingInterval' => 'monthly',
+        ], ['Idempotency-Key' => 'february'])->assertCreated()->assertJsonPath('data.rate', 99);
     }
 
     public function test_upgrade_preserves_audited_trial_extensions_without_inventing_an_extra_month(): void

@@ -27,7 +27,9 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
   const current = useQuery(subscriptionQuery(tenant.id));
   const [draft, setDraft] = useState<{ operation: TermsAction; sub: Subscription | null; plans: PlanDefinition[] }>();
   const [saved, setSaved] = useState(false);
-  if (draft) return <TermsForm tenant={tenant} {...draft} close={success => { setDraft(undefined); setSaved(success); }} />;
+  if (draft) return <TermsForm key={draft.operation} tenant={tenant} {...draft}
+    renew={() => setDraft({ ...draft, operation: "renew" })}
+    close={success => { setDraft(undefined); setSaved(success); }} />;
   if (!current.isSuccess) return <QueryState query={current} />;
   const sub = current.data;
   const plan = plans.find(p => p.id === sub?.planId);
@@ -44,6 +46,8 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
       </div>
       {saved && <p role="status" className="text-sm font-medium text-primary">{text("termsSaved")}</p>}
       {!confirmed && <p className="text-sm font-medium">{text(sub ? "reviewTerms" : "noSubscription")}</p>}
+      {sub && confirmed && !sub.billableFrom && !!sub.rate && ["active", "past_due"].includes(sub.status) &&
+        <p className="text-sm font-medium">{text("renewBeforeBilling")}</p>}
       {sub && <>
         <dl className="divide-y">
           <Pair label={text("termsStatus")}>{text(sub.status === "suspended" ? "paused" : sub.status)}</Pair>

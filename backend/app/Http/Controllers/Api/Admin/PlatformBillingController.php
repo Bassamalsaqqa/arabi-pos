@@ -7,6 +7,7 @@ use App\Models\PlatformSubscription;
 use App\Models\Tenant;
 use App\Support\BillingCalendar;
 use App\Support\Money;
+use App\Support\PaidService;
 use App\Support\PlatformAction;
 use App\Support\PlatformBillingService;
 use App\Support\SubscriptionAccess;
@@ -35,7 +36,7 @@ class PlatformBillingController extends Controller
     {
         $sub = PlatformSubscription::with('tenant')->whereHas('tenant')->where('tenant_id', $tenantId)->firstOrFail();
 
-        return response()->json(['data' => $this->payload($sub)]);
+        return response()->json(['data' => $this->payload($sub) + PaidService::for($sub)]);
     }
 
     public function terms(Request $request, string $tenantId, string $operation): JsonResponse
@@ -61,9 +62,9 @@ class PlatformBillingController extends Controller
         $action = PlatformAction::record($request, $event, 'subscription', function () use ($request, $operation, $tenantId, $expectedId) {
             $rules = match ($operation) {
                 'change-plan', 'renew' => [
-                    'expectedPeriodStart' => ['required_with:expectedPeriodEnd,expectedEarly', 'date_format:Y-m-d'],
-                    'expectedPeriodEnd' => ['required_with:expectedPeriodStart,expectedEarly', 'date_format:Y-m-d'],
-                    'expectedEarly' => ['required_with:expectedPeriodStart,expectedPeriodEnd', 'boolean'],
+                    'expectedPeriodStart' => $operation === 'renew' ? ['required', 'date_format:Y-m-d'] : ['missing'],
+                    'expectedPeriodEnd' => $operation === 'renew' ? ['required', 'date_format:Y-m-d'] : ['missing'],
+                    'expectedEarly' => $operation === 'renew' ? ['required', 'boolean'] : ['missing'],
                     'planRevision' => ['sometimes', 'integer', 'min:1'],
                     'planId' => ['required', 'string', 'max:40'], 'rate' => ['required', 'numeric', Money::AMOUNT, 'min:0'],
                     'billingInterval' => ['required', 'in:monthly,yearly'],
@@ -91,7 +92,9 @@ class PlatformBillingController extends Controller
                 'before' => $before, 'after' => $this->payload($saved->setRelation('tenant', $tenant))];
         }, requireKey: true);
 
-        return response()->json(['data' => $this->payload(PlatformSubscription::with('tenant')->findOrFail($action->target_id))]);
+        $sub = PlatformSubscription::with('tenant')->findOrFail($action->target_id);
+
+        return response()->json(['data' => $this->payload($sub) + PaidService::for($sub)]);
     }
 
     private function payload(PlatformSubscription $sub): array

@@ -69,8 +69,10 @@ export interface ResetOwner { companyCode: string; password: string; reason: str
 export type PlanUpdate = Partial<Omit<PlanDefinition, "id" | "code" | "revision" | "limitsPolicy">> & {
   reason: string; revision: number;
 };
+type PlanChoice = { planId: string; planRevision: number; rate: number; billingInterval: BillingInterval };
 export type SubscriptionChange = { reason: string; revision: number } & (
-  | { operation: "renew" | "change-plan"; expectedPeriodStart?: string; expectedPeriodEnd?: string; expectedEarly?: boolean; planId: string; planRevision: number; rate: number; billingInterval: BillingInterval }
+  | (PlanChoice & { operation: "renew"; expectedPeriodStart: string; expectedPeriodEnd: string; expectedEarly: boolean })
+  | (PlanChoice & { operation: "change-plan"; expectedPeriodStart?: never; expectedPeriodEnd?: never; expectedEarly?: never })
   | { operation: "edit"; billingStatus?: Exclude<TenantBillingStatus, "paused">; graceEndsAt?: string | null; manualNote?: string }
   | { operation: "extend"; currentPeriodEndsAt: string }
   | { operation: "pause" | "resume" | "cancel" }

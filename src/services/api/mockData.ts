@@ -533,7 +533,10 @@ export const planDefinitions: PlanDefinition[] = [
   },
 ];
 
-export type DemoSubscription = Omit<Subscription, "access"> & { pausedFrom?: Pick<Subscription, "status" | "billingStatus"> };
+export type DemoSubscription = Omit<Subscription, "access"> & {
+  pausedFrom?: Pick<Subscription, "status" | "billingStatus">;
+  legacyManualAccess?: boolean;
+};
 
 function seedSubscription(tenant: Tenant): DemoSubscription {
   const planId =
@@ -558,6 +561,7 @@ function seedSubscription(tenant: Tenant): DemoSubscription {
     rate: planDefinitions.find(p => p.id === planId)?.monthlyPrice ?? null,
     periodStart: storeDay(undefined, periodStart), periodEnd: storeDay(undefined, periodEnd),
     anchorDate: storeDay(undefined, periodStart), graceDate: null,
+    billableFrom: tenant.status !== "trial" && planId !== "plan_trial" ? storeDay(undefined, periodStart) : null,
     status,
     startsAt,
     trialEndsAt,

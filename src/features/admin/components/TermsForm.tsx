@@ -24,10 +24,11 @@ interface Props {
   sub: Subscription | null;
   operation: TermsAction;
   plans: PlanDefinition[];
+  renew: () => void;
   close: (saved: boolean) => void;
 }
 
-export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
+export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props) {
   const { text, name, day, time, t, amount } = usePlatform();
   const client = useQueryClient();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -43,24 +44,25 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
   const today = storeDay(undefined, sub?.access.serverTime);
   const dates = renewal(sub, interval);
   const min = addDays(sub?.periodEnd && sub.periodEnd > today ? sub.periodEnd : today, 1);
-  const choosing = operation === "renew" || operation === "change-plan";
+  const manual = sub?.access.mode === "review" && !sub.access.endsAt;
+  const blockedSwitch = manual && operation === "change-plan";
+  const needsRenewal = blockedSwitch || (manual && operation === "edit" && (billing !== "ok" || !!grace));
+  const choosing = operation === "renew" || (operation === "change-plan" && !manual);
   const plan = plans.find(p => p.id === planId);
   const rate = planRate(plan, interval);
   const unchanged = planId === sub?.planId && sub?.billingInterval === interval && sub?.rate === rate && sub?.currency === "ILS";
   const earlyChange = operation === "renew" && dates.early && !unchanged;
   const incorrectGrace = operation === "edit" && !!grace && grace !== sub?.graceDate && (!validDay(grace) || grace < min);
-  const manual = sub?.access.mode === "review" && !sub.access.endsAt;
-  const stopsTrading = manual && Date.parse(sub.currentPeriodEndsAt) <= Date.parse(sub.access.serverTime)
-    && (operation === "change-plan" || (operation === "edit" && billing !== "ok" && !grace));
-  const destructive = operation === "pause" || operation === "cancel" || stopsTrading;
+  const destructive = operation === "pause" || operation === "cancel";
   const common = { reason: reason.trim(), revision: sub?.revision ?? 0 };
   function proposed(): SubscriptionChange | undefined {
+    if (needsRenewal) return;
     if (operation === "renew" || operation === "change-plan") {
       if (rate == null || !plan || earlyChange || (operation === "change-plan" && unchanged)) return;
-      const reviewed = operation === "renew" ? {
-        expectedPeriodStart: dates.start, expectedPeriodEnd: dates.end, expectedEarly: dates.early,
-      } : {};
-      return { ...common, ...reviewed, operation, planId, rate, billingInterval: interval, planRevision: plan.revision };
+      const terms = { ...common, planId, rate, billingInterval: interval, planRevision: plan.revision };
+      return operation === "renew" ? {
+        ...terms, operation, expectedPeriodStart: dates.start, expectedPeriodEnd: dates.end, expectedEarly: dates.early,
+      } : { ...terms, operation };
     }
     if (!sub) return;
     if (operation === "extend") {
@@ -76,7 +78,7 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
   }
   const payload = proposed();
   const save = useAdminWrite(() => api.platform.changeSubscription(tenant.id, sub?.id, payload!), () => close(true));
-  const stale = ["expectedPeriodStart", "revision", "planId", "planRevision", "rate", "status"].includes(failedField(save.error) ?? "");
+  const stale = ["servicePeriod", "expectedPeriodStart", "revision", "planId", "planRevision", "rate", "status"].includes(failedField(save.error) ?? "");
   const valid = (save.interrupted || (payload && common.reason && !stale)) && !save.isPending;
   const blocked = save.isPending || save.interrupted || stale;
   const action = operation === "renew" && (!sub || sub.status === "trialing") ? "activate" : operation;
@@ -84,7 +86,7 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
     onSubmit={e => { e.preventDefault(); if (valid) save.mutate(); }}>
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
       <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{text(action)} · <bdi>{name(tenant)}</bdi></h2>
-      <p className="text-sm">{text(messages[operation])}</p>
+      {!blockedSwitch && <p className="text-sm">{text(messages[operation])}</p>}
       <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2" disabled={blocked}>
         {choosing && <>
           <Choice label={text("plan")} id="termsPlan" required value={planId} onChange={e => setPlan(e.target.value)}>
@@ -101,7 +103,8 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
           <Choice label={text("billingStatus")} id="collectionState" value={billing} onChange={e => setBilling(e.target.value as typeof billing)}>
             <option value="ok">{text("ok")}</option><option value="due">{text("due")}</option><option value="overdue">{text("late")}</option>
           </Choice>
-          <Field type="date" id="graceUntil" disabled={sub?.status === "expired"} label={text("graceUntil")} hint={text(sub?.status === "expired" ? "expiredGrace" : "graceHint")} value={grace}
+          <Field type="date" id="graceUntil" disabled={manual || sub?.status === "expired"} label={text("graceUntil")}
+            hint={text(manual ? "renewBeforeGrace" : sub?.status === "expired" ? "expiredGrace" : "graceHint")} value={grace}
             min={grace === sub?.graceDate ? undefined : min} onChange={e => setGrace(e.target.value)} />
           <div className="grid gap-1.5 sm:col-span-2">
             <Label htmlFor="termsNote">{text("internalNote")}</Label>
@@ -118,9 +121,10 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
           <Pair label={text("billingStatus")}>{text(sub.billingStatus === "overdue" ? "late" : sub.billingStatus)}</Pair>
           {sub.graceDate && <Pair label={text("graceUntil")}>{day(sub.graceDate)}</Pair>}
         </>}
-        <Pair label={text("effective")}>{operation === "renew" && dates.early ? time(sub?.currentPeriodEndsAt) : text("startsNow") + " · " + day(today)}</Pair>
+        {!needsRenewal && <Pair label={text("effective")}>{operation === "renew" && dates.early
+          ? time(sub?.currentPeriodEndsAt) : text("startsNow") + " · " + day(today)}</Pair>}
       </dl>
-      <dl className="rounded-lg bg-muted/60 px-3 py-2">
+      {!needsRenewal && <dl className="rounded-lg bg-muted/60 px-3 py-2">
         {choosing && <>
           <Pair label={text("proposed")}>{plan ? name(plan) + " · " + amount(rate) + " / " + text(interval) : text("choosePlan")}</Pair>
           {operation === "renew" && <Pair label={text("nextTerm")}>{day(dates.start)} – {day(dates.end)}</Pair>}
@@ -134,7 +138,9 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
         {!choosing && operation !== "extend" && operation !== "edit" && <Pair label={text("proposed")}>
           {text(operation === "resume" ? "resumeTerms" : operation === "cancel" ? "cancelled" : "paused")}
         </Pair>}
-      </dl>
+      </dl>}
+      {manual && (operation === "extend" || operation === "renew") &&
+        <p className="text-sm font-medium">{text("manualDeadline")}</p>}
       {operation === "renew" && sub?.collectionStatus && sub.collectionStatus !== "ok" &&
         <p className="text-sm font-medium">{text("unpaidReminder")}</p>}
       {earlyChange && <p className="text-sm font-medium text-destructive">{text("renewEarly")}</p>}
@@ -147,10 +153,13 @@ export function TermsForm({ tenant, sub, operation, plans, close }: Props) {
       <div className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
         {choosing && plan && existing?.capabilities.onlineMenu && !plan.capabilities.onlineMenu &&
           <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
-        {stopsTrading && <p role="alert" className="text-sm font-medium text-destructive">{text("manualStop")}</p>}
+        {needsRenewal && <div role="alert" className="space-y-3 text-sm font-medium">
+          <p>{text("manualStop")}</p>
+          <Button type="button" disabled={blocked} onClick={renew}>{text("renew")}</Button>
+        </div>}
         <Field id="termsReason" label={text("manualConfirm")} maxLength={500} required value={reason}
-          disabled={blocked} onChange={e => setReason(e.target.value)} />
-        <SaveError error={save.error} labels={{ expectedPeriodStart: "renewalChanged", status: "changed", currentPeriodEndsAt: "noReductions", graceEndsAt: "noReductions" }}
+          disabled={blocked || needsRenewal} onChange={e => setReason(e.target.value)} />
+        <SaveError error={save.error} labels={{ servicePeriod: "renewBeforeBilling", expectedPeriodStart: "renewalChanged", status: "changed", currentPeriodEndsAt: "noReductions", graceEndsAt: "noReductions" }}
           reload={stale ? async () => { await client.invalidateQueries({ queryKey: ["admin"] }); close(false); } : undefined} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" data-testid="confirm-terms" variant={destructive ? "destructive" : "default"}

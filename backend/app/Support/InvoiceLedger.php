@@ -41,8 +41,7 @@ final class InvoiceLedger
             || $terms->cancelled_at || $terms->currency !== 'ILS' || $terms->rate === null || Money::cents($terms->rate) <= 0) {
             $this->reject('subscriptionId', 'Confirm a paid subscription for this company first.');
         }
-        if ($terms->revision !== (int) $data['termsVersion'] || $terms->billing_interval !== $data['billingInterval']
-            || Money::cents($terms->rate) !== Money::cents($data['rate'])) {
+        if ($terms->revision !== (int) $data['termsVersion']) {
             $this->reject('termsVersion', 'The subscription terms changed. Review the current rate.');
         }
         $plan = PlatformPlan::whereKey($terms->plan_id)->lockForUpdate()->first();
@@ -55,8 +54,15 @@ final class InvoiceLedger
         if ($due->lt(BillingCalendar::today())) {
             $this->reject('dueDate', 'The due date cannot precede issue.');
         }
-        $standardEnd = BillingCalendar::next($start, $terms->billing_interval, $terms->anchor_date);
-        if (($end->ne($standardEnd) || Money::cents($data['amount']) !== Money::cents($terms->rate)) && empty($data['overrideReason'])) {
+        $quote = PaidService::quote($terms, $data['periodStart'], $data['periodEnd']);
+        if (! $quote) {
+            $this->reject('servicePeriod', 'Choose dates with confirmed paid service.');
+        }
+        if ($quote['billingInterval'] !== $data['billingInterval'] || Money::cents($quote['rate']) !== Money::cents($data['rate'])) {
+            $this->reject('termsVersion', 'Review the agreed rate for these service dates.');
+        }
+        $standardEnd = BillingCalendar::next($start, $quote['billingInterval'], $quote['anchorDate']);
+        if (($end->ne($standardEnd) || Money::cents($data['amount']) !== Money::cents($quote['rate'])) && empty($data['overrideReason'])) {
             $this->reject('overrideReason', 'Explain the different price or service period.');
         }
 
@@ -81,8 +87,8 @@ final class InvoiceLedger
         $invoice = PlatformInvoice::create([
             'tenant_id' => $shop->id, 'subscription_id' => $terms->id, 'terms_version' => $terms->revision,
             'invoice_number' => $this->nextNumber(), 'plan_id' => $plan->id,
-            'plan_name' => $plan->name, 'plan_name_ar' => $plan->name_ar, 'billing_interval' => $terms->billing_interval,
-            'rate' => $terms->rate, 'amount' => $data['amount'], 'currency' => $terms->currency,
+            'plan_name' => $plan->name, 'plan_name_ar' => $plan->name_ar, 'billing_interval' => $quote['billingInterval'],
+            'rate' => $quote['rate'], 'amount' => $data['amount'], 'currency' => $terms->currency,
             'service_from' => $data['periodStart'], 'service_until' => $data['periodEnd'], 'due_on' => $data['dueDate'],
             'period_start' => $start->utc(), 'period_end' => $end->utc(), 'due_date' => $due->utc(),
             'issued_at' => now(), 'status' => 'issued', 'revision' => 1,

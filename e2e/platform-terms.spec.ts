@@ -1,3 +1,4 @@
+import { anniversary } from "../src/utils/billing";
 import { expect, test, type Page } from "@playwright/test";
 import { shop } from "./shop";
 import { capture, platform } from "./platform";
@@ -69,7 +70,10 @@ test("change plan previews excess branches and menu impact, pause and resume pre
   await expect(preview(page)).toContainText(/menu/i);
   await expect(preview(page)).toContainText(old.rate.toFixed(2));
   await capture(page, "downgrade-preview");
+  const immediate = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/change-plan"));
   await submit(page);
+  const body = (await immediate).postDataJSON();
+  for (const field of ["expectedPeriodStart", "expectedPeriodEnd", "expectedEarly"]) expect(body).not.toHaveProperty(field);
   expect(await current()).toMatchObject({ planId: "plan_basic", periodEnd: old.periodEnd });
   expect((await get("/tenants/" + id)).stores).toHaveLength(2);
   await page.getByTestId("action-edit").click();
@@ -95,6 +99,7 @@ test("stale renewal asks for current terms instead of repeating or extending the
   await page.getByTestId("action-renew").click({ timeout: 4000 });
   await page.locator("#termsReason").fill("Agent A");
   const next = await change(path + "/renew", { revision: old.revision, planId: old.planId,
+    expectedEarly: true, expectedPeriodStart: old.periodEnd, expectedPeriodEnd: anniversary(old.periodEnd, old.billingInterval, old.anchorDate),
     rate: old.rate, billingInterval: old.billingInterval, reason: "Agent B" });
   await confirm(page).click();
   await expect(preview(page).getByRole("alert")).toContainText("changed");

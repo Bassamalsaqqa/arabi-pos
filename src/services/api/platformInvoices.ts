@@ -1,6 +1,6 @@
 import type { PlatformInvoice } from "@/types";
 import type { InvoiceChange, InvoiceDetails, InvoiceEvent, InvoiceInput, PlatformMethod } from "@/types/platform";
-import { anniversary, needsInvoiceReview, validDay } from "@/utils/billing";
+import { anniversary, needsInvoiceReview, serviceQuote, validDay } from "@/utils/billing";
 import { readMoney } from "@/utils/numbers";
 import { cloneApiState } from "@/utils/runtime";
 import { storeDay } from "@/utils/storeTime";
@@ -63,14 +63,17 @@ async function createInvoice(input: InvoiceInput) {
   const sub = subscriptions.find(s => s.id === input.subscriptionId && s.tenantId === input.tenantId) ?? invalid("subscriptionId");
   if (tenant?.status !== "active" || !["active", "past_due"].includes(sub.status) || sub.cancelledAt ||
     sub.currency !== "ILS" || !sub.rate || sub.rate < 0) invalid("subscriptionId");
-  if (sub.revision !== input.termsVersion || sub.rate !== input.rate || sub.billingInterval !== input.billingInterval) invalid("termsVersion");
+  if (sub.revision !== input.termsVersion) invalid("termsVersion");
   const plan = planDefinitions.find(p => p.active && p.id === sub.planId && p.currency === "ILS" && p.code === tenant.plan) ?? invalid("planId");
   if (!(input.amount > 0) || readMoney(String(input.amount)) !== input.amount || input.currency !== "ILS") invalid("amount");
   if (!validDay(input.periodStart)) invalid("periodStart");
   if (!validDay(input.periodEnd) || input.periodEnd <= input.periodStart) invalid("periodEnd");
   const today = storeDay();
   if (!validDay(input.dueDate) || input.dueDate < today) invalid("dueDate");
-  if ((input.amount !== sub.rate || anniversary(input.periodStart, input.billingInterval, sub.anchorDate) !== input.periodEnd)
+  const quote = serviceQuote(sub, input.periodStart, input.periodEnd, today);
+  if (sub.legacyManualAccess || !sub.anchorDate || !quote) invalid("servicePeriod");
+  if (quote.rate !== input.rate || quote.billingInterval !== input.billingInterval) invalid("termsVersion");
+  if ((input.amount !== quote.rate || anniversary(input.periodStart, input.billingInterval, quote.anchorDate) !== input.periodEnd)
     && !input.overrideReason?.trim()) invalid("overrideReason");
   const original = input.replacesInvoiceId ? record(input.replacesInvoiceId) : undefined;
   if (original) {

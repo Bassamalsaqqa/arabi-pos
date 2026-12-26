@@ -1,3 +1,4 @@
+import { anniversary } from "../src/utils/billing";
 import { expect, test, type Page } from "@playwright/test";
 import { capture, platform } from "./platform";
 import { shop } from "./shop";
@@ -309,6 +310,7 @@ test("returning to a company reads renewed terms before starting its draft and k
   await page.locator("#billCompany").selectOption(other.id);
   await expect(page.locator("#billAmount")).toHaveValue("99.00");
   const renewed = await change(path + "/renew", { revision: sub.revision, planId: sub.planId,
+    expectedEarly: true, expectedPeriodStart: sub.periodEnd, expectedPeriodEnd: anniversary(sub.periodEnd, sub.billingInterval, sub.anchorDate),
     rate: sub.rate, billingInterval: sub.billingInterval, reason: "Next month" });
   expect(renewed.periodStart).not.toBe(sub.periodStart);
   await page.locator("#billCompany").selectOption(tenant.id);

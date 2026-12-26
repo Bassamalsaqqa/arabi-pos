@@ -22,6 +22,7 @@ use App\Models\SupplierCredit;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\ApprovalService;
+use App\Support\BillingCalendar;
 use App\Support\CashDrawerLedger;
 use App\Support\CheckoutService;
 use App\Support\DrawerReconciliation;
@@ -1237,10 +1238,13 @@ class MysqlConcurrentCheckoutTest extends TestCase
         Auth::forgetGuards();
         $this->withToken($admin->createToken('billing', ['admin.tenants.manage', 'admin.billing.manage'])->plainTextToken);
 
+        $start = BillingCalendar::today();
         // Renewal takes an exclusive tenant lock. Let the owner commit before that lock is acquired.
         $this->postAfterConcurrentCommit(fn () => $this->postJson("/api/v1/admin/tenants/{$sub->tenant_id}/renew", [
             'planId' => $sub->plan_id, 'billingInterval' => 'monthly', 'rate' => $sub->rate,
             'revision' => $sub->revision, 'reason' => 'تجديد اشتراك المتجر',
+            'expectedEarly' => false, 'expectedPeriodStart' => $start->toDateString(),
+            'expectedPeriodEnd' => BillingCalendar::next($start, 'monthly')->toDateString(),
         ], ['Idempotency-Key' => 'renew']), $this->branchPost(self::OWNER_SETTLEMENT.'/confirm', $owner, 'confirm', $confirm),
             fn () => $customer->debtMovements()->count(), 200)
             ->assertOk()->assertJsonPath('data.access.mode', 'full')->assertJsonPath('data.revision', $sub->revision + 1);

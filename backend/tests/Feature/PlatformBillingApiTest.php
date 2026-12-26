@@ -43,19 +43,19 @@ class PlatformBillingApiTest extends TestCase
     {
         $token = $this->adminToken();
         $tenant = $this->createTenant($token, 'basic', 'active');
-        $start = BillingCalendar::today()->startOfMonth();
         $today = BillingCalendar::today();
+        $next = BillingCalendar::next($today, 'monthly');
         $payload = [
             'tenantId' => $tenant['id'], 'amount' => 49, 'rate' => 49, 'currency' => 'ILS',
             'billingInterval' => 'monthly', 'termsVersion' => 1, 'subscriptionId' => PlatformSubscription::sole()->id,
-            'periodStart' => $start->toDateString(), 'periodEnd' => $start->addMonth()->toDateString(),
+            'periodStart' => $today->toDateString(), 'periodEnd' => $next->toDateString(),
             'dueDate' => $today->addWeek()->toDateString(),
         ];
         $post = fn ($key, $path, $body) => $this->withToken($token)->postJson('/api/v1/admin/invoices'.$path, $body, ['Idempotency-Key' => $key]);
         $first = $post('first', '', $payload)->assertCreated()
             ->assertJsonPath('data.invoiceNumber', 'INV-'.$today->year.'-0001')->json('data');
         $post('another', '', $payload)->assertUnprocessable();
-        $second = $post('second', '', [...$payload, 'periodStart' => $payload['periodEnd'], 'periodEnd' => $start->addMonths(2)->toDateString()])
+        $second = $post('second', '', [...$payload, 'periodStart' => $payload['periodEnd'], 'periodEnd' => BillingCalendar::next($next, 'monthly', $today->toDateString())->toDateString()])
             ->assertCreated()->assertJsonPath('data.invoiceNumber', 'INV-'.$today->year.'-0002')->json('data');
         $payment = ['revision' => 1, 'amount' => 49, 'paymentMethod' => 'bank', 'paidAt' => $today->toDateString(), 'paymentReference' => 'Transfer 1'];
         $post('payment', '/'.$first['id'].'/pay', $payment)->assertOk()

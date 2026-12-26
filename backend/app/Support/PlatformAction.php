@@ -67,7 +67,7 @@ final class PlatformAction
         $fields = Arr::only($snapshot, [
             'name', 'nameAr', 'companyCode', 'city', 'contactChanged', 'storeId', 'ownerId', 'role', 'active', 'businessType',
             'minimumPasswordLength', 'trialDurationDays', 'status', 'billingStatus', 'billingInterval',
-            'plan', 'planId', 'rate', 'trialEndsAt', 'currentPeriodStartsAt', 'currentPeriodEndsAt', 'renewsAt', 'graceEndsAt',
+            'plan', 'planId', 'rate', 'anchorDate', 'trialEndsAt', 'currentPeriodStartsAt', 'currentPeriodEndsAt', 'renewsAt', 'graceEndsAt',
             'cancelledAt', 'amount', 'currency', 'invoiceNumber', 'periodStart', 'periodEnd', 'dueDate', 'paidAt',
             'paymentMethod', 'replacesInvoiceId', 'replacementNumber', 'originalNumber', 'monthlyPrice', 'yearlyPrice', 'maxBranches', 'maxUsers',
             'maxProducts', 'onlineMenu', 'sortOrder', 'access', 'interval', 'eventId', 'reasonCode',

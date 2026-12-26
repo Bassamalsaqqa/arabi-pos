@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { InvoiceInput } from "@/types/platform";
+import { anniversary } from "@/utils/billing";
 import { addDays, storeDay } from "@/utils/storeTime";
 import { api } from "@/services/api";
+import { subscriptions } from "@/services/api/mockData";
 
-async function makeTenant(suffix: string) {
+async function makeTenant(suffix: string, status: "active" | "trial" = "active") {
   const res = await api.admin.createTenant({
     name: `Co ${suffix}`,
     companyCode: `co-${suffix}`,
@@ -12,12 +14,59 @@ async function makeTenant(suffix: string) {
     ownerPassword: "owner1",
     branchName: "Main",
     plan: "basic",
-    status: "active",
+    status,
   });
   return res.tenant;
 }
 
 describe("platform billing", () => {
+  it("keeps manual access through a note and rejects a hold or price without renewal", async () => {
+    const tenant = await makeTenant("review-only");
+    const row = subscriptions.find(s => s.tenantId === tenant.id)!;
+    Object.assign(row, { legacyManualAccess: true, billingInterval: null, rate: null, anchorDate: null, currency: null,
+      billableFrom: null, periodStart: "2027-04-01", periodEnd: "2027-05-01",
+      currentPeriodStartsAt: "2027-04-01T07:00:00Z", currentPeriodEndsAt: "2027-05-01T07:00:00Z" });
+    const note = await api.platform.changeSubscription(tenant.id, row.id, { operation: "edit", revision: 1,
+      manualNote: "Call owner", reason: "Review" });
+    expect(note.access).toMatchObject({ mode: "review", endsAt: null });
+    const common = { revision: note.revision, reason: "Check dates first" };
+    await expect(api.platform.changeSubscription(tenant.id, row.id, { ...common, operation: "edit", billingStatus: "overdue" }))
+      .rejects.toMatchObject({ field: "servicePeriod" });
+    const plan = await api.platform.getPlan(row.planId);
+    await expect(api.platform.changeSubscription(tenant.id, row.id, { ...common, operation: "change-plan", planId: plan.id,
+      planRevision: plan.revision, rate: plan.monthlyPrice, billingInterval: "monthly" })).rejects.toMatchObject({ field: "servicePeriod" });
+    expect(await api.platform.getSubscriptionByTenant(tenant.id)).toMatchObject({ revision: note.revision,
+      rate: null, access: { mode: "review", endsAt: null } });
+  });
+
+  it("keeps a prior paid anniversary at its own rate and refuses gaps", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2028-01-31T07:00:00Z"));
+      const tenant = await makeTenant("previous-month");
+      const sub = (await api.platform.getSubscriptionByTenant(tenant.id))!;
+      const plan = await api.platform.getPlan(sub.planId);
+      const terms = { operation: "renew" as const, planId: plan.id, billingInterval: "monthly" as const, reason: "Renew" };
+      const feb = await api.platform.changeSubscription(tenant.id, sub.id, { ...terms, revision: sub.revision, rate: plan.monthlyPrice,
+        planRevision: plan.revision, expectedEarly: true, expectedPeriodStart: "2028-02-29", expectedPeriodEnd: "2028-03-31" });
+      vi.setSystemTime(new Date("2028-04-01T07:00:00Z"));
+      const updated = await api.platform.updatePlan(plan.id, { monthlyPrice: 55, reason: "New price", revision: plan.revision });
+      try {
+        const april = await api.platform.changeSubscription(tenant.id, sub.id, { ...terms, revision: feb.revision, rate: 55,
+          planRevision: updated.revision, expectedEarly: false, expectedPeriodStart: "2028-04-01", expectedPeriodEnd: "2028-05-01" });
+        const bill: InvoiceInput = { tenantId: tenant.id, subscriptionId: sub.id, termsVersion: april.revision, rate: plan.monthlyPrice,
+          amount: plan.monthlyPrice, currency: "ILS", billingInterval: "monthly", dueDate: "2028-04-15",
+          periodStart: feb.periodStart, periodEnd: feb.periodEnd! };
+        await expect(api.platform.createInvoice({ ...bill, rate: 55, amount: 55 })).rejects.toMatchObject({ field: "termsVersion" });
+        await expect(api.platform.createInvoice({ ...bill, periodStart: "2028-03-31", periodEnd: "2028-04-01", overrideReason: "Gap" }))
+          .rejects.toMatchObject({ field: "servicePeriod" });
+        expect((await api.platform.createInvoice(bill)).rate).toBe(plan.monthlyPrice);
+      } finally {
+        await api.platform.updatePlan(plan.id, { monthlyPrice: plan.monthlyPrice, reason: "Restore", revision: updated.revision });
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
   it("creating a tenant creates a subscription and audit log", async () => {
     const t = await makeTenant(`s1-${Date.now()}`);
     const sub = await api.platform.getSubscriptionByTenant(t.id);
@@ -58,6 +107,8 @@ describe("platform billing", () => {
     const plan = await api.platform.getPlan(before.planId);
     const payload = {
       operation: "renew" as const, planId: before.planId, planRevision: plan.revision,
+      expectedEarly: true, expectedPeriodStart: before.periodEnd!,
+      expectedPeriodEnd: anniversary(before.periodEnd!, before.billingInterval!, before.anchorDate),
       rate: before.rate!, billingInterval: before.billingInterval!, revision: before.revision, reason: "Early renewal",
     };
     const change = () => api.platform.changeSubscription(tenant.id, before.id, payload);
@@ -65,6 +116,30 @@ describe("platform billing", () => {
     expect(next.periodStart).toBe(before.periodEnd);
     expect(next.anchorDate).toBe(before.anchorDate);
     await expect(change()).rejects.toMatchObject({ field: "revision" });
+  });
+
+  it("rejects ignored dates and missing renewal reviews, then protects the start of paid service", async () => {
+    const tenant = await makeTenant("trial-" + Date.now(), "trial");
+    const sub = (await api.platform.getSubscriptionByTenant(tenant.id))!;
+    const plan = await api.platform.getPlan(sub.planId);
+    const terms = { planId: plan.id, planRevision: plan.revision, rate: plan.monthlyPrice, billingInterval: "monthly" as const,
+      revision: sub.revision, reason: "Confirm service" };
+    const start = storeDay();
+    const reviewed = { expectedPeriodStart: start, expectedPeriodEnd: anniversary(start, "monthly"), expectedEarly: false };
+    // @ts-expect-error An immediate plan command must reject renewal fields even for untyped callers.
+    await expect(api.platform.changeSubscription(tenant.id, sub.id, { operation: "change-plan", ...terms, ...reviewed }))
+      .rejects.toMatchObject({ field: "expectedPeriodStart" });
+    // @ts-expect-error A renewal without its review must also fail at runtime.
+    await expect(api.platform.changeSubscription(tenant.id, sub.id, { operation: "renew", ...terms }))
+      .rejects.toMatchObject({ field: "expectedPeriodStart" });
+    const confirmed = await api.platform.changeSubscription(tenant.id, sub.id, { operation: "renew", ...terms, ...reviewed });
+    const bill: InvoiceInput = { tenantId: tenant.id, subscriptionId: sub.id, termsVersion: confirmed.revision,
+      rate: terms.rate, amount: terms.rate, currency: "ILS", billingInterval: "monthly", dueDate: start,
+      periodStart: start, periodEnd: reviewed.expectedPeriodEnd };
+    await expect(api.platform.createInvoice({ ...bill, periodStart: addDays(start, -1), overrideReason: "Include trial day" }))
+      .rejects.toMatchObject({ field: "servicePeriod" });
+    expect(await api.platform.listInvoices(tenant.id)).toHaveLength(0);
+    await api.platform.createInvoice(bill);
   });
 
   it("keeps the agreed price through plan edits, pauses and reactivation", async () => {
@@ -79,6 +154,8 @@ describe("platform billing", () => {
       expect(resumed.rate).toBe(sub.rate);
       expect(resumed.periodEnd).toBe(sub.periodEnd);
       await expect(api.platform.changeSubscription(tenant.id, sub.id, { operation: "renew", revision: resumed.revision, reason: "New terms",
+        expectedEarly: true, expectedPeriodStart: resumed.periodEnd!,
+        expectedPeriodEnd: anniversary(resumed.periodEnd!, "monthly", resumed.anchorDate),
         planId: plan.id, planRevision: changed.revision, billingInterval: "monthly", rate: changed.monthlyPrice })).rejects.toMatchObject({ field: "planId" });
     } finally {
       await api.platform.updatePlan(plan.id, { monthlyPrice: plan.monthlyPrice, reason: "Restore tariff", revision: changed.revision });

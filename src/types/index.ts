@@ -1274,7 +1274,18 @@ export interface PlanDefinition {
   sortOrder: number;
 }
 
+export interface PaidPeriod {
+  anchorDate: string | null;
+  periodStart: string;
+  periodEnd: string;
+  billingInterval: "monthly" | "yearly";
+  rate: number;
+}
+
 export interface Subscription {
+  /** Only the individual subscription response includes invoice date evidence. */
+  billableFrom?: string | null;
+  priorPeriods?: PaidPeriod[];
   id: ID;
   revision: number;
   billingInterval: "monthly" | "yearly" | null;

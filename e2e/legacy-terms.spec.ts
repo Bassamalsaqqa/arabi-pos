@@ -38,11 +38,29 @@ for (const locale of ["ar", "en"] as const) {
     markConvertedShop(baseURL, tenant.id, tenant.companyCode, original.id, tomorrow);
     expect(await current()).toMatchObject({ periodEnd: tomorrow, access: { mode: "review", endsAt: null } });
     await page.goto("/admin/tenants?tenant=" + tenant.id + "&tab=subscription");
-    await page.getByTestId("action-renew").click();
     const preview = page.getByTestId("terms-preview");
+    const confirm = page.getByTestId("confirm-terms");
+    const renew = ar ? "تجديد الاشتراك" : "Renew subscription";
+    await page.getByTestId("action-edit").click();
+    await page.locator("#termsReason").fill(ar ? "مراجعة الحساب" : "Review account");
+    for (const value of ["due", "overdue"]) {
+      await page.locator("#collectionState").selectOption(value);
+      await expect(preview.getByRole("alert")).toContainText(ar ? "البيع والقائمة" : "Sales and the menu");
+      await expect(preview.getByRole("alert")).toContainText(renew);
+      await expect(confirm).toBeDisabled();
+    }
+    await page.locator("#collectionState").selectOption("ok");
+    await page.locator("#termsNote").fill(ar ? "اتصل بالمالك" : "Call owner");
+    await expect(preview.getByRole("alert")).toHaveCount(0);
+    await confirm.click();
+    await expect(preview).toHaveCount(0);
+    expect(await current()).toMatchObject({ revision: 2, access: { mode: "review", endsAt: null } });
+    await page.getByTestId("action-change-plan").click();
+    await expect(preview.getByRole("alert")).toContainText(ar ? "البيع والقائمة" : "Sales and the menu");
+    await expect(confirm).toBeDisabled();
+    await preview.getByRole("button", { name: renew, exact: true }).click();
     await expect(preview).toContainText(ar ? "فور التأكيد" : "On confirmation");
     await page.locator("#termsReason").fill(ar ? "تأكيد التجديد" : "Confirm renewal");
-    const confirm = page.getByTestId("confirm-terms");
     await expect(confirm).toBeEnabled();
     const sent = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/tenants/" + tenant.id + "/renew"));
     await confirm.click();
@@ -51,6 +69,39 @@ for (const locale of ["ar", "en"] as const) {
     await expect(preview).toHaveCount(0);
     expect(await current()).toMatchObject({ periodStart: today, periodEnd: payload.expectedPeriodEnd, access: { mode: "full" } });
     expect(await get("/invoices?tenantId=" + tenant.id)).toHaveLength(0);
+  });
+
+  test("automatic dates stay out of the invoice after renewal · " + locale, async ({ page, request, baseURL }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize({ width: ar ? 390 : 1280, height: 844 });
+    const { tenant } = await shop(request, "blank");
+    const { get } = await platform(page, request, "/tenants", locale);
+    const sub = await get("/tenants/" + tenant.id + "/subscription");
+    markConvertedShop(baseURL, tenant.id, tenant.companyCode, sub.id, "2020-05-01");
+    const url = "/admin/invoices?new=1&tenant=" + tenant.id;
+    await page.goto(url);
+    await expect(page.getByTestId("unbillable")).toContainText(ar ? "تجديد الاشتراك" : "Renew subscription");
+    await expect(page.locator("#serviceStart")).toHaveCount(0);
+    await page.getByRole("link", { name: ar ? "إدارة الاشتراك" : "Manage subscription", exact: true }).click();
+    await page.getByTestId("action-renew").click();
+    await page.locator("#termsReason").fill(ar ? "تأكيد تاريخ البدء" : "Confirm start");
+    await page.getByTestId("confirm-terms").click();
+    await expect(page.getByTestId("terms-preview")).toHaveCount(0);
+    const paid = await get("/tenants/" + tenant.id + "/subscription");
+    await page.goto(url);
+    const start = page.locator("#serviceStart");
+    await expect(start).toHaveValue(paid.periodStart);
+    await page.locator("#dueDate").fill(paid.periodStart);
+    await start.fill("2020-04-01");
+    await page.locator("#serviceEnd").fill("2020-05-01");
+    await expect(page.getByTestId("issue-bill").getByRole("alert")).toContainText(ar ? "الخدمة المدفوعة" : "paid service");
+    await expect(page.getByTestId("confirm-issue")).toBeDisabled();
+    expect(await get("/invoices?tenantId=" + tenant.id)).toHaveLength(0);
+    await start.fill(paid.periodStart);
+    await page.locator("#serviceEnd").fill(paid.periodEnd);
+    await page.getByTestId("confirm-issue").click();
+    await expect(page.getByTestId("bill-details")).toBeVisible();
+    expect(await get("/invoices?tenantId=" + tenant.id)).toHaveLength(1);
   });
 
   test("retiring an assigned plan requires acknowledging the risk to sales · " + locale, async ({ page, request, baseURL }) => {

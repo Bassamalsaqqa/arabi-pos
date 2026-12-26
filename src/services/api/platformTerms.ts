@@ -15,9 +15,10 @@ function collectionStatus(value: DemoSubscription) {
 }
 
 function present(value: DemoSubscription): Subscription {
-  const { pausedFrom: _, ...sub } = value;
+  const { pausedFrom: _, legacyManualAccess, ...sub } = value;
   const tenant = tenants.find(t => t.id === sub.tenantId);
   const serverTime = new Date().toISOString();
+  sub.priorPeriods = sub.priorPeriods?.filter(p => sub.billableFrom && p.periodEnd <= sub.billableFrom).map(p => ({ ...p })) ?? [];
   const access = (mode: SubscriptionAccess["mode"], reason: SubscriptionAccess["reason"]): Subscription => ({
     ...sub, collectionStatus: collectionStatus(value), access: { mode, reason, serverTime, endsAt: sub.currentPeriodEndsAt, graceEndsAt: sub.graceEndsAt ?? null },
   });
@@ -25,6 +26,16 @@ function present(value: DemoSubscription): Subscription {
   if (sub.status === "cancelled") return access("restricted", "cancelled");
   if (sub.status === "suspended" || sub.billingStatus === "paused") return access("restricted", "paused");
   if (!sub.periodEnd) return access("restricted", "missing_subscription");
+  if (legacyManualAccess && tenant?.status === "active" && sub.status === "active" && sub.billingStatus === "ok"
+    && (!sub.trialEndsAt || (Date.parse(sub.trialEndsAt) < Date.parse(serverTime)
+      && Date.parse(sub.trialEndsAt) < Date.parse(sub.currentPeriodEndsAt)))
+    && !sub.cancelledAt && !sub.graceDate && !sub.billingInterval && sub.rate == null && !sub.currency && !sub.anchorDate
+    && planDefinitions.some(p => p.id === sub.planId && p.active && p.code === tenant.plan && p.code !== "trial")) {
+    const result = access("review", "legacy_terms");
+    result.access.endsAt = null;
+    result.billableFrom = null;
+    return result;
+  }
   const trial = sub.status === "trialing";
   if (sub.status === "expired" || sub.periodEnd <= storeDay()) {
     if (sub.status !== "expired" && sub.graceDate && sub.graceDate > storeDay()) return access("grace", "grace");
@@ -45,6 +56,7 @@ export function createInitialSubscription(tenantId: string, code: TenantPlan, st
   const row: DemoSubscription = {
     id: "sub_" + tenantId, tenantId, planId: plan.id, rate, currency: "ILS", revision: 1, billingInterval: interval,
     periodStart: start, anchorDate: start, periodEnd: end, graceDate: null,
+    billableFrom: !trial && rate > 0 ? start : null,
     status: trial ? "trialing" : "active", billingStatus: "ok", startsAt: new Date().toISOString(),
     currentPeriodStartsAt: timestamp(start), currentPeriodEndsAt: timestamp(end),
     trialEndsAt: trial ? timestamp(end) : undefined, renewsAt: timestamp(end),
@@ -69,17 +81,23 @@ async function changeSubscription(tenantId: string, id: string | undefined, chan
   if (tenant.status === "suspended" || (sub.status === "cancelled" && operation !== "renew")
     || (sub.status !== "cancelled" && (sub.status === "suspended" || sub.billingStatus === "paused") && !["resume", "cancel"].includes(operation))) invalid("status");
   const before = present(sub);
+  if (sub.legacyManualAccess && (change.operation === "change-plan" || (change.operation === "edit"
+    && (change.graceEndsAt || change.billingStatus === "due" || change.billingStatus === "overdue")))) invalid("servicePeriod");
   switch (change.operation) {
     case "renew":
     case "change-plan": {
       const plan = planDefinitions.find(p => p.id === change.planId && p.active) ?? invalid("planId");
       if (plan.revision !== change.planRevision) invalid("planRevision");
       if (planRate(plan, change.billingInterval) !== change.rate) invalid("rate");
-      if (operation === "renew") {
+      let effective = storeDay();
+      if (change.operation === "renew") {
         const { early, start, end } = renewal(before, change.billingInterval);
-        if (change.expectedPeriodStart && (start !== change.expectedPeriodStart || end !== change.expectedPeriodEnd || early !== change.expectedEarly)) invalid("expectedPeriodStart");
+        if (start !== change.expectedPeriodStart || end !== change.expectedPeriodEnd || early !== change.expectedEarly) invalid("expectedPeriodStart");
         if (early && (change.planId !== sub.planId || sub.rate !== change.rate || change.billingInterval !== sub.billingInterval)) invalid("planId");
+        effective = start;
         if (!early || !sub.anchorDate) sub.anchorDate = start;
+        sub.legacyManualAccess = false;
+        sub.billableFrom = change.rate > 0 ? (early && sub.billableFrom ? sub.billableFrom : start) : null;
         Object.assign(sub, {
           status: "active", billingStatus: collectionStatus(sub), periodStart: start, periodEnd: end,
           currentPeriodStartsAt: timestamp(start), currentPeriodEndsAt: timestamp(end), renewsAt: timestamp(end),
@@ -87,6 +105,17 @@ async function changeSubscription(tenantId: string, id: string | undefined, chan
         });
         tenant.status = "active";
         keepLongerGrace(sub, end);
+      } else {
+        if ("expectedPeriodStart" in change || "expectedPeriodEnd" in change || "expectedEarly" in change) invalid("expectedPeriodStart");
+        if (before.planId !== plan.id || before.billingInterval !== change.billingInterval || before.rate !== change.rate) {
+          sub.billableFrom = sub.anchorDate && change.rate > 0 && ["active", "past_due"].includes(sub.status) ? effective : null;
+        }
+      }
+      if (before.planId !== plan.id) sub.priorPeriods = [];
+      else if (before.billableFrom && before.periodStart >= before.billableFrom && before.periodEnd && before.periodEnd <= effective
+        && before.rate && before.billingInterval && ["active", "past_due"].includes(before.status)) {
+        sub.priorPeriods = [...(sub.priorPeriods ?? []), { periodStart: before.periodStart, periodEnd: before.periodEnd,
+          billingInterval: before.billingInterval, rate: before.rate, anchorDate: before.anchorDate }];
       }
       sub.rate = change.rate;
       sub.billingInterval = change.billingInterval;
@@ -99,6 +128,7 @@ async function changeSubscription(tenantId: string, id: string | undefined, chan
     case "extend": {
       const end = change.currentPeriodEndsAt;
       if (!validDay(end) || !sub.periodEnd || end <= sub.periodEnd || end <= storeDay()) invalid("currentPeriodEndsAt");
+      sub.legacyManualAccess = false;
       sub.currentPeriodEndsAt = sub.renewsAt = timestamp(end);
       sub.periodEnd = end;
       if (sub.status === "trialing") sub.trialEndsAt = timestamp(end);
@@ -107,6 +137,7 @@ async function changeSubscription(tenantId: string, id: string | undefined, chan
       break;
     }
     case "cancel":
+      sub.legacyManualAccess = false;
       sub.pausedFrom ??= { status: sub.status, billingStatus: collectionStatus(sub) };
       sub.status = "cancelled";
       sub.cancelledAt = new Date().toISOString();

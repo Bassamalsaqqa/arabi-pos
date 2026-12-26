@@ -61,7 +61,7 @@ export async function mockOverview(): Promise<PlatformOverview> {
     }
     if (reasons.size) attention.push({ tenantId: tenant.id, name: tenant.name, nameAr: tenant.nameAr,
       companyCode: tenant.companyCode ?? "", reasons: [...reasons], access: sub?.access.mode ?? "review",
-      deadline: sub?.access.mode === "grace" ? sub.graceDate : sub?.periodEnd, oldestDue: due[0]?.dueDate, overdue: sum(due) });
+      deadline: sub?.access.mode === "grace" ? sub.graceDate : sub?.access.endsAt ? sub.periodEnd : null, oldestDue: due[0]?.dueDate, overdue: sum(due) });
   }
   attention.sort((a, b) => (a.oldestDue || a.deadline || "9999").localeCompare(b.oldestDue || b.deadline || "9999"));
   return {

@@ -52,5 +52,16 @@ export function needsInvoiceReview(row: PlatformInvoice) {
 
 export function invoiceAllowed(tenant: Tenant, terms: Subscription | null, plan?: PlanDefinition) {
   return currentTerms(tenant, terms, plan) && !!plan?.active && plan.currency === "ILS" && tenant.status === "active" &&
-    !!terms && ["active", "past_due"].includes(terms.status) && !terms.cancelledAt && terms.rate != null && terms.rate > 0;
+    !!terms?.billableFrom && validDay(terms.billableFrom) && ["active", "past_due"].includes(terms.status) && !terms.cancelledAt && terms.rate != null && terms.rate > 0;
+}
+
+/** Use only a whole documented prior period before the current paid-service boundary. */
+export function serviceQuote(sub: Pick<Subscription, "billableFrom" | "priorPeriods" | "billingInterval" | "rate" | "anchorDate" | "periodEnd"> | null,
+  start: string, end?: string, today = storeDay()) {
+  if (!sub?.billableFrom || !validDay(sub.billableFrom) || !validDay(start) || !sub.billingInterval || !sub.rate) return;
+  if (start >= sub.billableFrom) {
+    if (sub.periodEnd && sub.periodEnd < today && start < today && end && end > sub.periodEnd) return;
+    return { rate: sub.rate, billingInterval: sub.billingInterval, anchorDate: sub.anchorDate, periodEnd: undefined };
+  }
+  return sub.priorPeriods?.find(p => p.periodStart === start && (end === undefined || p.periodEnd === end));
 }

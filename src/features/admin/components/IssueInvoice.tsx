@@ -11,7 +11,7 @@ import { useRecordParam } from "@/hooks/useRecordParam";
 import { api } from "@/services/api";
 import type { PlanDefinition, Subscription, Tenant } from "@/types";
 import type { InvoiceDetails } from "@/types/platform";
-import { anniversary, invoiceAllowed, validDay } from "@/utils/billing";
+import { anniversary, invoiceAllowed, serviceQuote, validDay } from "@/utils/billing";
 import { readMoney } from "@/utils/numbers";
 import { storeDay } from "@/utils/storeTime";
 import { companiesQuery, invoiceQuery, plansQuery, subscriptionQuery, useAdminWrite } from "../queries";
@@ -108,19 +108,25 @@ function InvoiceDraft({ snapshot, lock, reload, reloading }: {
   const navigate = useNavigate();
   const client = useQueryClient();
   const { tenant, plan, sub, original } = snapshot;
-  const interval = sub?.billingInterval;
-  const rate = sub?.rate;
   const today = storeDay(undefined, sub?.access.serverTime);
-  const [start, setStart] = useState(original?.periodStart ?? sub?.periodStart ?? "");
-  const [end, setEnd] = useState(original?.periodEnd ?? sub?.periodEnd ?? "");
+  const from = sub?.billableFrom;
+  const suggested = from && sub ? (from > sub.periodStart ? from : sub.periodStart) : "";
+  const [start, setStart] = useState(original?.periodStart ?? suggested);
+  const [end, setEnd] = useState(original?.periodEnd ?? (sub?.periodEnd && suggested && sub.periodEnd > suggested ? sub.periodEnd : ""));
   const [due, setDue] = useState("");
-  const [value, setValue] = useState((original?.amount ?? rate)?.toFixed(2) ?? "");
+  const quote = serviceQuote(sub, start, end, today);
+  const interval = quote?.billingInterval;
+  const rate = quote?.rate;
+  const [entered, setValue] = useState(original?.amount.toFixed(2));
+  const value = entered ?? rate?.toFixed(2) ?? "";
   const [override, setOverride] = useState("");
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const price = readMoney(value);
   const datesValid = validDay(start) && validDay(end) && end > start;
-  const different = (price != null && price !== rate) || (datesValid && interval && end !== anniversary(start, interval, sub?.anchorDate));
+  const unsupported = validDay(start) && !quote;
+  const different = quote && ((price != null && price !== rate)
+    || (datesValid && end !== anniversary(start, quote.billingInterval, quote.anchorDate)));
   const save = useAdminWrite(() => api.platform.createInvoice({
     tenantId: tenant.id, subscriptionId: sub!.id, termsVersion: sub!.revision, currency: "ILS",
     billingInterval: interval!, rate: rate!, amount: price!, periodStart: start, periodEnd: end, dueDate: due,
@@ -131,7 +137,7 @@ function InvoiceDraft({ snapshot, lock, reload, reloading }: {
     navigate("/admin/invoices?invoice=" + bill.id + "&tenant=" + tenant.id, { replace: true });
   });
 
-  const stale = ["termsVersion", "rate", "planId", "subscriptionId", "revision", "invoiceId"].includes(failedField(save.error) ?? "");
+  const stale = ["servicePeriod", "termsVersion", "rate", "planId", "subscriptionId", "revision", "invoiceId"].includes(failedField(save.error) ?? "");
   const locked = save.isPending || save.interrupted || reloading || stale;
   useEffect(() => {
     lock(locked);
@@ -139,32 +145,40 @@ function InvoiceDraft({ snapshot, lock, reload, reloading }: {
   }, [lock, locked]);
 
   if (original && !["issued", "overdue"].includes(original.status)) return <p role="alert">{text("pastInvoice")}</p>;
-  if (!invoiceAllowed(tenant, sub, plan) || !interval || !sub) return <div className="max-w-xl space-y-4">
-    <p data-testid="unbillable" role="status">{text("unbillable")}</p>
+  if (!invoiceAllowed(tenant, sub, plan) || !sub || !from) return <div className="max-w-xl space-y-4">
+    <p data-testid="unbillable" role="status">{text(sub && !from && sub.rate !== 0 && (sub.status === "active" || sub.status === "past_due")
+      ? "renewBeforeBilling" : "unbillable")}</p>
     <Button asChild variant="outline"><Link to={`/admin/tenants?tenant=${tenant.id}&tab=subscription`}>{text("manageTerms")}</Link></Button>
   </div>;
 
-  const ready = !save.isPending && !reloading && !stale && datesValid && validDay(due) && due >= today &&
+  const ready = !save.isPending && !reloading && !stale && !!quote && datesValid && validDay(due) && due >= today &&
     price != null && price > 0 && (!different || !!override.trim()) && (!original || !!reason.trim());
   return <form data-testid="issue-bill" className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(19rem,1fr)]"
     onSubmit={e => { e.preventDefault(); if (ready) save.mutate(); }}>
     <fieldset disabled={locked} className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b pb-4 text-sm">
-        <div><bdi className="font-semibold">{name(plan)}</bdi> · {text(interval)}</div>
-        <div className="text-muted-foreground">{text("confirmedRate")} · <bdi className="num font-semibold text-foreground">{amount(rate)}</bdi></div>
+        <div><bdi className="font-semibold">{name(plan)}</bdi>{interval && " · " + text(interval)}</div>
+        {quote && <div className="text-muted-foreground">{text(quote.periodEnd ? "priorPeriod" : "confirmedRate")} · <bdi className="num font-semibold text-foreground">{amount(rate)}</bdi></div>}
       </div>
+      {unsupported && <p role="alert" className="text-sm font-medium text-destructive">{text("paidServiceOnly")}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="serviceStart" type="date" label={text("periodFrom")} required value={start}
+          min={sub.priorPeriods?.length ? undefined : from} aria-invalid={unsupported}
+          hint={<>{text("paidFrom")} · <bdi>{day(from)}</bdi></>}
           onChange={event => {
             const next = event.target.value;
-            if (end === anniversary(start, interval, sub.anchorDate)) setEnd(anniversary(next, interval, sub.anchorDate));
+            const offer = serviceQuote(sub, next, undefined, today);
+            if (offer?.periodEnd) setEnd(offer.periodEnd);
+            else if (offer && (!quote || quote.periodEnd || end === anniversary(start, quote.billingInterval, quote.anchorDate))) {
+              setEnd(anniversary(next, offer.billingInterval, offer.anchorDate));
+            }
             setStart(next);
           }} />
         <Field id="serviceEnd" type="date" label={text("periodUntil")} required value={end} aria-invalid={!!end && !datesValid}
           hint={text(end && start && !datesValid ? "badPeriod" : "serviceHint")} onChange={e => setEnd(e.target.value)} />
         <div className="grid min-w-0 content-start gap-1.5">
           <Label htmlFor="billAmount">{text("billAmount")}</Label>
-          <AmountInput id="billAmount" required value={value} onValueChange={setValue} aria-invalid={price === 0} />
+          <AmountInput id="billAmount" required disabled={!quote} value={value} onValueChange={setValue} aria-invalid={price === 0} />
         </div>
         <Field id="dueDate" type="date" label={text("dueDate")} required value={due} min={today}
           hint={text(due && due < today ? "duePast" : "chargeHint")} onChange={e => setDue(e.target.value)} />
@@ -187,11 +201,11 @@ function InvoiceDraft({ snapshot, lock, reload, reloading }: {
         <Pair label={text("dueDate")}>{day(due)}</Pair>
       </dl>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-        {text("paymentDue")}<bdi className="num text-2xl font-bold">{amount(price)}</bdi>
+        {text("paymentDue")}<bdi className="num text-2xl font-bold">{amount(quote ? price : null)}</bdi>
       </div>
       <p className="text-sm text-muted-foreground">{text(original ? "replaceImpact" : "activationNoBilling")}</p>
       <SaveError error={save.error} reload={stale && !reloading ? reload : undefined}
-        labels={{ termsVersion: "reviewPlan", subscriptionId: "reviewPlan", invoiceId: "pastInvoice", revision: "pastInvoice",
+        labels={{ servicePeriod: "paidServiceOnly", termsVersion: "reviewPlan", subscriptionId: "reviewPlan", invoiceId: "pastInvoice", revision: "pastInvoice",
           periodStart: "periodOverlap", periodEnd: "badPeriod", dueDate: "duePast", overrideReason: "overrideReason" }} />
       <Button data-testid="confirm-issue" type="submit" className="w-full" disabled={!ready}>
         {save.interrupted ? t("common.retry") : text(original ? "confirmReplace" : "newInvoice")}
