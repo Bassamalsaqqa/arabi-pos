@@ -122,7 +122,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       // A fresh validation refusal is safe to correct. A lost reply, a prior
       // terminal payout or any later retry must survive until reconciled.
       if (!unconfirmedPost && cause instanceof ApiError && cause.status === 422
-        && !cause.fields?.idempotencyKey && !cause.fields?.reconciled) tender.rejectReversal();
+        && !cause.fields?.idempotencyKey && !cause.fields?.reconciled && !cause.fields?.competingVoid) tender.rejectReversal();
       setUnconfirmedPost(runtimeConfig.apiMode === "remote" && !rejected ? command : undefined);
       if (cause instanceof ApiError && cause.fields?.restock) {
         if (command.proof?.terminalConfirmed || unconfirmedPost) setError(t("cardReturn.elsewhere"));
@@ -174,6 +174,18 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const busy = submit.isPending || direct.isPending;
   const close = () => { if (!busy) onClose(); };
   const retry = unconfirmedPost ? () => submit.mutate(unconfirmedPost) : undefined;
+  if (forVoid && submit.error instanceof ApiError && submit.error.fields?.competingVoid) {
+    return <Dialog open onOpenChange={open => !open && close()}>
+      <DialogContent>
+        <DialogHeader className="pe-6">
+          <DialogTitle>{t("orders.void")} · <bdi>{order?.receiptNumber}</bdi></DialogTitle>
+          <DialogDescription role="alert" className="text-base font-semibold text-warning">{t("tender.voidedElsewhere")}</DialogDescription>
+        </DialogHeader>
+        <p>{t("tender.voidReview")}</p>
+        <Button onClick={close}>{t("common.close")}</Button>
+      </DialogContent>
+    </Dialog>;
+  }
   if (unconfirmedPost && !approval && order) {
     const amount = unconfirmedPost.action === "pos.refund" ? unconfirmedPost.quote.amountCents / 100 : order.total;
     return <Dialog open onOpenChange={open => !open && close()}>

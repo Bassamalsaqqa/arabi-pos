@@ -9,6 +9,7 @@ import { QueryState } from "@/components/QueryState";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import { manualLabels } from "../movements";
 import { deviceTickets } from "@/services/deviceTickets";
 
@@ -45,14 +46,22 @@ export function DeviceReview({ storeId, onClose, onDone }: {
       ticket.beginReview();
       const id = match.resolutionId ?? (await api.cashSessions.resolveTicket({
         ...ticket.identity, status: review.match.status, review: review.match.review, verified: true, reason: reason.trim(),
+        ...(review.match.status === "voided_elsewhere" && { cashVerified: verified }),
         observed: tenders.map(p => ({ method: p.method, amount: p.tenderedAmount ?? p.amount })),
       })).resolutionId;
       ticket.finish(id);
     },
     onSuccess: onDone,
+    onError: cause => {
+      if (review?.ticket.identity.kind === "void" && cause instanceof ApiError && cause.fields?.status) {
+        setVerified(false);
+        void check.refetch();
+      }
+    },
   });
   const match = review && review.match.status !== "active" ? review.match : undefined;
   const already = !!match?.resolutionId;
+  const competing = match?.status === "voided_elsewhere";
   const movement = review?.ticket.identity.movementType;
   const hold = review?.ticket.identity.kind === "hold";
   const payment = !!review?.ticket.identity.subjectId;
@@ -62,14 +71,16 @@ export function DeviceReview({ storeId, onClose, onDone }: {
     <DialogContent className="max-h-[94dvh] overflow-y-auto">
       <DialogHeader className="pe-6">
         <DialogTitle>{t(movement ? "drawer.reviewMove" : "drawer.review")}</DialogTitle>
-        <DialogDescription>{t(movement ? "drawer.moveHint" : "drawer.reviewHint")}</DialogDescription>
+        {competing
+          ? <DialogDescription role="alert" className="text-base font-semibold text-warning">{t("tender.voidedElsewhere")}</DialogDescription>
+          : <DialogDescription>{t(movement ? "drawer.moveHint" : "drawer.reviewHint")}</DialogDescription>}
       </DialogHeader>
       {!check.isSuccess ? <QueryState query={check} /> : !match ? <p>{t("drawer.reviewActive")}</p>
         : match.cardReturnId ? <p role="status">{t("cardReturn.pending")}</p> : match.returnClaimId ? <p role="status">{t("collection.pending")}</p> : <>
         <section className="space-y-2">
           <div className="text-sm"><bdi>{match.cashier}</bdi>{match.register && <> · <bdi>{match.register}</bdi></>}</div>
           <div className="flex flex-wrap justify-between gap-2 text-base font-bold">
-            {t(movement ? (match.status === "posted" ? "drawer.moveFound" : already ? "drawer.moveReconciled" : "drawer.moveMissing") : payment ? (match.status === "posted" ? "tender.recorded" : "tender.missing") : match.status === "posted" ? "drawer.reviewPosted" : match.status === "held" ? "drawer.reviewHeld" : "drawer.reviewMissing")}
+            {t(competing ? "orders.void" : movement ? (match.status === "posted" ? "drawer.moveFound" : already ? "drawer.moveReconciled" : "drawer.moveMissing") : payment ? (match.status === "posted" ? "tender.recorded" : "tender.missing") : match.status === "posted" ? "drawer.reviewPosted" : match.status === "held" ? "drawer.reviewHeld" : "drawer.reviewMissing")}
             {match.number && <bdi>{match.number}</bdi>}
             {match.total != null && <bdi className="num">{money(match.total)}</bdi>}
           </div>
@@ -95,7 +106,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           <label className="flex min-h-11 cursor-pointer items-start gap-3 leading-6">
             <Checkbox checked={verified} disabled={disabled} className="mt-1 size-5"
               onCheckedChange={value => setVerified(value === true)} />
-            {t(movement ? "drawer.moveChecked" : receiptReversal ? "tender.noPayout" : payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
+            {t(competing ? "tender.voidChecked" : movement ? "drawer.moveChecked" : receiptReversal ? "tender.noPayout" : payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
           </label>
         </>}
       </>}

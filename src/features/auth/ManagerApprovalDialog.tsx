@@ -74,6 +74,10 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
         props.onApproved(grant);
       }
     } catch (cause) {
+      if (props.action === "settle" && cause instanceof ApiError && cause.fields?.competingVoid) {
+        onClose(); // The drawer will inspect the saved request again before offering any action.
+        return;
+      }
       if (props.action !== "settle" && cause instanceof ApiError && cause.fields?.review && props.onReviewChanged) {
         props.onReviewChanged();
         return;

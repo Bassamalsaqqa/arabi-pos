@@ -48,7 +48,9 @@ function Payment({ scope, record, review }: { scope: string; record: SavedTender
   });
   const match = check.data?.match;
   const posted = match?.status === "posted";
-  const mismatch = posted && (match.total == null || Math.round(match.total * 100) !== parts.reduce((sum,p) => sum + Math.round(p.amount * 100), 0));
+  const competing = match?.status === "voided_elsewhere";
+  const mismatch = (posted || competing) && (match.total == null || Math.round(match.total * 100) !== parts.reduce((sum,p) => sum + Math.round(p.amount * 100), 0))
+    || competing && (identity.kind !== "void" || match.documentId !== identity.subjectId || parts.some(p => p.method !== "cash"));
   const reference = (operation.body as { terminalReference?: string }).terminalReference;
   const cards = (operation.body as { terminalReturns?: import("@/types/cardReturns").TerminalReturn[] }).terminalReturns;
   const incomplete = !!cards?.length && !(operation.body as { terminalConfirmed?: boolean }).terminalConfirmed;
@@ -67,6 +69,7 @@ function Payment({ scope, record, review }: { scope: string; record: SavedTender
   return <section data-testid="saved-tender" className="mb-4 space-y-3 rounded-xl border border-primary/50 bg-card p-4">
     <div className="flex gap-2 font-semibold"><ReceiptText className="size-5" />{t("tender.interrupted")}</div>
     <p className="whitespace-pre-line break-words text-lg font-semibold">{summary}</p>
+    {competing && <p role="alert" className="font-semibold text-warning">{t("tender.voidedElsewhere")}</p>}
     {check.isError ? <QueryState query={check} /> : !match || check.isFetching ? <p role="status">{t("tender.check")}</p>
       : mismatch ? <p role="alert">{t("tender.conflict")}</p>
       : match.resolutionId ? <>
@@ -75,7 +78,11 @@ function Payment({ scope, record, review }: { scope: string; record: SavedTender
           {match.number && <bdi className="font-semibold">{match.number}</bdi>}
         </p>
         <Button onClick={finish}>{t("tender.close")}</Button>
-      </> : incomplete ? <p role="alert">{t("cardReturn.hint")}</p> : <>
+      </> : competing ? (
+        review && !match.cardReturnId && !match.returnClaimId
+          ? <Button className="h-auto min-h-11 whitespace-normal" onClick={review}>{t("drawer.review")}</Button>
+          : <p>{t("tender.voidReview")}</p>
+      ) : incomplete ? <p role="alert">{t("cardReturn.hint")}</p> : <>
         <p>{t("tender.missing")} {t(guide)}</p>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           {!bookOnly && <Button size="lg" className="h-auto min-h-11 whitespace-normal" onClick={() => setApprove(true)}>
@@ -84,7 +91,7 @@ function Payment({ scope, record, review }: { scope: string; record: SavedTender
           {review && !match.returnClaimId && !match.cardReturnId && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={review}>{t("drawer.review")}</Button>}
         </div>
       </>}
-    {approve && match && !match.resolutionId && <ManagerApprovalDialog action="settle" operation={operation}
+    {approve && match?.status === "unposted" && !match.resolutionId && <ManagerApprovalDialog action="settle" operation={operation}
       returnedCashCents={returnedCashCents}
       funds={identity.kind === "reversal" ? "reversal" : parts[0].method === "transfer" ? "transfer" : cash ? "cash" : undefined}
       summary={summary} onClose={() => { setApprove(false); void check.refetch(); }}

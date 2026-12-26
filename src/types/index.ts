@@ -408,7 +408,8 @@ export interface TicketIdentity {
 }
 
 export type TicketMatch = { status: "active" } | {
-  status: "posted" | "unposted" | "held";
+  status: "posted" | "unposted" | "held" | "voided_elsewhere";
+  documentId?: ID | null;
   cashier: string;
   register?: string | null;
   resolutionId?: ID | null;
@@ -421,8 +422,9 @@ export type TicketMatch = { status: "active" } | {
 
 export interface TicketReview extends TicketIdentity {
   review?: string;
-  status: "posted" | "unposted" | "held";
+  status: "posted" | "unposted" | "held" | "voided_elsewhere";
   verified: true;
+  cashVerified?: boolean;
   observed: { method: PaymentMethod | "transfer"; amount: number }[];
   reason: string;
 }

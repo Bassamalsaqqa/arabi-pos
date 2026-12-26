@@ -226,8 +226,17 @@ class OrderReversalService
             $order = $store->orders()->whereKey($order->id)->with(['items', 'payments'])->lockForUpdate()->firstOrFail();
             if ($order->status === 'voided') {
                 $prior = BusinessAuditLog::where('store_id', $store->id)->where('action', 'order.voided')->where('target_id', $order->id)->first();
+                $registerId = $user->currentAccessToken()?->register_id;
+                if ($ticket && $prior && ! $recovery && ($input['expectedRegisterId'] ?? null) === $registerId
+                    && TicketRecovery::competingCashVoid($order, $prior, $ticket, $operatorId, $registerId)
+                    && ! TicketRecovery::resolution($store, 'void', $operatorId, $key) && ! CardReturnClaim::byKey($store, $key)) {
+                    throw ValidationException::withMessages([
+                        'idempotencyKey' => ['This receipt was voided under another key.'],
+                        'competingVoid' => ['Check the actual cash in this drawer and never pay again.'],
+                    ]);
+                }
                 if (($ticket && ($ticket !== $prior?->reconciled_ticket
-                    || $prior->metadata['registerId'] !== $user->currentAccessToken()?->register_id)) || $order->voided_by_user_id !== $user->id || $order->void_reason !== $reason
+                    || $prior->metadata['registerId'] !== $registerId)) || $order->voided_by_user_id !== $user->id || $order->void_reason !== $reason
                     || ($prior?->metadata['terminalReference'] ?? null) !== ($input['terminalReference'] ?? null)
                     || CardReturns::proof($prior?->metadata ?? []) !== CardReturns::proof($input)
                     || ($prior?->metadata['terminalConfirmed'] ?? false) !== ($input['terminalConfirmed'] ?? false)) {

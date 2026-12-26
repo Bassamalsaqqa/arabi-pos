@@ -39,6 +39,8 @@ final class TicketRecoveryController extends Controller
             ], JSON_THROW_ON_ERROR));
         }
 
+        unset($match['postedVoidId'], $match['cashParts']);
+
         return response()->json(['data' => $match])->header('Cache-Control', 'private, no-store');
     }
 
@@ -48,9 +50,11 @@ final class TicketRecoveryController extends Controller
         $movement = $input['kind'] === 'movement';
         $review = $request->validate([
             'review' => ['sometimes', 'string', 'max:1024'],
-            'status' => ['required', Rule::in(['posted', 'unposted', 'held'])],
+            'status' => ['required', Rule::in(['posted', 'unposted', 'held', 'voided_elsewhere'])],
             'reason' => ['required', 'string', 'max:500'],
             'verified' => ['required', 'accepted'],
+            // Older clients attest to no payout. That cannot release a competing cash void.
+            'cashVerified' => ['exclude_unless:status,voided_elsewhere', 'required', 'accepted'],
             'observed' => ['present', 'array', $movement ? 'size:1' : 'max:10'],
             'observed.*' => ['array:method,amount'],
             'observed.*.method' => ['required', $movement ? 'in:cash' : Rule::in(in_array($input['kind'], ['collection', 'reversal'], true) ? ['cash', 'card', 'transfer'] : ['cash', 'card', 'store_credit', 'debt'])],
@@ -78,10 +82,21 @@ final class TicketRecoveryController extends Controller
                 throw ValidationException::withMessages(['status' => ['Check the employee and original receipt again.']]);
             }
 
+            $competing = $match['status'] === 'voided_elsewhere';
+            if ($competing) {
+                $parts = collect($review['observed']);
+                if (! array_is_list($review['observed']) || ! $parts->every(fn ($part) => $part['method'] === 'cash')
+                    || $parts->map(fn ($part) => Money::cents($part['amount']))->sort()->values()->all() !== $match['cashParts']) {
+                    throw ValidationException::withMessages(['observed' => ['Match the cash returned to the original receipt.']]);
+                }
+            }
+
             return [$input['cashierId'], [
                 'kind' => $input['kind'], 'subjectId' => $input['subjectId'] ?? null,
                 'registerId' => $input['registerId'], 'cashSessionId' => $input['cashSessionId'],
                 'documentId' => $match['documentId'], 'result' => $match['status'],
+                ...($competing ? ['postedVoidId' => $match['postedVoidId'], 'cashVerified' => true,
+                    'number' => $match['number'], 'amount' => $match['total']] : []),
                 'movementType' => $input['movementType'] ?? null,
                 'reason' => $review['reason'], 'observed' => $review['observed'],
             ]];
@@ -222,7 +237,10 @@ final class TicketRecoveryController extends Controller
 
         return [
             'status' => $meta['result'] ?? 'unposted', 'cashier' => $cashier, 'register' => $register?->name,
-            'resolutionId' => $record?->id ?? $meta['documentId'] ?? null, 'documentId' => $meta['documentId'] ?? null,
+            // A competing void identifies the receipt, but only this ticket's own audit can retire it.
+            'resolutionId' => $record?->id ?? (($meta['result'] ?? null) === 'posted' ? $meta['documentId'] : null),
+            'documentId' => $meta['documentId'] ?? null,
+            ...(! $record && isset($meta['postedVoidId']) ? ['postedVoidId' => $meta['postedVoidId'], 'cashParts' => $meta['cashParts']] : []),
             'returnClaimId' => $claim?->id, 'cardReturnId' => $card?->id,
             'number' => $meta['number'] ?? null, 'total' => isset($meta['amount']) ? (float) $meta['amount'] : null,
         ];
@@ -255,7 +273,18 @@ final class TicketRecoveryController extends Controller
                 return null;
             }
             $event = BusinessAuditLog::where('store_id', $store->id)->where('target_id', $order->id)->where('action', 'order.voided')->first();
-            abort_unless($order->voided_by_user_id === $input['cashierId'] && ! $event?->reconciled_ticket, 403);
+            abort_unless($order->voided_by_user_id === $input['cashierId'], 403);
+            if ($event?->reconciled_ticket) {
+                $ticket = TicketRecovery::key('void', $input['cashierId'], $input['key']);
+                abort_unless($order->id === $input['subjectId'] && $order->cash_session_id === $input['cashSessionId']
+                    && TicketRecovery::competingCashVoid($order, $event, $ticket, $input['cashierId'], $input['registerId']), 403);
+
+                return [
+                    'result' => 'voided_elsewhere', 'postedVoidId' => $event->id, 'documentId' => $order->id,
+                    'number' => $order->receipt_number, 'amount' => $order->total,
+                    'cashParts' => $order->payments->map(fn ($part) => Money::cents($part->amount))->sort()->values()->all(),
+                ];
+            }
         }
         abort_unless($order->cash_session_id === $input['cashSessionId'], 403);
 

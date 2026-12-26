@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { admin, base, visit } from "./shop";
-import { prepare } from "./till";
+import { pause, prepare } from "./till";
 
 async function billing(request: APIRequestContext, tenant: string) {
   const headers = await admin(request);
@@ -376,5 +376,133 @@ for (const kind of ["refund", "void"] as const) for (const posted of [true, fals
     expect((await stock.json()).data.find((row: { id: string }) => row.id === product.id).stockQty).toBe(1);
     const original = (await (await request.get(base + "/orders/" + sale.id, { headers })).json()).data;
     expect(original.status).toBe(refund ? "refunded" : "voided");
+  });
+}
+
+for (const locale of ["ar", "en"] as const) {
+  test("a competing cash void needs one supervisor review before drawer close · " + locale, async ({ page, context, browser, baseURL, request }) => {
+    const { headers, session, drawer, post, product, login, stats } = await prepare(request, page);
+    const sale = await post("/orders", { cashSessionId: drawer.id, items: [{ productId: product.id, quantity: 1 }],
+      payments: [{ method: "cash", amount: 3, tenderedAmount: 10, changeAmount: 7 }] });
+    const path = "/orders/" + sale.id + "/void";
+    const startVoid = async (till: typeof page) => {
+      await till.getByRole("button", { name: "Void", exact: true }).click();
+      const dialog = till.getByRole("dialog");
+      await dialog.getByLabel("Void reason").fill("Duplicate receipt");
+      await dialog.getByRole("button", { name: "Confirm void", exact: true }).click();
+    };
+    await page.goto("/orders");
+    const ar = locale === "ar";
+    const blocked = pause();
+    let key: string | undefined;
+    await page.route("**" + path, async route => {
+      key = route.request().headers()["idempotency-key"];
+      if (ar) return route.abort("failed");
+      await blocked.gate;
+      await route.continue();
+    }, { times: 1 });
+    await startVoid(page);
+    await expect.poll(() => key).toBeTruthy();
+    const readSaved = () => Object.entries(localStorage).find(([name]) => name.endsWith(".tender"))?.[1];
+    const original = await page.evaluate(readSaved);
+    expect(JSON.parse(original!).identity).toMatchObject({ key, kind: "void", subjectId: sale.id, cashSessionId: drawer.id });
+    if (ar) await page.close();
+
+    // A separate browser has its own storage and can post the same void with a different key.
+    const other = await browser.newPage({ baseURL });
+    try {
+      await visit(other, (await login()).token, "/orders");
+      const posted = other.waitForResponse(r => r.url().endsWith(path));
+      await startVoid(other);
+      const winner = await posted;
+      expect(winner.status()).toBe(200);
+      expect(winner.request().headers()["idempotency-key"]).toBeTruthy();
+      expect(winner.request().headers()["idempotency-key"]).not.toBe(key);
+    } finally {
+      blocked.release();
+      await other.close();
+    }
+    if (!ar) {
+      // A fresh keyed conflict must not be discarded as a correctable validation error.
+      const notice = page.getByRole("dialog");
+      await expect(notice).toContainText("Another request already voided this cash receipt");
+      await expect(notice).toContainText("Never pay again");
+      await expect(notice.getByRole("button", { name: /Confirm void|Retry/ })).toHaveCount(0);
+      expect(await page.evaluate(readSaved)).toBe(original);
+      await page.close();
+    }
+
+    const next = await context.newPage();
+    const writes: string[] = [];
+    next.on("request", r => {
+      if (r.method() === "POST" && [path, "/staff/settlements", "/cash-sessions/recoveries"].some(end => r.url().endsWith(end))) {
+        writes.push(new URL(r.url()).pathname);
+      }
+    });
+    await next.setViewportSize({ width: 360, height: 740 });
+    await visit(next, session.token, "/cash-sessions", locale);
+    await expect(next.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+    const saved = next.getByTestId("saved-tender");
+    const closeLabel = ar ? "إغلاق الجلسة" : "Close session";
+    const close = next.getByRole("button", { name: closeLabel, exact: true });
+    const warning = ar ? "سُجّل إلغاء هذه الفاتورة النقدية بطلب آخر في جلسة الصندوق نفسها" : "Another request already voided this cash receipt in the same drawer session";
+    const noRepeat = ar ? "لا تدفع المبلغ مرة أخرى" : "Never pay again";
+    await expect(saved).toContainText(warning);
+    await expect(saved).toContainText(ar ? "النقد الفعلي" : "actual cash");
+    await expect(saved).toContainText(noRepeat);
+    await expect(saved).toContainText(sale.receiptNumber);
+    await expect(saved).toContainText("3.00");
+    await expect(saved.getByRole("button")).toHaveCount(1);
+    await expect(close).toBeDisabled();
+    await saved.getByRole("button", { name: ar ? "مراجعة فواتير الجهاز" : "Review tickets on this device" }).click();
+    const dialog = next.getByRole("dialog");
+    await expect(dialog).toContainText(warning);
+    await expect(dialog).toContainText(noRepeat);
+    await expect(dialog).toContainText(sale.receiptNumber);
+    const save = dialog.getByRole("button", { name: ar ? "حفظ المراجعة" : "Save review" });
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("textbox").fill(ar ? "طابقت النقد مع الفاتورة" : "Matched receipt to cash in drawer");
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: ar ? /مرة واحدة فقط/ : /only once/ }).check();
+    if (ar) {
+      await next.route("**/cash-sessions/recoveries", async route => {
+        expect((await route.fetch()).status()).toBe(200);
+        await route.abort("failed");
+      }, { times: 1 });
+    }
+    const resolving = next.waitForRequest(r => r.url().endsWith("/cash-sessions/recoveries"));
+    await save.click();
+    expect((await resolving).postDataJSON()).toMatchObject({ key, kind: "void", subjectId: sale.id, cashSessionId: drawer.id,
+      status: "voided_elsewhere", verified: true, cashVerified: true, observed: [{ method: "cash", amount: 3 }] });
+    if (ar) {
+      await expect(dialog).toContainText("تعذّر تأكيد المراجعة");
+      expect(await next.evaluate(readSaved)).toBe(original);
+      await next.reload();
+      await expect(saved).toContainText("حُفظت المراجعة سابقًا");
+      await expect(saved).toContainText(noRepeat);
+      await expect(close).toBeDisabled();
+      await saved.getByRole("button", { name: "تم", exact: true }).click();
+    }
+    await expect(saved).toHaveCount(0);
+    expect(await next.evaluate(readSaved)).toBeUndefined();
+    expect(writes).toEqual(["/api/v1/cash-sessions/recoveries"]);
+    await expect(close).toBeEnabled();
+    await close.click();
+    await dialog.locator("#closing-amount").fill(ar ? "٠٫٠٠" : "0.00");
+    await dialog.getByRole("button", { name: closeLabel, exact: true }).click();
+    await expect(dialog.locator("[data-receipt]")).toBeVisible();
+    const get = async (url: string) => {
+      const result = await request.get(base + url, { headers });
+      expect(result.ok(), await result.text()).toBeTruthy();
+      return (await result.json()).data;
+    };
+    expect(await get("/cash-sessions")).toMatchObject([{ id: drawer.id, status: "closed", closingAmount: 0, difference: 0 }]);
+    expect(await stats()).toMatchObject({ expectedCash: 0 });
+    const events = await get("/cash-sessions/" + drawer.id + "/events");
+    expect(events.filter((event: { type: string }) => event.type === "void"))
+      .toMatchObject([{ amount: -3, sourceType: "payment_void", sourceId: sale.payments[0].id }]);
+    const movements = await get("/products/" + product.id + "/stock-movements");
+    expect(movements.filter((row: { referenceType: string }) => row.referenceType === "order_void"))
+      .toMatchObject([{ referenceId: sale.id, reason: "return", delta: 1, balanceAfter: 1 }]);
   });
 }

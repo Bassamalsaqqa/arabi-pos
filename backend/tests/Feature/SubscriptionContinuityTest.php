@@ -10,6 +10,7 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\PlatformBillingService;
+use App\Support\TicketRecovery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -634,6 +635,147 @@ final class SubscriptionContinuityTest extends TestCase
         }
         $this->postJson($path, $pay, ['Idempotency-Key' => 'bank'])->assertOk();
         $this->postJson(self::API.'orders/refunds', $refund, ['Idempotency-Key' => 'return'])->assertOk();
+    }
+
+    public function test_competing_cash_void_review_retires_only_the_losing_key_even_after_a_lost_response(): void
+    {
+        $sale = $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'sale'])->assertCreated()->json('data');
+        $lookup = self::API.'cash-sessions/recoveries';
+        $ticket = ['kind' => 'void', 'key' => 'lost', 'cashierId' => $this->owner->id, 'registerId' => null,
+            'cashSessionId' => $this->id, 'subjectId' => $sale['id']];
+        $before = $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'unposted')->json('data.review');
+        $path = 'orders/'.$sale['id'].'/void';
+        $body = ['reason' => 'Incorrect ticket', 'expectedRegisterId' => null];
+        $this->postJson(self::API.$path, $body, ['Idempotency-Key' => 'winner'])->assertOk();
+        $winner = BusinessAuditLog::where('action', 'order.voided')->sole();
+        $this->postJson(self::API.$path, $body, ['Idempotency-Key' => 'lost'])->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['competingVoid', 'idempotencyKey']]]);
+        $this->pause();
+        $review = $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'voided_elsewhere')
+            ->assertJsonPath('data.resolutionId', null)->assertJsonPath('data.documentId', $sale['id'])
+            ->assertJsonPath('data.number', $sale['receiptNumber'])->assertJsonPath('data.total', 10)->json('data.review');
+        $this->assertNotEmpty($review);
+        $decision = $ticket + ['status' => 'voided_elsewhere', 'review' => $review, 'reason' => 'Drawer and receipt match one payout',
+            'verified' => true, 'cashVerified' => true, 'observed' => [['method' => 'cash', 'amount' => 10]]];
+        $headers = ['Idempotency-Key' => 'review-lost'];
+        // A stale client only knows the old "no payout" checkbox.
+        $legacy = $decision;
+        unset($legacy['cashVerified']);
+        $this->postJson($lookup, $legacy, $headers)->assertUnprocessable();
+        foreach ([
+            ['review' => $before, 'status' => 'unposted'], ['review' => $before], ['verified' => false], ['cashVerified' => false], ['reason' => ''],
+            ['key' => 'different'], ['key' => 'winner'], ['cashierId' => $this->cashier->id], ['status' => 'posted'],
+            ['observed' => [['method' => 'card', 'amount' => 10]]], ['observed' => [['method' => 'cash', 'amount' => 9.99]]],
+        ] as $change) {
+            $this->postJson($lookup, $change + $decision, $headers)->assertUnprocessable();
+        }
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'ticket.reconciled']);
+        $id = $this->postJson($lookup, $decision, $headers)->assertOk()->json('data.resolutionId');
+        $this->assertNotSame($winner->id, $id);
+        $this->postJson($lookup, $decision, $headers)->assertOk()->assertJsonPath('data.resolutionId', $id);
+        $this->postJson($lookup, ['reason' => 'Changed'] + $decision, $headers)->assertUnprocessable();
+        $this->postJson($lookup, $decision, ['Idempotency-Key' => 'second-review'])->assertUnprocessable();
+        $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'voided_elsewhere')
+            ->assertJsonPath('data.resolutionId', $id)->assertJsonPath('data.total', 10)->assertJsonMissingPath('data.review');
+        $this->postJson($lookup.'/inspect', ['key' => 'winner'] + $ticket)->assertOk()
+            ->assertJsonPath('data.status', 'posted')->assertJsonPath('data.resolutionId', $winner->id);
+        $this->postJson($lookup.'/inspect', ['key' => 'different'] + $ticket)->assertOk()->assertJsonPath('data.resolutionId', null);
+        $this->postJson(self::API.$path, $body, ['Idempotency-Key' => 'lost'])->assertUnprocessable();
+        $this->verify($path, $body, 'lost', returned: 1000)->assertUnprocessable();
+        $this->postJson(self::API.$path, $body, ['Idempotency-Key' => 'winner'])->assertOk();
+        $audit = BusinessAuditLog::where('action', 'ticket.reconciled')->sole();
+        $this->assertSame($id, $audit->id);
+        $this->assertSame($this->owner->id, $audit->user_id);
+        $this->assertSame(TicketRecovery::key('void', $this->owner->id, 'lost'), $audit->reconciled_ticket);
+        $this->assertSame('voided_elsewhere', $audit->metadata['result']);
+        $this->assertSame($winner->id, $audit->metadata['postedVoidId']);
+        $this->assertTrue($audit->metadata['cashVerified']);
+        $this->assertEquals($decision['observed'], $audit->metadata['observed']);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'order.voided')->count());
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+        $event = $this->store->cashSessions()->findOrFail($this->id)->drawerEvents()->where('type', 'void')->sole();
+        $this->assertSame($sale['payments'][0]['id'], $event->source_id);
+        $this->assertSame(-10.0, $event->amount);
+        $product = $this->store->products()->sole();
+        $this->assertSame(4.0, (float) $product->stock_qty);
+        $this->assertSame(1.0, $product->stockMovements()->where('reference_type', 'order_void')->where('reference_id', $sale['id'])->sole()->delta);
+        $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['review' => $this->drawerReview($this->id), 'closingAmount' => 0])
+            ->assertOk()->assertJsonPath('data.difference', 0);
+    }
+
+    public function test_competing_cash_void_preserves_staff_branch_register_drawer_and_review_identity(): void
+    {
+        $sale = $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'sale'])->assertCreated()->json('data.id');
+        $this->signIn('cashier');
+        $path = "orders/$sale/void";
+        $body = ['reason' => 'Duplicate receipt', 'expectedRegisterId' => null];
+        $grant = $this->postJson(self::API.'staff/approvals', [
+            'action' => 'pos.void', 'approverUserId' => $this->owner->id, 'pin' => '1234',
+            'operation' => ['path' => $path, 'body' => $body],
+        ])->assertCreated()->json('data.token');
+        $this->postJson(self::API.$path, $body, ['Idempotency-Key' => 'winner', 'X-Approval-Token' => $grant])->assertOk();
+        $lookup = self::API.'cash-sessions/recoveries';
+        $ticket = ['kind' => 'void', 'key' => 'lost', 'cashierId' => $this->cashier->id, 'registerId' => null,
+            'cashSessionId' => $this->id, 'subjectId' => $sale];
+        $cashierReview = $this->postJson($lookup.'/inspect', $ticket)->assertOk()->assertJsonPath('data.status', 'voided_elsewhere')->json('data.review');
+        $decision = $ticket + ['status' => 'voided_elsewhere', 'review' => $cashierReview, 'reason' => 'Counted drawer',
+            'verified' => true, 'cashVerified' => true, 'observed' => [['method' => 'cash', 'amount' => 10]]];
+        $headers = ['Idempotency-Key' => 'manager-review'];
+        $this->postJson($lookup, $decision, $headers)->assertForbidden();
+        $this->postJson($lookup.'/inspect', ['cashierId' => $this->owner->id] + $ticket)->assertForbidden();
+        $this->signIn();
+        $this->postJson($lookup, $decision, $headers)->assertUnprocessable();
+        $register = $this->store->registers()->create(['name' => 'Other', 'code' => 'B', 'active' => true]);
+        foreach ([['cashierId' => $this->owner->id], ['registerId' => $register->id], ['cashSessionId' => $sale]] as $change) {
+            $this->postJson($lookup.'/inspect', $change + $ticket)->assertForbidden();
+        }
+        $this->postJson($lookup.'/inspect', ['key' => ''] + $ticket)->assertUnprocessable();
+        $review = $this->postJson($lookup.'/inspect', $ticket)->assertOk()->json('data.review');
+        $this->postJson($lookup, ['review' => $review] + $decision, $headers)->assertOk();
+        $audit = BusinessAuditLog::where('action', 'ticket.reconciled')->sole();
+        $this->assertSame($this->cashier->id, $audit->target_id);
+        $this->assertSame($this->owner->id, $audit->user_id);
+        $this->postJson($lookup.'/inspect', ['subjectId' => $this->id] + $ticket)->assertForbidden();
+        $this->postJson($lookup.'/inspect', ['registerId' => $register->id] + $ticket)->assertForbidden();
+
+        $other = $this->store->tenant->stores()->create(['name' => 'Other', 'currency' => 'ILS']);
+        $other->users()->attach($this->owner, ['role' => 'owner']);
+        $other->users()->attach($this->cashier, ['role' => 'cashier']);
+        $token = $this->postJson(self::API.'auth/select-store', ['storeId' => $other->id])->assertOk()->json('data.token');
+        Auth::forgetGuards();
+        $this->withToken($token)->postJson($lookup.'/inspect', $ticket)->assertNotFound();
+        $this->postJson($lookup, ['review' => $review] + $decision, $headers)->assertUnprocessable();
+        $this->assertSame(1, BusinessAuditLog::where('action', 'ticket.reconciled')->count());
+    }
+
+    public function test_competing_cash_void_requires_the_posted_cash_evidence_at_confirmation(): void
+    {
+        $id = $this->postJson(self::API.'orders', $this->sale, ['Idempotency-Key' => 'sale'])->assertCreated()->json('data.id');
+        $this->postJson(self::API."orders/$id/void", ['reason' => 'Duplicate'], ['Idempotency-Key' => 'winner'])->assertOk();
+        $ticket = ['kind' => 'void', 'key' => 'lost', 'cashierId' => $this->owner->id, 'registerId' => null,
+            'cashSessionId' => $this->id, 'subjectId' => $id];
+        $lookup = self::API.'cash-sessions/recoveries';
+        $review = $this->postJson($lookup.'/inspect', $ticket)->assertOk()->json('data.review');
+        $this->store->cashSessions()->findOrFail($this->id)->drawerEvents()->where('type', 'void')->update(['amount' => -9]);
+        $this->postJson($lookup, $ticket + ['status' => 'voided_elsewhere', 'review' => $review, 'reason' => 'Counted drawer',
+            'verified' => true, 'cashVerified' => true, 'observed' => [['method' => 'cash', 'amount' => 10]]],
+            ['Idempotency-Key' => 'correction'])->assertForbidden();
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'ticket.reconciled']);
+    }
+
+    public function test_competing_cash_void_does_not_accept_a_card_or_mixed_receipt(): void
+    {
+        $input = ['payments' => [['method' => 'card', 'amount' => 7, 'terminalConfirmed' => true],
+            ['method' => 'cash', 'amount' => 3, 'tenderedAmount' => 3]]] + $this->sale;
+        $id = $this->postJson(self::API.'orders', $input, ['Idempotency-Key' => 'sale'])->assertCreated()->json('data.id');
+        $body = ['reason' => 'Duplicate receipt', 'expectedRegisterId' => null];
+        $headers = ['Idempotency-Key' => 'winner'];
+        $this->postJson(self::API."orders/$id/card-return", ['kind' => 'void', 'body' => $body], $headers)->assertCreated();
+        $this->postJson(self::API."orders/$id/void", ['terminalConfirmed' => true, 'terminalReference' => 'T1'] + $body, $headers)->assertOk();
+        $ticket = ['kind' => 'void', 'key' => 'lost', 'cashierId' => $this->owner->id, 'registerId' => null,
+            'cashSessionId' => $this->id, 'subjectId' => $id];
+        $this->postJson(self::API.'cash-sessions/recoveries/inspect', $ticket)->assertForbidden();
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'ticket.reconciled']);
     }
 
     public function test_a_legacy_keyless_void_can_never_be_declared_unposted_or_rebound_to_a_new_command(): void
