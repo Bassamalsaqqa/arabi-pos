@@ -27,7 +27,9 @@ export const expensesApi = {
     if (params?.today) arr = arr.filter(today);
     return ok([...arr].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).map((e) => ({ ...e, canReverse: canReverse(e) })));
   },
-  create: (data: CreateExpenseInput) => {
+  pendingCreate: () => null,
+  create: (data: CreateExpenseInput, retryKey?: string) => {
+    if (retryKey !== undefined) throw new Error("Document changed");
     if (data.paymentMethod === "cash" && !data.cashSessionId) {
       throw new Error("cashSessionId is required for cash expenses");
     }

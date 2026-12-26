@@ -85,6 +85,8 @@ export function creditReturn(bill: SupplierBill, returnId: string, amount: numbe
   supplierCredits.unshift(credit);
 }
 
+export type CreateSupplierBillInput = Pick<SupplierBill, "supplierId" | "supplierName" | "invoiceNumber" | "totalAmount" | "dueDate" | "note">;
+
 export const supplierBillsApi = {
   credits: () => ok(structuredClone(available())),
   applyCredit: (id: string, { creditId, amount }: { creditId: string; amount: number }) => {
@@ -123,7 +125,9 @@ export const supplierBillsApi = {
       unpaid: bills.filter(b => b.remainingAmount > 0).length });
   },
   list: () => ok<SupplierBill[]>(supplierBills.filter((b) => b.storeId === getCurrentStoreId()).map(payload)),
-  create: (data: { supplierId: string; supplierName: string; invoiceNumber?: string; totalAmount: number; dueDate?: string; note?: string }) => {
+  pendingCreate: () => null,
+  create: (data: CreateSupplierBillInput, retryKey?: string) => {
+    if (retryKey !== undefined) throw new Error("Document changed");
     const supplier = suppliers.find(s => s.storeId === getCurrentStoreId() && s.id === data.supplierId);
     if (!supplier || !readMoney(String(data.totalAmount)) || (data.invoiceNumber && supplierBills.some(b => b.storeId === getCurrentStoreId() &&
       b.supplierId === supplier.id && b.invoiceNumber === data.invoiceNumber))) throw new Error("bill/invalid");

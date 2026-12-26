@@ -45,6 +45,7 @@ export default function SupplierBillsPage() {
   const [selected, setSelected] = useState<Supplier>();
   const [editor, edit] = useState<Supplier | "new">();
   const [creating, setCreating] = useState(false);
+  const pendingBill = api.supplierBills.pendingCreate();
   const [paying, setPaying] = useState<SupplierBill>();
   const needle = search.toLocaleLowerCase().trim();
   const balances = useMemo(() => {
@@ -61,7 +62,9 @@ export default function SupplierBillsPage() {
     <PageContainer>
       <PageHeader title={t("bills.title")} actions={<>
         <Button variant="outline" onClick={() => edit("new")}>{t("suppliers.add")}</Button>
-        <Button disabled={!suppliers.isSuccess} onClick={() => setCreating(true)}><Plus />{t("bills.add")}</Button>
+        <Button disabled={!pendingBill && !suppliers.isSuccess} onClick={() => setCreating(true)}>
+          {!pendingBill && <Plus />}{t(pendingBill ? "bills.reviewBill" : "bills.add")}
+        </Button>
       </>} />
       <div className="mb-5">
         {totals.isError || !totals.data ? <QueryState query={totals} /> : <AccountSummary items={[

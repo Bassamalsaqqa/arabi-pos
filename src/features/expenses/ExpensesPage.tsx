@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Plus, Receipt, Undo2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { useI18n, formatDateTime } from "@/i18n/I18nProvider";
-import { useLedger } from "@/hooks/useLedger";
+import { useLedgerEntry } from "@/hooks/useLedgerEntry";
 import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
 import type { Expense, ExpensePaymentMethod } from "@/types";
@@ -29,6 +29,7 @@ export default function ExpensesPage() {
   const [today, setToday] = useState(true);
   const [includeReversed, showReversed] = useState(false);
   const [editing, setEditing] = useState<Expense | "new">();
+  const pendingExpense = api.expenses.pendingCreate();
   const list = useQuery({ queryKey: ["expenses", { today, includeReversed }],
     queryFn: () => api.expenses.list({ today, includeReversed }), staleTime: 0, refetchOnWindowFocus: true });
   const active = list.data?.filter(e => !e.reversedAt) ?? [];
@@ -37,7 +38,9 @@ export default function ExpensesPage() {
   return (
     <PageContainer>
       <PageHeader title={t("expenses.title")} actions={
-        <Button onClick={() => setEditing("new")}><Plus />{t("expenses.add")}</Button>
+        <Button onClick={() => setEditing("new")}>
+          {!pendingExpense && <Plus />}{t(pendingExpense ? "expense.review" : "expenses.add")}
+        </Button>
       } />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-1 rounded-xl bg-muted p-1">
@@ -89,59 +92,67 @@ function ExpenseDialog({ original, categories, onClose }: { original?: Expense; 
   const { t } = useI18n();
   const { user } = useAuth();
   const money = useMoney();
-  const { refresh, explain } = useLedger();
-  const session = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, enabled: !original, staleTime: 0 });
-  const [category, setCategory] = useState("");
-  const [draft, setDraft] = useState("");
-  const [reference, setReference] = useState("");
-  const [note, setNote] = useState("");
-  const [method, setMethod] = useState<ExpensePaymentMethod>("cash");
+  const save = useLedgerEntry(original ? () => null : api.expenses.pendingCreate, onClose, body => {
+    setCategory(body.category);
+    setDraft(body.amount.toFixed(2));
+    setReference(body.reference ?? "");
+    setNote(body.note ?? "");
+    setMethod(body.paymentMethod);
+  });
+  const saved = save.saved?.body;
+  const session = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, enabled: !original && !save.locked, staleTime: 0 });
+  const [category, setCategory] = useState(saved?.category ?? "");
+  const [draft, setDraft] = useState(saved?.amount.toFixed(2) ?? "");
+  const [reference, setReference] = useState(saved?.reference ?? "");
+  const [note, setNote] = useState(saved?.note ?? "");
+  const [method, setMethod] = useState<ExpensePaymentMethod>(saved?.paymentMethod ?? "cash");
   const amount = readMoney(draft);
   const required = method === "transfer" || method === "card";
-  const ready = original ? !!note.trim() : !!user && !!category.trim() && amount != null && amount > 0 &&
+  const ready = save.locked ? !!saved : original ? !!note.trim() : !!user && !!category.trim() && amount != null && amount > 0 &&
     (!required || !!reference.trim()) && (method !== "cash" || (session.isSuccess && !!session.data && !session.isFetching));
-  const save = useMutation({
-    mutationFn: async () => {
-      if (!ready || !user) throw new Error("invalid");
-      if (original) return api.expenses.remove(original.id, note.trim());
-      return api.expenses.create({ category: category.trim(), amount: amount!, paymentMethod: method,
-        note: note.trim() || undefined, reference: reference.trim() || undefined, createdByUserId: user.id,
-        cashSessionId: method === "cash" ? session.data?.id : undefined });
-    },
-    onSuccess: () => { void refresh(); onClose(); },
-    onError: error => { if (original && isClosed(error)) void refresh(); },
+  const submit = () => save.submit(async () => {
+    if (!ready || !user) throw new Error("invalid");
+    if (original) return api.expenses.remove(original.id, note.trim());
+    if (save.saved) return api.expenses.create(save.saved.body, save.saved.key);
+    return api.expenses.create({ category: category.trim(), amount: amount!, paymentMethod: method,
+      note: note.trim() || undefined, reference: reference.trim() || undefined, createdByUserId: user.id,
+      cashSessionId: method === "cash" ? session.data?.id : undefined });
   });
-  const closed = isClosed(save.error);
+  const title = t(original ? "expense.reverse" : save.locked ? "expense.review" : "expenses.add");
+  const rejectedShift = !original && !save.locked && save.error instanceof ApiError && save.error.fields?.cashSessionId;
+  const message = saved?.paymentMethod === "cash" ? t("expense.cashPending") : rejectedShift ? t("expense.shiftRejected") : save.message;
   return (
     <Dialog open onOpenChange={next => !next && !save.isPending && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{t(original ? "expense.reverse" : "expenses.add")}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           {original && <DialogDescription>{t("expense.reasonHelp")}</DialogDescription>}
         </DialogHeader>
-        {original ? <p className="flex flex-wrap justify-between gap-1 font-semibold">{original.category}<bdi>{money(original.amount)}</bdi></p> : <>
-          <label className="space-y-1 text-sm font-medium">{t("expenses.category")}
-            <Input autoFocus list="expense-categories" maxLength={120} required value={category} onChange={e => setCategory(e.target.value)} />
+        {message && <p role="alert" className={saved ? "rounded-lg bg-muted p-3 text-sm" : "text-destructive"}>{message}</p>}
+        <fieldset className="grid min-w-0 gap-4" disabled={save.locked || save.isPending} aria-label={title}>
+          {original ? <p className="flex flex-wrap justify-between gap-1 font-semibold">{original.category}<bdi>{money(original.amount)}</bdi></p> : <>
+            <label className="space-y-1 text-sm font-medium">{t("expenses.category")}
+              <Input autoFocus={!save.locked} list="expense-categories" maxLength={120} required value={category} onChange={e => setCategory(e.target.value)} />
+            </label>
+            <datalist id="expense-categories">{categories.map(c => <option key={c} value={c} />)}</datalist>
+            <label className="space-y-1 text-sm font-medium">{t("common.amount")}
+              <AmountInput required value={draft} onValueChange={setDraft} className="h-14 text-2xl font-bold" />
+            </label>
+            <PaymentMethodField methods={["cash", "card", "transfer", "other"]} value={method} onChange={setMethod} />
+            {!save.locked && method === "cash" && (session.isError || session.isPending ? <QueryState query={session} /> : !session.data &&
+              <Link to="/cash-sessions" className="text-sm font-semibold text-primary underline">{t("expenses.requireSession")}</Link>)}
+            <label className="space-y-1 text-sm font-medium">{t("ledger.reference")}{!required && " (" + t("common.optional") + ")"}
+              <Input required={required} maxLength={120} value={reference} onChange={e => setReference(e.target.value)} />
+            </label>
+          </>}
+          <label className="space-y-1 text-sm font-medium">{t(original ? "ledger.reason" : "common.note")}
+            <Input required={!!original} maxLength={original ? 500 : 2000} value={note} onChange={e => setNote(e.target.value)} />
           </label>
-          <datalist id="expense-categories">{categories.map(c => <option key={c} value={c} />)}</datalist>
-          <label className="space-y-1 text-sm font-medium">{t("common.amount")}
-            <AmountInput required value={draft} onValueChange={setDraft} className="h-14 text-2xl font-bold" />
-          </label>
-          <PaymentMethodField methods={["cash", "card", "transfer", "other"]} value={method} onChange={setMethod} />
-          {method === "cash" && (session.isError || session.isPending ? <QueryState query={session} /> : !session.data &&
-            <Link to="/cash-sessions" className="text-sm font-semibold text-primary underline">{t("expenses.requireSession")}</Link>)}
-          <label className="space-y-1 text-sm font-medium">{t("ledger.reference")}{!required && " (" + t("common.optional") + ")"}
-            <Input required={required} maxLength={120} value={reference} onChange={e => setReference(e.target.value)} />
-          </label>
-        </>}
-        <label className="space-y-1 text-sm font-medium">{t(original ? "ledger.reason" : "common.note")}
-          <Input required={!!original} maxLength={original ? 500 : 2000} value={note} onChange={e => setNote(e.target.value)} />
-        </label>
-        {save.isError && <p role="alert" className="text-destructive">{explain(save.error)}</p>}
+        </fieldset>
         <DialogFooter className="sticky bottom-0 bg-card pt-2">
-          <Button variant="outline" disabled={save.isPending} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button size="lg" disabled={!ready || save.isPending || closed} onClick={() => save.mutate()}>
-            {t(save.isPending ? "common.loading" : original ? "expense.reverse" : "common.save")}
+          <Button variant="outline" disabled={save.isPending} onClick={onClose}>{t(save.locked ? "common.close" : "common.cancel")}</Button>
+          <Button size="lg" disabled={!ready || save.isPending || (!!original && isClosed(save.error))} onClick={submit}>
+            {t(save.isPending ? "common.loading" : original ? "expense.reverse" : saved ? "expense.retry" : "common.save")}
           </Button>
         </DialogFooter>
       </DialogContent>
