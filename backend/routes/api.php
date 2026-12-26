@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\InventoryTransferController;
 use App\Http\Controllers\Api\ModifierGroupController;
 use App\Http\Controllers\Api\OnlineMenuController;
 use App\Http\Controllers\Api\OrderController;
+use App\Http\Controllers\Api\OwnerSettlementController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\PublicMenuController;
 use App\Http\Controllers\Api\PurchaseOrderController;
@@ -126,6 +127,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/registers/select', [RegisterController::class, 'select']);
             Route::get('/staff/pin-users', [StaffAccessController::class, 'users']);
             Route::post('/staff/switch', [StaffAccessController::class, 'switchUser'])->middleware('throttle:5,1');
+            Route::post('/staff/settlements/review', [OwnerSettlementController::class, 'review'])->middleware('throttle:5,1,review-payment');
+            Route::post('/staff/settlements/lookup', [OwnerSettlementController::class, 'lookup'])->middleware('throttle:5,1,find-payment');
+            Route::post('/staff/settlements/confirm', [OwnerSettlementController::class, 'confirm'])->middleware('throttle:5,1');
             Route::post('/staff/settlements', SettlementController::class)->middleware('throttle:5,1');
             Route::post('/staff/approvals', [StaffAccessController::class, 'approve'])->middleware('throttle:5,1');
 

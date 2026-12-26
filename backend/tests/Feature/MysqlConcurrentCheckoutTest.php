@@ -12,8 +12,10 @@ use App\Http\Controllers\Api\UserController;
 use App\Models\BusinessAuditLog;
 use App\Models\CashSession;
 use App\Models\Category;
+use App\Models\Customer;
 use App\Models\HeldOrder;
 use App\Models\InventoryTransfer;
+use App\Models\PlatformAdmin;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\SupplierCredit;
@@ -24,6 +26,7 @@ use App\Support\CashDrawerLedger;
 use App\Support\CheckoutService;
 use App\Support\Money;
 use App\Support\PasswordPolicy;
+use App\Support\PlatformBillingService;
 use App\Support\StoreTime;
 use App\Support\SupplierCredits;
 use Closure;
@@ -51,6 +54,8 @@ use Tests\TestCase;
 class MysqlConcurrentCheckoutTest extends TestCase
 {
     use DatabaseTruncation;
+
+    private const OWNER_SETTLEMENT = '/api/v1/staff/settlements';
 
     protected function beforeTruncatingDatabase(): void
     {
@@ -1058,6 +1063,205 @@ class MysqlConcurrentCheckoutTest extends TestCase
             $this->assertEquals($corrected ? 0 : 10, $session->closing_snapshot['supplierPayments']);
             $this->assertEquals(0, $session->difference);
         }
+    }
+
+    #[DataProvider('closingOrder')]
+    public function test_owner_review_and_drawer_close_include_the_cash_once_or_reject_it(bool $collectFirst): void
+    {
+        [$session, $customer, $cashier, $owner, $decision, $confirm] = $this->interruptedCashCollection();
+        $this->postJson(self::OWNER_SETTLEMENT.'/confirm', $confirm)->assertOk();
+        $close = "/api/v1/cash-sessions/{$session->id}/close";
+        $count = ['review' => $this->drawerReview($session->id), 'closingAmount' => $collectFirst ? 6.05 : 0];
+
+        if ($collectFirst) {
+            $payment = $this->branchPost(self::OWNER_SETTLEMENT, $cashier, 'retry', $decision);
+            $this->duringOwnerReview(fn () => $this->postJson($close, $count), $payment, 201)
+                ->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+            $this->assertSame('open', $session->fresh()->status);
+            $count['review'] = $this->drawerReview($session->id);
+            $this->postJson($close, $count)->assertOk();
+            $this->assertCashCollectionOnce($session, $customer, $cashier, $decision);
+        } else {
+            Auth::forgetGuards();
+            $this->withToken($cashier);
+            $this->duringOwnerReview(fn () => $this->postJson(self::OWNER_SETTLEMENT, $decision),
+                $this->branchPost($close, $owner, 'close', $count), 200)
+                ->assertUnprocessable()->assertJsonValidationErrors('cashSessionId', 'error.fields');
+            $this->postJson(self::OWNER_SETTLEMENT, $decision)->assertUnprocessable()
+                ->assertJsonValidationErrors('cashSessionId', 'error.fields');
+            $this->assertSame(20.0, $customer->fresh()->total_debt);
+            $this->assertDatabaseCount('customer_debt_movements', 0);
+            $this->assertDatabaseCount('cash_drawer_events', 1);
+            $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+        }
+        $session->refresh();
+        $this->assertSame('closed', $session->status);
+        $this->assertEquals($collectFirst ? 6.05 : 0, $session->closing_snapshot['collections']);
+        $this->assertEquals($collectFirst ? 6.05 : 0, $session->closing_snapshot['expectedCash']);
+        $this->assertSame(0.0, $session->difference);
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_owner_review_approved_during_renewal_competes_with_the_original_cashier_retry(bool $reviewedFirst): void
+    {
+        [$session, $customer, $cashier, $owner, $decision, $confirm] = $this->interruptedCashCollection();
+        $sub = $session->store->tenant->subscription;
+        $admin = PlatformAdmin::create(['name' => 'Billing', 'email' => 'billing@example.test', 'password' => Str::random(32), 'active' => true]);
+        Auth::forgetGuards();
+        $this->withToken($admin->createToken('billing', ['admin.tenants.manage', 'admin.billing.manage'])->plainTextToken);
+
+        // Renewal takes an exclusive tenant lock. Let the owner commit before that lock is acquired.
+        $this->postAfterConcurrentCommit(fn () => $this->postJson("/api/v1/admin/tenants/{$sub->tenant_id}/renew", [
+            'planId' => $sub->plan_id, 'billingInterval' => 'monthly', 'rate' => $sub->rate,
+            'revision' => $sub->revision, 'reason' => 'تجديد اشتراك المتجر',
+        ], ['Idempotency-Key' => 'renew']), $this->branchPost(self::OWNER_SETTLEMENT.'/confirm', $owner, 'confirm', $confirm),
+            fn () => $customer->debtMovements()->count(), 200)
+            ->assertOk()->assertJsonPath('data.access.mode', 'full')->assertJsonPath('data.revision', $sub->revision + 1);
+        $this->assertDatabaseHas('platform_audit_logs', ['action' => 'subscription.renewed', 'target_id' => $sub->id]);
+        $this->assertDatabaseCount('customer_debt_movements', 0);
+
+        Auth::forgetGuards();
+        $this->withToken($cashier);
+        $op = $decision['operation'];
+        $path = '/api/v1/'.$op['path'];
+        if ($reviewedFirst) {
+            $this->duringOwnerReview(
+                fn () => $this->postJson($path, $op['body'], ['Idempotency-Key' => $op['idempotencyKey']]),
+                $this->branchPost(self::OWNER_SETTLEMENT, $cashier, 'settle', $decision), 201,
+            )->assertOk()->assertJsonPath('data.id', $customer->debtMovements()->sole()->id);
+        } else {
+            // A normal posting has no supervisor audit. A late review cannot claim it.
+            $this->duringOwnerReview(
+                fn () => $this->postJson(self::OWNER_SETTLEMENT, $decision),
+                $this->branchPost($path, $cashier, $op['idempotencyKey'], $op['body']), 201,
+            )->assertOk()->assertJsonPath('data.id', $customer->debtMovements()->sole()->id);
+        }
+        $this->assertCashCollectionOnce($session, $customer, $cashier, $decision, $reviewedFirst);
+    }
+
+    public function test_owner_review_keeps_the_first_approval_and_original_register_during_duplicate_settlement(): void
+    {
+        [$session, $customer, $cashier, $owner, $decision, $confirm] = $this->interruptedCashCollection();
+        $url = self::OWNER_SETTLEMENT.'/confirm';
+        $this->duringOwnerReview(fn () => $this->postJson($url, ['reason' => 'تأكيد آخر'] + $confirm),
+            $this->branchPost($url, $owner, 'first', $confirm), 200)
+            ->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+
+        $select = '/api/v1/registers/select';
+        $settle = fn () => $this->postJson(self::OWNER_SETTLEMENT, $decision);
+        $original = ['registerId' => $decision['operation']['body']['expectedRegisterId']];
+        $operator = $session->store->users()->wherePivot('role', 'cashier')->sole();
+        $second = $operator->createToken('other-device', ['pos.sell', 'store:'.$session->store_id])->plainTextToken;
+        Auth::forgetGuards();
+        $this->withToken($second)->postJson($select, $original)->assertOk();
+        $settle()->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+
+        Auth::forgetGuards();
+        $this->withToken($cashier);
+        $other = $session->store->registers()->create(['name' => 'Back', 'code' => 'R2', 'active' => true]);
+        $this->duringOwnerReview($settle, $this->branchPost($select, $cashier, 'switch', ['registerId' => $other->id]), 200)
+            ->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+        $this->assertDatabaseCount('customer_debt_movements', 0);
+        $this->assertDatabaseCount('cash_drawer_events', 1);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+
+        Auth::forgetGuards();
+        $this->postJson($select, $original)->assertOk();
+        $response = $this->duringOwnerReview($settle, $this->branchPost(self::OWNER_SETTLEMENT, $cashier, 'duplicate', $decision), 201);
+        $response->assertOk()->assertJsonPath('data.id', $customer->debtMovements()->sole()->id);
+        $this->assertCashCollectionOnce($session, $customer, $cashier, $decision);
+    }
+
+    private function interruptedCashCollection(): array
+    {
+        [$store, $user, $session] = $this->fixture();
+        $tenant = $store->tenant;
+        $tenant->update(['plan' => 'pro']);
+        $billing = app(PlatformBillingService::class);
+        $billing->ensurePlans();
+        $sub = $billing->initialSubscription($tenant);
+        $register = $store->registers()->create(['name' => 'Front', 'code' => 'R1', 'active' => true]);
+        $operator = $tenant->users()->create(['name' => 'سارة', 'username' => 'cashier', 'password' => Str::random(32), 'active' => true]);
+        $store->users()->attach($operator, ['role' => 'cashier']);
+        $owner = $user->createToken('owner', ['pos.sell', 'users.manage', 'store:'.$store->id])->plainTextToken;
+        $cashier = $operator->createToken('cashier', ['pos.sell', 'store:'.$store->id])->plainTextToken;
+        foreach ([$owner, $cashier] as $token) {
+            Auth::forgetGuards();
+            $this->withToken($token)->postJson('/api/v1/registers/select', ['registerId' => $register->id])->assertOk();
+        }
+        app(CashDrawerLedger::class)->record($session, 'opening_float', 0, 'cash_session', $session->id, $user,
+            registerId: $register->id, currency: $store->currency);
+        $customer = $store->customers()->create(['name' => 'ليلى', 'active' => true, 'total_debt' => 20]);
+        $operation = ['path' => "customers/{$customer->id}/payments", 'idempotencyKey' => 'front.collection', 'body' => [
+            'method' => 'cash', 'amount' => 6.05, 'cashSessionId' => $session->id, 'expectedRegisterId' => $register->id,
+        ]];
+        $end = now()->subDay();
+        $start = $end->copy()->subMonthNoOverflow();
+        $sub->update(['starts_at' => $start, 'current_period_starts_at' => $start, 'current_period_ends_at' => $end, 'renews_at' => $end]);
+        $this->postJson('/api/v1/'.$operation['path'], $operation['body'], ['Idempotency-Key' => $operation['idempotencyKey']])
+            ->assertConflict()->assertJsonPath('error.code', 'subscription_restricted')->assertJsonPath('error.access.reason', 'expired');
+        $interrupted = BusinessAuditLog::where('action', 'payment.interrupted')->sole();
+        $this->assertSame([$store->id, $operator->id, $session->id], [$interrupted->store_id, $interrupted->user_id, $interrupted->target_id]);
+        $review = $this->postJson(self::OWNER_SETTLEMENT.'/review', compact('operation'))->assertOk()->json('data');
+        Auth::forgetGuards();
+        $this->withToken($owner)->postJson(self::OWNER_SETTLEMENT.'/lookup', ['reference' => $review['reference']])
+            ->assertOk()->assertJsonPath('data.reviewId', $review['reviewId'])->assertJsonPath('data.cashier', $operator->name)
+            ->assertJsonPath('data.customer', $customer->name)->assertJsonPath('data.payments.0.amount', 6.05);
+        $confirm = $review + ['password' => 'password123', 'verified' => true, 'reason' => 'تم عد النقد'];
+
+        return [$session, $customer, $cashier, $owner, compact('operation', 'review'), $confirm];
+    }
+
+    private function duringOwnerReview(Closure $request, Closure $winner, int $expected): TestResponse
+    {
+        // The waiting HTTP request has authenticated but has not yet taken the store lock or read a snapshot.
+        $status = null;
+        DB::listen(function ($event) use (&$status, $winner): void {
+            if ($status === null && str_contains($event->sql, 'from `tenants`')
+                && str_contains(strtolower($event->sql), 'lock in share mode')) {
+                $status = Concurrency::driver('process')->run([$winner])[0];
+            }
+        });
+        $response = $request();
+        $this->assertSame($expected, $status, 'The competing HTTP request must commit before the branch lock.');
+
+        return $response;
+    }
+
+    private function assertCashCollectionOnce(CashSession $session, Customer $customer, string $cashier, array $decision, bool $reviewed = true): void
+    {
+        $entry = $customer->debtMovements()->sole();
+        $op = $decision['operation'];
+        $register = $op['body']['expectedRegisterId'];
+        $operator = BusinessAuditLog::where('action', 'payment.interrupted')->sole()->user_id;
+        Auth::forgetGuards();
+        $this->withToken($cashier);
+        if ($reviewed) {
+            $changed = $decision;
+            $changed['operation']['body']['amount'] = 6.06;
+            $this->postJson(self::OWNER_SETTLEMENT, $changed)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+            $this->postJson(self::OWNER_SETTLEMENT, $decision)->assertOk()->assertJsonPath('data.id', $entry->id);
+        }
+        $this->postJson('/api/v1/'.$op['path'], $op['body'], ['Idempotency-Key' => $op['idempotencyKey']])
+            ->assertOk()->assertJsonPath('data.id', $entry->id)->assertJsonPath('data.balanceAfter', 13.95);
+        $this->assertSame(13.95, $customer->fresh()->total_debt);
+        $this->assertDatabaseCount('customer_debt_movements', 1);
+        $this->assertSame([$session->store_id, $session->id, $operator, $op['idempotencyKey'], 6.05],
+            [$entry->store_id, $entry->cash_session_id, $entry->created_by_user_id, $entry->idempotency_key, $entry->amount]);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseHas('cash_drawer_events', [
+            'store_id' => $session->store_id, 'cash_session_id' => $session->id, 'register_id' => $register, 'created_by_user_id' => $operator,
+            'type' => 'collection', 'source_type' => 'customer_debt_movement', 'source_id' => $entry->id, 'amount' => 6.05,
+        ]);
+        if (! $reviewed) {
+            $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+
+            return;
+        }
+        $audit = BusinessAuditLog::where('action', 'settlement.recorded')->sole();
+        $this->assertSame([$session->store_id, $entry->id, $operator, $session->opened_by_user_id, $register, 'تم عد النقد'],
+            [$audit->store_id, $audit->target_id, $audit->user_id, $audit->metadata['approvedByUserId'], $audit->metadata['registerId'], $audit->metadata['reason']]);
     }
 
     public static function closingOrder(): array

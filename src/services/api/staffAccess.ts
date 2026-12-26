@@ -1,4 +1,5 @@
-import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, CustomerDebt, Order, PinUser, Register, SettlementInput } from "@/types";
+import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, CustomerDebt, Order, PinUser, Register, SettlementInput, SettlementOperation } from "@/types";
+import type { CashierPayment, ConfirmCashierPayment, PaymentReview } from "@/types/ownerSettlement";
 import { users } from "./mockData";
 import { branchRole, getCurrentStoreId, ok, SESSION_KEYS, uid } from "./_utils";
 import { assignHeldClaim } from "./heldOrders";
@@ -42,6 +43,18 @@ export const staffAccessApi = {
     if (!/^[0-9]{4,6}$/.test(pin)) throw new Error("The staff PIN is invalid");
     localStorage.setItem(SESSION_KEYS.user, userId);
     return authApi.current() as Promise<AuthSession>;
+  },
+  requestPaymentReview: async (_operation: SettlementOperation): Promise<PaymentReview> => {
+    throw new Error("Supervised settlement requires the local API.");
+  },
+  findCashierPayment: async (_reference: string): Promise<CashierPayment> => {
+    throw new Error("Supervised settlement requires the local API.");
+  },
+  confirmCashierPayment: async (_input: ConfirmCashierPayment): Promise<{ confirmed: true }> => {
+    throw new Error("Supervised settlement requires the local API.");
+  },
+  settleReviewed: async (_operation: SettlementOperation, _review: PaymentReview): Promise<Order | CustomerDebt> => {
+    throw new Error("Supervised settlement requires the local API.");
   },
   settle: async (_input: SettlementInput): Promise<Order | CustomerDebt> => {
     throw new Error("Supervised settlement requires the local API.");

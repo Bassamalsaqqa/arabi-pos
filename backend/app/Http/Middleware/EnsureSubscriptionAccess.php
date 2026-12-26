@@ -9,6 +9,7 @@ use App\Models\InventoryTransfer;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Support\BranchAction;
+use App\Support\InterruptedPayment;
 use App\Support\SubscriptionAccess;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -22,6 +23,7 @@ final class EnsureSubscriptionAccess
 {
     private const RECOVERY = [
         'registers/select', 'staff/switch', 'staff/settlements', 'cash-sessions/{sessionId}/close',
+        'staff/settlements/review', 'staff/settlements/lookup', 'staff/settlements/confirm',
         'cash-sessions/collection-returns/{claimId}/resolve', 'cash-sessions/card-returns/{claimId}/resolve',
         'cash-sessions/recoveries', 'cash-sessions/recoveries/inspect',
         'orders/refunds/quote', 'orders/{orderId}/reprints',
@@ -58,6 +60,8 @@ final class EnsureSubscriptionAccess
             if ($this->recovery($request, $store, $path) || $this->replay($request, $store, $path)) {
                 return $this->dispatch($request, $next);
             }
+
+            InterruptedPayment::remember($request, $store, $path);
 
             return new JsonResponse(['error' => [
                 'code' => 'subscription_restricted', 'access' => $access,

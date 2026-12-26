@@ -15,6 +15,7 @@ import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import type { ApprovalAction, ApprovalGrant, ApprovalOperation, CustomerDebt, Order, SettlementOperation } from "@/types";
 import { toWesternDigits } from "@/utils/numbers";
+import { RequestOwnerReview } from "./RequestOwnerReview";
 
 type ApprovalProps = {
   summary: string;
@@ -34,7 +35,8 @@ type ApprovalProps = {
 
 export function ManagerApprovalDialog(props: ApprovalProps) {
   const { action, summary, onClose } = props;
-  const { user } = useAuth();
+  const { user, restricted } = useAuth();
+  const [interrupted] = useState(restricted);
   const settlement = action === "settle";
   const confirmation = !settlement ? "access.attest"
     : props.returnedCashCents ? "tender.payoutMatch"
@@ -90,6 +92,10 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
       setPending(false);
     }
   };
+  if (props.action === "settle" && interrupted && user?.role === "cashier" && staff.isSuccess && !approvers.length
+    && (props.operation.path === "orders" || (props.funds === "cash" && props.operation.path.endsWith("/payments")))) {
+    return <RequestOwnerReview key={props.operation.idempotencyKey} {...props} />;
+  }
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
     <DialogContent className="max-h-[94dvh] overflow-y-auto sm:max-w-sm">
       <DialogHeader>

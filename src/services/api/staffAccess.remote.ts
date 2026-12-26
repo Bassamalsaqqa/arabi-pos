@@ -1,4 +1,5 @@
-import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, CustomerDebt, Order, PinUser, Register, SettlementInput } from "@/types";
+import type { ApprovalAction, ApprovalGrant, ApprovalOperation, AuthSession, CustomerDebt, Order, PinUser, Register, SettlementInput, SettlementOperation } from "@/types";
+import type { CashierPayment, ConfirmCashierPayment, PaymentReview } from "@/types/ownerSettlement";
 import { authTokens } from "@/services/authTokens";
 import { postDocument } from "@/services/documentPost";
 import { apiRequest } from "@/services/http";
@@ -22,6 +23,14 @@ export const remoteStaffAccessApi = {
     const { token: _token, ...result } = session;
     return result;
   },
+  requestPaymentReview: (operation: SettlementOperation) =>
+    apiRequest<PaymentReview>("staff/settlements/review", { method: "POST", body: { operation }, auth: "merchant" }),
+  findCashierPayment: (reference: string) =>
+    apiRequest<CashierPayment>("staff/settlements/lookup", { method: "POST", body: { reference }, auth: "merchant" }),
+  confirmCashierPayment: (input: ConfirmCashierPayment) =>
+    apiRequest<{ confirmed: true }>("staff/settlements/confirm", { method: "POST", body: input, auth: "merchant" }),
+  settleReviewed: (operation: SettlementOperation, review: PaymentReview) =>
+    apiRequest<Order | CustomerDebt>("staff/settlements", { method: "POST", body: { operation, review }, auth: "merchant" }),
   settle: (input: SettlementInput) =>
     apiRequest<Order | CustomerDebt>("staff/settlements", { method: "POST", body: input, auth: "merchant" }),
   approve: (approverUserId: string, pin: string, action: ApprovalAction, operation: ApprovalOperation) =>

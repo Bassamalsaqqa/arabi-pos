@@ -25,6 +25,7 @@ import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { checkBranchTerminals } from "@/services/tenderLock";
 import { reviewEvent } from "@/services/deviceTickets";
+import { OwnerPaymentReview } from "./components/OwnerPaymentReview";
 import { SavedTenderReview } from "./components/SavedTenderReview";
 import { DeviceReview } from "./components/DeviceReview";
 import { ticketScope, unsettledTicket, unresolvedCount } from "@/services/ticketStorage";
@@ -225,6 +226,7 @@ export default function CashSessionsPage() {
       </>}
       {canReview && (returns.isError ? <QueryState query={returns} /> : !!returns.data?.length &&
         <PendingReturns claims={returns.data} />)}
+      {role === "owner" && <OwnerPaymentReview key={storeId} restricted={restricted} />}
       <SavedTenderReview review={supervisor && unresolved === 1 ? () => open("review") : undefined} />
       {storeId && pendingMove && !post.isPending && <MovementRecovery key={pendingMove} storeId={storeId} cashierId={user?.id}
         register={register?.id} supervisor={supervisor} review={() => open("review")} refresh={refresh} />}
