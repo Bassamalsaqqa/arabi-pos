@@ -11,6 +11,7 @@ use App\Support\Money;
 use App\Support\PlatformAction;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 final class PlatformInvoiceController extends Controller
@@ -151,6 +152,12 @@ final class PlatformInvoiceController extends Controller
 
     private function detail(string $id, int $status = 200): JsonResponse
     {
+        return response()->json(['data' => DB::transaction(fn () => $this->detailSnapshot($id))], $status)
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function detailSnapshot(string $id): array
+    {
         $invoice = PlatformInvoice::with('events')->findOrFail($id);
         $events = $invoice->events->map(fn (PlatformInvoiceEvent $event) => [
             'id' => $event->id, 'kind' => $event->kind, 'amount' => (float) $event->amount, 'currency' => $event->currency,
@@ -159,10 +166,10 @@ final class PlatformInvoiceController extends Controller
             'relatedPaymentId' => $event->related_payment_id, 'actorAdminId' => $event->platform_admin_id,
         ]);
 
-        return response()->json(['data' => $this->summary($invoice) + [
+        return $this->summary($invoice) + [
             'note' => $invoice->note, 'paymentReference' => $invoice->payment_reference, 'overrideReason' => $invoice->override_reason,
             'priorPayment' => InvoiceLedger::priorPayment($invoice), 'events' => $events, 'conflict' => InvoiceLedger::conflicts()->whereKey($id)->exists(),
             'replacedById' => PlatformInvoice::where('replaces_invoice_id', $id)->value('id'),
-        ]], $status)->header('Cache-Control', 'private, no-store');
+        ];
     }
 }

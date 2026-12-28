@@ -12,6 +12,7 @@ use App\Support\PlatformBillingService;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Concurrency;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
@@ -29,7 +30,7 @@ class MysqlPlatformBillingTest extends TestCase
         }
     }
 
-    public function test_independent_administrators_cannot_double_invoice_or_pay_and_void_together(): void
+    private function billingFixture(): array
     {
         $admin = fn (string $name) => PlatformAdmin::create(['name' => $name, 'email' => $name.'@example.test',
             'password' => 'test-only', 'active' => true])->id;
@@ -60,6 +61,43 @@ class MysqlPlatformBillingTest extends TestCase
                 return 422;
             }
         };
+
+        return [$a, $b, $body, $write];
+    }
+
+    public function test_invoice_detail_stays_on_one_revision_when_another_admin_replaces_it_during_the_read(): void
+    {
+        [$a, $b, $body, $write] = $this->billingFixture();
+        $this->assertSame(201, $write($a, 'issue', $body));
+        $id = PlatformInvoice::sole()->id;
+        $token = PlatformAdmin::findOrFail($a)->createToken('reader', ['admin.tenants.manage'])->plainTextToken;
+        $correction = ['replacesInvoiceId' => $id, 'replacesRevision' => 1, 'correctionReason' => 'Correct note', 'note' => 'Updated'];
+        $replace = fn () => $write($b, 'replace', $correction + $body);
+
+        // Commit after fetching the header, before Eloquent loads the events.
+        $status = null;
+        DB::listen(function ($event) use (&$status, $replace, $id): void {
+            if ($status === null && str_contains($event->sql, 'select * from `platform_invoices`') && $event->bindings === [$id]) {
+                $status = 0;
+                $status = Concurrency::driver('process')->run([$replace])[0];
+            }
+        });
+
+        $path = "/api/v1/admin/invoices/{$id}";
+        $during = $this->withToken($token)->getJson($path)->assertOk();
+        $this->assertSame(201, $status, 'The replacement must commit during the first GET.');
+        $during->assertJsonPath('data.revision', 1)->assertJsonPath('data.status', 'issued')
+            ->assertJsonPath('data.events.*.kind', ['issued'])->assertJsonPath('data.replacedById', null);
+
+        $replacement = PlatformInvoice::where('replaces_invoice_id', $id)->sole();
+        $this->getJson($path)->assertOk()->assertJsonPath('data.revision', 2)->assertJsonPath('data.status', 'void')
+            ->assertJsonPath('data.events.*.kind', ['issued', 'void'])->assertJsonPath('data.replacedById', $replacement->id);
+    }
+
+    public function test_independent_administrators_cannot_double_invoice_or_pay_and_void_together(): void
+    {
+        [$a, $b, $body, $write] = $this->billingFixture();
+        $today = $body['periodStart'];
         $issueA = fn () => $write($a, 'issue', $body);
         $issueB = fn () => $write($b, 'issue', $body);
         $results = Concurrency::driver('process')->run([$issueA, $issueB]);
