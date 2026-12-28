@@ -127,7 +127,7 @@ function savedCash(page: Page) {
     if (!!accepted === !!key) throw new Error("Expected exactly one saved ticket");
     const draft = JSON.parse(accepted ? localStorage.getItem(accepted)! : sessionStorage.getItem(key!)!);
     return {
-      cash: draft.cashText, previous: draft.priorCashText, unconfirmed: draft.unconfirmedCashText,
+      cash: draft.cashText, previous: draft.priorCashText, unconfirmed: draft.unconfirmedCashText, cashChoice: draft.cashChoice,
       payments: draft.payments, quantities: draft.lines.map((line: { quantity: number }) => line.quantity),
       journal: !!accepted,
       extraJournal: Object.keys(localStorage).some(k => k !== accepted &&
@@ -227,9 +227,14 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
 async function numpad(page: Page, digits: string, suffix?: string, pause = 0) {
   const keypad = await page.context().newCDPSession(page);
   try {
+    const started = performance.now();
     for (const [index, digit] of [...digits].entries()) {
-      // A real pause must let the till's idle timer run, not just change event timestamps.
-      if (pause && index) await new Promise(resolve => setTimeout(resolve, index === 1 ? pause : 35));
+      // Schedule real keydowns from the first digit. Sleeping after keyup adds
+      // browser round trips to each gap and can push 70 ms past the idle timer.
+      if (pause && index) {
+        const due = started + pause + (index - 1) * 35;
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, due - performance.now())));
+      }
       const key = { key: digit, code: "Numpad" + digit, isKeypad: true, windowsVirtualKeyCode: 96 + Number(digit) };
       await keypad.send("Input.dispatchKeyEvent", { ...key, type: "keyDown", text: digit });
       await keypad.send("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
@@ -286,6 +291,7 @@ for (const [digits, suffix, partial] of [
     expect(value).toBe(expected.cash);
     expect(disabled).toBe(interrupted);
     expect(focused).toBe(true);
+    await expect(page.getByRole("group", { name: "How much cash did you receive?" })).toHaveCount(0);
     await expect(cash).toHaveValue(expected.cash);
     if (interrupted) {
       await expect(complete).toBeDisabled();
@@ -317,6 +323,10 @@ for (const [pause, suffix] of [[70, "Tab"], [120, "Tab"], [550, "Tab"], [70, "F8
     await numpad(page, "1000", suffix, pause);
     const keys = await keyEvidence(page, "paused 1000", 5);
     expect(keys.slice(0, -1).map(k => k.code)).toEqual(["Numpad1", "Numpad0", "Numpad0", "Numpad0"]);
+    if (pause === 70) {
+      expect(keys[1].gap).toBeGreaterThanOrEqual(60);
+      expect(keys[1].gap).toBeLessThan(80);
+    }
     if (posted) {
       const response = await posted;
       expect(response.status()).toBe(201);
@@ -327,6 +337,18 @@ for (const [pause, suffix] of [[70, "Tab"], [120, "Tab"], [550, "Tab"], [70, "F8
       expect((await stock.json()).data).toMatchObject({ id: product.id, stockQty: 0 });
       expect(posts).toBe(1);
     } else {
+      if (pause > 70) {
+        const pending = { ...emptyTender, previous: "1", unconfirmed: "1000", cashChoice: true, journal: true };
+        await expect(cash).toHaveValue("");
+        await expect(cash).toBeFocused();
+        await expect(page.locator(".pos-action-primary")).toBeDisabled();
+        expect(await savedCash(page)).toEqual(pending);
+        await page.reload();
+        await expect(cash).toBeEnabled();
+        expect(await savedCash(page)).toEqual(pending);
+        await page.getByRole("button", { name: /Use.*1,000\.00/ }).click();
+        await expect(cash).toHaveValue("1000");
+      }
       const expected = { ...emptyTender, cash: "1000", journal: true };
       const before = await savedCash(page);
       const focused = await cash.evaluate(el => el === document.activeElement);
@@ -336,7 +358,7 @@ for (const [pause, suffix] of [[70, "Tab"], [120, "Tab"], [550, "Tab"], [70, "F8
       await test.info().attach("paused numpad ticket", {
         body: JSON.stringify({ before, after, focused, posts }), contentType: "application/json",
       });
-      expect(focused).toBe(false);
+      if (pause === 70) expect(focused).toBe(false);
       expect(before).toEqual(expected);
       expect(after).toEqual(expected);
       await expect(cash).toHaveValue("1000");
@@ -346,6 +368,110 @@ for (const [pause, suffix] of [[70, "Tab"], [120, "Tab"], [550, "Tab"], [70, "F8
     }
   });
 }
+
+// The paused sequence below previously settled a 1.00 ticket for 1 after an
+// intended 1000. Both choices must survive a reload without submitting a sale.
+test.describe("cash amount review", () => {
+  test.use({ hasTouch: true });
+  for (const [pause, suffix, locale, keep] of [
+    [119.6, "Tab", "en", false], [550.7, "Tab", "ar", false],
+    [120, "F8", "ar", false], [550, "F8", "en", true],
+    [120, "Enter", "en", false], [550, "Enter", "ar", true],
+  ] as const) {
+    test(`paused numpad cash ${pause} ms ${suffix} · ${locale} · ${keep ? "keep 1" : "use 1000"}`, async ({ page, request }) => {
+      await observeCashKeys(page);
+      const { post, stats, product, headers } = await prepare(request, page);
+      const item = await post("/products", { ...tea("Small tea", "000881", product.categoryId), price: 1, stockQty: 1 });
+      await page.reload();
+      await page.getByRole("button", { name: /^Delete Still water/ }).click();
+      await page.getByRole("button", { name: /^Small tea/ }).click();
+      const ar = locale === "ar";
+      if (ar) await page.getByRole("button", { name: "العربية", exact: true }).tap();
+      await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+      const cash = page.locator("#cash-received");
+      const complete = page.locator(".pos-action-primary");
+      const useAmount = page.getByRole("button", { name: ar ? /استخدم.*1,000\.00/ : /Use.*1,000\.00/ });
+      const keepAmount = page.getByRole("button", { name: ar ? /احتفظ.*1\.00/ : /Keep.*1\.00/ });
+      const stock = async () => {
+        const result = await request.get(base + "/products/find-by-code?code=" + item.barcode, { headers });
+        expect(result.ok()).toBe(true);
+        return (await result.json()).data.stockQty;
+      };
+      let posts = 0;
+      page.on("request", req => {
+        if (req.method() === "POST" && req.url().endsWith("/api/v1/orders")) posts++;
+      });
+      const width = suffix === "F8" ? 568 : 360;
+      await page.setViewportSize({ width, height: width === 568 ? 320 : 390 });
+      async function pay() {
+        await expect(page.locator(".pos-canvas")).toHaveAttribute("data-scan-ready", "true");
+        await page.evaluate(scale => { document.documentElement.style.fontSize = scale; }, width === 568 ? "100%" : "125%");
+        await page.getByTestId("show-pay").tap();
+        await expect(cash).toBeVisible();
+      }
+      async function pending() {
+        await expect(cash).toHaveValue("");
+        await expect(complete).toBeDisabled();
+        await expect(page.getByTestId("change-due")).toHaveCount(0);
+        expect(await savedCash(page)).toEqual({ ...emptyTender, previous: "1", unconfirmed: "1000", cashChoice: true, journal: true });
+        for (const choice of [useAmount, keepAmount]) {
+          await choice.scrollIntoViewIfNeeded();
+          await expect(choice).toBeInViewport({ ratio: 1 });
+          const box = await choice.boundingBox();
+          expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(44);
+          expect(await choice.evaluate(el => {
+            const { x, y, width, height } = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(x + width / 2, y + height / 2)) && el.scrollWidth <= el.clientWidth + 1;
+          })).toBe(true);
+        }
+        expect(posts).toBe(0);
+      }
+      await pay();
+      await cash.focus();
+      await numpad(page, "1000", suffix, pause);
+      const keys = await keyEvidence(page, "reviewed numpad 1000", 5);
+      expect(keys.map(key => key.code)).toEqual(["Numpad1", "Numpad0", "Numpad0", "Numpad0", suffix]);
+      expect(keys[1].gap).toBeGreaterThanOrEqual(pause - 10);
+      expect(keys[1].gap).toBeLessThan(pause + 30);
+      if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
+        path: process.env.POS_EVIDENCE_DIR + "/choice-" + locale + "-" + suffix + ".png",
+      });
+      await pending();
+      await page.keyboard.press("F8");
+      await pending();
+      await page.reload();
+      await pay();
+      await pending();
+      await page.keyboard.press("F8");
+      await pending();
+      await (keep ? keepAmount : useAmount).tap();
+      const amount = keep ? "1" : "1000";
+      const confirmed = { ...emptyTender, cash: amount, journal: true };
+      await expect(cash).toHaveValue(amount);
+      await expect(complete).toBeEnabled();
+      expect(await savedCash(page)).toEqual(confirmed);
+      await expect(page.getByTestId("change-due")).toContainText(keep ? "0.00" : "999.00");
+      await page.reload();
+      await pay();
+      await expect(cash).toHaveValue(amount);
+      expect(await savedCash(page)).toEqual(confirmed);
+      expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+      expect(await stock()).toBe(1);
+      expect(posts).toBe(0);
+      const posted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
+      await page.keyboard.press("F8");
+      const response = await posted;
+      expect(response.status()).toBe(201);
+      expect((await response.json()).data.payments).toEqual([
+        expect.objectContaining({ method: "cash", amount: 1, tenderedAmount: Number(amount), changeAmount: keep ? 0 : 999 }),
+      ]);
+      await expect(page.locator("[data-receipt]")).toBeVisible();
+      expect(await stats()).toMatchObject({ orders: 1, totalSales: 1, expectedCash: 1 });
+      expect(await stock()).toBe(0);
+      expect(posts).toBe(1);
+    });
+  }
+});
 
 for (const action of ["F8", "F8 over previous cash", "F5", "Control+r", "pointer", "reload"] as const) {
   test(`a scan interrupted by ${action} before its suffix cannot post cash`, async ({ page, request }) => {
@@ -496,3 +622,69 @@ test("F9 isolates a scan in a PIN dialog and an intentional fast PIN still works
   await expect(pin).toHaveValue("0123");
   await expect(dialog.getByRole("button", { name: "Confirm" })).toBeFocused();
 });
+
+for (const gap of [56, 73, 120]) {
+  test(`paused numpad cash cannot promote a partial middle edit after a failed save · ${gap} ms`, async ({ page, request }) => {
+    await observeCashKeys(page);
+    const { stats } = await prepare(request, page);
+    const split = gap === 73;
+    if (split) {
+      await page.getByRole("button", { name: "Other methods" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Card", exact: true }).click();
+      await dialog.locator("#split-amount").fill("1.05");
+      await dialog.getByLabel(/Terminal reference/).fill("TEST-MIDDLE");
+      await dialog.getByRole("checkbox").check();
+      await dialog.getByRole("button", { name: /Record payment/ }).click();
+      await expect(dialog).toBeHidden();
+    }
+    const cash = page.locator("#cash-received");
+    const complete = page.locator(".pos-action-primary");
+    let posts = 0;
+    page.on("request", req => {
+      if (req.method() === "POST" && req.url().endsWith("/api/v1/orders")) posts++;
+    });
+    await cash.fill("10");
+    await expect(complete).toBeEnabled();
+    const original = await savedCash(page);
+    expect(original.cash).toBe("10");
+    expect(original.payments).toHaveLength(split ? 1 : 0);
+    await cash.press("End");
+    await page.keyboard.press("ArrowLeft");
+    expect(await cash.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([1, 1]);
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, raw) {
+        if (key.endsWith(".counter.accepted")) {
+          const draft = JSON.parse(raw);
+          if ((draft.unconfirmedCashText ?? draft.cashText) === "100") {
+            Storage.prototype.setItem = write;
+            throw new DOMException("Full", "QuotaExceededError");
+          }
+        }
+        write.call(this, key, raw);
+      };
+    });
+    await numpad(page, "07", "Tab", gap);
+    // The first failed write disables the field. The remaining events can target the document.
+    const events = await page.evaluate(() => Reflect.get(window, "scanIntervals")(3));
+    await test.info().attach("interrupted insertion", { body: JSON.stringify(events), contentType: "application/json" });
+    expect(events.map((event: { code: string }) => event.code)).toEqual(["Numpad0", "Numpad7", "Tab"]);
+    expect(events[0].cash).toBe(true);
+    expect(events[1].gap).toBeGreaterThanOrEqual(gap - 10);
+    expect(events[1].gap).toBeLessThan(gap + 30);
+    await expect(cash).toBeDisabled();
+    await expect(complete).toBeDisabled();
+    await expect(page.getByText("Keep this tab open and try again.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    for (const reopen of [false, true]) {
+      if (reopen) await page.reload();
+      await expect(cash).toHaveValue("10");
+      await expect(complete).toBeEnabled();
+      await expect(page.getByTestId("change-due")).toContainText(split ? "8.05" : "7.00");
+      expect(await savedCash(page)).toEqual(original);
+    }
+    expect(posts).toBe(0);
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+}
