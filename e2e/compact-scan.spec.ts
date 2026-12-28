@@ -9,15 +9,38 @@ for (const locale of ["ar", "en"] as const) {
     await expect(page.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
     await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
     const search = page.locator(".till-products [data-barcode]");
+    const toolbar = page.locator(".till-search");
+    const clear = toolbar.getByRole("button", { name: locale === "ar" ? "مسح البحث" : "Clear search", exact: true });
+    const scan = toolbar.getByRole("button", { name: locale === "ar" ? "فتح ماسح الباركود" : "Open barcode scanner", exact: true });
     for (const width of [320, 360]) {
       await page.setViewportSize({ width, height: 390 });
       await page.keyboard.press("F2");
       await expect(search).toBeFocused();
       await search.fill(product.barcode);
+      await expect(search).toHaveValue(product.barcode);
+      await expect(clear).toBeVisible();
+      await expect(scan).toBeVisible();
       expect(await search.evaluate(el => {
         const style = getComputedStyle(el);
         return el.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
       })).toBeGreaterThanOrEqual(120);
+      // Measure the text box independently of how the browser counts input padding.
+      // Clear and Scan swap physical sides in RTL.
+      const [left, right] = await clear.or(scan).evaluateAll(controls => controls.map(control => {
+        const { left, right } = control.getBoundingClientRect();
+        return { left, right };
+      }).sort((a, b) => a.left - b.left));
+      const content = await search.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return {
+          left: rect.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft),
+          right: rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight),
+        };
+      });
+      expect(content.left).toBeGreaterThanOrEqual(left.right);
+      expect(content.right).toBeLessThanOrEqual(right.left);
+      expect(content.right - content.left).toBeGreaterThanOrEqual(120);
       const buttons = page.locator(".till-search button");
       await expect(buttons).toHaveCount(5);
       for (const button of await buttons.all()) {
@@ -28,7 +51,7 @@ for (const locale of ["ar", "en"] as const) {
         })).toBe(true);
       }
       await expect(page.locator(".till-grid button").first()).toBeInViewport();
-      await page.getByRole("button", { name: locale === "ar" ? "مسح البحث" : "Clear search" }).click();
+      await clear.click();
       await expect(search).toBeFocused();
       await expect(search).toHaveValue("");
       await expect(page.getByTestId("show-pay")).toBeInViewport({ ratio: 1 });
