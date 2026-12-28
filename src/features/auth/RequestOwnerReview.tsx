@@ -9,13 +9,14 @@ import type { PaymentReview } from "@/types/ownerSettlement";
 
 interface Props {
   operation: SettlementOperation;
+  isSaleCurrent?: () => boolean;
   inspection?: string;
   summary: string;
   onClose: () => void;
   onSettled: (document: Order | CustomerDebt) => void | Promise<void>;
 }
 
-export function RequestOwnerReview({ operation, inspection, summary, onClose, onSettled }: Props) {
+export function RequestOwnerReview({ operation, isSaleCurrent, inspection, summary, onClose, onSettled }: Props) {
   const { t } = useI18n();
   const [review, setReview] = useState<PaymentReview>();
   const [pending, setPending] = useState(false);
@@ -23,7 +24,7 @@ export function RequestOwnerReview({ operation, inspection, summary, onClose, on
   const [uncertain, setUncertain] = useState(false);
 
   const submit = async () => {
-    if (pending || uncertain) return;
+    if (pending || uncertain || (operation.path === "orders" && !isSaleCurrent?.())) return;
     setPending(true);
     setError("");
     try {

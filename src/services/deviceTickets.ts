@@ -13,17 +13,19 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   const scope = ticketScope(storeId, cashierId, registerId ?? undefined);
   const keys = [pendingKey(scope), acceptedKey(scope), holdKey(scope), assignmentKey(scope)];
   const original = keys.map(key => localStorage.getItem(key));
-  const pending = pendingCheckout(scope);
+  const pending = pendingCheckout(scope, cashierId, registerId);
   const draft = readDraft(original[1]);
   const hold = pendingHold(scope);
   const command = draft?.commandId ?? hold?.idempotencyKey;
   const sessionId = pending?.cashSessionId ?? draft?.cashSessionId;
-  if ((!hold && !sessionId) || (hold && (draft || pending)) || (pending && (pending.cashierId !== cashierId
-    || (command && !pending.idempotencyKey.endsWith("." + command))))) throw new Error("Inconsistent device ticket");
+  if ((!hold && !sessionId) || (hold && (draft || pending))
+    || (pending && command && !pending.idempotencyKey.endsWith("." + command))) throw new Error("Inconsistent device ticket");
   const key = pending?.idempotencyKey ?? hold?.idempotencyKey ?? deviceId() + "." + command;
   const identity: TicketIdentity = { key, kind: hold ? "hold" : "sale", registerId, cashierId, cashSessionId: sessionId ?? null };
   const ensureCurrent = () => {
     if (keys.some((item, index) => localStorage.getItem(item) !== original[index])) throw new Error("Device ticket changed");
+    // The device identity can change independently of the ticket during inspection.
+    if (pending && pendingCheckout(scope, cashierId, registerId)?.idempotencyKey !== key) throw new Error("Device ticket changed");
   };
   return {
     identity, ensureCurrent,

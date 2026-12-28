@@ -49,9 +49,9 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     ? recovery?.supervisors : undefined;
   const verifying = useRef<PendingCheckout | null>();
   useLayoutEffect(() => {
-    verifying.current = supervisors?.length ? pending : null;
+    verifying.current = (restricted && unposted) || supervisors?.length ? pending : null;
     return () => { verifying.current = null; };
-  }, [pending, supervisors]);
+  }, [pending, restricted, unposted, supervisors]);
   const missingGrant = useRef("");
   const [reviewPrice, setReviewPrice] = useState(false);
   const lock = useRef(false);
@@ -289,10 +289,13 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   useEffect(() => {
     const refresh = (event: StorageEvent) => {
       if (event.key === pendingKey(scope) || (pending && event.key === acceptedKey(scope))) refreshSavedSale();
+      // Device identity lives outside the ticket scope. Ignore unrelated writes
+      // without dismissing a valid confirmation or relying on a particular key.
+      else if (pending && !lock.current) stillCurrent(pending);
     };
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
-  }, [scope, pending, refreshSavedSale]);
+  }, [scope, pending, refreshSavedSale, stillCurrent]);
 
   async function run(cart?: PosCartSnapshot, approvalToken?: string, decision?: PaymentReview) {
     if (lock.current || corrupt || (cart && (!sessionId || !userId || pending))) return;
@@ -337,7 +340,8 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     busy, pending, unposted, corrupt, reviewPrice, ownerReview, supervisors, verifySupervisor,
     dismissReview: () => setReviewPrice(false),
     submit: (cart: PosCartSnapshot, token?: string) => void run(cart, token),
-    check: () => pending && void lookup(pending),
+    check: () => pending && stillCurrent(pending) && void lookup(pending),
+    isSaleCurrent: () => !!pending && verifying.current === pending && stillCurrent(pending),
     retryRead: () => corrupt && refreshSavedSale(),
     retry: () => { if (ownerReview?.state === "none") void run(); },
     recordReviewed: () => { if (ownerReview?.state === "approved") void run(undefined, undefined, ownerReview.review); },

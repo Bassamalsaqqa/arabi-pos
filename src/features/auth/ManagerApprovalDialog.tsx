@@ -28,6 +28,7 @@ type ApprovalProps = {
 } | {
   action: "settle";
   operation: SettlementOperation;
+  isSaleCurrent?: () => boolean;
   inspection?: string;
   recovery?: { supervisors: PinUser[]; verify: (person: PinUser) => Promise<boolean> };
   funds?: "cash" | "transfer" | "reversal";
@@ -73,6 +74,7 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
           const person = recovery.supervisors.find(item => item.id === id);
           if (!person || !await recovery.verify(person)) return;
         }
+        if (props.operation.path === "orders" && !props.isSaleCurrent?.()) return;
         const document = await api.staffAccess.settle({
           returnedCashCents: props.returnedCashCents,
           approverUserId: id, ...(password ? { password: pin } : { pin }), operation: props.operation, verified: true, reason: reason.trim(),

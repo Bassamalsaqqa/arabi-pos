@@ -23,6 +23,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
   const { pending, corrupt, busy, unposted, ownerReview, supervisors } = checkout;
   const descriptionId = useId();
   const [verify, setVerify] = useState<typeof pending>(null);
+  const openVerification = () => { if (checkout.isSaleCurrent()) setVerify(pending); };
   const [readFailed, setReadFailed] = useState(false);
   const recovery = supervisors?.length ? { supervisors, verify: checkout.verifySupervisor } : undefined;
   const resumed = !restricted && ownerReview?.state !== "none" ? ownerReview : undefined;
@@ -44,7 +45,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
       part.tenderedAmount == null ? "" : t("access.returned") + " " + money(part.tenderedAmount),
       part.changeAmount == null ? "" : t("access.change") + " " + money(part.changeAmount),
     ].filter(Boolean).join(" · "));
-    return <ManagerApprovalDialog action="settle" recovery={recovery} operation={{
+    return <ManagerApprovalDialog action="settle" recovery={recovery} isSaleCurrent={checkout.isSaleCurrent} operation={{
       path: "orders", idempotencyKey: pending.idempotencyKey, body: orderBody(pending),
     }} summary={[t("access.saved"), t("receipt.total") + " · " + money(paymentTotal(pending.payments)), ...amounts,
       ...lines, pending.orderDiscount && discount("access.ticketDiscount", pending.orderDiscount, base)].filter(Boolean).join("\n")}
@@ -113,11 +114,11 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
             {(restricted || resumed?.state === "unavailable") && <Button variant={restricted || recovery ? "outline" : "default"} disabled={busy}
               onClick={() => navigate("/cash-sessions")}>{t("access.drawer")}</Button>}
             {recovery && <Button className="h-auto min-h-11 whitespace-normal" disabled={busy || network.status === "offline"}
-              onClick={() => setVerify(pending)}>{t("access.verifyWithManager")}</Button>}
+              onClick={openVerification}>{t("access.verifyWithManager")}</Button>}
             {resumed?.state === "approved" && <Button data-testid="record-reviewed-payment" className="h-auto min-h-11 whitespace-normal"
               disabled={busy || network.status === "offline"} onClick={checkout.recordReviewed}>{t("access.record")}</Button>}
             {unposted && !resumed && (restricted ? <Button disabled={busy || network.status === "offline"} className="h-auto min-h-11 whitespace-normal"
-              onClick={() => setVerify(pending)}>{t("access.settle")}</Button>
+              onClick={openVerification}>{t("access.settle")}</Button>
               : <Button disabled={busy || network.status === "offline"} onClick={checkout.retry}>{t("pos.pendingRetry")}</Button>)}
           </DialogFooter>
         </>}
