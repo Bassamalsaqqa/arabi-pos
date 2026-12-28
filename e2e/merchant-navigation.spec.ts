@@ -193,7 +193,7 @@ test.describe("Touch category navigation", () => {
           return frames;
         });
         expect(new Set(widths).size, `${width}px: ${widths.join(", ")}`).toBe(1);
-        await expect(short).toBeInViewport({ ratio: 1 });
+        await expectWholeWords(short, "II");
         await expectWholeWords(all, allLabel);
         await expect(all).toHaveAttribute("aria-pressed", "true");
         await short.tap();

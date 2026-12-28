@@ -24,7 +24,9 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 **Hosted CI failed on `9a55d9f`.** [Frontend, backend and MySQL passed](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52325417811). The [browser job](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52325417811/job/161830536873) passed 673 of 685 cases, including all 51 WebKit checks. All 12 Chromium failures repeated on every attempt. After an [earlier PHP crash](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52322498990/job/161820537579), the isolated test server ran to completion with OPcache on and JIT off. The cause remains unconfirmed. Production settings are unchanged.
 
-The candidate through `42d3abb` addresses three failures by keeping the cash return button visible and separating barcode text from Clear and Scan. Recheck [both languages at 320 and 360 px](../e2e/compact-scan.spec.ts) with 125% text. Resolve the remaining [category navigation case](../e2e/merchant-navigation.spec.ts) and [eight search hint measurements](../e2e/route-layout.spec.ts), then verify the combined revision on GitHub.
+The candidate keeps the cash return button visible and separates barcode text from Clear and Scan. Six focused [category checks](../e2e/merchant-navigation.spec.ts) passed with the updated CSS substituted into the test build. The combined build still needs hosted confirmation, including the new 44×44 px target and full label checks for the short category.
+
+Chrome 159 passed 16 focused [search hint checks](../e2e/search-hint.spec.ts). The test now subtracts padding once and checks for overlapping icons. At 125% text, the [compact Arabic hint](../e2e/compact-scan.spec.ts) narrowed from 166 to 118 px in 138 px of available space. Its accessible name is unchanged. Recheck all affected routes on GitHub.
 
 [Earlier local browser evidence](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only) spans several revisions. POS, demo and menu builds, typecheck, lint, 60 Node tests, 11 focused Vitest cases and the strict checks passed on `60c24ef`. The full Vitest run passed 1,008 on `0413f57`.
 
