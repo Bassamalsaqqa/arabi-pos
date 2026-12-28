@@ -127,7 +127,7 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     Object.assign(products[0], { cost: 0, costBasis: { amount: 4, quantity: 1000 } });
     const create = vi.spyOn(productsApi, "create").mockResolvedValue(tea);
     const { onChanged } = open(true);
-    enter(screen.getByRole("textbox", { name: ar ? "الاسم" : "Name", exact: true }), ar ? "شاي أخضر" : "Green tea");
+    enter(screen.getByRole("textbox", { name: ar ? "الاسم" : "Name" }), ar ? "شاي أخضر" : "Green tea");
     expect(cost()).toHaveValue("");
     expect(screen.getByRole("dialog")).toHaveTextContent(/4\.00.*1000/);
     expect(save()).toBeDisabled();
