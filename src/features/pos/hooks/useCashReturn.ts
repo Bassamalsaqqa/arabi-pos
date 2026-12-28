@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { canTakeTender, withCheckoutLock } from "@/services/tenderLock";
-import { acceptedCommand, cashReturnKey, matchesDevice, pendingKey } from "@/services/ticketStorage";
+import { acceptedKey, cashReturnKey, matchesDevice, pendingKey, readDraft, ticketClosed, ticketIdentity } from "@/services/ticketStorage";
 import { useCashOffer } from "./useCashOffer";
 import type { PosCart } from "./usePosCart";
 
@@ -13,12 +13,20 @@ function subscribe(notify: () => void) {
   };
 }
 
-function requireCurrentTicket(scope: string, commandId: string) {
-  if (acceptedCommand(scope) !== commandId || !canTakeTender(scope, commandId)) throw new Error("Ticket changed");
+// Read the accepted basket under the register lock. Its open key can disappear
+// before cleanup removes the payment, and its ID can differ from the last edit.
+function cashOfferDevice(scope: string, commandId: string, ticketId: string | undefined, cashText: string) {
+  const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
+  if (!accepted || accepted.commandId !== commandId || accepted.ticketId !== ticketId || accepted.cashText !== cashText
+    || ticketClosed(scope, ticketIdentity(accepted)) || !canTakeTender(scope, commandId)) throw new Error("Ticket changed");
+  // Legacy tickets have only the existing browser ID. Never create one here.
+  const device = "acceptedDeviceId" in accepted ? accepted.acceptedDeviceId : localStorage.getItem("pos.v2.device");
+  if (typeof device !== "string" || !device.trim()) throw new Error("Missing payment device");
+  return device;
 }
 
 export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: boolean, needsReturn: boolean) {
-  const { commandId, scope, cashText, priorCashText, paidCash, enabled } = cart;
+  const { commandId, ticketId, scope, cashText, priorCashText, paidCash, enabled } = cart;
   const waiting = unavailable || cart.storageFailed || cart.otherPayment || cart.stale;
   const disabledMethod = cart.payments.find(p => !enabled.includes(p.method))?.method ??
     ((cashText || priorCashText) && !enabled.includes("cash") ? "cash" : undefined);
@@ -45,15 +53,18 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
   const inFlight = saving?.key === key ? saving.claim : undefined;
   // Keep the same dialog reachable across read errors. This remembered claim
   // identifies the decision only. save() checks the live marker under the lock.
-  const claim = cart.tenderReadFailed || status === "unreadable" ? retry?.claim ?? inFlight
-    : status === "clear" || status === "failed" ? undefined : status;
+  // An invalid marker (including a lost device) overrides remembered ownership
+  // even if the same device error also prevents reading the accepted payment.
+  const claim = status === "failed" ? undefined
+    : cart.tenderReadFailed || status === "unreadable" ? retry?.claim ?? inFlight
+    : status === "clear" ? undefined : status;
   const [failure, setFailure] = useState<string>();
   const { ownsOffer, awaitingOwner, withOffer, show, probeFailed, retryProbe } = useCashOffer(key, claim);
   const invalid = status === "failed" || failure === key || probeFailed || cart.tenderReadFailed;
   const failed = invalid || status === "unreadable";
   // Refresh both journals without replaying a decision. A failed initial
   // offer can only be published by passing register admission again below.
-  const retryRead = !inFlight && (cart.tenderReadFailed || failure === key || (status === "unreadable" && !retry))
+  const retryRead = !inFlight && (cart.tenderReadFailed || failure === key || status === "failed" || (status === "unreadable" && !retry))
     ? () => {
       setFailure(undefined);
       window.dispatchEvent(new Event("pos:payment-access"));
@@ -65,16 +76,16 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
     let active = true;
     void withOffer(cashText, publish => withCheckoutLock(scope, () => {
       if (!active || localStorage.getItem(pendingKey(scope)) !== null) return;
-      requireCurrentTicket(scope, commandId);
+      const device = cashOfferDevice(scope, commandId, ticketId, cashText);
       // Another tab may already have offered the handback while we waited.
       if (localStorage.getItem(key) !== null) {
         window.dispatchEvent(new Event("pos:payment-access"));
         return;
       }
-      publish();
+      publish(device);
     })).catch(() => { if (active) setFailure(key); });
     return () => { active = false; };
-  }, [cashText, commandId, failed, inFlight, key, required, scope, status, withOffer]);
+  }, [cashText, commandId, failed, inFlight, key, required, scope, status, ticketId, withOffer]);
 
   const pending = claim !== undefined;
   const claimChanged = !!retry && status !== "failed" && retry.claim !== claim;
@@ -105,11 +116,11 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
     deciding.current = true;
     setSaving({ key, claim });
     try {
-      const admit = (publish?: () => void) => withCheckoutLock(scope, () => {
+      const admit = (publish?: (device: string) => void) => withCheckoutLock(scope, () => {
         if (!decision.save()) return;
         if (publish) {
           // Transfer the offer without opening a gap for a checkout or another offer.
-          publish();
+          publish(cashOfferDevice(scope, commandId, ticketId, cashText));
         } else {
           localStorage.removeItem(key);
           show();

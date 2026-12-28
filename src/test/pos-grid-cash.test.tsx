@@ -746,7 +746,8 @@ it.each(["peer claim", "missing device"])("keeps a read-only recheck safe after 
   const retry = await dialog.findByText(labels["common.retry"]);
   blocked.mockRestore();
   const key = cashReturnKey(scope, "sale");
-  if (change === "peer claim") localStorage.setItem(key, JSON.stringify([deviceId(), "10.00", "peer"]));
+  const device = deviceId();
+  if (change === "peer claim") localStorage.setItem(key, JSON.stringify([device, "10.00", "peer"]));
   else localStorage.removeItem("pos.v2.device");
   const before = { ...localStorage };
   fireEvent.click(retry);
@@ -756,6 +757,15 @@ it.each(["peer claim", "missing device"])("keeps a read-only recheck safe after 
   expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
   expect({ ...localStorage }).toEqual(before);
   expect(loadDraft(scope)?.cashText).toBe("10.00");
+  if (change === "missing device") {
+    localStorage.setItem("pos.v2.device", device);
+    fireEvent.click(screen.getByText(labels["common.retry"]));
+    const recovered = within(await screen.findByRole("alertdialog"));
+    await waitFor(() => expect(recovered.getByText(labels["pos.returnedTender"])).toBeEnabled());
+    expect(recovered.getByText("I still have the cash")).toBeDisabled();
+    expect(localStorage.getItem(key)).toBe(before[key]);
+    expect(loadDraft(scope)?.cashText).toBe("10.00");
+  }
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
 

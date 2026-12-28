@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { deviceId } from "@/services/ticketStorage";
+import { matchesDevice } from "@/services/ticketStorage";
 import { createClientId } from "@/utils/runtime";
 
 // A claim has its own empty database. Opening it BEFORE publishing the claim
@@ -82,7 +82,7 @@ export function useCashOffer(key: string, claim: string | undefined) {
     return () => { live = false; };
   }, [awaitingOwner, claim, id, probeFailed, retryProbe]);
 
-  const withOffer = useCallback(async (cashText: string, admit: (publish: () => void) => Promise<void>) => {
+  const withOffer = useCallback(async (cashText: string, admit: (publish: (device: string) => void) => Promise<void>) => {
     const id = createClientId();
     const db = await reserve(id);
     if (!active.current) return release(db);
@@ -93,9 +93,10 @@ export function useCashOffer(key: string, claim: string | undefined) {
       flushSync(() => setOffer(current => current?.db === db ? undefined : current));
     };
     try {
-      await admit(() => {
+      await admit(device => {
         if (!active.current || !valid) return;
-        const value = JSON.stringify([deviceId(), cashText, id]);
+        if (!matchesDevice(device)) throw new Error("Payment device changed");
+        const value = JSON.stringify([device, cashText, id]);
         localStorage.setItem(key, value);
         if (localStorage.getItem(key) !== value) throw new Error("Cash return not saved");
         flushSync(() => setOffer({ key, value, db }));

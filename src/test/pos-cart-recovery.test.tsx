@@ -10,6 +10,7 @@ import { ApiError } from "@/services/http";
 import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
+  openTicketKey,
   acceptedKey, cashReturnKey, completionKey, deviceId, draftKey, finishAssignment, finishCheckout, holdKey, loadDraft, pendingCheckout, pendingKey,
   prepareAssignment, retireCheckout, saveDraft, startCheckout, terminalKey, tenderTab, ticketScope, unsettledTicket, type TicketDraft,
 } from "@/services/ticketStorage";
@@ -834,16 +835,74 @@ it("does not invalidate the committed return if obsolete marker removal fails", 
   expect(openHandback().result.current.action).toBe("normal");
 });
 
+function delayCashAdmission() {
+  let grant!: () => Promise<void>;
+  const request = vi.fn((_name: string, enter: () => Promise<void>) =>
+    new Promise<void>((resolve, reject) => {
+      grant = async () => { await enter().then(resolve, reject); };
+    }));
+  vi.stubGlobal("navigator", { locks: { request } });
+  return { request, grant: () => act(async () => { await grant(); }) };
+}
+
+for (const phase of ["initial", "retry"]) {
+  it.each(["lost device", "replaced device", "retired basket", "another basket", "changed cash"])(
+    `refuses the ${phase} cash offer under lock (%s)`, async change => {
+      const sale = { ...draft, ticketId: "basket" };
+      saveDraft(counter, sale, undefined, true);
+      const marker = cashReturnKey(counter, sale.commandId);
+      const { request, grant } = delayCashAdmission();
+      const till = openHandback();
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      if (phase === "retry") {
+        const read = Storage.prototype.getItem;
+        const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+          if (key === marker) throw new Error("blocked");
+          return read.call(this, key);
+        });
+        try { await grant(); } finally { blocked.mockRestore(); }
+        act(() => { till.result.current.retryRead!(); });
+        await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      }
+
+      const device = deviceId();
+      const journal = localStorage.getItem(acceptedKey(counter))!;
+      const basket = openTicketKey(counter, sale.ticketId);
+      if (change === "lost device") localStorage.removeItem("pos.v2.device");
+      if (change === "replaced device") localStorage.setItem("pos.v2.device", "replacement");
+      if (change === "retired basket") localStorage.removeItem(basket);
+      if (change === "another basket") {
+        localStorage.setItem(openTicketKey(counter, "peer"), "open");
+        localStorage.setItem(acceptedKey(counter), JSON.stringify({ ...JSON.parse(journal), ticketId: "peer" }));
+      }
+      if (change === "changed cash") localStorage.setItem(acceptedKey(counter), JSON.stringify({ ...JSON.parse(journal), cashText: "5" }));
+      const before = { ...localStorage };
+      await grant();
+      expect({ ...localStorage }).toEqual(before);
+      expect(till.result.current.action).toBe("wait");
+      expect(till.result.current.canReturn).toBe(false);
+      expect(till.result.current.retryRead).toBeDefined();
+
+      // Recovery without an intervening storage event still needs new admission.
+      localStorage.setItem("pos.v2.device", device);
+      localStorage.setItem(basket, "open");
+      localStorage.setItem(acceptedKey(counter), journal);
+      const count = request.mock.calls.length;
+      act(() => { till.result.current.retryRead!(); });
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(count + 1));
+      expect(till.result.current.action).toBe("wait");
+      expect(localStorage.getItem(marker)).toBeNull();
+      await grant();
+      expect(till.result.current.action).toBe("return");
+      expect(JSON.parse(localStorage.getItem(marker)!)).toEqual([device, sale.cashText, expect.any(String)]);
+    });
+}
+
 it.each(["unchanged", "peer claim", "peer payment", "written marker"] as const)(
   "readmits a failed initial offer under the register lock after reads recover (%s)", async scenario => {
     saveDraft(counter, draft);
     const marker = cashReturnKey(counter, draft.commandId);
-    let grant!: () => Promise<void>;
-    const request = vi.fn((_name: string, enter: () => Promise<void>) =>
-      new Promise<void>((resolve, reject) => {
-        grant = async () => { await enter().then(resolve, reject); };
-      }));
-    vi.stubGlobal("navigator", { locks: { request } });
+    const { request, grant } = delayCashAdmission();
     const till = openHandback();
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
     const get = Storage.prototype.getItem;
@@ -853,7 +912,7 @@ it.each(["unchanged", "peer claim", "peer payment", "written marker"] as const)(
       return value;
     });
     try {
-      await act(async () => { await grant(); });
+      await grant();
       expect(till.result.current.failed).toBe(true);
       expect(till.result.current.action).toBe("wait");
       expect(till.result.current.retryRead).toBeDefined();
@@ -872,7 +931,7 @@ it.each(["unchanged", "peer claim", "peer payment", "written marker"] as const)(
     const peer = JSON.stringify([deviceId(), draft.cashText, "peer"]);
     if (scenario === "peer claim") localStorage.setItem(marker, peer);
     if (scenario === "peer payment") localStorage.setItem(acceptedKey(counter), JSON.stringify({ ...draft, commandId: "other" }));
-    await act(async () => { await grant(); });
+    await grant();
     if (scenario === "unchanged") {
       expect(till.result.current.action).toBe("return");
       expect(till.result.current.claim).toBe(localStorage.getItem(marker));
