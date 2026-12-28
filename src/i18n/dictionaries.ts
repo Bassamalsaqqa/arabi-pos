@@ -2875,7 +2875,7 @@ const en: Record<TranslationKey, string> = {
   "orders.title": "Receipts",
   "orders.subtitle": "All sales and refunds",
   "orders.searchPlaceholder": "Receipt, customer or product",
-  "orders.searchHint": "Receipt, customer, item",
+  "orders.searchHint": "Receipt, buyer, item",
   "orders.filter.today": "Today",
   "orders.filter.all": "All",
   "orders.column.receipt": "Receipt #",
