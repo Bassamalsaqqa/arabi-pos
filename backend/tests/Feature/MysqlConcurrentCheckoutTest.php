@@ -328,6 +328,40 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseCount('supplier_credits', 1);
     }
 
+    public function test_product_edit_rechecks_the_exact_cost_after_a_concurrent_delivery(): void
+    {
+        [$store, $user, , $product] = $this->fixture();
+        $abilities = ['inventory.adjust', 'bills.pay', 'store:'.$store->id];
+        $this->withToken($user->createToken('editor', [...$abilities, 'catalog.write'])->plainTextToken);
+        $receiver = $user->createToken('receiver', $abilities)->plainTextToken;
+        $supplier = $store->suppliers()->create(['name' => 'Supplier']);
+        $order = $this->postJson('/api/v1/purchase-orders', [
+            'supplierId' => $supplier->id, 'items' => [['productId' => $product->id, 'quantity' => 12, 'unitCost' => 1]],
+        ], ['Idempotency-Key' => 'draft'])->assertCreated()->json('data');
+        $path = "/api/v1/purchase-orders/{$order['id']}";
+        $this->postJson("$path/send", ['expectedRevision' => 1])->assertOk();
+        $line = ['itemId' => $order['items'][0]['id'], 'unitCost' => 1, 'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0];
+        $this->postJson("$path/receipts", [
+            'expectedRevision' => 2, 'discountAmount' => 2, 'items' => [['acceptedQuantity' => 3] + $line],
+        ], ['Idempotency-Key' => 'first'])->assertCreated();
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'cost' => 0.33, 'cost_basis_cents' => 100, 'cost_basis_units' => 3000]);
+
+        $receive = $this->branchPost("$path/receipts", $receiver, 'second', [
+            'expectedRevision' => 3, 'discountAmount' => 5.99, 'items' => [['acceptedQuantity' => 9] + $line],
+        ]);
+        $url = "/api/v1/products/{$product->id}";
+        $edit = ['price' => 9, 'cost' => 2.50];
+        $this->postAfterConcurrentCommit(
+            fn () => $this->patchJson($url, $edit + ['expectedCost' => ['amountCents' => 100, 'quantityUnits' => 3000]]),
+            $receive, fn () => $store->products()->where('cost_basis_cents', 301)->count()
+        )->assertUnprocessable()->assertJsonValidationErrors('expectedCost', 'error.fields');
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'price' => 10, 'stock_qty' => 14,
+            'cost' => 0.33, 'cost_basis_cents' => 301, 'cost_basis_units' => 9000]);
+        $this->patchJson($url, $edit + ['expectedCost' => ['amountCents' => 301, 'quantityUnits' => 9000]])
+            ->assertOk()->assertJsonPath('data.cost', 2.5)->assertJsonPath('data.price', 9)->assertJsonMissingPath('data.costBasis');
+        $this->assertDatabaseCount('stock_movements', 2);
+    }
+
     #[TestWith([true], 'detail')]
     #[TestWith([false], 'full list')]
     public function test_purchase_order_reads_one_snapshot_during_receiving(bool $detail): void
