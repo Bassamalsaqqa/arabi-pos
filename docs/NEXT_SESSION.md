@@ -22,7 +22,11 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 ## Local candidate awaiting release checks
 
-On 28 December, [local browser verification](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only) covered 685 cases across revisions through `60c24ef`. The last 213 passed on that revision, including Arabic and English CSV selection and preview at 568×320 with 150% text, category stability, Orders search at 320 px with 125% text and phone keypad rotation. POS, demo and menu builds, typecheck, lint, 60 Node tests including recovery, 11 focused Vitest cases and the strict checks passed there. The full Vitest run passed 1,008 on `0413f57`. Hosted CI and physical acceptance remain separate gates.
+**Hosted CI failed on `9a55d9f`.** [Frontend, backend and MySQL passed](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52325417811). The [browser job](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52325417811/job/161830536873) passed 673 of 685 cases, including all 51 WebKit checks. All 12 Chromium failures repeated on every attempt. After an [earlier PHP crash](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52322498990/job/161820537579), the isolated test server ran to completion with OPcache on and JIT off. The cause remains unconfirmed. Production settings are unchanged.
+
+The candidate through `42d3abb` addresses three failures by keeping the cash return button visible and separating barcode text from Clear and Scan. Recheck [both languages at 320 and 360 px](../e2e/compact-scan.spec.ts) with 125% text. Resolve the remaining [category navigation case](../e2e/merchant-navigation.spec.ts) and [eight search hint measurements](../e2e/route-layout.spec.ts), then verify the combined revision on GitHub.
+
+[Earlier local browser evidence](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only) spans several revisions. POS, demo and menu builds, typecheck, lint, 60 Node tests, 11 focused Vitest cases and the strict checks passed on `60c24ef`. The full Vitest run passed 1,008 on `0413f57`.
 
 The unchanged backend passed Pint and 535 SQLite tests. All 179 API methods returned at least one success. MariaDB 12.3.4 and MySQL 8.4.13 each passed 535 standard, 73 concurrency and five additional cost and refund checks. These included both orderings of a delayed checkout and recovery.
 
@@ -46,9 +50,11 @@ Repeat that race with a CSV cost of 2.00. The first preview should show 1.00 for
 
 ### Human and hardware checks still pending
 
-Run the [Arabic and English acceptance tasks](UI_BILINGUAL_ACCEPTANCE.md) with two owners and three counter staff, including a participant aged 65+ with little technical experience. Test the platform operator separately. Log first attempts and retests separately. Use a disposable shop and test payments. Verify the Windows touch till, keyboard, screen reader, scanner with F9 and Enter, 58 and 80 mm printouts, drawer and payment terminal. Check the actual tablet and Android and iOS phones. Record assistance, mistakes and reconciliation differences. Complete the [owner and recovery checks](PRODUCTION_CHECKLIST.md#before-client-data) before a supervised pilot.
+Use a disposable shop and test payments. Run the [Arabic and English tasks](UI_BILINGUAL_ACCEPTANCE.md) with two owners and three counter staff, including someone aged 65+ with little technical experience. Test the platform operator separately. All five must complete a sale and return unaided after fixes, with zero money or stock errors. Complete the device checks on the actual Windows till, scanner, printers, drawer, payment terminal, tablet and phones, plus the [owner and recovery checks](PRODUCTION_CHECKLIST.md#before-client-data) before a supervised pilot.
 
 ## Verify the candidate
+
+Use [GitHub-first verification](LOCAL_DEVELOPMENT.md#github-first-verification). On a clean, trusted `main` or `ci/**` checkout already pushed at the reviewed SHA, run `npm run verify:ci`. Automatic local fallback requires a confirmed billing or minutes denial before startup on the first attempt. A local pass cannot clear a hosted test failure. Confirm both disposable MySQL groups, real-API browser tests and both production builds pass on the reviewed revision.
 
 For a POS-only update, compare the live shell and hashed assets with the new package. Verify the unchanged API and menu against their deployed manifests.
 
@@ -56,7 +62,7 @@ Run `e2e/asset-reload.spec.ts` against the local production build. If a till ass
 
 After changing dependencies, run `npm audit` and `composer audit --locked` in their respective roots. Confirm a clean install and run the complete suite, including the Vitest 4 tests.
 
-Run the [local checks](LOCAL_DEVELOPMENT.md#checks) on a clean commit, including both disposable MySQL groups, real-API browser tests and both production builds. On small screens, check the return reason and payment method with enlarged text and confirm unavailable menu items cannot be sent. For layout changes, switch from Arabic RTL to English LTR and back in the running app. Use the [device checklist](UI_BILINGUAL_ACCEPTANCE.md).
+Use [focused local checks](LOCAL_DEVELOPMENT.md#checks) for diagnosis. On small screens, check the return reason and payment method with enlarged text and confirm unavailable menu items cannot be sent. For layout changes, switch from Arabic RTL to English LTR and back in the running app.
 
 Exercise these cases on disposable data against the [posting rules](DOMAIN_WORKFLOWS.md).
 
