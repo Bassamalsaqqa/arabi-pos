@@ -9,7 +9,7 @@ import { runtimeConfig } from "@/config/env";
 import { api } from "@/services/api";
 import { orderBody } from "@/services/approvalOperation";
 import type { PaymentReview, SaleReviewStatus } from "@/types/ownerSettlement";
-import { acceptedCommand, clearReviewedCash, finishCheckout, reviewedCash, pendingCheckout, pendingKey, startCheckout, type PendingCheckout } from "@/services/ticketStorage";
+import { acceptedCommand, acceptedKey, clearReviewedCash, finishCheckout, reviewedCash, pendingCheckout, pendingKey, startCheckout, type PendingCheckout } from "@/services/ticketStorage";
 import type { CheckoutStock, Order, PinUser, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { matchesAcceptedSale, saleSupervisors } from "../utils/supervisorRecovery";
@@ -32,9 +32,9 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const { refresh } = useStore();
   const { t } = useI18n();
   const readState = useCallback(() => {
-    try { return { pending: pendingCheckout(scope, userId), corrupt: false }; }
+    try { return { pending: pendingCheckout(scope, userId, registerId ?? null), corrupt: false }; }
     catch { return { pending: null, corrupt: true }; }
-  }, [scope, userId]);
+  }, [scope, userId, registerId]);
   const [state, setState] = useState(readState);
   const { pending, corrupt } = state;
   const [busy, setBusy] = useState(false);
@@ -141,13 +141,14 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }, [scope, qc]);
 
   const settle = useCallback(async (saved: PendingCheckout, posted: Order, stock?: CheckoutStock[]) => {
+    const expectedRegister = saved.expectedRegisterId === undefined ? registerId ?? null : saved.expectedRegisterId;
     if (!posted?.id || !posted.receiptNumber || !posted.items?.length || posted.storeId !== storeId
       || saved.cashSessionId !== posted.cashSessionId
-      || saved.cashierId !== posted.cashierId || (runtimeConfig.apiMode === "remote" && (saved.expectedRegisterId ?? null) !== (posted.registerId ?? null))) {
+      || saved.cashierId !== posted.cashierId || (runtimeConfig.apiMode === "remote" && expectedRegister !== (posted.registerId ?? null))) {
       throw new Error("Check the original ticket");
     }
     await finish(saved, posted, stock);
-  }, [finish, storeId]);
+  }, [finish, storeId, registerId]);
 
   const send = async (command: PendingCheckout, approvalToken?: string, decision?: PaymentReview) => {
     try {
@@ -204,6 +205,17 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     }
   };
 
+  // Storage events can arrive while the lookup or the posting lock is busy.
+  // A decision belongs only to the exact payment the cashier saw.
+  const stillCurrent = useCallback((command: PendingCheckout) => {
+    const next = readState();
+    if (JSON.stringify(next.pending) === JSON.stringify(command)) return true;
+    checked.current = "";
+    setRecovery(undefined);
+    setState(next);
+    return false;
+  }, [readState]);
+
   const lookup = useCallback(async (command: PendingCheckout) => {
     if (lock.current) return;
     lock.current = true;
@@ -233,14 +245,14 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         }
         if (denied && status.state === "none") status = { state: "unavailable" };
       }
-      setRecovery({ key, status, supervisors });
+      if (stillCurrent(command)) setRecovery({ key, status, supervisors });
     } catch (error) {
       if (!reviewed(command, error)) toast.error(t("pos.lookupFailed"));
     } finally {
       setBusy(false);
       lock.current = false;
     }
-  }, [settle, reviewed, t, mode, user?.role, user?.id, userId, storeId, scope, registerId]);
+  }, [settle, reviewed, stillCurrent, t, mode, user?.role, user?.id, userId, storeId, scope, registerId]);
 
   async function verifySupervisor(person: PinUser) {
     if (!pending || !storeId || verifying.current !== pending) throw new Error("Sale changed");
@@ -267,20 +279,20 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     const next = readState();
     // Losing the record after a read error is not proof the sale was resolved.
     if (corrupt && !next.pending) return false;
-    if (corrupt || next.corrupt) {
+    if (corrupt || next.corrupt || JSON.stringify(pending) !== JSON.stringify(next.pending)) {
       checked.current = "";
       setRecovery(undefined);
     }
     setState(next);
     return !!next.pending;
-  }, [corrupt, readState]);
+  }, [corrupt, pending, readState]);
   useEffect(() => {
     const refresh = (event: StorageEvent) => {
-      if (event.key === pendingKey(scope)) refreshSavedSale();
+      if (event.key === pendingKey(scope) || (pending && event.key === acceptedKey(scope))) refreshSavedSale();
     };
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
-  }, [scope, refreshSavedSale]);
+  }, [scope, pending, refreshSavedSale]);
 
   async function run(cart?: PosCartSnapshot, approvalToken?: string, decision?: PaymentReview) {
     if (lock.current || corrupt || (cart && (!sessionId || !userId || pending))) return;
@@ -288,18 +300,20 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     setBusy(true);
     try {
       const execute = async () => {
-        const saved = pendingCheckout(scope, userId);
-        if (cart && (cart.payments.length || cart.cashReceived > 0) && acceptedCommand(scope) !== cart.commandId) throw new Error("Recorded payment changed");
-        if (saved && cart) {
-          setState({ pending: saved, corrupt: false });
+        if (!cart) {
+          if (!pending || !unposted || restricted || !stillCurrent(pending)) return;
+          checked.current = "";
+          await send(pending, approvalToken, decision);
           return;
         }
-        if (!cart && (!saved || !unposted || saved.idempotencyKey !== pending?.idempotencyKey)) {
-          setState(readState());
+        const current = readState();
+        if (current.corrupt || current.pending) {
+          setState(current);
           return;
         }
-        const command = saved ?? startCheckout(scope, {
-          ...buildPosOrderInput(cart!, userId, sessionId!, cart?.commandId), expectedRegisterId: register?.id ?? null,
+        if ((cart.payments.length || cart.cashReceived > 0) && acceptedCommand(scope) !== cart.commandId) throw new Error("Recorded payment changed");
+        const command = startCheckout(scope, {
+          ...buildPosOrderInput(cart, userId, sessionId!, cart.commandId), expectedRegisterId: registerId ?? null,
         });
         checked.current = "";
         if (restricted) {

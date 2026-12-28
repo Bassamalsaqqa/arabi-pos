@@ -1,6 +1,7 @@
 import { runtimeConfig } from "@/config/env";
 import type { CreateHeldOrderInput } from "@/services/api/heldOrders";
 import type { CreateOrderInput } from "@/services/api/orders";
+import type { DiscountInput } from "@/types";
 import type { PosCartSnapshot } from "@/features/pos/types";
 import { createClientId } from "@/utils/runtime";
 
@@ -67,12 +68,12 @@ export function finishHold(scope: string, commandId: string) {
   if (owns && completed(scope, commandId)) sessionStorage.removeItem(draftKey(scope));
 }
 
+const deviceKey = "pos.v2.device";
 export function deviceId() {
-  const key = "pos.v2.device";
-  const existing = localStorage.getItem(key);
+  const existing = localStorage.getItem(deviceKey);
   if (existing) return existing;
   const id = createClientId();
-  localStorage.setItem(key, id);
+  localStorage.setItem(deviceKey, id);
   return id;
 }
 
@@ -128,23 +129,48 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   }
 }
 
-export function pendingCheckout(scope: string, cashierId?: string): PendingCheckout | null {
+const optionalText = (value: unknown) => value == null || typeof value === "string";
+const validAmount = (value: unknown) => typeof value === "number" && Number.isSafeInteger(Math.round(value * 100));
+
+function validDiscount(discount?: DiscountInput) {
+  return discount == null || ((discount.type === "fixed" || discount.type === "percentage")
+    && validAmount(discount.value) && typeof discount.reasonCode === "string" && optionalText(discount.reasonNote));
+}
+
+export function pendingCheckout(scope: string, cashierId?: string, registerId?: string | null): PendingCheckout | null {
   const raw = localStorage.getItem(pendingKey(scope));
   if (raw === null) return null;
   const command: PendingCheckout = JSON.parse(raw);
   if (!command?.cashSessionId || typeof command.cashSessionId !== "string" || !command.cashierId
     || !command.idempotencyKey || typeof command.idempotencyKey !== "string"
     || (cashierId !== undefined && command.cashierId !== cashierId)
+    || (registerId !== undefined && command.expectedRegisterId !== undefined && command.expectedRegisterId !== registerId)
     || !Array.isArray(command.items) || !command.items.length
     || !Array.isArray(command.payments) || !command.payments.length) {
     throw new Error("Invalid pending checkout");
   }
-  if (command.items.some(item => typeof item?.name !== "string" || (item.nameAr != null && typeof item.nameAr !== "string")
-    || !Number.isFinite(item.quantity) || !Array.isArray(item.modifiers))) throw new Error("Invalid saved item");
-  if (command.payments.some(part => !Number.isFinite(part?.amount) || !["cash", "card", "debt", "store_credit"].includes(part.method)
-    || (part.terminalReference != null && typeof part.terminalReference !== "string")
-    || (part.tenderedAmount != null && !Number.isFinite(part.tenderedAmount))
-    || (part.changeAmount != null && !Number.isFinite(part.changeAmount)))) throw new Error("Invalid saved payment");
+  // Some older checkouts have no accepted draft. When present it fixes the
+  // original key and drawer. Never generate a replacement device ID on a read.
+  const rawAccepted = localStorage.getItem(acceptedKey(scope));
+  if (rawAccepted !== null) {
+    const accepted = readDraft(rawAccepted);
+    const device = localStorage.getItem(deviceKey);
+    if (!accepted || !device || typeof accepted.commandId !== "string"
+      || command.idempotencyKey !== device + "." + accepted.commandId
+      || (accepted.cashSessionId != null && accepted.cashSessionId !== command.cashSessionId)) {
+      throw new Error("Recorded payment identity changed");
+    }
+  }
+  if (!validDiscount(command.orderDiscount) || command.items.some(item =>
+    typeof item?.name !== "string" || !optionalText(item.nameAr) || !optionalText(item.sku) || !optionalText(item.barcode)
+    || !Number.isFinite(item.quantity) || !validAmount(item.unitPrice) || (item.lineTotal != null && !validAmount(item.lineTotal))
+    || !validDiscount(item.discount) || !Array.isArray(item.modifiers) || item.modifiers.some(option =>
+      typeof option?.name !== "string" || !optionalText(option.nameAr) || !validAmount(option.priceDelta)
+      || typeof option.groupId !== "string" || typeof option.optionId !== "string"))) throw new Error("Invalid saved item");
+  if (command.payments.some(part => !validAmount(part?.amount) || !["cash", "card", "debt", "store_credit"].includes(part.method)
+    || !optionalText(part.terminalReference) || (part.terminalConfirmed != null && typeof part.terminalConfirmed !== "boolean")
+    || (part.tenderedAmount != null && !validAmount(part.tenderedAmount))
+    || (part.changeAmount != null && !validAmount(part.changeAmount)))) throw new Error("Invalid saved payment");
   return command;
 }
 
