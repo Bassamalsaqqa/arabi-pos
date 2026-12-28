@@ -44,7 +44,7 @@ Log each locale privately with build, role, browser/OS, device, viewport, periph
 
 ## Automated evidence only
 
-Local checks through `60c24ef` passed 685 distinct real-API browser cases in 18 isolated groups (634 Chromium and 51 WebKit). The 475 original cases include two renamed Arabic and English measured-sale tests that now verify entry and partial returns in grams. The remaining 210 are additions. Each passing group ran with one worker and zero retries. Earlier failed attempts and traces were retained. The five groups rerun on `60c24ef` covered 213 cases.
+[Hosted verification on `27062d7`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52336239064) passed 637 Chromium and 51 WebKit cases without retries or skips. Coverage includes phone keypad rotation, short category labels at 180% text and Arabic and English search hints clear of the controls.
 
 Supplemental browser input checks in both languages preserved ₪10 received and ₪7 change after scanning into the cash field. The warning stayed visible, Note remained reachable and F2 returned focus to search. When a pause left two plausible cash amounts, checkout required an explicit choice. Eight deliberate reviewed sales each produced one order, one stock movement and one drawer entry. Physical scanner and printer checks remain open.
 
