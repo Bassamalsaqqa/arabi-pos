@@ -21,6 +21,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
 import type { Expense, ExpensePaymentMethod } from "@/types";
 import { readMoney } from "@/utils/numbers";
+import { storeDay } from "@/utils/storeTime";
 import { ApiError } from "@/services/http";
 
 export default function ExpensesPage() {
@@ -31,7 +32,8 @@ export default function ExpensesPage() {
   const [includeReversed, showReversed] = useState(false);
   const [editing, setEditing] = useState<Expense | "new">();
   const pendingExpense = api.expenses.pendingCreate();
-  const list = useQuery({ queryKey: ["expenses", { day, today, includeReversed }],
+  // The server resolves "today". The day here only refreshes the cache at midnight.
+  const list = useQuery({ queryKey: ["expenses", { day: day || storeDay(), today, includeReversed }],
     queryFn: () => api.expenses.list({ today, includeReversed }), staleTime: 0, refetchOnWindowFocus: true });
   const active = list.data?.filter(e => !e.reversedAt) ?? [];
   const total = (cashOnly = false) => active.reduce((sum, e) => sum + (cashOnly && e.paymentMethod !== "cash" ? 0 : Math.round(e.amount * 100)), 0) / 100;

@@ -26,8 +26,8 @@ export default function DashboardPage() {
   const { day, zone } = useBusinessDay();
   const period = { from: day, to: day };
   const money = useMoney();
-  const daily = useQuery({ queryKey: ["report", day], queryFn: () => api.reports.daily(day), staleTime: 0 });
-  const recent = useQuery({ queryKey: ["orders", "recent", day], queryFn: ({ signal }) => api.orders.page({ ...period, limit: 5 }, undefined, signal), staleTime: 0 });
+  const daily = useQuery({ queryKey: ["report", day], queryFn: () => api.reports.daily(day), enabled: !!day, staleTime: 0 });
+  const recent = useQuery({ queryKey: ["orders", "recent", day], queryFn: ({ signal }) => api.orders.page({ ...period, limit: 5 }, undefined, signal), enabled: !!day, staleTime: 0 });
   const report = daily.isSuccess && daily.data;
   return <PageContainer>
     <TodayHeader key={user?.id + "/" + store?.id} day={day}
@@ -110,7 +110,7 @@ function TodayHeader({ store, day }: { store?: Store; day: string }) {
   }}>
     <PageHeader title={t("figures.today")} divider={false}
       subtitle={<span className="flex flex-wrap items-center gap-x-2">
-        {formatDateLong(day, locale)}
+        {day && formatDateLong(day, locale)}
         {store && <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">
           <bdi className="min-w-0 break-words font-semibold text-foreground">{catalogName(store, locale)}</bdi>
           <Button ref={button} variant="ghost" className="min-h-11 px-2 text-primary" aria-expanded={!!Panel}

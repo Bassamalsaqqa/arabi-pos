@@ -3,7 +3,7 @@ import { ApplyCredit } from "./components/ApplyCredit";
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Pencil, Plus, Search, Users } from "lucide-react";
-import { useStore } from "@/app/StoreProvider";
+import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { AccountSummary } from "@/components/AccountSummary";
 import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -15,7 +15,6 @@ import { useRecordParam } from "@/hooks/useRecordParam";
 import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
 import type { Supplier, SupplierBill } from "@/types";
-import { storeDay } from "@/utils/storeTime";
 import { BillDialog } from "./components/BillDialog";
 import { BillPayment } from "./components/BillPayment";
 import { PaymentHistory } from "./components/PaymentHistory";
@@ -23,9 +22,7 @@ import { SupplierEditor } from "./components/SupplierEditor";
 
 export default function SupplierBillsPage() {
   const { t, locale } = useI18n();
-  const { store } = useStore();
-  const zone = store?.settings?.localization.timezone;
-  const today = storeDay(zone);
+  const { day: today, zone } = useBusinessDay();
   const money = useMoney();
   const bills = useQuery({ queryKey: ["bills"], queryFn: api.supplierBills.list, staleTime: 0 });
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
@@ -105,7 +102,7 @@ export default function SupplierBillsPage() {
               {rows.map(b => {
                 const pending = api.supplierBills.pendingPayment(b.id);
                 const payable = b.remainingAmount > 0 && !b.needsReview;
-                const overdue = b.remainingAmount > 0 && b.dueDate && b.dueDate < today;
+                const overdue = today && b.remainingAmount > 0 && b.dueDate && b.dueDate < today;
                 return <li key={b.id} className="grid min-w-0 grid-cols-1 items-center gap-x-4 gap-y-2 p-3 [overflow-wrap:anywhere] sm:px-4 [@container(min-width:38rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">

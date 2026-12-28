@@ -11,7 +11,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { StockCount } from "@/types";
 import { catalogName } from "@/utils/catalog";
-import { storeDay } from "@/utils/storeTime";
+import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { countError } from "./counts";
 
 export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) => void; onClose: () => void }) {
@@ -23,7 +23,8 @@ export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) 
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(30);
   const [ids, setIds] = useState<string[]>([]);
-  const title = t(`count.${type}`) + " · " + storeDay(store?.settings?.localization.timezone);
+  const { day } = useBusinessDay();
+  const title = day && t(`count.${type}`) + " · " + day;
   const query = useQuery({ queryKey: ["products", "stock-counts", store?.id], queryFn: () => api.products.list({ active: "active", till: true }), enabled: type === "cycle" });
   const needle = searchKey(search);
   const matching = query.data?.filter(p => p.trackStock && (!needle || searchKey([p.name, p.nameAr, p.sku, p.barcode].join(" ")).includes(needle))) ?? [];
@@ -62,7 +63,11 @@ export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) 
         {start.error && <p role="alert" className="text-sm text-destructive">{t(countError(start.error))}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={start.isPending} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={start.isPending || (type === "cycle" && !ids.length)} onClick={() => start.mutate()}>{t(start.isPending ? "common.loading" : "count.start")}</Button>
+          <Button disabled={start.isPending || (!name.trim() && !title) || (type === "cycle" && !ids.length)} onClick={() => {
+            // Keep the same document on retry, even if the default changes overnight.
+            if (!name.trim()) setName(title);
+            start.mutate();
+          }}>{t(start.isPending ? "common.loading" : "count.start")}</Button>
         </DialogFooter>
       </div>
     </DialogContent>

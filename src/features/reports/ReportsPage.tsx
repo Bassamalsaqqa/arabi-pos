@@ -25,7 +25,9 @@ export default function ReportsPage() {
   const period = params.get("period");
   const entries = params.get("entries");
   const preset: Period = params.has("from") || params.has("to") ? "custom" : period === "week" || period === "month" ? period : "today";
-  const range = periodDates(preset, day, { from: params.get("from") ?? day, to: params.get("to") ?? day });
+  const custom = { from: params.get("from") ?? day, to: params.get("to") ?? day };
+  const waiting = !day && !(params.has("from") && params.has("to"));
+  const range = waiting ? custom : periodDates(preset, day, custom);
   const { from, to } = range;
   const valid = isRangeValid(range);
   const query = useQuery({
@@ -44,14 +46,14 @@ export default function ReportsPage() {
   return <PageContainer>
     <div className="page-grid">
       <PageHeader title={t("reports.title")} divider={false}
-        subtitle={preset !== "custom" && <>
+        subtitle={!waiting && preset !== "custom" && <>
           <bdi>{formatDate(from, locale)}</bdi>{to !== from && <> – <bdi>{formatDate(to, locale)}</bdi></>}
         </>}
         actions={<>
           <div className="min-w-0 max-w-full">
-            <BusinessDates period={preset} options={["today", "week", "month", "custom"]} range={range}
+            {!waiting && <BusinessDates period={preset} options={["today", "week", "month", "custom"]} range={range}
               onChange={value => update({ ...value }, { replace: true })}
-              onPeriod={period => update(period === "custom" ? { ...range } : { period }, { replace: true })} />
+              onPeriod={period => update(period === "custom" ? { ...range } : { period }, { replace: true })} />}
           </div>
           <Button variant="ghost" size="sm" disabled={!valid || query.isFetching}
             onClick={() => { void query.refetch(); void client.invalidateQueries({ queryKey: ["session"] }); }}>
@@ -59,7 +61,7 @@ export default function ReportsPage() {
           </Button>
           <CsvExport choices={choices} disabled={!report || query.isFetching} />
         </>} />
-      {valid && !report && <QueryState query={query} />}
+      {(waiting || valid) && !report && <QueryState query={query} />}
       {report && <>
         {empty && !query.isFetching && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-2">
           <p role="status" className="flex-1 text-sm font-semibold">{t("figures.empty")}</p>

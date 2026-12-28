@@ -7,7 +7,7 @@ import { useAuth } from "@/app/AuthProvider";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { BusinessDates } from "@/components/BusinessDates";
 import { toWesternDigits } from "@/utils/numbers";
-import { isRangeValid, periodDates, type Period } from "@/utils/storeTime";
+import { isRangeValid, periodDates, type DateRange, type Period } from "@/utils/storeTime";
 import { CsvExport } from "@/components/CsvExport";
 import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -41,7 +41,8 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
   const [period, setPeriod] = useState<Period>(
     initial.from && initial.to ? "custom" : linked || state?.allDates ? "all" : "today",
   );
-  const [range, setRange] = useState({ from: initial.from ?? today, to: initial.to ?? today });
+  const [custom, setRange] = useState<DateRange>();
+  const range = custom ?? { from: initial.from ?? today, to: initial.to ?? today };
   const [search, setSearch] = useState("");
   const [showFilters, toggle] = useState(false);
   const [status, setStatus] = useState(initial.status);
@@ -56,6 +57,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
   const settled = useDebouncedValue(query);
   const searchReady = !query || complete || submitted || query === settled;
   const valid = period !== "custom" || isRangeValid(range);
+  const waiting = period === "today" && !today;
   const dates = periodDates(period, today, range);
   const filters: ReceiptFilters = { ...initial, from: period === "all" ? undefined : dates.from,
     to: period === "all" ? undefined : dates.to, search: query, status, method };
@@ -64,7 +66,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
     queryKey: ["orders", "history", searchReady ? filters : null],
     queryFn: ({ pageParam, signal }) => api.orders.page(filters, pageParam, signal),
     initialPageParam: undefined as string | undefined, getNextPageParam: page => page.nextCursor ?? undefined,
-    enabled: valid && searchReady, staleTime: 0,
+    enabled: !waiting && valid && searchReady, staleTime: 0,
   });
   const shift = useQuery({ queryKey: ["session", "current"], queryFn: api.cashSessions.current, staleTime: 0 });
   const sessionId = shift.isSuccess ? shift.data?.id : undefined;
@@ -95,7 +97,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
       {sessionId ? <Link to="/pos">{t("history.openPos")}</Link> : <Link to="/cash-sessions">{t("session.open")}</Link>}
     </Button>;
   return <PageContainer>
-    <PageHeader title={t("orders.title")} subtitle={linked && hasSummary && valid && period !== "all"
+    <PageHeader title={t("orders.title")} subtitle={linked && hasSummary && valid && !waiting && period !== "all"
       ? [formatDate(dates.from, locale), dates.to !== dates.from && formatDate(dates.to, locale)].filter(Boolean).join(" – ") : undefined}
       actions={canExport && <CsvExport choices={[{ label: t("orders.title"), download: () => api.orders.csv(filters) }]}
         disabled={!valid || !searchReady || list.isError || !rows.length || list.isFetching} />} />
@@ -111,7 +113,9 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
           }}
           placeholder={t("orders.searchHint")} aria-label={t("orders.searchPlaceholder")} className="h-12 bg-card pe-2 ps-8 text-base" />
       </div>
-      {(!linked || !hasSummary || showFilters) && <BusinessDates period={period} options={["today","all","custom"]} range={range} onChange={setRange} onPeriod={setPeriod} />}
+      {(!linked || !hasSummary || showFilters) && <BusinessDates period={period}
+        options={today || (initial.from && initial.to) ? ["today", "all", "custom"] : ["today", "all"]}
+        range={range} onChange={setRange} onPeriod={setPeriod} />}
       <Button variant="outline" onClick={() => toggle(!showFilters)} aria-expanded={showFilters}><ListFilter />{t("history.filters")}</Button>
       {showFilters && <div className="grid min-w-0 flex-1 basis-full grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
         <Select value={status ?? "any"} onValueChange={value => setStatus(value === "any" ? undefined : value as ReceiptFilters["status"])}>

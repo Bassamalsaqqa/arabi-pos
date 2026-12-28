@@ -21,7 +21,7 @@ import type { Customer, CustomerDebt, CustomerPaymentInput } from "@/types";
 import { readMoney } from "@/utils/numbers";
 import { CollectionCorrectionDialog } from "./CollectionCorrectionDialog";
 import { CollectionReturnDialog } from "./CollectionReturnDialog";
-import { storeDay } from "@/utils/storeTime";
+import { useBusinessDay } from "@/hooks/useBusinessDay";
 
 export type AccountAction = { customer: Customer } & (
   { type: "collection" | "opening" } | { type: "reverse" | "correct"; original: CustomerDebt }
@@ -56,8 +56,9 @@ function PaymentEntry({ customer, opening, onClose, onRecorded }: PaymentEvents 
   const [reference, setReference] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [locked, lock] = useState(false);
-  const today = storeDay(store?.settings?.localization.timezone);
-  const [day, setDay] = useState(today);
+  const { day: today } = useBusinessDay();
+  const [selectedDay, setDay] = useState<string>();
+  const day = selectedDay ?? today;
   const amount = readMoney(draft);
   const balance = (Math.round(customer.totalDebt * 100) + (opening ? 1 : -1) * Math.round((amount ?? 0) * 100)) / 100;
   const cash = !opening && method === "cash";
@@ -110,7 +111,7 @@ function PaymentEntry({ customer, opening, onClose, onRecorded }: PaymentEvents 
         {cash && (session.isPending || session.isError ? <QueryState query={session} /> :
           !session.data && <Link className="flex min-h-11 items-center font-medium text-primary underline" to="/cash-sessions">{t("ledger.needDrawer")}</Link>)}
         {opening && <label className="space-y-1 text-sm font-medium">{t("ledger.date")}
-          <Input type="date" value={day} max={today} required onChange={event => setDay(event.target.value)} />
+          <Input type="date" value={day} max={today} disabled={!today} required onChange={event => setDay(event.target.value)} />
         </label>}
         <div className="space-y-1">
           <div className="flex flex-wrap items-center justify-between">
@@ -146,7 +147,11 @@ function PaymentEntry({ customer, opening, onClose, onRecorded }: PaymentEvents 
         {locked && <Link to="/cash-sessions" className="flex min-h-11 items-center font-semibold text-primary underline">{t("tender.link")}</Link>}
         <DialogFooter className="sticky bottom-0 bg-card py-2">
           <Button variant="outline" disabled={post.isPending} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button size="lg" disabled={!valid || post.isPending} onClick={() => post.mutate()}>
+          <Button size="lg" disabled={!valid || post.isPending} onClick={() => {
+            // Retries must keep the submitted effective date, even across midnight.
+            if (opening) setDay(day);
+            post.mutate();
+          }}>
             {post.isPending ? t("common.loading") : opening ? t("common.save") : t("common.confirm")}
           </Button>
         </DialogFooter>
