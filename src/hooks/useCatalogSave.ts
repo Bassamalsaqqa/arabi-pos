@@ -29,7 +29,8 @@ export function useCatalogSave(save: () => Promise<unknown>, onSaved: () => void
       return save();
     },
     onSuccess: () => {
-      toast.success(t("catalog.saved"), { id: "catalog-saved" });
+      // Show the save confirmation at full contrast as soon as the dialog closes.
+      toast.success(t("catalog.saved"), { id: "catalog-saved", className: "transition-none" });
       onSaved();
     },
   });
