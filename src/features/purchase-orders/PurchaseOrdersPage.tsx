@@ -46,6 +46,7 @@ export default function PurchaseOrdersPage() {
   const money = useMoney();
   const [id, select] = useRecordParam("purchase");
   const [adding, setAdding] = useState(false);
+  const [reviewed, setReviewed] = useState<string[]>();
   const root = ["purchase-orders", selectedStore?.id];
   const history = useInfiniteQuery({
     queryKey: [...root, "summary"], queryFn: ({ pageParam }) => api.purchaseOrders.page(pageParam),
@@ -54,7 +55,8 @@ export default function PurchaseOrdersPage() {
   const query = useQuery({
     queryKey: [...root, id], queryFn: () => api.purchaseOrders.get(id!), enabled: !!id, staleTime: 0, refetchOnWindowFocus: false,
   });
-  const save = (order: PurchaseOrder) => {
+  const save = (order: PurchaseOrder, reviewedItemIds?: string[]) => {
+    setReviewed(reviewedItemIds);
     client.setQueryData([...root, order.id], order);
     void client.invalidateQueries({ queryKey: [...root, "summary"] });
     if (order.receipts.length) {
@@ -68,7 +70,7 @@ export default function PurchaseOrdersPage() {
   const rows = history.data?.pages.flatMap(page => page.rows);
   if (adding) return <PageContainer><DraftPurchase onSaved={save} onCancel={() => setAdding(false)} /></PageContainer>;
   if (id) return <PageContainer>{query.data
-    ? <PurchaseDetail key={[tenant?.id, selectedStore?.id, user?.id, register?.id, id].join(":")} order={query.data} onSaved={save} refresh={() => void query.refetch()} onCancel={() => select()} />
+    ? <PurchaseDetail key={[tenant?.id, selectedStore?.id, user?.id, register?.id, id].join(":")} order={query.data} reviewed={reviewed} onSaved={save} refresh={() => void query.refetch()} onCancel={() => select()} />
     : <><Button variant="ghost" onClick={() => select()}>{t("purchase.back")}</Button><QueryState query={query} /></>}
   </PageContainer>;
   return <PageContainer>
@@ -122,7 +124,7 @@ function nextTask(order: PurchaseOrder, next?: Task) {
   return task && { task, order };
 }
 
-function PurchaseDetail({ order: latest, onCancel, onSaved, refresh }: PurchaseEdit & { refresh: () => void }) {
+function PurchaseDetail({ order: latest, onCancel, onSaved, refresh, reviewed }: PurchaseEdit & { refresh: () => void; reviewed?: string[] }) {
   const { t, locale } = useI18n();
   const [active, setActive] = useState(() => nextTask(latest));
   const task = active?.task;
@@ -137,19 +139,21 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh }: PurchaseE
       done();
       refresh();
     },
-    onSaved: (updated: PurchaseOrder) => {
+    onSaved: (updated: PurchaseOrder, reviewedItemIds?: string[]) => {
       setActive(nextTask(updated));
       setReason("");
-      onSaved(updated);
+      onSaved(updated, reviewedItemIds);
     },
   };
   const post = useMutation({
     mutationFn: (action: "send" | "cancel" | "close") => action === "send"
-      ? api.purchaseOrders.send(order.id, order.revision)
+      ? api.purchaseOrders.send(order.id, order.revision, reviewed?.filter(id => order.items.some(item => item.id === id)))
       : api.purchaseOrders[action](order.id, order.revision, reason.trim()),
-    onSuccess: edit.onSaved,
+    onSuccess: updated => edit.onSaved(updated),
+    onError: error => { if (purchaseError(error) === "purchase.costChanged") setTask("draft"); },
   });
-  if (task === "draft") return <DraftPurchase {...edit} />;
+  if (task === "draft") return <DraftPurchase {...edit} review={purchaseError(post.error) === "purchase.costChanged"}
+    onSaved={(updated, ids) => { post.reset(); edit.onSaved(updated, ids); }} />;
   if (task === "unavailable") return <>
     <Button variant="ghost" onClick={onCancel}>{t("purchase.back")}</Button>
     <p role="alert" className="text-destructive">{t("ledger.entryUnavailable")}</p>

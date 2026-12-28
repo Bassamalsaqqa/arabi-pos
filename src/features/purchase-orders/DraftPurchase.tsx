@@ -29,8 +29,8 @@ function draft(product: Product, quantity = measuredUnit(product.unit) ? undefin
   return { productId: product.id, unit: product.unit ?? "piece", quantity: quantityDraft(product.unit, quantity), estimate: product.costBasis ? undefined : product.cost };
 }
 
-export function DraftPurchase({ order, onSaved, onCancel }: {
-  order?: PurchaseOrder; onSaved: (o: PurchaseOrder) => void; onCancel: () => void;
+export function DraftPurchase({ order, onSaved, onCancel, review }: {
+  order?: PurchaseOrder; onSaved: (o: PurchaseOrder, reviewedItemIds?: string[]) => void; onCancel: () => void; review?: boolean;
 }) {
   const { locale, t } = useI18n();
   const money = useMoney();
@@ -51,17 +51,24 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
     const product = byId.get(line.productId);
     const quantity = countOf(line.quantity, line.unit);
     const unitCost = readMoney(costs[i]);
-    return product?.trackStock && line.unit === (product.unit ?? "piece") && quantity && unitCost != null ? { productId: product.id, quantity, unitCost } : null;
+    return product?.trackStock && line.unit === (product.unit ?? "piece") && quantity && unitCost != null ? {
+      productId: product.id, quantity, unitCost, ...(line.unitCost !== undefined ? { supplierCostEntered: true as const } : {}),
+    } : null;
   });
   const items = changes.flatMap(row => row ? [row] : []);
   const total = items.reduce((n, row) => n + lineAmount(row.quantity, row.unitCost), 0);
   const valid = catalog.isSuccess && !catalog.isFetching && !!supplier && !!lines.length && items.length === lines.length && total < 1e12 && lines.length <= 200;
   const [submitted, setSubmitted] = useState<{ costs: string[]; items: typeof items; total: number }>();
-  const save = useDocumentSave(() => {
+  const save = useDocumentSave(async () => {
     setSubmitted({ costs, items, total });
     const data = { supplierId: supplier, expectedDate: date || undefined, note: note.trim() || undefined, items };
-    return order ? api.purchaseOrders.update(order.id, { ...data, expectedRevision: order.revision }) : api.purchaseOrders.create(data);
-  }, onSaved);
+    const saved = order ? await api.purchaseOrders.update(order.id, { ...data, expectedRevision: order.revision }) : await api.purchaseOrders.create(data);
+    // A replay may return a later version. Carry only the lines just entered on this revision into Send.
+    const entered = new Map(items.filter(item => item.supplierCostEntered).map(item => [item.productId, item.unitCost]));
+    const reviewed = entered.size && saved.revision === (order?.revision ?? 0) + 1
+      ? saved.items.filter(item => entered.get(item.productId) === item.estimatedUnitCost).map(item => item.id) : undefined;
+    return { saved, reviewed };
+  }, ({ saved, reviewed }) => onSaved(saved, reviewed));
   // The retry closure owns the original command. Keep its prices visible across catalog refetches.
   const locked = save.locked ? submitted : undefined;
   function update(line: Draft, patch: Partial<Draft>) {
@@ -106,7 +113,7 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
               <div className="min-w-0 [overflow-wrap:anywhere]">
                 <bdi className="block font-semibold">{name}</bdi>
                 <span className="text-sm text-muted-foreground">{t(`products.unit.${unit}`)} <bdi>{stockCodes(source)}</bdi></span>
-                <SupplierCostHint product={product} id={"basis-" + line.productId} />
+                {product?.costBasis && <SupplierCostHint product={product} id={"basis-" + line.productId} />}
               </div>
               <Button size="icon" variant="ghost" className="shrink-0" aria-label={t("stock.remove") + " " + label} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
             </div>
@@ -131,8 +138,10 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
         </div>
       </details>
     </fieldset>
-    <DocumentBar label={t("purchase.save")} disabled={!save.retryOnly && !valid} busy={save.isPending} onConfirm={() => save.mutate()} onCancel={onCancel}
-      error={save.error ? t(purchaseError(save.error)) : total >= 1e12 ? t("purchase.invalid") : undefined}>
+    <DocumentBar label={t("purchase.save")} disabled={!save.retryOnly && !valid} busy={save.isPending} onConfirm={() => save.mutate(undefined, {
+      onError: error => { if (purchaseError(error) === "purchase.costChanged") void catalog.refetch(); },
+    })} onCancel={onCancel}
+      error={save.error ? t(purchaseError(save.error)) : total >= 1e12 ? t("purchase.invalid") : review ? t("purchase.reviewDraft") : undefined}>
       <span className="text-sm">{t("purchase.estimate")}</span>
       <bdi className="num text-xl font-bold">{locked || (items.length === lines.length && total < 1e12) ? money((locked?.total ?? total) / 100) : "—"}</bdi>
     </DocumentBar>

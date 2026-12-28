@@ -2,7 +2,7 @@ import type { PurchaseBillInput, PurchaseOrder, PurchaseOrderDraftInput, Purchas
 import { ApiError } from "@/services/http";
 import { receiptCost } from "./costs.mock";
 import { fitsUnit, readMoney } from "@/utils/numbers";
-import { lineAmount, minor, outstanding, qtyUnits, receiptAmounts, returnCents } from "@/utils/purchases";
+import { changedEstimates, lineAmount, minor, outstanding, qtyUnits, receiptAmounts, returnCents } from "@/utils/purchases";
 import { products, purchaseOrders, supplierBills, suppliers } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 import { creditReturn } from "./supplierBills";
@@ -37,12 +37,18 @@ function productFor(id: string, unit?: string) {
   return product;
 }
 
+function requireQuote() {
+  const message = "Enter the supplier unit cost before discount.";
+  throw new ApiError(422, "validation_failed", message, { supplierCost: [message] });
+}
+
 function draft(data: PurchaseOrderDraftInput, existing?: PurchaseOrder): PurchaseOrder {
   const storeId = getCurrentStoreId();
   const supplier = suppliers.find(s => s.id === data.supplierId && s.storeId === storeId);
   check(supplier && data.items.length && new Set(data.items.map(row => row.productId)).size === data.items.length);
   const items = data.items.map(row => {
     const product = productFor(row.productId);
+    if (product.costBasis && row.supplierCostEntered !== true) requireQuote();
     check(row.quantity > 0 && fitsUnit(row.quantity, product.unit) && readMoney(String(row.unitCost)) != null);
     return { id: uid("poi"), productId: product.id, productName: product.name, productNameAr: product.nameAr, sku: product.sku, barcode: product.barcode,
       unit: product.unit ?? "piece", orderedQuantity: row.quantity, acceptedQuantity: 0, damagedQuantity: 0,
@@ -55,11 +61,16 @@ function draft(data: PurchaseOrderDraftInput, existing?: PurchaseOrder): Purchas
     note: data.note, estimatedTotal: total / 100, createdAt: existing?.createdAt ?? now(), items, receipts: [], returns: [] };
 }
 
-function transition(id: string, revision: number, status: PurchaseOrderStatus, from: PurchaseOrderStatus[], reason?: string) {
+function transition(id: string, revision: number, status: PurchaseOrderStatus, from: PurchaseOrderStatus[], reason?: string, reviewedItemIds?: string[]) {
   const order = get(id);
   if (order.status === status && order.closeReason === reason) return show(order);
   check(order.revision === revision && from.includes(order.status) && (status !== "closed" || reason?.trim()));
-  if (status === "sent") order.sentAt = now();
+  if (status === "sent") {
+    for (const item of order.items) {
+      if (productFor(item.productId).costBasis && !reviewedItemIds?.includes(item.id)) requireQuote();
+    }
+    order.sentAt = now();
+  }
   order.closeReason = reason;
   order.status = status;
   order.revision++;
@@ -72,6 +83,7 @@ function receive(id: string, data: PurchaseReceiptInput) {
   const receiptId = uid("pr");
   const discountAmount = data.discountAmount ?? 0;
   check(data.items.length && new Set(data.items.map(row => row.itemId)).size === data.items.length && readMoney(String(discountAmount)) != null);
+  const changed = changedEstimates(order);
   const staged = data.items.map(row => {
     const item = order.items.find(line => line.id === row.itemId);
     check(item && readMoney(String(row.unitCost)) != null);
@@ -82,10 +94,8 @@ function receive(id: string, data: PurchaseReceiptInput) {
     item.damagedQuantity = (qtyUnits(item.damagedQuantity) + qtyUnits(row.damagedQuantity)) / 1000;
     item.rejectedQuantity = (qtyUnits(item.rejectedQuantity) + qtyUnits(row.rejectedQuantity)) / 1000;
     const product = productFor(item.productId, item.unit);
-    if (row.acceptedQuantity && product.costBasis && row.unitCost === item.estimatedUnitCost && row.supplierCostEntered !== true) {
-      const message = "Enter the supplier unit cost before discount.";
-      throw new ApiError(422, "validation_failed", message, { supplierCost: [message] });
-    }
+    if (row.acceptedQuantity && (product.costBasis || changed.has(item.id)) && row.unitCost === item.estimatedUnitCost
+      && row.supplierCostEntered !== true) requireQuote();
     return product;
   });
   const amounts = receiptAmounts(data.items.map(({ supplierCostEntered: _, ...row }) => row), discountAmount);
@@ -161,7 +171,7 @@ export const purchaseOrdersApi = {
     const current = get(id, data.expectedRevision, ["draft"]);
     return show(Object.assign(current, draft(data, current)));
   },
-  send: (id: string, revision: number) => transition(id, revision, "sent", ["draft"]),
+  send: (id: string, revision: number, reviewedItemIds?: string[]) => transition(id, revision, "sent", ["draft"], undefined, reviewedItemIds),
   cancel: (id: string, revision: number, reason?: string) => transition(id, revision, "cancelled", ["draft", "sent"], reason),
   close: (id: string, revision: number, reason: string) => transition(id, revision, "closed", ["partial"], reason),
   bill: (id: string, receiptId: string, data: PurchaseBillInput) => {

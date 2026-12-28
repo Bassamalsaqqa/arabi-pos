@@ -22,6 +22,12 @@ final class PurchaseReceiving
             throw ValidationException::withMessages(['supplierInvoiceNumber' => ['Enter an invoice number.']]);
         }
         $items = $order->items->keyBy('id');
+        // A later exact delivery can clear the catalog basis. A quote that has already
+        // differed on this line still supersedes the original estimate.
+        $changed = $order->status === 'partial' ? $order->items()
+            ->join('purchase_receipt_items as r', 'r.purchase_order_item_id', '=', 'purchase_order_items.id')
+            ->where('r.accepted_quantity', '>', 0)->whereColumn('r.unit_cost', '!=', 'purchase_order_items.estimated_unit_cost')
+            ->distinct()->pluck('r.purchase_order_item_id')->flip()->all() : [];
         $total = 0;
         $rows = [];
         foreach ($data['items'] as $index => $input) {
@@ -40,9 +46,8 @@ final class PurchaseReceiving
             $price = Money::cents($input['unitCost']);
             // A different delivery can change the cost basis without changing this order's revision.
             // Check under the product lock, after the original posting has been looked up for replay.
-            if ($counts['accepted'] && $item->product->cost_basis_units && $price === Money::cents($item->estimated_unit_cost)
-                && ($input['supplierCostEntered'] ?? false) !== true) {
-                throw ValidationException::withMessages(['supplierCost' => ['Enter the supplier unit cost before discount.']]);
+            if ($counts['accepted'] && $price === Money::cents($item->estimated_unit_cost)) {
+                PurchaseAmounts::checkSupplierCost($item->product->cost_basis_units || isset($changed[$item->id]), ($input['supplierCostEntered'] ?? false) === true);
             }
             $gross = PurchaseAmounts::gross($price, $counts['accepted']);
             $total = PurchaseAmounts::bounded($total + $gross);

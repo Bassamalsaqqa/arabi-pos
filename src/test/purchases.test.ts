@@ -228,3 +228,38 @@ it("rejects an unchanged estimate after a discounted batch until the supplier ex
   expect(saved.receipts[0].items[1]).not.toHaveProperty("supplierCostEntered");
   expect(product.costBasis).toBeUndefined();
 });
+
+it("keeps a superseded estimate out of later partial deliveries even after the catalog basis clears", async () => {
+  products[0].cost = 0;
+  const draft = await purchases.create({ supplierId: "supplier", items: [{ productId: "a", quantity: 2000, unitCost: 0 }] });
+  const order = await purchases.send(draft.id, draft.revision);
+  const id = order.items[0].id;
+  products[0].costBasis = { amount: 4, quantity: 1000 };
+  const first = await purchases.receive(order.id, { expectedRevision: order.revision, items: [row(id, 1000, 0.01)] });
+  expect(products[0]).toMatchObject({ cost: 0.01, stockQty: 1000, costBasis: undefined });
+  const input = { expectedRevision: first.revision, items: [row(id, 1000, 0)] };
+  await expect(async () => purchases.receive(order.id, input)).rejects.toMatchObject({ fields: { supplierCost: expect.any(Array) } });
+  expect(stockMovements).toHaveLength(1);
+  const last = await purchases.receive(order.id, { ...input, items: [{ ...input.items[0], supplierCostEntered: true }] });
+  expect(last.receipts.map(receipt => receipt.netAmount)).toEqual([10, 0]);
+  expect(products[0]).toMatchObject({ cost: 0, stockQty: 2000 });
+  expect(supplierBills).toHaveLength(0);
+});
+
+it("checks each draft line again at save and send and binds review to the saved items", async () => {
+  products[0].cost = 0;
+  const input = { supplierId: "supplier", items: [{ productId: "a", quantity: 1000, unitCost: 0 }] };
+  const draft = await purchases.create(input);
+  products[0].costBasis = { amount: 4, quantity: 1000 };
+  const error = { fields: { supplierCost: expect.any(Array) } };
+  await expect(async () => purchases.create(input)).rejects.toMatchObject(error);
+  await expect(async () => purchases.update(draft.id, { ...input, expectedRevision: 1 })).rejects.toMatchObject(error);
+  await expect(async () => purchases.send(draft.id, draft.revision)).rejects.toMatchObject(error);
+  expect(purchaseOrders).toHaveLength(1);
+  expect(purchaseOrders[0]).toMatchObject({ status: "draft", revision: 1 });
+  const saved = await purchases.update(draft.id, { ...input, expectedRevision: 1, items: [{ ...input.items[0], supplierCostEntered: true }] });
+  await expect(async () => purchases.send(draft.id, saved.revision, [draft.items[0].id])).rejects.toMatchObject(error);
+  expect(await purchases.send(draft.id, saved.revision, [saved.items[0].id])).toMatchObject({ status: "sent", revision: 3 });
+  expect(await purchases.send(draft.id, saved.revision)).toMatchObject({ status: "sent", revision: 3 });
+  expect(products[0].costBasis).toEqual({ amount: 4, quantity: 1000 });
+});

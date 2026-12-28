@@ -7,6 +7,13 @@ use Illuminate\Validation\ValidationException;
 
 final class PurchaseAmounts
 {
+    public static function checkSupplierCost(bool $reviewRequired, bool $entered): void
+    {
+        if ($reviewRequired && ! $entered) {
+            throw ValidationException::withMessages(['supplierCost' => ['Enter the supplier unit cost before discount.']]);
+        }
+    }
+
     public static function gross(int $unitCost, int $quantity): int
     {
         if ($quantity > 0 && $unitCost > intdiv(Money::MAX_CENTS * 1000 + 499, $quantity)) {

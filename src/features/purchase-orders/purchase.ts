@@ -3,7 +3,7 @@ import { ApiError } from "@/services/http";
 import { fitsUnit, readQuantityDraft, type QuantityDraft } from "@/utils/numbers";
 import type { Locale, TranslationKey } from "@/i18n/dictionaries";
 
-export type PurchaseEdit = { order: PurchaseOrder; onCancel: () => void; onSaved: (value: PurchaseOrder) => void };
+export type PurchaseEdit = { order: PurchaseOrder; onCancel: () => void; onSaved: (value: PurchaseOrder, reviewedItemIds?: string[]) => void };
 export const productName = (item: PurchaseOrderItem, locale: Locale) =>
   locale === "ar" && item.productNameAr ? item.productNameAr : item.productName;
 

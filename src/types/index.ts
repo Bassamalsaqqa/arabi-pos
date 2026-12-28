@@ -901,7 +901,7 @@ export interface PurchaseOrder extends PurchaseOrderSummary {
 }
 export interface PurchaseOrderDraftInput {
   supplierId: ID; expectedDate?: string; note?: string; expectedRevision?: number;
-  items: { productId: ID; quantity: number; unitCost: number }[];
+  items: { productId: ID; quantity: number; unitCost: number; supplierCostEntered?: true }[];
 }
 export interface PurchaseReceiptInput {
   supplierInvoiceNumber?: string; createBill?: boolean; billDueDate?: string; note?: string;
