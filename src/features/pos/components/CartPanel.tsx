@@ -71,6 +71,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const previous = cart.priorCashText ? readMoney(cart.priorCashText)
     : unsavedCash !== undefined && cart.paidCash ? cart.cashReceived : undefined;
   const previousAmount = previous ? money(previous) : undefined;
+  const remainingDue = money(cart.remainingDue);
   const returnTitle = useRef<HTMLHeadingElement>(null);
   const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
   const takeCash = takePayment && cart.remainingDue > 0;
@@ -198,12 +199,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
       <div data-scan-feedback="" />
       <div className="till-payment">
         <div className="till-amounts" aria-live="polite">
-          {previousAmount ? (
-            <div className="col-span-full">
-              <span>{locale === "ar" ? "المبلغ السابق قبل التعديل" : "Previous entry"}</span>
-              <bdi className="num">{previousAmount}</bdi>
-            </div>
-          ) : cart.paidCash && !takePayment ? (
+          {cart.paidCash && !takePayment && !previousAmount ? (
             <div className="col-span-full">
               <span>{t(cashAction === "return" ? "pos.returnFullCash" : "pos.cashTender")}</span>
               <bdi className="num">{validCash ? money(cart.cashReceived) : "—"}</bdi>
@@ -211,9 +207,12 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           ) : <>
             <div>
               <span>{t("pos.saleDue")}{discount > 0 && <small className="ms-1 text-muted-foreground">{t("common.discount")} <bdi>{money(discount)}</bdi></small>}</span>
-              <bdi className="num">{money(cart.remainingDue)}</bdi>
+              <bdi className="num">{remainingDue}</bdi>
             </div>
-            {(outstanding > 0 || cart.paidCash) && <div className={validCash && !outstanding ? "text-primary" : "text-muted-foreground"}>
+            {previousAmount ? <div>
+              <span>{locale === "ar" ? "المبلغ السابق" : "Previous entry"}</span>
+              <bdi className="num">{previousAmount}</bdi>
+            </div> : (outstanding > 0 || cart.paidCash) && <div className={validCash && !outstanding ? "text-primary" : "text-muted-foreground"}>
               <span>{t(outstanding > 0 ? "pos.stillDue" : "pos.changeBack")}</span>
               <bdi className="num" data-testid="change-due">{cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}</bdi>
             </div>}
@@ -245,7 +244,8 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
               onClick={cashReturn.retryEntry}>{t("common.retry")}</Button>
           </> : !busy && (cashReturn.canCorrectEntry || checkEntry || cashReturn.failedCorrection !== undefined) ?
             <CashCorrection key={cashReturn.claim ?? cart.commandId} legacy={checkEntry} failedAmount={cashReturn.failedCorrection} canRetry={cashReturn.canRetry}
-              inlineEntry={takeCash} previous={previousAmount} storageFailed={cart.storageFailed || cashReturn.failed} onResolve={cashReturn.correctEntry} />
+              inlineEntry={takeCash} previous={previousAmount} remainingDue={remainingDue}
+              storageFailed={cart.storageFailed || cashReturn.failed} onResolve={cashReturn.correctEntry} />
           : !disabledMethod && cart.remainingDue > 0 && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
               <button key={amount} type="button" className="cash-chip" disabled={!takeCash}

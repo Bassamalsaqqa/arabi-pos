@@ -354,6 +354,66 @@ it.each([["en", "0.00"], ["en", ""], ["ar", ""]] as const)("checks a legacy %s c
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
 
+it.each(["en", "ar"] as const)("returns focus to the open %s legacy check when clearing is cancelled", async locale => {
+  const labels = dictionaries[locale];
+  const none = locale === "ar" ? "ما استلمت نقد" : "No cash taken";
+  restoreCash();
+  vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+  openTill(locale);
+  const field = screen.getByLabelText(labels["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  fireEvent.change(field, { target: { value: "" } });
+  const saved = localStorage.getItem(acceptedKey(scope));
+  const ticket = loadDraft(scope)!;
+  expect(ticket).toMatchObject({ cashText: "", priorCashText: "10.00" });
+  cleanup();
+  // Only an older till can leave a two-field marker on an uncertain ticket.
+  const key = cashReturnKey(scope, ticket.commandId);
+  const marker = JSON.stringify([deviceId(), ticket.cashText]);
+  localStorage.setItem(key, marker);
+  const { container } = openTill(locale);
+  const dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.change(dialog.getByRole("textbox"), { target: { value: "8.25" } });
+  dialog.getByText(none).focus();
+  fireEvent.click(dialog.getByText(none));
+  const cancel = dialog.getByText(labels["common.cancel"]);
+  expect(cancel).toHaveFocus();
+  fireEvent.click(cancel);
+  expect(dialog.getByText(none)).toHaveFocus();
+  expect(dialog.getByRole("textbox")).toHaveValue("8.25");
+  expect(localStorage.getItem(key)).toBe(marker);
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each(["en", "ar"] as const)("shows the discounted %s split balance beside the previous cash entry", async locale => {
+  const ar = locale === "ar";
+  const labels = dictionaries[locale];
+  restoreCash();
+  saveDraft(scope, {
+    ...loadDraft(scope)!, orderDiscount: { type: "fixed", value: 1.25, reasonCode: "promotion" },
+    payments: [{ method: "cash", amount: 2, tenderedAmount: 2, changeAmount: 0 }],
+  });
+  vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+  const { container } = openTill(locale);
+  const field = screen.getByLabelText(labels["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  fireEvent.change(field, { target: { value: "0" } });
+  const amounts = container.querySelector(".till-amounts")!;
+  expect(amounts).toHaveTextContent("10.00");
+  expect(amounts).toHaveTextContent(labels["pos.saleDue"]);
+  expect(amounts).toHaveTextContent("3.75");
+  expect(screen.queryByTestId("change-due")).toBeNull();
+  expectNoCashReturn(locale);
+  fireEvent.click(screen.getByText(ar ? "ما استلمت نقد" : "No cash taken"));
+  const dialog = screen.getByRole("alertdialog");
+  expect(dialog).toHaveTextContent(labels["pos.saleDue"]);
+  expect(dialog).toHaveTextContent("3.75");
+  expect(dialog).toHaveTextContent("10.00");
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+});
+
 it.each(["en", "ar"] as const)("blocks %s ticket edits when an empty entry conflicts with a saved return", async locale => {
   restoreCash();
   const saved = JSON.stringify({ ...loadDraft(scope), cashText: "" });
@@ -1098,6 +1158,7 @@ it.each(["en", "ar"] as const)("only offers the confirmed %s correction when cas
   const amount = dialog.getByRole("textbox");
   const confirm = dialog.getByText(ar ? "أكّد المبلغ" : "Confirm amount");
   expect(screen.getByRole("alertdialog")).toHaveTextContent("10.00");
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("7.00");
   expect(amount).toHaveValue("");
   const trigger = dialog.getByLabelText(labels["pos.keypad.open"]);
   fireEvent.click(trigger);

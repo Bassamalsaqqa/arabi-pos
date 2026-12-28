@@ -12,13 +12,14 @@ interface CashCorrectionProps {
   legacy: boolean;
   inlineEntry: boolean;
   previous?: string;
+  remainingDue: string;
   storageFailed: boolean;
   failedAmount?: string;
   canRetry: boolean;
   onResolve: (amount: string) => void;
 }
 
-export function CashCorrection({ legacy, inlineEntry, previous, storageFailed, failedAmount, canRetry, onResolve }: CashCorrectionProps) {
+export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, storageFailed, failedAmount, canRetry, onResolve }: CashCorrectionProps) {
   const { locale, t } = useI18n();
   const ar = locale === "ar";
   const [decision, setDecision] = useState<"edit" | "clear">();
@@ -32,7 +33,7 @@ export function CashCorrection({ legacy, inlineEntry, previous, storageFailed, f
   const clearing = retry ? failedAmount === "" : decision === "clear";
   const noCash = ar ? "ما استلمت نقد" : "No cash taken";
   const zero = !retry && value === 0;
-  const none = <Button className="h-auto min-h-11 whitespace-normal" variant="outline" onClick={event => {
+  const none = <Button autoFocus={legacy && decision === "edit"} className="h-auto min-h-11 whitespace-normal" variant="outline" onClick={event => {
     if (!previous) return onResolve("");
     trigger.current = event.currentTarget;
     setDecision("clear");
@@ -48,7 +49,12 @@ export function CashCorrection({ legacy, inlineEntry, previous, storageFailed, f
       }}>{correct}</Button>}
     </div>}
     <AlertDialog open={legacy || !!decision || retry} onOpenChange={open => {
-      if (open || retry || (legacy && !clearing)) return;
+      if (open || retry) return;
+      // The legacy check stays open. Cancel only backs out of the clearing step.
+      if (legacy) {
+        if (clearing) setDecision("edit");
+        return;
+      }
       setDecision(undefined);
       setAmount("");
     }}>
@@ -61,8 +67,9 @@ export function CashCorrection({ legacy, inlineEntry, previous, storageFailed, f
         }}>
         <AlertDialogTitle>{clearing || legacy ? (ar ? "تأكّد من النقد" : "Check the cash") : correct}</AlertDialogTitle>
         <AlertDialogDescription className="text-base text-foreground">
-          {previous && <span className="mb-2 block">
-            {ar ? "المبلغ السابق للمراجعة فقط" : "Previous entry for reference only"} <bdi className="num font-bold">{previous}</bdi>
+          {previous && <span className="mb-2 grid gap-1 [overflow-wrap:anywhere]">
+            <span>{t("pos.saleDue")} <bdi className="num font-bold">{remainingDue}</bdi></span>
+            <span>{ar ? "المبلغ السابق للمراجعة فقط" : "Previous entry for reference only"} <bdi className="num font-bold">{previous}</bdi></span>
           </span>}
           {check}
           {clearing && !retry && <span className="mt-2 block font-semibold">{ar
@@ -87,7 +94,7 @@ export function CashCorrection({ legacy, inlineEntry, previous, storageFailed, f
         {retry ? <Button className="min-h-12" disabled={!canRetry} onClick={() => onResolve(failedAmount)}>
           {t("common.retry")}
         </Button> : <div className="grid grid-cols-2 gap-2">
-          {legacy && !clearing ? none : <AlertDialogCancel className="mt-0 min-h-11">{t("common.cancel")}</AlertDialogCancel>}
+          {legacy && !clearing ? none : <AlertDialogCancel autoFocus={legacy} className="mt-0 min-h-11">{t("common.cancel")}</AlertDialogCancel>}
           {clearing ? <Button className="min-h-12 whitespace-normal" onClick={() => onResolve("")}>
             {ar ? "أكّد عدم استلام نقد" : "Confirm no cash"}
           </Button> : <Button className="min-h-12 whitespace-normal" disabled={!value} onClick={() => onResolve(amount)}>
