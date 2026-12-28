@@ -46,7 +46,7 @@ for (const locale of ["ar", "en"] as const) {
     const view = "/inventory-transfers?transfer=" + draft.id;
     for (const { out, cost } of pairs) {
       expect(draft.items.find(item => item.sourceProductId === out.id)).toMatchObject({ unitCostSnapshot: 2.5 });
-      expect(await api(source, "/products/" + out.id, { cost }, "PATCH")).toMatchObject({ cost, stockQty: 10 });
+      expect(await api(source, "/products/" + out.id, { cost, expectedCost: 250 }, "PATCH")).toMatchObject({ cost, stockQty: 10 });
     }
 
     const main = page.getByRole("main");
@@ -85,8 +85,9 @@ for (const locale of ["ar", "en"] as const) {
     await dialog.getByRole("button", { name: ar ? "تأكيد" : "Confirm", exact: true }).click();
     await expect(main).toContainText(ar ? "قيد النقل" : "In transit");
     await visibleLines("sent");
-    for (const { out } of pairs) {
-      expect(await api(source, "/products/" + out.id, { cost: 9 }, "PATCH")).toMatchObject({ cost: 9, stockQty: 5 });
+    for (const { out, cost } of pairs) {
+      const expectedCost = cost == null ? null : Math.round(cost * 100);
+      expect(await api(source, "/products/" + out.id, { cost: 9, expectedCost }, "PATCH")).toMatchObject({ cost: 9, stockQty: 5 });
     }
 
     async function checkStage(stage: "sent" | "received" | "rejected" | "returned") {

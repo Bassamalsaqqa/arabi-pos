@@ -2,12 +2,13 @@ import type { ModifierGroup, ModifierGroupInput, ModifierOption, Product } from 
 import { allowedChoices, maximum, minimum } from "@/utils/modifierLimits";
 import { readMoney } from "@/utils/numbers";
 import { modifierGroups, products } from "./mockData";
+import { catalogAccess } from "./catalogAccess.mock";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 
-const current = () => modifierGroups.filter(group => group.storeId === getCurrentStoreId());
+const current = (storeId: string) => modifierGroups.filter(group => group.storeId === storeId);
 const snapshot = (g: ModifierGroup) => ({ ...g, options: g.options.map(option => ({ ...option })) });
 function lookup(id: string) {
-  const group = current().find(item => item.id === id);
+  const group = current(getCurrentStoreId()).find(item => item.id === id);
   if (!group) throw new Error("Modifier unavailable");
   return group;
 }
@@ -45,25 +46,32 @@ export function selectedOptions(product: Product, choices: Choice[]) {
 }
 
 export const modifiersApi = {
-  list: () => ok(current().map(snapshot)),
-  byIds: (ids: string[]) => ok(current().filter(group => ids.includes(group.id)).map(snapshot)),
-  createGroup: (data: ModifierGroupInput) => ok(save(data)),
+  list: () => ok(current(catalogAccess().storeId).map(snapshot)),
+  byIds: (ids: string[]) => ok(current(catalogAccess().storeId).filter(group => ids.includes(group.id)).map(snapshot)),
+  createGroup: (data: ModifierGroupInput) => {
+    catalogAccess("catalog.write");
+    return ok(save(data));
+  },
   updateGroup: (id: string, patch: Partial<ModifierGroupInput>) => {
+    catalogAccess("catalog.write");
     const previous = lookup(id);
     return ok(save({ ...previous, ...patch }, previous));
   },
   removeGroup: (id: string) => {
+    catalogAccess("catalog.write");
     const group = lookup(id);
     if (products.some(p => p.storeId === group.storeId && p.modifierGroupIds.includes(id))) throw new Error("Unlink products");
     modifierGroups.splice(modifierGroups.indexOf(group), 1);
     return ok({ ok: true });
   },
   addOption: (groupId: string, option: Omit<ModifierOption, "id" | "groupId">) => {
+    catalogAccess("catalog.write");
     const group = lookup(groupId);
     const updated = save({ ...group, options: [...group.options, option] }, group);
     return ok(updated.options[updated.options.length - 1]);
   },
   removeOption: (groupId: string, optionId: string) => {
+    catalogAccess("catalog.write");
     const group = lookup(groupId);
     save({ ...group, options: group.options.filter(o => o.id !== optionId) }, group);
     return ok({ ok: true });

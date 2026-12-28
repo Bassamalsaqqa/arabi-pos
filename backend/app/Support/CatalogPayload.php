@@ -39,6 +39,17 @@ class CatalogPayload
         ];
     }
 
+    // Import previews must distinguish receipts that round to the same unit cost.
+    public static function cost(Product $product): array
+    {
+        $data = ['cost' => $product->cost];
+        if ($product->cost_basis_units) {
+            $data['costBasis'] = ['amount' => Money::decimal($product->cost_basis_cents), 'quantity' => $product->cost_basis_units / 1000];
+        }
+
+        return $data;
+    }
+
     public static function product(Product $product): array
     {
         $product->loadMissing('modifierGroups:id');
@@ -47,7 +58,7 @@ class CatalogPayload
             'id' => $product->id, 'storeId' => $product->store_id, 'categoryId' => $product->category_id,
             'name' => $product->name, 'nameAr' => $product->name_ar,
             'description' => $product->description, 'descriptionAr' => $product->description_ar,
-            'price' => $product->price, 'cost' => $product->cost,
+            'price' => $product->price, ...self::cost($product),
             'sku' => $product->sku, 'barcode' => $product->barcode, 'imageUrl' => $product->image_url,
             'active' => $product->active, 'menuVisible' => $product->menu_visible,
             'menuSortOrder' => $product->menu_sort_order, 'soldOut' => $product->sold_out,

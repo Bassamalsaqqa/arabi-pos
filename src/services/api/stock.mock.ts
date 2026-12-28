@@ -1,4 +1,4 @@
-import type { Order, Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
+import type { InventoryTransferItem, Order, Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
 import { ApiError } from "@/services/http";
 import type { RefundLineInput } from "./orders";
 import { pendingReservations, trackedAtSale } from "./cardRecovery.mock";
@@ -19,7 +19,7 @@ type Change = {
   product: Product;
   delta: number;
   reason: StockMovementReason;
-  unitCostSnapshot?: number | null;
+  transferItem?: InventoryTransferItem;
   note?: string;
 };
 
@@ -70,7 +70,7 @@ export function returnStock(sale: Order, lines?: RefundLineInput[]): Change[] {
 /** Validate every line, including repeated SKUs, before touching the demo balances. */
 export function recordStock(changes: Change[], referenceType: string, referenceId: string) {
   const totals = new Map<Product, number>();
-  const entries = changes.map<StockMovement>(({ product, delta, reason, note, unitCostSnapshot }) => {
+  const entries = changes.map<StockMovement>(({ product, delta, reason, note, transferItem }) => {
     const reconcile = referenceType === "stock_count" && reason === "correction" && !fitsUnit(product.stockQty ?? 0, product.unit);
     if (!delta || (!reconcile && !fitsUnit(delta, product.unit)) || (reason !== "return" && (!product.active || !product.trackStock))) {
       throw new Error("Invalid stock movement");
@@ -81,7 +81,7 @@ export function recordStock(changes: Change[], referenceType: string, referenceI
     return {
       id: uid("sm"), storeId: product.storeId, productId: product.id, productName: product.name,
       productNameAr: product.nameAr, unit: product.unit, delta, balanceAfter: units / 1000, reason, note,
-      ...(unitCostSnapshot !== undefined && { unitCostSnapshot }),
+      ...(transferItem && { unitCostSnapshot: transferItem.unitCostSnapshot, costRounded: transferItem.costRounded }),
       referenceType, referenceId, createdAt: new Date().toISOString(), createdByUserId: getCurrentUserId() ?? undefined,
     };
   });

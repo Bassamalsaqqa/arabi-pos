@@ -17,7 +17,7 @@ export function AppTopBar({ onStaff, onRegister, onLogout }: { onRegister: () =>
   const label = visible ? t("sidebar.hide") : t("sidebar.show");
 
   return (
-    <header className="hidden h-14 shrink-0 items-center gap-2 border-b bg-card px-3 xl:flex">
+    <header className="hidden h-14 shrink-0 items-center gap-1 border-b bg-card px-4 xl:flex">
       <Button variant="ghost" size="icon" onClick={toggle} aria-label={label} title={label}>
         {visible ? <PanelLeftClose className="rtl:rotate-180" /> : <PanelLeftOpen className="rtl:rotate-180" />}
       </Button>
@@ -25,17 +25,17 @@ export function AppTopBar({ onStaff, onRegister, onLogout }: { onRegister: () =>
       <div className="flex min-w-0 flex-1 items-center">{actions}</div>
       <LangSwitch />
       <SunMoonSwitch />
-      {register && hasAbility(abilities, "pos.sell") && <Button variant="ghost" onClick={onRegister}
+      {register && hasAbility(abilities, "pos.sell") && <Button variant="ghost" className="min-w-0 px-2" onClick={onRegister}
         title={t("team.changeDevice")} aria-label={[register.name, register.code, t("team.changeDevice")].join(" · ")}>
         <Monitor /><bdi className="max-w-36 truncate">{register.name}</bdi><bdi className="max-w-16 truncate text-muted-foreground">{register.code}</bdi>
       </Button>}
       {hasAbility(abilities, "pos.sell") && (
-        <Button variant="outline" onClick={onStaff} title={t("staff.changeEmployee")} aria-label={user?.name + " · " + t("staff.changeEmployee")}>
-          <Repeat2 /><span className="max-w-44 truncate">{user?.name}</span>
+        <Button variant="ghost" className="min-w-0 px-2" onClick={onStaff} title={t("staff.changeEmployee")} aria-label={user?.name + " · " + t("staff.changeEmployee")}>
+          <Repeat2 /><bdi className="max-w-36 truncate">{user?.name}</bdi>
         </Button>
       )}
       <Button variant="ghost" size="icon" onClick={onLogout} title={t("nav.logout")} aria-label={t("nav.logout")}>
-        <LogOut />
+        <LogOut className="rtl:rotate-180" />
       </Button>
     </header>
   );

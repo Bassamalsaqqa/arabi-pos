@@ -1,15 +1,15 @@
 import type { PurchaseOrder, PurchaseOrderItem, ProductUnit } from "@/types";
 import { ApiError } from "@/services/http";
-import { fitsUnit, readQuantity } from "@/utils/numbers";
+import { fitsUnit, readQuantityDraft, type QuantityDraft } from "@/utils/numbers";
 import type { Locale, TranslationKey } from "@/i18n/dictionaries";
 
-export type PurchaseEdit = { order: PurchaseOrder; onCancel: () => void; onSaved: (value: PurchaseOrder) => void };
+export type PurchaseEdit = { order: PurchaseOrder; onCancel: () => void; onSaved: (value: PurchaseOrder, reviewedItemIds?: string[]) => void };
 export const productName = (item: PurchaseOrderItem, locale: Locale) =>
   locale === "ar" && item.productNameAr ? item.productNameAr : item.productName;
 
-export function countOf(text: string, unit: ProductUnit) {
-  if (!text) return 0;
-  const value = readQuantity(text);
+export function countOf(draft: QuantityDraft, unit: ProductUnit) {
+  if (!draft.text) return 0;
+  const value = readQuantityDraft(draft);
   return value !== null && fitsUnit(value, unit) ? value : null;
 }
 
@@ -20,6 +20,7 @@ export function purchaseError(error: unknown): TranslationKey {
     if (fields.reconcile) return "purchase.review";
     if (fields.billId) return "purchase.linkExisting";
     if (fields.supplierInvoiceNumber || fields.invoiceNumber) return "ledger.duplicate";
+    if (fields.supplierCost) return "purchase.costChanged";
     if (fields.billTotal || fields.expectedAmount) return "purchase.amountCheck";
     if (error.status === 422) return "purchase.changedProduct";
   }

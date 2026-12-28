@@ -193,6 +193,9 @@ final class SubscriptionContinuityTest extends TestCase
         $this->getJson(self::API.'cash-sessions/current')->assertOk()->assertJsonPath('data.id', $this->id);
         $this->getJson(self::API.'orders/checkout-result?cashSessionId='.$this->id, ['Idempotency-Key' => 'one'])->assertOk()->assertJsonPath('data.total', 10);
         $this->postJson(self::API.'cash-sessions/'.$this->id.'/close', ['review' => $this->drawerReview($this->id), 'closingAmount' => 10])->assertOk();
+        $this->postJson(self::API.'orders/checkout-result', $this->sale, ['Idempotency-Key' => 'one'])->assertOk()
+            ->assertJsonPath('data.matchedOrderId', $this->store->orders()->sole()->id);
+        $this->postJson(self::API.'orders/checkout-result', $this->sale, ['Idempotency-Key' => 'missing'])->assertNotFound();
         $this->assertDatabaseCount('orders', 1);
         $this->assertSame(3.0, (float) $this->store->products()->sole()->stock_qty);
         $this->sub->update(['trial_ends_at' => now()->addMonth()]);

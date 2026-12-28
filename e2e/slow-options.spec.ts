@@ -86,14 +86,14 @@ test("reconnecting preserves the Arabic till's required choice and weight until 
   const fine = coffee.getByRole("button", { name: "ناعم" });
   const add = coffee.getByRole("button", { name: /إضافة للفاتورة/ });
   const lines = page.locator(".till-lines article");
-  await weight.fill("٠٫٢٥");
+  await weight.fill("٢٥٠");
   await expect(add).toBeDisabled();
   await fine.click();
   await expect(add).toBeEnabled();
 
   const expectDraft = async () => {
     await expect(fine).toHaveAttribute("aria-pressed", "true");
-    await expect(weight).toHaveValue("0.25");
+    await expect(weight).toHaveValue("250");
     await expect(lines).toHaveCount(1);
   };
   const groups = pause();

@@ -53,7 +53,7 @@ export function GroupDialog({ initial, onClose, onChanged }: {
     }
   }, onChanged);
   return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
-    <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" aria-busy={pending}>
+    <DialogContent className="max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" aria-busy={pending}>
       <DialogHeader><DialogTitle>{t(initial ? "common.edit" : "modifiers.add")}</DialogTitle></DialogHeader>
       <div className="scroll-soft min-h-0 overflow-y-auto p-1">
         <fieldset className="grid min-w-0 gap-3 text-sm font-medium" disabled={pending}>
@@ -74,27 +74,29 @@ export function GroupDialog({ initial, onClose, onChanged }: {
               <Input dir="ltr" inputMode="numeric" maxLength={3} value={maximum} placeholder={String(options.length)}
                 onChange={e => setMaximum(toWesternDigits(e.target.value))} /></label>
           </div>}
-          <div className="space-y-3 border-t pt-3">
-            <h3 className="text-base font-semibold">{t("modifiers.options")}</h3>
-            <p className="text-sm font-normal text-muted-foreground">{t("modifiers.zero")}</p>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold">{t("modifiers.options")}</h3>
+              <p className="font-normal text-muted-foreground">{t("modifiers.zero")}</p>
+            </div>
             {options.map((option, index) => {
               const priceLabel = t("modifiers.price") + " " + (index + 1);
-              return <div key={option.key} className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_44px] items-start gap-2">
-                <label className="grid min-w-0 gap-1">{t("modifiers.option")} {index + 1}
-                  <Input dir="auto" value={option.primary} maxLength={120} onChange={e => update(index, { primary: e.target.value })} /></label>
-                <div className="grid min-w-0 gap-1">
+              return <div key={option.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_44px] grid-rows-[auto_auto] gap-x-2 gap-y-1 [overflow-wrap:anywhere] sm:grid-cols-[minmax(0,1fr)_11rem_44px]">
+                <label className="row-span-2 grid min-w-0 grid-rows-subgrid"><span>{t("modifiers.option")} {index + 1}</span>
+                  <Input autoFocus={!option.id && index > 0} dir="auto" value={option.primary} maxLength={120} onChange={e => update(index, { primary: e.target.value })} /></label>
+                <div className="row-span-2 grid min-w-0 grid-rows-subgrid">
                   <label htmlFor={"delta-" + option.key}>{priceLabel}</label>
                   <AmountInput signed id={"delta-" + option.key} value={option.price} onValueChange={value => update(index, { price: value })} />
                 </div>
-                <Button size="icon" variant="ghost" className="mt-6" disabled={options.length <= 1}
+                <Button size="icon" variant="ghost" className="col-start-3 row-start-2" disabled={options.length <= 1}
                   aria-label={t("common.delete") + " " + (option.primary || index + 1)} onClick={() => setOptions(rows => rows.filter(o => o.key !== option.key))}><X /></Button>
               </div>;
             })}
-            <Button variant="outline" onClick={() => setOptions(rows => [...rows, blank()])} disabled={options.length >= 100}><Plus />{t("modifiers.addOption")}</Button>
+            <Button variant="secondary" className="w-full sm:w-auto" onClick={() => setOptions(rows => [...rows, blank()])} disabled={options.length >= 100}><Plus />{t("modifiers.addOption")}</Button>
           </div>
-          <details className="border-t">
+          <details>
             <summary className="cursor-pointer py-3 font-semibold">{t("modifiers.translation")}</summary>
-            <div className="grid gap-3">
+            <div className="grid gap-3 [overflow-wrap:anywhere] sm:grid-cols-2">
               <label className="grid gap-1">{secondary}
                 <Input dir="auto" maxLength={120} value={name.secondary} onChange={e => setName({ ...name, secondary: e.target.value })} /></label>
               {options.map((option, i) => <label key={option.key} className="grid gap-1">{secondary} · {option.primary || i + 1}
@@ -103,7 +105,7 @@ export function GroupDialog({ initial, onClose, onChanged }: {
           </details>
         </fieldset>
       </div>
-      <div className="space-y-2 border-t pt-3">
+      <div className="space-y-2">
         {(error || !limits) && <p role="alert" className="text-sm text-destructive">{error || t("modifiers.range")}</p>}
         <DialogFooter className="flex-row [&>button]:w-auto">
           <Button variant="outline" onClick={onClose} disabled={pending}>{t("common.cancel")}</Button>

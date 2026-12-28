@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountInput } from "@/components/AmountInput";
+import { Money } from "@/components/Money";
+import { QuantityInput } from "@/components/QuantityInput";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,11 +12,14 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import type { Category, Product, ProductType, ProductUnit } from "@/types";
 import { catalogImage, catalogName } from "@/utils/catalog";
-import { formatQuantity, measuredUnit } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, quantityDraft, readQuantityDraft } from "@/utils/numbers";
+import { costPreview } from "@/utils/purchases";
+import { PurchaseCost } from "./PurchaseCost";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
-import { productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
+import { changeProductUnit, productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
 
 interface Props {
   product?: Product;
@@ -29,8 +34,19 @@ const grid = "grid min-w-0 gap-3 sm:grid-cols-2";
 const toggle = "flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium";
 const disclosure = "cursor-pointer py-3 font-semibold";
 
-export function ProductDialog({ product, copyFrom, categories, onClose, onChanged }: Props) {
+export function ProductDialog(props: Props) {
+  // An explicit reload replaces the whole editing session, including its original unit and retry state.
+  const [reload, setReload] = useState<{ product: Product; version: number }>();
+  return <ProductEditor key={reload?.version ?? 0} {...props} product={reload?.product ?? props.product}
+    onReload={product => setReload({ product, version: (reload?.version ?? 0) + 1 })} />;
+}
+
+function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onReload }: Props & { onReload: (product: Product) => void }) {
   const { locale, t } = useI18n();
+  const client = useQueryClient();
+  const [opened] = useState(() => product && { ...product, costBasis: product.costBasis && { ...product.costBasis } });
+  const [copiedBasis] = useState(() => copyFrom?.costBasis && { ...copyFrom.costBasis });
+  const [unitConflict, setUnitConflict] = useState(false);
   const [initial] = useState(() => {
     if (!copyFrom) return productDraft(product, locale);
     // Keep the useful defaults. A cancelled copy must create no rows and carry no sellable identity.
@@ -42,17 +58,60 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
   const [badPhoto, setBadPhoto] = useState("");
   const image = catalogImage(draft.imageUrl);
   const invalidPhoto = draft.imageUrl !== initial.imageUrl && !!draft.imageUrl.trim() && (!image || badPhoto === image);
-  const before = readProduct(initial, locale);
-  const data = readProduct(draft, locale);
-  const patch = product && data && before ? productChanges(before, data) : null;
+  const refresh = useMutation({
+    mutationFn: async () => {
+      if (!opened) throw new Error("Product unavailable");
+      const rows = await client.fetchQuery({
+        queryKey: ["products", "catalog", opened.storeId], queryFn: () => api.products.list({ active: "all" }), staleTime: 0,
+      });
+      const latest = rows.find(row => row.id === opened.id && row.storeId === opened.storeId);
+      if (!latest || !("cost" in latest)) throw new Error("Cost unavailable");
+      return { ...latest, costBasis: latest.costBasis && { ...latest.costBasis } };
+    },
+    onSuccess: (latest, previousCost: string) => {
+      if (unitConflict) return onReload(latest);
+      if ((latest.unit ?? "piece") !== initial.unit) {
+        setUnitConflict(true);
+        return;
+      }
+      // Switching back must not write the previous unit's outdated, rounded cost.
+      if (replaceBasis || (latest.costBasis && draft.unit !== initial.unit)) setDraft(old => old.cost === previousCost
+        ? { ...old, cost: latest.cost?.toFixed(2) ?? "" } : old);
+      resetError();
+    },
+  });
+  // Only an explicit review changes the cost baseline. Keep every other original field and draft.
+  const reviewed = refresh.data ?? opened;
+  const exactCost = reviewed?.costBasis ?? opened?.costBasis ?? copiedBasis;
+  const replaceBasis = !!exactCost && (!!copyFrom || draft.unit !== initial.unit);
+  // A legacy fractional piece threshold must remain comparable while the operator corrects it.
+  const before = readProduct({ ...initial, threshold: quantityDraft(initial.unit) }, locale);
+  if (before && opened?.trackStock) before.lowStockThreshold = opened.lowStockThreshold ?? 0;
+  const data = readProduct(draft, locale, replaceBasis);
+  const patch = reviewed && data && before
+    ? productChanges({ ...before, cost: reviewed.cost ?? undefined, costBasis: exactCost }, data) : {};
   const sameName = copyFrom && data && !data.barcode && !data.sku &&
     (["ar", "en"] as const).some(lang => catalogName(copyFrom, lang).trim().toLowerCase() === catalogName(data, lang).trim().toLowerCase());
-  const disabled = !data || !!sameName || (product && (!patch || !Object.keys(patch).length)) || invalidPhoto;
-  const { submit, error, pending, resetError } = useCatalogSave(
-    () => product ? api.products.update(product.id, patch!) : api.products.create(data!), onChanged,
-  );
+  const disabled = unitConflict || !data || !!sameName || (reviewed && !Object.keys(patch).length) || invalidPhoto;
+  const { submit, error, errorKey, pending, resetError } = useCatalogSave(async () => {
+    if (!reviewed) return api.products.create(data!);
+    const unitSensitive = "unit" in patch || "price" in patch || "cost" in patch
+      || "lowStockThreshold" in patch || "trackStock" in patch;
+    const request = {
+      ...patch,
+      ...(unitSensitive && { expectedSaleUnit: initial.unit }),
+      ...("cost" in patch && { expectedCost: costPreview(reviewed) }),
+    };
+    try {
+      return await api.products.update(reviewed.id, request);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.fields?.expectedSaleUnit) setUnitConflict(true);
+      throw cause;
+    }
+  }, onChanged);
+  const stale = errorKey === "catalog.costChanged";
   const change = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => {
-    if (error) resetError();
+    if (error && !stale) resetError();
     setDraft(old => ({ ...old, [key]: value }));
   };
   const bind = (key: "primary" | "secondary" | "barcode" | "sku" | "imageUrl" | "description" | "descriptionAr" | "menuSortOrder") =>
@@ -65,51 +124,85 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
         <option value={c.id} key={c.id} disabled={!c.active}>{catalogName(c, locale)}{!c.active && " · " + t("common.inactive")}</option>)}
     </NativeSelect>
   </label>;
-  const cost = <div className={field}><label htmlFor="product-cost">{t("common.cost")}</label>
-    <AmountInput id="product-cost" value={draft.cost} onValueChange={v => change("cost", v)} placeholder="0.00" /></div>;
-  const unit = <label className={field}>{t("products.unit")}
-    <NativeSelect value={draft.unit} disabled={!!product?.stockQty} onChange={event => change("unit", event.target.value as ProductUnit)}>
+  const costKey = replaceBasis ? "newUnitCost" : "cost";
+  const cost = <div className={field}><label htmlFor="product-cost">{t("common.cost")}
+    {replaceBasis && " / " + t(`products.unit.${draft.unit}`)}</label>
+    <AmountInput id="product-cost" value={draft[costKey] ?? ""} onValueChange={v => change(costKey, v)}
+      placeholder={replaceBasis ? undefined : "0.00"} disabled={draft[costKey] === null}
+      aria-describedby={replaceBasis ? "product-cost-review" : undefined} aria-invalid={replaceBasis && draft.newUnitCost === ""} />
+    {replaceBasis && <>
+      <span id="product-cost-review">
+        {copyFrom
+          ? (locale === "ar" ? "أدخل تكلفة النسخة أو حدّد أنها غير معروفة." : "Enter the cost for the copy or mark it unknown.")
+          : (locale === "ar" ? "أدخل تكلفة الوحدة الجديدة أو حدّد أنها غير معروفة." : "Enter the cost for the new unit or mark it unknown.")}
+      </span>
+      {!refresh.data && <span className="text-muted-foreground">
+        {t("catalog.currentCost")} · <PurchaseCost product={{ unit: initial.unit, costBasis: exactCost }} />
+      </span>}
+      <label className={toggle}>{locale === "ar" ? "التكلفة غير معروفة" : "Cost unknown"}
+        <Switch checked={draft.newUnitCost === null} onCheckedChange={v => change("newUnitCost", v ? null : "")} />
+      </label>
+    </>}
+    {!replaceBasis && reviewed?.costBasis && data?.cost === reviewed.cost && <span className="text-sm text-muted-foreground">
+      {t("purchase.net")} <PurchaseCost product={reviewed} />
+    </span>}</div>;
+  const unit = <label className={field}>{locale === "ar" ? "وحدة البيع" : "Sale unit"}
+    <NativeSelect value={draft.unit} disabled={!!product?.stockQty} onChange={event => {
+      if (error && !stale) resetError();
+      setDraft(changeProductUnit(draft, event.target.value as ProductUnit));
+    }}>
       {units.map(key => <option key={key} value={key}>{t(`products.unit.${key}`)}</option>)}
     </NativeSelect>
   </label>;
-  const whole = !measuredUnit(draft.unit) && [draft.opening, draft.threshold].some(raw => raw && Number(raw) % 1 !== 0);
+  const quantity = (key: "opening" | "threshold") => {
+    const value = draft[key];
+    const amount = readQuantityDraft(value);
+    const missing = draft.reenter[key] && !value.text;
+    const whole = amount != null && !fitsUnit(amount, draft.unit);
+    const id = "product-" + key;
+    return <div className={field}>
+      <QuantityInput id={id} label={t(key === "opening" ? "catalog.opening" : "products.lowStockThreshold")}
+        unit={draft.unit} value={value} onValueChange={v => change(key, v)} placeholder="0"
+        aria-invalid={missing || whole} aria-describedby={missing || whole ? id + "-error" : undefined} />
+      {(missing || whole) && <span role="alert" id={id + "-error"} className="text-destructive">
+        {whole ? t("catalog.whole") : locale === "ar" ? "تغيّرت وحدة البيع. أدخل الكمية من جديد." : "Sale unit changed. Enter the quantity again."}
+      </span>}
+    </div>;
+  };
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden" aria-busy={pending}>
+    <DialogContent className="max-w-2xl gap-3 [@media(min-height:32rem)]:grid-rows-[auto_minmax(0,1fr)_auto] [@media(min-height:32rem)]:overflow-hidden" aria-busy={pending}>
       <DialogHeader>
         <DialogTitle>{copyFrom ? <>{t("products.duplicate")} · <bdi>{catalogName(copyFrom, locale)}</bdi></>
           : t(product ? "common.edit" : "products.add")}</DialogTitle>
         {copyFrom && <p className="text-sm text-muted-foreground">{t("catalog.copyDraft")}</p>}
       </DialogHeader>
-      <div className="scroll-soft min-h-0 overflow-y-auto p-1">
-        <fieldset className="min-w-0 space-y-3" disabled={pending}>
-          <label className={field}>{t("common.name")}
-            <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
+      <div className="scroll-soft min-w-0 p-1 [@media(min-height:32rem)]:overflow-y-auto">
+        <fieldset className="min-w-0 space-y-3" disabled={pending || unitConflict}>
           <div className={grid}>
+            <label className={field}>{t("common.name")}
+              <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
             <div className={field}><label htmlFor="product-price">{t("common.price")}</label>
               <AmountInput id="product-price" value={draft.price} onValueChange={v => change("price", v)} placeholder="0.00" /></div>
             <label className={field}>{t("products.barcode")}
               <Input data-barcode="" dir="ltr" autoComplete="off" maxLength={80} {...bind("barcode")} /></label>
+            {category}
           </div>
           {sameName && <p role="alert" className="text-sm text-destructive">{t("catalog.copyCode")}</p>}
-          <div className="border-y py-1">
+          <div className="rounded-xl bg-muted/50 px-3 py-1">
             <label className={toggle}>{t("products.trackStock")}
               <Switch checked={draft.trackStock} disabled={!!product?.trackStock && !!product.stockQty} onCheckedChange={v => change("trackStock", v)} /></label>
             {!!product?.stockQty && <p className="pb-2 text-sm text-muted-foreground">{product.trackStock ? t("catalog.trackingLock") :
               <>{t("catalog.trackingResume")} · <bdi>{formatQuantity(product.stockQty, product.unit, locale)}</bdi></>}</p>}
             {draft.trackStock && <div className="space-y-2 pb-3 pt-1">
-              <div className="grid grid-cols-2 gap-3">
+              <div className={grid + " [overflow-wrap:anywhere]"}>
                 {unit}
                 {product ? <div className={field}>{t("products.stock.current")}
-                  <bdi className="py-2 text-lg">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> :
-                  <div className={field}><label htmlFor="product-opening">{t("catalog.opening")}</label>
-                    <AmountInput quantity id="product-opening" value={draft.opening} placeholder="0" onValueChange={v => change("opening", v)} /></div>}
+                  <bdi className="py-2 text-lg">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> : quantity("opening")}
                 {cost}
-                <div className={field}><label htmlFor="product-threshold">{t("products.lowStockThreshold")}</label>
-                  <AmountInput quantity id="product-threshold" value={draft.threshold} placeholder="0" onValueChange={v => change("threshold", v)} /></div>
+                {quantity("threshold")}
               </div>
-              {whole && <p role="alert" className="text-sm text-destructive">{t("catalog.whole")}</p>}
-              {category}
             </div>}
+            {!draft.trackStock && exactCost && <div className={grid + " pb-3"}>{unit}{cost}</div>}
           </div>
           <details>
             <summary className={disclosure}>{t("catalog.other")}</summary>
@@ -117,7 +210,7 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
               <label className={field}>{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
                 <Input dir="auto" maxLength={160} {...bind("secondary")} /></label>
               <label className={field}>{t("products.sku")}<Input dir="ltr" maxLength={80} {...bind("sku")} /></label>
-              {!draft.trackStock && <>{category}{unit}{cost}</>}
+              {!draft.trackStock && !exactCost && <>{unit}{cost}</>}
               <label className={field}>{t("products.type")}
                 <NativeSelect value={draft.productType} onChange={event => change("productType", event.target.value as ProductType)}>
                   {types.map(key => <option key={key} value={key}>{t(`products.type.${key}`)}</option>)}
@@ -126,15 +219,15 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
             <label className={toggle}>{t("products.soldOut")}
               <Switch checked={draft.soldOut} onCheckedChange={v => change("soldOut", v)} /></label>
           </details>
-          {groups.isError ? <QueryState query={groups} /> : !!groups.data?.length && <details className="border-t">
+          {groups.isError ? <QueryState query={groups} /> : !!groups.data?.length && <details>
             <summary className={disclosure}>{t("nav.modifiers")} · {draft.modifierGroupIds.length}</summary>
-            {groups.data.map(group => <label key={group.id} className="flex min-h-11 cursor-pointer items-center gap-3">
-              <input type="checkbox" className="size-5 accent-primary" checked={draft.modifierGroupIds.includes(group.id)}
+            {groups.data.map(group => <label key={group.id} className="flex min-h-11 cursor-pointer items-center gap-3 [overflow-wrap:anywhere]">
+              <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={draft.modifierGroupIds.includes(group.id)}
                 onChange={event => change("modifierGroupIds", event.target.checked ?
                   [...draft.modifierGroupIds, group.id] : draft.modifierGroupIds.filter(id => id !== group.id))} />
               <bdi>{catalogName(group, locale)}</bdi></label>)}
           </details>}
-          <details className="border-t">
+          <details>
             <summary className={disclosure}>{t("catalog.menu")}</summary>
             <div className={grid}>
               <label className={field + " sm:col-span-2"}>{t("common.imageUrl")}
@@ -152,11 +245,28 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
           </details>
         </fieldset>
       </div>
-      <div className="space-y-2 border-t pt-3">
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <div className="space-y-2">
+        {unitConflict ? <p role="alert" className="text-sm text-destructive">
+          {refresh.isError && (locale === "ar" ? "تعذّر تحميل المنتج. " : "Couldn’t reload the product. ")}
+          {locale === "ar" ? "تغيّرت وحدة البيع. أعد تحميل المنتج وأدخل تعديلاتك من جديد." :
+            "The sale unit changed. Reload the product and re-enter your changes."}
+        </p> : error && <p role="alert" className="text-sm text-destructive">{stale && refresh.isError ? t("catalog.costUnavailable") : error}</p>}
+        {(unitConflict || stale) && <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate(reviewed?.cost?.toFixed(2) ?? "")}>
+          {refresh.isPending ? t("common.loading") : unitConflict ? (locale === "ar" ? "إعادة تحميل المنتج" : "Reload product") : t("catalog.reviewCost")}
+        </Button>}
+        {!unitConflict && !stale && refresh.data && <div role="status" className="space-y-1 text-sm [overflow-wrap:anywhere]">
+          <p>{t("catalog.currentCost")} · {refresh.data.costBasis ? <PurchaseCost product={refresh.data} /> :
+            refresh.data.cost == null ? t("transfer.unknownCost") : <Money value={refresh.data.cost} />}</p>
+          {"cost" in patch && <>
+            <p>{t("catalog.draftCost")} · {patch.cost == null ? t("transfer.unknownCost") : <Money value={patch.cost} />}</p>
+            {!replaceBasis && <Button variant="outline" disabled={pending} onClick={() => change("cost", refresh.data.cost?.toFixed(2) ?? "")}>
+              {t("catalog.keepCost")}
+            </Button>}
+          </>}
+        </div>}
         <DialogFooter className="flex-row [&>button]:w-auto">
           <Button variant="outline" onClick={onClose} disabled={pending}>{t("common.cancel")}</Button>
-          <Button disabled={pending || disabled} className="flex-1 sm:flex-none sm:min-w-32" onClick={() => submit()}>{t(pending ? "common.loading" : "common.save")}</Button>
+          <Button disabled={pending || stale || disabled} className="flex-1 sm:flex-none sm:min-w-32" onClick={() => submit()}>{t(pending ? "common.loading" : "common.save")}</Button>
         </DialogFooter>
       </div>
     </DialogContent>

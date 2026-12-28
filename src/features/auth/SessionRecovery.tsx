@@ -20,7 +20,7 @@ export function SessionRecovery() {
       setChecking(false);
     }
   };
-  return <main className="grid min-h-dvh place-content-center gap-5 p-5 text-center">
+  return <main className="grid min-h-dvh place-content-center gap-4 p-4 sm:gap-6 sm:p-6 lg:p-8 text-center">
     <p className="max-w-md text-lg font-semibold" role="alert">{t("login.checkSession")}</p>
     <div className="flex flex-wrap justify-center gap-2">
       <Button onClick={restore} disabled={checking}>{t(checking ? "common.loading" : "common.retry")}</Button>

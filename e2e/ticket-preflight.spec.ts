@@ -68,7 +68,7 @@ test("a reduced line must cover its original fixed discount before tender", asyn
   await blocked(page);
   await expect(page.getByRole("alert").filter({ hasText: "مياه" })).toContainText("4.00");
   await discount.click();
-  await expect(page.locator("#controlled-discount-value")).toHaveValue("4");
+  await expect(page.locator("#controlled-discount-value")).toHaveValue("4.00");
   await page.locator("#controlled-discount-value").fill("٢");
   await dialog(page).getByRole("button", { name: "تطبيق الخصم" }).click();
   await expect(other(page)).toBeEnabled();
@@ -105,6 +105,7 @@ for (const reload of [true, false]) {
 test("changed options preserve counted cash and prevent F8 from posting", async ({ request, page }) => {
   const { requireChoice, stats } = await ticket(request, page, "en");
   await cash(page).fill("10");
+  await expect(cash(page)).toHaveValue("10");
   await expect(complete(page)).toBeEnabled();
   const attempts: string[] = [];
   page.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/api/v1/orders")) attempts.push(r.url()); });
@@ -113,10 +114,10 @@ test("changed options preserve counted cash and prevent F8 from posting", async 
   await expect(clear).toBeEnabled();
   await clear.focus();
   await blocked(page);
-  await expect(cash(page)).toHaveValue("10");
+  await expect(cash(page)).toHaveValue("10.00");
   await clear.click();
   await page.getByRole("alertdialog").getByRole("button", { name: "I still have the cash" }).click();
-  await expect(cash(page)).toHaveValue("10");
+  await expect(cash(page)).toHaveValue("10.00");
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
   expect(attempts).toEqual([]);
 });

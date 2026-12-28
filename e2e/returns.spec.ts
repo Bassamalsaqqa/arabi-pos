@@ -186,8 +186,8 @@ test("a cashier finds an older sale and the owner credits exactly three discount
     const form = await returnForm(page, target.receiptNumber);
     const input = form.getByRole("textbox", { name: /جبنة/ });
     if (i === 2) await form.getByRole("button", { name: /كلّ المتبقي/ }).click();
-    else await input.fill("٠٫١٢٥");
-    await expect(input).toHaveValue("0.125");
+    else await input.fill("١٢٥");
+    await expect(input).toHaveValue("125");
     await expect(form.locator('[aria-live="polite"]')).toContainText(amount.toFixed(2));
     await capture(page, "historic-return-" + i + "-ar");
     const response = page.waitForResponse(r => r.url().endsWith("/orders/refunds") && r.request().method() === "POST");

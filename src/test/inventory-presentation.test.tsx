@@ -48,12 +48,20 @@ describe.each(["ar", "en"])("inventory labels in %s", locale => {
     const product: Product = { id: "p", storeId: "s", categoryId: "c", name: "Tea", active: true, price: 4,
       modifierGroupIds: [], trackStock: true, unit: "box", stockQty: 0 };
     const act = vi.fn();
-    mount(<ul><ProductRow product={product} selected={false} onSelect={vi.fn()} act={act} /></ul>);
+    mount(<ul><ProductRow product={product} selected={false} onSelect={vi.fn()} openDialog={act} /></ul>);
     const adjust = screen.getByRole("button", { name: ar ? /تعديل المخزون.*Tea/ : /Adjust stock.*Tea/ });
     expect(adjust).toHaveTextContent(box);
     expect(adjust).toHaveAccessibleName(ar ? /0.*علبة.*نافد/ : /0.*Box.*Out/);
     fireEvent.click(adjust);
-    expect(act).toHaveBeenCalledWith("adjust");
+    expect(act).toHaveBeenCalledWith({ action: "adjust", product });
+  });
+
+  it("shows the exact purchase amount and quantity instead of a rounded unit price", () => {
+    const product: Product = { id: "p", storeId: "s", categoryId: "c", name: "Tea", active: true, price: 4,
+      modifierGroupIds: [], trackStock: true, unit: "box", stockQty: 2, cost: 0.33, costBasis: { amount: 1, quantity: 3 } };
+    mount(<ul><ProductRow product={product} selected={false} onSelect={vi.fn()} openDialog={vi.fn()} /></ul>);
+    expect(screen.getByRole("listitem")).toHaveTextContent(ar ? /1\.00.*\/ 3 علبة/ : /1\.00.*\/ 3 Box/);
+    expect(screen.getByRole("listitem")).not.toHaveTextContent("0.33");
   });
 
   it.each(["review", "approved"] as const)("keeps the unit and posted balance visible at %s", status => {

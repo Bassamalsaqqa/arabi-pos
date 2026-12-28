@@ -1,11 +1,15 @@
-import { expect, test } from "@playwright/test";
-import { base, shop, visit } from "./shop";
+import { expect, test, type Request } from "@playwright/test";
+import { base, pos, shop, visit } from "./shop";
 import { pause } from "./till";
 
 const built = process.env.E2E_BUILD === "1" || (!!process.env.CI && process.env.E2E_BUILD !== "0");
 test.skip(!built, "Requires the hashed production assets");
 
-const posAsset = /^http:\/\/127\.0\.0\.1:4173\/assets\/PosPage-[A-Za-z0-9_-]+\.(css|js)$/;
+function posAsset(url: URL) {
+  return url.origin === pos && !url.search && !url.hash
+    ? /^\/assets\/PosPage-[A-Za-z0-9_-]+\.(css|js)$/.exec(url.pathname)?.[1]
+    : undefined;
+}
 
 for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pending: true }]) {
   test(`missing POS ${ext} blocks payment until a fresh Arabic reload${pending ? " with session lookup pending" : ""}`, async ({ request, page }) => {
@@ -16,20 +20,25 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
     expect(drawer.ok()).toBeTruthy();
 
     const lookup = pending ? pause() : undefined;
-    let held = false;
+    const held: Request[] = [];
     if (lookup) {
+      // Keep interception active while the lookup is held. Removing the last
+      // handler also continues in-flight requests.
       await page.route("**/api/v1/auth/me", async route => {
-        held = true;
+        held.push(route.request());
         await lookup.gate;
         await route.continue();
-      }, { times: 1 });
+      });
     }
 
+    // A failed modulepreload can be followed by a fresh import of the same JS.
+    // Keep the asset missing for every attempt in this document.
+    const missingAsset = (url: URL) => posAsset(url) === ext;
     let dropped = false;
-    await page.route(url => posAsset.exec(url.href)?.[1] === ext, route => {
+    await page.route(missingAsset, route => {
       dropped = true;
       return route.abort("failed");
-    }, { times: 1 });
+    });
     await visit(page, session.token, "/pos", "ar");
     await expect.poll(() => dropped).toBe(true);
     const error = page.getByRole("heading", { name: /تعذر تشغيل التطبيق/ });
@@ -38,10 +47,19 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
     await expect(page.locator(".till-workspace, #cash-received, .pos-action-primary")).toHaveCount(0);
     await expect(error).toBeVisible();
     if (lookup) {
-      expect(held).toBe(true);
+      expect(held).toHaveLength(1);
+      expect(held[0].existingResponse()).toBeNull();
+      expect(held[0].failure()).toBeNull();
       lookup.release();
     }
 
+    await page.route(pos + "/pos", async route => {
+      const navigation = route.request();
+      if (navigation.isNavigationRequest() && navigation.frame() === page.mainFrame()) {
+        await page.unroute(missingAsset);
+      }
+      await route.continue();
+    });
     await Promise.all([
       page.waitForEvent("load"),
       page.getByRole("button", { name: /إعادة المحاولة/ }).click(),
@@ -52,12 +70,13 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
     await expect(page.locator("[data-barcode]")).toBeEditable();
     await expect(page.getByRole("button", { name: "إتمام البيع" })).toBeVisible();
     await expect(error).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
   });
 }
 
 test("anonymous POS redirect and merchant-hinted admin login skip POS assets", async ({ page, request }) => {
   let hits = 0;
-  page.on("request", req => { if (posAsset.test(req.url())) hits++; });
+  page.on("request", req => { if (posAsset(new URL(req.url()))) hits++; });
   await page.goto("/pos");
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.locator("#companyCode")).toBeVisible();

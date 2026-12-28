@@ -155,3 +155,21 @@ it("never erases a newer operation after a delayed success", async () => {
   await orders.receive("po", delivery);
   expect(orders.pendingReceipt("po")).toEqual(next);
 });
+
+it("binds a deliberate supplier quote to the retry and unlocks a stale estimate only after rejection", async () => {
+  const quoted = { ...delivery, items: [{ ...row, supplierCostEntered: true as const }] };
+  const send = vi.spyOn(http, "apiRequest").mockRejectedValueOnce(new Error("lost")).mockRejectedValueOnce(rejected("supplierCost"));
+  await expect(orders.receive("po", delivery)).rejects.toThrow("lost");
+  const key = new Headers(send.mock.calls[0][1]?.headers).get("Idempotency-Key")!;
+  await expect(orders.receive("po", quoted, key)).rejects.toThrow("Document changed");
+  expect(orders.pendingReceipt("po")).toEqual({ key, body: delivery });
+  await expect(orders.receive("po", delivery, key)).rejects.toThrow("Rejected");
+  expect(orders.pendingReceipt("po")).toBeNull();
+  send.mockRejectedValueOnce(new Error("lost"));
+  await expect(orders.receive("po", quoted)).rejects.toThrow("lost");
+  const next = new Headers(send.mock.lastCall?.[1]?.headers).get("Idempotency-Key")!;
+  expect(next).not.toBe(key);
+  expect(orders.pendingReceipt("po")).toEqual({ key: next, body: quoted });
+  await expect(orders.receive("po", delivery, next)).rejects.toThrow("Document changed");
+  expect(send).toHaveBeenCalledTimes(3);
+});

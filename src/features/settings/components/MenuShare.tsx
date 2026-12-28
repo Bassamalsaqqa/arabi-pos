@@ -32,17 +32,17 @@ export function MenuShare({ saved, focus }: { saved: StoreOnlineMenu; focus: boo
     return () => { active = false; window.clearTimeout(task); };
   }, [url, attempt]);
 
-  return <section className="surface-panel space-y-4 p-4">
-    <h2 ref={heading} tabIndex={-1} className="scroll-mt-24 font-semibold">{t("menu.share")}</h2>
+  return <section className="surface-panel min-w-0 space-y-4 p-4 sm:p-6">
+    <h2 ref={heading} tabIndex={-1} className="scroll-mt-24 text-lg font-semibold">{t("menu.share")}</h2>
     {dineIn && <Field label={t("menu.table")} hint={t("menu.tableHint")}>{id =>
-      <Input id={id} dir="ltr" value={table} placeholder="T-12" onChange={e => setTable(toWesternDigits(e.target.value))} />
+      <Input id={id} dir="ltr" aria-invalid={invalid} aria-describedby={invalid ? "table-error" : id + "-hint"} value={table} placeholder="T-12" onChange={e => setTable(toWesternDigits(e.target.value))} />
     }</Field>}
-    {invalid ? <p role="alert" className="text-sm text-destructive">{t("menu.invalidTable")}</p> : <>
+    {invalid ? <p id="table-error" role="alert" className="text-sm text-destructive">{t("menu.invalidTable")}</p> : <>
       <p dir="ltr" className="break-all text-sm">{url}</p>
       {image?.url !== url ? <p role="status" className="text-sm">{t("common.loading")}</p> :
         image.src ? <>
           <img className="mx-auto size-44" width="176" height="176" src={image.src} alt={t("menu.qr")} />
-          <Button asChild className="w-full">
+          <Button asChild className="w-full whitespace-normal">
             <a download={`menu-${saved.slug}${code ? "-" + code : ""}.png`} href={image.src}>
               <Download />{t("menu.download")}
             </a>
@@ -51,7 +51,7 @@ export function MenuShare({ saved, focus }: { saved: StoreOnlineMenu; focus: boo
           <p>{t("menu.qrError")}</p>
           <Button variant="outline" onClick={() => { setImage(undefined); retry(n => n + 1); }}>{t("common.retry")}</Button>
         </div>}
-      <Button variant="outline" asChild className="w-full">
+      <Button variant="outline" asChild className="w-full whitespace-normal">
         <a href={url} target="_blank" rel="noreferrer"><ExternalLink />{t("menu.visit")}</a>
       </Button>
     </>}

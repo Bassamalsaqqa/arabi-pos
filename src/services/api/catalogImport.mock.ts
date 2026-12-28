@@ -1,14 +1,27 @@
+import { editProduct } from "./costs.mock";
+import { ApiError } from "@/services/http";
 import type { Product, ProductType, ProductUnit } from "@/types";
-import { fitsUnit, readMoney, readQuantity, toWesternDigits } from "@/utils/numbers";
+import { fitsUnit, moneyText, readMoney, readQuantity, toWesternDigits } from "@/utils/numbers";
+import { minor, qtyUnits } from "@/utils/purchases";
+import { prorate } from "@/features/pos/utils/refundPreview";
 import type { CatalogImportPreview, CatalogImportRow, ImportPolicy } from "./products";
 import { categories, products } from "./mockData";
 import { getCurrentStoreId, uid } from "./_utils";
+import { catalogAccess } from "./catalogAccess.mock";
 import { recordStock } from "./stock.mock";
 
 export const codeKey = (text?: string) => toWesternDigits(text ?? "").trim().toLowerCase();
 export const matchesCode = (p: Product, code: string) => !!codeKey(code) && [p.sku, p.barcode].some(text => codeKey(text) === codeKey(code));
 
+// Unlike unfinished edits, CSV numbers must have digits on both sides of a decimal point.
+function csvNumber(value: string | number | undefined, quantity = false) {
+  const text = moneyText(String(value ?? ""));
+  if (text.startsWith(".") || text.endsWith(".")) return null;
+  return quantity ? readQuantity(text) : readMoney(text);
+}
+
 export function previewCatalog(rows: CatalogImportRow[], policy: ImportPolicy): CatalogImportPreview {
+  catalogAccess("catalog.write");
   if (!rows.length || rows.length > 1000) throw new Error("Invalid row count");
   const storeId = getCurrentStoreId();
   const available = products.filter(p => p.storeId === storeId);
@@ -68,9 +81,22 @@ export function previewCatalog(rows: CatalogImportRow[], policy: ImportPolicy): 
       const text = String(raw[field] ?? "");
       if (!text && field !== "price") continue;
       const quantity = field === "openingQty" || field === "lowStockThreshold";
-      const value = quantity ? readQuantity(text) : readMoney(text);
+      const value = csvNumber(text, quantity);
       if (value == null || (quantity && !fitsUnit(value, data.unit ?? previous?.unit))) errors.push(field + "_invalid");
       else data[field] = value;
+    }
+    if (String(raw.costAmount ?? "").trim() || String(raw.costQuantity ?? "").trim()) {
+      const amount = csvNumber(raw.costAmount);
+      const quantity = csvNumber(raw.costQuantity, true);
+      const cents = amount && quantity ? prorate(minor(amount), 1000, qtyUnits(quantity)) : null;
+      if (String(raw.cost ?? "").trim() || !amount || !quantity || !fitsUnit(quantity, data.unit ?? previous?.unit)
+        || cents == null || cents >= 1e12) errors.push("cost_basis_invalid");
+      else if (previous && (previous.costBasis?.amount !== amount || previous.costBasis.quantity !== quantity)) {
+        errors.push("cost_basis_conflict");
+      } else {
+        data.cost = cents / 100;
+        if ((minor(amount) * 1000) % qtyUnits(quantity)) data.costBasis = { amount, quantity };
+      }
     }
     if (previous && data.openingQty != null) errors.push("opening_existing");
     if (data.openingQty && (!data.trackStock || data.active === false)) errors.push("opening_tracking");
@@ -85,16 +111,21 @@ export function previewCatalog(rows: CatalogImportRow[], policy: ImportPolicy): 
 
 export function applyCatalog(rows: CatalogImportRow[], policy: ImportPolicy, previewId: string) {
   const preview = previewCatalog(rows, policy);
-  if (preview.previewId !== previewId || preview.summary.invalid) throw new Error("Preview changed");
+  if (preview.previewId !== previewId) {
+    const message = "The catalog changed. Preview these rows again.";
+    throw new ApiError(422, "validation_failed", message, { previewId: [message] });
+  }
+  if (preview.summary.invalid) throw new Error("Invalid rows");
   const staged = preview.rows.map(({ data, productId }) => {
     const { openingQty = 0, ...fields } = data;
     const existing = products.find(p => p.id === productId && p.storeId === getCurrentStoreId());
-    const product: Product = existing ? { ...existing, ...fields } : {
+    const product: Product = existing ? editProduct(existing, fields) : {
       id: uid("p"), storeId: getCurrentStoreId(), active: true, categoryId: fields.categoryId!, name: fields.name!,
       price: fields.price!, stockQty: 0, modifierGroupIds: [], unit: "piece", ...fields,
     };
     return { existing, product, openingQty };
   });
+  if (staged.some(s => s.openingQty)) catalogAccess("inventory.adjust");
   recordStock(staged.filter(s => s.openingQty).map(s => ({
     product: s.product, delta: s.openingQty, reason: "correction",
   })), "catalog_import", uid("batch"));

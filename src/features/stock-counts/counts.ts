@@ -1,10 +1,11 @@
 import type { Locale, TranslationKey } from "@/i18n/dictionaries";
 import { ApiError } from "@/services/http";
 import type { StockCountItem } from "@/types";
-import { fitsUnit, readQuantity, toWesternDigits } from "@/utils/numbers";
+import { fitsUnit, readQuantity, readQuantityDraft, toWesternDigits, type QuantityDraft } from "@/utils/numbers";
 
 export interface Draft {
   text: string;
+  entry?: QuantityDraft;
   scannedCodes?: string[];
   scanInvalid?: boolean;
   rejected?: boolean;
@@ -33,12 +34,19 @@ export function validCount(text: string, row: StockCountItem) {
   return value != null && fitsUnit(value, row.unit);
 }
 
-export function setCount(drafts: Drafts, row: StockCountItem, text: string, scanned?: string) {
+// Keep the checkpoint in base units for older tabs and idempotent replays.
+export function countText(entry: QuantityDraft) {
+  return entry.small ? String(readQuantityDraft(entry) ?? "") : entry.text;
+}
+
+export function setCount(drafts: Drafts, row: StockCountItem, value: string | QuantityDraft, scanned?: string) {
   const original = drafts[row.id];
   return {
     ...drafts,
     [row.id]: {
-      ...original, revision: original?.revision ?? row.revision, stockVersion: original?.stockVersion ?? row.stockVersion, text,
+      ...original, revision: original?.revision ?? row.revision, stockVersion: original?.stockVersion ?? row.stockVersion,
+      text: typeof value === "string" ? value : countText(value),
+      entry: typeof value === "string" ? undefined : value,
       scannedCodes: scanned ? [...new Set([...(original?.scannedCodes ?? []), scanned])] : original?.scannedCodes,
     },
   };

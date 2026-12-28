@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { productChanges, productDraft, readProduct } from "@/features/products/utils/productDraft";
+import { changeProductUnit, productChanges, productDraft, readProduct } from "@/features/products/utils/productDraft";
+import { quantityDraft } from "@/utils/numbers";
 import { catalogImage } from "@/utils/catalog";
 import { buildPresetSeed } from "@/services/api/_starterPresets";
 import { products, stockMovements } from "@/services/api/mockData";
@@ -10,7 +11,7 @@ describe("catalog editing", () => {
     const draft = productDraft(product, "ar");
     expect(draft.primary).toBe("مياه معبأة");
     const before = readProduct(draft, "ar")!;
-    const after = readProduct({ ...draft, secondary: "Water", cost: "", opening: "1" }, "ar")!;
+    const after = readProduct({ ...draft, secondary: "Water", cost: "", opening: quantityDraft(draft.unit, 1) }, "ar")!;
     expect(productChanges(before, after)).toStrictEqual({ name: "Water", cost: undefined });
   });
 
@@ -20,7 +21,32 @@ describe("catalog editing", () => {
     const item = readProduct({ ...draft, price: "٠", barcode: "٠٠٥٢" }, "ar");
     expect(item).toMatchObject({ name: "زعتر", nameAr: "زعتر", price: 0, barcode: "0052" });
     expect(readProduct({ ...draft, price: "0.005" }, "ar")).toBeNull();
-    expect(readProduct({ ...draft, price: "1", trackStock: true, threshold: "1.1" }, "ar")).toBeNull();
+    expect(readProduct({ ...draft, price: "1", trackStock: true, threshold: quantityDraft("piece", 1.1) }, "ar")).toBeNull();
+  });
+
+  it.each(["piece", "box"] as const)("requires whole %s counts and fresh entries after changing the sale unit", unit => {
+    const draft = { ...productDraft(undefined, "en"), unit, primary: "Tea", price: "1", trackStock: true,
+      opening: quantityDraft(unit, 2), threshold: quantityDraft(unit, 1) };
+    expect(readProduct(draft, "en")).toMatchObject({ stockQty: 2, lowStockThreshold: 1 });
+    for (const key of ["opening", "threshold"]) {
+      expect(readProduct({ ...draft, [key]: quantityDraft(unit, 0.5) }, "en")).toBeNull();
+    }
+    const changed = changeProductUnit(changeProductUnit(draft, "kg"), "liter");
+    expect(changed.opening).toEqual({ text: "", small: true });
+    expect(changed.threshold).toEqual({ text: "", small: true });
+    const entered = { ...changed, opening: { text: "٢٥٠", small: true } };
+    expect(readProduct(entered, "en")).toBeNull();
+    expect(readProduct({ ...entered, threshold: { text: "0.125", small: false } }, "en"))
+      .toMatchObject({ unit: "liter", stockQty: 0.25, lowStockThreshold: 0.125 });
+    expect(readProduct({ ...entered, threshold: { text: "0", small: true } }, "en")?.lowStockThreshold).toBe(0);
+  });
+
+  it("resets a hidden threshold in the same update as a sale unit change", () => {
+    const draft = productDraft({ ...products[0], unit: "kg", trackStock: false, stockQty: 0, lowStockThreshold: 0.125 }, "en");
+    const changed = changeProductUnit(draft, "box");
+    expect(productChanges(readProduct(draft, "en")!, readProduct(changed, "en")!))
+      .toStrictEqual({ unit: "box", lowStockThreshold: 0 });
+    expect(readProduct({ ...changed, trackStock: true }, "en")).toBeNull();
   });
 
   it("excludes unsafe or oversized inline image schemes and fabricated defaults", () => {

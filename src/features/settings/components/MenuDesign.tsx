@@ -15,9 +15,9 @@ const defaults: OnlineMenuAppearance = {
 
 export function MenuDesign({ draft, patch }: { draft: StoreOnlineMenu; patch: PatchMenu }) {
   const { t } = useI18n();
-  return <details className="surface-panel">
-    <summary className="cursor-pointer px-4 py-4 font-semibold sm:px-6">{t("menu.design")}</summary>
-    <div className="space-y-5 px-4 pb-5 sm:px-6">
+  return <details className="surface-panel min-w-0">
+    <summary className="cursor-pointer px-4 py-4 text-lg font-semibold sm:px-6">{t("menu.design")}</summary>
+    <div className="space-y-4 sm:space-y-6 px-4 pb-4 sm:px-6 sm:pb-6">
       <div className="grid gap-4 sm:grid-cols-2">
         {(["menuNoteAr", "menuNote", "orderingNoteAr", "orderingNote"] as const).map(key =>
           <Field key={key} label={t(`menu.${key}`)}>{id =>
@@ -29,7 +29,7 @@ export function MenuDesign({ draft, patch }: { draft: StoreOnlineMenu; patch: Pa
         {(["primary", "accent", "background", "surface", "text"] as const).map(key =>
           <ColorControl key={key} label={t(`menu.${key}`)} value={draft.appearance[key]}
             onChange={color => patch({ appearance: { ...draft.appearance, [key]: color } })} />)}
-        <Button variant="outline" className="self-end" onClick={() => patch({ appearance: defaults })}>
+        <Button variant="outline" className="self-end whitespace-normal" onClick={() => patch({ appearance: defaults })}>
           {t("settings.themeReset")}
         </Button>
       </div>
@@ -51,7 +51,7 @@ export function MenuPreview({ draft }: { draft: StoreOnlineMenu }) {
   });
   return <figure>
     <figcaption className="mb-2 text-sm font-medium">{t("menu.preview")}</figcaption>
-    <div className="overflow-hidden rounded-xl border text-sm [overflow-wrap:anywhere]"
+    <div className="overflow-hidden rounded-xl text-sm [overflow-wrap:anywhere]"
       lang={draft.defaultLocale} dir={ar ? "rtl" : "ltr"}
       style={{ ...menuTheme(draft.appearance, false), background: "var(--page)", color: "var(--page-ink)" }}>
       <div className="flex items-center gap-3 p-4" style={{ background: "var(--brand)", color: "var(--on-brand)" }}>
@@ -62,7 +62,7 @@ export function MenuPreview({ draft }: { draft: StoreOnlineMenu }) {
           {description && <p className="mt-1">{description}</p>}
         </div>
       </div>
-      <div className="space-y-3 p-4">
+      <div className="space-y-4 p-4">
         {draft.serviceModes.length > 0 && <p>{draft.serviceModes.map(mode => text[`menu.${mode}`]).join(" · ")}</p>}
         {instruction && <p>{instruction}</p>}
         <div className="space-y-1 rounded-lg p-3" style={{ background: "var(--surface)", color: "var(--ink)" }}>

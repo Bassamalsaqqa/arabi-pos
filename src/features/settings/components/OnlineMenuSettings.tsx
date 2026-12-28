@@ -100,7 +100,7 @@ function Editor({ initial, onDirty, storeId }: TrackChanges & { initial: StoreOn
   const draftIssue = !validMenuSlug(draft.slug) ? "menu.needSlug"
     : number && !phoneOK ? "menu.needPhone" : !validHours(draft.schedule) ? "menu.overlap" : null;
   const publishIssue = draftIssue ?? (!phoneOK ? "menu.needPhone" : !draft.serviceModes.length ? "menu.needMode" : null);
-  const error = reload.isError ? "menu.error" : unavailable ? "menu.unavailable" : issue ?? (dirty && draft.slug ? draftIssue : null);
+  const error = reload.isError ? "menu.error" : unavailable ? "menu.unavailable" : issue ?? (dirty ? draftIssue : null);
   const publishHint = !error && draft.slug && publishIssue;
   const patch: PatchMenu = value => {
     if (busy) return;
@@ -118,18 +118,20 @@ function Editor({ initial, onDirty, storeId }: TrackChanges & { initial: StoreOn
 
   const pausing = confirm === "pause";
   return <div className="min-w-0 space-y-4">
-    <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
-      <fieldset disabled={busy || unavailable} className="min-w-0 space-y-4">
+    <div className="grid min-w-0 items-start gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
+      <fieldset disabled={busy || unavailable} className="min-w-0 space-y-4 sm:space-y-6 [&_:focus]:scroll-mb-40">
         <SettingsSection title={t("settings.menu")} description={t("menu.about")}
           actions={!stale && <span className="text-sm font-medium">{t(saved.enabled ? "menu.statusLive" :
             saved.publishedAt ? "menu.statusPaused" : "menu.statusDraft")}</span>}>
-          <div className="grid min-w-0 gap-5 sm:grid-cols-2">
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
             <Field label={t("menu.slug")} hint={t(saved.publishedAt ? "menu.fixed" : "menu.slugHint")}>{id =>
-              <Input id={id} dir="ltr" disabled={!!saved.publishedAt} value={draft.slug} maxLength={60} autoCapitalize="none"
+              <Input id={id} dir="ltr" aria-describedby={id + "-hint"} aria-invalid={error === "menu.needSlug" || error === "menu.duplicate"}
+                disabled={!!saved.publishedAt} value={draft.slug} maxLength={60} autoCapitalize="none"
                 spellCheck={false} placeholder="my-shop" onChange={e => patch({ slug: toWesternDigits(e.target.value).toLowerCase().trim() })} />
             }</Field>
             <Field label={t("menu.phone")} hint={t("menu.phoneHint")}>{id =>
-              <Input id={id} dir="ltr" type="tel" maxLength={32} value={draft.whatsappNumber ?? ""} placeholder="+970"
+              <Input id={id} dir="ltr" aria-describedby={id + "-hint"} aria-invalid={error === "menu.needPhone"}
+                type="tel" maxLength={32} value={draft.whatsappNumber ?? ""} placeholder="+970"
                 onChange={e => patch({ whatsappNumber: toWesternDigits(e.target.value) })} />
             }</Field>
             <Choice label={t("menu.locale")} options={[["ar", "العربية"], ["en", "English"]]} value={draft.defaultLocale}
@@ -138,9 +140,9 @@ function Editor({ initial, onDirty, storeId }: TrackChanges & { initial: StoreOn
               [option, t(`menu.${option}`)] as const)} value={draft.availabilityOverride}
               onChange={availabilityOverride => patch({ availabilityOverride })} />
           </div>
-          <fieldset className="mt-5 min-w-0 border-t">
-            <legend className="pe-3 text-sm font-semibold">{t("menu.service")}</legend>
-            <div className="mt-2 grid gap-x-5 sm:grid-cols-3">
+          <fieldset className="mt-6 min-w-0">
+            <legend className="text-base font-semibold">{t("menu.service")}</legend>
+            <div className="mt-2 grid gap-x-4 sm:grid-cols-3">
               {serviceModes.map(mode => <SettingToggle key={mode} label={t(`menu.${mode}`)} checked={draft.serviceModes.includes(mode)}
                 onChange={active => patch({ serviceModes: active ? [...draft.serviceModes, mode] : draft.serviceModes.filter(m => m !== mode) })} />)}
             </div>
@@ -149,28 +151,28 @@ function Editor({ initial, onDirty, storeId }: TrackChanges & { initial: StoreOn
         <MenuHours draft={draft} patch={patch} />
         <MenuDesign draft={draft} patch={patch} />
       </fieldset>
-      <div className="min-w-0 space-y-5">
+      <div className="min-w-0 space-y-4 sm:space-y-6">
         {!stale && (saved.enabled ? <MenuShare saved={saved} focus={save.isSuccess && save.variables === "publish"} /> : <p className="text-sm text-muted-foreground">{t("menu.shareHint")}</p>)}
         <MenuPreview draft={draft} />
       </div>
     </div>
-    <div className="sticky bottom-0 z-10 max-h-[42dvh] space-y-2 overflow-auto border-t bg-background py-3">
+    <div className="sticky bottom-0 z-10 max-h-[42dvh] space-y-2 overflow-auto bg-background pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] [@media(max-height:30rem)]:static">
       {error && <p className="text-sm font-medium text-destructive" role="alert">{t(error)}</p>}
       {publishHint && <p className="text-sm text-muted-foreground">{t(publishHint)}</p>}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:text-base">
         {stale ? <Button disabled={busy} variant="outline" onClick={() => reload.mutate()}>{t("settings.reload")}</Button> : <>
-          {dirty && <Button className="me-auto" variant="ghost" size="sm" disabled={busy}
+          {dirty && <Button className="me-auto" variant="ghost" disabled={busy}
             onClick={() => { setDraft(saved); save.reset(); }}>{t("settings.revert")}</Button>}
           {saved.enabled ? <>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirm("pause")}><Pause />{t("menu.pause")}</Button>
-            <Button size="sm" disabled={!dirty || busy || !!publishIssue} onClick={() => save.mutate("update")}>
+            <Button variant="outline" disabled={busy} onClick={() => setConfirm("pause")}><Pause />{t("menu.pause")}</Button>
+            <Button disabled={!dirty || busy || !!publishIssue} onClick={() => save.mutate("update")}>
               <Check />{t(busy ? "common.loading" : "menu.update")}
             </Button>
           </> : <>
-            <Button size="sm" variant="outline" disabled={!dirty || busy || !!draftIssue} onClick={() => save.mutate("save")}>
+            <Button variant="outline" disabled={!dirty || busy || !!draftIssue} onClick={() => save.mutate("save")}>
               {t(busy && save.variables === "save" ? "common.loading" : "menu.save")}
             </Button>
-            <Button size="sm" disabled={busy || !!publishIssue} onClick={() => setConfirm("publish")}>
+            <Button disabled={busy || !!publishIssue} onClick={() => setConfirm("publish")}>
               <Send />{t(busy && save.variables === "publish" ? "common.loading" : "menu.publish")}
             </Button>
           </>}

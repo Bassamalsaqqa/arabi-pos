@@ -24,6 +24,7 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   selectStore: (storeId: string) => Promise<AuthSession>;
   refreshSession: () => Promise<void>;
+  requireSessionCheck: () => void;
   selectRegister: (registerId: string, commandId?: string) => Promise<void>;
   switchStaff: (userId: string, pin: string) => Promise<void>;
 }
@@ -46,6 +47,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(value);
     if (value) setSignedOut(false);
     setUnavailable(false);
+  }, []);
+
+  const requireSessionCheck = useCallback(() => {
+    generation.current++;
+    setUnavailable(true);
   }, []);
 
   const refreshSession = useCallback(async () => {
@@ -217,9 +223,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout,
     selectStore,
     refreshSession,
+    requireSessionCheck,
     selectRegister,
     switchStaff,
-  }), [session, loading, unavailable, signedOut, login, logout, selectStore, refreshSession, selectRegister, switchStaff]);
+  }), [session, loading, unavailable, signedOut, login, logout, selectStore, refreshSession, requireSessionCheck, selectRegister, switchStaff]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

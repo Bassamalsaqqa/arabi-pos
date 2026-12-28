@@ -10,6 +10,7 @@ function failure(error: unknown): TranslationKey {
   if (error.status === 403) return "catalog.denied";
   if (!error.status || error.status >= 500) return "catalog.noSave";
   const fields = error.fields;
+  if (fields?.expectedCost) return "catalog.costChanged";
   if (fields?.group) return "modifiers.linked";
   if (fields?.version || fields?.expectedValues) return "catalog.stale";
   if (fields?.barcode || fields?.sku) return "catalog.duplicate";
@@ -29,14 +30,17 @@ export function useCatalogSave(save: () => Promise<unknown>, onSaved: () => void
       return save();
     },
     onSuccess: () => {
-      toast.success(t("catalog.saved"), { id: "catalog-saved" });
+      // Show the save confirmation at full contrast as soon as the dialog closes.
+      toast.success(t("catalog.saved"), { id: "catalog-saved", className: "transition-none" });
       onSaved();
     },
   });
+  const errorKey = mutation.isError && failure(mutation.error);
   return {
+    errorKey,
     submit: mutation.mutate,
     pending: mutation.isPending,
-    error: mutation.isError && t(failure(mutation.error)),
+    error: errorKey && t(errorKey),
     resetError: mutation.reset,
   };
 }

@@ -27,9 +27,9 @@ function Navigation({ onSelect }: { onSelect?: () => void }) {
   return <nav aria-label={text("console")} className="grid content-start gap-1.5">
     {links.map(([path, label, Icon]) => (
       <NavLink key={path} to={path} end={path === "/admin"} onClick={onSelect}
-        className={({ isActive }) => cn("flex min-h-12 items-center gap-3 rounded-lg px-3 py-2 text-sm",
+        className={({ isActive }) => cn("flex min-h-12 items-center gap-3 rounded-lg px-4 py-2",
           isActive ? "bg-[hsl(var(--primary-soft))] font-semibold text-[hsl(var(--primary-text))]" : "hover:bg-muted")}>
-        <Icon aria-hidden className="size-[18px]" />{t(label)}
+        <Icon aria-hidden className="size-5 shrink-0" />{t(label)}
       </NavLink>
     ))}
   </nav>;
@@ -49,7 +49,7 @@ function MobileNavigation() {
   const quickLinks = shortcuts.map(([path, label]) => <NavLink key={path} end={path === "/admin"} to={path}
     className={({ isActive }) => item(isActive)}>{t(label)}</NavLink>);
   // Allow two rows of two at larger text sizes without changing keyboard order.
-  return <nav aria-label={text("menu")} className="flex flex-wrap border-t px-1 lg:hidden">
+  return <nav aria-label={text("menu")} className="flex flex-wrap px-4 sm:px-6 lg:hidden">
     <div className="flex min-w-0 flex-auto">{quickLinks.slice(0, 2)}</div>
     <div className="flex min-w-0 flex-auto">
       {quickLinks.slice(2)}
@@ -81,8 +81,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return <div className="platform min-h-dvh">
     <NetworkStatusBanner />
     <header className="border-b bg-card">
-      <div className="mx-auto flex min-h-16 max-w-[1500px] flex-wrap items-center justify-between gap-1 px-2 sm:px-6">
-        <div className="min-w-28 flex-1">
+      <div className="mx-auto flex min-h-16 max-w-[1500px] flex-wrap items-center justify-between gap-1 px-4 sm:px-6 lg:px-8">
+        <div className="min-w-0 flex-[1_1_6.5rem]">
           <Link to="/admin" className="inline-flex min-h-11 max-w-full items-center gap-1.5 font-bold sm:gap-2.5">
             <ShieldCheck aria-hidden className="size-5 shrink-0 text-primary sm:size-6" />
             <span className="hidden sm:inline">{t("app.name")}</span><span aria-hidden className="hidden h-5 border-s sm:block" />
@@ -90,7 +90,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </Link>
         </div>
         <div className="ms-auto flex flex-wrap items-center gap-0.5 sm:gap-2">
-          <LangSwitch /><SunMoonSwitch />
+          <LangSwitch className="max-sm:[&_svg]:hidden" /><SunMoonSwitch />
           <Button variant="ghost" size="sm" aria-label={t("nav.logout")} data-testid="platform-logout" onClick={logout}
             disabled={busy} className="min-w-11 px-2 sm:px-3"><LogOut className="rtl:rotate-180" /><span className="hidden sm:inline">{t("nav.logout")}</span></Button>
         </div>
@@ -98,10 +98,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
       <MobileNavigation />
     </header>
     <div className="mx-auto max-w-[1500px] lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-dvh overflow-y-auto border-e bg-card px-4 py-6 lg:block">
+      <aside className="sticky top-0 hidden h-dvh overflow-y-auto px-4 py-8 lg:block">
         <Navigation />
       </aside>
-      <main className="min-w-0 px-4 py-5 md:p-7 lg:p-9">{children}</main>
+      <main className="min-w-0 p-4 sm:p-6 lg:p-8">{children}</main>
     </div>
   </div>;
 }

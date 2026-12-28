@@ -1,10 +1,9 @@
 import { expect, test, type Page, type APIRequestContext } from "@playwright/test";
-import { shop, visit } from "./shop";
+import { base, shop, visit } from "./shop";
 import { checkTill } from "./till-layout";
 
 const sizes = [[320, 568], [360, 740], [390, 844], [412, 915], [600, 800], [768, 1024],
   [800, 600], [1024, 600], [1024, 768], [1280, 720], [1366, 768], [1920, 1080]] as const;
-const base = "http://127.0.0.1:8001/api/v1";
 
 async function till(request: APIRequestContext, page: Page, locale = "en") {
   const session = await request.post(base + "/auth/login", {
@@ -211,6 +210,17 @@ test("a scanner suffix must never confirm a sale or replace tender and notes", a
   await page.keyboard.type("000003");
   await page.keyboard.press("Enter");
   await expect(page.locator(".till-amounts")).toContainText("6.00");
+  // A scanner rollback must not leave the scanned digits as a previous payment.
+  const saved = await page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find(name => name.endsWith(".counter.draft"))!;
+    const ticket = JSON.parse(sessionStorage.getItem(key)!);
+    return {
+      quantities: ticket.lines.map((line: { quantity: number }) => line.quantity),
+      cash: ticket.cashText, previous: ticket.priorCashText, payments: ticket.payments,
+      journal: Object.keys(localStorage).some(name => name.endsWith(".accepted") || name.includes(".cash-return.")),
+    };
+  });
+  expect(saved).toEqual({ quantities: [2], cash: "", previous: undefined, payments: [], journal: false });
   await page.getByRole("button", { name: /note/i }).click();
   const note = page.getByRole("dialog").locator("textarea");
   await note.fill("keep this");

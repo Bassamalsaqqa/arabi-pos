@@ -23,10 +23,37 @@ export function buildCatalog(products: Product[]) {
   return { codes, byId, search };
 }
 
+export interface BarcodeScan {
+  code: string;
+  items: Product[];
+  source: ReturnType<typeof buildCatalog>;
+}
+
+// Preserve the owners and variants seen at scan time, regardless of catalogue
+// order. Stock and price are checked separately against the latest products.
+export function currentScanItems(scan: BarcodeScan, catalog: BarcodeScan["source"]) {
+  if (scan.source === catalog) return scan.items;
+  const current = catalog.codes.get(scan.code.toLowerCase());
+  if (current?.length !== scan.items.length) return;
+  const unchanged = scan.items.every(item => current.some(next =>
+    item.id === next.id && item.storeId === next.storeId && item.unit === next.unit &&
+    item.name === next.name && item.nameAr === next.nameAr && item.sku === next.sku && item.barcode === next.barcode &&
+    item.modifierGroupIds.length === next.modifierGroupIds.length &&
+    item.modifierGroupIds.every(id => next.modifierGroupIds.includes(id))));
+  return unchanged ? current : undefined;
+}
+
+export function availableQuantity(product: Product, lines: CartLine[], replacingKey?: string) {
+  if (!product.trackStock) return undefined;
+  const units = lines.reduce((sum, line) => line.key !== replacingKey && line.product.id === product.id
+    ? sum + Math.round(line.quantity * 1000) : sum, 0);
+  return (Math.round((product.stockQty ?? 0) * 1000) - units) / 1000;
+}
+
 export function lineAvailable(product: Product | undefined, lines: CartLine[], adding = 0) {
   if (!product?.active || product.soldOut) return false;
-  const units = lines.reduce((sum, line) => line.product.id === product.id ? sum + Math.round(line.quantity * 1000) : sum, 0);
-  return !product.trackStock || (product.stockQty != null && Math.round(product.stockQty * 1000) >= units + Math.round(adding * 1000));
+  const available = availableQuantity(product, lines);
+  return available == null || (product.stockQty != null && available >= Math.round(adding * 1000) / 1000);
 }
 
 export function reviewLine(line: CartLine, product: Product | undefined, lines: CartLine[]) {

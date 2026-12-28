@@ -12,7 +12,7 @@ export function StaffSettings() {
   const staff = useQuery({ queryKey: ["staff", "pin-users"], queryFn: api.staffAccess.listPinUsers, staleTime: 0 });
   const managers = staff.data?.filter(person => person.role === "owner" || person.role === "manager");
   return <SettingsSection title={t("settings.teamTitle")} description={t("settings.teamHint")}>
-    {staff.isSuccess ? <div className="mb-5 max-w-2xl">
+    {staff.isSuccess ? <div className="mb-4 max-w-2xl">
       <p className="font-medium">{t(managers?.length ? "settings.pinReady" : "approval.none")}</p>
       <ul className="mt-2 divide-y">
         {managers?.map(person => <li key={person.id} className="flex flex-wrap items-center justify-between gap-2 py-3">

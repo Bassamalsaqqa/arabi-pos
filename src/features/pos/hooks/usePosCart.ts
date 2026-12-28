@@ -1,15 +1,32 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useScanRollback } from "@/hooks/useScannerGuard";
 import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product, StoreSettings } from "@/types";
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
-import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
-import { acceptedKey, completed, completionKey, draftKey, hasTender, loadDraft, pendingCheckout, pendingHold, pendingKey, saveDraft, type TicketDraft } from "@/services/ticketStorage";
+import { canTakeTender, checkClosedTerminal, hasReview } from "@/services/tenderLock";
+import {
+  acceptedKey, cashReturnMarker, completed, completionKey, currentCashChoice, draftKey, loadDraft, matchesDevice, needsTenderJournal, openTicketKey, pendingCheckout,
+  pendingHold, pendingKey, readDraft, saleId, sameTicket, saveDraft, ticketClosed, ticketIdentity, validCashChoice, type TicketDraft,
+} from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
-  accountIssue, accountLimits, addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
+  accountIssue, accountLimits, tryAddProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
   cartSubtotal, cartTotal, removeCartLine, updateLineQuantity,
 } from "../utils/cart";
 import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
+
+type Addition = Pick<CartLine, "product" | "modifiers"> & { code?: string; quantity?: number };
+type TicketState = { draft: TicketDraft; previous?: TicketDraft; addition?: Addition; rejected?: Addition };
+
+type CashWrite = {
+  kind: "entry" | "correction" | "return" | "held";
+  claim?: string;
+  cashText: string;
+  priorCashText?: string;
+  scanRollback?: boolean;
+  unconfirmedCashText?: string;
+  cashChoice?: true;
+};
 
 function watchTender(notify: () => void) {
   window.addEventListener("storage", notify);
@@ -21,12 +38,15 @@ function watchTender(notify: () => void) {
 }
 
 function emptyTicket(): TicketDraft {
-  return { lines: [], paymentMethod: "cash", payments: [], cashText: "", changeDue: 0, cashReceived: 0, commandId: createClientId() };
+  const commandId = createClientId();
+  return { lines: [], paymentMethod: "cash", payments: [], cashText: "", changeDue: 0, cashReceived: 0, commandId, ticketId: commandId };
 }
 
 function restore(scope: string) {
-  try { return { draft: loadDraft(scope) ?? emptyTicket(), invalid: false }; }
-  catch { return { draft: emptyTicket(), invalid: true }; }
+  try {
+    const draft = loadDraft(scope) ?? emptyTicket();
+    return { draft, invalid: false, paidVersion: needsTenderJournal(scope, draft) ? draft.commandId : undefined };
+  } catch { return { draft: emptyTicket(), invalid: true }; }
 }
 
 function paymentOptions(settings?: StoreSettings["payments"]) {
@@ -41,12 +61,12 @@ function paymentOptions(settings?: StoreSettings["payments"]) {
 
 export function usePosCart(scope: string, sessionId?: string, settings?: StoreSettings["payments"]) {
   const [initial] = useState(() => restore(scope));
-  const [draft, setDraft] = useState(initial.draft);
-  const paidVersion = useRef(hasTender(initial.draft) ? initial.draft.commandId : undefined);
+  const [{ draft, previous, addition, rejected }, setTicket] = useState<TicketState>({ draft: initial.draft });
+  const paidVersion = useRef(initial.paidVersion);
   const [stale, setStale] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(initial.invalid);
-  const [storageFailed, setStorageFailed] = useState(restoreFailed);
-  const [previous, setPrevious] = useState<TicketDraft>();
+  const [draftFailed, setStorageFailed] = useState(restoreFailed);
+  const [failedEdit, setFailedEdit] = useState<CashWrite & { commandId: string }>();
   const saved = useRef<TicketDraft>();
   // A repaired journal can become readable on a same-tab retry, without a storage event.
   const recoveryKey = useRef<string>();
@@ -55,14 +75,38 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     try { recoveryKey.current = pendingCheckout(scope)?.idempotencyKey; }
     catch { recoveryKey.current = undefined; }
   });
-  const otherPayment = useSyncExternalStore(watchTender, () => {
-    try { return !canTakeTender(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope); }
-    catch { return true; }
+  const tenderAccess = useSyncExternalStore(watchTender, () => {
+    try {
+      if (hasReview(scope)) return "review";
+      return !canTakeTender(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope)
+        ? "other" : "available";
+    } catch { return "unreadable"; }
   });
+  const reviewOpen = tenderAccess === "review";
+  const otherPayment = reviewOpen || tenderAccess === "other";
+  const tenderReadFailed = tenderAccess === "unreadable";
   useLayoutEffect(() => {
     if (otherPayment) void checkClosedTerminal(scope).catch(() => setStorageFailed(true));
   }, [scope, otherPayment]);
-  const { lines, orderDiscount, payments, cashText } = draft;
+  const failedCash = failedEdit?.commandId === draft.commandId ? failedEdit : undefined;
+  // Until a keyboard burst is classified its raw text belongs only in the active input.
+  const entry = failedCash?.scanRollback
+    ? { ...draft, cashText: failedCash.cashText, priorCashText: failedCash.priorCashText }
+    : draft;
+  const { lines, orderDiscount, payments, cashText, priorCashText } = entry;
+  const [typingCash, setTypingCash] = useState(false);
+  const unconfirmedCash = draft.unconfirmedCashText !== undefined;
+  const typingCashText = typingCash && !failedCash ? draft.unconfirmedCashText : undefined;
+  // A failed decision belongs to its original command. A cleanup error after
+  // a committed replacement must never be retried against the new command.
+  const storageFailed = draftFailed || tenderReadFailed || !!failedCash;
+  // A queued control can still call the previous render's handler after a
+  // failed decision. Only handlers for the current draft and decision may edit.
+  const currentEdit = useRef({ draft, failedCash });
+  useLayoutEffect(() => { currentEdit.current = { draft, failedCash }; }, [draft, failedCash]);
+  const isCurrent = () => currentEdit.current.draft === draft && currentEdit.current.failedCash === failedCash;
+  const cashLocked = () => unconfirmedCash || currentEdit.current.draft.unconfirmedCashText !== undefined
+    || !!failedCash || !!currentEdit.current.failedCash;
   // A customer chosen for one part follows that part. Only an explicit ticket
   // assignment (including a resumed hold) survives removing the last such part.
   const paymentCustomer = payments.find(p => p.customerId)?.customerId;
@@ -75,66 +119,127 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const remainingDue = cashRemaining(total, paidSoFar);
   const cashReceived = readMoney(cashText) ?? 0;
   const changeDue = cashChangeDue(remainingDue, cashReceived);
-  const locked = payments.length > 0;
-  const paidCash = !!cashText;
+  const paidCash = cashReceived > 0;
+  // A legacy handback still locks edits even when its amount is unusable.
+  const locked = unconfirmedCash || tenderReadFailed || !!failedCash || payments.length > 0 || !!priorCashText || (!paidCash && initial.paidVersion === draft.commandId);
   const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
-  const snapshot: PosCartSnapshot = { ...draft, customerId, paymentMethod: "cash", cashReceived, changeDue };
+  const snapshot: PosCartSnapshot = { ...entry, customerId, paymentMethod: "cash", cashReceived, changeDue };
   const policy = { enabled, ...accountLimits(customer.data) };
   const checkingAccount = !!customerId && (customer.isPending || customer.isFetching);
   const issue = customerId && (!customer.isSuccess || customer.data?.id !== customerId)
     ? "customer" : accountIssue(payments, customerId, policy);
   const accountBlocked = checkingAccount || !!issue;
-  const canComplete = draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && !accountBlocked
-    && canCompleteCart(snapshot, !!sessionId, policy);
+  const canComplete = !unconfirmedCash && !priorCashText && draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && !accountBlocked
+    && (!cashText || remainingDue > 0) && canCompleteCart(snapshot, !!sessionId, policy);
 
   useLayoutEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.key === completionKey(scope) && event.newValue?.endsWith("." + draft.commandId)) {
-        paidVersion.current = undefined;
-        setDraft(emptyTicket());
-        setStale(false);
-        setPrevious(undefined);
-      } else if (event.key === acceptedKey(scope) && paidVersion.current) {
-        setStale(true);
-      }
+      if (event.key !== completionKey(scope) && event.key !== acceptedKey(scope)
+        && (!draft.ticketId || event.key !== openTicketKey(scope, draft.ticketId))) return;
+      try {
+        if ((event.key === completionKey(scope) && (event.newValue?.endsWith("." + saleId(scope, draft)) || event.newValue === "hold." + draft.commandId))
+          || (draft.lines.length && ticketClosed(scope, draft.ticketId))) {
+          paidVersion.current = undefined;
+          setTicket({ draft: emptyTicket() });
+          setStale(false);
+        } else if (event.key === acceptedKey(scope) && (paidVersion.current || sameTicket(draft, readDraft(event.newValue)))) {
+          setStale(true);
+        }
+      } catch { setStorageFailed(true); }
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, [scope, draft.commandId]);
+  }, [scope, draft]);
 
   useLayoutEffect(() => {
-    if (restoreFailed || stale || saved.current === draft) return;
+    // Wait for a readable payment before autosaving a restored ticket. A failed
+    // read must not become a sticky write failure after the device is restored.
+    if (restoreFailed || stale || tenderReadFailed || saved.current === draft) return;
     try {
-      saveDraft(scope, draft, paidVersion.current);
+      paidVersion.current = saveDraft(scope, draft, paidVersion.current, saved.current?.lines.length === 0);
       saved.current = draft;
-      paidVersion.current = hasTender(draft) ? draft.commandId : undefined;
       setStorageFailed(false);
     } catch { setStorageFailed(true); }
-  }, [scope, draft, payments.length, restoreFailed, stale]);
+  }, [scope, draft, payments.length, restoreFailed, stale, tenderReadFailed]);
 
-  const canEdit = () => {
-    if (restoreFailed) return false;
+  // The storage event may still be queued when a duplicate tries to edit or clear.
+  const peerRecordedPayment = (requireAccepted = false) => {
+    if (!requireAccepted && paidVersion.current) return false;
+    const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
+    const changed = requireAccepted ? accepted?.commandId !== draft.commandId : sameTicket(draft, accepted);
+    if (changed) setStale(true);
+    return changed;
+  };
+  const failedWrite = (attempt?: CashWrite) => {
+    if (!isCurrent()) return;
+    if (!attempt) return setStorageFailed(true);
+    const failure = { ...attempt, commandId: draft.commandId };
+    currentEdit.current = { draft, failedCash: failure };
+    setFailedEdit(failure);
+  };
+  const canEdit = (attempt?: CashWrite) => {
+    if (restoreFailed || tenderReadFailed || (!attempt && cashLocked())) return false;
     try {
-      return draft.pendingRemoval === undefined && !stale && !completed(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope) && (!paidVersion.current || canTakeTender(scope, draft.commandId));
+      // A peer can replace a claim before either storage event arrives. A read
+      // exception must retain the decision, while a mismatch belongs to the peer.
+      if (attempt && (cashReturnMarker(scope, draft.commandId) !== (attempt.claim ?? null)
+        || (attempt.claim && !matchesDevice(JSON.parse(attempt.claim)[0])))) {
+        window.dispatchEvent(new Event("pos:payment-access"));
+        return false;
+      }
+      if (peerRecordedPayment(!!attempt?.claim)) return false;
+      if (draft.cashChoice && !currentCashChoice(scope, draft)) {
+        setStale(true);
+        return false;
+      }
+      if (lines.length && ticketClosed(scope, draft.ticketId)) {
+        setStale(true);
+        return false;
+      }
+      return draft.pendingRemoval === undefined && !stale && !completed(scope, draft.commandId)
+        && !pendingCheckout(scope) && !pendingHold(scope) && ((!paidVersion.current && !attempt?.claim) || canTakeTender(scope, draft.commandId));
     } catch {
-      setStorageFailed(true);
+      failedWrite(attempt);
       return false;
     }
   };
-  const mutate = (change: (d: TicketDraft) => Partial<TicketDraft>) => {
+  const mutate = (change: (d: TicketDraft) => Partial<TicketDraft> & { addition?: Addition }, removable = false) => {
     if (!canEdit()) return;
     const commandId = createClientId();
-    setDraft(current => ({ ...current, cashSessionId: current.cashSessionId ?? sessionId, ...change(current), previousCommandId: current.commandId, commandId }));
+    setTicket(state => {
+      const current = state.draft;
+      const { addition, ...patch } = change(current);
+      // Resolve against the latest queued edit. A refused scan only updates
+      // feedback, preserving the draft, retry identity and removal undo.
+      if (addition && addition.quantity === undefined) return { ...state, addition: undefined, rejected: addition };
+      return {
+        draft: {
+          ...current, ticketId: ticketIdentity(current), cashSessionId: current.cashSessionId ?? sessionId,
+          ...patch, previousCommandId: current.commandId, commandId,
+        },
+        previous: removable ? current : patch.lines ? undefined : state.previous,
+        addition, rejected: addition ? state.rejected : undefined,
+      };
+    });
   };
-  const editLines = (edit: (current: CartLine[]) => CartLine[]) => {
+  const addProduct = (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, code?: string, choseProduct = false) => {
     if (locked || paidCash) return;
-    setPrevious(undefined);
+    mutate(current => {
+      const { lines, added } = tryAddProductLine(current.lines, product, modifiers, quantity, code, choseProduct);
+      return { lines, addition: { product, modifiers, code, quantity: added?.quantity } };
+    });
+  };
+  const editLines = (edit: (current: CartLine[]) => CartLine[], removable = false) => {
+    if (locked || paidCash) return;
     mutate(current => {
       const next = edit(current.lines);
       return next.length ? { lines: next } : emptyTicket();
-    });
+    }, removable);
   };
   const reset = () => {
+    try {
+      if (tenderReadFailed || cashLocked() || peerRecordedPayment()) return;
+    } catch { return failedWrite(); }
     if (restoreFailed) {
       // Clear is also available for unpaid tickets. Only a matching completion
       // that left no unresolved draft can release the failed restore.
@@ -145,13 +250,10 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       } catch { return; }
       setRestoreFailed(false);
     }
-    setDraft(emptyTicket());
-    setPrevious(undefined);
+    setTicket({ draft: emptyTicket() });
   };
   const removeLine = (key: string) => {
-    if (locked || paidCash) return;
-    editLines(current => removeCartLine(current, key));
-    setPrevious(draft);
+    editLines(current => removeCartLine(current, key), true);
   };
   // Store financial edits before acknowledging them. A checked terminal approval is
   // recoverable even if the tab closes before the cashier returns to the ticket.
@@ -159,15 +261,13 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     try {
       if (stale || !canTakeTender(scope, draft.commandId)) return false;
       const next = {
-        ...draft, cashSessionId: draft.cashSessionId ?? sessionId, ...patch,
+        ...draft, ticketId: ticketIdentity(draft), cashSessionId: draft.cashSessionId ?? sessionId, ...patch,
         previousCommandId: draft.commandId, commandId: checkpoint ? draft.commandId : createClientId(),
       };
-      saveDraft(scope, next, paidVersion.current);
-      paidVersion.current = hasTender(next) ? next.commandId : undefined;
+      paidVersion.current = saveDraft(scope, next, paidVersion.current);
       if (!checkpoint) {
         saved.current = next;
-        setPrevious(undefined);
-        setDraft(next);
+        setTicket({ draft: next });
         setStorageFailed(false);
       }
       return true;
@@ -175,10 +275,51 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       return "storage" as const;
     }
   };
+  const keyPending = useRef(false);
+  const interruptedEntry = failedCash?.kind === "entry" && !failedCash.scanRollback ? failedCash.cashText
+    : !failedCash ? typingCashText ?? cashText : undefined;
+  const idleCash = useRef<TicketDraft>();
+  const rememberKey = useScanRollback(draft, (original, end, candidate) => {
+    keyPending.current = false;
+    // Cash keystrokes replace the command, but never the ticket, lines or split.
+    if (ticketIdentity(original) !== ticketIdentity(draft) || original.lines !== lines || original.payments !== payments) return;
+    setTypingCash(false);
+    if (candidate && idleCash.current === original && (failedCash?.kind === "entry"
+      || (draft.priorCashText === original.cashText && draft.unconfirmedCashText === candidate))) {
+      // Block Retry from paying a prefix on the first lost key. Only
+      // offer the two amounts after the full input matches numpad zeros.
+      const complete = end !== "lostInput";
+      if (complete) idleCash.current = undefined;
+      const review: CashWrite = { kind: "entry", scanRollback: true, cashText: "", priorCashText: original.cashText,
+        unconfirmedCashText: candidate, cashChoice: complete && validCashChoice(original.cashText, candidate) ? true : undefined };
+      if (failedCash || accountBlocked || !prepareCash(review)?.save()) failedWrite(review);
+      return "review";
+    }
+    if (failedCash && interruptedEntry === undefined) return;
+    if ((end === "manual" || end === "idle") && typingCashText !== undefined && !accountBlocked) {
+      const savedEntry = prepareCash({ kind: "entry", cashText: typingCashText, priorCashText: readMoney(typingCashText) ? undefined : priorCashText })?.save();
+      if (savedEntry === false) return "locked";
+      if (savedEntry && end === "idle" && /^[1-9]\d*$/.test(typingCashText) && readMoney(typingCashText)
+        && !original.cashText && !original.priorCashText && !original.unconfirmedCashText) {
+        idleCash.current = saved.current;
+        return "fresh";
+      }
+    }
+    // An interrupted burst stays unconfirmed. If a key failed to save,
+    // Retry must also stop pointing at the suspected barcode.
+    if (end !== "scan" && !((end === "possibleScan" || end === "lostInput") && failedCash)) return;
+    const rollback: CashWrite = {
+      kind: "entry", scanRollback: true, cashText: original.cashText,
+      priorCashText: original.priorCashText, unconfirmedCashText: original.unconfirmedCashText, cashChoice: original.cashChoice,
+    };
+    // Retain only the pre-scan decision if admission or storage is unavailable.
+    if (failedCash || accountBlocked || !prepareCash(rollback)?.save()) failedWrite(rollback);
+  }, interruptedEntry);
+  const rememberCashEntry = (key: KeyboardEvent) => { keyPending.current = rememberKey(key); };
   const addSplitPayment = (payment: PendingPayment, checkpoint = false, selected?: Customer | null) => {
     const recordingCard = payment.method === "card" && payment.terminalConfirmed && !checkpoint;
     if (accountBlocked && !recordingCard) return false;
-    if (!canEdit() || !enabled.includes(payment.method) || paidCash || payment.amount <= 0 || payment.amount > remainingDue
+    if (!canEdit() || !enabled.includes(payment.method) || paidCash || priorCashText || payment.amount <= 0 || payment.amount > remainingDue
       || !Number.isFinite(payment.amount) || cents(payment.amount) / 100 !== payment.amount
       || (payment.method === "card" && !payment.terminalConfirmed)
       || (payments.length >= 9 && payment.amount < remainingDue) || payments.length >= 10) return false;
@@ -190,7 +331,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     return persistPayment({ payments: next, cashText: "" }, checkpoint);
   };
   const beginRemoval = (index: number) => {
-    if (!canEdit() || !payments[index]) return false;
+    if (!canEdit() || priorCashText || !payments[index]) return false;
     return persistPayment({ pendingRemoval: index });
   };
   const finishRemoval = (reversed: boolean) => {
@@ -200,33 +341,72 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   };
   const restoreSnapshot = (next: PosCartSnapshot) => {
     if (lines.length) return;
-    setPrevious(undefined);
-    setDraft({ ...emptyTicket(), ...next, cashSessionId: sessionId });
+    setTicket({ draft: { ...emptyTicket(), ...next, cashSessionId: sessionId } });
+  };
+  // Capture the exact decision before reading storage or waiting for a lock.
+  // Returning cash and keeping it are different decisions even for the same claim.
+  const prepareCash = (attempt: CashWrite, typing = false) => {
+    if (!isCurrent()) return;
+    if (failedCash && (failedCash.kind !== attempt.kind || failedCash.cashText !== attempt.cashText
+      || failedCash.claim !== attempt.claim)) return;
+    const fail = () => failedWrite(attempt);
+    const save = () => {
+      if (!isCurrent() || !canEdit(attempt)) return false;
+      const { cashText, priorCashText } = attempt;
+      // A crash or another tab can read this write before the scanner suffix.
+      // Keep the raw edit and any real previous tender outside payable cash.
+      const result = attempt.kind === "held" || persistPayment(typing
+        ? { cashText: "", cashReceived: 0, changeDue: 0, unconfirmedCashText: cashText, cashChoice: undefined,
+          priorCashText: draft.priorCashText ?? (paidCash ? draft.cashText : undefined) }
+        : { cashText, priorCashText, unconfirmedCashText: attempt.unconfirmedCashText, cashChoice: attempt.cashChoice,
+          ...(attempt.unconfirmedCashText !== undefined && { cashReceived: 0, changeDue: 0 }) });
+      if (result === true) setTypingCash(typing);
+      if (result === "storage") fail();
+      if (result === true && failedCash) setFailedEdit(undefined);
+      return result === true;
+    };
+    return { save, fail };
   };
 
   return {
-    scope, otherPayment, lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
-    changeDue, canComplete, stale, snapshot, enabled, customer, locked, paidCash, cashText, sessionChanged,
+    scope, ticketId: draft.ticketId, otherPayment, tenderReadFailed, lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
+    changeDue, canComplete, stale, snapshot, enabled, customer, locked, paidCash, cashText, priorCashText, sessionChanged,
     accountBlocked, checkingAccount, accountIssue: issue,
-    note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
+    failedCash, unconfirmedCash, typingCashText,
+    cashChoice: draft.cashChoice ? draft.unconfirmedCashText : undefined,
+    retryCashEdit: () => {
+      if (failedCash?.kind === "entry") prepareCash(failedCash)?.save();
+    },
+    reviewOpen, note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
     setNote: (note: string) => mutate(() => ({ note })),
-    addProduct: (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, code?: string, choseProduct = false) => editLines(current => addProductLine(current, product, modifiers, quantity, code, choseProduct)),
+    addProduct, addition, rejected,
     updateQuantity: (key: string, delta: number) => editLines(current => updateLineQuantity(current, key, delta)),
     setQuantity: (key: string, quantity: number) => editLines(current => current.map(line => line.key === key ? { ...line, quantity } : line)),
-    removeLine, clearCart: reset, restoreSnapshot,
+    rememberCashEntry, removeLine, clearCart: reset, restoreSnapshot,
     acceptPrices: (reviewed: CartLine[]) => editLines(() => reviewed),
-    undo: previous && !locked && !paidCash ? () => { if (canEdit()) { setDraft(previous); setPrevious(undefined); } } : undefined,
+    undo: previous && !locked && !paidCash ? () => { if (canEdit()) setTicket({ draft: previous }); } : undefined,
     applyOrderDiscount: (value?: DiscountInput) => {
       if (!locked && !paidCash) mutate(() => ({ orderDiscount: value }));
     },
     applyLineDiscount: (key: string, value?: DiscountInput) => editLines(current => current.map(line =>
       line.key === key ? { ...line, discount: value } : line)),
     setCashReceived: (value: number | string) => {
-      if ((accountBlocked && value !== "") || !canEdit()) return;
+      const keyboard = keyPending.current;
+      keyPending.current = false;
+      if (failedCash || (accountBlocked && value !== "")) return;
       // Publish this key before React compares the new draft with the other tabs.
       // A transient mismatch disables the field and drops the remaining keystrokes.
-      const cashText = typeof value === "string" ? moneyText(value) : value.toFixed(2);
-      if (persistPayment({ cashText }) === "storage") setStorageFailed(true);
+      const next = typeof value === "string" ? moneyText(value) : value.toFixed(2);
+      const amount = readMoney(next);
+      prepareCash({ kind: "entry", cashText: next, priorCashText: amount ? undefined : priorCashText ?? (paidCash ? cashText : undefined) },
+        keyboard)?.save();
+    },
+    // Explicit reconciliation can record money already held even when new cash is disabled.
+    resolveCash: (amount: string) => (amount === "" || !!readMoney(amount))
+      && !!prepareCash({ kind: "correction", cashText: amount })?.save(),
+    prepareCashReturn: (claim: string, choice: "held" | "clear", amount: string) => {
+      if (choice === "held") return prepareCash({ kind: "held", claim, cashText });
+      if (amount === "" || !!readMoney(amount)) return prepareCash({ kind: "return", claim, cashText: amount });
     },
     setCustomerId: (id?: string) => {
       if (!paymentCustomer && !paidCash && !locked) mutate(() => ({ customerId: id }));

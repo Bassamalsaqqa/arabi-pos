@@ -24,9 +24,11 @@ class AdminAuthController extends Controller
             throw ValidationException::withMessages(['credentials' => ['The provided credentials are invalid.']]);
         }
 
+        $token = $admin->createToken('platform-admin', ['admin.tenants.manage', 'admin.billing.manage']);
+
         return response()->json(['data' => [
-            'token' => $admin->createToken('platform-admin', ['admin.tenants.manage', 'admin.billing.manage'])->plainTextToken,
-            'admin' => $this->data($admin),
+            'token' => $token->plainTextToken,
+            'admin' => $this->data($admin->withAccessToken($token->accessToken)),
         ]]);
     }
 
@@ -45,6 +47,9 @@ class AdminAuthController extends Controller
 
     private function data(PlatformAdmin $admin): array
     {
-        return ['id' => $admin->id, 'name' => $admin->name, 'email' => $admin->email];
+        return [
+            'id' => $admin->id, 'name' => $admin->name, 'email' => $admin->email,
+            'canManageBilling' => $admin->tokenCan('admin.billing.manage'),
+        ];
     }
 }

@@ -31,22 +31,22 @@ export function MatchBill({ order, receipt, onCancel, onSaved }: PurchaseEdit & 
       expectedRevision: order.revision, invoiceNumber, amount: receipt.netAmount, billId: bill?.id, billDueDate: bill ? undefined : dueDate || undefined,
     }), onSaved);
   return <>
-    <PageHeader title={t("purchase.linkBill")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} />
-    <fieldset disabled={save.locked} className="grid min-w-0 gap-4 text-sm">
+    <PageHeader divider={false} title={t("purchase.linkBill")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} />
+    <fieldset disabled={save.locked} className="grid min-w-0 max-w-3xl grid-cols-1 gap-4 text-sm font-medium [overflow-wrap:anywhere] sm:grid-cols-2">
       {!invoices.isSuccess ? <QueryState query={invoices} /> : <>
-        {!!matching?.length && <label className="grid min-w-0 gap-1">{t("purchase.linkExisting")}
+        {!!matching?.length && <label className="col-span-full grid min-w-0 gap-1">{t("purchase.linkExisting")}
           <NativeSelect value={bill?.id || ""} onChange={e => choose(e.target.value)}>
             <option value="">{t("bills.add")}</option>
             {matching.map(b => <option key={b.id} value={b.id}>{b.invoiceNumber} · {money(b.totalAmount)}</option>)}
           </NativeSelect>
         </label>}
-        {bill ? <div className="surface-panel grid gap-3 p-4">
+        {bill ? <div className="col-span-full grid gap-3 rounded-2xl bg-card p-4 text-base tabular-nums">
           <bdi className="font-semibold">{bill.invoiceNumber}</bdi>
           <div className="flex flex-wrap justify-between gap-2">{t("bills.paid")}<bdi>{money(bill.paidAmount)}</bdi></div>
           <div className="flex flex-wrap justify-between gap-2">{t("bills.remaining")}<bdi>{money(bill.remainingAmount)}</bdi></div>
         </div> : <>
-          <label>{t("purchase.invoice")}<Input maxLength={120} required value={reference} readOnly={!!receipt.supplierInvoiceNumber} onChange={e => setReference(e.target.value)} /></label>
-          <label className="min-w-0">{t("bills.dueDate")}<Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>
+          <label className="grid min-w-0 gap-1">{t("purchase.invoice")}<Input dir="auto" maxLength={120} required value={reference} readOnly={!!receipt.supplierInvoiceNumber} onChange={e => setReference(e.target.value)} /></label>
+          <label className="grid min-w-0 gap-1">{t("bills.dueDate")}<Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>
         </>}
       </>}
     </fieldset>

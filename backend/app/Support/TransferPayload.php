@@ -51,6 +51,7 @@ final class TransferPayload
                 'barcode' => $item->barcode,
                 'unit' => $item->unit,
                 'unitCostSnapshot' => $costs[$item->id],
+                ...($item->cost_basis_units ? ['costRounded' => true] : []),
                 'requestedQuantity' => $item->requested_quantity,
                 'sentQuantity' => $item->sent_quantity,
                 'receivedQuantity' => $item->received_quantity,

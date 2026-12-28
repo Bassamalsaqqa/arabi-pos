@@ -29,7 +29,7 @@ function matches(original: CardReturnClaim, fresh: CardReturnClaim) {
 }
 
 export function useCardReturnGuard(claim: CardReturnClaim | null | undefined, command: Reversal, key: string,
-  approvalToken: string | undefined, suspended: boolean) {
+  approvalToken: string | undefined, suspended: boolean, currentSession: () => boolean) {
   const { user, selectedStore, register } = useAuth();
   const actorId = user?.id;
   const storeId = selectedStore?.id;
@@ -83,6 +83,7 @@ export function useCardReturnGuard(claim: CardReturnClaim | null | undefined, co
     const check = async (): Promise<void> => {
       if (request) return;
       if (!foreground()) return restart();
+      if (!currentSession()) return fail("changed");
       const current = new AbortController();
       request = current;
       const start = Date.now();
@@ -90,6 +91,7 @@ export function useCardReturnGuard(claim: CardReturnClaim | null | undefined, co
       try {
         const fresh = await api.orders.checkCardReturn(claim, body, key, approvalToken, current.signal);
         if (current.signal.aborted) return;
+        if (!currentSession()) return fail("changed");
         clearTimeout(deadline);
         request = undefined;
         const now = Date.now();
@@ -101,6 +103,7 @@ export function useCardReturnGuard(claim: CardReturnClaim | null | undefined, co
         if (!review.current) scheduled = window.setTimeout(check, pollMs);
       } catch (cause) {
         if (current.signal.aborted) return;
+        if (!currentSession()) return fail("changed");
         if (cause instanceof ApiError && cause.fields?.approval) return fail("approval");
         fail(cause instanceof ApiError && [401, 403, 404, 409, 422].includes(cause.status) ? "changed" : "failed");
       }
@@ -143,12 +146,13 @@ export function useCardReturnGuard(claim: CardReturnClaim | null | undefined, co
     }, 1_000);
     allowed.current = () => {
       const now = Date.now();
+      if (!currentSession()) return false;
       if (foreground() && lastCheck && awake(now) && now >= lastCheck && now - lastCheck < pollMs + timeoutMs) return true;
       restart();
       return false;
     };
     resume.current = () => {
-      if (!foreground()) return;
+      if (!foreground() || !currentSession()) return;
       review.current = false;
       restart(false);
     };
@@ -163,7 +167,7 @@ export function useCardReturnGuard(claim: CardReturnClaim | null | undefined, co
       for (const name of windowEvents) window.removeEventListener(name, interrupt);
       for (const name of documentEvents) document.removeEventListener(name, interrupt);
     };
-  }, [claim, command, key, actorId, registerId, storeId, approvalToken, suspended, attempt]);
+  }, [claim, command, key, actorId, registerId, storeId, approvalToken, suspended, attempt, currentSession]);
 
   return {
     status, review: status === "review", canProceed: () => allowed.current(),

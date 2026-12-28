@@ -73,33 +73,33 @@ export function BillPayment({ bill, onClose }: { bill: Pick<SupplierBill, "id" |
   const error = pay.isError ? explain(pay.error) : undefined;
   return (
     <Dialog open onOpenChange={next => !next && !pay.isPending && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-lg gap-3 [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle>{t(pending ? "bills.reviewPayment" : "bills.payNow")}</DialogTitle>
-          <DialogDescription>{[bill.supplierName, bill.invoiceNumber].filter(Boolean).join(" · ")}</DialogDescription>
+          <DialogDescription><bdi>{bill.supplierName}</bdi>{bill.invoiceNumber && <> · <bdi>{bill.invoiceNumber}</bdi></>}</DialogDescription>
         </DialogHeader>
         {pending === "unavailable" ? <p role="alert" className="text-destructive">{t("tender.cannotSave")}</p> :
           saved ? <p role="alert" className="rounded-lg bg-muted p-3 text-sm">{t("bills.unconfirmed")}</p> :
           !current ? <QueryState query={balance} /> : <>
-            <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2">
               {t("bills.remaining")}<bdi className="num text-xl font-bold">{money(current.remainingAmount)}</bdi>
             </div>
             {!payable && <p role="alert">{t(current.needsReview ? "purchase.review" : current.creditedAmount ? "supplier.settled" : "bills.statusPaid")}</p>}
           </>}
-        <fieldset className="grid min-w-0 gap-4" disabled={!!pending || pay.isPending} aria-label={t("bills.payNow")}>
+        <fieldset className="grid min-w-0 grid-cols-1 gap-3" disabled={!!pending || pay.isPending} aria-label={t("bills.payNow")}>
           <PaymentMethodField methods={["cash", "card", "transfer"]} value={method} onChange={setMethod} />
           {!pending && cash && (shift.isPending || shift.isError ? <QueryState query={shift} /> :
-            !shift.data && <Link className="text-sm text-primary underline" to="/cash-sessions">{t("bills.requireSession")}</Link>)}
+            !shift.data && <Link className="flex min-h-11 items-center text-primary underline" to="/cash-sessions">{t("bills.requireSession")}</Link>)}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-1">
               <label htmlFor="bill-payment" className="text-sm font-medium">{t("common.amount")}</label>
               {!pending && <Button variant="link" disabled={!payable} onClick={() => payable && editAmount(current.remainingAmount.toFixed(2))}>{t("ledger.payAll")}</Button>}
             </div>
-            <AmountInput id="bill-payment" autoFocus={!pending} required value={draft} onValueChange={editAmount} className="h-14 text-2xl font-bold"
+            <AmountInput id="bill-payment" autoFocus={!pending} required value={draft} onValueChange={editAmount} className="h-14 text-2xl font-bold md:text-2xl"
               aria-invalid={exceeds} aria-describedby={exceeds ? "bill-overpayment" : undefined} />
           </div>
           <label className="space-y-1 text-sm font-medium">{t("common.note")} ({t("common.optional")})
-            <Input maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+            <Input dir="auto" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
           </label>
         </fieldset>
         {exceeds ? <p id="bill-overpayment" role="alert" className="text-destructive">{t("ledger.invalidBalance")}</p> :

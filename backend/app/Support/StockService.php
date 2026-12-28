@@ -25,7 +25,7 @@ class StockService
         ?string $referenceType = null,
         ?string $referenceId = null,
         ?OrderItem $returnSource = null,
-        float|false|null $unitCostSnapshot = self::USE_PRODUCT_COST,
+        CostBasis|false|null $unitCostSnapshot = self::USE_PRODUCT_COST,
     ): StockMovement {
         return DB::transaction(function () use ($product, $delta, $reason, $note, $user, $referenceType, $referenceId, $returnSource, $unitCostSnapshot): StockMovement {
             $locked = Product::query()->when($returnSource, fn ($query) => $query->withTrashed())->whereKey($product->id)->where('store_id', $product->store_id)->lockForUpdate()->firstOrFail();
@@ -51,12 +51,17 @@ class StockService
             $balance = $after / 1000;
             $locked->forceFill(['stock_qty' => $balance, 'stock_version' => $locked->stock_version + 1])->save();
 
-            $cost = $unitCostSnapshot === self::USE_PRODUCT_COST ? $locked->cost : $unitCostSnapshot;
+            $cost = match (true) {
+                $returnSource !== null => CostBasis::snapshot($returnSource),
+                $unitCostSnapshot === self::USE_PRODUCT_COST => CostBasis::snapshot($locked),
+                default => $unitCostSnapshot,
+            };
 
             return StockMovement::create([
                 'store_id' => $locked->store_id, 'product_id' => $locked->id,
                 'created_by_user_id' => $user?->id, 'delta' => $delta, 'balance_after' => $balance,
-                'unit_cost_snapshot' => $returnSource ? $returnSource->unit_cost_snapshot : $cost, 'reason' => $reason, 'note' => $note,
+                'unit_cost_snapshot' => $cost?->cost, ...($cost?->columns() ?? []),
+                'reason' => $reason, 'note' => $note,
                 'reference_type' => $referenceType, 'reference_id' => $referenceId,
             ]);
         });
@@ -92,7 +97,8 @@ class StockService
             $movements[] = [
                 'id' => strtolower((string) Str::ulid()), 'store_id' => $order->store_id, 'product_id' => $id,
                 'created_by_user_id' => $actor->id, 'delta' => $delta / 1000, 'balance_after' => $units / 1000,
-                'unit_cost_snapshot' => $line['unit_cost_snapshot'], 'reason' => 'sale', 'note' => 'Sale '.$order->receipt_number,
+                'unit_cost_snapshot' => $line['unit_cost_snapshot'], ...CostBasis::snapshot($product)->columns(),
+                'reason' => 'sale', 'note' => 'Sale '.$order->receipt_number,
                 'reference_type' => 'order', 'reference_id' => $order->id,
                 'created_at' => $order->created_at, 'updated_at' => $order->created_at,
             ];
@@ -103,7 +109,7 @@ class StockService
         foreach (array_chunk($changes, 100, true) as $batch) {
             $this->updateBalances($order, $batch);
         }
-        foreach (array_chunk($movements, 75) as $batch) {
+        foreach (array_chunk($movements, 65) as $batch) {
             DB::table('stock_movements')->insert($batch);
         }
 

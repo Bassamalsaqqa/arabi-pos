@@ -42,8 +42,8 @@ export function Company({ id }: { id: string }) {
     <PageHeader title={name(tenant)} divider={false} actions={!edit && <Button variant="outline"
       data-testid="edit-contact" onClick={() => { setSaved(false); setEdit(tenant); }}><Pencil />{text("contact")}</Button>} />
     {current.isError && <QueryState query={current} />}
-    <div className="space-y-3" data-testid="company-info">
-      <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
+    <div className="space-y-4" data-testid="company-info">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
         <strong dir="ltr">{tenant.companyCode}</strong>
         <span className={tenant.status === "suspended" ? "font-semibold text-destructive" : "font-semibold"}>{text(tenant.status)}</span>
         <span>{text("plan")} · {name(plan)}</span>
@@ -58,7 +58,7 @@ export function Company({ id }: { id: string }) {
       }}
         close={success => { setEdit(undefined); setSaved(success); }} />}
     </div>
-    <nav aria-label={text("companyRecord")} className="my-5 flex flex-wrap gap-1 border-y py-2">
+    <nav aria-label={text("companyRecord")} className="my-4 flex flex-wrap gap-2 sm:my-6">
       {tabs.map(key => <Link key={key} to={`?tenant=${id}&tab=${key}`} aria-current={key === tab ? "page" : undefined}
         className={cn("flex min-h-11 items-center rounded-lg px-3 text-sm",
           key === tab ? "bg-[hsl(var(--primary-soft))] font-semibold text-[hsl(var(--primary-text))]" : "hover:bg-muted")}>
@@ -86,7 +86,7 @@ function Contact({ tenant, reload, close }: { tenant: Tenant; reload: () => void
     ["name", text("shopName"), 160], ["nameAr", text("shopAr"), 160],
     ["ownerName", t("admin.ownerName"), 120], ["ownerEmail", t("admin.ownerEmail"), 190], ["city", t("admin.city"), 80],
   ] as const;
-  return <form className="rounded-xl border bg-card p-4" onSubmit={e => {
+  return <form className="surface-panel p-4 sm:p-6" onSubmit={e => {
     e.preventDefault();
     if (valid && !save.isPending) save.mutate();
   }}>
@@ -115,14 +115,14 @@ function Branches({ data: { stores, tenant, users }, plan }: { data: CompanyDeta
     setAdd(false);
     setDraft({ name: "" });
   }, "stored");
-  return <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(17rem,1fr)]">
+  return <div className="platform-split">
     <section className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">{text("branches")} · {stores.length}</h2>
         {!add && !pending && <Button onClick={() => { save.reset(); setAdd(true); }} disabled={save.isPending}><Plus />{text("addBranch")}</Button>}
       </div>
       {blocked && <p role="alert" className="text-sm text-destructive">{text("branchStorage")}</p>}
-      {!blocked && (add || saved) && <form className="space-y-4 rounded-xl border bg-card p-4" onSubmit={e => {
+      {!blocked && (add || saved) && <form className="space-y-4 surface-panel p-4 sm:p-6" onSubmit={e => {
         e.preventDefault();
         if (branch.name.trim() && !save.isPending) {
           setAdd(true);
@@ -133,7 +133,7 @@ function Branches({ data: { stores, tenant, users }, plan }: { data: CompanyDeta
         {saved && !save.isPending
           ? <p role="alert" className="text-sm font-medium">{text("recoverBranch")}</p>
           : <p className="text-sm">{text("branchHint")}</p>}
-        <fieldset disabled={save.isPending || !!saved} className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <fieldset disabled={save.isPending || !!saved} className="grid min-w-0 gap-4 sm:grid-cols-2">
           <BranchFields value={branch} update={setDraft} />
         </fieldset>
         {!saved && (save.error instanceof ApiError && save.error.code === "BRANCH_STORAGE"
@@ -148,8 +148,8 @@ function Branches({ data: { stores, tenant, users }, plan }: { data: CompanyDeta
         </div>
       </form>}
       {save.isSuccess && <p role="status" className="text-sm text-primary">{text("branchSaved")}</p>}
-      <ul className="divide-y rounded-xl border bg-card">
-        {stores.map(store => <li key={store.id} className="space-y-1 p-4">
+      <ul className="divide-y surface-panel">
+        {stores.map(store => <li key={store.id} className="space-y-1 p-4 sm:px-6">
           <h3 className="font-semibold"><bdi>{name(store)}</bdi></h3>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
             <span>{text("users")} · {users.filter(u => u.active && u.storeIds?.includes(store.id)).length}</span>

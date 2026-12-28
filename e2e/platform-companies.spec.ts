@@ -9,6 +9,8 @@ async function setup(page: Page, locale: string) {
   const codeField = page.locator("#companyCode");
   const code = "nablus-" + crypto.randomUUID().slice(0, 8);
   await page.locator("#companyName").fill(locale === "ar" ? "مخبز السّاحة" : "Square Bakery");
+  await expect(page.locator("main input:visible")).toHaveCount(4);
+  await page.getByTestId("setup-login").locator("summary").click();
   await expect(codeField).toHaveValue(/^[a-z0-9_-]{4,80}$/);
   await codeField.fill(code);
   await page.locator("#ownerName").fill("سمر محمود");
@@ -48,7 +50,7 @@ for (const locale of ["ar", "en"] as const) {
     const link = page.getByTestId("owner-link");
     await expect(link).toBeVisible();
     await expect(page.locator("main")).not.toContainText(password);
-    await expect(link).toHaveAttribute("href", "/login?setup=" + code);
+    await expect(link).toHaveAttribute("href", "/login?setup=" + code + "&owner=1");
     expect(attempts.length).toBe(2);
     expect(attempts[0]).toBeTruthy();
     expect(attempts[1]).toBe(attempts[0]);
@@ -64,7 +66,9 @@ for (const locale of ["ar", "en"] as const) {
     try {
       await expect(owner.locator("#companyCode")).toHaveValue(code);
       expect(await owner.evaluate(() => sessionStorage.getItem("pos.remote.admin-token"))).toBeNull();
-      await owner.locator("#username").fill("owner");
+      await expect(owner.locator("#username")).toHaveValue("owner");
+      await expect(owner.locator("#password")).toHaveValue("");
+      await expect(owner.locator("#password")).toBeFocused();
       await owner.locator("#password").fill(password);
       await owner.locator("button[type=submit]").click();
       await expect(owner).toHaveURL(/\/products\?new=1$/);
@@ -180,7 +184,7 @@ test("advanced setup quotes the actual annual plan and makes the starter invento
   const { get } = await platform(page, request, "/tenants?new=1", "ar");
   const { code, save } = await setup(page, "ar");
   const pro = (await get("/plans")).find((row: { code: string }) => row.code === "pro");
-  await page.locator("main summary").click();
+  await page.getByTestId("setup-options").locator("summary").click();
   await page.locator("#startAs").selectOption("active");
   await page.locator("#startPlan").selectOption("pro");
   await page.locator("#interval").selectOption("yearly");
@@ -267,7 +271,7 @@ test("interrupted creation reuses the approved trial and password policy even af
     await loaded;
     await expect(save).toBeEnabled({ timeout: 1600 });
     await save.click();
-    await expect(page.getByTestId("owner-link")).toHaveAttribute("href", "/login?setup=" + code, { timeout: 3000 });
+    await expect(page.getByTestId("owner-link")).toHaveAttribute("href", "/login?setup=" + code + "&owner=1", { timeout: 3000 });
     expect(attempts.length).toBe(2);
     expect(attempts[0]).toBe(attempts[1]);
   } finally {
@@ -305,7 +309,7 @@ test("an unsuccessful policy reload keeps the in-progress setup", async ({ page,
 test("the default first branch identifies the actual shop on the first receipt and bilingual reprints", async ({ page, request }) => {
   await platform(page, request, "/tenants?new=1");
   const { code, save } = await setup(page, "en");
-  await page.locator("main summary").click();
+  await page.getByTestId("setup-options").locator("summary").click();
   await page.locator("#nameAr").fill("مخبز الساحة");
   await save.click();
   await expect(page.getByTestId("owner-link")).toBeVisible();

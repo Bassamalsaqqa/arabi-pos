@@ -25,10 +25,12 @@ For stale tabs, carry forward missing immutable hashed files from each site’s 
 
 For compatible static-only changes, take a [pre-release backup](DISASTER_RECOVERY.md), swap only affected roots and run [public acceptance](#public-acceptance) without Laravel downtime. For API or schema changes, staff a maintenance window.
 
+This candidate requires a coordinated API and POS release. Install Laravel before the POS and reload every till before resuming trade. Old tabs can misinterpret an ordinary rejection. New tills keep a saved sale pending if the API cannot provide matching rejection proof or verify a receipt through `POST /orders/checkout-result`. [Saved checkout recovery](API_CONTRACT.md#retries-and-interrupted-trade) uses the existing audit index. The only schema change is for discounted costs.
+
 1. Pause writers. Before refreshing any till, follow [shift recovery](NEXT_SESSION.md#protect-an-interrupted-shift). Older tabs hold baskets and keys in memory. Match sales, returns, supplier payments and holds on another device. Finish approvals. Save verified unpaid lines once, including resumed baskets. Leave unresolved tabs open and stop on uncertainty.
-2. Run `php artisan down --retry=60` in the active backend. Confirm API maintenance on both origins even if shells load. Drain writes. Privately snapshot the revision, migration names, branch access, currency, timezone, open registers and drawers, holds, receipt sequences, cash, balances, stock and business totals. Keep sessions open.
+2. Run `php artisan down --retry=60` in the active backend. Confirm API maintenance on both origins even if shells load. Drain writes. Privately snapshot the revision, migration names, branch access, currency, timezone, open registers and drawers, holds, receipt sequences, cash, balances, stock and business totals. Record existing unit costs and transfer flags by row ID for step 5. Keep sessions open.
 3. Review local and remote pruning. Run staged `backup-encrypted.sh` with its complete toolset against the **old** backend. Verify the encrypted database, `.env` and `storage/app` off-host. Prove [offline restore](DISASTER_RECOVERY.md#prove-recovery-in-isolation) from the original archive with a separately held key, isolated empty database and fresh disposable configuration. Use UTC in every isolated MariaDB import and comparison session so `TIMESTAMP` values match the host. Match the independent hash and old SHA. Preserve the archive outside pruning plus matching backend, full storage, tools and both sites. Stop if recovery fails.
-4. Replace the private tools. Copy final host `.env` and all `storage/`, including maintenance state, into the staged backend. Swap backends. Confirm both APIs remain down. At the final path run `php artisan migrate:status`. Compare every pending name with the pinned files. The 2026-12-28 cutover from `9ed1947` applied **25 additions (31 → 56)** from `2026_12_20_100000_preserve_receipt_and_return_sources.php` through `2026_12_26_061000_preserve_transfer_cost_certainty.php`. Stop on mismatch. Never seed, reset or mark migrations manually.
+4. Replace the private tools. Copy final host `.env` and all `storage/`, including maintenance state, into the staged backend. Swap backends. Confirm both APIs remain down. At the final path run `php artisan migrate:status`. For **56 → 57**, match all 56 applied names against the recorded API baseline (`14c579d`) through `2026_12_26_061000_preserve_transfer_cost_certainty`. Expect only [`2026_12_28_090000_preserve_discounted_cost_basis.php`](../backend/database/migrations/2026_12_28_090000_preserve_discounted_cost_basis.php) pending. Verify the [checkout audit index](#recovery) is present. Stop on mismatch. Never seed, reset or mark migrations manually.
 
    ```sh
    set -e
@@ -39,22 +41,27 @@ For compatible static-only changes, take a [pre-release backup](DISASTER_RECOVER
    php artisan view:cache
    ```
 
-5. Match all applied names to the pinned files. Verify `SELECT @@session.tx_isolation` returns `REPEATABLE-READ` on Laravel’s MariaDB connection. Leave server defaults unchanged. Check `card_return_claims`, `supplier_bill_payments.reversal_of_id` and nullable `inventory_transfer_items.unit_cost_known`. Existing rows must retain `NULL` in this flag. Treat a legacy zero as unknown unless exactly one matching dispatch proves zero cost. Compare missing, zero and nonzero [dispatch costs](../backend/app/Support/TransferCosts.php) through receipt and physical return.
-6. Reconcile the snapshot, drawer backfills, reversals, posting dates and invoice events. Migrations cannot reconstruct terminal payouts. Check trial deadlines, manual access, pauses, grace, renewal dates and historical rates. Expiry beyond grace can block sales and return menu 404. Investigate every discrepancy before reopening.
+5. Match all 57 applied names to the pinned files with none pending. Before allowing writes, verify nullable unsigned `BIGINT` columns `cost_basis_cents` and `cost_basis_units` on `products`, `stock_movements`, `order_items` and `inventory_transfer_items`. Both must be `NULL` on every pre-existing row. Compare `products.cost` and `unit_cost_snapshot` on the other three tables against the snapshot. Preserve each `inventory_transfer_items.unit_cost_known` value (`true`, `false` or legacy `NULL`). Only a unique matching [dispatch](../backend/app/Support/TransferCosts.php) can prove a legacy zero was free.
+6. Verify `SELECT @@session.tx_isolation` returns `REPEATABLE-READ` on Laravel’s MariaDB connection. Leave server defaults unchanged. Check `card_return_claims` and `supplier_bill_payments.reversal_of_id`. Reconcile the snapshot, drawer entries, terminal payouts, reversals, posting dates and invoice events. Check trial deadlines, manual access, pauses, grace, renewal dates and historical rates. Expiry beyond grace can block sales and return menu 404. Investigate every discrepancy before reopening.
 7. Swap both web roots. Verify shells, assets, API maintenance on both origins and final revision. Run `php artisan up` with trade still paused.
 
 ## Public acceptance
 
 - Set `MENU_SMOKE_SLUG` to the slug of an eligible, published non-client menu with visible products. Run `npm run check:production-health`. Require [all seven probes](PRODUCTION_MONITORING.md), including both menu cache keys and security headers on success and error.
 - Compare live shells and referenced JS/CSS with the package. Verify MIME types, immutable assets, revalidating shells, `/pos` and `/admin/login`. Verify ETag revalidation on the [unversioned menu GET](ONLINE_MENU_SPEC.md#public-requests). Send the returned ETag in `If-None-Match` and require `304` for unchanged content. Hostinger can drop the weak `W/` prefix on a 304. Compare the quoted opaque digest exactly after removing only that optional prefix. POST one available unit to its `/check` endpoint. Expect empty `unavailable` and `no-store`. Check store-specific Open Graph metadata and canonical URL with a crawler request. If automated browsing is blocked, check a physical phone and record the limitation.
-- Reload reconciled tabs on their original devices. Older tabs lack card return reservations. Verify branch, cashier, register, original open drawer, latest receipt, cash and holds including units, options and prices. Record sanitized results by revision, migration status and recovery reference before trading. Keep authorized disposable transaction checks separate.
+- Reload reconciled tabs on their original devices. Verify branch, cashier, register, original open drawer, latest receipt, cash and holds including units, options and prices. Record sanitized results by revision, migration status and recovery reference before trading. Keep authorized disposable transaction checks separate.
 
 ## Recovery
 
-Stop writers. Preserve failed trees, logs and database state.
+Stop writers. Preserve failed trees, logs and database state. Apply these limits to every restore and rollback, including drills and static swaps.
 
-- **Static only.** Restore prior web roots and repeat public acceptance.
+- Retain every `checkout.rejected` record in `business_audit_logs` and the unique `one_resolution_per_ticket` index on `(store_id, reconciled_ticket)` indefinitely. Keep the store-wide rejection check in `CheckoutService`. The till must verify recovered receipts, require matching rejection proof before releasing a saved sale for correction and preserve the replacement key through interrupted cleanup.
+- Once either cost basis column contains a value on any of the four tables, the migration refuses rollback. After exact costs are written, never downgrade to a schema or application that loses or ignores them.
+
+If either guarantee cannot be met, **keep writes paused and repair forward**. Otherwise use the applicable path below.
+
+- **Static only.** Restore compatible web roots and repeat public acceptance.
 - **Backend before migration.** Put both APIs in maintenance. Restore the matching release with current data.
 - **Migration or backfill started.** Keep both APIs down. Preserve and reconcile intervening writes before replacing data. Use approved production recovery to restore the verified pre-cutover database, backend, configuration, storage, tools and both sites together. Never use the isolated restore script or `migrate:rollback` in production.
 
-After backend recovery, rebuild caches at final paths. Verify the old revision, schema and snapshot before lifting maintenance. Repeat public acceptance before resuming trade.
+After backend recovery, rebuild caches at final paths. Verify the recovery revision, schema and reconciled data before lifting maintenance. Repeat public acceptance before resuming trade.

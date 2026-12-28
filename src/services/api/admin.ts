@@ -78,7 +78,7 @@ export const adminApi = {
     return ok({ ...policy });
   },
   login: async (_email: string, _password: string) => {
-    const admin: AdminUser = { id: "admin_1", name: "Platform Admin", email: "admin@example.test" };
+    const admin: AdminUser = { id: "admin_1", name: "Platform Admin", email: "admin@example.test", canManageBilling: true };
     sessionStorage.setItem(adminKey, JSON.stringify(admin));
     return ok(admin);
   },

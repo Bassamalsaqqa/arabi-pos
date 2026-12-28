@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import type { PlanDefinition, Tenant } from "@/types";
 import type { RetirementImpact } from "@/types/platform";
 import { storeDay } from "@/utils/storeTime";
@@ -81,7 +82,8 @@ function RetirementCompanies({ companies }: Pick<RetirementImpact, "companies">)
   </ul>;
 }
 
-export function PlanEditor({ plan, affected, close }: {
+export function PlanEditor({ plan, affected, close, onDenied }: {
+  onDenied: () => void;
   plan: PlanDefinition; affected: Tenant[]; close: (success: boolean) => void;
 }) {
   const { text, name, t, amount, day } = usePlatform();
@@ -110,6 +112,8 @@ export function PlanEditor({ plan, affected, close }: {
     features, featuresAr, sortOrder: +form.sortOrder, reason: reason.trim(), revision: plan.revision,
     ...(impact && { retirement: { token: impact.token, confirmed: retirementConfirmed } }),
   }), () => close(true));
+  const forbidden = [save.error, review.error].some(error => error instanceof ApiError && error.status === 403);
+  useEffect(() => { if (forbidden) onDenied(); }, [forbidden, onDenied]);
   const stale = failedField(save.error) === "revision";
   const staleImpact = failedField(save.error) === "retirement";
   const locked = save.isPending || stale || save.interrupted;
@@ -138,6 +142,7 @@ export function PlanEditor({ plan, affected, close }: {
     const top = target.getBoundingClientRect().top;
     if (top < 0 || top > window.innerHeight / 3) target.scrollIntoView({ block: "start" });
   }, [retiring, review.isPending, review.data, review.error]);
+  if (forbidden) return null;
   const changed = (Object.keys(form) as (keyof typeof form)[]).some(key => form[key] !== initial[key]);
   const valid = changed && !!form.name.trim() && !!form.nameAr.trim() && monthlyPrice != null && yearlyPrice != null
     && validCount(form.maxUsers, 1e6) && validCount(form.maxBranches, 1e6) && validCount(form.sortOrder, 1e6, 0)
@@ -148,10 +153,10 @@ export function PlanEditor({ plan, affected, close }: {
   const limits = [
     ["maxBranches", text("branches")], ["maxUsers", text("activeUsers")], ["maxProducts", t("products.title")],
   ] as const;
-  return <form className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(18rem,1fr)]"
+  return <form className="platform-split"
     onSubmit={e => { e.preventDefault(); if (ready) save.mutate(); }}>
-    <fieldset className="min-w-0 divide-y rounded-xl border bg-card" disabled={locked}>
-      <div className="space-y-4 p-4 sm:p-5">
+    <fieldset className="min-w-0 divide-y surface-panel" disabled={locked}>
+      <div className="space-y-4 p-4 sm:p-6">
         <h2 className="text-lg font-semibold outline-none" tabIndex={-1} ref={heading}>{text("planEdit")} · <bdi>{name(plan)}</bdi></h2>
         <div className="grid gap-4 sm:grid-cols-2">
           {(["nameAr", "name"] as const).map(key => <Field key={key} id={key} label={text(key === "nameAr" ? "arName" : "enName")}
@@ -194,17 +199,17 @@ export function PlanEditor({ plan, affected, close }: {
           </div>}
         </div>
       </div>
-      <div className="space-y-3 p-4 sm:p-5">
+      <div className="space-y-4 p-4 sm:p-6">
         <h3 className="font-semibold">{text("advice")}</h3>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           {limits.map(([key, label]) => <Field key={key} id={key} inputMode="numeric" dir="ltr" label={label} value={form[key]}
             required={key !== "maxProducts"} hint={key === "maxProducts" ? text("leaveUnlimited") : undefined}
             onChange={e => update({ ...form, [key]: toWesternDigits(e.target.value) })} />)}
         </div>
       </div>
-      <details className="px-4 sm:px-5">
+      <details className="px-4 sm:px-6">
         <summary className="cursor-pointer py-4 font-medium">{text("planDetails")}</summary>
-        <div className="grid gap-4 pb-5 sm:grid-cols-2">
+        <div className="grid gap-4 pb-4 sm:pb-6 sm:grid-cols-2">
           {([["descriptionAr", "arDescription"], ["description", "enDescription"], ["featuresAr", "arFeatures"], ["features", "enFeatures"]] as const)
             .map(([key, label]) => <div key={key} className="grid gap-1.5">
               <Label htmlFor={key}>{text(label)}</Label>
@@ -216,7 +221,7 @@ export function PlanEditor({ plan, affected, close }: {
         </div>
       </details>
     </fieldset>
-    <section id="planReview" data-testid="review-plan" className="min-w-0 space-y-3 rounded-xl border bg-card p-4 sm:p-5">
+    <section id="planReview" data-testid="review-plan" className="min-w-0 space-y-4 surface-panel p-4 sm:p-6">
       <h2 ref={reviewHeading} tabIndex={-1} className="scroll-mt-6 rounded-sm text-lg font-semibold">
         {text(retiring ? "retirementImpact" : "beforeAfter")}
       </h2>

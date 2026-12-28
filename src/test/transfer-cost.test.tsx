@@ -17,7 +17,7 @@ it.each(["ar", "en"] as const)("distinguishes an unknown source cost from a veri
   localStorage.setItem("pos.locale", locale);
   const label = locale === "ar" ? "تكلفة الوحدة في الفرع المرسل" : "Source unit cost";
   const unknown = locale === "ar" ? "غير معروفة" : "Unknown";
-  const view = (cost: number | null) => <I18nProvider><TransferUnitCost cost={cost} /></I18nProvider>;
+  const view = (cost: number | null, rounded = false) => <I18nProvider><TransferUnitCost cost={cost} rounded={rounded} /></I18nProvider>;
   const { rerender, container } = render(view(null));
   expect(container).toHaveTextContent(label);
   expect(screen.getByText(unknown)).toBeVisible();
@@ -27,4 +27,9 @@ it.each(["ar", "en"] as const)("distinguishes an unknown source cost from a veri
     expect(container.textContent).toContain(formatMoney(cost, "ILS", locale));
     expect(screen.queryByText(unknown)).toBeNull();
   }
+  rerender(view(0, true));
+  expect(container.textContent).toContain("< " + formatMoney(0.01, "ILS", locale));
+  expect(container).not.toHaveTextContent("0.00");
+  rerender(view(0.33, true));
+  expect(container.textContent).toContain("≈ " + formatMoney(0.33, "ILS", locale));
 });

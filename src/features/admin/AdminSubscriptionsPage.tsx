@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -11,6 +11,7 @@ import { searchKey } from "@/utils/searchKey";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { currentTerms, estimated } from "@/utils/billing";
 import { AdminShell } from "./AdminShell";
+import { ResultSummary } from "./components/Fields";
 import { companiesQuery, plansQuery, subscriptionsQuery } from "./queries";
 import { usePlatform } from "./usePlatform";
 
@@ -22,8 +23,17 @@ export default function AdminSubscriptionsPage() {
   const [selected, select] = useRecordParam("view");
   const [selectedPlan, setPlan] = useRecordParam("plan");
   const view = views.find(key => key === selected) ?? "all";
+  const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(40);
+  const clearFilters = () => {
+    const next = new URLSearchParams(params);
+    next.delete("plan");
+    next.delete("view");
+    setParams(next, { replace: true, preventScrollReset: true });
+    setSearch("");
+    setLimit(40);
+  };
   const companies = useQuery(companiesQuery);
   const plans = useQuery(plansQuery);
   const subs = useQuery(subscriptionsQuery);
@@ -51,8 +61,8 @@ export default function AdminSubscriptionsPage() {
   const loading = [companies, plans, subs].find(q => !q.isSuccess);
   return <AdminShell>
     <PageHeader title={text("registered")} subtitle={text("warnDays")} divider={false} />
-    <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-      <Input id="subscriptionSearch" className="col-span-2 placeholder:text-sm md:col-auto" aria-label={text("searchShop")} placeholder={text("searchShopHint")}
+    <div className="platform-filters">
+      <Input id="subscriptionSearch" className="placeholder:text-sm" aria-label={text("searchShop")} placeholder={text("searchShopHint")}
         type="search" value={search} onChange={e => { setSearch(e.target.value); setLimit(40); }} />
       <NativeSelect aria-label={text("plan")} value={selectedPlan ?? ""} onChange={e => { setPlan(e.target.value); setLimit(40); }}>
         <option value="">{text("allPlans")}</option>
@@ -62,14 +72,14 @@ export default function AdminSubscriptionsPage() {
         {views.map(key => <option key={key} value={key}>{text(key === "all" ? "allStates" : key)}</option>)}
       </NativeSelect>
     </div>
-    {loading ? <QueryState query={loading} /> : <section className="rounded-xl border bg-card" data-testid="terms-results">
-      <div aria-live="polite" className="border-b px-4 py-3 text-sm text-muted-foreground">
+    {loading ? <QueryState query={loading} /> : <section className="surface-panel" data-testid="terms-results">
+      <ResultSummary clear={!rows.length && (search || selectedPlan || view !== "all") ? clearFilters : undefined}>
         {rows.length ? text(view === "all" ? "shops" : view) + " · " + rows.length : text("none")}
-      </div>
+      </ResultSummary>
       <ul className="divide-y">
-        {rows.slice(0, limit).map(({ tenant, sub, plan, confirmed, access, detail, contract }) => <li key={tenant.id}>
+        {rows.slice(0, limit).map(({ tenant, sub, plan, confirmed, access, detail, contract }) => <li key={tenant.id} className="first:border-t">
           <Link to={`/admin/tenants?tenant=${tenant.id}&tab=subscription`}
-            className="grid min-w-0 grid-cols-[1fr_1.5fr] items-center gap-x-3 gap-y-1.5 p-4 hover:bg-muted/60 md:grid-cols-[1.5fr_1fr_0.8fr_1.2fr_auto]">
+            className="grid min-w-0 grid-cols-[1fr_1.5fr] items-center gap-x-4 gap-y-1.5 p-4 sm:px-6 hover:bg-muted/60 md:grid-cols-[1.5fr_1fr_0.8fr_1.2fr_auto]">
             <div className="col-span-2 min-w-0 md:col-auto">
               <bdi className="font-semibold">{name(tenant)}</bdi>
               <div className="text-sm text-muted-foreground"><bdi dir="ltr">{tenant.companyCode}</bdi></div>

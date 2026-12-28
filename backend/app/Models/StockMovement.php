@@ -12,7 +12,7 @@ class StockMovement extends Model
 
     protected $fillable = [
         'store_id', 'product_id', 'created_by_user_id', 'delta', 'balance_after',
-        'unit_cost_snapshot', 'reason', 'note', 'reference_type', 'reference_id',
+        'unit_cost_snapshot', 'cost_basis_cents', 'cost_basis_units', 'reason', 'note', 'reference_type', 'reference_id',
     ];
 
     protected function casts(): array

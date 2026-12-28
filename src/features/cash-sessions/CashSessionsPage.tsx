@@ -24,7 +24,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { checkBranchTerminals } from "@/services/tenderLock";
-import { reviewEvent } from "@/services/deviceTickets";
+import { watchDevice } from "@/services/deviceTickets";
 import { OwnerPaymentReview } from "./components/OwnerPaymentReview";
 import { SavedTenderReview } from "./components/SavedTenderReview";
 import { DeviceReview } from "./components/DeviceReview";
@@ -43,21 +43,6 @@ type Action = { type: "close"; draft: CloseCashSessionInput } | { type: "movemen
 
 function paymentUnderReview(error: Error | null) {
   return (error instanceof ApiError && !!error.fields?.paymentReview) || error?.message === "payment-review/pending";
-}
-
-function watchDevice(notify: () => void) {
-  window.addEventListener("storage", notify);
-  window.addEventListener(reviewEvent, notify);
-  window.addEventListener("pos:payment-access", notify);
-  window.addEventListener("focus", notify);
-  window.addEventListener("pageshow", notify);
-  return () => {
-    window.removeEventListener("storage", notify);
-    window.removeEventListener(reviewEvent, notify);
-    window.removeEventListener("pos:payment-access", notify);
-    window.removeEventListener("focus", notify);
-    window.removeEventListener("pageshow", notify);
-  };
 }
 
 export default function CashSessionsPage() {
@@ -256,15 +241,15 @@ export default function CashSessionsPage() {
         <EmptyState title={t("dashboard.noSession")} hint={t(restricted ? "access.stopped" : "dashboard.startSession")} icon={<Wallet />}
           action={!restricted && <Button size="lg" onClick={() => open("open")}>{t("session.open")}</Button>} />
       ) : (
-        <section className="surface-panel min-w-0 space-y-5 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
+        <section className="grid min-w-0 grid-cols-1 gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
               <h2 className="flex items-center gap-2 text-lg font-bold">
                 <span className="size-2.5 rounded-full bg-success" />{t("dashboard.openSession")}
               </h2>
               <p className="text-sm text-muted-foreground"><ReceiptDateTime iso={current.openedAt} timeZone={zone} operator={current.openedByName} /></p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex max-w-full flex-wrap gap-2 max-sm:w-full [&>button]:min-h-12 [&>button]:whitespace-normal [&>button]:px-3 max-sm:[&>button]:flex-1">
               {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
                 {!restricted && <Button variant="outline" data-testid="cash-movement" disabled={!ready || busy || !!pendingMove || unresolved == null} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>}
                 <Button size="lg" disabled={!ready || busy || checkingClose || !!warning || paymentBlocked || returnBlocked} onClick={() => open("close")}>{t("session.close")}</Button>
@@ -274,33 +259,33 @@ export default function CashSessionsPage() {
           {devices.isError && <QueryState query={devices} />}
           {stats.isError || !figures ? <QueryState query={stats} /> : figures.blindClose ? <DrawerBreakdown stats={figures} /> : <>
             <AccountSummary items={[
-              { label: t("session.expectedCash"), value: money(figures.expectedCash) },
+              { label: t("session.expectedCash"), value: money(figures.expectedCash), emphasis: true },
               { label: t("ledger.cashNet"), value: money(figures.cashSales) },
               { label: t("ledger.debtCollected"), value: money(figures.collections) },
               { label: t("ledger.salesNet"), value: money(figures.totalSales) },
             ]} />
-            <details>
-              <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t("drawer.details")}</summary>
-              <div className="max-w-xl"><DrawerBreakdown stats={figures} /></div>
-            </details>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => open("history")}>{t("drawer.manual")}</Button>
-              {canReadJournal && <Button variant="outline" onClick={() => open("journal")}>{t("drawer.history")}</Button>}
+            <div className="flex flex-wrap items-start gap-2">
+              <details className="min-w-0 grow basis-52">
+                <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-primary">{t("drawer.details")}</summary>
+                <div className="max-w-xl py-2"><DrawerBreakdown stats={figures} /></div>
+              </details>
+              <Button variant="outline" className="whitespace-normal" onClick={() => open("history")}>{t("drawer.manual")}</Button>
+              {canReadJournal && <Button variant="outline" className="whitespace-normal" onClick={() => open("journal")}>{t("drawer.history")}</Button>}
             </div>
           </>}
         </section>
       )}
-      <section className="mt-7">
+      <section className="mt-6">
         <h2 className="mb-3 text-lg font-bold">{t("session.history")}</h2>
         {history.isPending || history.isError ? <QueryState query={history} /> : !past.length ? <p className="text-muted-foreground">{t("session.emptyHistory")}</p> :
           <div className="surface-panel divide-y overflow-hidden">
-            {past.map(s => <button key={s.id} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 p-4 text-start hover:bg-muted sm:grid-cols-[1.5fr_1fr_1fr_auto]" onClick={() => setReport(s.id)}>
+            {past.map(s => <button key={s.id} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:outline-offset-[-3px] sm:grid-cols-[1.5fr_1fr_1fr_auto] sm:p-4" onClick={() => setReport(s.id)}>
               <span className="min-w-0"><ReceiptDateTime iso={s.closedAt || s.openedAt} timeZone={zone} />
                 <span className="block text-sm text-muted-foreground"><bdi>{s.closedByName}</bdi> · <bdi dir="ltr" className="num">{s.id.slice(-8)}</bdi></span></span>
               <span className="col-start-2 row-span-3 row-start-1 justify-self-end sm:order-last sm:col-auto sm:row-auto"><ChevronRight className="size-5 rtl:rotate-180" /></span>
-              <span className="flex flex-wrap gap-x-2 sm:block"><span className="block text-sm text-muted-foreground">{t("session.closingAmount")}</span>
+              <span className="flex flex-wrap justify-between gap-x-2 sm:block sm:text-end"><span className="block text-sm text-muted-foreground">{t("session.closingAmount")}</span>
                 <bdi className="num font-bold">{s.closingAmount == null ? "—" : money(s.closingAmount)}</bdi></span>
-              <span className="flex flex-wrap gap-x-2 sm:block"><span className="block text-sm text-muted-foreground">{t("session.difference")}</span>
+              <span className="flex flex-wrap justify-between gap-x-2 sm:block sm:text-end"><span className="block text-sm text-muted-foreground">{t("session.difference")}</span>
                 <bdi className={s.difference ? "num font-bold text-destructive" : "num"}>{s.difference == null ? "—" : money(s.difference)}</bdi></span>
             </button>)}
           </div>}

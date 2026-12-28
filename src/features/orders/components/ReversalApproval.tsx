@@ -10,7 +10,7 @@ import { TerminalConfirmation } from "@/features/pos/components/TerminalConfirma
 import { unconfirmed, type TerminalState } from "@/features/pos/types";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
-import { receiptCustomer } from "@/features/pos/utils/receipt";
+import { measuredRefundReview, receiptCustomer } from "@/features/pos/utils/receipt";
 import { refundBody } from "@/services/approvalOperation";
 import type { CreateRefundInput, VoidOrderInput } from "@/services/api/orders";
 import { useCardReturnGuard } from "../useCardReturnGuard";
@@ -50,12 +50,13 @@ async function unchanged(command: Reversal, order: Order) {
       part.method === order.payments[i].method && part.amount === order.payments[i].amount);
 }
 
-export function ReversalApproval({ command, order, direct, onReserve, reservationKey, released, busy, error, invalidGrant, retry, onClose, onChanged, onSubmit, onCheckpoint }: {
+export function ReversalApproval({ command, order, direct, onReserve, currentSession, reservationKey, released, busy, error, invalidGrant, retry, onClose, onChanged, onSubmit, onCheckpoint }: {
   command: Reversal;
   order: Order;
   busy: boolean;
   error: string;
   invalidGrant?: string;
+  currentSession: () => boolean;
   reservationKey: string;
   released: boolean;
   direct?: CardReturnClaim;
@@ -66,17 +67,20 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   onCheckpoint: (proof: PayoutProof) => boolean;
   onSubmit: (token?: string, proof?: PayoutProof) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const money = useMoney();
   const network = useNetworkStatus();
   const check = useMutation({
     networkMode: "always", gcTime: 0,
     mutationFn: async (approved: ApprovalGrant) => {
-      if (network.status === "offline") await network.retry();
       try {
-        if (!await unchanged(command, order)) return null;
+        if (network.status === "offline") await network.retry();
+        if (!currentSession()) return null;
+        const valid = await unchanged(command, order);
+        if (!currentSession() || !valid) return null;
         return await onReserve(approved.token);
       } catch (cause) {
+        if (!currentSession()) return null;
         if (cause instanceof ApiError && cause.fields?.restock) throw cause;
         if (cause instanceof ApiError && [403, 404, 409, 422].includes(cause.status)) return null;
         throw cause;
@@ -91,7 +95,7 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const claim = direct ?? check.data;
   const expiredGrant = !!grant && (expired || grant.token === invalidGrant);
   const guard = useCardReturnGuard(claim, command, reservationKey, grant?.token,
-    released || checkpointFailed || busy || renew || expiredGrant);
+    released || checkpointFailed || busy || renew || expiredGrant, currentSession);
   const destinations = claim ? returnDestinations(claim) : null;
   const proof = claim ? evidence(claim, terminals) : undefined;
   const updateTerminal = (index: number, value: TerminalState) => {
@@ -112,8 +116,10 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const card = payments.some(p => p.method === "card");
   const title = refund ? t(`orders.return.mode.${command.input.mode}`) : t("orders.void");
   const customer = refund ? command.quote.customerLabel : order.customerLabel;
+  const measured = refund ? measuredRefundReview(order, command.quote, locale, t("products.unit.box")) : [];
   const summary = [
     [title, order.receiptNumber, money(refund ? command.quote.amountCents / 100 : order.total)].join(" · "),
+    ...measured.map(line => [line.name, line.quantity, money(line.amount)].join(" · ")),
     customer && [t("orders.refundDialog.creditCustomer"), receiptCustomer(customer)].join(" · "),
     refund && command.quote.replacementReceiptNumber && [t("orders.replacementRecorded"), command.quote.replacementReceiptNumber].join(" · "),
     [refund && t(`orders.return.reason.${command.input.reasonCode}`), command.input.reason].filter(Boolean).join(" · "),
@@ -126,6 +132,7 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const verify = (approved: ApprovalGrant) => check.mutate(approved);
   if (!direct && (!grant || renew)) return <ManagerApprovalDialog action={command.action} operation={operation} summary={summary}
     onClose={() => renew ? setRenew(false) : onClose()} onApproved={approved => {
+      if (!currentSession()) return;
       setGrant(approved);
       setRenew(false);
       setExpired(false);
@@ -143,6 +150,7 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const started = terminals.some(part => part?.terminalConfirmed || part?.terminalReference);
   const close = () => changed ? onChanged() : onClose(!!claim);
   const save = () => {
+    if (!currentSession()) return;
     if (card && (!proof?.terminalConfirmed || !guard.canProceed())) return;
     if (retry && !card) retry();
     else submit(grant);
@@ -188,8 +196,9 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
       <DialogFooter>
         <Button variant="outline" onClick={close} disabled={busy || check.isPending}>{t(changed ? "approval.viewReceipts" : "common.cancel")}</Button>
         {changed || checking || checkpointFailed || busy ? null : needsApproval
-          ? <Button onClick={() => setRenew(true)}>{t("approval.request")}</Button>
+          ? <Button onClick={() => { if (currentSession()) setRenew(true); }}>{t("approval.request")}</Button>
           : failed ? <Button onClick={async () => {
+            if (!currentSession()) return;
             if (claim) {
               if (network.status === "offline") await network.retry();
               else guard.retry();

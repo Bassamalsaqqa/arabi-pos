@@ -48,15 +48,15 @@ export function CloseDialog({ stats, busy, blocked, error, onCancel, onSubmit }:
           <DialogTitle>{t("session.close")}</DialogTitle>
           <DialogDescription>{t(stats.blindClose ? "drawer.blind" : "drawer.newCount")}</DialogDescription>
         </DialogHeader>
-        {!stats.blindClose && <details className="rounded-xl border bg-muted/30 px-3 pb-1">
-          <summary className="min-h-11 cursor-pointer py-3 text-sm">
+        {!stats.blindClose && <details className="rounded-lg bg-muted px-3">
+          <summary className="min-h-11 cursor-pointer py-3">
             {t("session.expectedCash")} <bdi className="num ms-2 font-bold">{money(stats.expectedCash)}</bdi>
           </summary>
           <div className="pb-2"><DrawerBreakdown stats={stats} /></div>
         </details>}
         {canCount && <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
           {[false, true].map(mode => <Button key={String(mode)} type="button" variant={denominations === mode ? "outline" : "ghost"}
-            aria-pressed={mode === denominations} onClick={() => setDenominations(mode)}>
+            className="whitespace-normal px-1 [overflow-wrap:anywhere] aria-pressed:font-bold" aria-pressed={mode === denominations} onClick={() => setDenominations(mode)}>
             {mode ? (locale === "ar" ? "حسب الفئات" : "Denominations") : (locale === "ar" ? "إجمالي مباشر" : "Direct total")}
           </Button>)}
         </div>}
@@ -64,9 +64,9 @@ export function CloseDialog({ stats, busy, blocked, error, onCancel, onSubmit }:
           <Label htmlFor="closing-amount">{t("session.closingAmount")}</Label>
           <AmountInput id="closing-amount" autoFocus required value={draft} onValueChange={setDraft}
             placeholder="0.00" className="h-14 text-2xl font-bold" />
-        </div> : <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-          {ils.map(value => <label key={value} className="flex min-w-0 flex-wrap items-center justify-between gap-1 text-sm">
-            <bdi className="num">{money(value)}</bdi>
+        </div> : <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+          {ils.map(value => <label key={value} className="grid min-w-0 grid-cols-1 items-center gap-1 text-sm sm:grid-cols-[1fr_minmax(4rem,1fr)]">
+            <bdi className="num font-semibold">{money(value)}</bdi>
             <Input id={`denomination-${value}`} inputMode="numeric" dir="ltr" placeholder="0" className="num h-11 min-w-12 flex-1 px-1 text-center"
               value={counts[value] ?? ""} onChange={event => {
                 const next = moneyText(event.target.value);
@@ -86,7 +86,7 @@ export function CloseDialog({ stats, busy, blocked, error, onCancel, onSubmit }:
           <Input id="variance-reason" required={needsReason} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />
         </div>}
         <details>
-          <summary className="cursor-pointer py-2 text-sm text-muted-foreground">{t("session.closeNote")} ({t("common.optional")})</summary>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm text-muted-foreground">{t("session.closeNote")} ({t("common.optional")})</summary>
           <Textarea aria-label={t("session.closeNote")} rows={2} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
         </details>
         <DialogFooter className="sticky -bottom-4 flex-row flex-wrap items-center justify-end border-t bg-card py-3 sm:-bottom-6 [&>button]:w-auto">

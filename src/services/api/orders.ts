@@ -1,3 +1,4 @@
+import { receiptOrder, snapshotBasis } from "./costs.mock";
 import { allocateCards, refundPayments } from "./cardAllocation.mock";
 import { cardReturnCommands, checkCardReturn, reserveCardReturn } from "./cardReturns.mock";
 import type { TerminalReturn } from "@/types/cardReturns";
@@ -87,9 +88,10 @@ const receiptKey = (key: string) => getCurrentStoreId() + "/" + key;
 const sales = {
   checkoutResult: (key: string, cashSessionId: string) => {
     const result = completed.get(receiptKey(key));
-    return ok(orders.find(o => o.storeId === getCurrentStoreId() && o.id === result?.id && o.cashSessionId === cashSessionId) ?? null);
+    const order = orders.find(o => o.storeId === getCurrentStoreId() && o.id === result?.id && o.cashSessionId === cashSessionId);
+    return ok(order ? receiptOrder(order) : null);
   },
-  list: (filters?: ReceiptFilters) => ok(matchingReceipts(filters).slice(0, filters?.limit).map(o => ({ ...o }))),
+  list: (filters?: ReceiptFilters) => ok(matchingReceipts(filters).slice(0, filters?.limit).map(receiptOrder)),
   page: (filters: ReceiptFilters, cursor?: string) => ok(receiptPage(filters, cursor)),
   csv: (filters: ReceiptFilters) => ok(mockCsv("receipts.csv", [
     ["receiptNumber", "postedAt", "status", "total", "matchedAmount"],
@@ -97,9 +99,14 @@ const sales = {
   ])),
   getById: (id: string, forVoid = false) => {
     const order = orders.find((o) => o.id === id && o.storeId === getCurrentStoreId());
-    if (forVoid && order && (order.status !== "completed" || order.refundOfOrderId || orders.some(x => x.storeId === order.storeId && x.exchangeOrderId === id))) return ok(null);
-    if (forVoid && order) returnStock(order);
-    return ok(order ? { ...order, ...(forVoid ? { cardDestinations: allocateCards(order) } : {}) } : null);
+    if (!order) return ok(null);
+    if (forVoid && (order.status !== "completed" || order.refundOfOrderId || orders.some(x => x.storeId === order.storeId && x.exchangeOrderId === id))) return ok(null);
+    const receipt = receiptOrder(order);
+    if (forVoid) {
+      returnStock(order);
+      receipt.cardDestinations = allocateCards(order);
+    }
+    return ok(receipt);
   },
   /** Returns refunded quantity per original order item id for the given order. */
   refundedByItem: (originalOrderId: string) => {
@@ -125,7 +132,7 @@ const sales = {
     if (previous) {
       const sale = orders.find(o => o.id === previous.id && o.storeId === getCurrentStoreId());
       if (!sale || payload !== previous.payload) throw new Error("This checkout key is in use");
-      return ok(sale);
+      return ok(receiptOrder(sale));
     }
     const held = heldOrders.find(h => h.storeId === getCurrentStoreId() && h.id === input.heldOrderId && h.status === "active");
     if (input.heldOrderId && !held) throw new Error("This held order is no longer available");
@@ -139,7 +146,8 @@ const sales = {
       if (price < 0) throw new Error("Review price");
       const lineTotal = extendedPrice(price / 100, it.quantity);
       return {
-        ...it, id: uid("oi"), sku: product.sku, barcode: product.barcode, unit: product.unit, stockTracked: product.trackStock, unitCostSnapshot: product?.cost ?? null, categoryIdSnapshot: product?.categoryId,
+        ...it, id: uid("oi"), sku: product.sku, barcode: product.barcode, unit: product.unit, stockTracked: product.trackStock,
+        unitCostSnapshot: product.cost ?? null, costBasis: snapshotBasis(product), categoryIdSnapshot: product.categoryId,
         categoryNameSnapshot: categories.find(c => c.storeId === getCurrentStoreId() && c.id === product?.categoryId)?.name,
         modifiers, lineTotal,
         lineDiscount: discountAmount(lineTotal, it.discount),
@@ -226,7 +234,7 @@ const sales = {
       });
     }
 
-    return ok(order);
+    return ok(receiptOrder(order));
   },
   reserveCardReturn,
   checkCardReturn,
@@ -243,7 +251,8 @@ const reversals = cardReturnCommands({
       return {
         id: uid("oi"), productId: item.productId, name: item.name, nameAr: item.nameAr, unit: item.unit,
         sku: item.sku, barcode: item.barcode,
-        unitCostSnapshot: item.unitCostSnapshot, categoryIdSnapshot: item.categoryIdSnapshot, categoryNameSnapshot: item.categoryNameSnapshot,
+        unitCostSnapshot: item.unitCostSnapshot, costBasis: snapshotBasis(item),
+        categoryIdSnapshot: item.categoryIdSnapshot, categoryNameSnapshot: item.categoryNameSnapshot,
         unitPrice: item.unitPrice, modifiers: item.modifiers.map(m => ({ ...m })),
         quantity: -line.quantity, lineTotal: -line.amountCents / 100,
         refundOfOrderItemId: item.id, returnDisposition: line.disposition,
@@ -332,7 +341,13 @@ function withCheckoutStock<T extends Order | null>(data: T) {
 export const ordersApi = {
   ...sales,
   checkout: (input: CreateOrderInput) => sales.create(input).then(data => withCheckoutStock(data)),
-  recoverCheckout: (key: string, cashSessionId: string) => sales.checkoutResult(key, cashSessionId).then(data => withCheckoutStock(data)),
+  recoverCheckout: async (key: string, cashSessionId: string, command?: CreateOrderInput) => {
+    const data = await sales.checkoutResult(key, cashSessionId);
+    if (data && command && completed.get(receiptKey(key))?.payload !== JSON.stringify({ ...command, approvalToken: undefined })) {
+      throw new Error("Checkout changed");
+    }
+    return withCheckoutStock(data);
+  },
   refund: reversals.refund,
   voidCompleted: reversals.voidCompleted,
   recordReprint: (orderId: string, input: RecordReceiptReprintInput) => {

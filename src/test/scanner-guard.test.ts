@@ -21,10 +21,10 @@ afterEach(() => {
 });
 
 // Advance both the reset timer and the event clock. jsdom doesn't insert text on keydown.
-function press(key: string, gap = 5) {
+function press(key: string, gap = 5, code = "Digit") {
   time += gap;
   vi.advanceTimersByTime(gap);
-  const event = createEvent.keyDown(field, { key, code: key.length === 1 ? "Digit" + key : key });
+  const event = createEvent.keyDown(field, { key, code: key.length === 1 ? code + key : key });
   Object.defineProperty(event, "timeStamp", { value: time });
   const allowed = fireEvent(field, event);
   if (allowed && key.length === 1) {
@@ -49,6 +49,29 @@ it.each([
   expect(press(suffix, end)).toBe(false);
   expect(field).toHaveValue(original);
   expect(result.current.warning?.key).toBe("pos.scan.wrongField");
+});
+
+it.each([
+  ["007", "Enter", ""], ["07", "Tab", ""], ["٠٠٧", "Tab", "10.00"],
+] as const)("rejects a rapid whole-field %s with a delayed %s", (digits, suffix, original) => {
+  const { result } = renderHook(useScannerGuard);
+  field.value = original;
+  field.select();
+  // WebKit recorded 47 ms, 8 ms and 73 ms between 0, 0, 7 and Enter.
+  for (const [i, digit] of [...digits].entries()) press(digit, [0, 47, 8][i]);
+  expect(press(suffix, 73)).toBe(false);
+  expect(field).toHaveValue(original);
+  expect(result.current.warning?.key).toBe("pos.scan.wrongField");
+});
+
+it.each([
+  ["100", 47, 8, 73], ["007", 70, 8, 73], ["007", 47, 70, 73], ["007", 250, 8, 73],
+] as const)("allows manual %s with gaps of %i, %i and %i ms", (digits, first, second, suffix) => {
+  const { result } = renderHook(useScannerGuard);
+  for (const [i, digit] of [...digits].entries()) press(digit, [0, first, second][i]);
+  expect(press("Enter", suffix)).toBe(true);
+  expect(field).toHaveValue(digits);
+  expect(result.current.warning).toBeUndefined();
 });
 
 it("leaves an unsuffixed edit alone and does not undo a replacement paste", () => {
@@ -77,4 +100,25 @@ it("keeps a fractional tail typed after a pause", () => {
   press("5");
   expect(press("Tab")).toBe(true);
   expect(field).toHaveValue("0.05");
+});
+
+it.each([70, 120, 550])("accepts a numpad continuation across a %i ms pause", pause => {
+  const { result } = renderHook(useScannerGuard);
+  field.value = "10.00";
+  field.select();
+  for (const [i, digit] of [..."1000"].entries()) press(digit, i === 1 ? pause : 35, "Numpad");
+  expect(press("Tab")).toBe(true);
+  expect(field).toHaveValue("1000");
+  expect(result.current.warning).toBeUndefined();
+});
+
+it.each(["Digit", "Numpad"])("protects selected cents from a rapid 07 on %s", code => {
+  const { result } = renderHook(useScannerGuard);
+  field.value = "10.00";
+  field.setSelectionRange(3, 5);
+  press("0", 5, code);
+  press("7", 5, code);
+  expect(press("Tab", 73)).toBe(false);
+  expect(field).toHaveValue("10.00");
+  expect(result.current.warning?.key).toBe("pos.scan.wrongField");
 });

@@ -58,7 +58,7 @@
     /* ---------- Borders & inputs ---------- */
     --border: 220 18% 90%;
     --border-strong: 220 16% 82%;
-    --input: 220 18% 90%;
+    --input: 220 12% 52%;
     --ring: 158 64% 25%;
 
     --radius: 0.85rem;
@@ -141,7 +141,7 @@
 
     --border: 220 22% 20%;
     --border-strong: 220 22% 28%;
-    --input: 220 22% 20%;
+    --input: 220 12% 54%;
     --ring: 158 50% 44%;
 
     --sidebar-background: 220 32% 8%;
@@ -199,19 +199,36 @@
 }
 
 @layer components {
+  /* The store identity shares this row on tablets. Size the shortcuts
+     against the remaining space and keep whole labels ahead of icons. */
+  .counter-nav { container: counter-nav / inline-size; }
+  @container counter-nav (width < 26rem) {
+    .counter-nav > a svg { display: none; }
+  }
+  @container counter-nav (width < 16rem) {
+    .counter-nav > button svg { display: none; }
+  }
+  @container counter-nav (width < 14rem) {
+    .counter-nav > :is(a, button) { font-size: .875rem; }
+  }
+
+  /* Opt in for sections that don't already own their vertical spacing. */
+  .page-grid {
+    @apply grid min-w-0 grid-cols-1 content-start gap-4 sm:gap-6;
+  }
+  .page-grid > .page-heading { margin-block-end: 0; }
+
   /* ---------- Surfaces ---------- */
-  .card-surface {
-    @apply bg-card text-card-foreground rounded-2xl border shadow-[var(--shadow-xs)];
+  .card-surface,
+  .surface-panel {
+    @apply min-w-0 rounded-xl border bg-card text-card-foreground;
   }
   .card-elevated {
-    @apply bg-card text-card-foreground rounded-2xl border shadow-[var(--shadow-md)];
-  }
-  .surface-panel {
-    @apply rounded-2xl border bg-card shadow-[var(--shadow-xs)];
+    @apply bg-card text-card-foreground rounded-xl shadow-[var(--shadow-md)];
   }
   .surface-soft {
     background-color: hsl(var(--surface-soft));
-    @apply rounded-2xl border;
+    @apply rounded-xl;
   }
   .surface-selected {
     background-color: hsl(var(--primary-soft));
@@ -238,24 +255,21 @@
 
   /* ---------- Interactive cards ---------- */
   .interactive-card {
-    @apply relative rounded-2xl border bg-card text-card-foreground shadow-[var(--shadow-xs)]
-           transition-colors duration-150;
+    @apply relative rounded-xl border bg-card text-card-foreground transition-colors duration-150;
   }
   .interactive-card:hover {
-    border-color: hsl(var(--primary) / 0.4);
-    box-shadow: var(--shadow-md);
+    border-color: hsl(var(--primary-text));
   }
   .interactive-card-selected {
     border-color: hsl(var(--primary-text));
-    box-shadow:
-      0 0 0 2px hsl(var(--primary) / 0.18),
-      var(--shadow-md);
+    background-color: hsl(var(--primary-soft));
   }
 
   /* ---------- Status pills ---------- */
   .status-pill {
-    @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full
-           text-xs font-semibold;
+    @apply inline-flex max-w-full items-center gap-1.5 px-2.5 py-0.5 rounded-md
+           text-sm font-semibold;
+    overflow-wrap: anywhere;
   }
   .status-pill-success { background-color: hsl(var(--success-soft)); color: hsl(var(--success)); }
   .status-pill-warning { background-color: hsl(var(--warning-soft)); color: hsl(var(--warning)); }
@@ -275,16 +289,29 @@
     @apply text-sm font-semibold text-muted-foreground;
   }
 
-  /* ---------- POS-specific ---------- */
-  /* Opt-in table polish */
-  .data-table { @apply w-full text-sm; }
-  .data-table thead tr { background-color: hsl(var(--surface-soft)); }
-  .data-table thead th {
-    @apply text-start font-semibold text-muted-foreground text-sm px-3 py-2.5;
+  /* Keep field geometry and state cues consistent across native and Radix controls. */
+  .form-control {
+    @apply w-full min-w-0 rounded-md border border-input bg-card px-3 py-2 text-base text-card-foreground
+           placeholder:text-muted-foreground transition-colors hover:border-muted-foreground
+           disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70;
   }
-  .data-table tbody tr { @apply border-t transition-colors; }
-  .data-table tbody tr:hover { background-color: hsl(var(--surface-soft) / 0.6); }
-  .data-table tbody td { @apply px-3 py-2.5 align-middle; }
+  .form-control[aria-invalid="true"] { @apply border-destructive; }
+  .form-control:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: -1px;
+  }
+  .form-control[aria-invalid="true"]:focus-visible { outline-color: hsl(var(--destructive)); }
+
+  /* Opt in on screen tables. Receipt tables own their print geometry. */
+  .data-table { @apply w-full text-start text-base tabular-nums; }
+  .data-table :where(th, td) {
+    @apply px-3 py-3 align-middle sm:px-4;
+    overflow-wrap: anywhere;
+  }
+  .data-table :where(th) { @apply text-start font-semibold; }
+  .data-table :where(thead) { @apply bg-muted text-sm text-muted-foreground; }
+  .data-table :where(tbody tr) { @apply border-t; }
+  .data-table :where(tbody tr:focus-within, tbody tr:hover) { @apply bg-muted/60; }
 }
 
 /* Hide scrollbar visually but keep scrolling */

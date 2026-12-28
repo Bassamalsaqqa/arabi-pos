@@ -9,6 +9,7 @@ use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\BranchAction;
 use App\Support\CatalogPayload;
+use App\Support\CostBasis;
 use App\Support\ModifierRules;
 use App\Support\Money;
 use App\Support\ProductCode;
@@ -26,6 +27,8 @@ use Illuminate\Validation\ValidationException;
 
 class ProductController extends Controller
 {
+    private const UNITS = ['piece', 'box', 'kg', 'liter'];
+
     public function index(Request $request, Store $store): JsonResponse
     {
         $query = $store->products()->with('modifierGroups:id');
@@ -71,7 +74,7 @@ class ProductController extends Controller
         $matches = $found->map(function (Product $product) use ($request) {
             $payload = CatalogPayload::product($product);
             if (! $request->user()->tokenCan('catalog.write')) {
-                unset($payload['cost'], $payload['recipe']);
+                unset($payload['cost'], $payload['costBasis'], $payload['recipe']);
             }
 
             return $payload;
@@ -122,14 +125,17 @@ class ProductController extends Controller
                 throw ValidationException::withMessages(['productIds' => ['Choose active products from this store.']]);
             }
             foreach ($products as $product) {
-                if (isset($data['expectedValues'])) {
-                    $current = match (true) {
-                        $operation === 'set_sold_out' => (bool) $product->sold_out,
-                        str_contains($operation, 'price') => Money::cents($product->price),
-                        default => $product->cost === null ? null : Money::cents($product->cost),
+                $cost = str_contains($operation, 'cost') ? CostBasis::snapshot($product) : null;
+                // A rounded legacy preview cannot authorize replacing a fractional cost.
+                if (isset($data['expectedValues']) || ($cost && $product->cost_basis_units !== null)) {
+                    $expected = $data['expectedValues'] ?? [];
+                    $seen = $expected[$product->id] ?? null;
+                    $matches = match (true) {
+                        $operation === 'set_sold_out' => $seen === (bool) $product->sold_out,
+                        $cost !== null => $cost->matchesPreview($seen),
+                        default => $seen === Money::cents($product->price),
                     };
-                    if (count($data['expectedValues']) !== count($data['productIds']) || ! array_key_exists($product->id, $data['expectedValues']) ||
-                        $data['expectedValues'][$product->id] !== $current) {
+                    if (! $matches || count($expected) !== count($data['productIds']) || ! array_key_exists($product->id, $expected)) {
                         throw ValidationException::withMessages(['expectedValues' => ['Review the latest product values.']]);
                     }
                 }
@@ -138,16 +144,23 @@ class ProductController extends Controller
 
                     continue;
                 }
-                $field = str_contains($operation, 'price') ? 'price' : 'cost';
+                $field = $cost ? 'cost' : 'price';
                 $value = Money::cents($data['value']);
                 if ($percent) {
                     if ($product->{$field} === null) {
                         throw ValidationException::withMessages(['cost' => ['Set missing costs before changing them by a percentage.']]);
                     }
-                    $value = Money::prorate(Money::cents($product->{$field}), 10000 + $value, 10000);
+                    if ($value === 0) {
+                        continue;
+                    }
+                    $value = $cost ? $cost->adjustedCents($value) : Money::prorate(Money::cents($product->price), 10000 + $value, 10000);
                 }
                 if ($value > Money::MAX_CENTS) {
                     throw ValidationException::withMessages(['value' => ['The resulting amount is too large.']]);
+                }
+                if ($cost) {
+                    // A manual cent result replaces the exact basis even when the displayed value is unchanged.
+                    $product->cost_basis_cents = $product->cost_basis_units = null;
                 }
                 $product->update([$field => Money::decimal($value)]);
             }
@@ -193,15 +206,33 @@ class ProductController extends Controller
         $product = DB::transaction(function () use ($store, $productId, $request): Product {
             Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $locked = $store->products()->whereKey($productId)->lockForUpdate()->firstOrFail();
+            if ($request->has('expectedSaleUnit') && $request->input('expectedSaleUnit') !== $locked->unit) {
+                // A lost response may leave an explicit change to this unit already applied.
+                if ($request->input('unit') === $locked->unit && in_array($request->input('expectedSaleUnit'), self::UNITS, true)) {
+                    $retry = $this->validated($request, $store, $locked);
+                    $locked->fill(CatalogPayload::attributes($retry));
+                    if ($this->unchanged($locked, $retry)) {
+                        return $locked->loadMissing('modifierGroups:id');
+                    }
+                }
+                throw ValidationException::withMessages(['expectedSaleUnit' => ['Review the current sale unit.']]);
+            }
             $data = $this->validated($request, $store, $locked);
             $this->assertRelations($store, $data);
             if (isset($data['stockQty']) && StockQuantity::units($data['stockQty']) !== StockQuantity::units($locked->stock_qty)) {
                 throw ValidationException::withMessages(['stockQty' => ['Adjust stock through a stock movement.']]);
             }
-            if (isset($data['unit']) && $data['unit'] !== $locked->unit &&
+            $unitChanged = isset($data['unit']) && $data['unit'] !== $locked->unit;
+            if ($unitChanged &&
                 ($locked->stock_qty != 0 || $locked->stockMovements()->exists() ||
                 DB::table('order_items')->join('orders', 'orders.id', '=', 'order_items.order_id')->where('orders.store_id', $store->id)->where('order_items.product_id', $locked->id)->exists())) {
                 throw ValidationException::withMessages(['unit' => ['A product with history must keep its unit.']]);
+            }
+            if ($unitChanged && ! isset($data['lowStockThreshold'])) {
+                if ($data['trackStock'] ?? $locked->track_stock) {
+                    throw ValidationException::withMessages(['lowStockThreshold' => ['Set the alert quantity for the new unit.']]);
+                }
+                $data['lowStockThreshold'] = 0;
             }
             if (isset($data['trackStock']) && ! $data['trackStock'] && $locked->stock_qty != 0) {
                 throw ValidationException::withMessages(['trackStock' => ['Resolve the stock balance before disabling tracking.']]);
@@ -209,7 +240,28 @@ class ProductController extends Controller
             if (($data['active'] ?? false) && ! $locked->active) {
                 $this->assertRelations($store, ['categoryId' => $data['categoryId'] ?? $locked->category_id]);
             }
-            $locked->update(CatalogPayload::attributes($data));
+            $current = CostBasis::snapshot($locked);
+            $replaceBasis = $unitChanged && $locked->cost_basis_units !== null;
+            $hasCost = array_key_exists('cost', $data);
+            $locked->fill(CatalogPayload::attributes($data));
+            if ($replaceBasis || $hasCost) {
+                // A legacy echo is safe only while the exact quantity still refers to the same unit.
+                $matches = $hasCost && ($request->has('expectedCost')
+                    ? $current->matchesPreview($request->input('expectedCost'))
+                    : ! $replaceBasis && ! $locked->isDirty('cost'));
+                if (! $matches) {
+                    // An already applied PATCH is safe to retry only if it would write nothing.
+                    if ($this->unchanged($locked, $data)) {
+                        return $locked->loadMissing('modifierGroups:id');
+                    }
+                    throw ValidationException::withMessages(['expectedCost' => ['Review the latest product cost.']]);
+                }
+                if ($replaceBasis) {
+                    // Even the same number of cents is a new price per new unit.
+                    $locked->cost_basis_cents = $locked->cost_basis_units = null;
+                }
+            }
+            $locked->save();
             if (array_key_exists('modifierGroupIds', $data)) {
                 $locked->modifierGroups()->sync($data['modifierGroupIds']);
             }
@@ -218,6 +270,14 @@ class ProductController extends Controller
         }, 3);
 
         return response()->json(['data' => CatalogPayload::product($product)]);
+    }
+
+    private function unchanged(Product $product, array $data): bool
+    {
+        return $product->isClean() && $product->cost_basis_units === null &&
+            (! isset($data['stockQty']) || StockQuantity::units($data['stockQty']) === StockQuantity::units($product->stock_qty)) &&
+            (! isset($data['modifierGroupIds']) || collect($data['modifierGroupIds'])->sort()->values()->all() ===
+                $product->modifierGroups->pluck('id')->sort()->values()->all());
     }
 
     public function duplicate(Request $request, Store $store, string $productId): JsonResponse
@@ -290,7 +350,8 @@ class ProductController extends Controller
         $costs = TransferCosts::forHistory($store, $product, $movements);
 
         return response()->json(['data' => $movements->map(fn ($row) => CatalogPayload::stockMovement($row)
-            + (array_key_exists($row->id, $costs) ? ['unitCostSnapshot' => $costs[$row->id]] : []))->values()]);
+            + (array_key_exists($row->id, $costs) ? ['unitCostSnapshot' => $costs[$row->id],
+                ...($row->cost_basis_units ? ['costRounded' => true] : [])] : []))->values()]);
     }
 
     public function adjustStock(
@@ -352,7 +413,7 @@ class ProductController extends Controller
             'modifierGroupIds' => ['sometimes', 'array'], 'modifierGroupIds.*' => ['string', 'ulid', 'distinct'],
             'trackStock' => ['sometimes', 'boolean'], 'stockQty' => ['sometimes', 'numeric', Money::QUANTITY],
             'lowStockThreshold' => ['sometimes', 'numeric', Money::QUANTITY, 'min:0'],
-            'unit' => ['sometimes', Rule::in(['piece', 'box', 'kg', 'liter'])],
+            'unit' => ['sometimes', Rule::in(self::UNITS)],
             'productType' => ['sometimes', Rule::in(['retail_item', 'prepared_item', 'service'])],
             'recipe' => ['nullable', 'array'],
         ]);

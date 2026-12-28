@@ -9,7 +9,7 @@ function ls(): Storage | null {
   return typeof window !== "undefined" ? window.localStorage : null;
 }
 
-function abilitiesFor(role: User["role"]): string[] {
+export function abilitiesFor(role: User["role"]): string[] {
   switch (role) {
     case "owner": return ["*"];
     case "manager": return ["pos.sell", "pos.discount", "pos.refund", "pos.void", "inventory.read", "inventory.adjust", "catalog.write", "expenses.write", "bills.pay", "reports.read"];

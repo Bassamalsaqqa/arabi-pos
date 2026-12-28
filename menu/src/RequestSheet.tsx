@@ -5,11 +5,12 @@ import { cappedWhatsAppUrl, localizedName } from "./menuUtils";
 import { menuApi, MenuUnavailable } from "./menuApi";
 import { Sheet, Stepper } from "./Picker";
 
-type Problem = "offline" | "unavailable" | "closed" | "changed" | "items" | "long" | "copy" | "mode";
+export type CheckFailure = "offline" | "unavailable";
+type Problem = "closed" | "changed" | "items" | "long" | "copy" | "mode";
 
 const blocksRequest = (line: Line) => line.issue && line.issue !== "price";
 
-const warnings: Record<Problem, [string, string]> = {
+const warnings: Record<Problem | CheckFailure, [string, string]> = {
   offline: ["تعذّر تحديث الطلب. تحقّق من الاتصال وأعد المحاولة.", "Check your connection and try again."],
   unavailable: ["القائمة غير متاحة الآن. احتفظنا بطلبك هنا.", "This menu is unavailable right now. Your request is still here."],
   closed: ["المتجر مغلق الآن. أعد المحاولة عند فتحه.", "The store is closed now. Try again when it opens."],
@@ -20,8 +21,9 @@ const warnings: Record<Problem, [string, string]> = {
   mode: ["تغيّرت طريقة الاستلام. راجع اختيارك أولًا.", "The service changed. Review the selected method."],
 };
 
-export function RequestSheet({ menu, mode, table, lines, update, refresh, language, close }: {
+export function RequestSheet({ menu, mode, table, lines, update, refresh, checkFailure, onCheckFailure, language, close }: {
   menu: Menu; mode: Service; table?: string; lines: Line[]; update: (lines: Line[]) => void;
+  checkFailure?: CheckFailure; onCheckFailure: (failure: CheckFailure) => void;
   refresh: (fresh: Menu, selected: Service) => void; language: Language; close: () => void;
 }) {
   const { ar, locale, money } = language;
@@ -32,7 +34,7 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, langua
   const working = useRef(false);
   const requestText = useRef<HTMLTextAreaElement>(null);
   const blockedItems = lines.some(blocksRequest);
-  const warning = problem ?? (!menu.availability.isOpen ? "closed" : blockedItems ? "items" : undefined);
+  const warning = checkFailure ?? problem ?? (!menu.availability.isOpen ? "closed" : blockedItems ? "items" : undefined);
   const checkOnly = blockedItems || warning === "closed" || warning === "items" || warning === "offline" || warning === "unavailable";
   const primary = checkOnly ? "check" : problem === "copy" ? "select" : manual ? "copy" : "whatsapp";
 
@@ -47,7 +49,7 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, langua
 
   const edit = (line: Line, quantity: number) => {
     if (working.current) return;
-    if (problem !== "unavailable" && problem !== "offline") warn(undefined);
+    warn(undefined);
     showManual("");
     setCopied(false);
     const next = quantity === 0 ? lines.filter(row => row.id !== line.id)
@@ -96,7 +98,7 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, langua
       if (action === "whatsapp") window.location.assign(url);
     } catch (error) {
       showManual("");
-      warn(error instanceof MenuUnavailable ? "unavailable" : "offline");
+      onCheckFailure(error instanceof MenuUnavailable ? "unavailable" : "offline");
     } finally {
       window.clearTimeout(timeout);
       working.current = false;
@@ -131,12 +133,12 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, langua
       <bdi dir="ltr">+{menu.whatsappNumber}</bdi>
       <textarea ref={requestText} aria-label={ar ? "نص الطلب" : "Request text"} readOnly rows={6} value={manual} onFocus={event => event.currentTarget.select()} />
     </label>}
-    <fieldset disabled={busy} className="lines">
+    <fieldset disabled={busy} className="lines" aria-label={ar ? "أصناف الطلب" : "Requested items"}>
       {lines.map(line => {
         const name = localizedName(line.product, locale);
         return <article key={line.id}>
           <div className="price-line">
-            <strong>{name} {unitLabel(line.product, locale)}</strong>
+            <strong><bdi>{name}</bdi> {unitLabel(line.product, locale)}</strong>
             <bdi>{line.issue === "price" && line.previous !== undefined && <del>{money(line.previous)}</del>} {money(amount(line))}</bdi>
           </div>
           {!!line.choices.length && <p>{line.choices.map(choice => localizedName(choice, locale)).join(ar ? "، " : ", ")}</p>}

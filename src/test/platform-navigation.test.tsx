@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatDate, I18nProvider } from "@/i18n/I18nProvider";
+import { AdminPlansContext } from "@/features/admin/adminPlansContext";
 import AdminDashboardPage from "@/features/admin/AdminDashboardPage";
 import AdminOverviewPage from "@/features/admin/AdminOverviewPage";
 import AdminPlansPage from "@/features/admin/AdminPlansPage";
@@ -23,7 +24,9 @@ function mount(path: "tenants" | "plans" | "overview", locale: "en" | "ar") {
   const Page = { tenants: AdminDashboardPage, plans: AdminPlansPage, overview: AdminOverviewPage }[path];
   render(<MemoryRouter initialEntries={[path === "overview" ? "/admin" : "/admin/" + path]}>
     <I18nProvider><QueryClientProvider client={client}>
-      <Page />
+      <AdminPlansContext.Provider value={{ canManagePlans: true, deny: vi.fn(), keep: vi.fn() }}>
+        <Page />
+      </AdminPlansContext.Provider>
     </QueryClientProvider></I18nProvider>
   </MemoryRouter>);
   return within(screen.getByRole("main"));

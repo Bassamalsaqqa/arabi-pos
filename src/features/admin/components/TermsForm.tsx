@@ -83,12 +83,12 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
   const valid = (save.interrupted || (payload && common.reason && !stale)) && !save.isPending;
   const blocked = save.isPending || save.interrupted || stale;
   const action = operation === "renew" && (!sub || sub.status === "trialing") ? "activate" : operation;
-  return <form data-testid="terms-preview" className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(19rem,1fr)]"
+  return <form data-testid="terms-preview" className="platform-split"
     onSubmit={e => { e.preventDefault(); if (valid) save.mutate(); }}>
-    <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+    <section className="min-w-0 space-y-4 surface-panel p-4 sm:p-6">
       <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{text(action)} · <bdi>{name(tenant)}</bdi></h2>
       {!blockedSwitch && <p className="text-sm">{text(messages[operation])}</p>}
-      <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2" disabled={blocked}>
+      <fieldset className="grid min-w-0 gap-4 sm:grid-cols-2" disabled={blocked}>
         {choosing && <>
           <Choice label={text("plan")} id="termsPlan" required value={planId} onChange={e => setPlan(e.target.value)}>
             <option value="" disabled>{text("plan")}</option>
@@ -113,7 +113,7 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
           </div>
         </>}
       </fieldset>
-      <dl className="border-y py-2">
+      <dl>
         <Pair label={text("existing")}>{sub ? name(existing) + " · " + text(sub.status === "suspended" ? "paused" : sub.status) : text("noSubscription")}</Pair>
         {sub && <>
           <Pair label={text("rate")}>{sub.billingInterval && sub.currency === "ILS" && sub.rate != null
@@ -152,10 +152,10 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
     </section>
     <div className="min-w-0 space-y-4">
       {choosing && plan && <Usage tenant={tenant} plan={plan} />}
-      <div className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+      <div className="space-y-4 surface-panel p-4 sm:p-6">
         {choosing && plan && existing?.active && existing.capabilities.onlineMenu && !plan.capabilities.onlineMenu &&
           <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
-        {needsRenewal && <div role="alert" className="space-y-3 text-sm font-medium">
+        {needsRenewal && <div role="alert" className="space-y-4 text-sm font-medium">
           <p>{text(retiredWindow ? "retiredRenewal" : "manualStop")}</p>
           <Button type="button" disabled={blocked} onClick={renew}>{text("renew")}</Button>
         </div>}

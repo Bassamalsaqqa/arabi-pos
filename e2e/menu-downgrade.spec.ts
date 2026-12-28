@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { platform } from "./platform";
-import { base, shop, visit } from "./shop";
+import { base, menu as menuOrigin, shop, visit } from "./shop";
 
 async function evidence(page: Page, name: string) {
   if (process.env.POS_EVIDENCE_DIR) {
@@ -53,7 +53,7 @@ for (const locale of ["ar", "en"] as const) {
       });
       await visitor.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
       await visitor.setViewportSize({ width: 360, height: 740 });
-      await visitor.goto("http://127.0.0.1:4174/" + slug);
+      await visitor.goto(menuOrigin + "/" + slug);
       const name = ar ? "شاي بالميرمية" : "Sage tea";
       await visitor.getByRole("button", { name: new RegExp(name) }).click();
       await expect(visitor.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
@@ -108,7 +108,17 @@ for (const locale of ["ar", "en"] as const) {
       const recheck = basket.getByRole("button", { name: ar ? "تحقّق من التوفر مجددًا" : "Check availability again" });
       await expect(send.or(copy)).toHaveCount(0);
       await expect(recheck).toBeEnabled();
+      const header = visitor.locator("header .open");
+      const unknown = ar ? "التوفر غير مؤكّد" : "Availability unconfirmed";
+      await expect(header).toContainText(unknown);
+      await expect(header).not.toContainText(ar ? "نستقبل الطلبات" : "Open for requests");
       await evidence(visitor, "blocked-" + locale);
+      await visitor.keyboard.press("Escape");
+      await expect(basket).toHaveCount(0);
+      await expect(header).toContainText(unknown);
+      await visitor.getByRole("button", { name: ar ? /مراجعة الطلب/ : /Review request/ }).click();
+      await expect(recheck).toBeEnabled();
+      await expect(send.or(copy)).toHaveCount(0);
       expect(handoffs).toEqual([]);
 
       // The editor also predates the change. A rejected pause must not unpublish the saved menu.
@@ -142,6 +152,7 @@ for (const locale of ["ar", "en"] as const) {
       const retry = check();
       await recheck.press("Enter");
       expect((await retry).status()).toBe(200);
+      await expect(header).toContainText(ar ? "نستقبل الطلبات" : "Open for requests");
       await expect(send).toBeEnabled();
       await expect(basket.getByRole("textbox")).toHaveCount(0);
       expect(handoffs).toEqual([]);

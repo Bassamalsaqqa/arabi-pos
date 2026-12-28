@@ -14,6 +14,7 @@ import { RefundDialog } from "@/features/pos/components/RefundDialog";
 import { createClientId } from "@/utils/runtime";
 import { returnDestinations } from "@/utils/cardReturns";
 import { useLedger } from "@/hooks/useLedger";
+import { useMerchantSession } from "@/hooks/useMerchantSession";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -50,7 +51,8 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const { abilities, user, register } = useAuth();
+  const { abilities, user, register, selectedStore } = useAuth();
+  const currentSession = useMerchantSession();
   const expectedRegisterId = register?.id ?? null;
   const money = useMoney();
   const client = useQueryClient();
@@ -65,10 +67,10 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const [error, setError] = useState("");
   const forVoid = selection.kind === "void";
   const receipt = useQuery({
-    queryKey: ["receipt", selection.id, forVoid], queryFn: () => api.orders.getById(selection.id, forVoid),
+    queryKey: ["receipt", selection.id, forVoid, selectedStore?.id], queryFn: () => api.orders.getById(selection.id, forVoid),
     staleTime: 0, retry: false, refetchOnWindowFocus: false,
   });
-  const order = receipt.data;
+  const order = receipt.data?.id === selection.id && receipt.data.storeId === selectedStore?.id ? receipt.data : undefined;
   const reversal = order && !refund && selection.kind !== "copy";
   const tender = useTenderWriter(reversal ? order.id : undefined);
   const access = tender.ready;
@@ -80,6 +82,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     return () => window.removeEventListener("pagehide", release);
   }, []);
   const checkpoint = (command: Post) => {
+    if (!currentSession()) return false;
     const record = order && reversalRecord(order, command);
     return !!record && tender.checkpoint(record);
   };
@@ -96,15 +99,20 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const submit = useMutation({
     gcTime: 0, networkMode: "always",
     mutationFn: async (command: Post) => {
+      if (!currentSession()) throw new Error("Session changed");
       const record = order && reversalRecord(order, command);
       const idempotencyKey = record ? (tender.submit(record) ?? demoKey) : undefined;
       if (network.status === "offline") await network.retry();
+      // The saved key and any approval belong to the login that reviewed the receipt.
+      if (!currentSession()) throw new Error("Session changed");
       const options = { ...command.proof, idempotencyKey, approvalToken: command.approvalToken };
       return command.action === "pos.refund"
         ? api.orders.refund({ ...command.input, ...options })
         : api.orders.voidCompleted({ ...command.input, ...options });
     },
     onSuccess: (document, command) => {
+      // A late response belongs to recovery once this workflow loses ownership.
+      if (!currentSession()) return;
       tender.finish();
       setUnconfirmedPost(undefined);
       void ledger.refresh();
@@ -118,27 +126,35 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       }
     },
     onError: (cause, command) => {
+      if (!currentSession()) return;
       const rejected = cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408;
       // A fresh validation refusal is safe to correct. A lost reply, a prior
       // terminal payout or any later retry must survive until reconciled.
-      if (!unconfirmedPost && cause instanceof ApiError && cause.status === 422
-        && !cause.fields?.idempotencyKey && !cause.fields?.reconciled && !cause.fields?.competingVoid) tender.rejectReversal();
-      setUnconfirmedPost(runtimeConfig.apiMode === "remote" && !rejected ? command : undefined);
+      const freshRefusal = !unconfirmedPost && cause instanceof ApiError && cause.status === 422
+        && !cause.fields?.idempotencyKey && !cause.fields?.reconciled && !cause.fields?.competingVoid;
+      if (freshRefusal) tender.rejectReversal();
+      // A refusal on retry says nothing about whether the original post reached the drawer.
+      if (!unconfirmedPost && runtimeConfig.apiMode === "remote" && !rejected) setUnconfirmedPost(command);
       if (cause instanceof ApiError && cause.fields?.restock) {
         if (command.proof?.terminalConfirmed || unconfirmedPost) setError(t("cardReturn.elsewhere"));
         else reviewStock(command);
-      } else if (cause instanceof ApiError && cause.status === 422 && command.action === "pos.refund" && !cause.fields?.approval) {
+      } else if (!unconfirmedPost && cause instanceof ApiError && cause.status === 422 && command.action === "pos.refund" && !cause.fields?.approval) {
+        // A rejected cash quote needs a new review. Never abandon a card reservation or a retry.
+        if (freshRefusal && !command.proof?.terminalConfirmed && !command.input.terminalConfirmed
+          && !command.quote.payments.some(part => part.method === "card")) setApproval(undefined);
         setError(t("orders.returnChange"));
         void client.invalidateQueries({ queryKey: ["orders"] });
       } else setError(ledger.explain(cause));
     },
   });
   const reserve = async (command: Reversal, token?: string) => {
-    if (!order || !access || released) throw new Error("Receipt unavailable");
+    if (!currentSession() || !order || !access || released) throw new Error("Receipt unavailable");
     const draft = reversalRecord(order, command);
     if (!draft || (draft.kind !== "refund" && draft.kind !== "void")) throw new Error("Missing payout");
     if (network.status === "offline") await network.retry();
+    if (!currentSession()) throw new Error("Session changed");
     const claim = await api.orders.reserveCardReturn(order.id, draft.kind, draft.body, tender.key ?? demoKey, token);
+    if (!currentSession()) throw new Error("Session changed");
     void client.invalidateQueries({ queryKey: ["session", "card-returns"] });
     const expected = command.action === "pos.refund" ? command.quote.cardDestinations : order.cardDestinations;
     const sum = (method: string) => draft.parts.reduce((total, p) => total + (p.method === method ? Math.round(p.amount * 100) : 0), 0);
@@ -156,14 +172,15 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const direct = useMutation({
     networkMode: "always", gcTime: 0,
     mutationFn: (command: Reversal) => reserve(command),
-    onSuccess: (_, command) => setApproval(command),
+    onSuccess: (_, command) => { if (currentSession()) setApproval(command); },
     onError: (cause, command) => {
+      if (!currentSession()) return;
       if (cause instanceof ApiError && cause.fields?.restock) reviewStock(command);
       else setError(t(cause instanceof ApiError && cause.fields?.cardReturn ? "cardReturn.elsewhere" : "approval.cannotVerify"));
     },
   });
   const request = (command: Reversal) => {
-    if (submit.isPending || direct.isPending || !order) return;
+    if (submit.isPending || direct.isPending || !order || !currentSession()) return;
     setError("");
     submit.reset();
     const parts = command.action === "pos.refund" ? command.quote.payments : order.payments;
@@ -212,10 +229,12 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       <Button onClick={close}>{t("common.close")}</Button></DialogContent>
     </Dialog>;
   }
-  if (!order || (!approval && ((reversal && !access) || receipt.isFetching || receipt.isError))) {
+  const checkingReceipt = receipt.fetchStatus !== "idle" || receipt.isError;
+  const editingRefund = selection.kind === "refund" && !refund && access;
+  if (!order || (!approval && ((reversal && !access) || (!editingRefund && checkingReceipt)))) {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent><DialogHeader><DialogTitle>{t("history.detail")}</DialogTitle></DialogHeader>
-        <QueryState query={{ isError: receipt.isError || receipt.data === null, refetch: receipt.refetch }} />
+        <QueryState query={{ isError: receipt.isError || (!order && receipt.fetchStatus === "idle"), refetch: receipt.refetch }} />
       </DialogContent>
     </Dialog>;
   }
@@ -227,7 +246,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   return <>
     {!direct.data && (selection.kind === "refund"
       ? <RefundDialog open order={order} sessionId={sessionId} cashierId={user?.id} onClose={close}
-        managerRequired={managerRequired}
+        managerRequired={managerRequired} receiptCheck={checkingReceipt ? receipt : undefined}
         onSubmit={(input, quote) => request({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })} submitting={busy} failure={error} />
       : <Dialog open onOpenChange={open => !open && close()}>
         <DialogContent className="gap-3">
@@ -235,19 +254,19 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
             <DialogTitle>{t("orders.void.title")} · <bdi>{order.receiptNumber}</bdi></DialogTitle>
             <DialogDescription>{t("history.voidConfirm")}</DialogDescription>
           </DialogHeader>
-          <div className="flex items-center justify-between gap-2 font-bold">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
             {t("history.amount")} <bdi className="num text-xl">{money(order.total)}</bdi>
           </div>
-          <dl className="divide-y rounded-lg border px-3 text-sm">
+          <dl className="divide-y border-y [overflow-wrap:anywhere]">
             {order.customerLabel && <div className="flex flex-wrap items-center justify-between gap-2 py-2">
               <dt>{t("orders.refundDialog.creditCustomer")}</dt>
               <dd className="break-words"><bdi>{receiptCustomer(order.customerLabel)}</bdi></dd>
             </div>}
-            {order.payments.map(part => <div key={part.id} className="flex items-start justify-between gap-2 py-2">
+            {order.payments.map(part => <div key={part.id} className="flex flex-wrap items-start justify-between gap-x-2 py-2">
               <dt className="min-w-0">{t(`receipt.method.${part.method}`)}
                 {part.terminalReference && <bdi className="block break-words text-muted-foreground">{part.terminalReference}</bdi>}
               </dt>
-              <dd className="num shrink-0 font-semibold"><bdi>{money(part.amount)}</bdi></dd>
+              <dd className="num ms-auto font-semibold"><bdi>{money(part.amount)}</bdi></dd>
             </div>)}
           </dl>
           <label className="space-y-2 text-sm font-medium">
@@ -265,7 +284,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
         </DialogContent>
       </Dialog>)}
     {approval && <ReversalApproval command={approval} order={order} busy={busy} error={error}
-      reservationKey={tender.key ?? demoKey} released={released || !access}
+      currentSession={currentSession} reservationKey={tender.key ?? demoKey} released={released || !access}
       direct={direct.data} onReserve={token => reserve(approval, token)}
       invalidGrant={submit.error instanceof ApiError && submit.error.fields?.approval ? submit.variables?.approvalToken : undefined}
       onChanged={() => {

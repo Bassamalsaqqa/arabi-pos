@@ -68,19 +68,19 @@ export function UserDialog({ person, onClose, onSaved }: {
           ? <DialogDescription>{t("team.account", { n: person.branchCount! })} {locked && t("team.limited")}</DialogDescription>
           : !person && <DialogDescription>{t("team.signIn")}</DialogDescription>}
       </DialogHeader>
-      {review ? <div className="grid gap-3 text-sm">
+      {review ? <div className="grid gap-4">
         {changingRole && (scopeMatches ? <div className="[overflow-wrap:anywhere]">
           <p>{t("team.company")} · <bdi>{catalogName(tenant, locale)}</bdi></p>
           <p>{t("team.branch")} · <bdi>{catalogName(selectedStore, locale)}</bdi></p>
         </div> : <p role="alert" className="text-destructive">{t("team.roleScope")}</p>)}
-        {(!person || patch.role) && <div className="space-y-2 border-y py-3">
+        {(!person || patch.role) && <div className="space-y-2 rounded-lg bg-muted p-4">
           <span className="font-semibold">{person ? t("team.roleChange", { previous: t(`users.role.${person.role}`), next: t(`users.role.${role}`) }) : t("users.role.owner")}</span>
           <p>{t(access)}</p>
           {person && active && <p>{t("team.roleNotice")}</p>}
         </div>}
         {patch.active !== undefined && <p>{t(active ? "team.enableNotice" : "team.disableNotice")}</p>}
         {removePin && <p>{t("team.pinNotice")}</p>}
-        {changingRole && scopeMatches && <div className="grid min-w-0 gap-1">
+        {changingRole && scopeMatches && <div className="grid min-w-0 gap-1.5">
           <label htmlFor="role-reason">{t("team.roleReason")}</label>
           <Input id="role-reason" dir="auto" autoFocus required maxLength={500} disabled={save.locked}
             value={reason} autoComplete="off" aria-describedby="role-reason-hint" aria-invalid={reasonError || (!!reason && !explanation)}
@@ -90,25 +90,25 @@ export function UserDialog({ person, onClose, onSaved }: {
             {t("team.roleReasonHint")}
           </p>
         </div>}
-      </div> : <fieldset disabled={save.locked} className="grid min-w-0 gap-3 text-sm">
-        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-          <label className="grid min-w-0 gap-1">{t("common.name")}
+      </div> : <fieldset disabled={save.locked} className="grid min-w-0 gap-4">
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <label className="grid min-w-0 gap-1.5">{t("common.name")}
             <Input autoFocus required disabled={locked} dir="auto" value={name} autoComplete="off" maxLength={120} onChange={e => setName(e.target.value)} />
           </label>
-          <label className="grid min-w-0 gap-1">{t("login.username")}
-            <Input required disabled={locked} value={username} maxLength={80} autoComplete="off" autoCapitalize="none"
+          <label className="grid min-w-0 gap-1.5">{t("login.username")}
+            <Input required disabled={locked} value={username} maxLength={80} autoComplete="off" autoCapitalize="none" spellCheck={false}
               dir="auto" onChange={e => setUsername(e.target.value)} />
           </label>
         </div>
-        {!person && <div className="grid min-w-0 gap-1">
+        {!person && <div className="grid min-w-0 gap-1.5">
           <label htmlFor="member-password">{t("login.password")}</label>
           <Input id="member-password" type="password" required dir="ltr" minLength={minimum} autoComplete="new-password" maxLength={255}
             aria-invalid={shortPassword} aria-describedby={shortPassword ? "member-password-hint" : undefined}
             value={password} onChange={e => setPassword(e.target.value)} />
           {shortPassword && <p id="member-password-hint" role={passwordError ? "alert" : "status"} className="text-destructive">{t("team.passwordLength", { n: minimum })}</p>}
         </div>}
-        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-          <div className="grid min-w-0 content-start gap-1">
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <div className="grid min-w-0 content-start gap-1.5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
               <label htmlFor="member-pin">{t("staff.pin")}</label>
               {!person?.pinConfigured && <span className="text-muted-foreground">{t("common.optional")}</span>}
@@ -116,22 +116,22 @@ export function UserDialog({ person, onClose, onSaved }: {
             <Input id="member-pin" type="password" inputMode="numeric" autoComplete="new-password" value={pin} dir="ltr"
               aria-invalid={invalidPin} aria-describedby={removePin ? undefined : "member-pin-hint"} disabled={removePin}
               onChange={e => setPin(toWesternDigits(e.target.value))} />
-            {!removePin && <p id="member-pin-hint" role={invalidPin ? "alert" : undefined} className={invalidPin ? "text-destructive" : "text-muted-foreground"}>
+            {!removePin && <p id="member-pin-hint" role={invalidPin ? "alert" : undefined} className={invalidPin ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
               {t(person?.pinConfigured && !pin ? "staff.pinKeep" : "staff.pinLength")}
             </p>}
             {person?.pinConfigured && <label className="flex min-h-11 items-center gap-2">
               <input type="checkbox" className="size-5 accent-primary" checked={removePin} onChange={e => { setRemovePin(e.target.checked); setPin(""); }} />
               {t("team.pinRemove")}</label>}
           </div>
-          <div className="grid min-w-0 content-start gap-1">
+          <div className="grid min-w-0 content-start gap-1.5">
             <label htmlFor="member-role">{t("users.role")}</label>
             <NativeSelect id="member-role" aria-describedby="member-role-hint" value={role} onChange={e => { setRole(e.target.value as UserRole); setReason(""); }}>
               {ROLES.map(value => <option value={value} key={value}>{t(`users.role.${value}`)}</option>)}
             </NativeSelect>
-            <p id="member-role-hint" className="text-muted-foreground">{t(access)}</p>
+            <p id="member-role-hint" className="text-sm text-muted-foreground">{t(access)}</p>
           </div>
         </div>
-        <label className="flex min-h-11 items-center justify-between gap-2 border-t pt-2">
+        <label className="flex min-h-11 items-center justify-between gap-2 cursor-pointer">
           {t("team.login")}
           <Switch checked={active} disabled={locked || (!!person && user?.id === person.id) || save.locked} onCheckedChange={setActive} />
         </label>

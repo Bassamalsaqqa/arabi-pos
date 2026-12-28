@@ -10,10 +10,11 @@ use Illuminate\Support\Facades\DB;
 
 final class TransferCosts
 {
-    public static function snapshot(?float $cost): array
+    public static function snapshot(Product $product): array
     {
         // The original decimal is NOT NULL. Only the pair represents the saved value.
-        return ['unit_cost_snapshot' => $cost ?? 0, 'unit_cost_known' => $cost !== null];
+        return ['unit_cost_snapshot' => $product->cost ?? 0, 'unit_cost_known' => $product->cost !== null,
+            ...CostBasis::snapshot($product)->columns()];
     }
 
     /** @return array<string, float|null> Source snapshot by transfer item ID. */
@@ -50,7 +51,7 @@ final class TransferCosts
                 continue;
             }
             $costs[$row->id] = $row->unit_cost_snapshot;
-            if ($row->reason === 'transfer_out' || $row->unit_cost_snapshot !== 0.0) {
+            if ($row->reason === 'transfer_out' || $row->unit_cost_snapshot !== 0.0 || $row->cost_basis_units !== null) {
                 continue;
             }
             // A receipt or return posted before the fix may have copied a placeholder zero.
@@ -98,7 +99,7 @@ final class TransferCosts
             ->where(fn ($q) => $q->where('t.source_store_id', $store->id)->orWhere('t.destination_store_id', $store->id))
             ->where('m.reference_type', 'inventory_transfer')->where('m.reason', 'transfer_out')
             ->whereColumn('m.store_id', 't.source_store_id')->whereColumn('m.product_id', 'i.source_product_id')
-            ->where('i.sent_quantity', '>', 0)->where('i.unit_cost_snapshot', 0)
+            ->where('i.sent_quantity', '>', 0)->where('i.unit_cost_snapshot', 0)->whereNull('i.cost_basis_units')
             ->where(fn ($q) => $q->whereNull('i.unit_cost_known')->orWhere('i.unit_cost_known', true))
             ->groupBy('i.id')
             ->havingRaw('COUNT(*) = 1 AND MAX(m.unit_cost_snapshot) = 0 AND MAX(m.delta) = -MAX(i.sent_quantity)');

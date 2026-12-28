@@ -1,7 +1,8 @@
 import type { PurchaseBillInput, PurchaseOrder, PurchaseOrderDraftInput, PurchaseOrderStatus, PurchaseReceiptInput, PurchaseReceiptItem, SupplierBill, SupplierReturnInput } from "@/types";
-import { prorate } from "@/features/pos/utils/refundPreview";
+import { ApiError } from "@/services/http";
+import { receiptCost } from "./costs.mock";
 import { fitsUnit, readMoney } from "@/utils/numbers";
-import { lineAmount, minor, outstanding, qtyUnits, receiptAmounts, returnCents } from "@/utils/purchases";
+import { changedEstimates, draftNeedsQuote, lineAmount, minor, outstanding, qtyUnits, receiptAmounts, returnCents } from "@/utils/purchases";
 import { products, purchaseOrders, supplierBills, suppliers } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 import { creditReturn } from "./supplierBills";
@@ -36,12 +37,18 @@ function productFor(id: string, unit?: string) {
   return product;
 }
 
+function requireQuote() {
+  const message = "Enter the supplier unit cost before discount.";
+  throw new ApiError(422, "validation_failed", message, { supplierCost: [message] });
+}
+
 function draft(data: PurchaseOrderDraftInput, existing?: PurchaseOrder): PurchaseOrder {
   const storeId = getCurrentStoreId();
   const supplier = suppliers.find(s => s.id === data.supplierId && s.storeId === storeId);
   check(supplier && data.items.length && new Set(data.items.map(row => row.productId)).size === data.items.length);
   const items = data.items.map(row => {
     const product = productFor(row.productId);
+    if (draftNeedsQuote(product, row.unitCost) && row.supplierCostEntered !== true) requireQuote();
     check(row.quantity > 0 && fitsUnit(row.quantity, product.unit) && readMoney(String(row.unitCost)) != null);
     return { id: uid("poi"), productId: product.id, productName: product.name, productNameAr: product.nameAr, sku: product.sku, barcode: product.barcode,
       unit: product.unit ?? "piece", orderedQuantity: row.quantity, acceptedQuantity: 0, damagedQuantity: 0,
@@ -54,11 +61,16 @@ function draft(data: PurchaseOrderDraftInput, existing?: PurchaseOrder): Purchas
     note: data.note, estimatedTotal: total / 100, createdAt: existing?.createdAt ?? now(), items, receipts: [], returns: [] };
 }
 
-function transition(id: string, revision: number, status: PurchaseOrderStatus, from: PurchaseOrderStatus[], reason?: string) {
+function transition(id: string, revision: number, status: PurchaseOrderStatus, from: PurchaseOrderStatus[], reason?: string, reviewedItemIds?: string[]) {
   const order = get(id);
   if (order.status === status && order.closeReason === reason) return show(order);
   check(order.revision === revision && from.includes(order.status) && (status !== "closed" || reason?.trim()));
-  if (status === "sent") order.sentAt = now();
+  if (status === "sent") {
+    for (const item of order.items) {
+      if (draftNeedsQuote(productFor(item.productId), item.estimatedUnitCost) && !reviewedItemIds?.includes(item.id)) requireQuote();
+    }
+    order.sentAt = now();
+  }
   order.closeReason = reason;
   order.status = status;
   order.revision++;
@@ -71,6 +83,7 @@ function receive(id: string, data: PurchaseReceiptInput) {
   const receiptId = uid("pr");
   const discountAmount = data.discountAmount ?? 0;
   check(data.items.length && new Set(data.items.map(row => row.itemId)).size === data.items.length && readMoney(String(discountAmount)) != null);
+  const changed = changedEstimates(order);
   const staged = data.items.map(row => {
     const item = order.items.find(line => line.id === row.itemId);
     check(item && readMoney(String(row.unitCost)) != null);
@@ -80,9 +93,12 @@ function receive(id: string, data: PurchaseReceiptInput) {
     item.acceptedQuantity = (qtyUnits(item.acceptedQuantity) + qtyUnits(row.acceptedQuantity)) / 1000;
     item.damagedQuantity = (qtyUnits(item.damagedQuantity) + qtyUnits(row.damagedQuantity)) / 1000;
     item.rejectedQuantity = (qtyUnits(item.rejectedQuantity) + qtyUnits(row.rejectedQuantity)) / 1000;
-    return productFor(item.productId, item.unit);
+    const product = productFor(item.productId, item.unit);
+    const unsafeEstimate = row.unitCost === item.estimatedUnitCost && (product.costBasis || changed.has(item.id));
+    if (row.acceptedQuantity && (row.unitCost === 0 || unsafeEstimate) && row.supplierCostEntered !== true) requireQuote();
+    return product;
   });
-  const amounts = receiptAmounts(data.items, discountAmount);
+  const amounts = receiptAmounts(data.items.map(({ supplierCostEntered: _, ...row }) => row), discountAmount);
   check(amounts && (data.billTotal == null || data.billTotal === amounts.total));
   let bill: SupplierBill | undefined;
   if (data.createBill) {
@@ -96,9 +112,7 @@ function receive(id: string, data: PurchaseReceiptInput) {
   recordStock(items.flatMap((row, index) => row.acceptedQuantity ? [{ product: staged[index], delta: row.acceptedQuantity,
     reason: "purchase_receipt" as const, note: order.orderNumber }] : []), "purchase_receipt", receiptId);
   items.forEach((row, index) => {
-    const net = minor(row.netAmount);
-    if (row.acceptedQuantity) staged[index].cost = row.discountAmount ?
-      prorate(minor(row.unitCost), net, net + minor(row.discountAmount)) / 100 : row.unitCost;
+    if (row.acceptedQuantity) Object.assign(staged[index], receiptCost(row));
   });
   if (bill) supplierBills.unshift(bill);
   order.receipts.push({ id: receiptId, receivedAt: now(), supplierInvoiceNumber: data.supplierInvoiceNumber, note: data.note,
@@ -157,7 +171,7 @@ export const purchaseOrdersApi = {
     const current = get(id, data.expectedRevision, ["draft"]);
     return show(Object.assign(current, draft(data, current)));
   },
-  send: (id: string, revision: number) => transition(id, revision, "sent", ["draft"]),
+  send: (id: string, revision: number, reviewedItemIds?: string[]) => transition(id, revision, "sent", ["draft"], undefined, reviewedItemIds),
   cancel: (id: string, revision: number, reason?: string) => transition(id, revision, "cancelled", ["draft", "sent"], reason),
   close: (id: string, revision: number, reason: string) => transition(id, revision, "closed", ["partial"], reason),
   bill: (id: string, receiptId: string, data: PurchaseBillInput) => {

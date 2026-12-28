@@ -39,12 +39,12 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
     {order.closeReason && <p className="rounded-lg bg-muted p-3 text-sm">{order.closeReason}</p>}
     {needsReview && <p role="alert" className="rounded-lg border border-destructive p-3 text-sm">{t("purchase.review")}</p>}
     {!!order.receipts.length && <section>
-      <h2 className="mb-2 font-semibold">{t("purchase.deliveries")}</h2>
+      <h2 className="mb-2 text-lg font-semibold">{t("purchase.deliveries")}</h2>
       <ul className="space-y-3">{order.receipts.slice().reverse().map(receipt => {
         const { bill } = receipt;
         const pending = bill && api.supplierBills.pendingPayment(bill.id);
         const linkable = receipt.netAmount > 0 && receipt.items.every(i => i.returnableQuantity === i.acceptedQuantity);
-        return <li key={receipt.id} className="surface-panel space-y-3 p-3 sm:p-4">
+        return <li key={receipt.id} className="space-y-2 rounded-2xl bg-card p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <bdi className="font-semibold">{receipt.supplierInvoiceNumber || t("purchase.receipt")}</bdi>
@@ -65,30 +65,31 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
             {!!receipt.discountAmount && <span>{t("common.discount")} <bdi>{money(receipt.discountAmount)}</bdi></span>}
           </div>
           {receipt.note && <p className="text-sm text-muted-foreground">{receipt.note}</p>}
-          <ul className="divide-y border-y">{receipt.items.map(item => <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-1 py-2 text-sm">
+          <ul className="divide-y">{receipt.items.map(item => <li key={item.id} className="grid grid-cols-1 items-baseline gap-1 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
             <bdi className="font-medium">{title(item.itemId)}</bdi>
-            <span className="flex flex-wrap gap-x-3">
+            <span className="flex flex-wrap gap-x-3 tabular-nums sm:justify-end">
               {pricedQuantity(item.itemId, item.acceptedQuantity, item.unitCost)}
+              {!!item.discountAmount && <span>{t("common.discount")} <bdi>{money(item.discountAmount)}</bdi></span>}
               {!!item.damagedQuantity && <span>{t("purchase.damaged")} {quantity(item.itemId, item.damagedQuantity)}</span>}
               {!!item.rejectedQuantity && <span>{t("purchase.rejected")} {quantity(item.itemId, item.rejectedQuantity)}</span>}
               {!!item.backorderedQuantity && <span>{t("purchase.backordered")} {quantity(item.itemId, item.backorderedQuantity)}</span>}
-              <bdi className="font-semibold">{money(item.netAmount)}</bdi>
+              <bdi className="ms-auto text-end font-semibold sm:ms-0 sm:min-w-24">{money(item.netAmount)}</bdi>
             </span>
           </li>)}</ul>
           {pending && <Button onClick={() => onPay(receipt)}>{t("bills.reviewPayment")}</Button>}
-          {!needsReview && <div className="flex flex-wrap gap-2">
+          {!needsReview && <div className="flex flex-wrap gap-2 empty:hidden [&>button]:whitespace-normal">
             {bill && !pending && bill.remainingAmount > 0 && <Button onClick={() => onPay(receipt)}>{t("bills.payNow")}</Button>}
             {!bill && linkable && <Button onClick={() => onLink(receipt)}>{t("purchase.linkBill")}</Button>}
-            {receipt.items.some(i => (i.returnableQuantity ?? 0) > 0) && <Button variant="outline" onClick={() => onReturn(receipt)}><RotateCcw />{t("purchase.return")}</Button>}
+            {receipt.items.some(i => (i.returnableQuantity ?? 0) > 0) && <Button variant="secondary" onClick={() => onReturn(receipt)}><RotateCcw />{t("purchase.return")}</Button>}
           </div>}
         </li>;
       })}</ul>
     </section>}
     {!!order.returns.length && <section>
-      <h2 className="mb-2 font-semibold">{t("purchase.returnHistory")}</h2>
-      <ul className="surface-panel divide-y">{order.returns.slice().reverse().map(row => {
+      <h2 className="mb-2 text-lg font-semibold">{t("purchase.returnHistory")}</h2>
+      <ul className="divide-y rounded-2xl bg-card tabular-nums">{order.returns.slice().reverse().map(row => {
         const receipt = order.receipts.find(r => r.items.some(i => i.id === row.items[0]?.receiptItemId));
-        return <li key={row.id} className="space-y-1 p-3 text-sm sm:p-4">
+        return <li key={row.id} className="space-y-1 p-3 sm:px-4">
           <div className="flex flex-wrap justify-between gap-2">
             <bdi className="font-semibold">{row.reason}</bdi>
             <span className="text-muted-foreground">{date(row.returnedAt)} <bdi>{receipt?.supplierInvoiceNumber}</bdi></span>
@@ -102,8 +103,8 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
       })}</ul>
     </section>}
     <section>
-      <h2 className="mb-2 font-semibold">{t("purchase.lines")}</h2>
-      <ul className="surface-panel divide-y">{order.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm sm:p-4">
+      <h2 className="mb-2 text-lg font-semibold">{t("purchase.lines")}</h2>
+      <ul className="divide-y rounded-2xl bg-card tabular-nums">{order.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 sm:px-4">
         <div><bdi className="font-semibold">{title(item.id)}</bdi>
           <p className="text-muted-foreground">{pricedQuantity(item.id, item.orderedQuantity, item.estimatedUnitCost)}</p></div>
         {!!order.receipts.length && <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -112,7 +113,7 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
           {!!outstanding(item) && <span>{t("purchase.left")} {quantity(item.id, outstanding(item))}</span>}
         </div>}
       </li>)}</ul>
-      <div className="flex flex-wrap justify-end gap-3 py-3 text-sm">{t("purchase.estimate")} <bdi className="num font-semibold">{money(order.estimatedTotal)}</bdi></div>
+      <div className="flex flex-wrap justify-end gap-3 py-3 text-lg">{t("purchase.estimate")} <bdi className="num font-semibold">{money(order.estimatedTotal)}</bdi></div>
     </section>
   </div>;
 }

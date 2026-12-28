@@ -50,7 +50,10 @@ async function expectTenderInView(page: Page) {
     const clipped = view && (box.top < view.offsetTop - 1 || box.bottom > view.offsetTop + view.height + 1);
     const tooSmall = node.matches("button,input") &&
       (box.width < 44 || box.height < (node.matches(".pos-action-primary") ? 48 : 44));
-    return clipped || tooSmall || !node.contains(hit) ? [node.outerHTML.slice(0, 120)] : [];
+    return clipped || tooSmall || !node.contains(hit) ? [{
+      node: node.outerHTML.slice(0, 120), hit: hit?.outerHTML.slice(0, 120), box: box.toJSON(), clipped, tooSmall,
+      viewport: view && { offsetTop: view.offsetTop, height: view.height },
+    }] : [];
   }));
   expect(problems).toEqual([]);
   expect(await page.locator(".till-ticket").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
@@ -88,6 +91,76 @@ for (const locale of ["ar", "en"] as const) {
       await expect(page.getByRole("dialog")).toBeHidden();
     }
     expect(errors).toEqual([]);
+  });
+
+  test(`${locale} short Pay confirms F9 scans without moving focus or covering the keypad`, async ({ request, page }) => {
+    const { session } = await counter(request, 3);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await visit(page, session.token, "/pos", locale);
+    const ar = locale === "ar";
+    const cash = page.locator("#cash-received");
+    const status = page.getByTestId("ticket-add");
+    const keypad = page.getByRole("button", { name: ar ? "فتح لوحة الأرقام" : "Open numeric keypad" });
+    await page.getByRole("button", { name: /^(Water 1|مياه 1) / }).click();
+    await page.getByTestId("show-pay").click();
+    await cash.focus();
+    for (const [item, quantity] of [[0, 1], [1, 2], [0, 2]]) {
+      const barcode = "00030" + item;
+      await page.keyboard.press("F9");
+      await page.keyboard.type(barcode);
+      await page.keyboard.press("Enter");
+      await expect(status).toContainText((ar ? "مياه " : "Water ") + item);
+      await expect(status).toContainText(barcode);
+      await expect(status).toHaveText(new RegExp(quantity + "$"));
+      await expect(status).toHaveAttribute("aria-live", "polite");
+      await expect(cash).toBeFocused();
+      await expect(cash).toHaveValue("");
+    }
+    await expect(page.locator(".till-amounts")).toContainText("12.00");
+    for (const [width, height, scale] of [[568, 320, 100], [360, 390, 100], [320, 568, 125], [320, 390, 125], [360, 390, 125]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, scale);
+      await expect(status).toBeInViewport({ ratio: 1 });
+      // A visually hidden live region can still have a non-empty layout box.
+      expect(await status.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return [...el.children].every(child => {
+          const rect = child.getBoundingClientRect();
+          return rect.width > 0 && child.scrollWidth <= child.clientWidth + 1 &&
+            child.contains(document.elementFromPoint(rect.x + rect.width / 2, box.y + box.height / 2));
+        });
+      })).toBe(true);
+      await expectTenderInView(page);
+    }
+    await page.keyboard.press("Tab");
+    await expect(keypad).toBeFocused();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    for (const name of ["2", "0", ar ? "تم" : "Done"]) {
+      const key = dialog.getByRole("button", { name, exact: true });
+      await expect(key).toBeInViewport({ ratio: 1 });
+      await key.click();
+    }
+    await expect(cash).toHaveValue("20");
+    await expect(page.getByTestId("change-due")).toContainText("8.00");
+    await expectTenderInView(page);
+    await page.locator(".pos-action-primary").click();
+    await expect(page.locator("[data-receipt]")).toContainText("12.00");
+  });
+
+  test(`${locale} enlarged narrow Pay keeps the amount and actions visible before and after cash selection`, async ({ request, page }) => {
+    const { session } = await counter(request);
+    await visit(page, session.token, "/pos", locale);
+    await page.getByRole("button", { name: /^(Water 0|مياه 0) / }).click();
+    await page.setViewportSize({ width: 320, height: 390 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+    await page.getByTestId("show-pay").click();
+    await expect(page.getByTestId("ticket-add")).toBeInViewport({ ratio: 1 });
+    await expectTenderInView(page);
+    await page.locator(".cash-chip").nth(1).click();
+    await expect(page.getByTestId("change-due")).toContainText("7.00");
+    await expect(page.locator(".pos-action-primary")).toBeEnabled();
+    await expectTenderInView(page);
   });
 
   test(`${locale} short till keeps products usable and opens Pay before F8 can submit`, async ({ request, page }) => {
@@ -179,6 +252,17 @@ for (const locale of ["ar", "en"] as const) {
         await cash.fill("١٠٠");
         await expect(page.getByTestId("change-due")).toContainText("9.25");
         await expect(page.getByTestId("change-due")).toBeInViewport({ ratio: 1 });
+        const labels = page.locator(".till-amounts > div > span");
+        await expect(labels).toHaveCount(2);
+        for (const label of await labels.all()) {
+          await expect(label).toBeInViewport({ ratio: 1 });
+          expect(await label.evaluate(el => {
+            const box = el.getBoundingClientRect();
+            return box.height >= parseFloat(getComputedStyle(el).fontSize) &&
+              el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+              box.bottom <= el.nextElementSibling!.getBoundingClientRect().top + 1;
+          })).toBe(true);
+        }
         await expect(page.locator(".pos-action-primary")).toBeEnabled();
         expect(await page.locator(".till-payment").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
         await save(page, `basket-${locale}-${width}x${height}`);

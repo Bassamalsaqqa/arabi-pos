@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useStore } from "@/app/StoreProvider";
-import { AmountInput } from "@/components/AmountInput";
+import { QuantityInput } from "@/components/QuantityInput";
 import { QueryState } from "@/components/QueryState";
 import { TransferUnitCost } from "@/components/TransferUnitCost";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { api } from "@/services/api";
 import { documentScope } from "@/services/preferences";
 import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
 import { catalogName } from "@/utils/catalog";
-import { fitsUnit, formatQuantity, readQuantity } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, quantityDraft, readQuantityDraft } from "@/utils/numbers";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
 
 const manual = ["restock", "correction", "damage", "waste"] as const;
@@ -43,17 +44,35 @@ interface Props {
   onClose: () => void;
 }
 
+// A typed minus and the Decrease button express the same direction, never two negatives.
+export function ChangeDirection({ label, text, decrease, onChange }: {
+  label: string; text: string; decrease: boolean; onChange: (decrease: boolean, magnitude: string) => void;
+}) {
+  const { locale } = useI18n();
+  const negative = decrease || text.startsWith("-");
+  return <div role="group" aria-label={label} className="col-span-full grid grid-cols-2 gap-2">
+    {[false, true].map(subtract => <Button key={String(subtract)} type="button" size="sm"
+      variant={negative === subtract ? "default" : "outline"} aria-pressed={negative === subtract}
+      onClick={() => onChange(subtract, text.replace(/^-/, ""))}>
+      {subtract ? <Minus aria-hidden /> : <Plus aria-hidden />}
+      {subtract ? (locale === "ar" ? "إنقاص" : "Decrease") : (locale === "ar" ? "زيادة" : "Increase")}
+    </Button>)}
+  </div>;
+}
+
 export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onChanged: () => void }) {
   const { t, locale } = useI18n();
   const [scope] = useState(documentScope);
   const [retry, setRetry] = useState(() => api.products.pendingAdjustment(product.id));
   const original = retry === "unavailable" ? null : retry?.body;
   const [reason, setReason] = useState<(typeof manual)[number]>(() => manual.find(key => key === original?.reason) ?? "restock");
-  const [quantity, setQuantity] = useState(() => original ? String(reason === "correction" ? original.delta : Math.abs(original.delta)) : "");
+  const [quantity, setQuantity] = useState(() => quantityDraft(product.unit, original ? (reason === "correction" ? original.delta : Math.abs(original.delta)) : undefined));
   const [note, setNote] = useState(original?.note ?? "");
+  const [decrease, setDecrease] = useState(false);
   const correction = reason === "correction";
-  const parsed = readQuantity(quantity, correction);
-  const delta = (parsed ?? 0) * (reason === "damage" || reason === "waste" ? -1 : 1);
+  const parsed = readQuantityDraft(quantity, correction);
+  const subtract = reason === "damage" || reason === "waste" || (correction && decrease);
+  const delta = subtract ? -Math.abs(parsed ?? 0) : parsed ?? 0;
   const current = product.stockQty ?? 0;
   const after = (Math.round(current * 1000) + Math.round(delta * 1000)) / 1000;
   // The current balance may already include this movement. Never apply it twice in the preview.
@@ -69,7 +88,8 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         if (saved && saved !== "unavailable") {
           const reason = manual.find(key => key === saved.body.reason) ?? "restock";
           setReason(reason);
-          setQuantity(String(reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
+          setDecrease(false);
+          setQuantity(quantityDraft(product.unit, reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
           setNote(saved.body.note ?? "");
         }
       }
@@ -77,25 +97,31 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
     }
   }, onChanged);
   return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
-    <DialogContent aria-busy={pending}>
+    <DialogContent aria-busy={pending} className="max-w-xl [overflow-wrap:anywhere]">
       <DialogHeader><DialogTitle>{t("products.adjustStock")}</DialogTitle>
         <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-3 text-sm">
         <div>{t("products.stock.current")}<bdi className="block text-lg font-semibold">{formatQuantity(current, product.unit, locale)}</bdi></div>
-        <div>{t("products.stock.preview")}<bdi className="block text-lg font-semibold">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
+        <div aria-live="polite">{t("products.stock.preview")}<bdi className="block text-lg font-semibold">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
       </div>
-      <fieldset disabled={pending || !!retry} className="grid min-w-0 gap-3 text-sm font-medium">
-        <label className="grid gap-1">{t("products.adjust.reason")}
-          <NativeSelect value={reason} onChange={event => { setReason(event.target.value as typeof reason); setQuantity(""); }}>
+      <fieldset disabled={pending || !!retry} className={`grid min-w-0 gap-3 text-sm font-medium ${correction ? "" : "sm:grid-cols-2"}`}>
+        <label className="grid min-w-0 content-start gap-1">{t("products.adjust.reason")}
+          <NativeSelect value={reason} onChange={event => {
+            setReason(event.target.value as typeof reason);
+            setDecrease(false);
+            setQuantity({ ...quantity, text: "" });
+          }}>
             {manual.map(key => <option value={key} key={key}>{t(reasonKeys[key])}</option>)}
           </NativeSelect></label>
-        <div className="grid gap-1">
-          <label htmlFor="adjust-quantity">{t(correction ? "products.adjust.delta" : "products.stockQty")} · {t(`products.unit.${product.unit ?? "piece"}`)}</label>
-          <AmountInput id="adjust-quantity" autoFocus quantity signed={correction} value={quantity} onValueChange={setQuantity} />
+        {correction && <ChangeDirection label={t("products.adjust.delta")} text={quantity.text} decrease={decrease}
+          onChange={(subtract, text) => { setDecrease(subtract); setQuantity({ ...quantity, text }); }} />}
+        <div className="grid min-w-0 gap-1">
+          <QuantityInput id="adjust-quantity" autoFocus unit={product.unit ?? "piece"} signed={correction}
+            label={t(correction ? "products.adjust.delta" : "products.stockQty")} value={quantity} onValueChange={setQuantity} />
           {!retry && after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
           {!fitsUnit(delta, product.unit) && <span role="alert" className="text-destructive">{t("catalog.whole")}</span>}
         </div>
-        <label className="grid gap-1">{t("common.note")}<Input value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
+        <label className="col-span-full grid gap-1">{t("common.note")}<Input dir="auto" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
       </fieldset>
       {(retry || error) && <p role="alert" className="text-sm text-destructive">
         {retry === "unavailable" ? t("tender.cannotSave") : retry ? t("catalog.noSave") : error}
@@ -126,14 +152,14 @@ export function HistoryDialog({ product, onClose }: Props) {
         <Balance product={product} />
         {query.isSuccess && rows?.length === 0 && <p className="py-8 text-center text-muted-foreground">{t("products.emptyHistory")}</p>}
         <ol className="divide-y">
-          {rows?.map(row => <li key={row.id} className="grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-1 py-3">
+          {rows?.map(row => <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,max-content)] items-start [overflow-wrap:anywhere] gap-x-2 gap-y-1 py-3">
             <span className="font-semibold">{t(movementKey(row))}</span>
             <bdi dir="ltr" className="font-semibold tabular-nums">{row.delta > 0 ? "+" : ""}{formatQuantity(row.delta, row.unit, locale)}</bdi>
             <span className="col-span-full flex flex-wrap justify-between gap-1 text-sm text-muted-foreground">
               <time dateTime={row.createdAt}>{formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}</time>
               {row.balanceAfter != null && <span>{t("catalog.after")} <bdi className="font-medium text-foreground">{formatQuantity(row.balanceAfter, row.unit, locale)}</bdi></span>}
             </span>
-            {row.unitCostSnapshot !== undefined && <span className="col-span-full min-w-0"><TransferUnitCost cost={row.unitCostSnapshot} /></span>}
+            {row.unitCostSnapshot !== undefined && <span className="col-span-full min-w-0"><TransferUnitCost unit={row.unit} cost={row.unitCostSnapshot} rounded={row.costRounded} /></span>}
             {row.createdByName && <bdi className="col-span-full text-sm text-muted-foreground">{row.createdByName}</bdi>}
             {row.note && <bdi className="col-span-full text-sm [overflow-wrap:anywhere]">{row.note}</bdi>}
           </li>)}
@@ -165,7 +191,7 @@ function Balance({ product }: { product: Product }) {
     <div className="flex flex-wrap justify-between gap-1" key={key}>
       <dt>{t(key)}</dt><dd className="num font-semibold"><bdi dir="ltr">{signed && quantity > 0 ? "+" : ""}{display(quantity)}</bdi></dd>
     </div>;
-  return <div className="mb-2 rounded-lg bg-muted/60 px-3 pt-3 text-sm">
+  return <div className="mb-2 rounded-xl bg-muted/60 px-3 pt-3 tabular-nums [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-start justify-between gap-1">
       <span className="flex-1 basis-32">{t(review ? "catalog.unmatched" : "catalog.matched")}</span>
       <bdi className="num text-lg font-bold">{display(data.stockQty)}</bdi>

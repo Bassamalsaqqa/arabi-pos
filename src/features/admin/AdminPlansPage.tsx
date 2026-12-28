@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Pencil, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -7,9 +7,10 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import type { PlanDefinition } from "@/types";
 import { AdminShell } from "./AdminShell";
-import { Pair } from "./components/Fields";
+import { Back, Pair } from "./components/Fields";
 import { PlanEditor } from "./components/PlanEditor";
 import { companiesQuery, plansQuery } from "./queries";
+import { AdminPlansContext } from "./adminPlansContext";
 import { usePlatform } from "./usePlatform";
 
 function PlanCompanies({ plan, count }: { plan: PlanDefinition; count?: number }) {
@@ -26,27 +27,32 @@ function PlanCompanies({ plan, count }: { plan: PlanDefinition; count?: number }
 
 export default function AdminPlansPage() {
   const { text, t, name, amount } = usePlatform();
+  const access = useContext(AdminPlansContext);
+  const canEdit = access?.canManagePlans;
   const plans = useQuery(plansQuery);
   const companies = useQuery(companiesQuery);
   const [edit, setEdit] = useState<PlanDefinition>();
+  const editing = canEdit && edit;
   const [saved, setSaved] = useState(false);
   const affected = (plan: PlanDefinition) => companies.data?.filter(c => c.plan === plan.code);
   return <AdminShell>
-    <PageHeader title={t("admin.nav.plans")} subtitle={text("advisory")} />
+    {access?.draft && !editing && <Back to="/admin/tenants?new=1">{text("returnToSetup")}</Back>}
+    <PageHeader divider={false} title={t("admin.nav.plans")} subtitle={text("advisory")} />
+    {!canEdit && <p role="alert" className="mb-4 font-medium">{text("plansReadOnly")}</p>}
     {saved && <p role="status" className="mb-4 text-sm font-medium text-primary">{text("planSaved")}</p>}
     {(!plans.data || plans.isError) && <QueryState query={plans} />}
     {(!companies.data || companies.isError) && <QueryState query={companies} />}
-    {!edit && plans.isSuccess && !plans.data.length && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-5">
+    {!editing && plans.isSuccess && !plans.data.length && <div className="flex flex-wrap items-center justify-between gap-3 surface-panel p-4 sm:p-6">
       <p role="status" className="font-medium">{text("emptyPlans")}</p>
       <Button variant="outline" disabled={plans.isFetching} onClick={() => void plans.refetch()}>
         <RefreshCw aria-hidden />{text("refresh")}
       </Button>
     </div>}
-    {edit && companies.data ? <PlanEditor plan={edit} affected={affected(edit) ?? []} close={success => {
+    {editing && companies.data ? <PlanEditor plan={editing} affected={affected(editing) ?? []} onDenied={access.deny} close={success => {
       setEdit(undefined);
       setSaved(success);
-    }} /> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {plans.data?.map(plan => <section key={plan.id} className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
+    }} /> : <div className="grid gap-4 sm:gap-6 md:grid-cols-2 xl:grid-cols-3">
+      {plans.data?.map(plan => <section key={plan.id} className="flex min-w-0 flex-col gap-4 surface-panel p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold"><bdi>{name(plan)}</bdi></h2>
           <span className={plan.active ? "text-sm font-medium text-primary" : "text-sm font-medium text-destructive"}>
@@ -60,16 +66,16 @@ export default function AdminPlansPage() {
           </dl>
           <PlanCompanies plan={plan} count={companies.isSuccess && plans.isSuccess ? affected(plan)?.length : undefined} />
         </div>
-        <dl className="flex-1 border-t pt-3">
+        <dl className="flex-1">
           <Pair label={text("branches")}>{plan.maxBranches}</Pair>
           <Pair label={text("activeUsers")}>{plan.maxUsers}</Pair>
           <Pair label={t("products.title")}>{plan.maxProducts === null ? text("noLimit") : plan.maxProducts}</Pair>
           <Pair label={text("onlineMenu")}>{text(plan.active && plan.capabilities.onlineMenu ? "available" : "unavailable")}</Pair>
         </dl>
-        <Button variant="outline" className="w-full whitespace-normal" data-testid={"edit-" + plan.id} disabled={!companies.isSuccess || !plans.isSuccess || plans.isFetching}
+        {canEdit && <Button variant="outline" className="w-full whitespace-normal" data-testid={"edit-" + plan.id} disabled={!companies.isSuccess || !plans.isSuccess || plans.isFetching}
           onClick={() => { setSaved(false); setEdit(plan); }}>
           <Pencil aria-hidden />{text("planEdit")}<span className="sr-only"> · <bdi>{name(plan)}</bdi></span>
-        </Button>
+        </Button>}
       </section>)}
     </div>}
   </AdminShell>;

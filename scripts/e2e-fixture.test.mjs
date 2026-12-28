@@ -6,7 +6,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fixturePath, withFixture } from "./e2e-fixture.mjs";
+import { fixturePath, origins, serverDiagnostics, withFixture } from "./e2e-fixture.mjs";
 
 function checkout(t) {
   const backend = mkdtempSync(join(tmpdir(), "e2e-test-"));
@@ -117,4 +117,31 @@ test("cleanup leaves unrelated files alone", async t => {
     writeFileSync(extra, "keep");
   }), { code: "ENOTEMPTY" });
   assert.ok(existsSync(extra));
+});
+
+test("isolated browser origins require three distinct bound ports and a private fixture", async t => {
+  const ports = "45001,45002,45003";
+  assert.throws(() => origins({ E2E_PORTS: ports }), /fixture/);
+  await withFixture(checkout(t), { E2E_PORTS: "inherited" }, async ({ playwrightEnv }) => {
+    assert.equal(playwrightEnv.E2E_PORTS, undefined);
+    assert.deepEqual(origins({ ...playwrightEnv, E2E_PORTS: ports }), {
+      api: "http://127.0.0.1:45001", pos: "http://127.0.0.1:45002", menu: "http://127.0.0.1:45003",
+    });
+    for (const value of ["45001,45001,45003", "1,2,3", "45001,45002,65536", "45001,45002,45003@external.invalid"])
+      assert.throws(() => origins({ ...playwrightEnv, E2E_PORTS: value }), /ports/);
+  });
+});
+
+test("server diagnostics discard raw logs and bound duplicate or malformed records", () => {
+  const output = [];
+  const report = serverDiagnostics(line => output.push(line));
+  const frame = "backend/app/Support/CatalogPayload.php:47";
+  const product = "E2E_EXCEPTION PATCH api/v1/products/{productId} Illuminate\\Database\\QueryException HY000/19 " + frame;
+  const runtime = "E2E_RUNTIME memory_limit=-1 opcache=1 jit=0";
+  for (const line of [runtime, runtime, product, product, "PHP Fatal error: secret", product + " secret",
+    product.replace("HY000/19", "HY000/19 SELECT"), product.replace(frame, "/private/app.php:17"),
+    product.replace("{productId}", "item?secret=1"), product.replace(frame, "x".repeat(500))]) report(line);
+  assert.deepEqual(output, [runtime, product]);
+  for (let i = 0; i < 100; i++) report("E2E_EXCEPTION POST api/v1/products Error - backend/app/Models/Product.php:" + i);
+  assert.equal(output.length, 12);
 });

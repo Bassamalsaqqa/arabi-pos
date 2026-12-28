@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Keyboard, ScanLine } from "lucide-react";
+import { ScanLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -49,15 +49,8 @@ export function BarcodeScanDialog({ open, onClose, onSubmit }: BarcodeScanDialog
             <ScanLine className="h-5 w-5 text-primary" />
             {t("pos.scan.title")}
           </DialogTitle>
-          <DialogDescription>{t("pos.scan.hint")}</DialogDescription>
+          <DialogDescription className="text-base">{t("pos.scan.keyboardHint")}</DialogDescription>
         </DialogHeader>
-
-        <div className="rounded-md border bg-muted/30 p-4 flex items-center gap-3">
-          <Keyboard className="size-7 text-primary" />
-          <div>
-            <div className="text-xs text-muted-foreground">{t("pos.scan.keyboardHint")}</div>
-          </div>
-        </div>
 
         <div className="space-y-2">
           <Label htmlFor="barcode-manual" className="text-sm">{t("pos.scan.manual")}</Label>
@@ -74,7 +67,10 @@ export function BarcodeScanDialog({ open, onClose, onSubmit }: BarcodeScanDialog
                 handleSubmit();
               }
             }}
-            className="h-12 text-end font-mono num text-lg tracking-wider"
+            dir="ltr"
+            autoComplete="off"
+            spellCheck={false}
+            className="num h-12 font-mono text-lg"
             placeholder="0000000000000"
           />
         </div>

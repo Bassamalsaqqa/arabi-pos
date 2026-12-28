@@ -68,6 +68,7 @@ class PurchaseOrderController extends Controller
             'note' => ['nullable', 'string', 'max:2000'], 'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.productId' => ['required', 'ulid', 'distinct'], 'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
             'items.*.unitCost' => ['required', 'numeric', Money::AMOUNT],
+            'items.*.supplierCostEntered' => ['sometimes', 'boolean'],
         ]);
         $action = $orderId ? 'purchase_order.updated' : 'purchase_order.created';
         $log = BranchAction::record($request, $store, $action, 'purchase_order', function () use ($request, $store, $orderId, $data) {
@@ -93,6 +94,7 @@ class PurchaseOrderController extends Controller
                 $quantity = StockQuantity::units($input['quantity']);
                 StockQuantity::check("items.$index.quantity", $product->unit, $quantity);
                 $price = Money::cents($input['unitCost']);
+                PurchaseAmounts::checkDraftCost($product, $price, ($input['supplierCostEntered'] ?? false) === true);
                 $total = PurchaseAmounts::bounded($total + PurchaseAmounts::gross($price, $quantity));
                 $order->items()->create([
                     'product_id' => $product->id, 'product_name' => $product->name, 'product_name_ar' => $product->name_ar,
@@ -125,14 +127,28 @@ class PurchaseOrderController extends Controller
     private function transition(Request $request, Store $store, string $orderId, string $next, array $allowed): JsonResponse
     {
         $this->authorizePurchases($request);
-        $data = $request->validate(['expectedRevision' => ['sometimes', 'integer', 'min:1'], 'reason' => [$next === 'closed' ? 'required' : 'nullable', 'string', 'max:300']]);
+        $data = $request->validate([
+            'expectedRevision' => ['sometimes', 'integer', 'min:1'], 'reason' => [$next === 'closed' ? 'required' : 'nullable', 'string', 'max:300'],
+            'reviewedItemIds' => ['sometimes', 'array', 'max:200'], 'reviewedItemIds.*' => ['ulid', 'distinct'],
+        ]);
         DB::transaction(function () use ($request, $store, $orderId, $next, $allowed, $data) {
+            if ($next === 'sent') {
+                Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            }
             $order = $store->purchaseOrders()->whereKey($orderId)->lockForUpdate()->firstOrFail();
             if ($order->status === $next && ($order->close_reason ?? null) === ($data['reason'] ?? null)) {
                 return;
             }
             $this->checkRevision($order, $data);
             abort_unless(in_array($order->status, $allowed, true), 409, 'Review the current order status.');
+            if ($next === 'sent') {
+                // Draft edits replace line IDs, so an older review cannot authorize a revised quote.
+                $products = $this->products($store, $order->items->pluck('product_id')->all());
+                foreach ($order->items as $item) {
+                    $product = $products->get($item->product_id);
+                    PurchaseAmounts::checkDraftCost($product, Money::cents($item->estimated_unit_cost), in_array($item->id, $data['reviewedItemIds'] ?? [], true));
+                }
+            }
             if ($next === 'cancelled') {
                 abort_if($order->receipts()->exists(), 409, 'Received stock must be preserved.');
             }
@@ -157,6 +173,7 @@ class PurchaseOrderController extends Controller
             'items.*.acceptedQuantity' => $quantity, 'items.*.damagedQuantity' => $quantity,
             'items.*.rejectedQuantity' => $quantity, 'items.*.backorderedQuantity' => $quantity,
             'items.*.unitCost' => ['required', 'numeric', Money::AMOUNT], 'supplierInvoiceNumber' => ['nullable', 'string', 'max:120'],
+            'items.*.supplierCostEntered' => ['sometimes', 'boolean'],
             'createBill' => ['boolean'], 'billDueDate' => ['nullable', 'date_format:Y-m-d'], 'note' => ['nullable', 'string', 'max:2000'],
             'discountAmount' => ['sometimes', 'numeric', Money::AMOUNT], 'billTotal' => ['sometimes', 'numeric', Money::AMOUNT],
             'expectedRevision' => ['sometimes', 'integer', 'min:1'],

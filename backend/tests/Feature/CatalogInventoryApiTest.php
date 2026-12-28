@@ -92,6 +92,8 @@ class CatalogInventoryApiTest extends TestCase
         $product = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))
             ->assertCreated()->assertJsonPath('data.stockQty', 4)->json('data');
 
+        $foreign = $otherStore->products()->create(['name' => 'Other', 'price' => 5, 'cost' => 3]);
+        $this->patchJson("/api/v1/products/{$foreign->id}", ['cost' => 4, 'expectedCost' => 300])->assertNotFound();
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product['id'], 'reason' => 'correction', 'balance_after' => 4]);
         $this->withToken($token)->getJson('/api/v1/products/find-by-code?code=sku-1')
             ->assertOk()->assertJsonPath('data.id', $product['id']);
@@ -220,6 +222,7 @@ class CatalogInventoryApiTest extends TestCase
 
         $this->withToken($token)->getJson('/api/v1/categories')->assertOk();
         $product = $store->products()->create(['name' => 'Rice', 'price' => 2]);
+        $this->withToken($token)->patchJson("/api/v1/products/{$product->id}", ['cost' => 3, 'expectedCost' => null])->assertForbidden();
         $this->withToken($token)->getJson("/api/v1/products/{$product->id}/stock-movements")->assertForbidden();
         $this->getJson("/api/v1/products/{$product->id}/stock-balance")->assertForbidden();
         $this->getJson('/api/v1/products/low-stock')->assertForbidden();
@@ -444,6 +447,159 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 1);
         $batch = DB::table('catalog_import_batches')->first();
         $this->assertDatabaseHas('stock_movements', ['reference_type' => 'catalog_import', 'reference_id' => $batch->id, 'delta' => 0.125, 'unit_cost_snapshot' => 4]);
+    }
+
+    public function test_import_creates_exact_costs_in_an_empty_branch_and_sales_use_them(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $url = '/api/v1/products/import';
+        $rows = [
+            ['name' => 'Tea', 'price' => '0.01', 'cost' => '', 'costAmount' => '4.00', 'costQuantity' => '1000'],
+            ['name' => 'Coffee', 'price' => '1.20', 'costAmount' => '٩٩٦٫٠٠', 'costQuantity' => '١٠٠٠'],
+            ['name' => 'Free', 'price' => '0.01', 'cost' => '0.00'],
+            ['name' => 'Unknown', 'price' => '1', 'cost' => ''],
+        ];
+        $rows = array_map(fn ($row) => $row + ['category' => 'Food', 'trackStock' => true, 'openingQty' => '1000'], $rows);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'import');
+        $previewId = $this->postJson("$url/preview", compact('rows'))->assertOk()->assertJsonPath('data.summary.create', 4)
+            ->assertJsonPath('data.rows.0.data.costBasis', ['amount' => 4, 'quantity' => 1000])->json('data.previewId');
+        $edited = $rows;
+        $edited[0]['costAmount'] = '3.99';
+        $this->postJson("$url/apply", ['rows' => $edited, 'previewId' => $previewId])->assertUnprocessable();
+        $this->assertSame(0, $store->products()->count());
+        $saved = $this->postJson("$url/apply", compact('rows', 'previewId'))->assertOk()
+            ->assertJsonPath('data.products.1.costBasis.amount', 996)->assertJsonPath('data.products.2.cost', 0)
+            ->assertJsonMissingPath('data.products.2.costBasis')->assertJsonPath('data.products.3.cost', null)->json('data.products');
+        $this->postJson("$url/apply", compact('rows', 'previewId'))->assertOk();
+        $this->assertDatabaseCount('stock_movements', 4);
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])
+            ->assertCreated()->json('data.id');
+        foreach ([[400, 10, 6], [99600, 1200, 204], [null, 10, 10]] as $i => [$cents, $sale, $margin]) {
+            $id = $saved[$i]['id'];
+            $basis = ['cost_basis_cents' => $cents, 'cost_basis_units' => $cents ? 1_000_000 : null];
+            $this->assertDatabaseHas('products', ['id' => $id] + $basis);
+            $this->assertDatabaseHas('stock_movements', ['product_id' => $id, 'reference_type' => 'catalog_import'] + $basis);
+            $this->withHeader('Idempotency-Key', "sale-$i")->postJson('/api/v1/orders', [
+                'cashSessionId' => $session, 'items' => [['productId' => $id, 'quantity' => 1000]],
+                'payments' => [['method' => 'cash', 'amount' => $sale, 'tenderedAmount' => $sale]],
+            ])->assertCreated();
+            $this->assertDatabaseHas('order_items', ['product_id' => $id] + $basis);
+            $report = $this->getJson('/api/v1/reports/range')->assertOk()->json('data.products');
+            $this->assertSame($margin, collect($report)->firstWhere('id', $id)['margin']);
+        }
+    }
+
+    public function test_import_checks_cost_pairs_and_never_overwrites_a_newer_basis(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $url = '/api/v1/products/import';
+        $row = ['sku' => 'A', 'name' => 'Tea', 'category' => 'Food', 'price' => '1', 'costAmount' => '4.00', 'costQuantity' => '1000'];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'import');
+        $invalid = [['cost' => '0.00'], ['costAmount' => '4.001'], ['costAmount' => '.50'], ['costAmount' => '1.'],
+            ['costQuantity' => '.25', 'unit' => 'kg'], ['costQuantity' => '0'], ['costAmount' => ''],
+            ['costQuantity' => ''], ['costQuantity' => '1.5'], ['costQuantity' => '1.0001'],
+            ['unit' => 'kg', 'costAmount' => '9999999999.99', 'costQuantity' => '0.001']];
+        $rows = array_map(fn ($patch, $i) => ['sku' => "bad-$i"] + $patch + $row, $invalid, array_keys($invalid));
+        $previewId = $this->postJson("$url/preview", compact('rows'))->assertOk()
+            ->assertJsonPath('data.summary.invalid', count($rows))->json('data.previewId');
+        $this->postJson("$url/apply", compact('rows', 'previewId'))->assertUnprocessable();
+        $this->assertDatabaseCount('products', 0);
+
+        $rows = [$row];
+        $previewId = $this->postJson("$url/preview", compact('rows'))->assertOk()->json('data.previewId');
+        $this->postJson("$url/apply", compact('rows', 'previewId'))->assertOk();
+        $edit = ['policy' => 'update', 'rows' => [['name' => 'Green tea'] + $row]];
+        $this->withHeader('Idempotency-Key', 'edit');
+        $previewId = $this->postJson("$url/preview", $edit)->assertOk()->assertJsonPath('data.summary.update', 1)->json('data.previewId');
+        $store->products()->update(['cost_basis_cents' => 399]);
+        $this->postJson("$url/apply", $edit + compact('previewId'))->assertUnprocessable()->assertJsonValidationErrors('previewId', 'error.fields');
+        $this->postJson("$url/preview", $edit)->assertOk()->assertJsonPath('data.rows.0.errors', ['cost_basis_conflict']);
+        $this->assertDatabaseHas('products', ['name' => 'Tea', 'cost' => 0, 'cost_basis_cents' => 399]);
+    }
+
+    public function test_changing_an_imported_unit_requires_a_reviewed_cost_for_the_new_unit(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'import');
+        $row = ['category' => 'Food', 'price' => '1', 'unit' => 'kg', 'costAmount' => '1.00', 'costQuantity' => '1.5'];
+        $rows = [['name' => 'Tea'] + $row, ['name' => 'Coffee'] + $row, ['name' => 'Rice'] + $row];
+        $url = '/api/v1/products/import';
+        $previewId = $this->postJson("$url/preview", compact('rows'))->assertOk()->json('data.previewId');
+        $saved = $this->postJson("$url/apply", compact('rows', 'previewId'))->assertOk()->json('data.products');
+        $id = $saved[0]['id'];
+        $url = "/api/v1/products/$id";
+        $expectedCost = ['amountCents' => 100, 'quantityUnits' => 1500];
+        $this->patchJson($url, ['unit' => 'kg', 'cost' => 0.67])->assertOk()->assertJsonPath('data.costBasis.quantity', 1.5);
+        foreach ([[], compact('expectedCost'), ['cost' => 0.67], ['cost' => 0.67, 'expectedCost' => 67],
+            ['cost' => 0, 'expectedCost' => ['amountCents' => 200, 'quantityUnits' => 3000]]] as $patch) {
+            $this->patchJson($url, ['unit' => 'piece', 'price' => 5] + $patch)
+                ->assertUnprocessable()->assertJsonValidationErrors('expectedCost', 'error.fields');
+        }
+        $this->assertDatabaseHas('products', ['id' => $id, 'unit' => 'kg', 'price' => 1, 'cost_basis_cents' => 100, 'cost_basis_units' => 1500]);
+        foreach ([0.67, 0, null] as $i => $cost) {
+            $path = '/api/v1/products/'.$saved[$i]['id'];
+            $edit = ['unit' => 'piece', 'expectedSaleUnit' => 'kg'] + compact('cost', 'expectedCost');
+            $this->patchJson($path, $edit)->assertOk()->assertJsonPath('data.unit', 'piece')
+                ->assertJsonPath('data.cost', $cost)->assertJsonMissingPath('data.costBasis');
+            $this->patchJson($path, $edit)->assertOk();
+        }
+        $this->patchJson($url, ['cost' => 2.50, 'expectedCost' => 67, 'expectedSaleUnit' => 'kg'])
+            ->assertUnprocessable()->assertJsonValidationErrors('expectedSaleUnit', 'error.fields');
+        $this->patchJson($url, ['unit' => 'box'])->assertOk()->assertJsonPath('data.cost', 0.67);
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])
+            ->assertCreated()->json('data.id');
+        $this->withHeader('Idempotency-Key', 'sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => [['productId' => $id, 'quantity' => 3]],
+            'payments' => [['method' => 'cash', 'amount' => 3, 'tenderedAmount' => 3]],
+        ])->assertCreated();
+        $this->assertDatabaseHas('order_items', ['product_id' => $id, 'unit_cost_snapshot' => 0.67, 'cost_basis_cents' => null, 'cost_basis_units' => null]);
+        $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.summary.grossMargin', 0.99);
+        $this->patchJson($url, ['unit' => 'piece', 'cost' => 0])->assertUnprocessable()->assertJsonValidationErrors('unit', 'error.fields');
+    }
+
+    public function test_unit_edits_reconcile_thresholds_and_reject_drafts_for_another_unit(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $product = $store->products()->create(['name' => 'Rice', 'unit' => 'kg', 'price' => 5, 'cost' => 2,
+            'track_stock' => true, 'low_stock_threshold' => 0.125]);
+        $url = "/api/v1/products/$product->id";
+        $this->withToken($token);
+        $change = ['unit' => 'piece', 'price' => 1, 'expectedSaleUnit' => 'kg'];
+        foreach ([[], ['lowStockThreshold' => 0.125], ['lowStockThreshold' => null]] as $threshold) {
+            $this->patchJson($url, $change + $threshold)->assertUnprocessable()->assertJsonValidationErrors('lowStockThreshold', 'error.fields');
+        }
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'price' => 5, 'unit' => 'kg', 'low_stock_threshold' => 0.125]);
+        $change['lowStockThreshold'] = 3;
+        $this->patchJson($url, $change)->assertOk()->assertJsonPath('data.lowStockThreshold', 3);
+        $this->patchJson($url, $change)->assertOk();
+        foreach ([['price' => 9], ['cost' => 2.50, 'expectedCost' => 200], ['lowStockThreshold' => 0.5], ['lowStockThreshold' => 1],
+            ['trackStock' => false], ['unit' => 'piece', 'lowStockThreshold' => 4], ['unit' => 'piece', 'stockQty' => 3]] as $patch) {
+            $this->patchJson($url, $patch + ['expectedSaleUnit' => 'kg'])->assertUnprocessable()
+                ->assertJsonValidationErrors('expectedSaleUnit', 'error.fields');
+        }
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'unit' => 'piece', 'price' => 1, 'track_stock' => true, 'cost' => 2, 'low_stock_threshold' => 3]);
+        $this->patchJson($url, ['unit' => 'box'])->assertUnprocessable()->assertJsonValidationErrors('lowStockThreshold', 'error.fields');
+        $this->patchJson($url, ['trackStock' => false, 'expectedSaleUnit' => 'piece'])->assertOk()
+            ->assertJsonPath('data.trackStock', false)->assertJsonPath('data.lowStockThreshold', 3);
+        $this->patchJson($url, ['trackStock' => true, 'expectedSaleUnit' => 'piece', 'lowStockThreshold' => 0])->assertOk();
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'unit' => 'piece', 'track_stock' => true, 'low_stock_threshold' => 0]);
+        $this->patchJson($url, ['unit' => 'kg', 'lowStockThreshold' => 0.125])->assertOk();
+        $this->patchJson($url, ['unit' => 'piece', 'trackStock' => false])->assertOk()->assertJsonPath('data.lowStockThreshold', 0);
+        $this->patchJson($url, ['unit' => 'kg', 'trackStock' => true])->assertUnprocessable()->assertJsonValidationErrors('lowStockThreshold', 'error.fields');
+        $this->patchJson($url, ['unit' => 'kg', 'trackStock' => true, 'lowStockThreshold' => 0])->assertOk();
+    }
+
+    public function test_cashier_cannot_preview_or_apply_a_cost_pair(): void
+    {
+        [, , $token] = $this->merchant('cashier');
+        $input = ['rows' => [['name' => 'Tea', 'category' => 'Food', 'price' => '1', 'costAmount' => '4', 'costQuantity' => '1000']]];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'import');
+        $this->postJson('/api/v1/products/import/preview', $input)->assertForbidden();
+        $this->postJson('/api/v1/products/import/apply', $input + ['previewId' => str_repeat('a', 64)])->assertForbidden();
+        $this->assertDatabaseCount('products', 0);
     }
 
     private function productPayload(string $categoryId, string $sku = 'SKU-1', string $barcode = '111'): array

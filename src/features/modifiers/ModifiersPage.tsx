@@ -32,26 +32,26 @@ export default function ModifiersPage() {
     } />
     {(query.isPending || query.isError) && <QueryState query={query} />}
     {query.data?.length === 0 && <EmptyState title={t("modifiers.first")} />}
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))] items-start gap-4">
       {query.data?.map(group => {
         const name = catalogName(group, locale);
         const min = minimum(group);
         const max = Math.min(group.options.length, maximum(group));
-        return <article className="surface-panel min-w-0 p-3 sm:p-4" key={group.id}>
-          <div className="flex items-center gap-2 border-b pb-3">
+        return <article className="min-w-0 rounded-2xl bg-card p-3 sm:p-4" key={group.id}>
+          <div className="flex items-center gap-2 pb-2">
             <div className="min-w-0 flex-1">
               <h2 className="text-lg font-semibold [overflow-wrap:anywhere]"><bdi>{name}</bdi></h2>
               <p className="text-sm text-muted-foreground">{t(min ? "common.required" : "common.optional")} · {t(group.selectionType === "single" ? "modifiers.single" : "modifiers.multiple")}
                 {group.selectionType === "multiple" && <> · <bdi>{min}–{max}</bdi></>}</p>
             </div>
-            <Button size="icon" variant="outline" title={t("common.edit")} aria-label={t("common.edit") + " " + name} onClick={() => setEdit(group)}><Pencil /></Button>
+            <Button size="icon" variant="secondary" title={t("common.edit")} aria-label={t("common.edit") + " " + name} onClick={() => setEdit(group)}><Pencil /></Button>
             <Button size="icon" variant="ghost" className="text-destructive hover:text-destructive" title={t("common.delete")} aria-label={t("common.delete") + " " + name} onClick={() => { deletion.resetError(); setRemove(group); }}><Trash2 /></Button>
           </div>
           {min > max && <p role="alert" className="pt-3 text-sm text-destructive">{t("modifiers.range")}</p>}
           <ul className="divide-y">
-            {group.options.map(option => <li key={option.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+            {group.options.map(option => <li key={option.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
               <bdi className="[overflow-wrap:anywhere]">{catalogName(option, locale)}</bdi>
-              <bdi dir="ltr" className="font-semibold"><Money signed value={option.priceDelta} /></bdi>
+              <bdi dir="ltr" className="max-w-full font-semibold [overflow-wrap:anywhere]"><Money signed value={option.priceDelta} /></bdi>
             </li>)}
           </ul>
         </article>;

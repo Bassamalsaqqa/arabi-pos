@@ -1,4 +1,4 @@
-import type { Product, StockBalance, StockMovement } from "@/types";
+import type { Product, ProductPatch, StockBalance, StockMovement } from "@/types";
 import { apiRequest } from "@/services/http";
 import { postDocument, reserveDocument } from "@/services/documentPost";
 import { pendingDocument } from "@/services/pendingDocument";
@@ -33,7 +33,7 @@ export const remoteProductsApi = {
   matches: (code: string) => apiRequest<Product[]>("products/find-by-code?matches=1&code=" + encodeURIComponent(code), { auth: "merchant" }),
   create: (data: Omit<Product, "id" | "storeId">) => postDocument<Product>("products", { ...data, categoryId: data.categoryId || undefined }),
   duplicate: (id: string) => postDocument<Product>("products/" + id + "/duplicate", {}),
-  update: (id: string, patch: Partial<Product>) => apiRequest<Product>(`products/${id}`, {
+  update: (id: string, patch: ProductPatch) => apiRequest<Product>(`products/${id}`, {
     method: "PATCH", body: "cost" in patch ? { ...patch, cost: patch.cost ?? null } : patch, auth: "merchant",
   }),
   archive: (id: string) => apiRequest<Product>(`products/${id}/archive`, { method: "POST", auth: "merchant" }),

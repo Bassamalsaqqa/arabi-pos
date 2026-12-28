@@ -99,20 +99,20 @@ function ShopLinks({ onClose, children }: { onClose?: () => void; children?: Rea
   const permitted = ([to]: Item) => to === "/" ? hasAbility(abilities, "reports.read") : hasAbility(abilities, routeAbilities[to]);
   return (
     <>
-      <div className="flex shrink-0 items-center gap-3 border-b border-sidebar-border px-4 py-3 pe-12 xl:pe-4">
-        <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-sidebar-primary font-semibold text-sidebar-primary-foreground">
+      <div className="flex min-h-14 shrink-0 items-center gap-3 px-4 py-2 pe-12 xl:pe-4">
+        <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md bg-sidebar-primary font-semibold text-sidebar-primary-foreground">
           {logo ? <img src={logo} alt="" className="size-full object-contain" /> : initials}
         </div>
         <div className="min-w-0">
-          <div className="truncate text-base font-bold">{name}</div>
-          {tagline && <div className="truncate text-xs text-sidebar-muted">{tagline}</div>}
+          <div className="truncate text-base font-bold leading-5" title={name}>{name}</div>
+          {tagline && <div className="truncate text-sm text-sidebar-muted" title={tagline}>{tagline}</div>}
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <nav ref={list} aria-label={t("nav.sidebar")}
           className="scroll-soft min-h-0 flex-1 scroll-py-2 overflow-y-auto overscroll-contain [@media(max-height:32rem)]:flex-none [@media(max-height:32rem)]:overflow-visible">
-          <div className="space-y-3 p-3">
-            {onClose && <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-card px-2 text-foreground">
+          <div className="grid grid-cols-1 gap-4 px-3 py-4">
+            {onClose && <div className="-mx-3 -mt-4 flex flex-wrap items-center justify-between gap-1 bg-card px-3 py-1 text-foreground">
               <HeaderBranchSwitcher />
               <LangSwitch />
               <SunMoonSwitch />
@@ -121,12 +121,12 @@ function ShopLinks({ onClose, children }: { onClose?: () => void; children?: Rea
               const visible = items.filter(permitted);
               if (!visible.length) return null;
               return <div key={label}>
-                <div className="px-3 pb-1 text-sm font-semibold text-sidebar-muted">{t(label)}</div>
+                <div className="px-2 pb-1 text-sm font-semibold text-sidebar-muted">{t(label)}</div>
                 {visible.map(([to, text, Icon]) =>
                   <NavLink key={to} to={to} end={to === "/"} onClick={onClose}
-                    className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-base font-medium hover:bg-sidebar-accent focus-visible:outline-current"
+                    className="flex min-h-11 items-center gap-2.5 rounded-md px-2 py-1 text-base font-medium [overflow-wrap:anywhere] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-current"
                     activeClassName="bg-sidebar-active font-bold text-sidebar-active-foreground hover:bg-sidebar-active">
-                    <Icon aria-hidden className="size-[18px] shrink-0" />
+                    <Icon aria-hidden className="size-5 shrink-0" />
                     {t(text)}
                   </NavLink>)}
               </div>;
@@ -135,13 +135,13 @@ function ShopLinks({ onClose, children }: { onClose?: () => void; children?: Rea
         </nav>
         <div className="flex shrink-0 items-center gap-2 border-t border-sidebar-border px-3 py-2">
           <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold">{user?.name}</div>
+            <div className="truncate font-semibold" title={user?.name}>{user?.name}</div>
             <div className="truncate text-sm text-sidebar-muted">
               {t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}{register && " · " + register.name}
             </div>
           </div>
           {jump && <button type="button" onClick={scrollMenu}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-sidebar-border px-2 text-sm font-semibold hover:bg-sidebar-accent focus-visible:outline-current"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2 text-sm font-semibold hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-current"
             aria-label={jump === "more" ? (locale === "ar" ? "المزيد من الصفحات" : "More pages") : (locale === "ar" ? "أعلى القائمة" : "Top of menu")}>
             {jump === "more" ? <>{t("nav.more")}<ChevronDown aria-hidden className="size-4" /></>
               : <>{locale === "ar" ? "أعلى" : "Top"}<ChevronUp aria-hidden className="size-4" /></>}
@@ -170,7 +170,7 @@ function Workspace({ children }: { children: ReactNode }) {
   };
   const feedback = warning && (
     <div key={warning.id} role="alert" aria-atomic="true" className="shrink-0 border-s-4 border-destructive bg-muted px-2 text-center text-sm font-semibold text-foreground">
-      {t(warning.key)}
+      <span className="block">{t(warning.key)}</span>{warning.cashCorrection && t("pos.scan.correctCash")}
     </div>
   );
   return (
@@ -191,14 +191,14 @@ function Workspace({ children }: { children: ReactNode }) {
               {register && <>· <bdi className="max-w-24 truncate">{register.code}</bdi></>}
               · <bdi className="truncate">{user?.name}</bdi>
             </div>}
-            <nav aria-label={t("nav.group.workspace")} className="flex min-w-0 flex-1 gap-1 px-1 py-1">
+            <nav aria-label={t("nav.group.workspace")} className="counter-nav flex min-w-0 flex-1 flex-wrap gap-1 whitespace-nowrap p-1">
             {sell && counter.map(([to, key, Icon]) =>
-              <NavLink key={to} to={to} className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg font-semibold hover:bg-muted"
-                activeClassName="bg-primary/10 text-primary">
-                <Icon aria-hidden className="hidden size-5 min-[430px]:block" />{t(key)}
+              <NavLink key={to} to={to} className="flex min-h-11 min-w-[44px] flex-auto items-center justify-center gap-1.5 rounded-md font-medium hover:bg-muted"
+                activeClassName="bg-primary/10 font-bold text-primary hover:bg-primary/10">
+                <Icon aria-hidden className="size-5 shrink-0" />{t(key)}
               </NavLink>)}
             <SheetTrigger asChild>
-              <Button variant="ghost" className="min-w-0 flex-1 gap-1 px-1 text-base"><Menu />{t("nav.more")}</Button>
+              <Button variant="ghost" className="min-w-[44px] flex-auto gap-1 px-1"><Menu aria-hidden />{t("nav.more")}</Button>
             </SheetTrigger>
             </nav>
           </header>
@@ -216,7 +216,7 @@ function Workspace({ children }: { children: ReactNode }) {
               <div className="flex shrink-0 flex-wrap justify-between gap-1 bg-card p-2 text-foreground">
                 {sell && <Button variant="ghost" onClick={() => show("staff")}><Repeat2 />{t("staff.changeEmployee")}</Button>}
                 {sell && register && <Button variant="ghost" onClick={() => show("register")}><Monitor />{t("team.changeDevice")}</Button>}
-                <Button variant="ghost" onClick={signOut}><LogOut />{t("nav.logout")}</Button>
+                <Button variant="ghost" onClick={signOut}><LogOut className="rtl:rotate-180" />{t("nav.logout")}</Button>
               </div>
             </ShopLinks>
           </SheetContent>

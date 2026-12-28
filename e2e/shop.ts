@@ -1,6 +1,9 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { origins } from "../scripts/e2e-fixture.mjs";
 
-export const base = "http://127.0.0.1:8001/api/v1";
+const { api, pos, menu } = origins();
+export { pos, menu };
+export const base = api + "/api/v1";
 export const bearer = (token: string) => ({ Authorization: "Bearer " + token, Accept: "application/json" });
 
 export async function admin(request: APIRequestContext) {
@@ -42,4 +45,22 @@ export async function visit(page: Page, token: string, path: string, locale: "ar
     localStorage.setItem("pos.locale", locale);
   }, { token, locale });
   await page.goto(path);
+}
+
+export async function billing(request: APIRequestContext, tenant: string) {
+  const headers = await admin(request);
+  const current = async () => {
+    const response = await request.get(base + "/admin/tenants/" + tenant + "/subscription", { headers });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).data;
+  };
+  return async (operation: "pause" | "resume" | "due") => {
+    const terms = await current();
+    const edit = operation === "due";
+    const res = await request.fetch(base + "/admin/subscriptions/" + terms.id + (edit ? "" : "/" + operation), {
+      method: edit ? "PATCH" : "POST", headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+      data: { revision: terms.revision, reason: "Test access", ...(edit ? { billingStatus: "due" } : {}) },
+    });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
 }

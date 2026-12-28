@@ -1,26 +1,34 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
-import { admin, base, visit } from "./shop";
+import { expect, test } from "@playwright/test";
+import { base, billing, visit } from "./shop";
 import { pause, prepare } from "./till";
 
-async function billing(request: APIRequestContext, tenant: string) {
-  const headers = await admin(request);
-  const current = async () => {
-    const response = await request.get(base + "/admin/tenants/" + tenant + "/subscription", { headers });
-    expect(response.ok()).toBeTruthy();
-    return (await response.json()).data;
-  };
-  return async (operation: "pause" | "resume" | "due") => {
-    const terms = await current();
-    const edit = operation === "due";
-    const res = await request.fetch(base + "/admin/subscriptions/" + terms.id + (edit ? "" : "/" + operation), {
-      method: edit ? "PATCH" : "POST", headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
-      data: { revision: terms.revision, reason: "Test access", ...(edit ? { billingStatus: "due" } : {}) },
-    });
-    expect(res.ok(), await res.text()).toBeTruthy();
-  };
-}
-
 for (const locale of ["ar", "en"] as const) {
+  test("a pause during on-account removal keeps a ticket for review without reporting cash · " + locale, async ({ page, request }) => {
+    const { session, post, stats } = await prepare(request, page);
+    await post("/customers", { name: "Aya", phone: "0590000111", creditLimit: 4, paymentTermsDays: 14 });
+    const change = await billing(request, session.tenant.id);
+    const other = page.getByRole("button", { name: "Other methods" });
+    const dialog = page.getByRole("dialog");
+    await other.click();
+    await dialog.getByRole("button", { name: "On account", exact: true }).click();
+    await dialog.getByRole("button", { name: /0590000111/ }).click();
+    await dialog.getByRole("button", { name: "Add to account" }).click();
+    await expect(dialog).toHaveCount(0);
+    await other.click();
+    await dialog.getByRole("button", { name: /^Remove / }).click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    await change("pause");
+    await visit(page, session.token, "/pos", locale);
+    const review = page.getByRole("status").filter({ hasText: "3.00" });
+    await expect(review).toContainText(locale === "ar" ? "مراجعة الفاتورة" : "Review ticket");
+    await expect(review).not.toContainText(/received money|returned|مبلغ مستلم|لردّ المبلغ/);
+    await change("resume");
+    await page.reload();
+    await expect(page.getByRole("button", { name: /Review removal|راجع إزالة المبلغ/ })).toBeEnabled();
+    await expect(page.locator(".pos-action-primary")).toBeDisabled();
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+
   test("subscription warning, pause and renewal retain receipt history and close actions · " + locale, async ({ page, request }) => {
     const { session, stats } = await prepare(request, page);
     const change = await billing(request, session.tenant.id);
@@ -106,6 +114,63 @@ test("a signed-in owner without a PIN can verify money accepted before submissio
   await dialog.getByTestId("approve-verified").click();
   await expect(page.locator("[data-receipt]")).toContainText("7.00");
   expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
+});
+
+for (const locale of ["ar", "en"] as const) test.describe("Interrupted cash · " + locale, () => {
+  test.use({ hasTouch: locale === "ar" });
+  test("a paused shift keeps erased cash separate until supervisor reconciliation", async ({ page, request }) => {
+    const { session, stats } = await prepare(request, page);
+    const change = await billing(request, session.tenant.id);
+    await page.locator("#cash-received").fill("10.00");
+    await page.locator("#cash-received").fill("");
+    await change("pause");
+    const ar = locale === "ar";
+    if (ar) await page.setViewportSize({ width: 320, height: 640 });
+    await visit(page, session.token, "/cash-sessions", locale);
+    const close = page.getByRole("button", { name: ar ? "إغلاق الجلسة" : "Close session", exact: true });
+    await expect(close).toBeDisabled();
+    await page.getByRole("button", { name: ar ? "مراجعة فواتير الجهاز" : "Review tickets on this device" }).click();
+    const dialog = page.getByRole("dialog");
+    const cash = dialog.getByRole("group", { name: ar ? "نقد غير مؤكّد" : "Unconfirmed cash" });
+    await expect(cash).toContainText("10.00");
+    await expect(dialog).not.toContainText(ar ? "المبالغ المحفوظة على الجهاز" : "Recorded on this device");
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await dialog.getByRole("textbox").fill("Checked with cashier and customer");
+    await dialog.getByRole("checkbox").check();
+    const save = dialog.getByRole("button", { name: ar ? "حفظ المراجعة" : "Save review" });
+    await expect(save).toBeDisabled();
+    const none = cash.getByRole("radio", { name: ar ? /ما استلمنا نقد/ : /No cash was taken/ });
+    if (ar) await none.tap();
+    else {
+      await none.focus();
+      await page.keyboard.press("Space");
+      await page.route("**/cash-sessions/recoveries", async route => {
+        expect((await route.fetch()).status()).toBe(200);
+        await route.abort("failed");
+      }, { times: 1 });
+    }
+    const review = page.waitForRequest(r => r.url().endsWith("/cash-sessions/recoveries"));
+    await save.click();
+    const original = await review;
+    expect(original.postDataJSON()).toMatchObject({ observed: [], reason: expect.stringContaining("10.00") });
+    if (!ar) {
+      await expect(dialog.getByRole("alert")).toBeVisible();
+      // The modal hides the drawer from the accessibility tree during the retry.
+      await expect(page.getByRole("button", { name: "Close session", exact: true, includeHidden: true })).toBeDisabled();
+      expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith(".accepted")))).toHaveLength(1);
+      await expect(none).toBeChecked();
+      const retry = page.waitForRequest(r => r.url().endsWith("/cash-sessions/recoveries"));
+      await save.click();
+      const resent = await retry;
+      expect(resent.postDataJSON()).toEqual(original.postDataJSON());
+      expect(original.headers()["idempotency-key"]).toBeTruthy();
+      expect(resent.headers()["idempotency-key"]).toBe(original.headers()["idempotency-key"]);
+    }
+    await expect(close).toBeEnabled();
+    await page.reload();
+    await expect(close).toBeEnabled();
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0, totalSales: 0 });
+  });
 });
 
 test("a partial card tender can be reconciled during pause without taking the balance", async ({ page, request }) => {

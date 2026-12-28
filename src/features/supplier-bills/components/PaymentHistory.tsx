@@ -25,7 +25,7 @@ function PaymentLine({ payment, label }: { payment: SupplierBillPayment; label?:
     <div className="flex flex-wrap justify-between gap-1">
       <span><time dateTime={payment.paidAt}><bdi>{formatDateTime(payment.paidAt, locale, store?.settings?.localization.timezone)}</bdi></time>
         {" · "}{t(`expenses.method.${payment.method}`)}</span>
-      <bdi className="num font-semibold">{money(payment.amount)}</bdi>
+      <bdi className="num text-base font-semibold">{money(payment.amount)}</bdi>
     </div>
     {payment.note && <p className="text-muted-foreground"><bdi>{payment.note}</bdi></p>}
   </div>;
@@ -45,7 +45,7 @@ export function PaymentHistory({ bill, blocked }: { bill: SupplierBill; blocked:
   }
 
   return <>
-    <h3 className="mt-2 text-sm font-semibold">{t("bills.paymentHistory")}</h3>
+    <h3 className="mt-2 font-semibold">{t("bills.paymentHistory")}</h3>
     {!bill.payments.length && <p className="pt-2 text-sm text-muted-foreground">{t("bills.emptyPayments")}</p>}
     {bill.payments.map(p => {
       if (p.reversalOfId && originals.has(p.reversalOfId)) return null;
@@ -57,7 +57,7 @@ export function PaymentHistory({ bill, blocked }: { bill: SupplierBill; blocked:
         {linked?.map(c => <div key={c.id} className="border-s-2 border-primary ps-3">
           <PaymentLine payment={c} label={t("bills.correction")} />
         </div>)}
-        {canCorrect && <Button variant="outline" className="justify-self-start" onClick={() => select(p.id)}>{t("bills.correct")}</Button>}
+        {canCorrect && <Button variant="secondary" className="justify-self-start whitespace-normal" onClick={() => select(p.id)}>{t("bills.correct")}</Button>}
         {selected === p.id && !linked && <CorrectionDialog bill={bill} payment={p} enabled={canCorrect} onClose={() => select(undefined)} />}
       </div>;
     })}
@@ -102,7 +102,7 @@ function CorrectionDialog({ bill, payment, enabled, onClose }: {
           </div>)}
       </div>
       <label className="grid gap-1 text-sm font-medium">{t("bills.correctionReason")}
-        <Textarea required maxLength={500} disabled={correction.locked || ineligible} value={reason} onChange={e => setReason(e.target.value)} />
+        <Textarea dir="auto" required maxLength={500} disabled={correction.locked || ineligible} value={reason} onChange={e => setReason(e.target.value)} />
       </label>
       <label className="flex min-h-11 cursor-pointer items-start gap-3">
         <Checkbox className="mt-0.5 size-5" checked={correction.retryOnly || confirmed} disabled={correction.locked || after === undefined}

@@ -16,8 +16,8 @@ export function Field({ label, children, hint, className }: {
   className?: string;
 }) {
   const id = useId();
-  return <div className={`min-w-0 space-y-1.5 [&_input]:min-h-11 ${className ?? ""}`}>
-    <Label htmlFor={id} className="leading-5">{label}</Label>
+  return <div className={`grid min-w-0 content-start gap-1.5 ${className ?? ""}`}>
+    <Label htmlFor={id} className="text-base leading-snug">{label}</Label>
     {children(id)}
     {hint && <p id={id + "-hint"} className="text-sm text-muted-foreground">{hint}</p>}
   </div>;
@@ -35,9 +35,9 @@ export function Choice<T extends string>({ label, value, options, onChange, hint
   return <Field label={label} hint={hint}>{id =>
     <Select value={value} disabled={disabled} onValueChange={next => onChange(next as T)}>
       <SelectTrigger id={id} aria-label={label} aria-describedby={hint ? id + "-hint" : undefined}
-        dir={ltr ? "ltr" : undefined} className="min-h-11"><SelectValue /></SelectTrigger>
+        dir={ltr ? "ltr" : undefined} className="h-auto min-h-11 text-base [&>span]:line-clamp-none"><SelectValue /></SelectTrigger>
       <SelectContent>
-        {options.map(([key, name]) => <SelectItem key={key} value={key} className="min-h-11"><bdi>{name}</bdi></SelectItem>)}
+        {options.map(([key, name]) => <SelectItem key={key} value={key} className="min-h-11 text-base"><bdi>{name}</bdi></SelectItem>)}
       </SelectContent>
     </Select>}
   </Field>;
@@ -54,9 +54,9 @@ export function SettingToggle({ label, hint, checked, onChange, icon, disabled }
   const id = useId();
   return <div className="flex min-h-12 items-center gap-3">
     {icon}
-    <Label htmlFor={id} className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center gap-0.5 py-2 leading-5">
+    <Label htmlFor={id} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-1 py-3 text-base leading-snug cursor-pointer">
       {label}
-      {hint && <span id={id + "-hint"} className="font-normal text-muted-foreground">{hint}</span>}
+      {hint && <span id={id + "-hint"} className="text-sm font-normal text-muted-foreground">{hint}</span>}
     </Label>
     <Switch id={id} aria-label={label} aria-describedby={hint ? id + "-hint" : undefined}
       disabled={disabled} checked={checked} onCheckedChange={onChange} />

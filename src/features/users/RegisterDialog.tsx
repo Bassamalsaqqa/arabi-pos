@@ -31,17 +31,17 @@ export function RegisterDialog({ item, onClose, onSaved }: {
       <DialogHeader>
         <DialogTitle>{t(item ? "staff.editRegister" : "staff.addRegister")}</DialogTitle>
       </DialogHeader>
-      {review ? <div className="space-y-2 [overflow-wrap:anywhere]">
+      {review ? <div className="space-y-2 rounded-lg bg-muted p-4 [overflow-wrap:anywhere]">
         <p className="font-semibold"><bdi>{name}</bdi> · <bdi>{values.code}</bdi></p>
-        <p className="text-sm">{t("team.deviceNotice")}</p>
-      </div> : <fieldset disabled={save.locked} className="grid min-w-0 gap-3 text-sm">
-        <label className="grid min-w-0 gap-1">{t("staff.registerName")}
-          <Input autoFocus value={name} maxLength={120} dir="auto" onChange={event => setName(event.target.value)} />
+        <p>{t("team.deviceNotice")}</p>
+      </div> : <fieldset disabled={save.locked} className="grid min-w-0 gap-4">
+        <label className="grid min-w-0 gap-1.5">{t("staff.registerName")}
+          <Input autoFocus required value={name} maxLength={120} dir="auto" onChange={event => setName(event.target.value)} />
         </label>
-        <label className="grid min-w-0 gap-1">{t("staff.registerCode")}
-          <Input dir="auto" value={code} maxLength={40} onChange={event => setCode(event.target.value)} />
+        <label className="grid min-w-0 gap-1.5">{t("staff.registerCode")}
+          <Input dir="auto" required spellCheck={false} autoCapitalize="characters" value={code} maxLength={40} onChange={event => setCode(event.target.value)} />
         </label>
-        {item && <label className="flex min-h-11 items-center justify-between gap-3 border-t pt-2">
+        {item && <label className="flex min-h-11 items-center justify-between gap-3 cursor-pointer">
           {t("team.registerActive")}<Switch checked={active} disabled={save.locked} onCheckedChange={setActive} />
         </label>}
       </fieldset>}

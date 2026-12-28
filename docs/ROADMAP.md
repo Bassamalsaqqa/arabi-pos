@@ -15,4 +15,4 @@ Use the [checklist](PRODUCTION_CHECKLIST.md) for status and evidence.
 - Retail may need separately stocked variants, batches, expiry, loyalty, gift cards or promotions. Select hardware and providers before integrating scales, printers or payment terminals.
 - Assess offline sales, external providers, custom menu domains, analytics and confirmed online ordering separately. Keep WhatsApp requests distinct from booked sales.
 
-Maintain [dependency reviews](DEPENDENCY_SECURITY.md) and revisit hosted automation when billing permits. Changes affecting money or stock require an API contract, transactional retry protection, tests, updated runbooks and release evidence.
+Maintain [dependency reviews](DEPENDENCY_SECURITY.md) and use [GitHub-first verification](LOCAL_DEVELOPMENT.md#github-first-verification). Changes affecting money or stock require an API contract, transactional retry protection, tests, updated runbooks and release evidence.

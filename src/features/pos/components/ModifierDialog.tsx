@@ -7,8 +7,8 @@ import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ModifierGroup, OrderItemModifier, Product } from "@/types";
 import { catalogName } from "@/utils/catalog";
-import { AmountInput } from "@/components/AmountInput";
-import { formatQuantity, measuredUnit, readQuantity } from "@/utils/numbers";
+import { QuantityInput } from "@/components/QuantityInput";
+import { formatQuantity, measuredUnit, quantityDraft, readQuantityDraft } from "@/utils/numbers";
 import type { CartLine } from "../types";
 import { cents, extendedPrice, lineTotal } from "../utils/cart";
 
@@ -27,9 +27,9 @@ interface ModifierDialogProps {
 export function ModifierDialog({ product, groups, groupStatus, onRetry, onClose, onConfirm, available, editing, disabled }: ModifierDialogProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => quantityDraft(product.unit));
   const measured = measuredUnit(product.unit);
-  const quantity = editing?.quantity ?? (measured ? readQuantity(draft) : 1);
+  const quantity = editing?.quantity ?? (measured ? readQuantityDraft(draft) : 1);
   const enough = available == null || (quantity ?? 0) <= available;
   const choices = groups.filter(group => product.modifierGroupIds.includes(group.id));
   const [selected, setSelected] = useState<Record<string, string[]>>(() => {
@@ -77,9 +77,9 @@ export function ModifierDialog({ product, groups, groupStatus, onRetry, onClose,
             </s>
           </div>}
           {measured && !editing && <div className="space-y-1">
-            <label htmlFor="measured-quantity" className="font-semibold">{t(product.unit === "kg" ? "pos.quantityKg" : "pos.quantityLiter")}</label>
-            <AmountInput autoFocus quantity id="measured-quantity" value={draft} onValueChange={setDraft}
-              placeholder="0.125" aria-invalid={!enough} className="text-lg" />
+            <QuantityInput autoFocus id="measured-quantity" unit={product.unit} value={draft} onValueChange={setDraft}
+              label={t(product.unit === "kg" ? "measure.weight" : "measure.volume")}
+              placeholder={draft.small ? "125" : "0.125"} aria-invalid={!enough} className="h-12 text-xl md:text-xl" />
             <p className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
               <bdi>{money(price / 100)} / {t(product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</bdi>
               {quantity != null && <bdi className="font-semibold text-foreground">{formatQuantity(quantity, product.unit, locale)}</bdi>}

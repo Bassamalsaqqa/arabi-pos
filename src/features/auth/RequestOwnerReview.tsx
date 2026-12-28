@@ -46,10 +46,10 @@ export function RequestOwnerReview({ operation, isSaleCurrent, inspection, summa
   };
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-h-[94dvh] overflow-y-auto sm:max-w-sm">
+    <DialogContent className="sm:max-w-md [overflow-wrap:anywhere]">
       <DialogHeader>
         <DialogTitle>{t("access.askOwner")}</DialogTitle>
-        <DialogDescription className="max-h-[34dvh] overflow-y-auto whitespace-pre-line break-words text-base font-semibold text-foreground">
+        <DialogDescription tabIndex={0} className="max-h-[34dvh] overflow-y-auto whitespace-pre-line text-base font-semibold text-foreground">
           {summary}
         </DialogDescription>
       </DialogHeader>

@@ -46,8 +46,18 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
     };
   }, [dir]);
 
+  const hasArrows = edges.before || edges.after;
+  const initializedDirection = useRef<typeof dir | null>(null);
+  useLayoutEffect(() => {
+    // In RTL, WebKit can snap to the second item as the arrows mount.
+    // Keep the cashier's position when returning from the ticket or Pay.
+    if (!hasArrows || initializedDirection.current === dir) return;
+    initializedDirection.current = dir;
+    strip.current!.scrollLeft = 0;
+  }, [dir, hasArrows]);
+
   function arrow(forward: boolean) {
-    if (!edges.before && !edges.after) return null;
+    if (!hasArrows) return null;
     const label = forward ? (locale === "ar" ? "الأقسام التالية" : "Next categories")
       : (locale === "ar" ? "الأقسام السابقة" : "Previous categories");
     const Icon = forward ? ChevronRight : ChevronLeft;
@@ -55,17 +65,32 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
     return <button type="button" aria-label={label} title={label} aria-disabled={!enabled}
       className="grid size-11 shrink-0 place-items-center rounded-lg bg-muted hover:text-primary aria-disabled:bg-transparent aria-disabled:text-muted-foreground aria-disabled:opacity-50"
       onClick={() => {
+        if (!enabled) return;
         const view = strip.current!;
-        if (enabled) view.scrollBy({ left: (view.clientWidth - 16) * (forward === (dir === "ltr") ? 1 : -1) });
+        const bounds = view.getBoundingClientRect();
+        const buttons = Array.from(view.querySelectorAll("button"));
+        if (!forward) buttons.reverse();
+        const right = forward === (dir === "ltr");
+        // A page-width jump can skip a partially visible category entirely.
+        const target = buttons.find(button => {
+          const box = button.getBoundingClientRect();
+          return right ? box.right > bounds.right + 1 : box.left < bounds.left - 1;
+        });
+        if (target && target.offsetWidth <= view.clientWidth) {
+          target.scrollIntoView({ block: "nearest", inline: "start" });
+        } else {
+          // A custom name can be wider than the visible strip.
+          view.scrollBy({ left: (view.clientWidth - 16) * (right ? 1 : -1) });
+        }
       }}>
       <Icon aria-hidden className="size-5 rtl:rotate-180" />
     </button>;
   }
 
   return (
-    <div ref={panel} role="group" aria-label={t("nav.categories")} className="till-categories surface-panel">
+    <div ref={panel} role="group" aria-label={t("nav.categories")} className="till-categories rounded-xl bg-card">
       {arrow(false)}
-      <div ref={strip} className="scroll-soft flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory overflow-auto [flex-direction:inherit]">
+      <div ref={strip} className="till-category-strip scroll-soft flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory overflow-auto [flex-direction:inherit]">
         <div className="flex min-w-full shrink-0 gap-1 [flex-direction:inherit]">
           <RailButton
             active={activeCategoryId === null}
@@ -86,7 +111,7 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
                 count={count}
                 leading={
                   <span
-                    className="h-2.5 w-2.5 rounded-full ring-2 ring-white/40"
+                    className="size-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: categoryColor(category.color) }}
                   />
                 }
@@ -126,18 +151,9 @@ function RailButton({ active, onClick, label, count, leading }: RailButtonProps)
     >
       <span className="flex items-center gap-2 min-w-0">
         {leading}
-        <span className="truncate">{label}</span>
+        <span className="till-category-label truncate">{label}</span>
       </span>
-      <span
-        className={cn(
-          "shrink-0 inline-flex items-center justify-center min-w-[1.5rem] h-5 px-1.5 rounded-full text-[11px] font-semibold num",
-          active
-            ? "border border-current/40 text-primary-foreground"
-            : "bg-[hsl(var(--surface-sunken))] text-muted-foreground",
-        )}
-      >
-        {count}
-      </span>
+      <bdi className={cn("num text-sm", !active && "text-muted-foreground")}>{count}</bdi>
     </button>
   );
 }

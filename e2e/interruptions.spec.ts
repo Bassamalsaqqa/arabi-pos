@@ -444,3 +444,47 @@ test("an approved card can return to the ticket offline without a second termina
   await expect(page.locator("[data-receipt]")).toContainText("OFF-31");
   expect(await stats()).toMatchObject({ orders: 1, cardSales: 3, expectedCash: 0 });
 });
+
+for (const locale of ["ar", "en"] as const) {
+  test(`${locale} an approved card survives blocked journal reads without a second approval`, async ({ page, request }) => {
+    const { stats } = await prepare(request, page);
+    const ar = locale === "ar";
+    if (ar) await page.getByRole("button", { name: "العربية", exact: true }).click();
+    await page.getByRole("button", { name: ar ? "طرق أخرى" : "Other methods" }).click();
+    const dialog = page.getByRole("dialog");
+    const reference = dialog.getByLabel(ar ? /رقم مرجع العملية/ : /Terminal reference/);
+    await reference.fill("CARD-027");
+    const approved = dialog.getByRole("checkbox");
+    await approved.check();
+    const record = dialog.getByRole("button", { name: ar ? /تسجيل الدفعة/ : /Record payment/ });
+    await expect(record).toBeEnabled();
+    const restore = await page.evaluateHandle(() => {
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key.endsWith(".accepted")) throw new DOMException("Storage unavailable", "SecurityError");
+        return read.call(this, key);
+      };
+      window.dispatchEvent(new Event("pos:payment-access"));
+      return () => { Storage.prototype.getItem = read; };
+    });
+    const retry = dialog.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again" });
+    await retry.click();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toContainText(ar ? "لا تمرّر البطاقة" : "Do not run the card again");
+    await expect(record).toBeDisabled();
+    await expect(approved).toBeChecked();
+    await expect(approved).toBeDisabled();
+    await restore.evaluate(unblock => unblock());
+    await retry.click();
+    await expect(retry).toBeHidden();
+    await expect(record).toBeEnabled();
+    await expect(reference).toHaveValue("CARD-027");
+    await expect(approved).toBeChecked();
+    expect(await stats()).toMatchObject({ orders: 0 });
+    await record.click();
+    await expect(dialog).toBeHidden();
+    await page.locator(".pos-action-primary").click();
+    await expect(page.locator("[data-receipt]")).toContainText("CARD-027");
+    expect(await stats()).toMatchObject({ orders: 1, cardSales: 3, expectedCash: 0 });
+  });
+}

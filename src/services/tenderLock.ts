@@ -1,16 +1,87 @@
 import { acceptedCommand, branchTickets, completed, assignmentKey, pendingKey, holdKey, otherTerminal, reviewKey, terminalKey as signal, tenderTab as tab } from "./ticketStorage";
 
-// A cash handback and a new sale both claim the same recorded tender.
-export async function withCheckoutLock(scope: string, enter: () => void | Promise<void>) {
-  if (navigator.locks) return navigator.locks.request(pendingKey(scope), enter);
-  return enter();
+type Post = () => Promise<void>;
+type Admit = () => Post | void;
+
+export class TenderBusy extends Error {
+  constructor() { super("Payment in progress"); }
+}
+
+// Web Locks still coordinate native callers. Both paths also need the same
+// register gate because a peer may have no Web Locks in its browsing context.
+export async function withCheckoutLock(scope: string, admit: Admit, action: "claim" | "retry" = "claim") {
+  const key = pendingKey(scope);
+  const enter = () => withRegisterGate(key, admit, action === "retry");
+  return navigator.locks ? navigator.locks.request(key, enter) : enter();
+}
+
+// Admission checks and writes the journal synchronously in a readwrite transaction.
+// Keep the connection (not the transaction) until the POST settles. A retry must
+// win a version upgrade, which IndexedDB cannot grant while a sender is connected.
+// A closed or crashed tab releases its connection without leaving a lock record.
+function withRegisterGate(key: string, admit: Admit, retry: boolean) {
+  const name = "pos.tender-admission." + key;
+  return new Promise<void>((resolve, reject) => {
+    let waiting = true;
+    let connection: IDBDatabase | undefined;
+    const fail = (error: Error) => {
+      if (!waiting) return;
+      waiting = false;
+      clearTimeout(timer);
+      connection?.close();
+      reject(error);
+    };
+    const unavailable = () => fail(new Error("Tender storage unavailable"));
+    const timer = setTimeout(unavailable, 5000);
+    const open = (version?: number) => {
+      const request = indexedDB.open(name, version);
+      let upgraded = false;
+      request.onerror = () => request.error?.name === "VersionError" ? fail(new TenderBusy()) : unavailable();
+      request.onblocked = () => fail(new TenderBusy());
+      request.onupgradeneeded = event => {
+        upgraded = true;
+        if (!event.oldVersion) request.result.createObjectStore("admission");
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        // Blocked and timed-out opens may still finish. Never run a late retry.
+        if (!waiting) return db.close();
+        connection = db;
+        try {
+          if (retry && !upgraded) {
+            db.close();
+            // A concurrent retry already won this version.
+            if (version !== undefined) return fail(new TenderBusy());
+            return open(db.version + 1);
+          }
+          const transaction = db.transaction("admission", "readwrite");
+          transaction.onabort = unavailable;
+          transaction.objectStore("admission").get(key).onsuccess = async () => {
+            if (!waiting) return;
+            waiting = false;
+            clearTimeout(timer);
+            try {
+              await admit()?.();
+              resolve();
+            } catch (error) { reject(error); }
+            finally { db.close(); }
+          };
+        } catch { unavailable(); }
+      };
+    };
+    try { open(); } catch { unavailable(); }
+  });
+}
+
+export function hasReview(scope: string) {
+  return localStorage.getItem(reviewKey(scope)) !== null;
 }
 
 // The storage signal disables controls in other tabs. Web Locks serialize admission and
 // let the next tab distinguish a crashed terminal dialog from an active one.
 export function canTakeTender(scope: string, command: string) {
   const paid = acceptedCommand(scope);
-  return !localStorage.getItem(reviewKey(scope)) && !completed(scope, command) && (!paid || paid === command) && !otherTerminal(scope) && !localStorage.getItem(assignmentKey(scope))
+  return !hasReview(scope) && !completed(scope, command) && (!paid || paid === command) && !otherTerminal(scope) && !localStorage.getItem(assignmentKey(scope))
     && !localStorage.getItem(pendingKey(scope)) && !localStorage.getItem(holdKey(scope));
 }
 

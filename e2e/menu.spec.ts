@@ -1,8 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
-import { base, shop } from "./shop";
+import { base, menu as menuOrigin, shop } from "./shop";
 
-const publicSite = "http://127.0.0.1:4174/";
+const publicSite = menuOrigin + "/";
 const settings = base + "/store/online-menu";
 
 async function menuFixture(request: APIRequestContext, locale: "ar" | "en" = "ar") {
@@ -68,6 +68,28 @@ async function inspect(page: Page, name: string) {
   if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/menu-" + name + ".png", animations: "disabled" });
   expect(await accessibilityFailures(page)).toEqual([]);
 }
+
+test.describe("Menu search", () => {
+  test.use({ hasTouch: true });
+  test("tapping the icon focuses search and Clear stays independently operable", async ({ page, request }) => {
+    const { address } = await menuFixture(request, "ar");
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.goto(address);
+    for (const ar of [true, false]) {
+      if (!ar) await page.getByRole("button", { name: "English" }).tap();
+      const search = page.getByRole("searchbox", { name: ar ? "البحث في القائمة" : "Search the menu" });
+      await page.locator(".search label svg").tap();
+      await expect(search).toBeFocused();
+      await search.fill(ar ? "قهوة" : "coffee");
+      await page.keyboard.press("Tab");
+      const clear = page.getByRole("button", { name: ar ? "مسح البحث" : "Clear search" });
+      await expect(clear).toBeFocused();
+      await clear.tap();
+      await expect(search).toHaveValue("");
+      await expect(search).toBeFocused();
+    }
+  });
+});
 
 for (const locale of ["ar", "en"] as const) {
   test("same-tab baskets stay separate for each table and the plain menu · " + locale, async ({ page, request }) => {
@@ -202,12 +224,14 @@ test("a changed price, last unit, pause and network failure never send an outdat
   await page.route("**/public/menu/*/check", route => route.abort(), { times: 1 });
   await handoff.click();
   await expect(dialog.getByRole("alert")).toContainText("connection");
+  await expect(page.locator("header .open")).toContainText("Availability unconfirmed");
   const recheck = dialog.getByRole("button", { name: "Check availability again" });
   const copy = dialog.getByRole("button", { name: "Copy" });
   await expect(handoff.or(copy)).toHaveCount(0);
   await save({ availabilityOverride: "closed" });
   await recheck.press("Enter");
   await expect(dialog.getByRole("alert")).toContainText("closed");
+  await expect(page.locator("header .open")).toContainText("Closed now");
   await expect(handoff.or(copy)).toHaveCount(0);
   await save({ availabilityOverride: "open" });
   await post("/products/" + water.id + "/stock-movements", { delta: -1, reason: "damage" });
@@ -244,7 +268,10 @@ test("retry, search, service choice, night theme, remembered language and total 
   await page.getByRole("button", { name: "English" }).click();
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await expect(page.getByRole("button", { name: /Hummus/ })).toBeVisible();
-  await search.clear();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(page.getByRole("button", { name: /Cardamom coffee/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "Dark mode" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Delivery" }).click();

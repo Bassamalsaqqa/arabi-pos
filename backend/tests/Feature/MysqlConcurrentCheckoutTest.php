@@ -192,6 +192,43 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id, 'delta' => -1, 'reason' => 'sale']);
     }
 
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_recovery_and_delayed_checkout_share_the_store_lock(bool $originalFirst): void
+    {
+        [$store, $user, $session, $product] = $this->fixture();
+        $token = $user->createToken('till', ['pos.sell', 'store:'.$store->id])->plainTextToken;
+        $body = [
+            'cashSessionId' => $session->id,
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+        ];
+        $path = '/api/v1/orders';
+        $identity = $store->id.'/'.$user->id;
+        $this->withToken($token)->withHeader('Idempotency-Key', 'in-flight');
+        if ($originalFirst) {
+            $this->afterCompetingBranchPost(
+                fn () => $this->postJson($path, $body, ['X-Checkout-Recovery' => $identity]),
+                $this->branchPost($path, $token, 'in-flight', $body), 201,
+            )->assertOk()->assertJsonPath('data.id', $store->orders()->sole()->id);
+            $this->assertDatabaseMissing('business_audit_logs', ['action' => 'checkout.rejected']);
+            $this->assertDatabaseCount('payments', 1);
+
+            return;
+        }
+
+        $product->update(['stock_qty' => 0]);
+        $retry = $this->branchPost($path, $token, 'in-flight', $body, recovery: $identity);
+        $this->afterCompetingBranchPost(fn () => $this->postJson($path, $body), $retry, 422)
+            ->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $product->update(['stock_qty' => 2]);
+        $this->assertSame([422, 422], Concurrency::driver('process')->run([$retry, $retry]));
+        $this->assertSame(1, BusinessAuditLog::where('action', 'checkout.rejected')->count());
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
     public function test_two_independent_tills_cannot_sell_the_last_unit(): void
     {
         [$store, $user, $session, $product] = $this->fixture();
@@ -326,6 +363,40 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertSame(0.0, $product->refresh()->stock_qty);
         $this->assertDatabaseCount('stock_movements', 1);
         $this->assertDatabaseCount('supplier_credits', 1);
+    }
+
+    public function test_product_edit_rechecks_the_exact_cost_after_a_concurrent_delivery(): void
+    {
+        [$store, $user, , $product] = $this->fixture();
+        $abilities = ['inventory.adjust', 'bills.pay', 'store:'.$store->id];
+        $this->withToken($user->createToken('editor', [...$abilities, 'catalog.write'])->plainTextToken);
+        $receiver = $user->createToken('receiver', $abilities)->plainTextToken;
+        $supplier = $store->suppliers()->create(['name' => 'Supplier']);
+        $order = $this->postJson('/api/v1/purchase-orders', [
+            'supplierId' => $supplier->id, 'items' => [['productId' => $product->id, 'quantity' => 12, 'unitCost' => 1]],
+        ], ['Idempotency-Key' => 'draft'])->assertCreated()->json('data');
+        $path = "/api/v1/purchase-orders/{$order['id']}";
+        $this->postJson("$path/send", ['expectedRevision' => 1])->assertOk();
+        $line = ['itemId' => $order['items'][0]['id'], 'unitCost' => 1, 'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0];
+        $this->postJson("$path/receipts", [
+            'expectedRevision' => 2, 'discountAmount' => 2, 'items' => [['acceptedQuantity' => 3] + $line],
+        ], ['Idempotency-Key' => 'first'])->assertCreated();
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'cost' => 0.33, 'cost_basis_cents' => 100, 'cost_basis_units' => 3000]);
+
+        $receive = $this->branchPost("$path/receipts", $receiver, 'second', [
+            'expectedRevision' => 3, 'discountAmount' => 5.99, 'items' => [['acceptedQuantity' => 9, 'supplierCostEntered' => true] + $line],
+        ]);
+        $url = "/api/v1/products/{$product->id}";
+        $edit = ['price' => 9, 'cost' => 2.50];
+        $this->postAfterConcurrentCommit(
+            fn () => $this->patchJson($url, $edit + ['expectedCost' => ['amountCents' => 100, 'quantityUnits' => 3000]]),
+            $receive, fn () => $store->products()->where('cost_basis_cents', 301)->count()
+        )->assertUnprocessable()->assertJsonValidationErrors('expectedCost', 'error.fields');
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'price' => 10, 'stock_qty' => 14,
+            'cost' => 0.33, 'cost_basis_cents' => 301, 'cost_basis_units' => 9000]);
+        $this->patchJson($url, $edit + ['expectedCost' => ['amountCents' => 301, 'quantityUnits' => 9000]])
+            ->assertOk()->assertJsonPath('data.cost', 2.5)->assertJsonPath('data.price', 9)->assertJsonMissingPath('data.costBasis');
+        $this->assertDatabaseCount('stock_movements', 2);
     }
 
     #[TestWith([true], 'detail')]
@@ -1895,11 +1966,12 @@ class MysqlConcurrentCheckoutTest extends TestCase
         return [$source, $destination, $user, $product, $to, $transfer, $item];
     }
 
-    private function branchPost(string $path, string $token, string $key, array $body, string $method = 'POST'): Closure
+    private function branchPost(string $path, string $token, string $key, array $body, string $method = 'POST', ?string $recovery = null): Closure
     {
-        return static function () use ($path, $token, $key, $body, $method): int {
+        return static function () use ($path, $token, $key, $body, $method, $recovery): int {
             $request = Request::create($path, $method, [], [], [], [
                 'HTTP_AUTHORIZATION' => 'Bearer '.$token, 'HTTP_ACCEPT' => 'application/json',
+                ...($recovery ? ['HTTP_X_CHECKOUT_RECOVERY' => $recovery] : []),
                 'HTTP_IDEMPOTENCY_KEY' => $key, 'CONTENT_TYPE' => 'application/json',
             ], json_encode($body, JSON_THROW_ON_ERROR));
 

@@ -40,18 +40,23 @@ it.each([
   { draftCost: 0, cost: undefined },
   { draftCost: undefined, cost: 0 },
   { draftCost: 3, cost: 1.25 },
-])("keeps dispatch cost $cost through partial receipt and physical return", async ({ draftCost, cost }) => {
+  { draftCost: 3, cost: 0, basis: { amount: 0.01, quantity: 6 } },
+])("keeps dispatch cost $cost through partial receipt and physical return", async ({ draftCost, cost, basis }) => {
   products[0].cost = draftCost;
   products[2].price = products[0].price + 1;
   const destinationPrice = products[2].price;
   const order = await draft();
   expect(order.items[0].unitCostSnapshot).toBe(draftCost ?? null);
   products[0].cost = cost;
+  products[0].costBasis = basis;
   expect((await api.get(order.id)).items[0].unitCostSnapshot).toBe(draftCost ?? null);
   const sent = await api.send(order.id, order.revision);
   const unitCostSnapshot = cost ?? null;
   expect(sent.items[0].unitCostSnapshot).toBe(unitCostSnapshot);
-  products[0].cost = 9;
+  expect(!!sent.items[0].costRounded).toBe(!!basis);
+  const expectedCost = basis ? { amountCents: 1, quantityUnits: 6000 } : cost == null ? null : Math.round(cost * 100);
+  await productsApi.update("north1", { cost: 9, expectedCost });
+  expect(products[0].costBasis).toBeUndefined();
   expect((await api.send(order.id, order.revision)).items[0].unitCostSnapshot).toBe(unitCostSnapshot);
   branch("south");
   const itemId = order.items[0].id;
@@ -75,6 +80,7 @@ it.each([
   ]);
   expect(await productsApi.balance("north1")).toMatchObject({ incoming: 0, outgoing: 0, stockQty: 7, net: -3, changes: { transfer_return: 2, transfer_out: -5 } });
   expect(stockMovements).toHaveLength(3);
+  for (const movement of stockMovements) expect(!!movement.costRounded).toBe(!!basis);
 });
 
 it("allows draft changes, then binds both branches to the dispatch currency", async () => {

@@ -24,17 +24,17 @@ export function ApplyCredit({ bill, credits, onClose }: { bill: SupplierBill; cr
   const valid = !!amount && amount <= limit && !!source;
   const save = useDocumentSave(() => api.supplierBills.applyCredit(bill.id, { creditId: id, amount: amount! }), () => { void refresh(); onClose(); });
   return <Dialog open onOpenChange={open => !open && !save.isPending && onClose()}>
-    <DialogContent className="max-w-md">
+    <DialogContent className="max-w-lg [overflow-wrap:anywhere]">
       <DialogHeader>
         <DialogTitle>{t("supplier.use")}</DialogTitle>
-        <DialogDescription>{[bill.supplierName, bill.invoiceNumber].filter(Boolean).join(" · ")}<br />{t("supplier.applyNote")}</DialogDescription>
+        <DialogDescription><bdi>{bill.supplierName}</bdi>{bill.invoiceNumber && <> · <bdi>{bill.invoiceNumber}</bdi></>}<br />{t("supplier.applyNote")}</DialogDescription>
       </DialogHeader>
       <label className="grid min-w-0 gap-1 text-sm font-medium">{t("supplier.creditFrom")}
         <NativeSelect disabled={save.locked} value={id} onChange={e => { setId(e.target.value); setDraft(undefined); }}>
           {credits.map(c => <option key={c.id} value={c.id}>{c.invoiceNumber} · {money(c.available)}</option>)}
         </NativeSelect>
       </label>
-      <label>{t("common.amount")}<AmountInput disabled={save.locked} value={draft ?? limit.toFixed(2)} onValueChange={setDraft} /></label>
+      <label className="grid min-w-0 gap-1 text-sm font-medium">{t("common.amount")}<AmountInput className="h-14 text-2xl font-bold md:text-2xl" disabled={save.locked} value={draft ?? limit.toFixed(2)} onValueChange={setDraft} /></label>
       {valid ? <div className="flex flex-wrap justify-between gap-1 rounded-lg bg-muted p-3">
         {t("supplier.afterCredit")}<bdi className="num font-bold">{money((minor(bill.remainingAmount) - minor(amount)) / 100)}</bdi>
       </div> : amount != null && amount > limit ? <p role="alert" className="text-destructive">{t("ledger.invalidBalance")}</p> : null}

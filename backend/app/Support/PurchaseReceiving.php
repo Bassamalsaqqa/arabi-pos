@@ -22,6 +22,12 @@ final class PurchaseReceiving
             throw ValidationException::withMessages(['supplierInvoiceNumber' => ['Enter an invoice number.']]);
         }
         $items = $order->items->keyBy('id');
+        // A later exact delivery can clear the catalog basis. A quote that has already
+        // differed on this line still supersedes the original estimate.
+        $changed = $order->status === 'partial' ? $order->items()
+            ->join('purchase_receipt_items as r', 'r.purchase_order_item_id', '=', 'purchase_order_items.id')
+            ->where('r.accepted_quantity', '>', 0)->whereColumn('r.unit_cost', '!=', 'purchase_order_items.estimated_unit_cost')
+            ->distinct()->pluck('r.purchase_order_item_id')->flip()->all() : [];
         $total = 0;
         $rows = [];
         foreach ($data['items'] as $index => $input) {
@@ -38,6 +44,14 @@ final class PurchaseReceiving
                 throw ValidationException::withMessages(["items.$index" => ['Enter positive quantities within the outstanding order.']]);
             }
             $price = Money::cents($input['unitCost']);
+            // A different delivery can change the cost basis without changing this order's revision.
+            // Check under the product lock, after the original posting has been looked up for replay.
+            if ($counts['accepted']) {
+                $unsafeEstimate = $price === Money::cents($item->estimated_unit_cost)
+                    && ($item->product->cost_basis_units || isset($changed[$item->id]));
+                // Zero also represents an unpriced backorder. Only an explicit quote can accept free stock.
+                PurchaseAmounts::checkSupplierCost($price === 0 || $unsafeEstimate, ($input['supplierCostEntered'] ?? false) === true);
+            }
             $gross = PurchaseAmounts::gross($price, $counts['accepted']);
             $total = PurchaseAmounts::bounded($total + $gross);
             $rows[] = compact('item', 'counts', 'price', 'gross');
@@ -72,7 +86,8 @@ final class PurchaseReceiving
             $item->save();
             if ($counts['accepted']) {
                 $product = $item->product;
-                $product->update(['cost' => PurchaseAmounts::unitCost($line)]);
+                $basis = CostBasis::receipt($line);
+                $product->forceFill(['cost' => $basis->cost, ...$basis->columns()])->save();
                 $this->stock->adjust($product, $counts['accepted'] / 1000, 'purchase_receipt', $order->order_number, $user, 'purchase_receipt', $receipt->id);
             }
         }

@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type APIResponse, type Page, type Request } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { base, shop, visit } from "./shop";
+import { pause } from "./till";
 
 async function tradingDay(request: APIRequestContext) {
   const { headers, session, owner } = await shop(request);
@@ -58,26 +59,50 @@ test("Arabic owner opens cash drill-down, checks the split and downloads the pos
   await fit(page, "report-wide-ar");
 });
 
-test("historical reports keep bad dates, failed reads and missing sales distinct", async ({ page, request }) => {
-  const { session } = await tradingDay(request);
-  await page.setViewportSize({ width: 320, height: 568 });
-  await page.route("**/reports/range?*", route => route.fulfill({ status: 503, json: {} }));
-  await visit(page, session.token, "/reports");
-  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
-  await expect(page.getByRole("button",{ name:/Net sales/ })).toHaveCount(0);
-  await page.unroute("**/reports/range?*");
-  await page.getByRole("button", { name: "Try again", exact: true }).click();
-  await expect(page.getByRole("button",{ name:/Net sales/ })).toContainText("10.00");
-  await page.getByRole("button", { name: "Custom", exact: true }).click();
-  await page.getByLabel("From", { exact: true }).fill("2024-01-10");
-  await page.getByLabel("To", { exact: true }).fill("2024-01-01");
-  await expect(page.getByRole("alert")).toContainText("date");
-  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
-  await page.getByLabel("From", { exact: true }).fill("2024-01-01");
-  await expect(page.getByText("No transactions in this period")).toBeVisible();
-  await expect(page.getByText("Current balances")).toHaveCount(0);
-  await fit(page,"report-empty-en");
-});
+for (const locale of ["ar", "en"] as const) {
+  test("historical reports keep bad dates, failed reads and missing sales distinct · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { session } = await tradingDay(request);
+    const main = page.getByRole("main");
+    const empty = main.getByText(ar ? "لا توجد حركات في هذه الفترة" : "No transactions in this period");
+    const month = main.getByRole("button", { name: ar ? "عرض هذا الشهر" : "Show this month" });
+    const net = main.getByRole("button", { name: ar ? /صافي المبيعات/ : /Net sales/ });
+    await page.setViewportSize({ width: 320, height: 568 });
+    const read = pause();
+    await page.route("**/reports/range?*", async route => {
+      await read.gate;
+      await route.fulfill({ status: 503, json: {} });
+    });
+    await visit(page, session.token, "/reports", locale);
+    try {
+      await expect(main.getByText(ar ? "جارٍ التحميل…" : "Loading…", { exact: true })).toBeVisible();
+      await expect(empty.or(month)).toHaveCount(0);
+      await fit(page, "report-loading-" + locale);
+    } finally { read.release(); }
+    await expect(main.getByRole("alert")).toBeVisible();
+    await expect(net.or(empty).or(month)).toHaveCount(0);
+    await fit(page, "report-failed-" + locale);
+    await page.unroute("**/reports/range?*");
+    await main.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again", exact: true }).click();
+    await expect(net).toContainText("10.00");
+    await main.getByRole("button", { name: ar ? "تحديد فترة" : "Custom", exact: true }).click();
+    const from = main.getByLabel(ar ? "من" : "From", { exact: true });
+    await from.fill("2024-01-10");
+    await main.getByLabel(ar ? "إلى" : "To", { exact: true }).fill("2024-01-01");
+    await expect(main.getByRole("alert")).toContainText(ar ? "تاريخ" : "date");
+    await expect(main.getByRole("button", { name: ar ? "تصدير" : "Export", exact: true })).toBeDisabled();
+    await expect(empty.or(month)).toHaveCount(0);
+    await from.fill("2024-01-01");
+    await expect(empty).toBeInViewport({ ratio: 1 });
+    await expect(month).toBeInViewport({ ratio: 1 });
+    await expect(main.getByText(ar ? "الأرصدة الحالية" : "Current balances")).toHaveCount(0);
+    await fit(page, "report-empty-" + locale);
+    await month.press("Enter");
+    await expect(page).toHaveURL(/period=month/);
+    await expect(net).toContainText("10.00");
+    await expect(empty).toHaveCount(0);
+  });
+}
 
 test("an expense and its reversal have separate entries when net expenses are zero", async ({ page, request }) => {
   const { session, headers, drawer, post, sale } = await tradingDay(request);

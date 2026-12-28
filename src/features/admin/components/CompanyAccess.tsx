@@ -17,13 +17,13 @@ export function Access({ data, reload }: { data: CompanyDetails; reload: () => v
   const [selected, setSelected] = useState("");
   const [done, setDone] = useState("");
   const demo = runtimeConfig.apiMode === "mock";
-  return <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(17rem,1fr)]">
-    <section className="space-y-3">
+  return <div className="platform-split">
+    <section className="space-y-4">
       <h2 className="text-lg font-semibold">{text("users")} · {users.length}</h2>
       <p className="text-sm text-muted-foreground">{text("ownerOnly")}</p>
       {demo && <p className="text-sm text-muted-foreground">{text("disabledDemo")}</p>}
-      <ul className="divide-y rounded-xl border bg-card">
-        {users.map(user => <li key={user.id} className="space-y-3 p-4">
+      <ul className="divide-y surface-panel">
+        {users.map(user => <li key={user.id} className="space-y-4 p-4 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-semibold"><bdi>{user.name}</bdi>{!user.active && <span className="ms-2 text-sm text-destructive">{text("inactive")}</span>}</h3>
@@ -62,13 +62,13 @@ function Reset({ tenant, user, close }: { tenant: Tenant; user: User; close: (su
   const save = useAdminWrite(() => api.admin.resetOwner(tenant.id, user.id, { companyCode, password, reason }), () => close(true));
   const valid = policy.isSuccess && !policy.isFetching && password.trim().length >= policy.data.minimumPasswordLength
     && reason.trim() && companyCode && companyCode === tenant.companyCode;
-  return <form className="space-y-3 border-t pt-4" onSubmit={e => {
+  return <form className="space-y-4 border-t pt-4" onSubmit={e => {
     e.preventDefault();
     if ((save.interrupted || valid) && !save.isPending) save.mutate();
   }}>
     <h3 className="font-semibold">{text("reset")} · <bdi>{name(tenant)}</bdi></h3>
     <p className="text-sm">{text("resetHint")}</p>
-    {!policy.isSuccess ? <QueryState query={policy} /> : <fieldset disabled={save.isPending || save.interrupted} className="grid min-w-0 gap-3">
+    {!policy.isSuccess ? <QueryState query={policy} /> : <fieldset disabled={save.isPending || save.interrupted} className="grid min-w-0 gap-4">
       <Password value={password} update={setPassword} minimum={policy.data.minimumPasswordLength} />
       <Field id="confirmCompany" label={text("confirmCode")} required dir="ltr" autoCapitalize="none" hint={tenant.companyCode}
         value={code} onChange={e => setCode(e.target.value)} maxLength={80} />
@@ -92,7 +92,7 @@ function LockAccount({ tenant, reload }: { tenant: Tenant; reload: () => void })
   const Icon = locked ? Unlock : Lock;
   const blocked = !locked && tenant.openShiftsCount !== 0;
   const stale = ["revision", "openShifts"].includes(failedField(save.error) ?? "");
-  return <section data-testid="account-lock" className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
+  return <section data-testid="account-lock" className="space-y-4 surface-panel p-4 sm:p-6">
     <h2 className="font-semibold">{text(locked ? "locked" : "lock")} · <bdi>{name(tenant)}</bdi></h2>
     <p className="text-sm"><bdi dir="ltr">{tenant.companyCode}</bdi></p>
     <p className="text-sm">{text(locked ? "unlockWarning" : "lockWarning")}</p>

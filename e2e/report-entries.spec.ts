@@ -89,8 +89,17 @@ for (const [locale, paged] of [["ar", false], ["en", false], ["ar", true]] as co
         await expect(dialog).toHaveCount(0);
         expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ from, to });
       } else {
+        await page.setViewportSize({ width: 360, height: 760 });
         await returned.click();
         await expect(page.getByRole("heading", { name: buyer.name, exact: true })).toBeVisible();
+        const back = page.getByRole("button", { name: ar ? "العودة للقائمة" : "Back to list" });
+        await back.press("Enter");
+        await expect(page.getByRole("main").getByRole("searchbox")).toBeFocused();
+        const customer = page.getByRole("main").getByRole("button", { name: new RegExp(buyer.name) });
+        await customer.press("Enter");
+        await expect(back).toBeFocused();
+        await back.press("Enter");
+        await expect(customer).toBeFocused();
       }
     }
   });

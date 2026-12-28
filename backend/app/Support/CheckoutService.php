@@ -34,15 +34,15 @@ class CheckoutService
         string $idempotencyKey,
         ?callable $authorizeDiscount = null,
     ): array {
-        $hash = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
-
-        return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $hash, $authorizeDiscount): array {
+        return DB::transaction(function () use ($store, $user, $input, $idempotencyKey, $authorizeDiscount): array {
             $store = Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
-            TicketRecovery::ensureOpen($store, 'sale', $user->id, $idempotencyKey);
+            TicketRecovery::ensureSaleOpen($store, $user->id, $idempotencyKey);
             $existing = $store->orders()->where('idempotency_key', $idempotencyKey)->lockForUpdate()->first();
             if ($existing) {
-                if (! $this->matchesCheckout($existing, $store, $user, $input, $hash)) {
-                    throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different checkout.']]);
+                $this->assertReplay($existing, $store, $user, $input);
+                if ($existing->seller_snapshot === null && $existing->register_id === null) {
+                    // Keep the existing register lock for legacy sale retries only.
+                    RegisterContext::forUser($user, $store, true);
                 }
 
                 return [$existing->load(['items.modifiers', 'payments']), false, null];
@@ -87,7 +87,7 @@ class CheckoutService
                 'seller_snapshot' => self::seller($store) + ($customer ? ['customerLabel' => PosPayload::customerLabel($customer)] : []),
                 'held_order_id' => $held?->id,
                 'register_id' => $user->currentAccessToken()?->register_id,
-                'receipt_number' => $receipt, 'idempotency_key' => $idempotencyKey, 'request_hash' => $hash,
+                'receipt_number' => $receipt, 'idempotency_key' => $idempotencyKey, 'request_hash' => self::fingerprint($input),
                 'cash_session_id' => $session->id, 'cashier_id' => $user->id, 'cashier_name' => $user->name, 'customer_id' => $customer?->id,
                 'subtotal' => Money::decimal($subtotalCents), 'discount' => Money::decimal($discountCents),
                 'discount_type' => $input['orderDiscount']['type'] ?? null,
@@ -158,28 +158,40 @@ class CheckoutService
         }, 3);
     }
 
-    private function matchesCheckout(Order $order, Store $store, User $user, array $input, string $hash): bool
+    private static function fingerprint(array $input): string
+    {
+        return hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
+    }
+
+    public function assertReplay(Order $order, Store $store, User $user, array $input): void
+    {
+        if (! $order->request_hash || ! $this->matchesCheckout($order, $store, $user, $input)) {
+            throw ValidationException::withMessages(['idempotencyKey' => ['This idempotency key was already used for a different checkout.']]);
+        }
+    }
+
+    private function matchesCheckout(Order $order, Store $store, User $user, array $input): bool
     {
         if ($order->cashier_id !== $user->id || $order->refund_of_order_id !== null || $order->cash_session_id !== $input['cashSessionId']) {
             return false;
         }
         if ($order->seller_snapshot !== null || $order->register_id !== null) {
-            return $order->register_id === $user->currentAccessToken()?->register_id && hash_equals($order->request_hash, $hash);
+            return $order->register_id === $user->currentAccessToken()?->register_id && hash_equals($order->request_hash, self::fingerprint($input));
         }
 
         // Receipts predating seller snapshots validated cashSessionId first.
         // Keep every field in the comparison. Only the sequence changes.
         $legacy = ['cashSessionId' => $input['cashSessionId']] + $input;
-        if (array_key_exists('expectedRegisterId', $input) || ! hash_equals($order->request_hash, hash('sha256', json_encode($legacy, JSON_THROW_ON_ERROR)))) {
+        if (array_key_exists('expectedRegisterId', $input) || ! hash_equals($order->request_hash, self::fingerprint($legacy))) {
             return false;
         }
 
         // Legacy sales recorded the register on cash drawer entries only.
-        $register = RegisterContext::forUser($user, $store, true);
+        $registerId = $user->currentAccessToken()?->register_id;
 
         return ! CashDrawerEvent::query()->where('store_id', $store->id)->where('cash_session_id', $order->cash_session_id)
             ->where('type', 'sale')->where('source_type', 'payment')->whereIn('source_id', $order->payments()->select('id'))
-            ->whereNotNull('register_id')->where('register_id', '!=', $register?->id)->exists();
+            ->whereNotNull('register_id')->where('register_id', '!=', $registerId)->exists();
     }
 
     /** Only server-calculated fields reach these inserts. Preserve position across batches. */
@@ -189,14 +201,15 @@ class CheckoutService
         $items = $modifiers = [];
         foreach ($snapshots as $snapshot) {
             $id = strtolower((string) Str::ulid());
-            $items[] = ['id' => $id, 'order_id' => $order->id] + $posted + Arr::except($snapshot, ['product', 'modifiers']);
+            $items[] = ['id' => $id, 'order_id' => $order->id] + $posted + CostBasis::snapshot($snapshot['product'])->columns()
+                + Arr::except($snapshot, ['product', 'modifiers']);
             foreach ($snapshot['modifiers'] as $option) {
                 $modifiers[] = ['id' => strtolower((string) Str::ulid()), 'order_item_id' => $id] + $posted + $option;
             }
         }
 
         // Keep each query below the 999-parameter limit on older SQLite builds.
-        foreach (array_chunk($items, 35) as $lines) {
+        foreach (array_chunk($items, 33) as $lines) {
             DB::table('order_items')->insert($lines);
         }
         foreach (array_chunk($modifiers, 100) as $rows) {

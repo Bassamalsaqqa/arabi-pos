@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -6,6 +6,7 @@ import type { Category } from "@/types";
 import type { CatalogImportPreview } from "@/services/api/products";
 import { formatQuantity } from "@/utils/numbers";
 import { catalogName } from "@/utils/catalog";
+import { PurchaseCost } from "./PurchaseCost";
 
 const messages: Record<string, [string, string]> = {
   name_required: ["اكتب اسماً حتى 160 حرفاً.", "Use a name up to 160 characters."],
@@ -13,6 +14,8 @@ const messages: Record<string, [string, string]> = {
   category_ambiguous: ["أكثر من فئة بهذا الاسم. ميّز اسم الفئة.", "More than one category has this name. Rename one first."],
   price_invalid: ["أدخل سعر البيع مثل 1.05.", "Enter a price like 1.05."],
   cost_invalid: ["أدخل تكلفة موجبة أو صفراً بمنزلتين عشريتين.", "Use a nonnegative cost with up to two decimals."],
+  cost_basis_invalid: ["أدخل تكلفة الوحدة فقط، أو اتركها فارغة وأدخل إجمالي التكلفة وكمية الشراء. تأكّد من الكمية واستخدم منزلتين عشريتين للمبلغ كحد أقصى.", "Enter unit cost alone, or leave it blank and enter a positive total cost and purchase quantity. Check the unit and use up to two decimals for money."],
+  cost_basis_conflict: ["تكلفة الشراء تختلف عن المسجّلة. اترك إجمالي التكلفة وكمية الشراء فارغين للحفاظ على التكلفة الحالية.", "Purchase cost differs from this product. Clear total cost and purchase quantity to keep the current cost."],
   lowStockThreshold_invalid: ["تحقق من حد التنبيه ووحدة القياس.", "Check the low stock threshold against the unit."],
   openingQty_invalid: ["تحقق من الكمية ووحدة القياس.", "Check the opening quantity against the unit."],
   opening_existing: ["استخدم الجرد لتصحيح مخزون منتج موجود.", "Use a stock count to correct existing stock."],
@@ -38,7 +41,7 @@ export function PreviewRows({ preview, categories }: { preview: CatalogImportPre
   const [limit, setLimit] = useState(50);
   const rows = onlyErrors ? preview.rows.filter(row => row.errors.length) : preview.rows;
   return <>
-    <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2 rounded-xl bg-muted/60 p-3 font-medium tabular-nums">
       <span>{t("products.import.create")} <b>{preview.summary.create}</b></span>
       <span>{t("products.import.update")} <b>{preview.summary.update}</b></span>
       <span className={preview.summary.invalid ? "text-destructive" : ""}>{t("products.import.invalidRows")} <b>{preview.summary.invalid}</b></span>
@@ -58,12 +61,23 @@ export function PreviewRows({ preview, categories }: { preview: CatalogImportPre
           <p className="text-muted-foreground">
             {category && catalogName(category, locale)} <bdi>{[data.sku, data.barcode].filter(Boolean).join(" · ")}</bdi>
           </p>
-          <div className="flex flex-wrap gap-x-5 gap-y-1">
-            {(["price", "cost"] as const).map(key => data[key] == null ? null :
-              <span key={key}>{ar ? key === "price" ? "السعر" : "التكلفة" : key === "price" ? "Price" : "Cost"}{" "}
+          <div className="flex flex-wrap gap-x-5 gap-y-1 tabular-nums">
+            {(["price", "cost"] as const).map(key => {
+              if (key === "cost" && data.costBasis && !previous) {
+                return <span key={key}>{ar ? "التكلفة" : "Cost"} · <PurchaseCost product={data} /></span>;
+              }
+              if (data[key] == null) return null;
+              if (key === "cost" && previous?.costBasis) {
+                return <Fragment key={key}>
+                  <span>{t("catalog.currentCost")} · <PurchaseCost product={previous} /></span>
+                  {data.cost !== previous.cost && <span>{t("catalog.draftCost")} · <strong><bdi>{money(data[key])}</bdi></strong></span>}
+                </Fragment>;
+              }
+              return <span key={key}>{ar ? key === "price" ? "السعر" : "التكلفة" : key === "price" ? "Price" : "Cost"}{" "}
                 {previous?.[key] != null && data[key] !== previous[key] && <><del><bdi>{money(previous[key])}</bdi></del> </>}
                 <strong><bdi>{money(data[key])}</bdi></strong>
-              </span>)}
+              </span>;
+            })}
             {data.openingQty != null && <span>{ar ? "الافتتاحي" : "Opening"} <bdi>{formatQuantity(data.openingQty, data.unit, locale)}</bdi></span>}
           </div>
           {errors.map(code => <p key={code} className="text-destructive">{messages[code]?.[ar ? 0 : 1] ?? t("products.import.invalid")}</p>)}

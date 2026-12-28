@@ -12,15 +12,15 @@ export function SettingsSection({
   actions?: ReactNode;
 }) {
   return (
-    <section className="surface-panel overflow-hidden">
-      <header className="flex flex-row items-start justify-between gap-4 border-b bg-muted/30 p-4 sm:px-6">
-        <div className="space-y-1 min-w-0">
-          <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+    <section className="surface-panel min-w-0 space-y-4 p-4 sm:p-6 [overflow-wrap:anywhere]">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-[1_1_16rem] space-y-1">
+          <h2 className="text-lg font-semibold">{title}</h2>
           {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
         </div>
-        {actions ? <div className="shrink-0">{actions}</div> : null}
+        {actions ? <div className="min-w-0">{actions}</div> : null}
       </header>
-      <div className="p-4 sm:p-6">{children}</div>
+      <div>{children}</div>
     </section>
   );
 }

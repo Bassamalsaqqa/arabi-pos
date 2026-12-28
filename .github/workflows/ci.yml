@@ -1,54 +1,48 @@
 name: CI
 
 on:
-  # Automatic runners are paused while GitHub Actions billing is unavailable.
-  # Run the documented local release gates before every manual deployment.
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
-        env:
-          VITE_APP_ENV: demo
-          VITE_API_MODE: mock
-          VITE_API_BASE_URL: /api/v1
-      - run: npm run build:hostinger-shared
+      - run: bash scripts/ci-gate.sh frontend
 
   backend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
     steps:
-      - uses: actions/checkout@v7
-      - uses: shivammathur/setup-php@v2
+      - *checkout
+      - &php
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: "8.2"
-          extensions: mbstring, pdo_sqlite
+          extensions: mbstring, pdo_sqlite, pdo_mysql
           coverage: none
-      - run: composer install --no-interaction --prefer-dist
-      - run: cp .env.example .env
-      - run: php artisan key:generate
-      - run: vendor/bin/pint --test
-      - run: touch database/database.sqlite
-      - run: php artisan test
-        env:
-          DB_CONNECTION: sqlite
-          DB_DATABASE: database/database.sqlite
+      - &composer
+        run: composer install --no-interaction --prefer-dist && cp .env.example .env && php artisan key:generate
+        working-directory: backend
+      - run: bash scripts/ci-gate.sh backend
 
   backend-mysql:
     runs-on: ubuntu-latest
@@ -65,58 +59,34 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=10
-    defaults:
-      run:
-        working-directory: backend
     steps:
-      - uses: actions/checkout@v7
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: "8.2"
-          extensions: mbstring, pdo_mysql
-          coverage: none
-      - run: composer install --no-interaction --prefer-dist
-      - run: cp .env.example .env
-      - run: php artisan key:generate
-      - name: Run transaction-isolated MySQL tests
-        run: php artisan test --exclude-group=mysql-concurrency
-        env:
-          DB_CONNECTION: mysql
-          DB_HOST: 127.0.0.1
-          DB_PORT: 3306
-          DB_DATABASE: arabi_pos_test
-          DB_USERNAME: root
-          DB_PASSWORD: root
-      - name: Run process-concurrency MySQL test
-        run: php artisan test --group=mysql-concurrency
-        env:
-          DB_CONNECTION: mysql
-          DB_HOST: 127.0.0.1
-          DB_PORT: 3306
-          DB_DATABASE: arabi_pos_test
-          DB_USERNAME: root
-          DB_PASSWORD: root
+      - *checkout
+      - *php
+      - *composer
+      - name: Match the hosted database's READ-COMMITTED default
+        run: docker exec "${{ job.services.mysql.id }}" mysql -uroot -proot -e "SET GLOBAL transaction_isolation = 'READ-COMMITTED'"
+      - run: bash scripts/ci-gate.sh backend-mysql
 
   e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: "8.2"
-          extensions: mbstring, pdo_sqlite
-          coverage: none
+      - *checkout
+      - *node
+      - *php
       - run: npm ci
-      - run: composer install --no-interaction --prefer-dist
-        working-directory: backend
-      - run: cp .env.example .env && php artisan key:generate
-        working-directory: backend
-      - run: npx playwright install --with-deps chromium
+      - *composer
+      - name: Check the runner's sandboxed Chrome before running the suite
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from '@playwright/test';
+          import config from './playwright.config.ts';
+          const { channel, launchOptions } = config.projects.find(p => p.name === 'chromium').use;
+          if (channel !== 'chrome' || launchOptions?.chromiumSandbox !== true)
+            throw new Error('GitHub Actions requires sandboxed Chrome.');
+          const browser = await chromium.launch({ ...launchOptions, channel });
+          console.log('Chrome', browser.version());
+          await browser.close();
+          JS
+      - run: npx playwright install --with-deps webkit
       - name: Test production POS and menu builds against isolated Laravel
-        run: npm run test:e2e
-        env:
-          E2E_BUILD: "1"
+        run: bash scripts/ci-gate.sh e2e

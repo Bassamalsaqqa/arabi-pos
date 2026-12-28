@@ -26,7 +26,7 @@ function CompanyPicker({ companies, value, pick, fixed }: {
   const term = searchKey(search);
   const options = term ? companies.filter(c =>
     searchKey([c.name, c.nameAr, c.companyCode].join(" ")).includes(term)) : companies;
-  return <div className="grid gap-3">
+  return <div className="grid gap-4">
     {!fixed && companies.length > 20 && <Field type="search" id="companyFilter" label={text("billSelect")}
       value={search} onChange={e => {
         setSearch(e.target.value);
@@ -154,9 +154,9 @@ function InvoiceDraft({ snapshot, lock, reload, reloading }: {
 
   const ready = !save.isPending && !reloading && !stale && !!quote && datesValid && validDay(due) && due >= today &&
     price != null && price > 0 && (!different || !!override.trim()) && (!original || !!reason.trim());
-  return <form data-testid="issue-bill" className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(19rem,1fr)]"
+  return <form data-testid="issue-bill" className="platform-split"
     onSubmit={e => { e.preventDefault(); if (ready) save.mutate(); }}>
-    <fieldset disabled={locked} className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+    <fieldset disabled={locked} className="min-w-0 space-y-4 surface-panel p-4 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b pb-4 text-sm">
         <div><bdi className="font-semibold">{name(plan)}</bdi>{interval && " · " + text(interval)}</div>
         {quote && <div className="text-muted-foreground">{text(quote.periodEnd ? "priorPeriod" : "confirmedRate")} · <bdi className="num font-semibold text-foreground">{amount(rate)}</bdi></div>}
@@ -190,10 +190,10 @@ function InvoiceDraft({ snapshot, lock, reload, reloading }: {
         onChange={e => setReason(e.target.value)} />}
       <Field id="billNote" label={text("billNote")} value={note} maxLength={2000} onChange={e => setNote(e.target.value)} />
     </fieldset>
-    <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+    <section className="min-w-0 space-y-4 surface-panel p-4 sm:p-6">
       <h2 className="text-lg font-semibold">{text("billSummary")}</h2>
       <div><bdi className="font-semibold">{name(tenant)}</bdi> · <bdi dir="ltr">{tenant.companyCode}</bdi></div>
-      <dl className="divide-y">
+      <dl>
         {original && <><Pair label={text("oldInvoice")}>{original.invoiceNumber}</Pair>
           <Pair label={text("priorAmount")}>{amount(original.amount, original.currency)}</Pair></>}
         <Pair label={text("billDate")}>{day(today)}</Pair>

@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Plus, Search } from "lucide-react";
+import { ArrowLeft, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { hasAbility } from "@/app/abilities";
 import { useAuth } from "@/app/AuthProvider";
@@ -33,6 +33,18 @@ export default function CustomerDebtsPage() {
   const search = useDebouncedValue(draft.trim());
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedId, select] = useRecordParam("customer");
+  const back = useRef<HTMLButtonElement>(null);
+  const returnTarget = useRef<HTMLButtonElement | HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (selectedId) {
+      // A report can open an account without a customer row to return to.
+      returnTarget.current ??= searchInput.current;
+      back.current?.focus();
+    } else if (returnTarget.current) {
+      (returnTarget.current.isConnected ? returnTarget.current : searchInput.current)?.focus();
+      returnTarget.current = null;
+    }
+  }, [selectedId]);
   const [editing, setEditing] = useState<Customer | null>();
   const [action, setAction] = useState<AccountAction>();
   const [receipt, setReceipt] = useState<{ customer: Customer; movement: CustomerDebt; copy?: boolean } | null>(null);
@@ -77,59 +89,65 @@ export default function CustomerDebtsPage() {
     <PageContainer>
       <div className={selectedId ? "hidden lg:block" : ""}><PageHeader title={t("debts.accounts")}
         actions={!restricted && <Button onClick={() => setEditing(null)}><Plus />{t("debts.addCustomer")}</Button>} /></div>
-      {balances.isEnabled && <div className={selectedId ? "mb-5 hidden lg:block" : "mb-5"}>
-        {balances.isError || !balances.data ? <QueryState query={balances} /> : <AccountSummary items={[
-          { label: t("debts.totalDebt"), value: money(balances.data.debt) },
-          { label: t("debts.overdue"), value: money(balances.data.overdue) },
-          { label: t("storeCredit.liability"), value: money(balances.data.credit) },
-          { label: t("debts.customers"), value: balances.data.customers },
-        ]} />}
-      </div>}
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(16rem,0.8fr)_minmax(0,2fr)]">
-        <aside className={`surface-panel min-w-0 overflow-hidden ${showDetail ? "" : "lg:col-span-full lg:grid lg:grid-cols-subgrid"} ${selectedId ? "hidden lg:block" : ""}`}>
-          <div className={`space-y-2 border-b p-3 ${showDetail ? "" : "lg:border-b-0 lg:border-e"}`}>
-            <div className="relative">
-              <Search aria-hidden className="pointer-events-none absolute start-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input ref={searchInput} type="search" aria-label={t("debts.search")} placeholder={t("debts.searchHint")} maxLength={180}
-                className="pe-1.5 ps-8 placeholder:text-sm" value={draft} onChange={e => setDraft(e.target.value)} />
-            </div>
-            <label className="flex min-h-11 items-center justify-between gap-3 text-sm">
-              {t("debts.showArchived")}<Switch checked={includeArchived} onCheckedChange={setIncludeArchived} />
-            </label>
-          </div>
-          <div className="divide-y lg:max-h-[60dvh] lg:overflow-y-auto">
-            {list.data?.pages.flatMap(page => page.rows).map(customer => (
-              <button key={customer.id} aria-pressed={selectedId === customer.id} onClick={() => select(customer.id)}
-                className="flex w-full items-center justify-between gap-3 p-3 text-start hover:bg-muted aria-pressed:bg-primary-soft">
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold">{customer.name}</span>
-                  <bdi className="block truncate text-sm text-muted-foreground">{customer.phone || customer.email}</bdi>
-                </span>
-                <span className="text-end">
-                  <bdi className="num font-semibold">{money(customer.totalDebt)}</bdi>
-                  {!customer.active && <span className="block text-sm text-muted-foreground">{t("debts.archived")}</span>}
-                </span>
-              </button>
-            ))}
-            {list.isError || list.isPending ? <QueryState query={list} /> :
-              emptyList && <div className="flex min-h-full flex-col items-center justify-center gap-2 p-4 text-center">
-                <p role="status" className="text-muted-foreground">{t(search ? "debts.noMatch" : "debts.emptyCustomers")}</p>
-                {search && <Button type="button" variant="outline" onClick={() => {
-                  setDraft("");
-                  searchInput.current?.focus();
-                }}>{locale === "ar" ? "مسح البحث" : "Clear search"}</Button>}
-              </div>}
-            {list.hasNextPage && <Button variant="ghost" className="w-full" disabled={list.isFetchingNextPage}
-              onClick={() => void list.fetchNextPage()}>{t(list.isFetchingNextPage ? "common.loading" : "ledger.moreCustomers")}</Button>}
-          </div>
-        </aside>
-        {showDetail && <div className={selectedId ? "min-w-0" : "hidden min-w-0 lg:block"}>
-          <Button className="mb-2 lg:hidden" variant="ghost" onClick={() => select(undefined)}><ArrowLeft className="rtl:rotate-180" />{t("ledger.previous")}</Button>
-          {selectedId && (account.isError || account.isPending) ? <QueryState query={account} /> :
-            <CustomerAccountPanel key={selectedId} account={account.data} canManage={canManage}
-              onEdit={setEditing} onEntry={setAction} onReceipt={showReceiptCopy}
-              onLifecycle={lifecycle.mutate} lifecyclePending={lifecycle.isPending} />}
+      <div className="page-grid">
+        {balances.isEnabled && <div className={selectedId ? "hidden lg:block" : undefined}>
+          {balances.isError || !balances.data ? <QueryState query={balances} /> : <AccountSummary items={[
+            { label: t("debts.totalDebt"), value: money(balances.data.debt) },
+            { label: t("debts.overdue"), value: money(balances.data.overdue) },
+            { label: t("storeCredit.liability"), value: money(balances.data.credit) },
+            { label: t("debts.customers"), value: balances.data.customers },
+          ]} />}
         </div>}
+        <div className="page-grid items-start lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
+          <aside className={`surface-panel min-w-0 overflow-hidden ${showDetail ? "" : "lg:col-span-full lg:grid lg:grid-cols-subgrid"} ${selectedId ? "hidden lg:block" : ""}`}>
+            <div className={`space-y-2 border-b p-3 ${showDetail ? "" : "lg:border-b-0 lg:border-e"}`}>
+              <div className="relative">
+                <Search aria-hidden className="pointer-events-none absolute start-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input ref={searchInput} type="search" aria-label={t("debts.search")} placeholder={t("debts.searchHint")} maxLength={180}
+                  className={`ps-8 placeholder:text-sm [&::-webkit-search-cancel-button]:hidden ${draft ? "pe-12" : "pe-2"}`}
+                  value={draft} onChange={e => setDraft(e.target.value)} />
+                {draft && <Button variant="ghost" size="icon" className="absolute end-0 top-0"
+                  aria-label={locale === "ar" ? "مسح البحث" : "Clear search"} onClick={() => {
+                    setDraft("");
+                    searchInput.current?.focus();
+                  }}><X aria-hidden /></Button>}
+              </div>
+              <label className="flex min-h-11 items-center justify-between gap-3 text-sm">
+                {t("debts.showArchived")}<Switch checked={includeArchived} onCheckedChange={setIncludeArchived} />
+              </label>
+            </div>
+            <div className="divide-y lg:max-h-[60dvh] lg:overflow-y-auto">
+              {list.data?.pages.flatMap(page => page.rows).map(customer => (
+                <button key={customer.id} aria-pressed={selectedId === customer.id} onClick={event => {
+                  returnTarget.current = event.currentTarget;
+                  select(customer.id);
+                }} className="flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-primary-soft">
+                  <span className="min-w-0 flex-1 basis-28">
+                    <bdi className="block font-semibold">{customer.name}</bdi>
+                    <bdi className="block text-sm text-muted-foreground">{customer.phone || customer.email}</bdi>
+                  </span>
+                  <span className="ms-auto min-w-0 text-end">
+                    <bdi className="num font-semibold">{money(customer.totalDebt)}</bdi>
+                    {!customer.active && <span className="block text-sm text-muted-foreground">{t("debts.archived")}</span>}
+                  </span>
+                </button>
+              ))}
+              {list.isError || list.isPending ? <QueryState query={list} /> :
+                emptyList && <div className="flex min-h-full flex-col items-center justify-center gap-2 p-4 text-center">
+                  <p role="status" className="text-muted-foreground">{t(search ? "debts.noMatch" : "debts.emptyCustomers")}</p>
+                </div>}
+              {list.hasNextPage && <Button variant="ghost" className="w-full" disabled={list.isFetchingNextPage}
+                onClick={() => void list.fetchNextPage()}>{t(list.isFetchingNextPage ? "common.loading" : "ledger.moreCustomers")}</Button>}
+            </div>
+          </aside>
+          {showDetail && <div className={selectedId ? "min-w-0" : "hidden min-w-0 lg:block"}>
+            <Button ref={back} className="mb-2 lg:hidden" variant="ghost" onClick={() => select(undefined)}><ArrowLeft className="rtl:rotate-180" />{t("ledger.previous")}</Button>
+            {selectedId && (account.isError || account.isPending) ? <QueryState query={account} /> :
+              <CustomerAccountPanel key={selectedId} account={account.data} canManage={canManage}
+                onEdit={setEditing} onEntry={setAction} onReceipt={showReceiptCopy}
+                onLifecycle={lifecycle.mutate} lifecyclePending={lifecycle.isPending} />}
+          </div>}
+        </div>
       </div>
       <CustomerFormDialog canManageTerms={canManage} open={!restricted && editing !== undefined} customer={editing ?? null} pending={save.isPending}
         onClose={() => setEditing(undefined)} onSubmit={data => save.mutate(data)} />

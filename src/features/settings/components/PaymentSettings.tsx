@@ -23,8 +23,8 @@ export function PaymentSettings({ settings, patch, paymentLocks, limit, setLimit
   const { t } = useI18n();
   const control = settings.cashControl;
   const managerOnly = settings.operations.permissionMode === "manager_pin_optional";
-  return <div className="grid items-start gap-5 xl:grid-cols-2">
-    <div className="space-y-5">
+  return <div className="grid items-start gap-4 sm:gap-6 xl:grid-cols-2">
+    <div className="space-y-4 sm:space-y-6">
       <SettingsSection title={t("settings.methods")}>
         <div className="divide-y">
           {methods.map(([key, method, hint, Icon]) => {
@@ -41,7 +41,7 @@ export function PaymentSettings({ settings, patch, paymentLocks, limit, setLimit
       <SettingsSection title={t("ops.permissionMode")} description={t("settings.controlledHint")}>
         <SettingToggle checked={managerOnly} label={t("settings.controlled")} onChange={checked =>
           patch("operations", { permissionMode: checked ? "manager_pin_optional" : "cashier_self_service" })} />
-        {!managerOnly && <Field className="mt-3" label={t("settings.limit")}>{id =>
+        {!managerOnly && <Field className="mt-4" label={t("settings.limit")}>{id =>
           <AmountInput id={id} value={limit} onValueChange={setLimit} aria-invalid={limit === "" || (readMoney(limit) ?? 101) > 100} />}</Field>}
       </SettingsSection>
     </div>

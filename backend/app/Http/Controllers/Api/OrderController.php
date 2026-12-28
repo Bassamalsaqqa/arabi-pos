@@ -15,6 +15,7 @@ use App\Support\PosPayload;
 use App\Support\ReceiptSearch;
 use App\Support\RefundQuote;
 use App\Support\RegisterContext;
+use App\Support\RejectedCheckout;
 use App\Support\TicketInput;
 use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
@@ -60,7 +61,7 @@ class OrderController extends Controller
         return response()->json(['data' => $data])->header('Cache-Control', 'private, no-store');
     }
 
-    public function checkoutResult(Request $request, Store $store): JsonResponse
+    public function checkoutResult(Request $request, Store $store, CheckoutService $checkout): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $data = $request->validate(['cashSessionId' => ['required', 'string']]);
@@ -73,18 +74,20 @@ class OrderController extends Controller
                 && $order->register_id === $request->user()->currentAccessToken()?->register_id, 403);
         }
 
+        if ($request->isMethod('POST')) {
+            // Verification must never post a missing sale or reprice a historical one.
+            abort_unless($order, 404);
+            $checkout->assertReplay($order, $store, $request->user(), $this->checkoutInput($request));
+
+            return response()->json(['data' => ['matchedOrderId' => $order->id]])->header('Cache-Control', 'private, no-store');
+        }
+
         return $this->checkoutResponse($request, $store, $order);
     }
 
-    public function store(
-        Request $request,
-        Store $store,
-        CheckoutService $checkout,
-        ApprovalService $approvals,
-    ): JsonResponse {
-        abort_unless($request->user()->tokenCan('pos.sell'), 403);
-        $idempotencyKey = TicketInput::key($request);
-        $data = $request->validate([
+    private function checkoutInput(Request $request): array
+    {
+        return $request->validate([
             ...TicketInput::rules($request),
             'cashSessionId' => ['required', 'string'],
             'heldOrderId' => ['nullable', 'string'],
@@ -96,10 +99,31 @@ class OrderController extends Controller
             'payments.*.amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
             'payments.*.changeAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
         ]);
-        [$order, $created, $stock] = $checkout->complete(
-            $store, $request->user(), $data, $idempotencyKey,
-            fn (int $total, int $discount) => $request->attributes->get('settlement') ?? $approvals->authorize($request, $store, 'pos.discount', true, [$total, $discount])?->approved_by_user_id,
-        );
+    }
+
+    public function store(
+        Request $request,
+        Store $store,
+        CheckoutService $checkout,
+        ApprovalService $approvals,
+    ): JsonResponse {
+        abort_unless($request->user()->tokenCan('pos.sell'), 403);
+        $idempotencyKey = TicketInput::key($request);
+        $recovery = $request->header('X-Checkout-Recovery');
+        abort_if($recovery !== null && $recovery !== $store->id.'/'.$request->user()->id, 403);
+        $data = $this->checkoutInput($request);
+        try {
+            [$order, $created, $stock] = $checkout->complete(
+                $store, $request->user(), $data, $idempotencyKey,
+                fn (int $total, int $discount) => $request->attributes->get('settlement') ?? $approvals->authorize($request, $store, 'pos.discount', true, [$total, $discount])?->approved_by_user_id,
+            );
+        } catch (ValidationException $error) {
+            if ($recovery === null) {
+                throw $error;
+            }
+
+            return RejectedCheckout::resolve($request, $store, $idempotencyKey, $data, $error);
+        }
 
         return $this->checkoutResponse($request, $store, $order, $stock, $created ? 201 : 200);
     }

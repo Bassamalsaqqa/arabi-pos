@@ -1,10 +1,10 @@
-import { useState } from "react";
-import { Download } from "lucide-react";
+import { useId, useState } from "react";
+import { Download, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { CatalogImportPreview, CatalogImportRow, ImportPolicy } from "@/services/api/products";
@@ -33,6 +33,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
 }) {
   const { t, locale } = useI18n();
   const ar = locale === "ar";
+  const fileId = useId();
   const [sheet, setSheet] = useState<Selection>();
   const [batch, setBatch] = useState<Batch>();
   const [policy, setPolicy] = useState<ImportPolicy>("create");
@@ -93,21 +94,34 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
   };
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" aria-busy={pending}>
+    <DialogContent className="max-w-2xl [@media(min-height:32rem)]:grid-rows-[auto_minmax(8rem,1fr)_auto]" aria-busy={pending}>
       <DialogHeader>
         <DialogTitle>{t(batch ? "products.import.preview" : "products.import")}</DialogTitle>
         <DialogDescription className="[overflow-wrap:anywhere]">
-          {sheet ? <><bdi>{sheet.filename}</bdi> · <bdi>{sheet.encoding}</bdi> · {sheet.rows.length} {ar ? "صف" : sheet.rows.length === 1 ? "row" : "rows"}</>
-            : ar ? "حتى 1000 منتج في الملف. استخدم فئات موجودة في هذا الفرع." : "Up to 1,000 products per file. Use categories from this branch."}
+          {sheet ? <>
+            {batch && <><bdi>{sheet.filename}</bdi> · </>}
+            <bdi>{sheet.encoding}</bdi> · {sheet.rows.length} {ar ? "صف" : sheet.rows.length === 1 ? "row" : "rows"}
+          </> : ar ? "حتى 1000 منتج في الملف. استخدم فئات موجودة في هذا الفرع." : "Up to 1,000 products per file. Use categories from this branch."}
         </DialogDescription>
       </DialogHeader>
-      <div className="min-h-0 space-y-4 overflow-y-auto p-1 scroll-soft">
+      <div className="scroll-soft min-w-0 space-y-3 p-1 [@media(min-height:32rem)]:overflow-y-auto">
         {batch ? <PreviewRows preview={batch.preview} categories={categories} /> : <>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-0 flex-1 basis-56 text-sm font-semibold">
-              {ar ? "ملف المنتجات" : "Product file"}
-              <Input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" disabled={pending} className="mt-1 cursor-pointer"
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-1 text-sm [overflow-wrap:anywhere]">
+              <span id={fileId + "-label"} className="font-semibold">{ar ? "ملف المنتجات" : "Product file"}</span>
+              <span role="status" id={fileId + "-status"} className="text-muted-foreground">
+                {sheet ? <bdi>{sheet.filename}</bdi> : pending ? t("common.loading") : ar ? "لم تختر ملفًا بعد" : "No file selected"}
+              </span>
+            </div>
+            <label className="relative max-w-full">
+              <input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" disabled={pending} className="peer sr-only"
+                aria-labelledby={fileId + "-label " + fileId + "-action"} aria-describedby={fileId + "-status"}
                 onChange={e => { const file = e.target.files?.[0]; if (file) void load(file); e.target.value = ""; }} />
+              <span id={fileId + "-action"} className={buttonVariants({ variant: "secondary",
+                className: "cursor-pointer peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-60",
+              })}>
+                <FileUp aria-hidden />{ar ? "اختر ملفًا" : "Choose file"}
+              </span>
             </label>
             <Button variant="outline" onClick={() => {
               const category = categories.find(c => c.active);
@@ -135,7 +149,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
                     <bdi className="font-medium">{header}</bdi>
                     <bdi className="mt-1 block truncate text-muted-foreground">{sheet.rows[0][index] || "—"}</bdi>
                   </span>
-                  <select className="min-h-11 rounded-lg border bg-background px-2" disabled={pending}
+                  <NativeSelect disabled={pending}
                     aria-label={header} value={sheet.mapping[index]} onChange={event => {
                       const mapping: Mapping = [...sheet.mapping];
                       mapping[index] = event.target.value as Mapping[number];
@@ -144,14 +158,14 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
                     }}>
                     <option value="">{ar ? "تجاهل" : "Skip"}</option>
                     {fields.map(f => <option key={f} value={f}>{catalogColumns[f][ar ? 0 : 1]}</option>)}
-                  </select>
+                  </NativeSelect>
                 </label>
               ))}
             </div>
           </>}
         </>}
       </div>
-      <div className="space-y-2 border-t pt-3">
+      <div className="space-y-2">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={() => { if (batch) { setBatch(undefined); setError(""); } else onClose(); }}>

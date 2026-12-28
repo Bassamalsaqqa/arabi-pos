@@ -4,7 +4,7 @@
 
 ## Watch people work
 
-Recruit two owners and three counter staff, including someone 60+ with little technical experience. Ask about their last return, outage, discrepancy, part payment and price import. Everyone tries 1–2, then use matching roles.
+Recruit two owners and three counter staff, including someone aged 65+ with little technical experience. Run a separate session with the platform operator. Ask about their last return, outage, discrepancy, part payment and price import. Everyone tries 1–2, then use matching roles.
 
 1. **بيع تلات شغلات. وحدة انحسبت مرّتين، شيل الزيادة. قديش بترجّعلي؟** Try touch, then scanner. Separately sell one item at ₪3.00, take ₪10.00, expect ₪7.00 change.
 2. **هاي فاتورة الأسبوع الماضي. رجّعلي القطعتين، وحدة سليمة ووحدة تالفة.** Verify the discounted refund by payment method and only one unit back for sale.
@@ -13,7 +13,13 @@ Recruit two owners and three counter staff, including someone 60+ with little te
 5. **قديش بعنا وقبضنا؟ مين عليه دَين؟ شو قرب يخلص؟** Compare phone and till for the same branch, period and current balances.
 6. Platform operator alone creates a test shop, checks plan and renewal, previews an invoice and changes access mid-sale. Verify safe settlement.
 
-Record completion, help, seconds, taps, errors and money/stock differences separately from suggestions. Report actual counts and retests. Require zero money or stock errors and all five completing sale and return unaided after fixes.
+Record the first attempt and each retest separately. Log completion, help, seconds, taps, errors and money or stock differences. Keep suggestions separate. Require zero money or stock errors and all five completing sale and return unaided after fixes.
+
+### Short phone checkout
+
+Repeat the ₪3 sale at 360×390 with 125% text and 568×320 in landscape. Use the operator's normal reading distance and give no hints. Ask what is due and how much change to give. Watch which control they choose first, whether they can read both amounts, and where repeated wording or extra taps slow them down. Record any missed touch or hidden action. Count taps to the receipt separately from time spent waiting for it.
+
+On a fresh ticket, ask them to correct a mistaken ₪10 entry before taking payment. After they clear the field, check that they can distinguish the ₪3 due from the previous ₪10. Cancel the confirmation and verify the ticket is intact. Correct the entry, then check for one sale, one stock deduction and the right drawer total. Record any point where they think cash should be handed back twice.
 
 ## Devices · P means pending in both languages
 
@@ -37,6 +43,12 @@ Record completion, help, seconds, taps, errors and money/stock differences separ
 Log each locale privately with build, role, browser/OS, device, viewport, peripheral models/drivers, steps, outcome, evidence, reviewer and date. Exclude personal data. Record minimum verified hardware and gaps.
 
 ## Automated evidence only
+
+On `a6a4590`, [Arabic and English editor checks](../e2e/product-unit-cost.spec.ts) and supplemental Chromium checks at 320 px used Laravel and disposable SQLite. A stale save preserved the newer purchase amount and quantity even when both costs displayed ₪0.67. After review, changing kg to pieces cleared the old ratio. The API, database and reopened editor agreed for ₪0.67, zero and unknown. Separately verify a concurrent change of sale unit on the combined revision.
+
+[Earlier hosted verification on `27062d7`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52336239064) passed 637 Chromium cases and a [51-case WebKit keypad subset](../playwright.config.ts) without retries or skips. Coverage includes phone keypad rotation, short category labels at 180% text and Arabic and English search hints clear of the controls.
+
+Supplemental browser input checks in both languages preserved ₪10 received and ₪7 change after scanning into the cash field. The warning stayed visible, Note remained reachable and F2 returned focus to search. When a pause left two plausible cash amounts, checkout required an explicit choice. Eight deliberate reviewed sales each produced one order, one stock movement and one drawer entry. Physical scanner and printer checks remain open.
 
 All 475 real-API browser cases passed on `84b64f1` without retries. Coverage includes a rejected ₪3 sale after ₪10 received, reopening a cash return, splitting a ₪20 return between ₪8 cash and ₪12 debt, interrupted checkouts, admin deadlines and menu revalidation.
 

@@ -112,6 +112,9 @@ test("a different unpaid basket cannot accept a second tender on the same counte
   await other.reload();
   await expect(methods).toBeDisabled();
   await page.locator("#cash-received").clear();
+  await page.getByRole("button", { name: "No cash taken" }).click();
+  await expect(methods).toBeDisabled();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirm no cash" }).click();
   await expect(methods).toBeEnabled();
   await methods.click();
   const dialog = other.getByRole("dialog");

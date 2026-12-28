@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useAuth } from "@/app/AuthProvider";
-import { AmountInput } from "@/components/AmountInput";
+import { QuantityInput } from "@/components/QuantityInput";
 import { DocumentBar } from "@/components/DocumentBar";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -16,7 +16,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { InventoryTransfer, Store } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
-import { formatQuantity } from "@/utils/numbers";
+import { formatQuantity, measuredUnit, quantityDraft, remainingQuantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { branch, itemName, transferError, validateUnits, type EditTransfer } from "./transfer";
 
 type Draft = Omit<EditTransfer, "transfer"> & { transfer?: InventoryTransfer; stores: Store[] };
@@ -30,13 +30,13 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
   const [destination, setDestination] = useState(transfer?.destinationStoreId ?? "");
   const [note, setNote] = useState(transfer?.note ?? "");
   const [lines, setLines] = useState(() => transfer?.items.map(item => ({
-    id: item.sourceProductId, label: stockLabel(itemName(item, locale), item), text: String(item.requestedQuantity),
+    id: item.sourceProductId, label: stockLabel(itemName(item, locale), item), draft: quantityDraft(item.unit, item.requestedQuantity), unit: item.unit,
   })) ?? []);
   const lookup = new Map(products.data?.map(product => [product.id, product]));
   const rows = lines.map(line => {
     const product = lookup.get(line.id);
     const available = product?.trackStock ? product.stockQty ?? 0 : 0;
-    const quantity = validateUnits(line.text, available, product?.unit);
+    const quantity = line.unit === (product?.unit ?? "piece") ? validateUnits(line.draft, available, line.unit) : null;
     return { ...line, product, available, quantity, name: product ? catalogName(product, locale) : line.label };
   });
   const items = rows.flatMap(row => row.quantity ? [{ productId: row.id, quantity: row.quantity }] : []);
@@ -48,34 +48,33 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
   return <>
     <PageHeader title={transfer?.transferNumber ?? t("transfer.new")} divider={false} />
     <fieldset disabled={save.locked} className="min-w-0 space-y-4">
-      <div className="grid gap-3 text-sm sm:grid-cols-2">
-        <label className="min-w-0">{t("transfer.destination")}
+      <div className="grid grid-cols-1 gap-3 text-sm font-medium sm:grid-cols-2">
+        <label className="grid min-w-0 gap-1">{t("transfer.destination")}
           <NativeSelect value={destination} onChange={e => setDestination(e.target.value)}>
             <option value="">{t("transfer.choose")}</option>
             {stores.map(store => <option key={store.id} value={store.id}>{catalogName(store, locale)}</option>)}
           </NativeSelect>
         </label>
-        <label>{t("common.note")}<Input value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
+        <label className="grid min-w-0 gap-1">{t("common.note")}<Input dir="auto" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
       </div>
       {!stores.length && <p role="status">{t("transfer.branches")}</p>}
       {products.isPending || products.isError ? <QueryState query={products} /> : <>
         {rows.length < 200 ? <StockPicker products={products.data} chosen={lines.map(line => line.id)}
-          onPick={p => setLines(list => [...list, { id: p.id, text: "1", label: catalogName(p, locale) }])} />
+          onPick={p => setLines(list => [...list, { id: p.id, draft: quantityDraft(p.unit, measuredUnit(p.unit) ? undefined : 1), unit: p.unit ?? "piece", label: catalogName(p, locale) }])} />
           : <p role="status">{t("transfer.max")}</p>}
-        <ul className="surface-panel divide-y">{rows.map(row => <li key={row.id} className="flex min-w-0 flex-wrap items-center gap-3 p-3">
-          <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+        <ul className="divide-y rounded-2xl bg-card">{rows.map(row => <li key={row.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_44px] items-center gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_12rem_44px] sm:px-4">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{row.name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(row.product)}</bdi>
             <span className="text-sm text-muted-foreground">{t("transfer.available")} <bdi>{formatQuantity(row.available, row.product?.unit, locale)}</bdi></span>
-            <TransferUnitCost cost={row.product?.cost ?? null} />
+            <TransferUnitCost unit={row.product?.unit} cost={row.product?.cost ?? null} rounded={!!row.product?.costBasis} />
           </div>
-          <label className="flex min-w-0 items-center gap-2 text-sm">{t("common.quantity")} · {t(`products.unit.${row.product?.unit ?? "piece"}`)}
-            <AmountInput quantity wrapperClassName="w-24" value={row.text} aria-label={t("common.quantity") + " " + stockLabel(row.name, row.product)}
-              onValueChange={text => setLines(list => list.map(line => line.id === row.id ? { ...line, text } : line))} aria-invalid={!row.quantity} />
-          </label>
-          <Button size="icon" variant="ghost" aria-label={t("stock.remove") + " " + stockLabel(row.name, row.product)}
+          <QuantityInput unit={row.unit} wrapperClassName="col-span-full text-sm sm:col-span-1" value={row.draft}
+            label={t("common.quantity")} nameDetail={stockLabel(row.name, row.product)}
+            onValueChange={draft => setLines(list => list.map(line => line.id === row.id ? { ...line, draft } : line))} aria-invalid={!!row.draft.text && !row.quantity} />
+          <Button size="icon" variant="ghost" className="col-start-2 row-start-1 sm:col-start-3" aria-label={t("stock.remove") + " " + stockLabel(row.name, row.product)}
             onClick={() => setLines(list => list.filter(line => line.id !== row.id))}><Trash2 /></Button>
-          {!row.quantity && <p role="alert" className="w-full text-sm text-destructive">{t("transfer.invalid")}</p>}
+          {!!row.draft.text && !row.quantity && <p role="alert" className="col-span-full text-sm text-destructive">{t("transfer.invalid")}</p>}
         </li>)}</ul>
       </>}
     </fieldset>
@@ -86,11 +85,11 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
 
 export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
   const { t, locale } = useI18n();
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [amounts, setAmounts] = useState<Record<string, QuantityDraft>>({});
   const [note, setNote] = useState("");
   const rows = transfer.items.filter(item => item.receivableQuantity > 0).map(item => {
-    const text = amounts[item.id] ?? "";
-    return { item, name: itemName(item, locale), text, quantity: text ? validateUnits(text, item.receivableQuantity, item.unit) : 0 };
+    const draft = amounts[item.id] ?? remainingQuantityDraft(item.unit, item.receivableQuantity);
+    return { item, name: itemName(item, locale), draft, quantity: draft.text ? validateUnits(draft, item.receivableQuantity, item.unit) : 0 };
   });
   const items = rows.flatMap(row => row.quantity ? [{ itemId: row.item.id, quantity: row.quantity }] : []);
   const save = useDocumentSave(() => api.inventoryTransfers.receive(transfer.id, {
@@ -101,26 +100,25 @@ export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
     <fieldset className="min-w-0 space-y-4" disabled={save.locked}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{t("transfer.counted")}</p>
-        <Button variant="outline" onClick={() => setAmounts(Object.fromEntries(rows.map(({ item }) => [item.id, String(item.receivableQuantity)])))}>
+        <Button variant="secondary" className="whitespace-normal" onClick={() => setAmounts(Object.fromEntries(rows.map(({ item, draft }) => [item.id, quantityDraft(item.unit, item.receivableQuantity, draft.small)])))}>
           {t("purchase.fill")}
         </Button>
       </div>
-      <ul className="surface-panel divide-y">
-        {rows.map(({ item, text, name, quantity }) => <li key={item.id} className="flex flex-wrap items-center gap-3 p-3">
-          <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+      <ul className="divide-y rounded-2xl bg-card">
+        {rows.map(({ item, draft, name, quantity }) => <li key={item.id} className="grid grid-cols-1 items-center gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_12rem] sm:px-4">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
             <span className="text-sm text-muted-foreground">{t("transfer.remaining")} <bdi>{formatQuantity(item.receivableQuantity, item.unit, locale)}</bdi></span>
-            <TransferUnitCost cost={item.unitCostSnapshot} />
+            <TransferUnitCost unit={item.unit} cost={item.unitCostSnapshot} rounded={item.costRounded} />
           </div>
-          <label className="flex items-center gap-2 text-sm">{t("transfer.received")} · {t(`products.unit.${item.unit}`)}
-            <AmountInput quantity wrapperClassName="w-28" placeholder="0" value={text} aria-label={t("transfer.received") + " " + stockLabel(name, item)}
-              onValueChange={value => setAmounts(current => ({ ...current, [item.id]: value }))} aria-invalid={quantity == null} />
-          </label>
-          {quantity == null && <p role="alert" className="w-full text-sm text-destructive">{t("transfer.invalid")}</p>}
+          <QuantityInput unit={item.unit} wrapperClassName="text-sm" placeholder="0" value={draft}
+            label={t("transfer.received")} nameDetail={stockLabel(name, item)}
+            onValueChange={value => setAmounts(current => ({ ...current, [item.id]: value }))} aria-invalid={quantity == null} />
+          {quantity == null && <p role="alert" className="col-span-full text-sm text-destructive">{t("transfer.invalid")}</p>}
         </li>)}
       </ul>
-      <label className="block text-sm">{t("common.note")}<Input value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
+      <label className="grid gap-1 text-sm font-medium">{t("common.note")}<Input dir="auto" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
     </fieldset>
     <DocumentBar onCancel={onCancel} label={t("purchase.receiving")} disabled={!items.length || rows.some(row => row.quantity == null)}
       busy={save.isPending} onConfirm={() => save.mutate()} error={save.error ? t(transferError(save.error)) : undefined} />

@@ -69,6 +69,17 @@ for (const locale of ["ar", "en"] as const) {
     expect(figures.summary).toMatchObject({ grossSales: 100, netSales: 90, orderCount: 4, averageOrderValue: 25, refundAmount: 10,
       refundCount: 1, cashReceived: 40, creditRedeemed: 15, cashCollected: 20, supplierPayments: 10, expenseAmount: 7 });
     expect(figures.current).toMatchObject({ outstandingBills: 10, customerDebt: 0 });
+    const settingsPath = "/store/settings?editor=1";
+    const { settings, revision } = await get(settingsPath);
+    settings.operations.ownerQuestions = true;
+    const optIn = await request.patch(base + settingsPath, { headers, data: { settings, revision } });
+    expect(optIn.ok(), await optIn.text()).toBeTruthy();
+    const ask = (question: string) => post("/reports/questions", { question, locale });
+    const drawerQuestion = ar ? "كم لازم يكون بالدرج؟" : "Expected cash";
+    const salesQuestion = ar ? "صافي المبيعات اليوم" : "Net sales today?";
+    const expected = await ask(drawerQuestion);
+    expect(expected).toMatchObject({ storeId: drawer.storeId, intent: "drawer_expected", period: "current_shift",
+      outcome: "answer", complete: true, unit: "minor", value: 13500 });
     for (const path of ["/", "/reports"]) {
       await page.goto(path);
       await expect(page.getByRole("button", { name: ar ? /صافي المبيعات/ : /Net sales/ }).first()).toContainText("90.00");
@@ -98,10 +109,20 @@ for (const locale of ["ar", "en"] as const) {
       await expect(paper).toContainText(amount);
     }
     expect((await get("/cash-sessions"))[0]).toMatchObject({ id: drawer.id, status: "closed", difference: -0.5 });
+    const closed = await get(shift + "/report");
+    expect(closed.session).toMatchObject({ id: drawer.id, storeId: drawer.storeId, status: "closed", closingAmount: 134.5,
+      expectedCash: expected.value / 100, difference: -0.5, varianceReason: reason });
+    expect(closed.stats).toMatchObject({ orders: 4, refunds: 1, totalSales: 90, cashSales: 40, expectedCash: 135 });
+    const net = await ask(salesQuestion);
+    expect(net).toMatchObject({ storeId: drawer.storeId, intent: "sales_net", period: "today", outcome: "answer",
+      complete: true, unit: "minor", value: closed.stats.totalSales * 100 });
+    expect((await get("/reports/daily?date=" + net.range.from)).summary.netSales).toBe(closed.stats.totalSales);
+    expect(await ask(drawerQuestion)).toMatchObject({ outcome: "unavailable", complete: false, value: null });
     const second = await post("/cash-sessions", { openingFloat: 0 });
     const next = "/cash-sessions/" + second.id;
     const verified = await get(next + "/stats");
     expect(verified.expectedCash).toBe(0);
+    expect(await ask(drawerQuestion)).toMatchObject({ storeId: drawer.storeId, intent: "drawer_expected", outcome: "answer", value: 0 });
     const body = { review: verified.review, closingAmount: 0 };
     const retry = crypto.randomUUID();
     for (let i = 0; i < 2; ++i) expect(await post(next + "/close", body, retry)).toMatchObject({ difference: 0, status: "closed" });

@@ -290,7 +290,8 @@ export interface Product {
   description?: string;
   descriptionAr?: string;
   price: number;
-  cost?: number; // estimated cost — used for rough profit
+  cost?: number; // Editable unit price, rounded to cents
+  costBasis?: { amount: number; quantity: number }; // Exact net purchase when the unit price is rounded
   sku?: string;
   /** Barcode (EAN/UPC/etc.) — used for keyboard-wedge scanner matching. */
   barcode?: string;
@@ -311,6 +312,9 @@ export interface Product {
   /** Mock-only placeholder for prepared-item recipes. */
   recipe?: RecipeIngredient[];
 }
+
+export type CostPreview = number | null | { amountCents: number; quantityUnits: number };
+export type ProductPatch = Partial<Product> & { expectedCost?: CostPreview; expectedSaleUnit?: ProductUnit };
 
 export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return" | "transfer_out" | "transfer_in" | "transfer_return";
 
@@ -335,6 +339,7 @@ export interface StockBalance {
 }
 
 export interface StockMovement {
+  costRounded?: boolean;
   unitCostSnapshot?: number | null;
   productNameAr?: string;
   unit?: ProductUnit;
@@ -896,11 +901,12 @@ export interface PurchaseOrder extends PurchaseOrderSummary {
 }
 export interface PurchaseOrderDraftInput {
   supplierId: ID; expectedDate?: string; note?: string; expectedRevision?: number;
-  items: { productId: ID; quantity: number; unitCost: number }[];
+  items: { productId: ID; quantity: number; unitCost: number; supplierCostEntered?: true }[];
 }
 export interface PurchaseReceiptInput {
   supplierInvoiceNumber?: string; createBill?: boolean; billDueDate?: string; note?: string;
-  expectedRevision: number; billTotal?: number; discountAmount?: number; items: PurchaseReceiptRow[];
+  expectedRevision: number; billTotal?: number; discountAmount?: number;
+  items: (PurchaseReceiptRow & { supplierCostEntered?: true })[];
 }
 export interface PurchaseBillInput {
   expectedRevision: number; invoiceNumber: string; amount: number; billId?: ID; billDueDate?: string;
@@ -921,6 +927,7 @@ export interface InventoryTransferItem {
   sku?: string;
   barcode?: string;
   unit: ProductUnit;
+  costRounded?: boolean;
   unitCostSnapshot: number | null;
   requestedQuantity: number;
   sentQuantity: number;

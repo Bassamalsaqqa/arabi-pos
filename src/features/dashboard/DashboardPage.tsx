@@ -1,13 +1,14 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronRight, PackagePlus, RefreshCw, ShoppingCart } from "lucide-react";
+import { ChevronDown, PackagePlus, RefreshCw, ShoppingCart } from "lucide-react";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { receiptLink } from "@/features/orders/receiptLinks";
+import { ReportRow } from "@/features/reports/components/ReportRow";
 import { Balances, ReportSummaryGrid } from "@/features/reports/components/ReportSummaryGrid";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { useMoney } from "@/hooks/useMoney";
@@ -31,12 +32,12 @@ export default function DashboardPage() {
   return <PageContainer>
     <TodayHeader key={user?.id + "/" + store?.id} day={day}
       store={user?.role === "owner" && store?.questionsAvailable && store.settings?.operations.ownerQuestions ? store : undefined} />
-    <div className="space-y-6">
+    <div className="page-grid">
       {!report ? <QueryState query={daily} /> : <>
         <div>
           <ReportSummaryGrid summary={report.summary} period={period} live zone={zone} />
           <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-sm text-muted-foreground">
-            <span>{t("figures.updated", { at: formatDateTime(report.asOf, locale, zone) })}</span>
+            <span role="status">{daily.isFetching ? t("common.loading") : t("figures.updated", { at: formatDateTime(report.asOf, locale, zone) })}</span>
             <Button variant="ghost" size="sm" disabled={daily.isFetching} onClick={() => { void daily.refetch(); void recent.refetch(); void client.invalidateQueries({ queryKey: ["session"] }); }}>
               <RefreshCw />{t("figures.refresh")}
             </Button>
@@ -46,8 +47,8 @@ export default function DashboardPage() {
           <Button asChild><Link to="/products"><PackagePlus />{t("branch.empty.cta")}</Link></Button>} />}
         {report.current && <Balances current={report.current} />}
       </>}
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="surface-panel min-w-0 px-4 pb-2">
+      <div className="page-grid lg:grid-cols-2">
+        <section className="surface-panel min-w-0 px-4 pb-2 sm:px-5">
           <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-2">
             <h2 className="text-lg font-bold">{t("dashboard.recentOrders")}</h2>
             <Button variant="link" size="sm" className="px-0" asChild>
@@ -56,34 +57,32 @@ export default function DashboardPage() {
           </div>
           {!recent.isSuccess ? <QueryState query={recent} /> : !recent.data.rows.length ?
             <p className="pb-3 text-muted-foreground">{locale === "ar" ? "لا توجد فواتير اليوم" : "No receipts yet today"}</p> : <ul className="divide-y">
-              {recent.data.rows.map(order => <li key={order.id}>
-                <Link to={receiptLink({ id: order.id })} className="flex items-center justify-between gap-2 py-3 hover:text-primary">
-                  <span className="min-w-0"><bdi className="num font-semibold">{order.receiptNumber}</bdi>
+              {recent.data.rows.map(order => (
+                <ReportRow key={order.id} to={receiptLink({ id: order.id })} value={money(order.total)}
+                  label={<>
+                    <bdi className="num font-semibold">{order.receiptNumber}</bdi>
                     <span className="block text-sm text-muted-foreground">
                       {order.status === "voided" ? t("orders.status.voided") : order.refundOfOrderId ? t("history.refund")
                         : order.methods.map(method => t(`receipt.method.${method}`)).join(" + ")}
                     </span>
-                  </span>
-                  <bdi className="num ms-auto font-bold">{money(order.total)}</bdi><ChevronRight className="size-4 rtl:rotate-180" />
-                </Link>
-              </li>)}
+                  </>} />
+              ))}
             </ul>}
         </section>
-        {report && <section className="surface-panel min-w-0 px-4 pb-2">
+        {report && <section className="surface-panel min-w-0 px-4 pb-2 sm:px-5">
           <h2 className="flex min-h-14 items-center text-lg font-bold">{t("dashboard.topProducts")}</h2>
           {report.topProducts.length === 0 ? <p className="pb-3 text-muted-foreground">{locale === "ar" ? "ستظهر المنتجات هنا بعد البيع" : "Sold items will appear here"}</p> :
-            <ol className="divide-y">{report.topProducts.map((product, i) => <li key={product.productId ?? i}>
-              <Link to={receiptLink({ ...period, kind: "posted", productId: product.productId })}
-                className="flex items-center gap-3 py-3 hover:text-primary">
-                <span className="min-w-0 break-words font-medium">{catalogName(product, locale)}
+            <ol className="divide-y">{report.topProducts.map((product, i) => (
+              <ReportRow key={product.productId ?? i} value={money(product.total)}
+                to={receiptLink({ ...period, kind: "posted", productId: product.productId })}
+                label={<>
+                  <bdi className="font-medium">{catalogName(product, locale)}</bdi>
                   {product.quantity != null && product.unit && <span className="block text-sm text-muted-foreground">
                     {product.unit === "piece" || product.unit === "box" ? t(`products.unit.${product.unit}`) : t("orders.column.items")}
                     {" · "}<bdi dir="ltr">{formatQuantity(product.quantity, product.unit, locale)}</bdi>
                   </span>}
-                </span>
-                <bdi className="num ms-auto shrink-0 font-bold">{money(product.total)}</bdi><ChevronRight className="size-4 shrink-0 rtl:rotate-180" />
-              </Link>
-            </li>)}</ol>}
+                </>} />
+            ))}</ol>}
         </section>}
       </div>
     </div>
@@ -109,7 +108,7 @@ function TodayHeader({ store, day }: { store?: Store; day: string }) {
       button.current?.focus();
     }
   }}>
-    <PageHeader title={t("figures.today")} divider={!Panel}
+    <PageHeader title={t("figures.today")} divider={false}
       subtitle={<span className="flex flex-wrap items-center gap-x-2">
         {formatDateLong(day, locale)}
         {store && <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">
@@ -126,7 +125,7 @@ function TodayHeader({ store, day }: { store?: Store; day: string }) {
           <Link to="/pos"><ShoppingCart />{t("history.openPos")}</Link>
         </Button>
       </>} />
-    {Panel && store && <div className="surface-panel mb-5">
+    {Panel && store && <div className="surface-panel mb-4 sm:mb-6">
       <Suspense fallback={<p role="status" className="p-4">{t("common.loading")}</p>}>
         <Panel key={day + locale} store={store} />
       </Suspense>

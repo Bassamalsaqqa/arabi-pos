@@ -27,7 +27,7 @@ function Period({ page, refresh }: { page: CollectionPage; refresh: () => void }
   }
 
   return <form className="space-y-2" onSubmit={event => { event.preventDefault(); if (valid) apply(); }}>
-    <div className="grid min-w-0 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+    <div className="grid min-w-0 items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
       <Field id="statement-from" type="date" dir="ltr" label={text("statementFrom")} value={from}
         max={page.asOf} required onChange={e => setFrom(e.target.value)} />
       <Field id="statement-to" type="date" dir="ltr" label={text("statementTo")} value={to}
@@ -55,7 +55,7 @@ function Entry({ row, page }: { row: CollectionRow; page: CollectionPage }) {
   const company = new URLSearchParams({ ...period, tenant: row.tenantId });
   const link = "inline-flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 text-sm font-medium text-primary underline underline-offset-4";
 
-  return <li className="min-w-0 px-4 py-3 sm:px-5">
+  return <li className="min-w-0 px-4 py-3 sm:px-6">
     {!page.company && (row.name ? <Link className={link} to={"/admin/invoices?" + company}>
       <bdi>{(locale === "ar" && row.nameAr) || row.name}</bdi><bdi dir="ltr">{row.companyCode}</bdi>
     </Link> : <p className="text-sm text-muted-foreground">{text("missingShop")}</p>)}
@@ -70,7 +70,7 @@ function Entry({ row, page }: { row: CollectionRow; page: CollectionPage }) {
         {text("recorded")} · <time dateTime={row.recordedAt}><bdi>{time(row.recordedAt)}</bdi></time>
       </span>}
     </div>
-    <div className="flex flex-wrap gap-x-5">
+    <div className="flex flex-wrap gap-x-4">
       <Link className={link} to={invoice(row.invoiceId)}>{text("viewInvoice")} <bdi dir="ltr">{row.invoiceNumber}</bdi></Link>
       {row.relatedInvoiceId && row.relatedInvoiceId !== row.invoiceId && <Link className={link} to={invoice(row.relatedInvoiceId)}>
         {text("oldInvoice")} <bdi dir="ltr">{row.relatedInvoiceNumber}</bdi>
@@ -122,8 +122,8 @@ export function CollectionStatement() {
       {changed ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2">
         {text("statementChanged")}<Button disabled={query.isFetching} onClick={() => void refresh()}>{text("refresh")}</Button>
       </div> : <>
-        <section aria-label={text("statementNet")} className="rounded-xl border bg-card">
-          <header className="space-y-1 border-b bg-primary-soft p-4">
+        <section aria-label={text("statementNet")} className="surface-panel">
+          <header className="space-y-1 rounded-t-xl bg-primary-soft p-4 sm:px-6">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 font-semibold">
               <h2>{text("statementNet")}</h2>
               <bdi data-testid="statement-net" className="num text-xl font-bold">{amount(first.collected, first.currency)}</bdi>
