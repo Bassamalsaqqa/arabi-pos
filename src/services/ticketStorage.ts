@@ -1,8 +1,10 @@
+import { hashKey } from "@tanstack/react-query";
 import { runtimeConfig } from "@/config/env";
 import type { CreateHeldOrderInput } from "@/services/api/heldOrders";
 import type { CreateOrderInput } from "@/services/api/orders";
 import type { DiscountInput } from "@/types";
 import { cartTotal, cashChangeDue, cashRemaining, paymentTotal } from "@/features/pos/utils/cart";
+import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { readMoney } from "@/utils/numbers";
 import type { CartLine, PendingPayment, PosCartSnapshot } from "@/features/pos/types";
 import { createClientId } from "@/utils/runtime";
@@ -179,7 +181,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
 
 // Split tenders are recorded in order. The final cash amount and change are
 // derived on the till, so use the typed cash instead of cached display totals.
-function matchesRecordedPayment(draft: TicketDraft, command: CreateOrderInput) {
+function matchesRecordedSale(draft: TicketDraft, command: CreateOrderInput) {
   if (draft.pendingRemoval !== undefined || (draft.cashSessionId != null && draft.cashSessionId !== command.cashSessionId)) return false;
   const customer = draft.customerId ?? draft.payments.find(part => part.customerId)?.customerId;
   if (customer !== (command.customerId ?? undefined)) return false;
@@ -187,21 +189,23 @@ function matchesRecordedPayment(draft: TicketDraft, command: CreateOrderInput) {
   const paid = paymentTotal(draft.payments);
   if (!validAmount(total) || paid > total) return false;
   const due = cashRemaining(total, paid);
-  const expected = [...draft.payments];
+  const received = readMoney(draft.cashText) ?? 0;
   if (draft.cashText) {
-    const received = readMoney(draft.cashText);
-    if (!due || received == null || received < due) return false;
-    expected.push({ method: "cash", amount: due, tenderedAmount: received, changeAmount: cashChangeDue(due, received) });
-  } else if (due) {
-    if (draft.paymentMethod !== "card" || !draft.terminal?.terminalConfirmed) return false;
-    expected.push({ method: "card", amount: due, terminalConfirmed: true, terminalReference: draft.terminal.terminalReference.trim() || undefined });
-  }
-  return expected.length === command.payments.length && expected.every((part, index) => {
-    const saved = command.payments[index];
-    return part.method === saved?.method && part.amount === saved.amount && part.customerId === saved.customerId
-      && part.terminalConfirmed === saved.terminalConfirmed && part.terminalReference === saved.terminalReference
-      && part.tenderedAmount === saved.tenderedAmount && part.changeAmount === saved.changeAmount;
-  });
+    if (!due || received < due) return false;
+  } else if (due && (draft.paymentMethod !== "card" || !draft.terminal?.terminalConfirmed)) return false;
+
+  const expected = buildPosOrderInput({
+    ...draft, paymentMethod: draft.cashText ? "cash" : draft.paymentMethod,
+    cashReceived: received, changeDue: cashChangeDue(due, received),
+  }, command.cashierId, command.cashSessionId);
+
+  // Compare the complete ordered lines and tenders independently of JSON property
+  // order. Older inputs may omit the derived line total. Never rewrite the retry.
+  const items = command.items.map((item, index) => ({
+    ...item, lineTotal: item?.lineTotal ?? expected.items[index]?.lineTotal,
+  }));
+  return command.heldOrderId === expected.heldOrderId && command.heldClaimKey === expected.heldClaimKey
+    && hashKey([items, command.orderDiscount, command.payments]) === hashKey([expected.items, expected.orderDiscount, expected.payments]);
 }
 
 export function pendingCheckout(scope: string, cashierId?: string, registerId?: string | null): PendingCheckout | null {
@@ -220,14 +224,14 @@ export function pendingCheckout(scope: string, cashierId?: string, registerId?: 
   // A supervisor inspecting a different cashier's journal doesn't need it.
   if (cashierId !== undefined) readDraft(sessionStorage.getItem(draftKey(scope)));
   // Some older checkouts have no accepted draft. When present it fixes the
-  // original key and drawer. Never generate a replacement device ID on a read.
+  // original key, drawer, items and tenders. Never generate a device ID on a read.
   const rawAccepted = localStorage.getItem(acceptedKey(scope));
   if (rawAccepted !== null) {
     const accepted = readDraft(rawAccepted);
     const device = localStorage.getItem(deviceKey);
     if (!accepted || !device
       || command.idempotencyKey !== device + "." + accepted.commandId
-      || !matchesRecordedPayment(accepted, command)) {
+      || !matchesRecordedSale(accepted, command)) {
       throw new Error("Recorded payment identity changed");
     }
   }
@@ -246,7 +250,7 @@ export function startCheckout(scope: string, input: CreateOrderInput): PendingCh
   if (input.idempotencyKey && completed(scope, input.idempotencyKey)) throw new Error("Checkout already completed");
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   if (accepted?.pendingRemoval !== undefined) throw new Error("Payment reversal needs review");
-  if (accepted && (accepted.commandId !== input.idempotencyKey || !matchesRecordedPayment(accepted, input))) {
+  if (accepted && (accepted.commandId !== input.idempotencyKey || !matchesRecordedSale(accepted, input))) {
     throw new Error("Reconcile the recorded tender first");
   }
   const { approvalToken: _approval, idempotencyKey, ...command } = input;

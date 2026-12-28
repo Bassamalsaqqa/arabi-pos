@@ -196,12 +196,13 @@ it.each(["accepted", "tab"])("keeps an unreadable %s modifier out of cart totals
   expect(journal()).toEqual(original);
 });
 
-it("blocks altered cash across repeated retries and reload until the original payment is restored", async () => {
+it.each(["cash", "same-price product"])("blocks altered %s across repeated retries and reload until the original sale is restored", async change => {
   const original = journal();
   const first = openTill(false);
   const retry = await screen.findByText("pos.pendingRetry");
   const command = pendingCheckout(scope)!;
-  Object.assign(command.payments[0], { tenderedAmount: 20, changeAmount: 12 });
+  if (change === "cash") Object.assign(command.payments[0], { tenderedAmount: 20, changeAmount: 12 });
+  else command.items[0].productId = "other";
   localStorage.setItem(pendingKey(scope), JSON.stringify(command));
   const saved = journal();
   fireEvent.click(retry);
@@ -279,9 +280,12 @@ it.each([
 it("keeps restricted settlement blocked until the ticket discount and modifier can be reviewed", async () => {
   auth.restricted = true;
   calls.listPinUsers.mockResolvedValue([manager]);
-  const command = pendingCheckout(scope)!;
-  command.items[0].modifiers = [{ groupId: "size", optionId: "large", name: "Large", nameAr: "كبير", priceDelta: 1 }];
-  command.items[0].unitPrice = 9;
+  const line = draft.lines[0];
+  const modified = { ...draft, lines: [{ ...line, product: { ...line.product, price: 9 },
+    modifiers: [{ groupId: "size", optionId: "large", name: "Large", nameAr: "كبير", priceDelta: 1 }] }] };
+  localStorage.clear();
+  saveDraft(scope, modified);
+  const command = startCheckout(scope, { ...buildPosOrderInput(modified, "cashier", "drawer", modified.commandId), expectedRegisterId: null });
   localStorage.setItem(pendingKey(scope), JSON.stringify({ ...command, orderDiscount: { ...command.orderDiscount, value: "20" } }));
   openTill();
   expect(calls.recoverCheckout).not.toHaveBeenCalled();

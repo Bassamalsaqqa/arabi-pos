@@ -53,20 +53,70 @@ describe("register checkout journal", () => {
     expect(pendingCheckout(scope)).toEqual(JSON.parse(JSON.stringify(command)));
   });
 
+  function expectMismatchBlocked(recorded: TicketDraft, command: typeof input, fields: Partial<typeof input>) {
+    saveDraft(scope, recorded);
+    const accepted = localStorage.getItem(acceptedKey(scope));
+    expect(() => startCheckout(scope, { ...command, ...fields })).toThrow("Reconcile the recorded tender first");
+    expect(localStorage.getItem(pendingKey(scope))).toBeNull();
+    const pending = startCheckout(scope, command);
+    const saved = JSON.stringify({ ...pending, ...fields });
+    localStorage.setItem(pendingKey(scope), saved);
+    expect(() => pendingCheckout(scope)).toThrow("Recorded payment identity changed");
+    expect(localStorage.getItem(pendingKey(scope))).toBe(saved);
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(accepted);
+  }
+
   it.each([
     { terminalReference: "other" }, { terminalConfirmed: false }, { method: "cash" as const }, { amount: 0.4 }, { customerId: "different" },
   ])("rejects changed split payment details before posting and on reload %j", fields => {
     const card = { method: "card" as const, amount: 0.5, terminalReference: "original", terminalConfirmed: true };
     const split = { ...draft, payments: [card], cashText: "0.55", cashReceived: 0.55 };
-    saveDraft(scope, split);
     const command = buildPosOrderInput(split, "cashier", "morning", draft.commandId);
-    const altered = [{ ...card, ...fields }, command.payments[1]];
-    expect(() => startCheckout(scope, { ...command, payments: altered })).toThrow();
-    const pending = startCheckout(scope, command);
-    const saved = JSON.stringify({ ...pending, payments: altered });
-    localStorage.setItem(pendingKey(scope), saved);
-    expect(() => pendingCheckout(scope)).toThrow();
-    expect(localStorage.getItem(pendingKey(scope))).toBe(saved);
+    expectMismatchBlocked(split, command, { payments: [{ ...card, ...fields }, command.payments[1]] });
+  });
+
+  const modifier = { groupId: "size", optionId: "large", name: "Large", nameAr: "كبير", priceDelta: 0.5 };
+  const discount = { type: "fixed" as const, value: 1, reasonCode: "other" as const, reasonNote: "Sample" };
+  const held: TicketDraft = {
+    ...draft, heldOrderId: "hold", heldClaimKey: "claim",
+    lines: [{ ...draft.lines[0], quantity: 2, modifiers: [modifier], discount,
+      scannedCodes: ["water", "123"], chosenCodes: ["shared"],
+      product: { ...draft.lines[0].product, sku: "water", barcode: "123", nameAr: "ماء" } }],
+    orderDiscount: { type: "percentage", value: 50, reasonCode: "promotion" },
+  };
+  const sale = buildPosOrderInput(held, "cashier", "morning", held.commandId);
+  const item = sale.items[0];
+  const changedItem = (fields: Partial<typeof item>) => ({ items: [{ ...item, ...fields }] });
+
+  it.each([
+    changedItem({ productId: "other" }), changedItem({ quantity: 1 }), changedItem({ unitPrice: 2 }),
+    changedItem({ quantity: 1, unitPrice: 2.5 }),
+    changedItem({ unit: "box" }), changedItem({ lineTotal: 4 }), { items: [item, item] },
+    changedItem({ name: "Other" }), changedItem({ nameAr: "آخر" }), changedItem({ sku: "other" }), changedItem({ barcode: "321" }),
+    changedItem({ scannedCodes: ["water"] }), changedItem({ chosenCodes: ["other"] }),
+    changedItem({ scannedCodes: ["shared"], chosenCodes: ["water", "123"] }),
+    changedItem({ modifiers: [{ ...modifier, groupId: "other" }] }), changedItem({ modifiers: [{ ...modifier, optionId: "small" }] }),
+    changedItem({ modifiers: [{ ...modifier, priceDelta: 1 }], unitPrice: 0.5 }), changedItem({ modifiers: [{ ...modifier, name: "Small" }] }),
+    changedItem({ discount: { ...discount, reasonNote: "Changed" } }), changedItem({ discount: undefined }),
+    { orderDiscount: discount }, { orderDiscount: { ...held.orderDiscount!, reasonCode: "staff" as const } },
+    { heldOrderId: "other" }, { heldClaimKey: "another" },
+  ])("rejects a changed sale before posting and on recovery %j", fields => {
+    expectMismatchBlocked(held, sale, fields);
+  });
+
+  it("keeps a resumed hold paid in cash with an omitted line total and reordered fields", () => {
+    saveDraft(scope, { ...held, paymentMethod: "card" });
+    const { quantity, ...details } = item;
+    const command = startCheckout(scope, { ...sale, items: [{ quantity, ...details, lineTotal: undefined }] });
+    expect(pendingCheckout(scope)).toEqual(JSON.parse(JSON.stringify(command)));
+  });
+
+  it("keeps an older confirmed terminal payment with its trimmed reference", () => {
+    const card: TicketDraft = { ...draft, cashText: "", paymentMethod: "card",
+      terminal: { terminalConfirmed: true, terminalReference: " 123 " } };
+    saveDraft(scope, card);
+    startCheckout(scope, buildPosOrderInput(card, "cashier", "morning", card.commandId));
+    expect(pendingCheckout(scope)?.payments).toEqual([{ method: "card", amount: 1, terminalConfirmed: true, terminalReference: "123" }]);
   });
 
   it("only assigns a counter ticket with the confirmed register, preserving cash and its original command", () => {
