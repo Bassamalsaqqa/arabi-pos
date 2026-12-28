@@ -149,7 +149,7 @@ for (const locale of ["ar", "en"] as const) {
       await expect(fields).toHaveCount(admin ? 2 : 3);
       for (const input of await fields.all()) {
         await expect(input).toHaveCSS("font-size", "16px");
-        await expect(input).toHaveCSS("height", admin ? "44px" : "48px");
+        await expect(input).toHaveCSS("height", "48px");
       }
       const password = page.locator("#password");
       const show = page.getByRole("button", { name: ar ? "إظهار كلمة المرور" : "Show password" });
