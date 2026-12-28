@@ -38,4 +38,6 @@ Log each locale privately with build, role, browser/OS, device, viewport, periph
 
 ## Automated evidence only
 
-The 2026-08-16 checklist recorded direction, digits, overlays, theme contrast/persistence, five menu colors, timezone, roles/registers and 375/768 px geometry. Attach candidate results by revision separately. Browser checks cannot certify print output, assistive technology or operator success.
+For the 2026-12-28 release, all 469 real-API browser cases passed on `65d511a`. In `14c579d`, the health probe began accepting whitespace inside the React root and the public menu controller gained a conditional caching fix. The frontend was unchanged. All 14 menu cases passed again, including Arabic and English menu requests, stale baskets and recovery after a network failure.
+
+Browser checks cannot certify print output, assistive technology or operator success.

@@ -2,6 +2,11 @@
 
 A software release and permission to handle client money are separate decisions.
 
+## Release evidence · 2026-12-28
+
+- [Deployed revision](NEXT_SESSION.md#deployed-2026-12-28) passed 348 Vitest and 35 Node tests. MySQL and MariaDB each passed 507 PHP tests and 70 concurrency tests. All 178 API paths recorded a successful response. See [browser coverage by revision](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only).
+- Hostinger applied 25 migrations (31 → 56). All seven health probes and 21 live acceptance checks passed. Isolated restores passed before and after cutover. The final off-host restore matched the frozen pre-migration snapshot across all 45 tables checked.
+
 ## Software and recovery
 
 - Verify a clean pinned revision using [local checks](NEXT_SESSION.md), including real-API Arabic and English tests, both MySQL groups and remote production builds. Hosted Actions remain manual.

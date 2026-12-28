@@ -2,6 +2,10 @@
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
+## Deployed 2026-12-28
+
+GitHub tag `v2026.12.21` and Hostinger both point to `14c579df0c6f52453556e973f3ceb3fdac4dd377`. The downloaded release package matched its SHA-256 checksum. Start the next migration comparison at **56 applied**. Check the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data) before a pilot.
+
 ## Protect an interrupted shift
 
 Keep the original tab, device and browser storage. Match the ticket, receipt, drawer and terminal. After renewal, retry only the original sale or collection with its saved key, even with supervisor approval. Never take or return money twice. Release a hold only after proving it is unpaid.
