@@ -269,6 +269,14 @@ for (const locale of ["ar", "en"] as const) {
   it.each([true, false])("keeps sign-in text readable with a labelled password toggle (admin %s) · " + locale, async admin => {
     mount(locale, admin ? <AdminLoginPage /> : <LoginPage />);
     const toggle = await screen.findByRole("button", { name: ar ? "إظهار كلمة المرور" : "Show password" });
+    if (!admin) {
+      const photo = document.querySelector("picture img");
+      expect(photo).toHaveAttribute("fetchpriority", "low");
+      expect(photo).not.toHaveAttribute("src");
+      const source = document.querySelector("picture source");
+      expect(source).toHaveAttribute("media", "(min-width: 1024px)");
+      expect(source).toHaveAttribute("srcset");
+    }
     const password = document.getElementById("password")!;
     document.querySelectorAll('form input:not([type="checkbox"])').forEach(input => expect(input).toHaveClass("md:text-base"));
     expect(password).toHaveAttribute("type", "password");

@@ -19,7 +19,8 @@ export function AccessLayout({ children, photo = false }: { children: ReactNode;
       {photo && <div className="relative hidden overflow-hidden lg:block" aria-hidden>
         <picture>
           <source media="(min-width: 1024px)" srcSet={counter} />
-          <img alt="" className="absolute inset-0 size-full object-cover object-center" fetchPriority="low" />
+          {/* React 18 forwards the native lowercase attribute. */}
+          <img alt="" className="absolute inset-0 size-full object-cover object-center" {...{ fetchpriority: "low" }} />
         </picture>
       </div>}
     </div>
