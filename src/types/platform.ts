@@ -154,3 +154,38 @@ export interface ActivityFilters {
   before?: string;
 }
 export interface ActivityPage { rows: PlatformAuditLog[]; nextCursor: string | null }
+
+export interface CollectionFilters {
+  tenantId?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  before?: string;
+}
+
+export interface CollectionRow extends Pick<InvoiceEvent, "id" | "date" | "recordedAt" | "method" | "relatedPaymentId"> {
+  kind: "payment" | "refund" | "payment_reversed";
+  /** Signed contribution in ILS. Refunds and reversed entries subtract from the total. */
+  amount: number;
+  tenantId: string;
+  name: string | null;
+  nameAr?: string | null;
+  companyCode?: string | null;
+  invoiceId: string;
+  invoiceNumber: string;
+  relatedInvoiceId: string | null;
+  relatedInvoiceNumber: string | null;
+}
+
+export interface CollectionPage {
+  company: { id: string; name: string; nameAr?: string | null; companyCode?: string | null } | null;
+  asOf: string;
+  from: string;
+  to: string;
+  timezone: string;
+  currency: "ILS";
+  collected: number;
+  count: number;
+  rows: CollectionRow[];
+  nextCursor: string | null;
+}

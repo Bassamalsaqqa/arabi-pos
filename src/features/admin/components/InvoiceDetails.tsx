@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { Tenant } from "@/types";
 import type { InvoiceDetails as Bill, InvoiceEvent } from "@/types/platform";
 import { needsInvoiceReview } from "@/utils/billing";
+import { signedEventAmount } from "@/utils/companyBalance";
 import { invoiceQuery } from "../queries";
 import { usePlatform } from "../usePlatform";
 import { Back, Pair } from "./Fields";
@@ -30,7 +31,7 @@ function History({ rows }: { rows: InvoiceEvent[] }) {
         return <li key={event.id} className="space-y-1 border-t py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-semibold">{text(event.kind === "payment" && event.relatedPaymentId ? "linkPayment" : events[event.kind])}</span>
-            <bdi className="num">{amount(event.amount, event.currency)}</bdi>
+            <bdi className="num">{amount(signedEventAmount(event), event.currency)}</bdi>
           </div>
           <div>{day(event.date)} {method && <> · <bdi>{known ? text(method) : method}</bdi></>}
             {event.reference && <> · <bdi>{event.reference}</bdi></>}</div>
@@ -47,6 +48,14 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
 }) {
   const { text, name, locale, time, day, amount } = usePlatform();
   const client = useQueryClient();
+  const [params] = useSearchParams();
+  const origin = new URLSearchParams(params);
+  origin.delete("invoice");
+  const linkedInvoice = (id: string) => {
+    const next = new URLSearchParams(origin);
+    next.set("invoice", id);
+    return "?" + next;
+  };
   const [entry, setEntry] = useState<Entry>();
   const close = (bill?: Bill) => {
     if (bill) client.setQueryData(invoiceQuery(bill.id).queryKey, bill);
@@ -59,12 +68,15 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
   const canReverse = paid && (legacy || !row.collectionReview);
   const needsReview = needsInvoiceReview(row);
   const company = `/admin/tenants?tenant=${row.tenantId}&tab=invoices`;
+  const view = origin.get("view");
+  const companyBack = view ? company + "&view=" + encodeURIComponent(view) : company;
   const canLinkBank = open && !needsReview && row.priorPayment?.requiresBankEvidence;
   const start = (operation: Entry["operation"], linkBank = false) => {
     if (tenant) setEntry({ row, tenant, operation, linkBank });
   };
   return <div data-testid="bill-details">
-    <Back to={tenant && fromCompany ? company : "/admin/invoices"}>{tenant && fromCompany ? name(tenant) : text("invoices")}</Back>
+    {view === "collections" ? <Back to={"?" + origin}>{text("statement")}</Back>
+      : <Back to={tenant && fromCompany ? companyBack : "/admin/invoices"}>{tenant && fromCompany ? name(tenant) : text("invoices")}</Back>}
     <PageHeader title={row.invoiceNumber} actions={!entry && <InvoiceStatus row={row} />} divider={false} />
     {error && <QueryState query={{ isError: true, refetch: reload }} />}
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(18rem,1fr)]">
@@ -114,8 +126,8 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
             {row.note && <Pair label={text("internalNote")}>{row.note}</Pair>}
           </dl>
           <div className="flex flex-wrap gap-4 text-sm font-medium text-primary underline underline-offset-4">
-            {row.replacesInvoiceId && <Link to={"?invoice=" + row.replacesInvoiceId}>{text("viewOriginal")}</Link>}
-            {row.replacedById && <Link to={"?invoice=" + row.replacedById}>{text("viewReplacement")}</Link>}
+            {row.replacesInvoiceId && <Link to={linkedInvoice(row.replacesInvoiceId)}>{text("viewOriginal")}</Link>}
+            {row.replacedById && <Link to={linkedInvoice(row.replacedById)}>{text("viewReplacement")}</Link>}
           </div>
         </section>}
       <History rows={current.events} />

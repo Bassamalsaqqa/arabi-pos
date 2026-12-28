@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\Admin\AdminAuthController;
 use App\Http\Controllers\Api\Admin\OwnerAccessController;
 use App\Http\Controllers\Api\Admin\PlatformActivityController;
 use App\Http\Controllers\Api\Admin\PlatformBillingController;
+use App\Http\Controllers\Api\Admin\PlatformCollectionsController;
 use App\Http\Controllers\Api\Admin\PlatformInvoiceController;
 use App\Http\Controllers\Api\Admin\PlatformOverviewController;
 use App\Http\Controllers\Api\Admin\PlatformPlanController;
@@ -92,6 +93,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             ->whereIn('operation', ['change-plan', 'renew']);
         Route::post('/subscriptions/{subscriptionId}/{operation}', [PlatformBillingController::class, 'change'])
             ->whereIn('operation', ['extend', 'pause', 'resume', 'cancel']);
+        Route::get('/collections', PlatformCollectionsController::class);
         Route::get('/invoices', [PlatformInvoiceController::class, 'index']);
         Route::get('/invoices/{invoiceId}', [PlatformInvoiceController::class, 'show']);
         Route::post('/invoices', [PlatformInvoiceController::class, 'store']);

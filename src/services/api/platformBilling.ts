@@ -2,7 +2,8 @@ import type { PlatformInvoice } from "@/types";
 import type { ActivityFilters, FollowUp, FollowUpReason, PlatformOverview } from "@/types/platform";
 import { currentTerms, estimated, needsInvoiceReview } from "@/utils/billing";
 import { storeDay } from "@/utils/storeTime";
-import { auditLogs, planDefinitions, platformInvoices, tenants } from "./mockData";
+import { auditLogs, planDefinitions, tenants } from "./mockData";
+import { collections, netCollected } from "./platformCollections";
 import { mockInvoices } from "./platformInvoices";
 import { mockTerms } from "./platformTerms";
 import { ok } from "./_utils";
@@ -22,6 +23,7 @@ function page(filters: ActivityFilters) {
 export const platformBillingApi = {
   ...mockTerms,
   ...mockInvoices,
+  collections,
   listAuditLogs: (filters: ActivityFilters = {}) => ok(page(filters).rows),
   activity: (filters: ActivityFilters) => ok(page(filters)),
 };
@@ -34,11 +36,7 @@ export async function mockOverview(): Promise<PlatformOverview> {
   const issued = invoices.filter(row => row.currency === "ILS" && !["void", "draft"].includes(row.status) && month(row.issueDate));
   const overdue = invoices.filter(row => row.currency === "ILS" && row.status === "overdue");
   const sum = (rows: PlatformInvoice[]) => rows.reduce((acc, row) => acc + Math.round(row.amount * 100), 0) / 100;
-  const collected = platformInvoices.flatMap(row => row.events).reduce((total, event) => {
-    if (!month(event.date) || event.currency !== "ILS") return total;
-    const sign = event.kind === "payment" ? 1 : ["refund", "payment_reversed"].includes(event.kind) ? -1 : 0;
-    return total + sign * Math.round(event.amount * 100);
-  }, 0) / 100;
+  const collected = netCollected(periodStart, today);
   const exceptions = invoices.filter(needsInvoiceReview);
   let monthly = 0, annual = 0, activeSubscriptions = 0, unconfirmedSubscriptions = 0;
   const attention: FollowUp[] = [];

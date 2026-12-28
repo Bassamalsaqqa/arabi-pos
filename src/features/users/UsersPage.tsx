@@ -74,13 +74,15 @@ export default function UsersPage() {
                   {person.id === user?.id && <StatusPill tone="primary">{t("team.current")}</StatusPill>}
                   {!person.active && <StatusPill tone="neutral">{t("common.inactive")}</StatusPill>}
                 </span>
-                <bdi className="block text-sm text-muted-foreground">{person.username}</bdi>
+                <span className="block text-sm text-muted-foreground"><bdi>{person.username}</bdi></span>
               </span>
               <span className="col-start-1 flex items-center gap-2 text-sm sm:col-start-auto">{t(`users.role.${person.role}`)}
                 <span className="text-muted-foreground sm:hidden">· {t(person.pinConfigured ? "team.hasPin" : "team.noPin")}</span>
               </span>
               <span className="hidden text-sm text-muted-foreground sm:block">{t(person.pinConfigured ? "team.hasPin" : "team.noPin")}</span>
-              <Pencil className="col-start-2 row-start-1 size-4 text-muted-foreground sm:col-start-auto sm:row-start-auto" />
+              <span aria-hidden className="col-start-2 row-start-1 flex items-center gap-2 text-sm font-medium text-primary sm:col-start-auto sm:row-start-auto">
+                <Pencil className="size-4" /><span className="hidden sm:inline">{t("common.edit")}</span>
+              </span>
             </button>
           </li>)}
           {!filtered.length && <li className="p-5 text-center text-muted-foreground">{t("team.none")}</li>}
@@ -89,7 +91,7 @@ export default function UsersPage() {
       {section === "devices" && <ul className="surface-panel divide-y">
         {devices.data?.map(item => <li key={item.id} className="flex min-w-0 flex-wrap items-center gap-2 p-3 sm:gap-4 sm:ps-4">
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <bdi className="block font-semibold">{item.name}</bdi><bdi className="text-sm text-muted-foreground">{item.code}</bdi>
+            <span className="block font-semibold"><bdi>{item.name}</bdi></span><bdi className="text-sm text-muted-foreground">{item.code}</bdi>
           </div>
           {register?.id === item.id && <StatusPill tone="primary">{t("team.here")}</StatusPill>}
           <StatusPill tone={item.active ? "success" : "neutral"}>{t(item.active ? "common.active" : "common.inactive")}</StatusPill>

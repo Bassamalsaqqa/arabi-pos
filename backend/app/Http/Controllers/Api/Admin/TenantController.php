@@ -14,6 +14,7 @@ use App\Support\Money;
 use App\Support\PasswordPolicy;
 use App\Support\PlatformAction;
 use App\Support\PlatformBillingService;
+use App\Support\TicketInput;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -196,7 +197,13 @@ class TenantController extends Controller
             return ['target' => $store->id, 'tenant' => $tenantId, 'after' => $this->storeData($store) + ['ownerId' => $owner->id]];
         });
 
-        return response()->json(['data' => $this->storeData(Store::where('tenant_id', $tenantId)->findOrFail($action->target_id))], 201);
+        $data = $this->storeData(Store::where('tenant_id', $tenantId)->findOrFail($action->target_id));
+        // PlatformAction verified this command. The owner may already have edited the store.
+        if ($action->idempotency_key !== null) {
+            $data['creationKey'] = TicketInput::key($request);
+        }
+
+        return response()->json(['data' => $data], 201);
     }
 
     private function normalize(Request $request): void

@@ -1,10 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { platform } from "./platform";
-import { base, shop } from "./shop";
+import { base, bearer, shop } from "./shop";
 
-for (const committed of [true, false]) {
-  test("recover a bakery after navigation and reload · " + (committed ? "lost receipt" : "never sent"), async ({ page, request }) => {
+for (const scenario of ["lost receipt", "never sent", "owner edited after lost receipt"]) {
+  test("recover a bakery after navigation and reload · " + scenario, async ({ page, request }) => {
+    const committed = scenario !== "never sent";
+    const edited = scenario === "owner edited after lost receipt";
     const { tenant, headers } = await shop(request, "blank");
+    const selectBranch = async (storeId: string) => {
+      const selected = await request.post(base + "/auth/select-store", { headers, data: { storeId } });
+      expect(selected.ok()).toBe(true);
+      return bearer((await selected.json()).data.token);
+    };
+    let createdId: string | undefined;
     const path = "/tenants/" + tenant.id;
     await page.setViewportSize({ width: 360, height: 740 });
     const { get } = await platform(page, request, "/tenants?tenant=" + tenant.id + "&tab=branches", committed ? "ar" : "en");
@@ -14,7 +22,11 @@ for (const committed of [true, false]) {
       if (req.method() !== "POST") return route.continue();
       attempts.push({ key: req.headers()["idempotency-key"], body: req.postData() });
       if (attempts.length > 1) return route.continue();
-      if (committed) expect((await route.fetch()).status()).toBe(201);
+      if (committed) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(201);
+        createdId = (await response.json()).data.id;
+      }
       await route.fulfill({ status: 502, json: {} });
     });
 
@@ -48,6 +60,16 @@ for (const committed of [true, false]) {
     await checkRecovery();
     await page.reload();
     await checkRecovery();
+
+    const edits = { name: "New bakery", nameAr: "مخبز البلد", address: "جنين", phone: "555-0102", businessType: "Cafe" };
+    let ownerAccess: ReturnType<typeof bearer> | undefined;
+    if (edited) {
+      if (!createdId) throw new Error("Missing branch ID in the lost response");
+      ownerAccess = await selectBranch(createdId);
+      const update = await request.patch(base + "/store", { headers: ownerAccess, data: edits });
+      expect(update.ok()).toBe(true);
+      expect((await update.json()).data).toMatchObject({ id: createdId, ...edits });
+    }
     await retry.click();
     await expect(name).toHaveCount(0);
     await expect(add).toBeEnabled();
@@ -55,16 +77,19 @@ for (const committed of [true, false]) {
     expect(attempts).toEqual([attempts[0], attempts[0]]);
     const { stores } = await get(path);
     expect(stores).toHaveLength(2);
-    const branch = stores.find((s: { name: string }) => s.name === "Bakery");
-    expect(branch).toMatchObject({ tenantId: tenant.id, address: "نابلس" });
+    const branch = stores.find((s: { name: string }) => s.name === (edited ? edits.name : "Bakery"));
+    expect(branch).toMatchObject({ tenantId: tenant.id, ...(edited ? edits : { address: "نابلس" }) });
+    if (committed) expect(branch.id).toBe(createdId);
+    if (edited) await expect(main.getByRole("heading", { name: edits.nameAr })).toBeVisible();
     const audit = () => get("/audit-logs?tenantId=" + tenant.id + "&action=branch.created");
     const events = await audit();
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ action: "branch.created", targetType: "store", targetId: branch.id, tenantId: tenant.id });
 
-    const selected = await request.post(base + "/auth/select-store", { headers, data: { storeId: branch.id } });
-    expect(selected.ok()).toBe(true);
-    const access = { Authorization: "Bearer " + (await selected.json()).data.token };
+    expect(events[0].after).toMatchObject({ name: "Bakery" });
+    expect(JSON.stringify(events)).not.toContain(attempts[0].key);
+    expect(JSON.stringify(events)).not.toContain("نابلس");
+    const access = ownerAccess ?? await selectBranch(branch.id);
     const products = (await (await request.get(base + "/products", { headers: access })).json()).data;
     const openings = { "BKY-001": 30, "BKY-100": 24, "BKY-101": 18, "BKY-200": 6 };
     expect(products).toHaveLength(Object.keys(openings).length);

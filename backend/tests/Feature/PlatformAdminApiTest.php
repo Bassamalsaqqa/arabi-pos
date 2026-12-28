@@ -117,12 +117,54 @@ class PlatformAdminApiTest extends TestCase
 
         $branch = $this->withToken($token)->postJson('/api/v1/admin/tenants/'.$tenantId.'/stores', [
             'name' => 'Second branch',
-        ])->assertCreated();
+        ])->assertCreated()->assertJsonMissingPath('data.creationKey');
 
         $this->assertDatabaseHas('store_user', [
             'store_id' => $branch->json('data.id'), 'user_id' => $ownerId, 'role' => 'owner',
         ]);
         $this->assertDatabaseHas('platform_audit_logs', ['action' => 'branch.created', 'target_id' => $branch->json('data.id')]);
+    }
+
+    public function test_branch_replay_confirms_the_original_request_after_owner_edits(): void
+    {
+        $token = $this->adminToken();
+        $tenant = $this->tenantPayload();
+        $id = $this->withToken($token)->postJson('/api/v1/admin/tenants', $tenant)->assertCreated()->json('data.tenant.id');
+        $path = "/api/v1/admin/tenants/{$id}";
+        $key = 'bakery-recovery';
+        $create = fn (array $body) => $this->withToken($token)->postJson($path.'/stores', $body, ['Idempotency-Key' => $key]);
+        $original = ['name' => 'Bakery', 'preset' => 'bakery', 'address' => 'Original street', 'phone' => '555-0101'];
+        $branch = $create($original)->assertCreated()->assertJsonPath('data.creationKey', $key)->json('data.id');
+
+        $store = Store::where('tenant_id', $id)->findOrFail($branch);
+        $edits = ['name' => 'New bakery', 'address' => 'Updated street', 'phone' => '555-0102'];
+        $store->update($edits);
+        $create([...$original, 'phone' => $edits['phone']])->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]])->assertJsonMissingPath('data.creationKey');
+        $create($original)->assertCreated()->assertJson(['data' => [
+            'id' => $branch, 'tenantId' => $id, 'creationKey' => $key, ...$edits,
+        ]]);
+        $this->assertDatabaseHas('stores', ['id' => $branch, ...$edits]);
+        $this->assertDatabaseCount('stores', 2);
+        $this->assertDatabaseCount('products', 4);
+        $this->assertDatabaseCount('stock_movements', 4);
+        $this->assertCount(4, $store->products);
+        foreach ($store->products as $product) {
+            $this->assertDatabaseHas('stock_movements', [
+                'store_id' => $branch, 'product_id' => $product->id, 'reference_type' => 'opening',
+            ]);
+        }
+        $audit = PlatformAuditLog::where('action', 'branch.created')->sole();
+        $this->assertSame($branch, $audit->target_id);
+        $this->assertSame(hash('sha256', $key), $audit->idempotency_key);
+        $this->assertSame($original['name'], $audit->after_json['name']);
+        $raw = json_encode($audit->getAttributes(), JSON_THROW_ON_ERROR);
+        foreach ([$key, $original['address'], $original['phone'], $edits['address'], $edits['phone'], $tenant['ownerEmail'], $tenant['ownerPassword']] as $private) {
+            $this->assertStringNotContainsString($private, $raw);
+        }
+        foreach ($this->withToken($token)->getJson($path)->assertOk()->json('data.stores') as $listed) {
+            $this->assertArrayNotHasKey('creationKey', $listed);
+        }
     }
 
     public function test_tenant_starter_preset_is_store_scoped_and_ledger_backed(): void

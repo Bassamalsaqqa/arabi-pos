@@ -31,6 +31,10 @@ Use status and code before displaying field errors. Handle 401 by signing in aga
 
 Platform admins use `POST /admin/auth/login` with `{email,password}` and a separate token. Subscription changes and invoice writes require `admin.billing.manage`, retry keys and current terms or revisions. Send `expectedPeriodStart`, `expectedPeriodEnd` and `expectedEarly` together on renewal. Omit all three on immediate plan changes. The [subscription detail](../backend/app/Http/Controllers/Api/Admin/PlatformBillingController.php) distinguishes `access.endsAt` from the paid term protected on renewal (`renewalPeriodEnd`). Invoice only dates supported by `billableFrom` or `priorPeriods`. A billing pause blocks new and replacement invoices. Existing payments and corrections remain available.
 
+Retry a lost `POST /admin/tenants/{tenantId}/stores` reply with the original payload and key. Match `creationKey`, tenant and store identity. The returned store reflects subsequent owner edits.
+
+`GET /admin/collections` reports net ILS receipts by effective date in Asia/Hebron. Payments add to the total. Reversals and refunds subtract. Omit dates for month to date or send inclusive `from` and `to` (up to 31 days). Optionally filter by `tenantId`. Pass `nextCursor` as `before` with the same dates and company. Totals cover the entire period.
+
 Before retiring a plan, read `GET /admin/plans/{planId}/retirement-impact`. Review each company’s sales deadline and menu access. Send the returned `token` and `confirmed: true` in `retirement` on the plan update. On a 422 for `retirement`, refresh the list and confirm again.
 
 If `priorPayment.requiresBankEvidence` is true, verify the imported transfer against the statement. Pay the direct replacement using its original date, full amount and method with `reversalId`, the bank reference and `bankEvidenceVerified: true`. The company cannot reuse a historical transfer reference as new evidence.

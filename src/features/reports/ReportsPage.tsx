@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { BusinessDates } from "@/components/BusinessDates";
 import { isRangeValid, periodDates, type Period } from "@/utils/storeTime";
 import { CsvExport } from "@/components/CsvExport";
-import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
+import { EmptyState, PageContainer } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { runtimeConfig } from "@/config/env";
@@ -42,15 +42,20 @@ export default function ReportsPage() {
       { label: t("file.controls"), download: () => api.reports.accountantCsv(from, to, true) });
   }
   return <PageContainer>
-    <PageHeader title={t("reports.title")} divider={false} actions={<>
-      <Button variant="ghost" size="icon" disabled={!valid || query.isFetching}
-        aria-label={t("figures.refresh")} onClick={() => { void query.refetch(); void client.invalidateQueries({ queryKey: ["session"] }); }}><RefreshCw /></Button>
-      <CsvExport choices={choices} disabled={!report || query.isFetching} />
-    </>} />
+    <div className="mb-5 flex min-w-0 flex-wrap items-center gap-3">
+      <h1 className="me-auto text-xl font-bold tracking-tight sm:text-2xl">{t("reports.title")}</h1>
+      <div className="flex max-w-full flex-wrap items-center gap-2">
+        <Button variant="ghost" size="icon" disabled={!valid || query.isFetching}
+          aria-label={t("figures.refresh")} onClick={() => { void query.refetch(); void client.invalidateQueries({ queryKey: ["session"] }); }}><RefreshCw /></Button>
+        <CsvExport choices={choices} disabled={!report || query.isFetching} />
+      </div>
+      <div className="min-w-0 max-w-full">
+        <BusinessDates period={preset} options={["today","week","month","custom"]} range={range}
+          onChange={value => update({ ...value }, { replace: true })}
+          onPeriod={period => update(period === "custom" ? { ...range } : { period }, { replace: true })} />
+      </div>
+    </div>
     <div className="space-y-5">
-      <BusinessDates period={preset} options={["today","week","month","custom"]} range={range}
-        onChange={value => update({ ...value }, { replace: true })}
-        onPeriod={period => update(period === "custom" ? { ...range } : { period }, { replace: true })} />
       {valid && !report && <QueryState query={query} />}
       {report && <>
         <div className="space-y-3">

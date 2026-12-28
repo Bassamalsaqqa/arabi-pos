@@ -139,6 +139,17 @@ for (const locale of ["ar", "en"] as const) {
     await expect(page.getByRole("button", { name: ar ? "داخل المطعم" : "Dine in" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText(/غير متوفر|Out of stock/)).toHaveCount(0);
     await inspect(page, "catalog-" + locale);
+    const table = ar ? "طاولة 12" : "Table 12";
+    const dineIn = page.getByRole("button", { name: ar ? "داخل المطعم" : "Dine in", exact: true });
+    await expect(dineIn).toHaveAccessibleDescription(table);
+    const search = page.getByRole("searchbox");
+    await search.fill("no-such-item");
+    await page.getByRole("button", { name: ar ? "مسح البحث" : "Clear search" }).press("Enter");
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await expect(dineIn).toHaveAccessibleDescription(table);
+    await page.getByRole("button", { name: ar ? "بداية القائمة" : "Back to top" }).press("Enter");
+    await expect(dineIn).toBeFocused();
     await coffee.click();
     const dialog = page.getByRole("dialog", { name: ar ? "قهوة بالهيل" : "Cardamom coffee" });
     const add = dialog.getByRole("button", { name: ar ? /أضف للطلب/ : /Add to request/ });

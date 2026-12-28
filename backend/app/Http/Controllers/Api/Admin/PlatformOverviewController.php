@@ -4,11 +4,11 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\PlatformInvoice;
-use App\Models\PlatformInvoiceEvent;
 use App\Models\PlatformPlan;
 use App\Models\Tenant;
 use App\Support\InvoiceLedger;
 use App\Support\Money;
+use App\Support\PlatformCollections;
 use App\Support\StoreTime;
 use App\Support\SubscriptionAccess;
 use Carbon\CarbonImmutable;
@@ -38,11 +38,7 @@ final class PlatformOverviewController extends Controller
         $issued = (clone $invoices)->whereNotIn('status', ['draft', 'void'])
             ->where('issued_at', '>=', $month->utc())->where('issued_at', '<', $today->addDay()->utc())
             ->selectRaw('SUM(ROUND(amount * 100)) as cents, COUNT(*) as bills')->first();
-        $collected = PlatformInvoiceEvent::where('currency', 'ILS')->where('effective_date', '>=', $month->toDateString())
-            ->where('effective_date', '<', $today->addDay()->toDateString())
-            ->whereIn('kind', ['payment', 'payment_reversed', 'refund'])
-            ->selectRaw("SUM(CASE WHEN kind = 'payment' THEN ROUND(amount*100) ELSE -ROUND(amount*100) END) as cents")
-            ->value('cents');
+        $collections = PlatformCollections::totals(PlatformCollections::entries($month->toDateString(), $date));
         $conflicts = InvoiceLedger::conflicts()->pluck('tenant_id');
         $unknown = PlatformInvoice::where('status', '!=', 'void')->where(fn ($q) => $q->where('currency', '!=', 'ILS')->orWhereNull('due_on')
             ->orWhereNull('service_from')->orWhereNull('service_until')->orWhereColumn('service_from', '>=', 'service_until')
@@ -92,7 +88,7 @@ final class PlatformOverviewController extends Controller
             'monthlyEstimate' => Money::decimal($monthly + intdiv($yearly + 6, 12)),
             'issued' => Money::decimal((int) $issued?->cents), 'issuedCount' => (int) $issued?->bills,
             'overdue' => Money::decimal((int) $overdue->sum('cents')), 'overdueCount' => (int) $overdue->sum('bills'),
-            'collected' => Money::decimal((int) $collected), 'incomplete' => $uncertain > 0 || $exceptions->isNotEmpty(),
+            'collected' => $collections['collected'], 'incomplete' => $uncertain > 0 || $exceptions->isNotEmpty(),
             'unconfirmedSubscriptions' => $uncertain, 'invoiceConflicts' => $conflicts->count(),
             'unknownInvoices' => $unknown->count(), 'attention' => $attention,
         ];

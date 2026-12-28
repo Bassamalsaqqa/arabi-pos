@@ -28,12 +28,17 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
   const photo = catalogImage(p.imageUrl);
   const qty = p.stockQty ?? 0;
   const low = qty <= (p.lowStockThreshold ?? 0);
+  const stockQuantity = <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+    <bdi className="font-semibold tabular-nums text-foreground">{formatQuantity(qty, p.unit, locale)}</bdi>
+    {(p.unit === "box" || p.unit === "piece") &&
+      <span className="text-sm font-normal text-muted-foreground">· {t(`products.unit.${p.unit}`)}</span>}
+  </span>;
   const stock = p.trackStock ?
     <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <bdi className="font-semibold tabular-nums">{formatQuantity(qty, p.unit, locale)}</bdi>
+      {stockQuantity}
       {low && <StatusPill tone={qty > 0 ? "warning" : "danger"}>{t(qty > 0 ? "products.stock.low" : "products.stock.out")}</StatusPill>}
     </span> : qty ? <span className="grid text-sm text-muted-foreground">
-      <bdi className="font-semibold tabular-nums text-foreground">{formatQuantity(qty, p.unit, locale)}</bdi>
+      {stockQuantity}
       {t("catalog.trackingResume")}</span> : <span className="text-sm text-muted-foreground">{t("products.stock.notTracked")}</span>;
 
   return <li className="grid min-w-0 grid-cols-[44px_minmax(0,1fr)_auto_44px] items-center gap-y-1 py-2 pe-1 hover:bg-muted/40 has-[:checked]:bg-primary-soft sm:pe-3 lg:grid-cols-[44px_minmax(0,1.8fr)_minmax(9rem,1fr)_minmax(8rem,1fr)_44px] lg:gap-x-3">
@@ -57,15 +62,19 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
         </span>
       </span>
     </button>
-    <div className="col-span-2 col-start-1 row-start-2 min-w-0 ps-3 lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:ps-0">
-      <Money value={p.price} variant="strong" />
-      {p.unit && p.unit !== "piece" && <span className="ms-1 text-sm text-muted-foreground">/ {t(`products.unit.${p.unit}`)}</span>}
-      {p.cost != null && <div className="hidden text-sm text-muted-foreground lg:block">{t("common.cost")} <Money value={p.cost} /></div>}
-    </div>
-    <div className="col-span-2 col-start-3 row-start-2 max-w-40 justify-self-end lg:col-span-1 lg:col-start-4 lg:row-start-1 lg:max-w-none lg:justify-self-start">
-      {p.active && p.trackStock ?
-        <Button variant="ghost" className="h-auto max-w-full gap-2 px-2 text-base" aria-label={t("products.adjustStock") + " " + label + " " + formatQuantity(qty, p.unit, locale)} onClick={() => act("adjust")}>
-          <Boxes className="text-muted-foreground" />{stock}</Button> : stock}
+    <div className="col-span-full row-start-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 ps-3 [overflow-wrap:anywhere] lg:contents">
+      <div className="min-w-0 lg:col-start-3 lg:row-start-1">
+        <Money value={p.price} variant="strong" />
+        {p.unit && p.unit !== "piece" && <span className="ms-1 text-sm text-muted-foreground">/ {t(`products.unit.${p.unit}`)}</span>}
+        {p.cost != null && <div className="hidden text-sm text-muted-foreground lg:block">{t("common.cost")} <Money value={p.cost} /></div>}
+      </div>
+      <div className="ms-auto min-w-0 max-w-full lg:col-start-4 lg:row-start-1 lg:ms-0 lg:justify-self-start">
+        {p.active && p.trackStock ?
+          <Button variant="ghost" className="h-auto max-w-full gap-2 whitespace-normal px-2 text-base" onClick={() => act("adjust")}>
+            <span className="sr-only">{t("products.adjustStock")} {label} </span>
+            <Boxes aria-hidden className="text-muted-foreground" />{stock}
+          </Button> : stock}
+      </div>
     </div>
     <DropdownMenu dir={dir}>
       <DropdownMenuTrigger asChild><Button className="col-start-4 row-start-1 lg:col-start-5" size="icon" variant="ghost" aria-label={t("common.actions") + " " + label}><Ellipsis /></Button></DropdownMenuTrigger>

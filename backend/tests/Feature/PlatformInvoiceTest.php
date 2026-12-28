@@ -497,6 +497,18 @@ class PlatformInvoiceTest extends TestCase
             ->assertJsonPath('data.0.after.reasonCode', 'verified_legacy_bank_transfer')
             ->assertJsonPath('data.0.after.paidAt', '2028-01-31')->assertJsonPath('data.0.before.status', 'issued');
         $this->assertStringNotContainsString('BANK-2028-12', $audit->getContent());
+        $statement = self::API.'collections?tenantId='.$this->shop->id;
+        $this->getJson($statement)->assertOk()->assertJsonPath('data.count', 0)->assertJsonPath('data.collected', 0);
+        $january = $this->getJson($statement.'&from=2028-01-31&to=2028-01-31')->assertOk()
+            ->assertJsonPath('data.count', 3)->assertJsonPath('data.collected', 99);
+        $this->assertStringNotContainsString('BANK-2028-12', $january->getContent());
+        $rows = collect($january->json('data.rows'))->keyBy('id');
+        $this->assertSame(99, $rows[$original->id]['amount']);
+        $this->assertSame(-99, $rows[$reversal]['amount']);
+        $this->assertSame(99, $rows[$posted]['amount']);
+        $this->assertSame('bank', $rows[$posted]['method']);
+        $this->assertSame($source->id, $rows[$posted]['relatedInvoiceId']);
+        $this->assertSame('2028-01-31', $rows[$posted]['date']);
         $overview()->assertJsonPath('data.collected', 0)->assertJsonPath('data.issued', 99);
         $this->travelTo(CarbonImmutable::parse('2028-01-31 10:00:00 UTC'));
         $overview()->assertJsonPath('data.collected', 99);

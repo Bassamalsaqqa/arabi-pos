@@ -2,12 +2,12 @@ import type { PlanDefinition, PlatformAuditLog, PlatformInvoice, Subscription } 
 import { ApiError } from "@/services/http";
 import type { PlanUpdate, RetirementImpact, SubscriptionChange } from "@/types/platform";
 import { platformRead, platformWrite } from "./platformRequest";
-import type { ActivityFilters, ActivityPage, InvoiceDetails, InvoiceInput, InvoiceChange } from "@/types/platform";
+import type { ActivityFilters, ActivityPage, CollectionFilters, CollectionPage, InvoiceDetails, InvoiceInput, InvoiceChange } from "@/types/platform";
 
-function query<T extends object>(params: T): string {
+function query<T extends object>(params: T, omitAll = true): string {
   const search = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== "all") search.set(key, String(value));
+    if (value !== undefined && (!omitAll || value !== "all")) search.set(key, String(value));
   });
   return search.size ? `?${search}` : "";
 }
@@ -35,6 +35,7 @@ export const remotePlatformBillingApi = {
     const path = "subscriptions/" + id;
     return operation === "edit" ? platformWrite<Subscription>(path, body, "PATCH") : platformWrite<Subscription>(path + "/" + operation, body);
   },
+  collections: (filters: CollectionFilters) => platformRead<CollectionPage>("collections" + query(filters, false)),
   listInvoices: (tenantId?: string) => platformRead<PlatformInvoice[]>("invoices" + query({ tenantId })),
   invoice: (id: string) => platformRead<InvoiceDetails>("invoices/" + id),
   createInvoice: (payload: InvoiceInput) => platformWrite<InvoiceDetails>("invoices", payload),

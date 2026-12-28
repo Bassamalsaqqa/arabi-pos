@@ -7,7 +7,7 @@ import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { PurchaseOrder, PurchaseReceipt } from "@/types";
 import { stockLabel } from "@/utils/catalog";
-import { formatQuantity } from "@/utils/numbers";
+import { formatQuantity, measuredUnit } from "@/utils/numbers";
 import { outstanding } from "@/utils/purchases";
 import { productName } from "./purchase";
 
@@ -21,9 +21,18 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
   const byId = new Map(order.items.map(item => [item.id, item]));
   const title = (id: string) => {
     const item = byId.get(id)!;
-    return stockLabel(productName(item, locale), item);
+    const label = stockLabel(productName(item, locale), item);
+    return measuredUnit(item.unit) ? label : [label, t(`products.unit.${item.unit}`)].join(" · ");
   };
   const quantity = (id: string, value: number) => formatQuantity(value, byId.get(id)!.unit, locale);
+  const pricedQuantity = (id: string, value: number, cost: number) => {
+    const { unit } = byId.get(id)!;
+    return <span className="inline-flex flex-wrap items-baseline gap-x-1 tabular-nums">
+      <bdi>{quantity(id, value)}</bdi>
+      {measuredUnit(unit) ? <span>· <bdi>{money(cost)}</bdi> / {t(`products.unit.${unit}`)}</span> :
+        <span>× <bdi>{money(cost)}</bdi></span>}
+    </span>;
+  };
   const needsReview = order.receipts.some(r => r.items.some(i => i.returnableQuantity == null));
   return <div className="space-y-5 [overflow-wrap:anywhere]">
     {order.note && <p className="text-sm text-muted-foreground">{order.note}</p>}
@@ -59,7 +68,7 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
           <ul className="divide-y border-y">{receipt.items.map(item => <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-1 py-2 text-sm">
             <bdi className="font-medium">{title(item.itemId)}</bdi>
             <span className="flex flex-wrap gap-x-3">
-              <bdi>{quantity(item.itemId, item.acceptedQuantity)} × {money(item.unitCost)}</bdi>
+              {pricedQuantity(item.itemId, item.acceptedQuantity, item.unitCost)}
               {!!item.damagedQuantity && <span>{t("purchase.damaged")} {quantity(item.itemId, item.damagedQuantity)}</span>}
               {!!item.rejectedQuantity && <span>{t("purchase.rejected")} {quantity(item.itemId, item.rejectedQuantity)}</span>}
               {!!item.backorderedQuantity && <span>{t("purchase.backordered")} {quantity(item.itemId, item.backorderedQuantity)}</span>}
@@ -96,7 +105,7 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
       <h2 className="mb-2 font-semibold">{t("purchase.lines")}</h2>
       <ul className="surface-panel divide-y">{order.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm sm:p-4">
         <div><bdi className="font-semibold">{title(item.id)}</bdi>
-          <p className="text-muted-foreground"><bdi>{formatQuantity(item.orderedQuantity, item.unit, locale)} × {money(item.estimatedUnitCost)}</bdi></p></div>
+          <p className="text-muted-foreground">{pricedQuantity(item.id, item.orderedQuantity, item.estimatedUnitCost)}</p></div>
         {!!order.receipts.length && <div className="flex flex-wrap gap-x-4 gap-y-1">
           <span>{t("purchase.accepted")} {quantity(item.id, item.acceptedQuantity)}</span>
           {!!item.returnedQuantity && <span>{t("purchase.returned")} {quantity(item.id, item.returnedQuantity)}</span>}

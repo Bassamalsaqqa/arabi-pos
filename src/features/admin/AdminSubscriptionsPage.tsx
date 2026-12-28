@@ -52,7 +52,7 @@ export default function AdminSubscriptionsPage() {
   return <AdminShell>
     <PageHeader title={text("registered")} subtitle={text("warnDays")} divider={false} />
     <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-      <Input id="subscriptionSearch" className="col-span-2 md:col-auto" aria-label={text("searchShop")} placeholder={text("searchShop")}
+      <Input id="subscriptionSearch" className="col-span-2 placeholder:text-sm md:col-auto" aria-label={text("searchShop")} placeholder={text("searchShopHint")}
         type="search" value={search} onChange={e => { setSearch(e.target.value); setLimit(40); }} />
       <NativeSelect aria-label={text("plan")} value={selectedPlan ?? ""} onChange={e => { setPlan(e.target.value); setLimit(40); }}>
         <option value="">{text("allPlans")}</option>
@@ -68,16 +68,17 @@ export default function AdminSubscriptionsPage() {
       </div>
       <ul className="divide-y">
         {rows.slice(0, limit).map(({ tenant, sub, plan, confirmed, access, detail, contract }) => <li key={tenant.id}>
-          <Link to={`/admin/tenants?tenant=${tenant.id}&tab=subscription`} className="grid min-w-0 grid-cols-2 items-center gap-3 p-4 hover:bg-muted/60 md:grid-cols-[1.4fr_1fr_1fr_1fr_auto]">
-            <div>
+          <Link to={`/admin/tenants?tenant=${tenant.id}&tab=subscription`}
+            className="grid min-w-0 grid-cols-[1fr_1.5fr] items-center gap-x-3 gap-y-1.5 p-4 hover:bg-muted/60 md:grid-cols-[1.5fr_1fr_0.8fr_1.2fr_auto]">
+            <div className="col-span-2 min-w-0 md:col-auto">
               <bdi className="font-semibold">{name(tenant)}</bdi>
               <div className="text-sm text-muted-foreground"><bdi dir="ltr">{tenant.companyCode}</bdi></div>
             </div>
-            <div className="text-end text-sm md:text-start">
-              {access && <div className={sub?.access.mode === "restricted" ? "font-semibold text-destructive" : "font-medium"}>
+            <div className="col-span-2 flex flex-wrap gap-x-3 text-sm md:col-auto md:grid">
+              {access && <span className={sub?.access.mode === "restricted" ? "font-semibold text-destructive" : "font-medium"}>
                 {text(access)}
-              </div>}
-              {contract && <div className="text-muted-foreground">{text("contractStatus")} · {text(contract)}</div>}
+              </span>}
+              {contract && <span className="text-muted-foreground">{text("contractStatus")} · {text(contract)}</span>}
               {detail && detail !== access && <span className={confirmed ? "text-muted-foreground" : "font-medium"}>{text(detail)}</span>}
             </div>
             <div className="text-sm">

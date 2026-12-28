@@ -26,6 +26,7 @@ h1 { font-size: clamp(1.375rem, 4vw, 2rem); line-height: 1.45; }
 h2 { font-size: 1.15rem; line-height: 1.55; }
 img { object-fit: cover; border-radius: 12px; flex: none; }
 .notice { margin: auto; max-width: 30rem; padding: 15vh 1rem; text-align: center; }
+.notice h1 + p { margin-block-start: .65rem; text-wrap: balance; }
 .notice > button { background: CanvasText; color: Canvas; margin-top: 1.25rem; }
 .notice .preferences { justify-content: center; margin-bottom: 2rem; }
 .storefront {
@@ -53,7 +54,7 @@ img { object-fit: cover; border-radius: 12px; flex: none; }
   font-size: 1.42rem; font-weight: 650; background: var(--tint); color: var(--on-tint);
 }
 .address svg { width: 16px; height: 16px; }
-.setup { display: grid; align-items: center; gap: .8rem; margin-block: 1rem .625rem; }
+.setup { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .8rem; margin-block: 1rem .625rem; }
 .modes, .search {
   background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 13px;
 }
@@ -65,14 +66,15 @@ img { object-fit: cover; border-radius: 12px; flex: none; }
 .search input { flex: 1; width: 100%; min-width: 0; height: 48px; }
 .search input:focus-visible { outline: none; box-shadow: none; }
 .search input::placeholder { opacity: 1; color: inherit; font-weight: 350; }
-.mode-line, .instruction { font-size: .875rem; margin-block: .5rem; }
-.mode-line { font-weight: 600; }
+.instruction { font-size: .875rem; margin-block: .5rem; }
+.mode-line { font-size: .9375rem; font-weight: 600; margin-block-start: .4rem; }
 nav {
   display: flex; gap: 1rem; padding: 5px; margin-inline: -5px; overflow-x: auto;
   position: sticky; z-index: 1; top: 0; background: var(--page); border-bottom: 1px solid var(--page-rule);
 }
 nav a { flex: none; padding-inline: .3rem; color: var(--page-ink); text-underline-offset: .45rem; }
-.empty { padding: 3rem .5rem; text-align: center; }
+.empty { padding: 2rem .5rem; text-align: center; }
+.empty .quiet { margin-block-start: .75rem; color: var(--ink); background: var(--surface); border-color: currentColor; }
 .category { margin-block: 1.125rem 1.5rem; }
 .category h2 { margin-bottom: .7rem; }
 .category small { font-size: .8125rem; font-weight: 450; margin-inline-start: .3rem; }
@@ -154,7 +156,7 @@ fieldset { min-width: 0; border: 0; }
 }
 @media (min-width: 42rem) {
   .mast { padding-bottom: 1.8rem; }
-  .setup { grid-template-columns: 1fr 1fr; gap: 1.2rem; margin-top: 1.55rem; }
+  .setup { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; margin-top: 1.55rem; }
   .sheet { margin: auto; border-radius: 20px; }
   .sheet-layout { max-height: 90vh; max-height: 90dvh; }
   .category { margin-block: 1.6rem 2.25rem; }

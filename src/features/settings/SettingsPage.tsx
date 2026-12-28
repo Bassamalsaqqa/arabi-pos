@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banknote, Check, Notebook, ReceiptText, Store as StoreIcon, Users } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
@@ -77,6 +77,18 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
     : !Object.values(settings.payments).some(Boolean) ? "settings.disabled"
     : percent == null || percent > 100 || variance == null || variance > 999999999.99 ? "settings.checkValues" : null;
 
+  const correction = !problem ? null : problem === "settings.noName" || problem === "settings.logoError" ? "store" : "payments";
+  const form = useRef<HTMLFieldSetElement>(null);
+  const returnToField = useRef(false);
+  useLayoutEffect(() => {
+    if (!returnToField.current) return;
+    returnToField.current = false;
+    const selector = problem === "settings.disabled" ? '[data-payment-method] [role="switch"]:enabled' : '[aria-invalid="true"]';
+    const field = form.current?.querySelector<HTMLElement>(selector);
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: "center" });
+  }, [active, problem]);
+
   const resetDraft = (doc: StoreSettingsDocument) => {
     const next = doc.settings;
     setBase(doc);
@@ -141,9 +153,9 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
         {key === "menu" && menuDirty && <span aria-hidden className="size-2 rounded-full bg-primary" />}
       </button>)}
     </nav>
-    <fieldset disabled={busy} className="min-w-0">
+    <fieldset ref={form} disabled={busy} className="min-w-0 [&_:focus]:scroll-mb-32">
       {active === "store" && <ShopSettings {...editor} currencyLocked={base.currencyLocked} timezoneLocked={base.timezoneLocked}
-        questionsAvailable={base.questionsAvailable} />}
+        questionsAvailable={base.questionsAvailable} invalidLogo={problem === "settings.logoError"} />}
       {active === "payments" && <PaymentSettings {...editor} paymentLocks={base.paymentLocks}
         limit={limit} setLimit={setLimit} threshold={threshold} setThreshold={setThreshold} />}
       {active === "receipt" && <ReceiptSettings {...editor} />}
@@ -156,9 +168,16 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
       </Suspense>
     </div>}
     {active !== "menu" && (dirty || active !== "staff") &&
-      <div className="sticky bottom-0 z-10 space-y-2 border-t bg-background py-3">
+      <div className="sticky bottom-0 z-10 space-y-2 border-t bg-background pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [@media(max-height:30rem)]:static">
         {(problem || error) && <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-destructive" role="alert">
-          {t((problem ?? error)!)}
+          <span id="settings-problem">{t((problem ?? error)!)}</span>
+          {correction && correction !== active && <Button variant="outline" className="max-w-full whitespace-normal text-foreground"
+            disabled={busy} onClick={() => {
+              returnToField.current = true;
+              setParams({ section: correction }, { replace: true });
+            }}>
+            {t("common.edit")} · {t(correction === "store" ? "settings.shop" : "settings.tenders")}
+          </Button>}
           {(stale || lockError) && <Button variant="outline" disabled={busy} onClick={() => reload.mutate(undefined, { onSuccess: () => save.reset() })}>
             {t("settings.reload")}
           </Button>}
@@ -166,7 +185,7 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
         <div className="flex flex-wrap items-center justify-end gap-2">
           {dirty && <span className="me-auto hidden text-sm text-muted-foreground sm:block">{t("settings.dirty")}</span>}
           {dirty && !stale && !lockError && <Button disabled={busy} variant="ghost" onClick={() => { resetDraft(base); save.reset(); reload.reset(); }}>{t("settings.revert")}</Button>}
-          <Button className="min-h-11" disabled={!dirty || busy || !!problem || stale || !!lockError} onClick={() => save.mutate()}>
+          <Button className="min-h-12 max-w-full whitespace-normal" disabled={!dirty || busy || !!problem || stale || !!lockError} onClick={() => save.mutate()}>
             <Check />{t(busy ? "common.loading" : "settings.save")}
           </Button>
         </div>

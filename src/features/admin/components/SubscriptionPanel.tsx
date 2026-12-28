@@ -59,7 +59,8 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
           <Pair label={text("onlineMenu")}>{plan ? text(menu && sub.access.mode !== "restricted" ? "available" : "unavailable") : "—"}</Pair>
           {sub.manualNote && <Pair label={text("internalNote")}>{sub.manualNote}</Pair>}
         </dl>
-        {sub.access.reason && <p className="text-sm font-medium">{text(sub.access.reason)}</p>}
+        {sub.access.reason && (confirmed || sub.access.reason !== "legacy_terms") &&
+          <p className="text-sm font-medium">{text(sub.access.reason)}</p>}
       </>}
       {tenant.status === "suspended" ?
         <Link className="block text-sm font-medium text-primary underline" to={`?tenant=${tenant.id}&tab=access`}>{text("lockedTerms")}</Link> :

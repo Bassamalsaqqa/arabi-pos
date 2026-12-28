@@ -13,10 +13,11 @@ import { SettingsSection } from "./SettingsSection";
 
 const zones = ["Asia/Hebron", "Asia/Gaza", "Asia/Jerusalem", "Asia/Amman", "Asia/Riyadh", "Asia/Dubai", "Africa/Cairo", "UTC"];
 
-export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, questionsAvailable }: Editor & {
+export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, questionsAvailable, invalidLogo }: Editor & {
   currencyLocked: boolean;
   timezoneLocked: boolean;
   questionsAvailable?: boolean;
+  invalidLogo: boolean;
 }) {
   const { locale, t } = useI18n();
   const { profile, localization, currency } = settings;
@@ -26,7 +27,8 @@ export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, 
       <SettingsSection title={t("settings.identified")}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("settings.storeName")}>{id => <Input id={id} dir="auto" maxLength={160} value={profile.storeName}
-            onChange={e => patch("profile", { storeName: e.target.value })} required />}</Field>
+            aria-invalid={!profile.storeName.trim()} aria-describedby={!profile.storeName.trim() ? "settings-problem" : undefined}
+            className="aria-[invalid=true]:border-destructive" onChange={e => patch("profile", { storeName: e.target.value })} required />}</Field>
           <Field label={t("settings.profileAr")}>{id => <Input id={id} dir="rtl" lang="ar" maxLength={160} value={profile.storeNameAr ?? ""}
             onChange={e => patch("profile", { storeNameAr: e.target.value })} />}</Field>
           <Field label={t("common.phone")}>{id => <Input id={id} type="tel" dir="ltr" maxLength={40} value={profile.phone ?? ""}
@@ -54,7 +56,7 @@ export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, 
         </div>
       </SettingsSection>
     </div>
-    <Appearance settings={settings} patch={patch} />
+    <Appearance settings={settings} patch={patch} invalidLogo={invalidLogo} />
     <details className="surface-panel p-4 sm:p-6">
       <summary className="cursor-pointer font-semibold">{t("settings.parameters")}</summary>
       <p className="mt-2 text-sm text-muted-foreground">{t("settings.preferencesHint")}</p>
@@ -86,7 +88,7 @@ const Presets = {
   inputMode: ["touch_first", "barcode_first", "keyboard_mouse", "hybrid"],
 } as const;
 
-function Appearance({ settings, patch }: Editor) {
+function Appearance({ settings, patch, invalidLogo }: Editor & { invalidLogo: boolean }) {
   const { t, locale } = useI18n();
   const { previewTheme } = useTheme();
   const { appearance, sidebar, profile } = settings;
@@ -150,7 +152,8 @@ function Appearance({ settings, patch }: Editor) {
         <Field className="sm:col-span-2" label={t("settings.tagline")}>{id => <Input id={id} value={sidebar.tagline ?? ""} dir="auto" maxLength={160}
           onChange={event => patch("sidebar", { tagline: event.target.value })} />}</Field>
         <Field className="sm:col-span-2" label={t("settings.logo")}>{id => <Input id={id} value={sidebar.logoUrl ?? ""} dir="ltr"
-          type="url" maxLength={500} onChange={event => patch("sidebar", { logoUrl: event.target.value })} />}</Field>
+          aria-invalid={invalidLogo} aria-describedby={invalidLogo ? "settings-problem" : undefined}
+          className="aria-[invalid=true]:border-destructive" type="url" maxLength={500} onChange={event => patch("sidebar", { logoUrl: event.target.value })} />}</Field>
       </div>
     </SettingsSection>
   </div>;

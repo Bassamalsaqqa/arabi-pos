@@ -48,12 +48,14 @@ export default function DashboardPage() {
       </>}
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="surface-panel min-w-0 px-4 pb-2">
-          <div className="flex min-h-16 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-2">
             <h2 className="text-lg font-bold">{t("dashboard.recentOrders")}</h2>
-            <Button variant="link" size="sm" asChild><Link to="/orders">{t("dashboard.viewAll")}</Link></Button>
+            <Button variant="link" size="sm" className="px-0" asChild>
+              <Link to="/orders" state={{ allDates: true }}>{t("history.showAll")}</Link>
+            </Button>
           </div>
           {!recent.isSuccess ? <QueryState query={recent} /> : !recent.data.rows.length ?
-            <p className="py-5 text-muted-foreground">{t("figures.empty")}</p> : <ul className="divide-y">
+            <p className="pb-3 text-muted-foreground">{locale === "ar" ? "لا توجد فواتير اليوم" : "No receipts yet today"}</p> : <ul className="divide-y">
               {recent.data.rows.map(order => <li key={order.id}>
                 <Link to={receiptLink({ id: order.id })} className="flex items-center justify-between gap-2 py-3 hover:text-primary">
                   <span className="min-w-0"><bdi className="num font-semibold">{order.receiptNumber}</bdi>
@@ -68,8 +70,8 @@ export default function DashboardPage() {
             </ul>}
         </section>
         {report && <section className="surface-panel min-w-0 px-4 pb-2">
-          <h2 className="flex min-h-16 items-center text-lg font-bold">{t("dashboard.topProducts")}</h2>
-          {report.topProducts.length === 0 ? <p className="py-5 text-muted-foreground">{t("figures.empty")}</p> :
+          <h2 className="flex min-h-14 items-center text-lg font-bold">{t("dashboard.topProducts")}</h2>
+          {report.topProducts.length === 0 ? <p className="pb-3 text-muted-foreground">{locale === "ar" ? "ستظهر المنتجات هنا بعد البيع" : "Sold items will appear here"}</p> :
             <ol className="divide-y">{report.topProducts.map((product, i) => <li key={product.productId ?? i}>
               <Link to={receiptLink({ ...period, kind: "posted", productId: product.productId })}
                 className="flex items-center gap-3 py-3 hover:text-primary">
@@ -120,7 +122,9 @@ function TodayHeader({ store, day }: { store?: Store; day: string }) {
       </span>}
       actions={<>
         <Button variant="outline" asChild><Link to="/reports">{t("nav.reports")}</Link></Button>
-        <Button asChild size="lg"><Link to="/pos"><ShoppingCart />{t("nav.pos")}</Link></Button>
+        <Button asChild size="lg" className="px-4 text-base font-semibold">
+          <Link to="/pos"><ShoppingCart />{t("history.openPos")}</Link>
+        </Button>
       </>} />
     {Panel && store && <div className="surface-panel mb-5">
       <Suspense fallback={<p role="status" className="p-4">{t("common.loading")}</p>}>

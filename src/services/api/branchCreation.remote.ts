@@ -41,6 +41,28 @@ export function pendingTenantStore(id: string): Attempt | "unavailable" | null {
   } catch { return "unavailable"; }
 }
 
+type BranchResponse = Store & { creationKey?: unknown };
+const branchUlid = /^[0-7][0-9a-hjkmnp-tv-z]{25}$/i;
+
+function confirmedStore(response: BranchResponse, tenantId: string, { key, body }: Attempt): Store {
+  const fields = ["name", "nameAr", "address", "phone", "businessType"] as const;
+  if (typeof response?.id !== "string" || !response.id.trim() || response.tenantId !== tenantId
+    || typeof response.name !== "string" || !response.name.trim()
+    || fields.some(field => response[field] != null && typeof response[field] !== "string")) {
+    throw new Error("Unconfirmed branch");
+  }
+
+  // Only older servers lack a receipt. Never fall back to matching details on a wrong key.
+  const { creationKey, ...store } = response;
+  if ("creationKey" in response) {
+    if (creationKey !== key || !branchUlid.test(store.id)
+      || typeof store.currency !== "string" || !store.currency.trim()) throw new Error("Unconfirmed branch");
+  } else if (fields.some(field => (store[field] ?? "") !== (body[field]?.trim() ?? ""))) {
+    throw new Error("Unconfirmed branch");
+  }
+  return store;
+}
+
 export async function createTenantStore(id: string, input: BranchInput, retryKey?: string) {
   const slot = slotFor(id);
   const send = async () => {
@@ -58,13 +80,10 @@ export async function createTenantStore(id: string, input: BranchInput, retryKey
       if (localStorage.getItem(slot) === raw) localStorage.removeItem(slot);
     };
     try {
-      const store = await apiRequest<Store>("admin/tenants/" + id + "/stores", {
+      const response = await apiRequest<BranchResponse>("admin/tenants/" + id + "/stores", {
         method: "POST", auth: "admin", body, headers: { "Idempotency-Key": key },
       });
-      const fields = ["name", "nameAr", "address", "phone", "businessType"] as const;
-      if (!store?.id || store.tenantId !== id || fields.some(field => (store[field] ?? "") !== (body[field]?.trim() ?? ""))) {
-        throw new Error("Unconfirmed branch");
-      }
+      const store = confirmedStore(response, id, { key, body });
       finish();
       return store;
     } catch (error) {

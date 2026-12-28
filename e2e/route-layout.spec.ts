@@ -2,6 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import { dictionaries, type Locale, type TranslationKey } from "../src/i18n/dictionaries";
 import { platformText } from "../src/i18n/platform";
 import { capture } from "./platform";
+import { expectSearchHint } from "./search-hint";
 import { base, bearer, shop } from "./shop";
 
 const phone = { width: 320, height: 568 };
@@ -29,6 +30,16 @@ test.beforeAll(async ({ request, baseURL }) => {
 });
 
 type Label = TranslationKey | readonly [string, string];
+const searchLabels: Record<string, Label> = {
+  "/pos": "pos.searchPlaceholder",
+  "/products": "catalog.search",
+  "/orders": "orders.searchPlaceholder",
+  "/customer-debts": "debts.search",
+  "/supplier-bills": "bills.search",
+  "/admin/tenants": platformText.searchShop,
+  "/admin/subscriptions": platformText.searchShop,
+  "/admin/invoices": platformText.findBill,
+};
 type Marker = (main: Locator, locale: Locale) => Locator;
 type View = [path: string, api: string, heading: Label | null, ready: Marker];
 const label = (key: Label, locale: Locale) =>
@@ -112,23 +123,21 @@ function routes(scope: "merchant" | "admin" | "public" | "menu", views: View[]) 
                 await expect(title).toHaveText(label(platformText.console, locale));
                 expect(await title.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
               }
-              if (["/pos", "/products", "/customer-debts", "/admin/tenants", "/admin/invoices"].includes(path)) {
-                const hints = main.locator("input[placeholder]:visible");
-                await expect(hints.first()).toBeVisible();
-                const clipped = await hints.evaluateAll(inputs => {
-                  const ctx = document.createElement("canvas").getContext("2d")!;
-                  return inputs.flatMap(input => {
-                    const hint = input.getAttribute("placeholder")!;
-                    const style = getComputedStyle(input);
-                    ctx.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
-                    const width = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-                    return ctx.measureText(hint).width > width + 1 ? [hint] : [];
-                  });
-                });
-                expect(clipped, "Search hints should fit at phone width").toEqual([]);
-              }
             }
             await capture(page, name);
+            if (size === phone && searchLabels[path]) {
+              const fullLabel = label(searchLabels[path], locale);
+              const field = main.getByLabel(fullLabel, { exact: true });
+              await expectSearchHint(field, fullLabel);
+              await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+              for (const width of [320, 1024]) {
+                await page.setViewportSize({ width, height: 740 });
+                await expectSearchHint(field, fullLabel);
+                await capture(page, `hint-${key}-${locale}-${width}-125`);
+              }
+              await page.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
+              await page.setViewportSize(size);
+            }
             expect(failures).toEqual([]);
           });
         }

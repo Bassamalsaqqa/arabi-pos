@@ -56,7 +56,7 @@ function Attention({ rows }: { rows: FollowUp[] }) {
         </bdi>
       </h2>
       {rows.length > initialLimit && <div className="relative w-full sm:ms-auto sm:w-80">
-        <Input ref={input} type="search" autoComplete="off" aria-label={text("billSelect")} placeholder={text("billSelect")}
+        <Input ref={input} type="search" autoComplete="off" aria-label={text("billSelect")} placeholder={text("companyHint")}
           className="placeholder:text-sm [&::-webkit-search-cancel-button]:hidden [&:not(:placeholder-shown)]:pe-11"
           value={search} onChange={e => updateSearch(e.target.value)} />
         {search && <Button type="button" variant="ghost" size="icon" className="absolute end-0 top-0 text-muted-foreground"
@@ -101,7 +101,7 @@ function Totals({ data }: { data: PlatformOverview }) {
   const { text, day, amount } = usePlatform();
   const navigate = useNavigate();
   const totals = [
-    ["collected", "collectedHint", undefined],
+    ["collected", "collectedHint", `/admin/invoices?view=collections&from=${data.periodStart}&to=${data.asOf}`],
     ["issued", "issuedHint", "/admin/invoices?view=month"],
     ["overdue", "overdueHint", "/admin/invoices?status=overdue"],
     ["monthlyEstimate", "estimateHint", "/admin/subscriptions?view=estimated"],
@@ -124,7 +124,7 @@ function Totals({ data }: { data: PlatformOverview }) {
     </div>}
     <AccountSummary items={totals.map(([key, hint, target]) => ({
       label: text(key), value: <span data-testid={key}>{amount(data[key], data.currency)}</span>, detail: text(hint),
-      onSelect: target ? () => navigate(target) : undefined,
+      onSelect: () => navigate(target),
     }))} />
   </section>;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -23,11 +23,12 @@ import { CustomerPaymentDialog, type AccountAction } from "./components/Customer
 import { CustomerPaymentReceiptDialog } from "./components/CustomerPaymentReceiptDialog";
 
 export default function CustomerDebtsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { abilities, restricted } = useAuth();
   const canManage = hasAbility(abilities, "expenses.write");
   const money = useMoney();
   const { refresh, explain } = useLedger();
+  const searchInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState("");
   const search = useDebouncedValue(draft.trim());
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -46,6 +47,8 @@ export default function CustomerDebtsPage() {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: last => last.nextCursor,
   });
+  const emptyList = list.isSuccess && !list.data.pages.some(page => page.rows.length);
+  const showDetail = selectedId || (list.isSuccess && !emptyList);
   const balances = useQuery({
     queryKey: ["customer-balances"], queryFn: api.customerDebts.balances, enabled: abilities.includes("reports.read"), staleTime: 0,
   });
@@ -83,12 +86,12 @@ export default function CustomerDebtsPage() {
         ]} />}
       </div>}
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(16rem,0.8fr)_minmax(0,2fr)]">
-        <aside className={`surface-panel min-w-0 overflow-hidden ${selectedId ? "hidden lg:block" : ""}`}>
-          <div className="space-y-2 border-b p-3">
+        <aside className={`surface-panel min-w-0 overflow-hidden ${showDetail ? "" : "lg:col-span-full lg:grid lg:grid-cols-subgrid"} ${selectedId ? "hidden lg:block" : ""}`}>
+          <div className={`space-y-2 border-b p-3 ${showDetail ? "" : "lg:border-b-0 lg:border-e"}`}>
             <div className="relative">
-              <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input type="search" aria-label={t("debts.search")} placeholder={t("debts.search")} maxLength={180}
-                className="ps-9" value={draft} onChange={e => setDraft(e.target.value)} />
+              <Search aria-hidden className="pointer-events-none absolute start-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input ref={searchInput} type="search" aria-label={t("debts.search")} placeholder={t("debts.searchHint")} maxLength={180}
+                className="pe-1.5 ps-8 placeholder:text-sm" value={draft} onChange={e => setDraft(e.target.value)} />
             </div>
             <label className="flex min-h-11 items-center justify-between gap-3 text-sm">
               {t("debts.showArchived")}<Switch checked={includeArchived} onCheckedChange={setIncludeArchived} />
@@ -109,18 +112,24 @@ export default function CustomerDebtsPage() {
               </button>
             ))}
             {list.isError || list.isPending ? <QueryState query={list} /> :
-              !list.data.pages[0].rows.length && <p className="p-6 text-center text-muted-foreground">{t(search ? "debts.noMatch" : "debts.emptyCustomers")}</p>}
+              emptyList && <div className="flex min-h-full flex-col items-center justify-center gap-2 p-4 text-center">
+                <p role="status" className="text-muted-foreground">{t(search ? "debts.noMatch" : "debts.emptyCustomers")}</p>
+                {search && <Button type="button" variant="outline" onClick={() => {
+                  setDraft("");
+                  searchInput.current?.focus();
+                }}>{locale === "ar" ? "مسح البحث" : "Clear search"}</Button>}
+              </div>}
             {list.hasNextPage && <Button variant="ghost" className="w-full" disabled={list.isFetchingNextPage}
               onClick={() => void list.fetchNextPage()}>{t(list.isFetchingNextPage ? "common.loading" : "ledger.moreCustomers")}</Button>}
           </div>
         </aside>
-        <div className={selectedId ? "min-w-0" : "hidden min-w-0 lg:block"}>
+        {showDetail && <div className={selectedId ? "min-w-0" : "hidden min-w-0 lg:block"}>
           <Button className="mb-2 lg:hidden" variant="ghost" onClick={() => select(undefined)}><ArrowLeft className="rtl:rotate-180" />{t("ledger.previous")}</Button>
           {selectedId && (account.isError || account.isPending) ? <QueryState query={account} /> :
             <CustomerAccountPanel key={selectedId} account={account.data} canManage={canManage}
               onEdit={setEditing} onEntry={setAction} onReceipt={showReceiptCopy}
               onLifecycle={lifecycle.mutate} lifecyclePending={lifecycle.isPending} />}
-        </div>
+        </div>}
       </div>
       <CustomerFormDialog canManageTerms={canManage} open={!restricted && editing !== undefined} customer={editing ?? null} pending={save.isPending}
         onClose={() => setEditing(undefined)} onSubmit={data => save.mutate(data)} />

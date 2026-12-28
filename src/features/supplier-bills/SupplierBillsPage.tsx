@@ -78,8 +78,8 @@ export default function SupplierBillsPage() {
       {!!totals.data?.availableCredit && credits.isError && <QueryState query={credits} />}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative min-w-0 flex-1 basis-60">
-          <Search aria-hidden className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input type="search" aria-label={t("bills.search")} className="ps-9" placeholder={t("bills.search")} value={search} onChange={e => setSearch(e.target.value)} />
+          <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" aria-label={t("bills.search")} className="ps-9" placeholder={t("bills.searchHint")} value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <div className="flex max-w-full gap-1 rounded-xl bg-muted p-1">
           {[false, true].map(only => <Button key={String(only)} variant={unpaid === only ? "outline" : "ghost"}

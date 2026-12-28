@@ -87,7 +87,7 @@ export default function ProductsPage() {
     <div className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-[minmax(12rem,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
       <div className="relative col-span-2 min-w-0 md:col-span-1">
         <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 size-4 text-muted-foreground" />
-        <Input className="px-9" data-barcode="" autoComplete="off" aria-label={t("catalog.search")} placeholder={t("catalog.search")}
+        <Input className="ps-9 [&:not(:placeholder-shown)]:pe-9" data-barcode="" autoComplete="off" aria-label={t("catalog.search")} placeholder={t("catalog.searchHint")}
           value={search} onChange={event => { reset(); setSearch(event.target.value); }} />
         {search && <Button variant="ghost" size="icon" className="absolute end-0 top-0" aria-label={t("pos.keypad.clear")} onClick={() => { reset(); setSearch(""); }}><X /></Button>}
       </div>

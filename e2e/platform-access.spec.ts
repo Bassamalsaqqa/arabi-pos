@@ -3,6 +3,7 @@ import { platformText } from "../src/i18n/platform";
 import type { PlatformOverview } from "../src/types/platform";
 import { expectSummaryAmount, ils } from "./summary-amount";
 import { capture, platform } from "./platform";
+import { expectSearchHint } from "./search-hint";
 import { admin, base, shop } from "./shop";
 
 test("admin sign-in separates invalid credentials from connection loss and expires the session on logout", async ({ page, request }) => {
@@ -139,7 +140,14 @@ for (const locale of ["ar", "en"] as const) {
     expect(overview.attention.findIndex(row => row.tenantId === tenant.id)).toBeGreaterThanOrEqual(6);
     await expect(rows).toHaveCount(6);
     await expect(target).toHaveCount(0);
-    await expect(search).toBeVisible();
+    const initialSize = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 740 });
+    await expectSearchHint(search, platformText.billSelect[language]);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+    await expectSearchHint(search, platformText.billSelect[language]);
+    await capture(page, "hint-follow-up-" + locale + "-320-125");
+    await page.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
+    await page.setViewportSize(initialSize);
     await findTarget(tenant.name.toLowerCase());
     await search.clear();
     await expect(rows).toHaveCount(6);

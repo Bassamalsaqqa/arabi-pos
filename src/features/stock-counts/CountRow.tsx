@@ -30,6 +30,8 @@ export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
     <div className="min-w-0 space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <bdi className="font-semibold [overflow-wrap:anywhere]">{name}</bdi>
+        {!editing && (row.unit === "piece" || row.unit === "box") &&
+          <span className="text-sm text-muted-foreground">{t(`products.unit.${row.unit}`)}</span>}
         {editing && (draft ? <StatusPill tone="warning">{t("count.waiting")}</StatusPill> :
           needsCount(row) && <StatusPill tone="neutral">{t("count.unset")}</StatusPill>)}
       </div>
@@ -40,7 +42,7 @@ export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
         {formatDateTime(row.countedAt, locale, store?.settings?.localization.timezone)}
       </time>}
     </div>
-    <dl className="grid min-w-0 grid-cols-3 gap-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+    <dl className="grid min-w-0 grid-cols-3 gap-2 text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere] [&>div]:flex [&>div]:flex-col [&>div]:justify-between">
       <div><dt>{t("count.started")}</dt><dd className="mt-1 font-semibold text-foreground"><bdi>{quantity(row.expectedQuantity)}</bdi></dd></div>
       <div><dt>{t(editing ? "count.current" : "count.atCount")}</dt>
         <dd className="mt-1 font-semibold text-foreground"><bdi>{quantity(editing ? row.currentQuantity : row.atCount)}</bdi></dd></div>
@@ -54,10 +56,10 @@ export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
         value={entered} placeholder="—" onValueChange={onChange} aria-invalid={!!draft && !validCount(entered, row)} />
       {draft && entered && !validCount(entered, row) && Number.isFinite(Number(entered)) && Number(entered) % 1 !== 0 && row.unit !== "kg" && row.unit !== "liter" &&
         <p className="mt-1 text-sm text-destructive">{t("catalog.whole")}</p>}
-    </div> : <dl className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
-      <div><dt>{t("count.actual")}</dt><dd className="mt-1 font-bold text-foreground"><bdi>{quantity(row.countedQuantity)}</bdi></dd></div>
-      {status === "approved" && row.approvedQuantity != null && <div><dt>{t("count.after")}</dt><dd className="mt-1 font-bold text-foreground"><bdi>{quantity(row.approvedQuantity)}</bdi></dd></div>}
-      {status === "review" && <div><dt>{t("count.after")}</dt><dd className="mt-1 font-bold text-foreground"><bdi>{blocked(row) ? "—" : quantity(postedBalance(row))}</bdi></dd></div>}
+    </div> : <dl className="flex flex-wrap justify-between gap-2 text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere]">
+      <div><dt>{t("count.actual")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{quantity(row.countedQuantity)}</bdi></dd></div>
+      {status === "approved" && row.approvedQuantity != null && <div><dt>{t("count.after")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{quantity(row.approvedQuantity)}</bdi></dd></div>}
+      {status === "review" && <div><dt>{t("count.after")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{blocked(row) ? "—" : quantity(postedBalance(row))}</bdi></dd></div>}
     </dl>}
     {editing && !row.available && <p className="text-sm text-destructive lg:col-span-full">{t("count.unavailable")}</p>}
     {editing && changedLine && <div className="flex flex-wrap items-center gap-3 lg:col-span-full">

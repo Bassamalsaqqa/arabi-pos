@@ -11,8 +11,10 @@ import { searchKey } from "@/utils/searchKey";
 import { api } from "@/services/api";
 import type { PlatformInvoice, Tenant } from "@/types";
 import { needsInvoiceReview, subscriptionPaused } from "@/utils/billing";
+import { balanceLabels, inBalance, type BalanceView } from "@/utils/companyBalance";
 import { subscriptionQuery } from "../queries";
 import { usePlatform } from "../usePlatform";
+import { CompanyBalance } from "./CompanyBalance";
 
 const states = {
   issued: "invoiceIssued", overdue: "invoiceOverdue", paid: "invoicePaid",
@@ -27,7 +29,12 @@ export function InvoiceStatus({ row }: { row: PlatformInvoice }) {
   </span>;
 }
 
+function isBalanceView(value: string): value is BalanceView {
+  return Object.prototype.hasOwnProperty.call(balanceLabels, value);
+}
+
 function include(row: PlatformInvoice, view: string) {
+  if (isBalanceView(view)) return inBalance(row, view);
   if (view === "review") return needsInvoiceReview(row);
   if (view === "month") return row.currency === "ILS" && !["draft", "void"].includes(row.status)
     && row.issueDate.slice(0, 7) === row.asOf.slice(0, 7) && row.issueDate <= row.asOf;
@@ -52,7 +59,8 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
   const { text, name, amount, day } = usePlatform();
   const [params, setParams] = useSearchParams();
   const selected = params.get("status") || params.get("view");
-  const view = Object.keys(views).find(key => key === selected) ?? "all";
+  const view = tenant && selected && isBalanceView(selected) ? selected
+    : Object.keys(views).find(key => key === selected) ?? "all";
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(40);
   const list = useQuery({ queryKey: ["admin", "invoices", tenant?.id], queryFn: () => api.platform.listInvoices(tenant?.id), staleTime: 0 });
@@ -60,12 +68,12 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
   const results = useMemo(() => {
     const match = searchKey(search);
     return list.data?.filter(row => {
-      if (!include(row, view)) return false;
+      if ((tenant && row.tenantId !== tenant.id) || !include(row, view)) return false;
       if (!match) return true;
       const shop = shops.get(row.tenantId);
       return searchKey([row.invoiceNumber, shop?.name, shop?.nameAr, shop?.companyCode].join(" ")).includes(match);
     });
-  }, [list.data, search, shops, view]);
+  }, [list.data, search, shops, tenant, view]);
 
   function select(value: string) {
     const next = new URLSearchParams(params);
@@ -76,6 +84,7 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
     setLimit(40);
   }
 
+  const origin = tenant ? "&tenant=" + tenant.id + (view === "all" ? "" : "&view=" + view) : "";
   const create = <Button asChild><Link to={"/admin/invoices?new=1" + (tenant ? "&tenant=" + tenant.id : "")}>
     <Plus aria-hidden />{text("newInvoice")}
   </Link></Button>;
@@ -84,20 +93,23 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
       <h2 className="text-lg font-semibold">{text("invoices")}</h2>
       <InvoiceAction tenantId={tenant.id}>{create}</InvoiceAction>
     </div> : <PageHeader title={text("invoices")} actions={create} divider={false} />}
+    {tenant && list.isSuccess && list.isFetchedAfterMount && <CompanyBalance tenantId={tenant.id} rows={list.data}
+      select={key => { setSearch(""); select(key); }} />}
     <div className="mb-4 grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
-      <Input aria-label={text("findBill")} placeholder={tenant ? text("invoiceNo") : text("findBill")}
+      <Input className="placeholder:text-sm" aria-label={text("findBill")} placeholder={tenant ? text("invoiceNo") : text("findBillHint")}
         type="search" value={search} onChange={e => { setSearch(e.target.value); setLimit(40); }} />
       <NativeSelect aria-label={text("invoiceState")} value={view} onChange={e => select(e.target.value)}>
+        {isBalanceView(view) && <option value={view}>{text(balanceLabels[view])}</option>}
         {Object.entries(views).map(([key, label]) => <option value={key} key={key}>{text(label)}</option>)}
       </NativeSelect>
     </div>
-    {!list.isSuccess || !results ? <QueryState query={list} /> : <section className="rounded-xl border bg-card">
+    {!list.isSuccess || !results || (tenant && !list.isFetchedAfterMount) ? <QueryState query={list} /> : <section className="rounded-xl border bg-card">
       <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
         {results.length ? text("invoices") + " · " + results.length : text(list.data.length ? "none" : "noBills")}
       </p>
       <ul className="divide-y">
         {results.slice(0, limit).map(row => <li key={row.id} className="first:border-t">
-          <Link to={"/admin/invoices?invoice=" + row.id + (tenant ? "&tenant=" + tenant.id : "")}
+          <Link to={"/admin/invoices?invoice=" + row.id + origin}
             className="grid min-w-0 grid-cols-2 items-center gap-3 p-4 hover:bg-muted/60 md:grid-cols-[1.4fr_1fr_1fr_1fr_auto]">
             <div>
               <strong className="block font-semibold"><bdi>{tenant ? row.invoiceNumber : name(shops.get(row.tenantId))}</bdi></strong>
@@ -109,7 +121,10 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
             </div>
             <div className="text-sm"><span className="block text-muted-foreground">{text("dueDate")}</span>{day(row.dueDate)}</div>
             <bdi className="num text-end font-semibold">{amount(row.amount, row.currency)}</bdi>
-            <ChevronRight aria-hidden className="hidden size-4 text-muted-foreground rtl:rotate-180 md:block" />
+            <span className="col-span-2 flex items-center justify-end gap-1 text-sm font-medium text-primary md:col-auto">
+              <span className="md:hidden">{text("viewInvoice")}</span>
+              <ChevronRight aria-hidden className="size-4 rtl:rotate-180" />
+            </span>
           </Link>
         </li>)}
       </ul>

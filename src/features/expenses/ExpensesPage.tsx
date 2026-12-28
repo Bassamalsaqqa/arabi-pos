@@ -61,17 +61,25 @@ export default function ExpensesPage() {
             {list.data.map(e => {
               const reversible = !e.reversedAt && e.canReverse === true;
               return (
-                <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                  <div className="min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
-                    <h2 className="font-semibold">{e.category}</h2>
-                    <p className="text-sm text-muted-foreground">{t(`expenses.method.${e.paymentMethod}`)} · <bdi>{formatDateTime(e.createdAt, locale, zone)}</bdi></p>
-                    {(e.reference || e.note) && <p className="text-sm">{[e.reference, e.note].filter(Boolean).join(" · ")}</p>}
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-4 [overflow-wrap:anywhere]">
+                  <div className="min-w-0 flex-1 basis-36">
+                    <h2 className="font-semibold"><bdi>{e.category}</bdi></h2>
+                    <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground">
+                      <span>{t(`expenses.method.${e.paymentMethod}`)}</span>
+                      <time dateTime={e.createdAt}><bdi>{formatDateTime(e.createdAt, locale, zone)}</bdi></time>
+                    </p>
+                    {(e.reference || e.note) && <p className="text-sm"><bdi>{e.reference}</bdi>{e.reference && e.note && " · "}<bdi>{e.note}</bdi></p>}
                     {!e.reversedAt && e.canReverse === false && <span className="text-sm text-muted-foreground">{t("expense.periodClosed")}</span>}
-                    {e.reversedAt && <p className="text-sm font-medium">{t("ledger.reversed")} · {e.reversalReason}</p>}
+                    {e.reversedAt && <p className="text-sm font-medium">{t("ledger.reversed")} · <bdi>{e.reversalReason}</bdi></p>}
                   </div>
-                  <bdi className={`num text-lg font-bold ${e.reversedAt ? "text-muted-foreground line-through" : ""}`}>{money(e.amount)}</bdi>
-                  {reversible && <Button disabled={list.isFetching} variant="ghost" size="icon" aria-label={t("expense.reverse") + " · " + e.category}
-                    title={t("expense.reverse")} onClick={() => setEditing(e)}><Undo2 /></Button>}
+                  <div className="ms-auto flex max-w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:has-[button]:grow">
+                    <bdi className={`num max-w-full text-lg font-bold ${e.reversedAt ? "text-muted-foreground line-through" : ""}`}>{money(e.amount)}</bdi>
+                    {reversible && <Button disabled={list.isFetching} variant="ghost" size="sm"
+                      className="ms-auto text-destructive hover:text-destructive"
+                      aria-label={t("expense.reverse") + " · " + e.category} onClick={() => setEditing(e)}>
+                      <Undo2 aria-hidden className="rtl:-scale-x-100" />{t("expense.reverse")}
+                    </Button>}
+                  </div>
                 </li>
               );
             })}
@@ -89,7 +97,8 @@ function isClosed(error: Error | null) {
 }
 
 function ExpenseDialog({ original, categories, onClose }: { original?: Expense; categories: string[]; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { store } = useStore();
   const { user } = useAuth();
   const money = useMoney();
   const save = useLedgerEntry(original ? () => null : api.expenses.pendingCreate, onClose, body => {
@@ -130,7 +139,13 @@ function ExpenseDialog({ original, categories, onClose }: { original?: Expense; 
         </DialogHeader>
         {message && <p role="alert" className={saved ? "rounded-lg bg-muted p-3 text-sm" : "text-destructive"}>{message}</p>}
         <fieldset className="grid min-w-0 gap-4" disabled={save.locked || save.isPending} aria-label={title}>
-          {original ? <p className="flex flex-wrap justify-between gap-1 font-semibold">{original.category}<bdi>{money(original.amount)}</bdi></p> : <>
+          {original ? <div className="space-y-1 rounded-xl bg-muted p-3 [overflow-wrap:anywhere]">
+            <p className="flex flex-wrap justify-between gap-1 font-semibold">
+              <bdi>{original.category}</bdi><bdi className="num">{money(original.amount)}</bdi>
+            </p>
+            <p className="text-sm">{t(`expenses.method.${original.paymentMethod}`)} · <bdi>{formatDateTime(original.createdAt, locale, store?.settings?.localization.timezone)}</bdi></p>
+            {original.reference && <p className="text-sm text-muted-foreground"><bdi>{original.reference}</bdi></p>}
+          </div> : <>
             <label className="space-y-1 text-sm font-medium">{t("expenses.category")}
               <Input autoFocus={!save.locked} list="expense-categories" maxLength={120} required value={category} onChange={e => setCategory(e.target.value)} />
             </label>
@@ -151,7 +166,7 @@ function ExpenseDialog({ original, categories, onClose }: { original?: Expense; 
         </fieldset>
         <DialogFooter className="sticky bottom-0 bg-card pt-2">
           <Button variant="outline" disabled={save.isPending} onClick={onClose}>{t(save.locked ? "common.close" : "common.cancel")}</Button>
-          <Button size="lg" disabled={!ready || save.isPending || (!!original && isClosed(save.error))} onClick={submit}>
+          <Button size="lg" variant={original ? "destructive" : "default"} disabled={!ready || save.isPending || (!!original && isClosed(save.error))} onClick={submit}>
             {t(save.isPending ? "common.loading" : original ? "expense.reverse" : saved ? "expense.retry" : "common.save")}
           </Button>
         </DialogFooter>

@@ -44,8 +44,8 @@ export default function ModifiersPage() {
               <p className="text-sm text-muted-foreground">{t(min ? "common.required" : "common.optional")} · {t(group.selectionType === "single" ? "modifiers.single" : "modifiers.multiple")}
                 {group.selectionType === "multiple" && <> · <bdi>{min}–{max}</bdi></>}</p>
             </div>
-            <Button size="icon" variant="outline" aria-label={t("common.edit") + " " + name} onClick={() => setEdit(group)}><Pencil /></Button>
-            <Button size="icon" variant="ghost" aria-label={t("common.delete") + " " + name} onClick={() => { deletion.resetError(); setRemove(group); }}><Trash2 /></Button>
+            <Button size="icon" variant="outline" title={t("common.edit")} aria-label={t("common.edit") + " " + name} onClick={() => setEdit(group)}><Pencil /></Button>
+            <Button size="icon" variant="ghost" className="text-destructive hover:text-destructive" title={t("common.delete")} aria-label={t("common.delete") + " " + name} onClick={() => { deletion.resetError(); setRemove(group); }}><Trash2 /></Button>
           </div>
           {min > max && <p role="alert" className="pt-3 text-sm text-destructive">{t("modifiers.range")}</p>}
           <ul className="divide-y">

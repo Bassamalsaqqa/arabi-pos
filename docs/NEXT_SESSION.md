@@ -1,25 +1,23 @@
 # Next session
 
-Read the [release checklist](PRODUCTION_CHECKLIST.md) for the verified revision and open gates. Follow the [roadmap](ROADMAP.md) for owner decisions. Keep secrets, customer data and raw operational evidence outside Git.
+Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
-## Verify a change
+## Protect an interrupted shift
 
-After [local setup](LOCAL_DEVELOPMENT.md), run from the repository root. The browser suite uses a private temporary SQLite database and ports 8001, 4173 and 4174. Use installed Chrome locally or Playwright Chromium in CI. Hosted workflows are manual.
+Keep the original tab, device and browser storage. Match the ticket, receipt, drawer and terminal before retrying the unchanged request with its saved key. Never take or return money twice. Release a hold only after proving it is unpaid.
 
-```bash
-npm run typecheck && npm run lint && npm test &&
-  (cd backend && vendor/bin/pint --test && php artisan test) &&
-  npm run test:e2e && npm run build && npm run build:menu
-```
+If no PIN supervisor is available after cutoff, have the owner check the cashier’s reference in **الصندوق / Drawer** on another signed-in device. Match cash, card, credit, debt, discounts and change. Keep the drawer open during payment review. After renewal, verify the original receipt before closing.
 
-Run both [MySQL test groups](LOCAL_DEVELOPMENT.md) on a dedicated disposable database. Use a second writer to check balances, aging, purchase quantities and supplier bills while posting sales, returns, deliveries and payments. For layout changes, switch languages in the running app and check the [device matrix](UI_BILINGUAL_ACCEPTANCE.md).
+## Verify the candidate
 
-Page through an older statement and reprint the original collection while a second till posts a payment. Compare debt and aging at midnight. Check gross, returns and net in the owner’s answer against the same daily report. Check that correcting an unreceived transfer restores debt without recording a payout. For competing cash voids, verify one payout, one stock restoration and one review of the interrupted request. Interrupt a card return, cancel its reservation from the second till after verifying zero payout, then confirm the original tab cannot pay out. Reopen an interrupted purchase delivery in the same browser. Retry its saved quantities before starting a second delivery. For stock counts, drop the second batch reply, reload and verify a newer observation survives retry and approval. Exercise a drawer with over 75 movements, then verify all entries in the closed report. Check that mixed units have no combined quantity in the CSV.
+Run the [local checks](LOCAL_DEVELOPMENT.md#checks) on a clean commit, including both disposable MySQL groups, real-API browser tests and both production builds. For layout changes, switch from Arabic RTL to English LTR and back in the running app. Use the [device checklist](UI_BILINGUAL_ACCEPTANCE.md).
 
-## Protect transactions across upgrades
+Exercise these cases on disposable data against the [posting rules](DOMAIN_WORKFLOWS.md).
 
-- If a response is lost after money changes hands, inspect the original ticket, receipt and terminal first. Retry the unchanged operation with its original key. With no PIN supervisor after cutoff, have the owner check the cashier’s reference under Drawer on another signed-in device. Match cash, card, store credit, debt, discounts and change. After renewal, reload the original cashier’s tab. Check for the original receipt before recording an approved payment or opening a new drawer. Release a held ticket only after confirming it is unpaid. Never take payment twice or clear browser storage to dismiss a pending sale.
-- Confirm that a second device cannot close a drawer during a live payment review. Finish reviews before maintenance and check open drawers and pending transactions. Verify each branch’s timezone and currency before trading. Posted records fix the reporting timezone. Dispatch fixes both branches’ currency. Compare source costs after receipt and physical return, including missing and zero costs. Compare receipt totals, balances and stock before and after migration. Check that account unlock keeps subscription pauses in place. Compare trial deadlines, manual access and historical rates. Try invoicing the exact paid month and the unpaid gap after a late extension. Check that a retired plan keeps its access cutoff without delaying a manual renewal, and a billing pause still allows payment of existing invoices. Change an assignment during plan retirement and check the new review. For verified bank corrections, race the same reference and compare both months using the original payment date.
-- After an interrupted branch creation, the same administrator should reopen Branches in the same browser and retry the saved request before creating another.
-- For an authorized release, run `npm run build:hostinger-shared` from a clean commit. Match the package’s backend `REVISION` to that commit. Follow the [hosting runbook](HOSTINGER_DEPLOYMENT.md). If a migration stops midway, suspend writes and follow [recovery](DISASTER_RECOVERY.md). Never assume a code rollback reverses schema changes.
-- After the update, run `npm run check:production-health` and record results against the exact revision. A successful HTTP check cannot certify a browser session. If the CDN blocks automated menu visits, verify the menu on a physical device and record the limitation. Refresh this handoff after each pass.
+- **Recovery.** Confirm a pending payment review blocks drawer close. Race two cash voids and verify one payout, one stock restoration and one review. Cancel an interrupted card reservation only after proving zero payout. Verify the original till cannot proceed.
+- **Branches.** Lose the creation reply, then edit the branch as owner. As the original administrator, reopen Branches in the same browser and retry the saved request. Verify the owner’s edits survive and neither the branch nor opening stock is duplicated.
+- **Access.** Extend after expiry and exclude the service gap from billing. Check a billing pause separately from a sales pause. A sales pause must stop sales and the menu while allowing settlement. Account unlock must preserve the pause. Reconfirm plan retirement if the affected shops change.
+- **Collections.** Check both sides of month-end in `Asia/Hebron`. Count a verified bank correction once on the original payment date and actual refunds on their own dates. Exclude undated payments.
+- **Concurrent writes.** While a second till posts, verify balances, midnight aging, statement pages, original collection receipts, delivery quantities and supplier bills. Retry interrupted deliveries with saved quantities. Confirm a newer count survives batch retry and approval.
+
+For an authorized release, follow the [GitHub and Hostinger steps](HOSTINGER_DEPLOYMENT.md) for that SHA. Refresh this handoff after each pass. Record only sanitized evidence and remaining gaps. Keep secrets, customer data and raw logs outside Git.

@@ -45,6 +45,7 @@ export function UserDialog({ person, onClose, onSaved }: {
   const passwordError = save.error instanceof ApiError && save.error.fields?.password?.[0];
   const reasonError = changingRole && review && staffError(save.error) === "team.roleReasonHint";
   const minimum = passwordError ? Number(passwordError.match(/\d+/)?.[0] ?? 6) : 6;
+  const shortPassword = password.length > 0 && password.length < minimum;
   const valid = !!profile.name && !!profile.username && !invalidPin
     && (!review || !changingRole || (scopeMatches && !!explanation))
     && (person ? !!Object.keys(patch).length : password.length >= minimum);
@@ -92,33 +93,42 @@ export function UserDialog({ person, onClose, onSaved }: {
       </div> : <fieldset disabled={save.locked} className="grid min-w-0 gap-3 text-sm">
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <label className="grid min-w-0 gap-1">{t("common.name")}
-            <Input autoFocus disabled={locked} dir="auto" value={name} autoComplete="off" maxLength={120} onChange={e => setName(e.target.value)} />
+            <Input autoFocus required disabled={locked} dir="auto" value={name} autoComplete="off" maxLength={120} onChange={e => setName(e.target.value)} />
           </label>
           <label className="grid min-w-0 gap-1">{t("login.username")}
-            <Input disabled={locked} value={username} maxLength={80} autoComplete="off" autoCapitalize="none"
+            <Input required disabled={locked} value={username} maxLength={80} autoComplete="off" autoCapitalize="none"
               dir="auto" onChange={e => setUsername(e.target.value)} />
           </label>
         </div>
-        {!person && <label className="grid gap-1">{t("login.password")}
-          <Input type="password" dir="ltr" minLength={minimum} autoComplete="new-password" maxLength={255} value={password} onChange={e => setPassword(e.target.value)} />
-        </label>}
+        {!person && <div className="grid min-w-0 gap-1">
+          <label htmlFor="member-password">{t("login.password")}</label>
+          <Input id="member-password" type="password" required dir="ltr" minLength={minimum} autoComplete="new-password" maxLength={255}
+            aria-invalid={shortPassword} aria-describedby={shortPassword ? "member-password-hint" : undefined}
+            value={password} onChange={e => setPassword(e.target.value)} />
+          {shortPassword && <p id="member-password-hint" role={passwordError ? "alert" : "status"} className="text-destructive">{t("team.passwordLength", { n: minimum })}</p>}
+        </div>}
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <div className="grid min-w-0 content-start gap-1">
-            <label htmlFor="member-pin">{t("staff.pin")}</label>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <label htmlFor="member-pin">{t("staff.pin")}</label>
+              {!person?.pinConfigured && <span className="text-muted-foreground">{t("common.optional")}</span>}
+            </div>
             <Input id="member-pin" type="password" inputMode="numeric" autoComplete="new-password" value={pin} dir="ltr"
-              aria-invalid={invalidPin} disabled={removePin} placeholder={person?.pinConfigured ? t("staff.pinKeep") : "4–6"}
+              aria-invalid={invalidPin} aria-describedby={removePin ? undefined : "member-pin-hint"} disabled={removePin}
               onChange={e => setPin(toWesternDigits(e.target.value))} />
-            {invalidPin && <p role="alert" className="text-destructive">{t("staff.pinLength")}</p>}
+            {!removePin && <p id="member-pin-hint" role={invalidPin ? "alert" : undefined} className={invalidPin ? "text-destructive" : "text-muted-foreground"}>
+              {t(person?.pinConfigured && !pin ? "staff.pinKeep" : "staff.pinLength")}
+            </p>}
             {person?.pinConfigured && <label className="flex min-h-11 items-center gap-2">
               <input type="checkbox" className="size-5 accent-primary" checked={removePin} onChange={e => { setRemovePin(e.target.checked); setPin(""); }} />
               {t("team.pinRemove")}</label>}
           </div>
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor="member-role">{t("users.role")}</label>
-            <NativeSelect id="member-role" value={role} onChange={e => { setRole(e.target.value as UserRole); setReason(""); }}>
+            <NativeSelect id="member-role" aria-describedby="member-role-hint" value={role} onChange={e => { setRole(e.target.value as UserRole); setReason(""); }}>
               {ROLES.map(value => <option value={value} key={value}>{t(`users.role.${value}`)}</option>)}
             </NativeSelect>
-            <p className="mt-1 text-muted-foreground">{t(access)}</p>
+            <p id="member-role-hint" className="text-muted-foreground">{t(access)}</p>
           </div>
         </div>
         <label className="flex min-h-11 items-center justify-between gap-2 border-t pt-2">
@@ -126,7 +136,7 @@ export function UserDialog({ person, onClose, onSaved }: {
           <Switch checked={active} disabled={locked || (!!person && user?.id === person.id) || save.locked} onCheckedChange={setActive} />
         </label>
       </fieldset>}
-      {save.error && !reasonError && <p className="text-sm text-destructive" role="alert">{t(staffError(save.error), { n: minimum })}</p>}
+      {save.error && !reasonError && !(passwordError && shortPassword && !review) && <p className="text-sm text-destructive" role="alert">{t(staffError(save.error), { n: minimum })}</p>}
       <DialogFooter>
         <Button variant="outline" disabled={save.isPending} onClick={() => {
           if (review && !save.retryOnly) { setReview(false); save.reset(); } else onClose();

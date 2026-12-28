@@ -49,19 +49,22 @@ function CategoryRow({ category, onEdit, onArchive, onRestore }: {
   const name = catalogName(category, locale);
   const restore = useCatalogSave(() => api.categories.update(category.id, { active: true }), onRestore);
   return <li className="flex flex-wrap items-center gap-1 p-2 sm:gap-3 sm:px-4">
-    <button className="group flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring sm:gap-4"
+    <button className="group flex min-h-12 min-w-0 flex-1 basis-32 items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring sm:gap-4"
       onClick={onEdit}>
-      <span className="sr-only">{t("common.edit")} · {t("categories.order")}</span>
-      <span className="grid min-w-9 place-items-center text-sm tabular-nums text-muted-foreground" title={t("categories.order")}>{category.sortOrder}</span>
+      <span className="sr-only">{t("common.edit")} </span>
       <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: categoryColor(category.color) }} />
       <span className="min-w-0 flex-1"><bdi className="font-semibold group-hover:text-primary [overflow-wrap:anywhere]">{name}</bdi>
-        {!category.active && <span className="block text-sm text-muted-foreground">{t("common.inactive")}</span>}
+        <span className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {t("categories.order")} <bdi dir="ltr" className="tabular-nums">{category.sortOrder}</bdi>
+          {!category.active && <> · {t("common.inactive")}</>}
+        </span>
       </span>
-      <Pencil className="mx-2 size-4 shrink-0 text-muted-foreground" />
+      <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground sm:mx-2" />
     </button>
     {category.active ?
-      <Button size="icon" variant="ghost" title={t("products.archive")} aria-label={t("products.archive") + " " + name} onClick={onArchive}><Archive /></Button> :
-      <Button size="sm" variant="outline" disabled={restore.pending} aria-label={t("products.restore") + " " + name} onClick={() => restore.submit()}>
+      <Button size="sm" variant="ghost" className="ms-auto text-muted-foreground" aria-label={t("products.archive") + " " + name} onClick={onArchive}>
+        <Archive aria-hidden />{t("products.archive")}</Button> :
+      <Button size="sm" variant="outline" className="ms-auto" disabled={restore.pending} aria-label={t("products.restore") + " " + name} onClick={() => restore.submit()}>
         <ArchiveRestore />{t("products.restore")}</Button>}
     {restore.error && <p role="alert" className="w-full text-sm text-destructive">{restore.error}</p>}
   </li>;

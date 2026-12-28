@@ -35,11 +35,41 @@ function Navigation({ onSelect }: { onSelect?: () => void }) {
   </nav>;
 }
 
-export function AdminShell({ children }: { children: ReactNode }) {
+const shortcuts = links.slice(0, 3);
+
+function MobileNavigation() {
   const { t, text, dir } = usePlatform();
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const section = links.slice(shortcuts.length).find(([path]) => pathname === path || pathname === path + "/");
+  const item = (active: boolean) => cn(
+    "flex min-h-11 min-w-0 flex-auto items-center justify-center gap-1 border-b-2 px-1 text-center text-sm [overflow-wrap:anywhere]",
+    active ? "border-primary font-semibold text-primary" : "border-transparent text-muted-foreground hover:bg-muted",
+  );
+  const quickLinks = shortcuts.map(([path, label]) => <NavLink key={path} end={path === "/admin"} to={path}
+    className={({ isActive }) => item(isActive)}>{t(label)}</NavLink>);
+  // Allow two rows of two at larger text sizes without changing keyboard order.
+  return <nav aria-label={text("menu")} className="flex flex-wrap border-t px-1 lg:hidden">
+    <div className="flex min-w-0 flex-auto">{quickLinks.slice(0, 2)}</div>
+    <div className="flex min-w-0 flex-auto">
+      {quickLinks.slice(2)}
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger className={item(!!section)} aria-current={section ? "true" : undefined}>
+          <Menu aria-hidden className="size-4 shrink-0" />
+          <span>{t("nav.more")}{section && <span className="sr-only"> · {t(section[1])}</span>}</span>
+        </SheetTrigger>
+        <SheetContent side={dir === "rtl" ? "right" : "left"} aria-describedby={undefined} className="overflow-y-auto px-4">
+          <SheetHeader className="mb-6 ps-3 pe-9"><SheetTitle>{text("console")}</SheetTitle></SheetHeader>
+          <Navigation onSelect={() => setOpen(false)} />
+        </SheetContent>
+      </Sheet>
+    </div>
+  </nav>;
+}
+
+export function AdminShell({ children }: { children: ReactNode }) {
+  const { t, text } = usePlatform();
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const logout = async () => {
     if (busy) return;
@@ -52,18 +82,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <NetworkStatusBanner />
     <header className="border-b bg-card">
       <div className="mx-auto flex min-h-16 max-w-[1500px] flex-wrap items-center justify-between gap-1 px-2 sm:px-6">
-        <div className="flex min-w-28 flex-1 items-center gap-1">
-          <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger asChild><Button variant="ghost" size="icon" className="shrink-0 lg:hidden" aria-label={text("menu")}><Menu /></Button></SheetTrigger>
-            <SheetContent side={dir === "rtl" ? "right" : "left"} aria-describedby={undefined} className="overflow-y-auto px-4">
-              <SheetHeader className="mb-6 px-3"><SheetTitle>{text("console")}</SheetTitle></SheetHeader>
-              <Navigation onSelect={() => setOpen(false)} />
-            </SheetContent>
-          </Sheet>
-          <Link to="/admin" className="flex min-h-11 min-w-0 items-center gap-2.5 font-bold">
-            <ShieldCheck className="hidden size-6 shrink-0 text-primary sm:block" />
+        <div className="min-w-28 flex-1">
+          <Link to="/admin" className="inline-flex min-h-11 max-w-full items-center gap-1.5 font-bold sm:gap-2.5">
+            <ShieldCheck aria-hidden className="size-5 shrink-0 text-primary sm:size-6" />
             <span className="hidden sm:inline">{t("app.name")}</span><span aria-hidden className="hidden h-5 border-s sm:block" />
-            <span className="break-words text-sm font-semibold">{text("console")}</span>
+            <span className="text-sm font-semibold">{text("console")}</span>
           </Link>
         </div>
         <div className="ms-auto flex flex-wrap items-center gap-0.5 sm:gap-2">
@@ -72,13 +95,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             disabled={busy} className="min-w-11 px-2 sm:px-3"><LogOut className="rtl:rotate-180" /><span className="hidden sm:inline">{t("nav.logout")}</span></Button>
         </div>
       </div>
-      <nav aria-label={text("recent")} className="flex items-stretch border-t px-1 lg:hidden">
-        {links.slice(0, 3).map(([path, label]) => <NavLink key={path} end={path === "/admin"} to={path}
-          className={cn("grid min-h-11 min-w-0 flex-1 place-items-center border-b-2 px-1 text-center text-sm",
-            pathname === path ? "border-primary font-semibold text-primary" : "border-transparent text-muted-foreground")}>
-          {t(label)}
-        </NavLink>)}
-      </nav>
+      <MobileNavigation />
     </header>
     <div className="mx-auto max-w-[1500px] lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh overflow-y-auto border-e bg-card px-4 py-6 lg:block">

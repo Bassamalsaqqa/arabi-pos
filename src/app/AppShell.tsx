@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-  ArrowLeftRight, BarChart3, ClipboardList, LayoutDashboard, ListOrdered, LogOut, Menu, Monitor, Package,
+  ArrowLeftRight, BarChart3, ChevronDown, ChevronUp, ClipboardList, LayoutDashboard, ListOrdered, LogOut, Menu, Monitor, Package,
   PackageCheck, Receipt, Repeat2, Settings, ShoppingCart, SlidersHorizontal, Tag, Truck, Users, Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -58,7 +58,36 @@ const groups: Group[] = [
   ]],
 ];
 
-function ShopLinks({ onClose }: { onClose?: () => void }) {
+function ShopLinks({ onClose, children }: { onClose?: () => void; children?: ReactNode }) {
+  const { pathname } = useLocation();
+  const list = useRef<HTMLElement>(null);
+  const [jump, setJump] = useState<"more" | "top">();
+  useLayoutEffect(() => {
+    const nav = list.current!;
+    const update = () => {
+      const end = nav.scrollHeight - nav.clientHeight;
+      setJump(end <= 1 ? undefined : nav.scrollTop < end - 1 ? "more" : "top");
+    };
+    const reveal = () => {
+      if (!nav.clientHeight) return;
+      const target = nav.querySelector<HTMLElement>(":focus") ?? nav.querySelector<HTMLElement>('a[aria-current="page"]');
+      target?.scrollIntoView({ block: "nearest" });
+      update();
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    observer.observe(nav.firstElementChild!);
+    nav.addEventListener("scroll", update);
+    reveal();
+    return () => {
+      nav.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [pathname]);
+  const scrollMenu = () => {
+    const nav = list.current!;
+    nav.scrollTop = jump === "more" ? nav.scrollTop + Math.max(44, nav.clientHeight - 44) : 0;
+  };
   const { t, locale } = useI18n();
   const { store } = useStore();
   const { abilities, user, register } = useAuth();
@@ -70,7 +99,7 @@ function ShopLinks({ onClose }: { onClose?: () => void }) {
   const permitted = ([to]: Item) => to === "/" ? hasAbility(abilities, "reports.read") : hasAbility(abilities, routeAbilities[to]);
   return (
     <>
-      <div className="flex shrink-0 items-center gap-3 border-b border-sidebar-border p-4 pe-10 xl:pe-4">
+      <div className="flex shrink-0 items-center gap-3 border-b border-sidebar-border px-4 py-3 pe-12 xl:pe-4">
         <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-sidebar-primary font-semibold text-sidebar-primary-foreground">
           {logo ? <img src={logo} alt="" className="size-full object-contain" /> : initials}
         </div>
@@ -79,34 +108,46 @@ function ShopLinks({ onClose }: { onClose?: () => void }) {
           {tagline && <div className="truncate text-xs text-sidebar-muted">{tagline}</div>}
         </div>
       </div>
-      <nav aria-label={t("nav.sidebar")} className="scroll-soft min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
-        {onClose && <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-card px-2 text-foreground">
-          <HeaderBranchSwitcher />
-          <LangSwitch />
-          <SunMoonSwitch />
-        </div>}
-        {groups.map(([label, items]) => {
-          const visible = items.filter(permitted);
-          if (!visible.length) return null;
-          return <div key={label}>
-            <div className="px-3 pb-1 text-xs font-semibold text-sidebar-muted">{t(label)}</div>
-            {visible.map(([to, text, Icon]) =>
-              <NavLink key={to} to={to} end={to === "/"} onClick={onClose}
-                className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium hover:bg-sidebar-accent"
-                activeClassName="bg-sidebar-active font-bold text-sidebar-active-foreground hover:bg-sidebar-active">
-                <Icon aria-hidden className="size-[18px] shrink-0" />
-                {t(text)}
-              </NavLink>)}
-          </div>;
-        })}
-      </nav>
-      <div className="flex items-center gap-2 border-t border-sidebar-border p-4">
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{user?.name}</div>
-          <div className="truncate text-sm text-sidebar-muted">
-            {t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}{register && " · " + register.name}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <nav ref={list} aria-label={t("nav.sidebar")}
+          className="scroll-soft min-h-0 flex-1 scroll-py-2 overflow-y-auto overscroll-contain [@media(max-height:32rem)]:flex-none [@media(max-height:32rem)]:overflow-visible">
+          <div className="space-y-3 p-3">
+            {onClose && <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-card px-2 text-foreground">
+              <HeaderBranchSwitcher />
+              <LangSwitch />
+              <SunMoonSwitch />
+            </div>}
+            {groups.map(([label, items]) => {
+              const visible = items.filter(permitted);
+              if (!visible.length) return null;
+              return <div key={label}>
+                <div className="px-3 pb-1 text-sm font-semibold text-sidebar-muted">{t(label)}</div>
+                {visible.map(([to, text, Icon]) =>
+                  <NavLink key={to} to={to} end={to === "/"} onClick={onClose}
+                    className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-base font-medium hover:bg-sidebar-accent focus-visible:outline-current"
+                    activeClassName="bg-sidebar-active font-bold text-sidebar-active-foreground hover:bg-sidebar-active">
+                    <Icon aria-hidden className="size-[18px] shrink-0" />
+                    {t(text)}
+                  </NavLink>)}
+              </div>;
+            })}
           </div>
+        </nav>
+        <div className="flex shrink-0 items-center gap-2 border-t border-sidebar-border px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold">{user?.name}</div>
+            <div className="truncate text-sm text-sidebar-muted">
+              {t(`users.role.${user?.role ?? "cashier"}` as TranslationKey)}{register && " · " + register.name}
+            </div>
+          </div>
+          {jump && <button type="button" onClick={scrollMenu}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-sidebar-border px-2 text-sm font-semibold hover:bg-sidebar-accent focus-visible:outline-current"
+            aria-label={jump === "more" ? (locale === "ar" ? "المزيد من الصفحات" : "More pages") : (locale === "ar" ? "أعلى القائمة" : "Top of menu")}>
+            {jump === "more" ? <>{t("nav.more")}<ChevronDown aria-hidden className="size-4" /></>
+              : <>{locale === "ar" ? "أعلى" : "Top"}<ChevronUp aria-hidden className="size-4" /></>}
+          </button>}
         </div>
+        {children}
       </div>
     </>
   );
@@ -162,14 +203,22 @@ function Workspace({ children }: { children: ReactNode }) {
             </nav>
           </header>
           <SheetContent side={dir === "rtl" ? "right" : "left"} aria-describedby={undefined}
+            onOpenAutoFocus={event => {
+              const current = (event.target as HTMLElement).querySelector<HTMLElement>('a[aria-current="page"]');
+              if (current) {
+                event.preventDefault();
+                current.focus();
+              }
+            }}
             className="flex h-dvh w-[min(90vw,360px)] flex-col gap-0 border-none bg-sidebar p-0 text-sidebar-foreground">
             <SheetTitle className="sr-only">{t("nav.sidebar")}</SheetTitle>
-            <ShopLinks onClose={() => setOpen(false)} />
-            <div className="flex flex-wrap justify-between gap-1 bg-card p-2 text-foreground">
-              {sell && <Button variant="ghost" onClick={() => show("staff")}><Repeat2 />{t("staff.changeEmployee")}</Button>}
-              {sell && register && <Button variant="ghost" onClick={() => show("register")}><Monitor />{t("team.changeDevice")}</Button>}
-              <Button variant="ghost" onClick={signOut}><LogOut />{t("nav.logout")}</Button>
-            </div>
+            <ShopLinks onClose={() => setOpen(false)}>
+              <div className="flex shrink-0 flex-wrap justify-between gap-1 bg-card p-2 text-foreground">
+                {sell && <Button variant="ghost" onClick={() => show("staff")}><Repeat2 />{t("staff.changeEmployee")}</Button>}
+                {sell && register && <Button variant="ghost" onClick={() => show("register")}><Monitor />{t("team.changeDevice")}</Button>}
+                <Button variant="ghost" onClick={signOut}><LogOut />{t("nav.logout")}</Button>
+              </div>
+            </ShopLinks>
           </SheetContent>
         </Sheet>
         <main className="min-h-0 min-w-0 flex-1 overflow-auto">

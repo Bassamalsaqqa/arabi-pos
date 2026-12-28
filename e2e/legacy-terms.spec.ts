@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openFixture } from "./fixture";
+import { platformText } from "../src/i18n/platform";
 import type { PlatformOverview } from "../src/types/platform";
 import { addDays } from "../src/utils/storeTime";
 import { capture, platform } from "./platform";
@@ -120,15 +121,41 @@ for (const locale of ["ar", "en"] as const) {
     await page.locator("#planReason").fill(ar ? "مراجعة الخطة" : "Review plan");
     await active.uncheck();
     await expect(save).toBeDisabled();
-    await expect(review.getByRole("alert")).toContainText(ar ? "البيع فورًا" : "sales immediately");
+    const stop = ar ? "يتوقف البيع فورًا" : "Sales stop immediately";
+    const warning = review.getByRole("alert");
+    await expect(warning).toContainText(stop);
+    await expect(warning.locator("dt").first()).toHaveText(stop);
+    await expect(warning.locator("dd").first()).toHaveText(/^[1-9]\d*$/);
+    const companies = review.getByTestId("retirement-companies");
+    await expect(companies.getByRole("listitem").filter({ hasText: tenant.companyCode })).toContainText(stop);
     await acknowledge.check();
     await expect(save).toBeEnabled();
     await active.check();
     await expect(acknowledge).toHaveCount(0);
+    await expect(companies).toHaveCount(0);
+    const jump = page.getByRole("button", { name: ar ? "راجع أثر الإيقاف" : "Review impact", exact: true });
+    await expect(jump).toHaveCount(0);
     await active.uncheck();
     await expect(acknowledge).not.toBeChecked();
     await expect(save).toBeDisabled();
+    await expect(active).toBeFocused();
+    await expect(jump).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("status").filter({ hasText: stop })).toBeInViewport();
+    await capture(page, "retire-cue-" + locale);
+    await page.keyboard.press("Tab");
+    await expect(jump).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(review.getByRole("heading", { level: 2 })).toBeFocused();
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    await expect(companies.getByRole("listitem").first()).toBeInViewport({ ratio: 1 });
     await capture(page, "retire-plan-" + locale);
+    await page.keyboard.press("Tab");
+    await expect(review.getByRole("link")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(companies).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(acknowledge).toBeFocused();
+    await expect(acknowledge).not.toBeChecked();
     await review.getByRole("button", { name: ar ? "إلغاء" : "Cancel", exact: true }).click();
     expect(await get("/plans/plan_pro")).toMatchObject({ active: true });
   });
@@ -206,6 +233,28 @@ for (const locale of ["ar", "en"] as const) {
     await expect(row).toBeVisible();
     await expect(row).not.toContainText(/2020|انتهى الاشتراك|انتهت التجربة|Subscription expired|Trial expired/);
     await expect(row).toContainText(noEnd);
+    const language = ar ? 0 : 1;
+    await expect(row.getByText(platformText.legacy_terms[language], { exact: true })).toHaveCount(1);
+    await expect(row).not.toContainText(platformText.reviewTerms[language]);
+    const code = row.getByText(companyCode, { exact: true });
+    await expect(code).toHaveCSS("direction", "ltr");
+    for (const size of [100, 125]) {
+      await admin.evaluate(percent => { document.documentElement.style.fontSize = percent + "%"; }, size);
+      for (const width of [320, 1024]) {
+        await admin.setViewportSize({ width, height: 740 });
+        await capture(admin, `legacy-row-${locale}-${width}-${size}`);
+        expect(await code.evaluate(node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const bounds = range.getBoundingClientRect();
+          const cell = node.parentElement!.getBoundingClientRect();
+          const lines = new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top)));
+          return lines.size === 1 && bounds.left >= cell.left - 1 && bounds.right <= cell.right + 1;
+        }), "The shop code fits inside its cell on one line").toBe(true);
+      }
+    }
+    await admin.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
+    await admin.setViewportSize(viewport);
     await row.click();
     await expect(admin.getByTestId("company-info")).toContainText(companyCode);
     const actions = admin.getByTestId("subscription-actions");
@@ -215,6 +264,8 @@ for (const locale of ["ar", "en"] as const) {
     const title = ar ? "تجديد الاشتراك" : "Renew subscription";
     await expect(renew).toHaveAccessibleName(title);
     await expect(admin.getByRole("main")).toContainText(noEnd);
+    await expect(admin.getByRole("main")).toContainText(platformText.reviewTerms[language]);
+    await expect(admin.getByRole("main")).not.toContainText(platformText.legacy_terms[language]);
     const preview = admin.getByTestId("terms-preview");
     for (const action of ["change-plan", "edit"]) {
       await admin.getByTestId("action-" + action).click();

@@ -5,6 +5,7 @@ import * as http from "@/services/http";
 
 const bakery = { name: "Bakery", preset: "bakery", phone: "123", address: "نابلس" } as const;
 const branch = { id: "store", tenantId: "company", name: bakery.name, phone: bakery.phone, address: bakery.address };
+const keyedBranch = { ...branch, id: "01jct9xsyy8hk7es8mtj8pndpk", currency: "ILS" };
 const send = () => vi.spyOn(http, "apiRequest");
 
 async function identify(post: ReturnType<typeof send>, actor: string, session: number) {
@@ -54,6 +55,41 @@ it("reserves only branch fields before sending and blocks another command until 
   await expect(admin.createTenantStore("company", bakery, key)).rejects.toThrow();
   await admin.createTenantStore("company", bakery);
   expect(new Headers(post.mock.lastCall?.[1]?.headers).get("Idempotency-Key")).not.toBe(key);
+});
+
+it("confirms an edited branch only with the original creation key and retries the exact saved body", async () => {
+  const post = send();
+  await identify(post, "first", 1);
+  post.mockClear().mockRejectedValueOnce(new Error("lost reply"));
+  await expect(admin.createTenantStore("company", bakery)).rejects.toThrow("lost reply");
+  const key = new Headers(post.mock.calls[0][1]?.headers).get("Idempotency-Key")!;
+  const edited = {
+    ...keyedBranch, name: "New bakery", nameAr: "مخبز",
+    address: "جنين", phone: "456", businessType: "Cafe",
+  };
+  const retry = () => admin.createTenantStore("company", { name: "Changed draft", preset: "market" }, key);
+  post.mockResolvedValueOnce({ ...edited, creationKey: key });
+  await expect(retry()).resolves.toEqual(edited);
+  expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+  expect(admin.pendingTenantStore("company")).toBeNull();
+});
+
+it("retains an uncertain branch on a mismatched receipt, malformed store or unverified edit", async () => {
+  const post = send();
+  await identify(post, "first", 1);
+  post.mockClear().mockRejectedValueOnce(new Error("lost reply"));
+  await expect(admin.createTenantStore("company", bakery)).rejects.toThrow("lost reply");
+  const key = new Headers(post.mock.calls[0][1]?.headers).get("Idempotency-Key")!;
+  const receipt = { ...keyedBranch, creationKey: key };
+  for (const reply of [
+    null, { ...branch, phone: "changed" }, { ...receipt, creationKey: "another-key" }, { ...receipt, creationKey: null },
+    { ...receipt, tenantId: "other" }, { ...receipt, id: 1 }, { ...receipt, id: " " }, { ...receipt, id: "invalid" },
+    { ...receipt, name: "" }, { ...receipt, address: {} }, { ...receipt, currency: null },
+  ]) {
+    post.mockResolvedValueOnce(reply);
+    await expect(admin.createTenantStore("company", bakery, key)).rejects.toThrow("Unconfirmed branch");
+    expect(admin.pendingTenantStore("company")).toEqual({ key, body: bakery });
+  }
 });
 
 it("keeps ambiguous failures but releases a rejected branch when the owner must be corrected", async () => {

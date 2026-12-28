@@ -101,7 +101,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
         disabled={!valid || !searchReady || list.isError || !rows.length || list.isFetching} />} />
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <div className="relative min-w-0 flex-[1_1_14rem]">
-        <Search aria-hidden className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Search aria-hidden className="pointer-events-none absolute start-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input type="search" data-barcode="" value={search} autoComplete="off" maxLength={180}
           onChange={e => { setSearch(e.target.value); setSubmitted(false); }}
           onKeyDown={e => {
@@ -109,7 +109,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
             e.preventDefault();
             setSubmitted(true);
           }}
-          placeholder={t("orders.searchPlaceholder")} aria-label={t("orders.searchPlaceholder")} className="h-12 bg-card ps-9" />
+          placeholder={t("orders.searchHint")} aria-label={t("orders.searchPlaceholder")} className="h-12 bg-card pe-1.5 ps-8 placeholder:text-sm" />
       </div>
       {(!linked || !hasSummary || showFilters) && <BusinessDates period={period} options={["today","all","custom"]} range={range} onChange={setRange} onPeriod={setPeriod} />}
       <Button variant="outline" onClick={() => toggle(!showFilters)} aria-expanded={showFilters}><ListFilter />{t("history.filters")}</Button>

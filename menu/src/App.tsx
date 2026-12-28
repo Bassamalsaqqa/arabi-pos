@@ -108,6 +108,9 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   const [review, show] = useState(false);
   const [term, search] = useState("");
   const top = useRef<HTMLDivElement>(null);
+  const selectedMode = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const showTable = mode === "dine_in" && !!table;
   const title = localizedName(menu.store, locale);
   const note = ar ? menu.menuNoteAr || menu.menuNote : menu.menuNote || menu.menuNoteAr;
   const orderNote = ar ? menu.orderingNoteAr || menu.orderingNote : menu.orderingNote || menu.orderingNoteAr;
@@ -164,22 +167,32 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     </header>
     <main className="wrap">
       <div className="setup">
-        <div role="group" aria-label={ar ? "طريقة الاستلام" : "Service method"} className="modes">
-          {menu.serviceModes.map(option => <button key={option} type="button" aria-pressed={mode === option}
-            onClick={() => chooseMode(option)}>{serviceLabel(option, locale)}</button>)}
+        <div>
+          <div role="group" aria-label={ar ? "طريقة الاستلام" : "Service method"} className="modes">
+            {menu.serviceModes.map(option => <button key={option} type="button" aria-pressed={mode === option}
+              ref={mode === option ? selectedMode : undefined}
+              aria-describedby={option === "dine_in" && showTable ? "menu-table" : undefined}
+              onClick={() => chooseMode(option)}>{serviceLabel(option, locale)}</button>)}
+          </div>
+          {showTable && <p className="mode-line" id="menu-table">{ar ? "طاولة " : "Table "}<bdi dir="ltr">{table}</bdi></p>}
         </div>
-        <label className="search"><Search />
-          <input type="search" dir={term ? "auto" : undefined} value={term} onChange={event => search(event.target.value)}
+        <label className="search"><Search aria-hidden />
+          <input ref={searchInput} type="search" dir={term ? "auto" : undefined} value={term} onChange={event => search(event.target.value)}
             aria-label={ar ? "البحث في القائمة" : "Search the menu"} placeholder={ar ? "ابحث عن صنف" : "Find an item"} />
         </label>
       </div>
-      {mode === "dine_in" && table && <p className="mode-line">{ar ? "طاولة " : "Table "}<bdi>{table}</bdi></p>}
       {orderNote && <p className="instruction">{orderNote}</p>}
       {filtered.length > 1 && <nav aria-label={ar ? "أقسام القائمة" : "Categories"}>
         {filtered.map(group => <a key={group.key} href={"#group-" + group.key}>{localizedName(group, locale)}</a>)}
       </nav>}
-      {!filtered.length && <p className="empty" role="status">{term ? ar ? "لم نجد صنفًا مطابقًا" : "No matching items"
-        : ar ? "لا توجد أصناف متاحة حاليًا" : "There are no available items right now"}</p>}
+      {!filtered.length && <div className="empty">
+        <p role="status">{term ? ar ? "لم نجد صنفًا مطابقًا" : "No matching items"
+          : ar ? "لا توجد أصناف متاحة حاليًا" : "There are no available items right now"}</p>
+        {term && <button className="quiet" type="button" onClick={() => {
+          search("");
+          searchInput.current?.focus();
+        }}>{ar ? "مسح البحث" : "Clear search"}</button>}
+      </div>}
       {filtered.map(group => <section className="category" key={group.key} id={"group-" + group.key}>
         <h2>{localizedName(group, locale)} <small>{group.products.length}</small></h2>
         <div className="items">
@@ -202,7 +215,10 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
           })}
         </div>
       </section>)}
-      {filtered.length > 2 && <button type="button" className="quiet" onClick={() => top.current?.scrollIntoView()}>
+      {filtered.length > 2 && <button type="button" className="quiet" onClick={() => {
+        top.current?.scrollIntoView();
+        selectedMode.current?.focus();
+      }}>
         <ChevronUp />{ar ? "بداية القائمة" : "Back to top"}
       </button>}
     </main>

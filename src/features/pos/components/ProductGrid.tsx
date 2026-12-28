@@ -93,7 +93,7 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
     <div className="relative min-w-0">
       <button type="button" disabled={unavailable || out} onClick={() => onChoose(product)}
         className={cn("flex h-full w-full rounded-xl border bg-card text-start enabled:hover:border-primary enabled:hover:bg-primary/[0.035]",
-          list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-36 flex-col items-stretch gap-2 p-3")}
+          list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-28 flex-col items-stretch gap-1 px-3 py-2")}
       >
         {image && <ProductThumbnail src={image} key={image}
           className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
@@ -102,11 +102,11 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
           {(list || image) && <bdi className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{product.sku || product.barcode}</bdi>}
           {stockStatus && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockStatus}</span>}
         </div>
-        {!list && !image && <div className="order-first flex min-h-7 flex-wrap items-center gap-x-1 pe-9 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+        {!list && !image && <div className="order-first flex min-h-9 flex-wrap items-center gap-x-1 pe-9 text-sm text-muted-foreground [overflow-wrap:anywhere]">
           <bdi>{product.sku || product.barcode}</bdi>
           {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
         </div>}
-        <bdi className="num text-lg font-bold text-primary">{money(product.price)}
+        <bdi className={cn("num font-bold text-primary", list ? "text-lg" : "text-xl [overflow-wrap:anywhere]")}>{money(product.price)}
           {(product.unit === "kg" || product.unit === "liter") && <small> / {t(product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</small>}
         </bdi>
       </button>
@@ -215,7 +215,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
               event.preventDefault();
               if (code) onScanCode(code);
             }}
-            autoComplete="off" spellCheck={false} placeholder={t("pos.searchPlaceholder")} aria-label={t("pos.searchPlaceholder")}
+            autoComplete="off" spellCheck={false} placeholder={t("pos.searchHint")} aria-label={t("pos.searchPlaceholder")}
             aria-keyshortcuts="F2" className="h-12 rounded-xl bg-card pe-12 ps-10 text-base" />
           <Button type="button" variant="ghost" size="icon" className="absolute end-0.5 top-0.5 size-11"
             onClick={() => setScanOpen(true)} aria-label={t("pos.scan.open")}><Barcode /></Button>
