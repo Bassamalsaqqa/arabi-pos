@@ -41,6 +41,10 @@ function fetch_menu(string $slug): ?array
     return is_array($decoded['data'] ?? null) ? $decoded['data'] : null;
 }
 
+// The same public URL also serves the static menu shell to browsers.
+header('Cache-Control: private, no-store');
+header('Vary: User-Agent', false);
+
 $slug = isset($_GET['slug']) && is_string($_GET['slug']) ? $_GET['slug'] : '';
 if (! preg_match('/^[A-Za-z0-9-]{1,80}$/', $slug)) $slug = '';
 $menu = $slug !== '' ? fetch_menu($slug) : null;
@@ -66,5 +70,4 @@ if (! is_string($html)) {
 }
 
 header('Content-Type: text/html; charset=UTF-8');
-header('Cache-Control: public, max-age=300');
 echo str_replace('<!-- SOCIAL_META -->', $meta, $html);
