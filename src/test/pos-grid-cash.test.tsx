@@ -38,8 +38,9 @@ vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({
   user: { id: "owner", role: "owner" }, selectedStore: { id: "shop" }, abilities: ["*"], restricted: false,
 }) }));
 let cashEnabled = true;
+let cardEnabled = false;
 vi.mock("@/app/StoreProvider", () => ({
-  useStore: () => ({ store: { id: "shop", settings: { operations: {}, payments: { cashEnabled } } } }),
+  useStore: () => ({ store: { id: "shop", settings: { operations: {}, payments: { cashEnabled, cardEnabled } } } }),
   useCurrency: () => "ILS",
 }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
@@ -48,6 +49,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 afterEach(() => {
   cleanup();
   cashEnabled = true;
+  cardEnabled = false;
   vi.mocked(api.products.matches).mockReset();
   vi.mocked(api.customerDebts.listCustomers).mockReset();
   vi.mocked(api.orders.checkout).mockClear();
@@ -806,6 +808,66 @@ function blockHandbackReads(blocked: "marker" | "accepted" | "both" = "marker") 
     return get.call(this, key);
   });
 }
+
+it.each(["ar", "en"] as const)("rechecks %s card storage inside the locked dialog without recording or repeating approval", async locale => {
+  cardEnabled = true;
+  const labels = dictionaries[locale];
+  vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+  openTill(locale);
+  fireEvent.click((await screen.findByText(locale === "ar" ? "صنف 0" : "Item 0")).closest("button")!);
+  fireEvent.click(screen.getByText(labels["pos.otherMethods"]));
+  const modal = await screen.findByRole("dialog");
+  const dialog = within(modal);
+  const reference = await dialog.findByLabelText(labels["pos.terminalRef"]);
+  fireEvent.change(reference, { target: { value: "CARD-007" } });
+  const approved = dialog.getByRole("checkbox");
+  fireEvent.click(approved);
+  const record = dialog.getByRole("button", { name: new RegExp(labels["pos.applyPart"]) });
+  expect(record).toBeEnabled();
+  const journal = localStorage.getItem(acceptedKey(scope));
+  const payment = { method: "card", amount: 7, terminalConfirmed: true, terminalReference: "CARD-007" };
+  expect(readDraft(journal)?.payments).toEqual([payment]);
+  const blocked = blockHandbackReads("accepted");
+  fireEvent(window, new Event("pos:payment-access"));
+  fireEvent.keyDown(modal, { key: "Escape" });
+  expect(modal).toBeVisible();
+  expect(record).toBeDisabled();
+  expect(approved).toBeChecked();
+  expect(approved).toBeDisabled();
+  expect(reference).toHaveValue("CARD-007");
+  expect(dialog.getByRole("status")).toHaveTextContent(locale === "ar" ? "لا تمرّر البطاقة" : "Do not run the card again");
+  const retry = dialog.getByRole("button", { name: labels["common.retry"] });
+  const write = vi.spyOn(Storage.prototype, "setItem");
+  const remove = vi.spyOn(Storage.prototype, "removeItem");
+  fireEvent.click(retry);
+  fireEvent.keyDown(retry, { key: "F8" });
+  expect(record).toBeDisabled();
+  expect(retry).toBeEnabled();
+  expect(write).not.toHaveBeenCalled();
+  blocked.mockRestore();
+  if (locale === "ar") {
+    localStorage.setItem(terminalKey(scope), "peer");
+    write.mockClear();
+    fireEvent.click(retry);
+    expect(record).toBeDisabled();
+    expect(localStorage.getItem(terminalKey(scope))).toBe("peer");
+    expect(write).not.toHaveBeenCalled();
+    localStorage.setItem(terminalKey(scope), tenderTab);
+    write.mockClear();
+    fireEvent(window, new Event("storage"));
+  } else fireEvent.click(retry);
+  expect(record).toBeEnabled();
+  expect(write).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(journal);
+  expect(localStorage.getItem(terminalKey(scope))).toBe(tenderTab);
+  expect(reference).toHaveValue("CARD-007");
+  expect(approved).toBeChecked();
+  fireEvent.click(record);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(loadDraft(scope)?.payments).toEqual([payment]);
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
 
 it("offers a storage recheck without a prior decision and respects a peer claim on recovery", async () => {
   restoreCash();

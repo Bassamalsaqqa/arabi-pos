@@ -12,6 +12,12 @@
   outline: 3px solid hsl(var(--ring));
   outline-offset: -3px;
 }
+/* The ring can equal the store's primary fill. Its text color already
+   contrasts with that fill. Leave a gap and stay inside scrolling panes. */
+:is(.pos-canvas, .till-correction) button:is(.bg-primary, .pos-action-primary):focus-visible {
+  outline: 2px solid hsl(var(--primary-foreground));
+  outline-offset: -4px;
+}
 .pos-canvas button:disabled { cursor: not-allowed; opacity: .65; }
 .till-products button:disabled { opacity: 1; background-color: hsl(var(--muted)); }
 /* Let main scroll past stacked alerts without collapsing the ticket tools and lines. */
@@ -267,7 +273,7 @@
   }
 }
 
-/* Keep search and its labelled icon buttons on one row, leaving a tappable result. */
+/* Reserve space for a tappable result on short tills. */
 @container till (max-height: 384px) {
   .till-workspace .till-products { gap: 4px; }
   .till-products .till-search { flex-wrap: nowrap; }
@@ -276,6 +282,31 @@
   .till-search button span { display: none; }
   .till-grid > div > button:first-child { min-height: 80px; gap: 4px; padding: 6px; }
   .till-grid img { height: 44px; }
+}
+/* On short phones put the three view controls beside search and results.
+   Preserve both barcode and clear targets without squeezing the query. */
+@container till (max-height: 384px) and (width < 26rem) {
+  .till-workspace .till-products {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .till-products .till-search { display: contents; }
+  .till-search > :last-child {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    flex-direction: column;
+    gap: 4px;
+    overflow-y: auto;
+  }
+  .till-search > :last-child button {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
 }
 @container till (max-height: 384px) and (min-width: 540px) {
   .till-workspace[data-pane=products] {

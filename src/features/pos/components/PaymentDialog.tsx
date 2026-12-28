@@ -22,8 +22,14 @@ import { TerminalConfirmation } from "./TerminalConfirmation";
 
 const icons = { cash: Banknote, card: CreditCard, debt: UserRound, store_credit: Wallet };
 
-export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { cardApproval?: CardApproval; cart: PosCart; close: () => void; acceptTender: boolean }) {
-  const { t } = useI18n();
+export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRead }: {
+  cardApproval?: CardApproval;
+  cart: PosCart;
+  close: () => void;
+  acceptTender: boolean;
+  retryRead?: () => void;
+}) {
+  const { t, locale } = useI18n();
   const money = useMoney();
   const offline = useNetworkStatus().status === "offline";
   const [selectedId, setSelectedId] = useState<string>();
@@ -51,7 +57,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
   const exceeds = customerMethod && selected && accountIssue(
     [...cart.payments, { method, amount, customerId: selected.id }], selected.id, accountLimits(selected));
   const needsApproval = method === "card" && cardApproval && !terminal.terminalConfirmed && !cardApproval.allows(amount);
-  const exclusive = !!access && !cart.otherPayment && !cart.tenderReadFailed && !cart.stale;
+  const exclusive = !!access && !cart.otherPayment && !cart.tenderReadFailed && !cart.stale && !retryRead;
   const confirmed = method === "card" && terminal.terminalConfirmed;
   const eligible = exclusive && remove === undefined && acceptTender && !linking && amount > 0 && amount <= cart.remainingDue
     && !exceeds && (!(customerMethod || cart.customerId) || !!selected)
@@ -108,11 +114,16 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
                 aria-label={t("pos.split.remove") + " " + t(`receipt.method.${p.method}`) + " " + money(p.amount)}><Trash2 /></Button>
             </div>)}
           </div>}
-          {access === undefined ? <p role="status">{t("pos.savingTerminal")}</p>
+          {retryRead ? <p role="alert" className="font-medium text-destructive">{t("pos.unreadableSale")}. {t("pos.keepCashOpen")}</p>
+            : access === undefined ? <p role="status">{t("pos.savingTerminal")}</p>
             : access && cart.accountBlocked ? <TicketAccountWarning cart={cart} />
             : (!access || (!acceptTender && !(offline && confirmed))) && <p role="alert" className="text-sm font-medium text-warning">{t(!access || cart.otherPayment ? "pos.finishOtherTab" : "pos.blockedPayment")}</p>}
-          {confirmed && !failed && <p role="status" className="text-sm font-medium">{t(offline ? "pos.cardHeldOffline" : "pos.cardPending")} <bdi>{terminal.terminalReference}</bdi></p>}
-          {failed && <p role="alert" className="text-sm text-destructive">{t(failed === "storage" ? "pos.storageFailed" : "pos.checkPayment")}</p>}
+          {confirmed && <p role="status" className="font-medium">
+            {retryRead || failed || !exclusive
+              ? (locale === "ar" ? "لا تمرّر البطاقة مرة ثانية." : "Do not run the card again.")
+              : t(offline ? "pos.cardHeldOffline" : "pos.cardPending")} <bdi>{terminal.terminalReference}</bdi>
+          </p>}
+          {failed && !retryRead && <p role="alert" className="text-sm text-destructive">{t(failed === "storage" ? "pos.storageFailed" : "pos.checkPayment")}</p>}
           {cart.remainingDue > 0 && <fieldset disabled={!acceptTender || !exclusive || confirmed} className="min-w-0 space-y-4">
             <div role="group" aria-label={t("pos.split.method")} className="grid grid-cols-2 gap-2">
               {cart.enabled.map(key => {
@@ -151,6 +162,8 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
         </div>
         <DialogFooter className="flex-row flex-wrap [&>button]:w-auto [&>button]:max-w-full [&>button]:whitespace-normal max-sm:[&>button]:grow">
           {!confirmed && <Button variant="outline" onClick={close}>{t("common.close")}</Button>}
+          {/* Refresh the existing journals only. Keep the lock and terminal proof until explicit recording. */}
+          {retryRead && <Button type="button" onClick={retryRead}>{t("common.retry")}</Button>}
           {offline && confirmed && <Button variant="outline" disabled={!exclusive} onClick={() => savePayment()}>{t("pos.reviewTicket")}</Button>}
           {linking ? <Button disabled={!selected || !exclusive || !acceptTender} onClick={() => {
             if (!selected) return;

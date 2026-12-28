@@ -230,7 +230,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   return (
     <section className="till-products flex flex-col min-w-0 min-h-0 gap-2">
       <div className="till-search flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 basis-60">
+        <div className="relative min-w-0 flex-1 basis-60">
           <Input data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
             onKeyDown={event => {
               if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;

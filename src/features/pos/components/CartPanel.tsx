@@ -246,7 +246,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           </>}
         </div>
         {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
-        {cashReturn.retryRead && cashAction !== "confirm" && <Button variant="outline" className="min-h-11" onClick={cashReturn.retryRead}>
+        {cashReturn.retryRead && cashAction !== "confirm" && dialog !== "payment" && <Button variant="outline" className="min-h-11" onClick={cashReturn.retryRead}>
           {t("common.retry")}
         </Button>}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
@@ -297,7 +297,8 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
         </div>
       </div>
 
-      {dialog === "payment" && <PaymentDialog cardApproval={cardApproval} cart={cart} acceptTender={takePayment && !busy} close={close} />}
+      {dialog === "payment" && <PaymentDialog cardApproval={cardApproval} cart={cart} acceptTender={takePayment && !busy}
+        retryRead={cashReturn.retryRead} close={close} />}
       {dialog === "discount" && <DiscountDialog open title={targetName ? t("pos.discount") + " · " + targetName : t("pos.discount")}
         current={key ? target?.discount : cart.orderDiscount} maximumFixed={target ? lineTotal(target) : cart.lines.reduce((sum, line) => sum + cents(lineNetTotal(line)), 0) / 100}
         onClose={close} onApply={value => {

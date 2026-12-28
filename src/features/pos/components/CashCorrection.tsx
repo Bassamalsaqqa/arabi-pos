@@ -59,7 +59,7 @@ export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, st
       setDecision(undefined);
       setAmount("");
     }}>
-      <AlertDialogContent className="max-h-[96dvh] overflow-y-auto p-4"
+      <AlertDialogContent className="till-correction max-h-[96dvh] overflow-y-auto p-4"
         onCloseAutoFocus={event => {
           if (trigger.current?.isConnected) {
             event.preventDefault();
