@@ -95,7 +95,8 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
   const disabled = unitConflict || !data || !!sameName || (reviewed && !Object.keys(patch).length) || invalidPhoto;
   const { submit, error, errorKey, pending, resetError } = useCatalogSave(async () => {
     if (!reviewed) return api.products.create(data!);
-    const unitSensitive = "cost" in patch || "lowStockThreshold" in patch || "trackStock" in patch || "unit" in patch;
+    const unitSensitive = "unit" in patch || "price" in patch || "cost" in patch
+      || "lowStockThreshold" in patch || "trackStock" in patch;
     const request = {
       ...patch,
       ...(unitSensitive && { expectedSaleUnit: initial.unit }),

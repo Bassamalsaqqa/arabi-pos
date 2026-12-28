@@ -104,12 +104,12 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     expect(update).toHaveBeenCalledWith("tea", { lowStockThreshold: 0, expectedSaleUnit: "piece" });
   });
 
-  it("guards a tracking-only edit with the opened sale unit", async () => {
+  it("resumes tracking with the default threshold and opened sale unit", async () => {
     const { update, onChanged } = imported();
     fireEvent.click(screen.getByRole("switch", { name: ar ? "تتبع المخزون" : "Track stock" }));
     fireEvent.click(save());
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(update).toHaveBeenCalledWith("tea", { trackStock: true, expectedSaleUnit: "kg" });
+    expect(update).toHaveBeenCalledWith("tea", { trackStock: true, lowStockThreshold: 0, expectedSaleUnit: "kg" });
   });
 
   it("re-sends a deliberate unchanged threshold with the tracked unit change", async () => {
@@ -175,7 +175,7 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     expect(cost()).toHaveValue(refresh ? "0.35" : "0.67");
     fireEvent.click(save());
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(update).toHaveBeenLastCalledWith("tea", { price: 9 });
+    expect(update).toHaveBeenLastCalledWith("tea", { price: 9, expectedSaleUnit: "kg" });
   });
 
   it("holds the opening basis across rerenders and requires fresh review after each shipment", async () => {
@@ -229,7 +229,7 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     expect(price()).toHaveValue("10");
     fireEvent.click(save());
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(update).toHaveBeenLastCalledWith("tea", { price: 10 });
+    expect(update).toHaveBeenLastCalledWith("tea", { price: 10, expectedSaleUnit: "piece" });
     expect(products[0]).toMatchObject({ price: 10, costBasis: latest });
   });
 
@@ -240,7 +240,7 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     enter(price(), "10");
     fireEvent.click(save());
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(update).toHaveBeenCalledWith("tea", { price: 10 });
+    expect(update).toHaveBeenCalledWith("tea", { price: 10, expectedSaleUnit: "piece" });
     expect(products[0].cost).toBe(4);
   });
 

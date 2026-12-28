@@ -63,11 +63,12 @@ export function productChanges(before: ProductData, after: ProductData): Partial
   const changes = Object.fromEntries((Object.keys(after) as (keyof ProductData)[])
     .filter(key => key !== "stockQty" && after[key] !== before[key])
     .map(key => [key, after[key]]));
-  // The stored threshold may be hidden while tracking is off. Never carry it into another unit.
-  if (before.unit !== after.unit) {
+  const unitChanged = before.unit !== after.unit;
+  // Tracking off masks the stored threshold as zero. Send the reviewed value even when it's zero.
+  if (unitChanged || (!before.trackStock && after.trackStock)) {
     changes.lowStockThreshold = after.lowStockThreshold;
-    // The same rounded cents in a new unit still replace the old purchase ratio.
-    if (before.costBasis) changes.cost = after.cost;
   }
+  // The same rounded cents in a new unit still replace the old purchase ratio.
+  if (unitChanged && before.costBasis) changes.cost = after.cost;
   return changes;
 }
