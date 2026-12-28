@@ -1,5 +1,57 @@
 import { expect, test } from "@playwright/test";
-import { prepare } from "./till";
+import { pause, prepare } from "./till";
+
+test("a delayed miss preserves newer search text and focus through twenty queued scans", async ({ page, request }) => {
+  const { post, product, stats } = await prepare(request, page);
+  const items = [["Black tea", "000017"], ["Green tea", "000023"]] as const;
+  for (const [name, barcode] of items) {
+    await post("/products", { name, barcode, price: 2, cost: 1, unit: "piece", productType: "retail_item",
+      modifierGroupIds: [], active: true, trackStock: true, stockQty: 10, lowStockThreshold: 1, categoryId: product.categoryId });
+  }
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^Green tea/ })).toBeEnabled();
+  const search = page.locator(".till-products [data-barcode]");
+  const cash = page.locator("#cash-received");
+  const pending = pause();
+  const lookup = "**/products/find-by-code?matches=1&code=000099";
+  await page.route(lookup, async route => {
+    await pending.gate;
+    await route.continue();
+  });
+  try {
+    const started = page.waitForRequest(lookup);
+    await search.fill("000099");
+    await search.press("Enter");
+    await started;
+    await expect(cash).toBeDisabled();
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press("F9");
+      await page.keyboard.type(items[i % 2][1]);
+      await page.keyboard.press("Enter");
+    }
+    await page.keyboard.type("Still");
+    await expect(search).toHaveValue("Still");
+    await expect(page.locator(".till-lines article")).toHaveCount(1);
+  } finally {
+    pending.release();
+  }
+  await expect(page.getByText("No product found for that barcode/code", { exact: true })).toBeVisible();
+  await expect(cash).toBeEnabled();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Still");
+  const lines = page.locator(".till-lines article");
+  await expect(lines).toHaveCount(3);
+  await expect(lines).toContainText(["Still water", "Black tea", "Green tea"]);
+  await expect(page.locator(".till-amounts")).toContainText("43.00");
+  await page.reload();
+  await expect(cash).toBeEnabled();
+  const saved = await page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find(name => name.endsWith(".counter.draft"))!;
+    return JSON.parse(sessionStorage.getItem(key)!).lines;
+  });
+  expect(saved).toMatchObject([{ quantity: 1 }, ...items.map(([, code]) => ({ quantity: 10, scannedCodes: [code] }))]);
+  expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+});
 
 test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({ page, request }) => {
   const { stats } = await prepare(request, page);
