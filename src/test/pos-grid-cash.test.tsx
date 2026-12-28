@@ -1,11 +1,13 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import * as network from "@/app/NetworkStatusProvider";
 import { TopBarSlotProvider } from "@/app/TopBarSlot";
+import { useScannerGuard } from "@/hooks/useScannerGuard";
+import { addProductLine } from "@/features/pos/utils/cart";
 import PosPage from "@/features/pos/PosPage";
 import * as i18n from "@/i18n/I18nProvider";
 import { dictionaries } from "@/i18n/dictionaries";
@@ -171,6 +173,107 @@ it.each([["en", "0.00"], ["ar", "١٠٫٠٠١"]] as const)(
     expect(unsettledTicket(scope)).toBe(false);
   },
 );
+
+// jsdom does not insert printable characters on keydown. Use the native setter
+// so each character also goes through React's controlled input and real storage.
+function typeScan(field: HTMLInputElement, digits: string, pauseAfter = -1) {
+  React.act(() => { field.focus(); field.select(); });
+  let time = 0;
+  function key(key: string) {
+    const event = createEvent.keyDown(field, { key, code: key.length === 1 ? "Digit" + key : key });
+    Object.defineProperty(event, "timeStamp", { value: time += 5 });
+    return fireEvent(field, event);
+  }
+  for (const [i, digit] of [...digits].entries()) {
+    if (i === pauseAfter) time += 120;
+    if (key(digit)) {
+      field.setRangeText(digit, field.selectionStart!, field.selectionEnd!, "end");
+      fireEvent.input(field);
+    }
+  }
+  return key;
+}
+
+it.each([
+  ["", undefined, false], ["0.00", undefined, false], ["10.009", undefined, false],
+  ["10.00", undefined, false], ["", "10.00", false], ["0", "10.00", true],
+  ["", undefined, true],
+] as const)("rolls a wrong-field scan back to %j with previous cash %j and split %s", async (cashText, priorCashText, split) => {
+  const payments = split ? [{ method: "cash" as const, amount: 2, tenderedAmount: 2, changeAmount: 0 }] : [];
+  const product = { ...products[0], barcode: "000003" };
+  vi.spyOn(api.products, "list").mockResolvedValue([product]);
+  saveDraft(scope, {
+    commandId: "sale", ticketId: "ticket", cashSessionId: "shift", paymentMethod: "cash", payments,
+    cashText, priorCashText, cashReceived: 0, changeDue: 0,
+    lines: addProductLine([], product),
+  }, undefined, true);
+  const scanner = renderHook(useScannerGuard);
+  const { container } = openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const journal = unsettledTicket(scope);
+  const key = typeScan(field, "000003", split ? 3 : -1);
+  expect(loadDraft(scope)?.cashText).toBe("000003");
+  expect(key(split ? "Tab" : "Enter")).toBe(false);
+  expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
+  expect(field).toHaveValue(cashText);
+  const restored = loadDraft(scope)!;
+  expect(restored.cashText).toBe(cashText);
+  expect(restored.priorCashText).toBe(priorCashText);
+  expect(restored.payments).toEqual(payments);
+  expect(unsettledTicket(scope)).toBe(journal);
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+  if (!journal && !cashText) {
+    expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
+    fireEvent.keyDown(field, { key: "F2" });
+    const search = container.querySelector<HTMLInputElement>("[data-barcode]")!;
+    await waitFor(() => expect(search).toHaveFocus());
+    fireEvent.change(search, { target: { value: "000003" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect(loadDraft(scope)?.lines[0].quantity).toBe(2));
+  } else if (cashText === "10.00") {
+    fireEvent.change(field, { target: { value: "" } });
+    expect(loadDraft(scope)?.priorCashText).toBe("10.00");
+    expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  }
+});
+
+it("retries the original correction when saving a wrong-field scan rollback fails", async () => {
+  restoreCash();
+  vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+  renderHook(useScannerGuard);
+  const { container } = openTill("ar");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.ar["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  fireEvent.change(field, { target: { value: "" } });
+  const key = typeScan(field, "١٢٣٤٥٦");
+  const before = localStorage.getItem(acceptedKey(scope));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+  expect(key("Enter")).toBe(false);
+  expect(field).toHaveValue("");
+  expect(field).toBeDisabled();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(before);
+  expect(screen.getByText(dictionaries.ar["pos.keepCashOpen"])).toBeVisible();
+  fireEvent.click(screen.getByText(dictionaries.ar["common.retry"]));
+  expect(loadDraft(scope)).toMatchObject({ cashText: "", priorCashText: "10.00" });
+  expectNoCashReturn("ar");
+});
+
+it("does not roll back a replacement paste after rapid cash digits", async () => {
+  restoreCash();
+  vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+  renderHook(useScannerGuard);
+  openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const key = typeScan(field, "12345");
+  fireEvent.paste(field);
+  fireEvent.input(field, { target: { value: "12.50" }, inputType: "insertFromPaste" });
+  expect(key("Tab")).toBe(true);
+  expect(loadDraft(scope)?.cashText).toBe("12.50");
+  expect(field).toHaveValue("12.50");
+});
 
 it("protects the first positive cent after a zero prefix and restores it on a new tab", async () => {
   const labels = dictionaries.ar;

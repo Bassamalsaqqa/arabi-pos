@@ -227,7 +227,10 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             </label>
             <AmountInput id="cash-received" className="h-12 text-xl font-semibold" value={unsavedCash ?? cart.cashText} placeholder="0.00"
               disabled={!takeCash} onValueChange={setCash} onFocus={event => event.target.select()}
-              onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
+              onKeyDown={event => {
+                if (event.key === "Enter") event.preventDefault();
+                else cart.rememberCashEntry(event.nativeEvent);
+              }} />
             <NumericKeypad disabled={!takeCash} value={cart.cashText} onChange={setCash} triggerClassName="size-11" />
           </div>
           {cashAction === "return" &&

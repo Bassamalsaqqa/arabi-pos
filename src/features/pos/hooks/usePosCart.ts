@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useScanRollback } from "@/hooks/useScannerGuard";
 import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product, StoreSettings } from "@/types";
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
@@ -232,6 +233,12 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       return "storage" as const;
     }
   };
+  const rememberCashEntry = useScanRollback(draft, original => {
+    // Cash keystrokes replace the command, but never the ticket, lines or split.
+    if (failedCash || accountBlocked || ticketIdentity(original) !== ticketIdentity(draft)
+      || original.lines !== lines || original.payments !== payments) return;
+    prepareCash({ kind: "entry", cashText: original.cashText, priorCashText: original.priorCashText })?.save();
+  });
   const addSplitPayment = (payment: PendingPayment, checkpoint = false, selected?: Customer | null) => {
     const recordingCard = payment.method === "card" && payment.terminalConfirmed && !checkpoint;
     if (accountBlocked && !recordingCard) return false;
@@ -291,7 +298,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     addProduct: (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, code?: string, choseProduct = false) => editLines(current => addProductLine(current, product, modifiers, quantity, code, choseProduct)),
     updateQuantity: (key: string, delta: number) => editLines(current => updateLineQuantity(current, key, delta)),
     setQuantity: (key: string, quantity: number) => editLines(current => current.map(line => line.key === key ? { ...line, quantity } : line)),
-    removeLine, clearCart: reset, restoreSnapshot,
+    rememberCashEntry, removeLine, clearCart: reset, restoreSnapshot,
     acceptPrices: (reviewed: CartLine[]) => editLines(() => reviewed),
     undo: previous && !locked && !paidCash ? () => { if (canEdit()) { setDraft(previous); setPrevious(undefined); } } : undefined,
     applyOrderDiscount: (value?: DiscountInput) => {
