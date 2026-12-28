@@ -5,15 +5,17 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ReceiptActions } from "@/features/orders/components/ReceiptActions";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
+import { authTokens } from "@/services/authTokens";
 import { ApiError } from "@/services/http";
 import { readTender, tenderSnapshot } from "@/services/savedTender";
 import { ticketScope } from "@/services/ticketStorage";
 import type { Order, RefundQuote } from "@/types";
 
 const abilities = vi.hoisted(() => [] as string[]);
+const requireSessionCheck = vi.hoisted(() => vi.fn());
 vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote" } }));
 vi.mock("@/app/StoreProvider", () => ({ useCurrency: () => "ILS", useStore: () => ({}) }));
-vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ selectedStore: { id: "s" }, user: { id: "c" }, abilities }) }));
+vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ selectedStore: { id: "s" }, user: { id: "c" }, abilities, requireSessionCheck }) }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
 vi.mock("@/services/tenderLock", () => ({ openTender: (_scope: string, _id: string, ready: (value: boolean) => void) => ready(true) }));
 vi.mock("@/services/api", () => ({ api: {
@@ -56,6 +58,7 @@ async function approve(kind: "refund" | "void" = "refund") {
 }
 
 beforeEach(() => {
+  authTokens.set("merchant", "cashier-login");
   vi.stubGlobal("React", React);
   localStorage.setItem("pos.locale", "en");
   orders.getById.mockResolvedValue(order);
@@ -64,6 +67,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  expect(requireSessionCheck).not.toHaveBeenCalled();
   abilities.length = 0;
   vi.resetAllMocks();
   vi.unstubAllGlobals();
