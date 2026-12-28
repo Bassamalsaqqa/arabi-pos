@@ -46,8 +46,18 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
     };
   }, [dir]);
 
+  const hasArrows = edges.before || edges.after;
+  const initializedDirection = useRef<typeof dir | null>(null);
+  useLayoutEffect(() => {
+    // In RTL, WebKit can snap to the second item as the arrows mount.
+    // Keep the cashier's position when returning from the ticket or Pay.
+    if (!hasArrows || initializedDirection.current === dir) return;
+    initializedDirection.current = dir;
+    strip.current!.scrollLeft = 0;
+  }, [dir, hasArrows]);
+
   function arrow(forward: boolean) {
-    if (!edges.before && !edges.after) return null;
+    if (!hasArrows) return null;
     const label = forward ? (locale === "ar" ? "الأقسام التالية" : "Next categories")
       : (locale === "ar" ? "الأقسام السابقة" : "Previous categories");
     const Icon = forward ? ChevronRight : ChevronLeft;
