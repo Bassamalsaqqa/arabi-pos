@@ -98,30 +98,31 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
   </label>;
   const whole = !measuredUnit(draft.unit) && [draft.opening, draft.threshold].some(raw => raw && Number(raw) % 1 !== 0);
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden" aria-busy={pending}>
+    <DialogContent className="max-w-2xl gap-3 [@media(min-height:32rem)]:grid-rows-[auto_minmax(0,1fr)_auto] [@media(min-height:32rem)]:overflow-hidden" aria-busy={pending}>
       <DialogHeader>
         <DialogTitle>{copyFrom ? <>{t("products.duplicate")} · <bdi>{catalogName(copyFrom, locale)}</bdi></>
           : t(product ? "common.edit" : "products.add")}</DialogTitle>
         {copyFrom && <p className="text-sm text-muted-foreground">{t("catalog.copyDraft")}</p>}
       </DialogHeader>
-      <div className="scroll-soft min-h-0 overflow-y-auto p-1">
+      <div className="scroll-soft min-w-0 p-1 [@media(min-height:32rem)]:overflow-y-auto">
         <fieldset className="min-w-0 space-y-3" disabled={pending}>
-          <label className={field}>{t("common.name")}
-            <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
           <div className={grid}>
+            <label className={field}>{t("common.name")}
+              <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
             <div className={field}><label htmlFor="product-price">{t("common.price")}</label>
               <AmountInput id="product-price" value={draft.price} onValueChange={v => change("price", v)} placeholder="0.00" /></div>
             <label className={field}>{t("products.barcode")}
               <Input data-barcode="" dir="ltr" autoComplete="off" maxLength={80} {...bind("barcode")} /></label>
+            {category}
           </div>
           {sameName && <p role="alert" className="text-sm text-destructive">{t("catalog.copyCode")}</p>}
-          <div className="border-y py-1">
+          <div className="rounded-xl bg-muted/50 px-3 py-1">
             <label className={toggle}>{t("products.trackStock")}
               <Switch checked={draft.trackStock} disabled={!!product?.trackStock && !!product.stockQty} onCheckedChange={v => change("trackStock", v)} /></label>
             {!!product?.stockQty && <p className="pb-2 text-sm text-muted-foreground">{product.trackStock ? t("catalog.trackingLock") :
               <>{t("catalog.trackingResume")} · <bdi>{formatQuantity(product.stockQty, product.unit, locale)}</bdi></>}</p>}
             {draft.trackStock && <div className="space-y-2 pb-3 pt-1">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3 [overflow-wrap:anywhere]">
                 {unit}
                 {product ? <div className={field}>{t("products.stock.current")}
                   <bdi className="py-2 text-lg">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> :
@@ -132,7 +133,6 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
                   <AmountInput quantity id="product-threshold" value={draft.threshold} placeholder="0" onValueChange={v => change("threshold", v)} /></div>
               </div>
               {whole && <p role="alert" className="text-sm text-destructive">{t("catalog.whole")}</p>}
-              {category}
             </div>}
           </div>
           <details>
@@ -141,7 +141,7 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
               <label className={field}>{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
                 <Input dir="auto" maxLength={160} {...bind("secondary")} /></label>
               <label className={field}>{t("products.sku")}<Input dir="ltr" maxLength={80} {...bind("sku")} /></label>
-              {!draft.trackStock && <>{category}{unit}{cost}</>}
+              {!draft.trackStock && <>{unit}{cost}</>}
               <label className={field}>{t("products.type")}
                 <NativeSelect value={draft.productType} onChange={event => change("productType", event.target.value as ProductType)}>
                   {types.map(key => <option key={key} value={key}>{t(`products.type.${key}`)}</option>)}
@@ -150,15 +150,15 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
             <label className={toggle}>{t("products.soldOut")}
               <Switch checked={draft.soldOut} onCheckedChange={v => change("soldOut", v)} /></label>
           </details>
-          {groups.isError ? <QueryState query={groups} /> : !!groups.data?.length && <details className="border-t">
+          {groups.isError ? <QueryState query={groups} /> : !!groups.data?.length && <details>
             <summary className={disclosure}>{t("nav.modifiers")} · {draft.modifierGroupIds.length}</summary>
-            {groups.data.map(group => <label key={group.id} className="flex min-h-11 cursor-pointer items-center gap-3">
-              <input type="checkbox" className="size-5 accent-primary" checked={draft.modifierGroupIds.includes(group.id)}
+            {groups.data.map(group => <label key={group.id} className="flex min-h-11 cursor-pointer items-center gap-3 [overflow-wrap:anywhere]">
+              <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={draft.modifierGroupIds.includes(group.id)}
                 onChange={event => change("modifierGroupIds", event.target.checked ?
                   [...draft.modifierGroupIds, group.id] : draft.modifierGroupIds.filter(id => id !== group.id))} />
               <bdi>{catalogName(group, locale)}</bdi></label>)}
           </details>}
-          <details className="border-t">
+          <details>
             <summary className={disclosure}>{t("catalog.menu")}</summary>
             <div className={grid}>
               <label className={field + " sm:col-span-2"}>{t("common.imageUrl")}
@@ -176,7 +176,7 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
           </details>
         </fieldset>
       </div>
-      <div className="space-y-2 border-t pt-3">
+      <div className="space-y-2">
         {error && <p role="alert" className="text-sm text-destructive">{stale && refresh.isError ? t("catalog.costUnavailable") : error}</p>}
         {stale && <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
           {t(refresh.isPending ? "common.loading" : "catalog.reviewCost")}

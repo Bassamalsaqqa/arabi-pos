@@ -38,20 +38,20 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
   }, onSaved);
   const ready = action === "send" || (reason.trim() && (!discrepancy || quantity));
   return <Dialog open onOpenChange={open => { if (!open && !save.isPending) onCancel(); }}>
-    <DialogContent>
+    <DialogContent className="[overflow-wrap:anywhere]">
       <DialogHeader>
         <DialogTitle>{t(`transfer.${action}`)}</DialogTitle>
-        <DialogDescription>{branch(transfer, locale)} · <bdi>{transfer.transferNumber}</bdi></DialogDescription>
+        <DialogDescription><bdi>{branch(transfer, locale)}</bdi> · <bdi>{transfer.transferNumber}</bdi></DialogDescription>
       </DialogHeader>
       <fieldset disabled={save.locked} className="min-w-0 space-y-3 text-sm">
         {discrepancy && selected ? <>
-          {choices.length > 1 ? <label className="block">{t("transfer.product")}
+          {choices.length > 1 ? <label className="grid min-w-0 gap-1 font-medium">{t("transfer.product")}
             <NativeSelect value={id} onChange={e => { setId(e.target.value); setDraft(quantityDraft(choices.find(item => item.id === e.target.value)?.unit)); }}>
               {choices.map(item => <option value={item.id} key={item.id}>{stockLabel(itemName(item, locale), item)}</option>)}
             </NativeSelect>
           </label> : <bdi className="block font-semibold">{stockLabel(itemName(selected, locale), selected)}</bdi>}
           <TransferUnitCost unit={selected.unit} cost={selected.unitCostSnapshot} rounded={selected.costRounded} />
-          <label className="block">{t("transfer.decision")}
+          <label className="grid min-w-0 gap-1 font-medium">{t("transfer.decision")}
             <NativeSelect value={decision} onChange={e => setDecision(e.target.value as TransferDecision)}>
               {options.map(key => <option key={key} value={key}>{t(`transfer.${key}`)}</option>)}
             </NativeSelect>
@@ -62,7 +62,7 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
             label={t("common.quantity")} aria-label={measuredUnit(selected.unit) ? undefined : t("common.quantity")} aria-invalid={!!draft.text && !quantity} />
           {draft.text && !quantity && <p role="alert" className="text-destructive">{t("transfer.invalid")}</p>}
         </> : <p>{t(action === "send" ? "transfer.sendHint" : "transfer.cancelHint")}</p>}
-        {action !== "send" && <label className="block">{t("products.adjust.reason")}<Input maxLength={300} value={reason}
+        {action !== "send" && <label className="grid min-w-0 gap-1 font-medium">{t("products.adjust.reason")}<Input dir="auto" maxLength={300} value={reason}
           required onChange={e => setReason(e.target.value)} /></label>}
         {save.error && <p role="alert" className="text-destructive">{t(transferError(save.error))}</p>}
       </fieldset>

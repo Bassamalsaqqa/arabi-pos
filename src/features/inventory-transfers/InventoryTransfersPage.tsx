@@ -69,16 +69,16 @@ export default function InventoryTransfersPage() {
       <p className="mb-4 text-sm text-muted-foreground">{t("transfer.branches")}</p>}
     {(history.isPending || history.isError) && <QueryState query={history} />}
     {rows?.length === 0 ? <EmptyState title={t("transfer.empty")} icon={<ArrowLeftRight />} /> :
-      <ul className="surface-panel divide-y">
+      <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
         {rows?.map(row => <li key={row.id}>
-          <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-4 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[minmax(0,1fr)_auto_auto] md:gap-6"
+          <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-x-3 gap-y-1 rounded-xl p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:p-4 [@container(min-width:42rem)]:grid-cols-[minmax(0,1fr)_9rem_13rem] [@container(min-width:42rem)]:gap-4"
             onClick={() => select(row.id)}>
             <span className="min-w-0 [overflow-wrap:anywhere]">
               <span className="block font-semibold">{t(`transfer.${row.direction}`)} <bdi>{branch(row, locale)}</bdi></span>
               <bdi className="num text-sm text-muted-foreground">{row.transferNumber}</bdi>
             </span>
-            <Status value={row.status} />
-            <time className="col-span-full text-sm text-muted-foreground md:col-span-1" dateTime={row.createdAt}>
+            <span className="justify-self-end [@container(min-width:42rem)]:justify-self-start"><Status value={row.status} /></span>
+            <time className="col-span-full text-sm text-muted-foreground [@container(min-width:42rem)]:col-span-1 [@container(min-width:42rem)]:text-end" dateTime={row.createdAt}>
               {formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}
             </time>
           </button>
@@ -108,38 +108,38 @@ function TransferDetail({ transfer: latest, stores, onCancel, refresh, onSaved }
   const matched = transfer.items.every(item => item.destinationMatched);
   const date = (iso: string) => formatDateTime(iso, locale, store?.settings?.localization.timezone);
   return <>
-    <div className="mb-3 flex items-center justify-between gap-2">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <Button variant="ghost" onClick={onCancel}><ArrowRight className="ltr:rotate-180" />{t("nav.inventoryTransfers")}</Button>
       <Button size="icon" variant="ghost" aria-label={t("figures.refresh")} onClick={refresh}><RefreshCw /></Button>
     </div>
     <PageHeader title={t(`transfer.${transfer.direction}`) + " " + branch(transfer, locale)}
       subtitle={<><bdi>{transfer.transferNumber}</bdi> · <bdi dir={locale === "ar" ? "rtl" : "ltr"}>{date(transfer.sentAt ?? transfer.createdAt)}</bdi></>} divider={false} actions={<Status value={transfer.status} />} />
     {transfer.note && <p className="mb-3 [overflow-wrap:anywhere]"><bdi>{transfer.note}</bdi></p>}
-    <div className="mb-4 flex flex-wrap gap-2">
+    <div className="mb-4 flex flex-wrap gap-2 empty:hidden [&>button]:whitespace-normal">
       {draft && <>
         <Button disabled={!matched} onClick={() => setTask("send")}><Truck />{t("transfer.send")}</Button>
-        <Button variant="outline" onClick={() => setTask("edit")}>{t("common.edit")}</Button>
+        <Button variant="secondary" onClick={() => setTask("edit")}>{t("common.edit")}</Button>
         <Button variant="ghost" onClick={() => setTask("cancel")}>{t("transfer.cancel")}</Button>
       </>}
       {remaining && inbound && <Button onClick={() => setTask("receive")}><PackageCheck />{t("transfer.receive")}</Button>}
       {rejected && !inbound && <Button onClick={() => setTask("resolve")}>{t("transfer.resolve")}</Button>}
-      {remaining && <Button variant="outline" onClick={() => setTask("discrepancy")}>{t("transfer.discrepancy")}</Button>}
+      {remaining && <Button variant="secondary" onClick={() => setTask("discrepancy")}>{t("transfer.discrepancy")}</Button>}
       {rejected && <p className="w-full text-sm text-muted-foreground">{t("transfer.rejectedHint")}</p>}
     </div>
-    <ul className="surface-panel divide-y">{transfer.items.map(item => {
+    <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">{transfer.items.map(item => {
       const quantities = transfer.sentAt ? [
         ["transfer.dispatched", item.sentQuantity], ["transfer.received", item.receivedQuantity], ["transfer.sent", item.inTransitQuantity],
         ["transfer.rejected", item.rejectedQuantity], ["transfer.returned", item.returnedQuantity],
         ["transfer.missing", item.missingQuantity], ["transfer.damaged", item.damagedQuantity],
       ] as const : [["common.quantity", item.requestedQuantity]] as const;
-      return <li key={item.id} className="flex min-w-0 flex-wrap items-center gap-3 p-4">
-        <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+      return <li key={item.id} className="grid min-w-0 grid-cols-1 items-center gap-3 p-3 sm:p-4 [@container(min-width:38rem)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="min-w-0 [overflow-wrap:anywhere]">
           <bdi className="block font-semibold">{itemName(item, locale)}</bdi>
           <bdi className="text-sm text-muted-foreground">{stockCodes(item)}</bdi>
           <TransferUnitCost unit={item.unit} cost={item.unitCostSnapshot} rounded={item.costRounded} />
           {draft && !item.destinationMatched && <p className="max-w-prose text-sm text-destructive">{t("transfer.noMatch")}</p>}
         </div>
-        <dl className="flex flex-wrap gap-4 sm:gap-6">{quantities.map(([label, value], index) => (index < 3 || value > 0) &&
+        <dl className="grid grid-cols-3 gap-2 [overflow-wrap:anywhere] sm:gap-4 [&>div:only-child]:col-span-full [&>div:only-child]:text-end">{quantities.map(([label, value], index) => (index < 3 || value > 0) &&
           <div key={label}><dt className="text-sm text-muted-foreground">{t(label)}</dt>
             <dd className="num font-semibold"><bdi>{formatQuantity(value, item.unit, locale)}</bdi></dd>
           </div>)}</dl>
@@ -161,11 +161,11 @@ function TransferHistory({ transfer, date }: { transfer: InventoryTransfer; date
   if (!events.length) return null;
   const items = new Map(transfer.items.map(item => [item.id, item]));
   return <section className="mt-6">
-    <h2 className="font-semibold">{t("transfer.history")}</h2>
-    <ol className="divide-y">{events.map(event => <li className="space-y-1 py-3 text-sm [overflow-wrap:anywhere]" key={event.id}>
+    <h2 className="text-lg font-semibold">{t("transfer.history")}</h2>
+    <ol className="divide-y">{events.map(event => <li className="space-y-1 py-3 [overflow-wrap:anywhere]" key={event.id}>
       <div className="flex flex-wrap items-center justify-between gap-1">
         <span><strong>{event.label}</strong> · <bdi>{branch(transfer, locale, event.source)}</bdi></span>
-        <time className="text-muted-foreground" dateTime={event.at}>{date(event.at)}</time>
+        <time className="text-sm text-muted-foreground" dateTime={event.at}>{date(event.at)}</time>
       </div>
       {event.lines.map(line => {
         const item = items.get(line.itemId);

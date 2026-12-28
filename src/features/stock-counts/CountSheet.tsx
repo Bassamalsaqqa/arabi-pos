@@ -132,14 +132,14 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
         <Button size="icon" variant="ghost" disabled={busy} onClick={reload} aria-label={t("count.refresh")}><RefreshCw /></Button></div>
     </div>
     <PageHeader title={count.name} divider={false}
-      actions={next?.available && <Button variant="outline" disabled={busy} onClick={() => reveal(next.id, false)}>
+      actions={next?.available && <Button variant="secondary" className="whitespace-normal" disabled={busy} onClick={() => reveal(next.id, false)}>
         {edits.invalid ? (locale === "ar" ? "راجع الكمية" : "Check quantity")
           : (locale === "ar" ? "الصنف التالي للجرد" : "Next uncounted item")}
       </Button>}
       subtitle={t("count.progress", { done: count.items.length - missing, all: count.totalLines }) +
       " · " + t("count.onlyChanged") + " " + changedCount} />
     {count.notes && <p className="mb-3 text-muted-foreground [overflow-wrap:anywhere]">{count.notes}</p>}
-    {(editing || count.items.length > 5) && <div className="mb-3 grid min-w-0 gap-2 sm:grid-cols-[1fr_12rem]">
+    {(editing || count.items.length > 5) && <div className="mb-3 grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
       <div className="relative min-w-0">
         <ScanBarcode className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground" />
         <Input ref={scanner} className="ps-10 md:text-base" data-barcode="" disabled={busy} value={search} autoComplete="off"
@@ -159,7 +159,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
       </NativeSelect>
     </div>}
     {editing && <p className="mb-3 text-sm text-muted-foreground">{t("count.scanHint")}</p>}
-    <ul className="surface-panel divide-y">
+    <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
       {rows.slice(0, limit).map(({ item }) => <CountRow key={item.id} row={item} draft={editing ? drafts[item.id] : undefined}
         busy={busy} status={count.status} onChange={edits.update} onRecount={recount} />)}
       {!rows.length && <li className="p-6 text-center text-muted-foreground">{t("catalog.none")}</li>}

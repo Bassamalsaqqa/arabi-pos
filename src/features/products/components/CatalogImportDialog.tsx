@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -101,7 +102,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
             : ar ? "حتى 1000 منتج في الملف. استخدم فئات موجودة في هذا الفرع." : "Up to 1,000 products per file. Use categories from this branch."}
         </DialogDescription>
       </DialogHeader>
-      <div className="min-h-0 space-y-4 overflow-y-auto p-1 scroll-soft">
+      <div className="scroll-soft min-h-0 space-y-3 overflow-y-auto p-1">
         {batch ? <PreviewRows preview={batch.preview} categories={categories} /> : <>
           <div className="flex flex-wrap items-end gap-2">
             <label className="min-w-0 flex-1 basis-56 text-sm font-semibold">
@@ -135,7 +136,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
                     <bdi className="font-medium">{header}</bdi>
                     <bdi className="mt-1 block truncate text-muted-foreground">{sheet.rows[0][index] || "—"}</bdi>
                   </span>
-                  <select className="min-h-11 rounded-lg border bg-background px-2" disabled={pending}
+                  <NativeSelect disabled={pending}
                     aria-label={header} value={sheet.mapping[index]} onChange={event => {
                       const mapping: Mapping = [...sheet.mapping];
                       mapping[index] = event.target.value as Mapping[number];
@@ -144,14 +145,14 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
                     }}>
                     <option value="">{ar ? "تجاهل" : "Skip"}</option>
                     {fields.map(f => <option key={f} value={f}>{catalogColumns[f][ar ? 0 : 1]}</option>)}
-                  </select>
+                  </NativeSelect>
                 </label>
               ))}
             </div>
           </>}
         </>}
       </div>
-      <div className="space-y-2 border-t pt-3">
+      <div className="space-y-2">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={() => { if (batch) { setBatch(undefined); setError(""); } else onClose(); }}>

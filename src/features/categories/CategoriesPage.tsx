@@ -32,7 +32,7 @@ export default function CategoriesPage() {
       actions={<Button size="lg" disabled={!query.data} onClick={() => setEdit("add")}><Plus />{t("categories.add")}</Button>} />
     {(query.isPending || query.isError) && <QueryState query={query} />}
     {query.data && !categories.length && <EmptyState title={t("categories.first")} />}
-    {!!categories.length && <ul className="surface-panel divide-y">
+    {!!categories.length && <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,25rem),1fr))] gap-2 sm:gap-3">
       {categories.map(category => <CategoryRow key={category.id} category={category} onRestore={changed}
         onEdit={() => setEdit(category)} onArchive={() => setArchive(category)} />)}
     </ul>}
@@ -48,8 +48,8 @@ function CategoryRow({ category, onEdit, onArchive, onRestore }: {
   const { t, locale } = useI18n();
   const name = catalogName(category, locale);
   const restore = useCatalogSave(() => api.categories.update(category.id, { active: true }), onRestore);
-  return <li className="flex flex-wrap items-center gap-1 p-2 sm:gap-3 sm:px-4">
-    <button className="group flex min-h-12 min-w-0 flex-1 basis-32 items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring sm:gap-4"
+  return <li className="flex min-w-0 flex-wrap items-center gap-1 rounded-xl bg-card p-3 focus-within:bg-primary-soft hover:bg-primary-soft sm:gap-3 sm:px-4">
+    <button className="group flex min-h-12 min-w-0 flex-1 basis-28 items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring sm:gap-4"
       onClick={onEdit}>
       <span className="sr-only">{t("common.edit")} </span>
       <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: categoryColor(category.color) }} />
@@ -64,7 +64,7 @@ function CategoryRow({ category, onEdit, onArchive, onRestore }: {
     {category.active ?
       <Button size="sm" variant="ghost" className="ms-auto text-muted-foreground" aria-label={t("products.archive") + " " + name} onClick={onArchive}>
         <Archive aria-hidden />{t("products.archive")}</Button> :
-      <Button size="sm" variant="outline" className="ms-auto" disabled={restore.pending} aria-label={t("products.restore") + " " + name} onClick={() => restore.submit()}>
+      <Button size="sm" variant="secondary" className="ms-auto" disabled={restore.pending} aria-label={t("products.restore") + " " + name} onClick={() => restore.submit()}>
         <ArchiveRestore />{t("products.restore")}</Button>}
     {restore.error && <p role="alert" className="w-full text-sm text-destructive">{restore.error}</p>}
   </li>;
@@ -108,10 +108,13 @@ function CategoryDialog({ initial, position, onClose, onChanged }: Actions & { i
     <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
       <DialogHeader><DialogTitle>{t(initial ? "common.edit" : "categories.add")}</DialogTitle></DialogHeader>
       <div className="min-h-0 overflow-y-auto p-1">
-        <fieldset disabled={pending} className="grid min-w-0 gap-3 text-sm font-medium">
+        <fieldset disabled={pending} className="grid min-w-0 gap-3 text-sm font-medium sm:grid-cols-[minmax(0,1fr)_8rem]">
           <label className="grid gap-1">{t("common.name")}
             <Input autoFocus dir="auto" maxLength={120} value={name.primary} onChange={event => setName({ ...name, primary: event.target.value })} /></label>
-          <fieldset><legend>{t("common.color")}</legend>
+          <label className="grid min-w-0 gap-1">{t("categories.order")}
+            <Input dir="ltr" inputMode="numeric" maxLength={9} value={sort} onChange={event => setSort(toWesternDigits(event.target.value))} /></label>
+          <p className="col-span-full text-muted-foreground">{t("categories.hint")}</p>
+          <fieldset className="col-span-full min-w-0"><legend>{t("common.color")}</legend>
             <div className="flex flex-wrap">
               {choices.map((value, index) => <button key={value} className="grid size-11 place-items-center rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={t("common.color") + " " + (index + 1)} aria-pressed={color === value} onClick={() => setColor(value)}>
@@ -120,10 +123,7 @@ function CategoryDialog({ initial, position, onClose, onChanged }: Actions & { i
                 </span></button>)}
             </div>
           </fieldset>
-          <label className="grid gap-1">{t("categories.order")}
-            <Input dir="ltr" inputMode="numeric" maxLength={9} value={sort} onChange={event => setSort(toWesternDigits(event.target.value))} /></label>
-          <p className="text-muted-foreground">{t("categories.hint")}</p>
-          <details className="border-t">
+          <details className="col-span-full">
             <summary className="cursor-pointer py-3 text-base font-semibold">{t("catalog.other")}</summary>
             <label className="grid gap-1">{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
               <Input maxLength={120} dir="auto" value={name.secondary} onChange={event => setName({ ...name, secondary: event.target.value })} /></label>

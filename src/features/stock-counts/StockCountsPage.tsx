@@ -53,14 +53,14 @@ export default function StockCountsPage() {
       <Button size="lg" onClick={() => setAdding(true)}><Plus />{t("count.new")}</Button>} />
     {(history.isPending || history.isError) && <QueryState query={history} />}
     {rows?.length === 0 ? <EmptyState title={t(adjust ? "count.empty" : "count.none")} icon={<ClipboardList />} /> :
-      <ul className="surface-panel divide-y">
+      <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
         {rows?.map(count => <li key={count.id}>
-          <button className="grid w-full min-w-0 grid-cols-[1fr_auto] items-center gap-2 p-4 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[1fr_auto_auto_auto] sm:gap-5"
+          <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-x-3 gap-y-1 rounded-xl p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:p-4 [@container(min-width:42rem)]:grid-cols-[minmax(0,1fr)_8rem_12rem_7rem] [@container(min-width:42rem)]:gap-4"
             onClick={() => select(count.id)}>
             <bdi className="font-semibold [overflow-wrap:anywhere]">{count.name}</bdi>
-            <CountStatus status={count.status} />
+            <span className="justify-self-end [@container(min-width:42rem)]:justify-self-start"><CountStatus status={count.status} /></span>
             <time className="text-sm text-muted-foreground" dateTime={count.createdAt}>{formatDateTime(count.createdAt, locale, store?.settings?.localization.timezone)}</time>
-            <bdi className="text-end text-sm tabular-nums">{count.countedLines} / {count.totalLines}</bdi>
+            <bdi dir="ltr" className="justify-self-end font-semibold tabular-nums">{count.countedLines} / {count.totalLines}</bdi>
           </button>
         </li>)}
       </ul>}

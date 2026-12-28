@@ -74,7 +74,7 @@ export function BulkDialog({ selected, onClose, onChanged }: {
       throw reason;
     }
   }, onChanged);
-  const columns = "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 py-3 text-sm [overflow-wrap:anywhere]";
+  const columns = "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 py-3 text-sm tabular-nums [overflow-wrap:anywhere] sm:text-base [&>:last-child]:text-end";
   return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
     <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" aria-busy={pending}>
       <DialogHeader><DialogTitle>{t("products.bulk")} · {products.length}</DialogTitle></DialogHeader>
@@ -97,7 +97,7 @@ export function BulkDialog({ selected, onClose, onChanged }: {
           </div>}
         </fieldset>
         <div className="divide-y">
-          <div className={columns + " text-muted-foreground"}><span>{t("common.name")}</span>
+          <div className={columns + " font-medium text-muted-foreground"}><span>{t("common.name")}</span>
             <span>{t("catalog.before")}</span><span>{t("catalog.new")}</span></div>
           {preview.map(({ product, original, after }) => <div key={product.id} className={columns}>
             <bdi>{catalogName(product, locale)}</bdi>{original}

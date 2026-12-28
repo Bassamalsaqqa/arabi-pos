@@ -39,7 +39,7 @@ export function PreviewRows({ preview, categories }: { preview: CatalogImportPre
   const [limit, setLimit] = useState(50);
   const rows = onlyErrors ? preview.rows.filter(row => row.errors.length) : preview.rows;
   return <>
-    <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2 rounded-xl bg-muted/60 p-3 font-medium tabular-nums">
       <span>{t("products.import.create")} <b>{preview.summary.create}</b></span>
       <span>{t("products.import.update")} <b>{preview.summary.update}</b></span>
       <span className={preview.summary.invalid ? "text-destructive" : ""}>{t("products.import.invalidRows")} <b>{preview.summary.invalid}</b></span>
@@ -59,7 +59,7 @@ export function PreviewRows({ preview, categories }: { preview: CatalogImportPre
           <p className="text-muted-foreground">
             {category && catalogName(category, locale)} <bdi>{[data.sku, data.barcode].filter(Boolean).join(" · ")}</bdi>
           </p>
-          <div className="flex flex-wrap gap-x-5 gap-y-1">
+          <div className="flex flex-wrap gap-x-5 gap-y-1 tabular-nums">
             {(["price", "cost"] as const).map(key => {
               if (data[key] == null) return null;
               if (key === "cost" && previous?.costBasis) {

@@ -77,15 +77,15 @@ export default function PurchaseOrdersPage() {
     } />
     {(history.isPending || history.isError) && <QueryState query={history} />}
     {rows?.length === 0 ? <EmptyState title={t("purchase.empty")} icon={<PackageCheck />} /> :
-      <ul className="surface-panel divide-y">
+      <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
         {rows?.map(row => <li key={row.id}>
-          <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-4 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[minmax(0,1fr)_auto_auto_auto] md:gap-6"
+          <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-x-3 gap-y-1 rounded-xl p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:p-4 [@container(min-width:42rem)]:grid-cols-[minmax(0,1fr)_8rem_12rem_9rem] [@container(min-width:42rem)]:gap-4"
             onClick={() => select(row.id)}>
             <span className="min-w-0 [overflow-wrap:anywhere]"><bdi className="block font-semibold">{row.supplierName}</bdi>
               <bdi className="num text-sm text-muted-foreground">{row.orderNumber}</bdi>
               <PendingNotice id={row.id} />
             </span>
-            <Status value={row.status} />
+            <span className="justify-self-end [@container(min-width:42rem)]:justify-self-start"><Status value={row.status} /></span>
             <time className="text-sm text-muted-foreground" dateTime={row.createdAt}>{formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}</time>
             <span className="text-end"><span className="block text-sm text-muted-foreground">{t("purchase.estimate")}</span>
               <bdi className="num font-semibold">{money(row.estimatedTotal)}</bdi></span>
@@ -168,10 +168,10 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh }: PurchaseE
       <div className="flex items-center gap-1"><Status value={order.status} />
         <Button size="icon" variant="ghost" disabled={post.isPending} onClick={refresh} aria-label={t("drawer.refresh")}><RefreshCw /></Button></div>
     </div>
-    <PageHeader title={order.supplierName} subtitle={order.orderNumber + (order.expectedDate ? " · " + t("purchase.expect") + " " + formatDate(order.expectedDate, locale) : "")}
+    <PageHeader divider={false} title={order.supplierName} subtitle={order.orderNumber + (order.expectedDate ? " · " + t("purchase.expect") + " " + formatDate(order.expectedDate, locale) : "")}
       actions={<>
         {draft && <Button disabled={post.isPending} onClick={() => post.mutate("send")}>{t("purchase.send")}</Button>}
-        {draft && <Button variant="outline" disabled={post.isPending} onClick={() => setTask("draft")}>{t("common.edit")}</Button>}
+        {draft && <Button variant="secondary" disabled={post.isPending} onClick={() => setTask("draft")}>{t("common.edit")}</Button>}
         {open && <Button onClick={() => setTask({ action: "receive" })}><PackageCheck />{t("purchase.receive")}</Button>}
         {(draft || open) && <Button variant="ghost" disabled={post.isPending}
           onClick={() => { post.reset(); setTask(order.status === "partial" ? "close" : "cancel"); }}>
@@ -183,11 +183,11 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh }: PurchaseE
     {typeof task === "object" && task.action === "pay" && task.receipt.bill && <BillPayment
       bill={{ id: task.receipt.bill.id, supplierId: order.supplierId, supplierName: order.supplierName, invoiceNumber: task.receipt.supplierInvoiceNumber }} onClose={done} />}
     {(task === "close" || task === "cancel") && <Dialog open onOpenChange={open => !open && !post.isPending && done()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md [overflow-wrap:anywhere]">
         <DialogHeader><DialogTitle>{t(closing ? "purchase.close" : "purchase.cancel")}</DialogTitle>
-          <DialogDescription>{order.supplierName} · {order.orderNumber}<br />{t(closing ? "purchase.closeNote" : "purchase.cancelNote")}</DialogDescription>
+          <DialogDescription><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi><br />{t(closing ? "purchase.closeNote" : "purchase.cancelNote")}</DialogDescription>
         </DialogHeader>
-        <label>{t("products.adjust.reason")}<Input required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} /></label>
+        <label className="grid gap-1 text-sm font-medium">{t("products.adjust.reason")}<Input dir="auto" required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} /></label>
         {post.error && <p role="alert" className="text-destructive">{t(purchaseError(post.error))}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={done} disabled={post.isPending}>{t("common.cancel")}</Button>

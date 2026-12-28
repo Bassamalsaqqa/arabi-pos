@@ -77,15 +77,15 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
     }
   }, onChanged);
   return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
-    <DialogContent aria-busy={pending}>
+    <DialogContent aria-busy={pending} className="max-w-xl [overflow-wrap:anywhere]">
       <DialogHeader><DialogTitle>{t("products.adjustStock")}</DialogTitle>
         <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-3 text-sm">
         <div>{t("products.stock.current")}<bdi className="block text-lg font-semibold">{formatQuantity(current, product.unit, locale)}</bdi></div>
         <div>{t("products.stock.preview")}<bdi className="block text-lg font-semibold">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
       </div>
-      <fieldset disabled={pending || !!retry} className="grid min-w-0 gap-3 text-sm font-medium">
-        <label className="grid gap-1">{t("products.adjust.reason")}
+      <fieldset disabled={pending || !!retry} className="grid min-w-0 gap-3 text-sm font-medium sm:grid-cols-2">
+        <label className="grid min-w-0 content-start gap-1">{t("products.adjust.reason")}
           <NativeSelect value={reason} onChange={event => { setReason(event.target.value as typeof reason); setQuantity({ ...quantity, text: "" }); }}>
             {manual.map(key => <option value={key} key={key}>{t(reasonKeys[key])}</option>)}
           </NativeSelect></label>
@@ -95,7 +95,7 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
           {!retry && after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
           {!fitsUnit(delta, product.unit) && <span role="alert" className="text-destructive">{t("catalog.whole")}</span>}
         </div>
-        <label className="grid gap-1">{t("common.note")}<Input value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
+        <label className="col-span-full grid gap-1">{t("common.note")}<Input dir="auto" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
       </fieldset>
       {(retry || error) && <p role="alert" className="text-sm text-destructive">
         {retry === "unavailable" ? t("tender.cannotSave") : retry ? t("catalog.noSave") : error}
@@ -126,7 +126,7 @@ export function HistoryDialog({ product, onClose }: Props) {
         <Balance product={product} />
         {query.isSuccess && rows?.length === 0 && <p className="py-8 text-center text-muted-foreground">{t("products.emptyHistory")}</p>}
         <ol className="divide-y">
-          {rows?.map(row => <li key={row.id} className="grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-1 py-3">
+          {rows?.map(row => <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,max-content)] items-start [overflow-wrap:anywhere] gap-x-2 gap-y-1 py-3">
             <span className="font-semibold">{t(movementKey(row))}</span>
             <bdi dir="ltr" className="font-semibold tabular-nums">{row.delta > 0 ? "+" : ""}{formatQuantity(row.delta, row.unit, locale)}</bdi>
             <span className="col-span-full flex flex-wrap justify-between gap-1 text-sm text-muted-foreground">
@@ -165,7 +165,7 @@ function Balance({ product }: { product: Product }) {
     <div className="flex flex-wrap justify-between gap-1" key={key}>
       <dt>{t(key)}</dt><dd className="num font-semibold"><bdi dir="ltr">{signed && quantity > 0 ? "+" : ""}{display(quantity)}</bdi></dd>
     </div>;
-  return <div className="mb-2 rounded-lg bg-muted/60 px-3 pt-3 text-sm">
+  return <div className="mb-2 rounded-xl bg-muted/60 px-3 pt-3 tabular-nums [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-start justify-between gap-1">
       <span className="flex-1 basis-32">{t(review ? "catalog.unmatched" : "catalog.matched")}</span>
       <bdi className="num text-lg font-bold">{display(data.stockQty)}</bdi>

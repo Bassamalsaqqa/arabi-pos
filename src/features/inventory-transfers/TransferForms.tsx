@@ -48,33 +48,33 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
   return <>
     <PageHeader title={transfer?.transferNumber ?? t("transfer.new")} divider={false} />
     <fieldset disabled={save.locked} className="min-w-0 space-y-4">
-      <div className="grid gap-3 text-sm sm:grid-cols-2">
-        <label className="min-w-0">{t("transfer.destination")}
+      <div className="grid grid-cols-1 gap-3 text-sm font-medium sm:grid-cols-2">
+        <label className="grid min-w-0 gap-1">{t("transfer.destination")}
           <NativeSelect value={destination} onChange={e => setDestination(e.target.value)}>
             <option value="">{t("transfer.choose")}</option>
             {stores.map(store => <option key={store.id} value={store.id}>{catalogName(store, locale)}</option>)}
           </NativeSelect>
         </label>
-        <label>{t("common.note")}<Input value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
+        <label className="grid min-w-0 gap-1">{t("common.note")}<Input dir="auto" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
       </div>
       {!stores.length && <p role="status">{t("transfer.branches")}</p>}
       {products.isPending || products.isError ? <QueryState query={products} /> : <>
         {rows.length < 200 ? <StockPicker products={products.data} chosen={lines.map(line => line.id)}
           onPick={p => setLines(list => [...list, { id: p.id, draft: quantityDraft(p.unit, measuredUnit(p.unit) ? undefined : 1), unit: p.unit ?? "piece", label: catalogName(p, locale) }])} />
           : <p role="status">{t("transfer.max")}</p>}
-        <ul className="surface-panel divide-y">{rows.map(row => <li key={row.id} className="flex min-w-0 flex-wrap items-center gap-3 p-3">
-          <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+        <ul className="divide-y rounded-2xl bg-card">{rows.map(row => <li key={row.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_44px] items-center gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_12rem_44px] sm:px-4">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{row.name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(row.product)}</bdi>
             <span className="text-sm text-muted-foreground">{t("transfer.available")} <bdi>{formatQuantity(row.available, row.product?.unit, locale)}</bdi></span>
             <TransferUnitCost unit={row.product?.unit} cost={row.product?.cost ?? null} rounded={!!row.product?.costBasis} />
           </div>
-          <QuantityInput unit={row.unit} wrapperClassName="w-44 max-w-full text-sm" value={row.draft}
+          <QuantityInput unit={row.unit} wrapperClassName="col-span-full text-sm sm:col-span-1" value={row.draft}
             label={t("common.quantity")} nameDetail={stockLabel(row.name, row.product)}
             onValueChange={draft => setLines(list => list.map(line => line.id === row.id ? { ...line, draft } : line))} aria-invalid={!!row.draft.text && !row.quantity} />
-          <Button size="icon" variant="ghost" aria-label={t("stock.remove") + " " + stockLabel(row.name, row.product)}
+          <Button size="icon" variant="ghost" className="col-start-2 row-start-1 sm:col-start-3" aria-label={t("stock.remove") + " " + stockLabel(row.name, row.product)}
             onClick={() => setLines(list => list.filter(line => line.id !== row.id))}><Trash2 /></Button>
-          {!!row.draft.text && !row.quantity && <p role="alert" className="w-full text-sm text-destructive">{t("transfer.invalid")}</p>}
+          {!!row.draft.text && !row.quantity && <p role="alert" className="col-span-full text-sm text-destructive">{t("transfer.invalid")}</p>}
         </li>)}</ul>
       </>}
     </fieldset>
@@ -100,25 +100,25 @@ export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
     <fieldset className="min-w-0 space-y-4" disabled={save.locked}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{t("transfer.counted")}</p>
-        <Button variant="outline" onClick={() => setAmounts(Object.fromEntries(rows.map(({ item, draft }) => [item.id, quantityDraft(item.unit, item.receivableQuantity, draft.small)])))}>
+        <Button variant="secondary" className="whitespace-normal" onClick={() => setAmounts(Object.fromEntries(rows.map(({ item, draft }) => [item.id, quantityDraft(item.unit, item.receivableQuantity, draft.small)])))}>
           {t("purchase.fill")}
         </Button>
       </div>
-      <ul className="surface-panel divide-y">
-        {rows.map(({ item, draft, name, quantity }) => <li key={item.id} className="flex flex-wrap items-center gap-3 p-3">
-          <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+      <ul className="divide-y rounded-2xl bg-card">
+        {rows.map(({ item, draft, name, quantity }) => <li key={item.id} className="grid grid-cols-1 items-center gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_12rem] sm:px-4">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
             <span className="text-sm text-muted-foreground">{t("transfer.remaining")} <bdi>{formatQuantity(item.receivableQuantity, item.unit, locale)}</bdi></span>
             <TransferUnitCost unit={item.unit} cost={item.unitCostSnapshot} rounded={item.costRounded} />
           </div>
-          <QuantityInput unit={item.unit} wrapperClassName="w-44 max-w-full text-sm" placeholder="0" value={draft}
+          <QuantityInput unit={item.unit} wrapperClassName="text-sm" placeholder="0" value={draft}
             label={t("transfer.received")} nameDetail={stockLabel(name, item)}
             onValueChange={value => setAmounts(current => ({ ...current, [item.id]: value }))} aria-invalid={quantity == null} />
-          {quantity == null && <p role="alert" className="w-full text-sm text-destructive">{t("transfer.invalid")}</p>}
+          {quantity == null && <p role="alert" className="col-span-full text-sm text-destructive">{t("transfer.invalid")}</p>}
         </li>)}
       </ul>
-      <label className="block text-sm">{t("common.note")}<Input value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
+      <label className="grid gap-1 text-sm font-medium">{t("common.note")}<Input dir="auto" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
     </fieldset>
     <DocumentBar onCancel={onCancel} label={t("purchase.receiving")} disabled={!items.length || rows.some(row => row.quantity == null)}
       busy={save.isPending} onConfirm={() => save.mutate()} error={save.error ? t(transferError(save.error)) : undefined} />

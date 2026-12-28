@@ -38,14 +38,14 @@ export function SupplierEditor({ supplier, onClose, onSave }: {
     <Dialog open onOpenChange={next => !next && !save.isPending && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle>{t(supplier ? "suppliers.edit" : "suppliers.add")}</DialogTitle></DialogHeader>
-        <label className="space-y-1 text-sm font-medium">{t("common.name")}
-          <Input autoFocus maxLength={160} required value={name} onChange={e => setName(e.target.value)} />
+        <label className="grid min-w-0 gap-1 text-sm font-medium">{t("common.name")}
+          <Input autoFocus dir="auto" maxLength={160} required value={name} onChange={e => setName(e.target.value)} />
         </label>
-        <label className="space-y-1 text-sm font-medium">{t("common.phone")}
+        <label className="grid min-w-0 gap-1 text-sm font-medium">{t("common.phone")}
           <Input inputMode="tel" dir="ltr" maxLength={40} value={phone} onChange={e => setPhone(toWesternDigits(e.target.value))} />
         </label>
-        <label className="space-y-1 text-sm font-medium">{t("common.note")}
-          <Input maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+        <label className="grid min-w-0 gap-1 text-sm font-medium">{t("common.note")}
+          <Input dir="auto" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
         </label>
         {save.isError && <p role="alert" className="text-destructive">{explain(save.error)}</p>}
         <DialogFooter>

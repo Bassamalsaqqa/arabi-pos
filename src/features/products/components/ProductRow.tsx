@@ -44,11 +44,11 @@ export const ProductRow = memo(function ProductRow({ product: p, category, selec
       {stockQuantity}
       {t("catalog.trackingResume")}</span> : <span className="text-sm text-muted-foreground">{t("products.stock.notTracked")}</span>;
 
-  return <li className="grid min-w-0 grid-cols-[44px_minmax(0,1fr)_auto_44px] items-center gap-y-1 py-2 pe-1 hover:bg-muted/40 has-[:checked]:bg-primary-soft sm:pe-3 lg:grid-cols-[44px_minmax(0,1.8fr)_minmax(9rem,1fr)_minmax(8rem,1fr)_44px] lg:gap-x-3">
+  return <li className="grid min-w-0 grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-y-1 py-2 pe-1 first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/40 has-[:checked]:bg-primary-soft sm:pe-3 [@container(min-width:40rem)]:grid-cols-[44px_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.2fr)_44px] [@container(min-width:40rem)]:gap-x-3">
     {p.active ? <label className="grid min-h-11 cursor-pointer place-items-center">
       <input className="size-5 accent-primary" type="checkbox" aria-label={label} checked={selected} onChange={event => onSelect(p.id, event.target.checked)} />
     </label> : <span />}
-    <button className="col-span-2 flex min-h-12 min-w-0 items-center gap-3 rounded-lg text-start hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:col-span-1"
+    <button className="flex min-h-12 min-w-0 items-center gap-3 rounded-lg text-start hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => act("edit")}>
       {photo && <ProductThumbnail key={photo} src={photo} className="size-11 shrink-0 rounded-lg object-cover" />}
       <span className="grid min-w-0 gap-1">
@@ -65,13 +65,13 @@ export const ProductRow = memo(function ProductRow({ product: p, category, selec
         </span>
       </span>
     </button>
-    <div className="col-span-full row-start-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 ps-3 [overflow-wrap:anywhere] lg:contents">
-      <div className="min-w-0 lg:col-start-3 lg:row-start-1">
+    <div className="col-span-full row-start-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 ps-3 [overflow-wrap:anywhere] [@container(min-width:40rem)]:contents">
+      <div className="min-w-0">
         <Money value={p.price} variant="strong" />
         {p.unit && p.unit !== "piece" && <span className="ms-1 text-sm text-muted-foreground">/ {t(`products.unit.${p.unit}`)}</span>}
-        {p.cost != null && <div className="hidden text-sm text-muted-foreground lg:block">{t("common.cost")} {p.costBasis ? <PurchaseCost product={p} /> : <Money value={p.cost} />}</div>}
+        {p.cost != null && <div className="hidden text-sm text-muted-foreground [@container(min-width:40rem)]:block">{t("common.cost")} {p.costBasis ? <PurchaseCost product={p} /> : <Money value={p.cost} />}</div>}
       </div>
-      <div className="ms-auto min-w-0 max-w-full lg:col-start-4 lg:row-start-1 lg:ms-0 lg:justify-self-start">
+      <div className="min-w-0 max-w-full">
         {p.active && p.trackStock ?
           <Button variant="ghost" className="h-auto max-w-full flex-wrap justify-start gap-x-2 gap-y-1 whitespace-normal px-2 text-base" onClick={() => act("adjust")}>
             <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
@@ -82,7 +82,7 @@ export const ProductRow = memo(function ProductRow({ product: p, category, selec
       </div>
     </div>
     <DropdownMenu dir={dir}>
-      <DropdownMenuTrigger asChild><Button className="col-start-4 row-start-1 lg:col-start-5" size="icon" variant="ghost" aria-label={t("common.actions") + " " + label}><Ellipsis /></Button></DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild><Button className="col-start-3 row-start-1 [@container(min-width:40rem)]:col-start-5" size="icon" variant="ghost" aria-label={t("common.actions") + " " + label}><Ellipsis /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56 [&_[role=menuitem]]:min-h-11">
         <DropdownMenuItem onSelect={() => act("edit")}><Pencil />{t("common.edit")}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => act("history")}><History />{t("products.history")}</DropdownMenuItem>

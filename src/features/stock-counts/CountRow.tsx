@@ -30,7 +30,7 @@ export const CountRow = memo(function CountRow({ row, status, draft, onChange, o
   const valid = base != null && fitsUnit(base, row.unit);
   const variance = draft && valid ? (Math.round(base * 1000) - Math.round(row.currentQuantity * 1000)) / 1000 : row.variance;
   const delta = variance != null && variance > 0 ? "+" + quantity(variance) : quantity(variance);
-  return <li className="grid min-w-0 items-center gap-3 p-3 sm:p-4 lg:grid-cols-[minmax(11rem,1.3fr)_minmax(13rem,2fr)_minmax(9rem,1fr)]">
+  return <li className="grid min-w-0 grid-cols-1 items-center gap-3 p-3 [overflow-wrap:anywhere] sm:px-4 [@container(min-width:39rem)]:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_minmax(10rem,1fr)]">
     <div className="min-w-0 space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <bdi className="font-semibold [overflow-wrap:anywhere]">{name}</bdi>
@@ -47,14 +47,14 @@ export const CountRow = memo(function CountRow({ row, status, draft, onChange, o
       </time>}
     </div>
     <dl className="grid min-w-0 grid-cols-3 gap-2 text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere] [&>div]:flex [&>div]:flex-col [&>div]:justify-between">
-      <div><dt>{t("count.started")}</dt><dd className="mt-1 font-semibold text-foreground"><bdi>{quantity(row.expectedQuantity)}</bdi></dd></div>
+      <div><dt>{t("count.started")}</dt><dd className="mt-1 text-base font-semibold text-foreground"><bdi>{quantity(row.expectedQuantity)}</bdi></dd></div>
       <div><dt>{t(editing ? "count.current" : "count.atCount")}</dt>
-        <dd className="mt-1 font-semibold text-foreground"><bdi>{quantity(editing ? row.currentQuantity : row.atCount)}</bdi></dd></div>
-      <div><dt>{t("count.variance")}</dt><dd className="mt-1 font-semibold text-foreground"><bdi dir="ltr">{delta}</bdi></dd></div>
+        <dd className="mt-1 text-base font-semibold text-foreground"><bdi>{quantity(editing ? row.currentQuantity : row.atCount)}</bdi></dd></div>
+      <div><dt>{t("count.variance")}</dt><dd className="mt-1 text-base font-semibold text-foreground"><bdi dir="ltr">{delta}</bdi></dd></div>
     </dl>
     {editing ? <div>
       <QuantityInput id={"count-" + row.id} unit={row.unit} label={t("count.actual")} nameDetail={stockLabel(name, row)}
-        disabled={busy || !row.available || changedLine || !!draft?.pending} value={entry} className="md:text-base"
+        disabled={busy || !row.available || changedLine || !!draft?.pending} value={entry} className="scroll-mb-[42dvh] md:text-base"
         wrapperClassName="text-sm" placeholder="—" onValueChange={value => onChange(row, value)} aria-invalid={!!draft && !valid} />
       {draft && base != null && !valid && !measuredUnit(row.unit) &&
         <p className="mt-1 text-sm text-destructive">{t("catalog.whole")}</p>}
@@ -63,10 +63,10 @@ export const CountRow = memo(function CountRow({ row, status, draft, onChange, o
       {status === "approved" && row.approvedQuantity != null && <div><dt>{t("count.after")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{quantity(row.approvedQuantity)}</bdi></dd></div>}
       {status === "review" && <div><dt>{t("count.after")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{blocked(row) ? "—" : quantity(postedBalance(row))}</bdi></dd></div>}
     </dl>}
-    {editing && !row.available && <p className="text-sm text-destructive lg:col-span-full">{t("count.unavailable")}</p>}
-    {editing && changedLine && <div className="flex flex-wrap items-center gap-3 lg:col-span-full">
+    {editing && !row.available && <p className="text-sm text-destructive col-span-full">{t("count.unavailable")}</p>}
+    {editing && changedLine && <div className="flex flex-wrap items-center gap-3 col-span-full">
       <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">{t(invalidScan(row, draft) ? "count.codeChanged" : "count.changed")}</p>
       <Button id={"recount-" + row.id} variant="outline" disabled={busy} onClick={() => onRecount(row.id)}>{t("count.recount")}</Button></div>}
-    {status === "review" && blocked(row) && <p className="text-sm text-destructive lg:col-span-full">{t(row.available ? "count.recheck" : "count.unavailable")}</p>}
+    {status === "review" && blocked(row) && <p className="text-sm text-destructive col-span-full">{t(row.available ? "count.recheck" : "count.unavailable")}</p>}
   </li>;
 });

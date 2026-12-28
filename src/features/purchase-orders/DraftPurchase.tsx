@@ -65,19 +65,19 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
   return <>
     <PageHeader title={order ? order.orderNumber : t("purchase.new")} divider={false} />
     <fieldset className="min-w-0 space-y-4" disabled={save.locked}>
-      <div className="grid min-w-0 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="grid min-w-0 grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_12rem] sm:gap-3">
         <label className="grid min-w-0 gap-1 text-sm font-medium">{t("bills.supplier")}
           <NativeSelect value={supplier} onChange={e => choose(e.target.value)} disabled={!suppliers.isSuccess}>
             <option value="">{t("bills.supplierSelected")}</option>
             {suppliers.data?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </NativeSelect>
         </label>
-        <Button variant="outline" onClick={() => setAdding(true)}><Plus />{t("suppliers.add")}</Button>
+        <Button variant="secondary" className="whitespace-normal" onClick={() => setAdding(true)}><Plus />{t("suppliers.add")}</Button>
       </div>
       {suppliers.isError && <QueryState query={suppliers} />}
-      {catalog.isSuccess ? <div className="grid items-start gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+      {catalog.isSuccess ? <div className="grid grid-cols-1 items-start gap-2 sm:gap-3 sm:has-[>button]:grid-cols-[minmax(0,1fr)_12rem]">
         <StockPicker products={products} chosen={[...selected]} onPick={p => setLines(rows => [...rows, draft(p)])} />
-        {low.length > 0 && lines.length < 200 && <Button variant="outline" onClick={() => {
+        {low.length > 0 && lines.length < 200 && <Button variant="secondary" className="whitespace-normal" onClick={() => {
           setSuggested(true);
           setLines(rows => [...rows, ...low.slice(0, 200 - rows.length).map(p =>
             draft(p, Math.max(1, (qtyUnits(p.lowStockThreshold ?? 0) - qtyUnits(p.stockQty ?? 0)) / 1000)))]);
@@ -87,7 +87,7 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
       </div> : <QueryState query={catalog} />}
       {suggested && !!lines.length && <p role="status" className="text-sm">{t("stock.reorderHint")}</p>}
       {!lines.length ? <p className="text-sm text-muted-foreground">{t("purchase.addHint")}</p> :
-        <ul className="surface-panel divide-y">{lines.map((line, index) => {
+        <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">{lines.map((line, index) => {
           const product = byId.get(line.productId);
           const item = changes[index];
           const source = product ?? order?.items.find(i => i.productId === line.productId);
@@ -96,18 +96,18 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
           const unit = line.unit;
           const costLabel = t("purchase.cost") + (measuredUnit(unit) ? " / " + t(`products.unit.${unit}`) : "");
           const invalid = !!line.quantity.text && !countOf(line.quantity, unit);
-          return <li key={line.productId} className="grid min-w-0 items-center gap-2 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(0,1fr)_20rem_9rem]">
+          return <li key={line.productId} className="grid min-w-0 grid-cols-1 items-center gap-2 p-3 [overflow-wrap:anywhere] sm:gap-4 sm:px-4 [@container(min-width:46rem)]:grid-cols-[minmax(0,1fr)_22rem_9rem]">
             <div className="flex min-w-0 items-center justify-between gap-2">
               <div className="min-w-0 [overflow-wrap:anywhere]">
                 <bdi className="block font-semibold">{name}</bdi>
                 <span className="text-sm text-muted-foreground">{t(`products.unit.${unit}`)} <bdi>{stockCodes(source)}</bdi></span>
               </div>
-              <Button size="icon" variant="ghost" aria-label={t("stock.remove") + " " + label} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
+              <Button size="icon" variant="ghost" className="shrink-0" aria-label={t("stock.remove") + " " + label} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
             </div>
-            <div className="grid grid-cols-2 items-start gap-2 text-sm">
+            <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-start gap-2 text-sm">
               <QuantityInput unit={unit} value={line.quantity} onValueChange={quantity => update(line, { quantity })}
                 label={t("common.quantity")} nameDetail={label} aria-invalid={invalid} />
-              <label>{costLabel}
+              <label className="grid min-w-0 gap-1 font-medium">{costLabel}
                 <AmountInput value={line.unitCost} onValueChange={unitCost => update(line, { unitCost })} aria-label={costLabel + " " + label} />
               </label>
             </div>
@@ -117,10 +117,10 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
           </li>;
         })}</ul>}
       <details open={!!order?.expectedDate || !!order?.note} className="min-w-0">
-        <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">{t("purchase.optional")}</summary>
-        <div className="grid min-w-0 gap-3 text-sm md:grid-cols-[14rem_1fr]">
-          <label className="min-w-0">{t("purchase.expect")}<Input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-          <label className="min-w-0">{t("common.note")}<Input maxLength={2000} value={note} onChange={e => setNote(e.target.value)} /></label>
+        <summary className="min-h-11 cursor-pointer py-2 font-medium">{t("purchase.optional")}</summary>
+        <div className="grid min-w-0 grid-cols-1 gap-3 text-sm font-medium sm:grid-cols-[14rem_minmax(0,1fr)]">
+          <label className="grid min-w-0 gap-1">{t("purchase.expect")}<Input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+          <label className="grid min-w-0 gap-1">{t("common.note")}<Input dir="auto" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} /></label>
         </div>
       </details>
     </fieldset>

@@ -68,52 +68,52 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
     <fieldset disabled={save.locked} className="min-w-0 space-y-4">
       {!save.retryOnly && <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-prose text-sm text-muted-foreground">{t("purchase.partialHint")}</p>
-        <Button variant="outline" onClick={() => setRows(rows.map(row => {
+        <Button variant="secondary" className="whitespace-normal" onClick={() => setRows(rows.map(row => {
           const taken = other.reduce((n, key) => n + qtyUnits(countOf(row[key], row.item.unit) ?? 0), 0);
           return { ...row, accepted: quantityDraft(row.item.unit, Math.max(0, qtyUnits(outstanding(row.item)) - taken) / 1000, row.accepted.small) };
         }))}>{t("purchase.fill")}</Button>
       </div>}
-      <ul className="surface-panel divide-y">{rows.map((row, i) => {
+      <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">{rows.map((row, i) => {
         const { item } = row;
         if (save.saved && !save.saved.body.items.some(line => line.itemId === item.id)) return null;
         const name = productName(item, locale);
         const costLabel = t("purchase.cost") + (measuredUnit(item.unit) ? " / " + t(`products.unit.${item.unit}`) : "");
-        return <li key={item.id} className="grid min-w-0 gap-x-4 gap-y-2 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        return <li key={item.id} className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 p-3 [overflow-wrap:anywhere] sm:px-4 [@container(min-width:36rem)]:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0 self-center [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
             {!save.retryOnly && <span className="text-sm text-muted-foreground">{t("purchase.left")} <bdi>{formatQuantity(outstanding(item), item.unit, locale)}</bdi></span>}
           </div>
-          <div className="grid grid-cols-2 items-start gap-2 text-sm">
+          <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-start gap-2 text-sm">
             <QuantityInput unit={item.unit} value={row.accepted} label={t("purchase.accepted")} nameDetail={stockLabel(name, item)}
               onValueChange={accepted => update(row, { accepted })} placeholder="0" aria-invalid={!save.retryOnly && !calculated[i]} />
-            <label>{costLabel}
+            <label className="grid min-w-0 gap-1 font-medium">{costLabel}
               <AmountInput value={row.unitCost} aria-label={costLabel + " " + stockLabel(name, item)}
                 onValueChange={unitCost => update(row, { unitCost })} /></label>
           </div>
-          <details className="min-w-0 lg:col-span-2">
-            <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">
+          <details className="col-span-full min-w-0">
+            <summary className="min-h-11 cursor-pointer py-2 font-medium text-primary">
               {other.some(key => row[key].text) ? other.filter(key => row[key].text).map(key =>
                 [t(`purchase.${key}`), row[key].text, metricLabel(item.unit, row[key].small, locale)].filter(Boolean).join(" ")
               ).join(" · ") : t("purchase.differences")}
             </summary>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2 text-sm">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 text-sm">
               {other.map(key => <QuantityInput key={key} unit={item.unit} label={t(`purchase.${key}`)} nameDetail={stockLabel(name, item)}
                 value={row[key]} onValueChange={value => update(row, { [key]: value })} placeholder="0" />)}
             </div>
           </details>
-          {!save.retryOnly && !calculated[i] && <p role="alert" className="text-sm text-destructive lg:col-span-2">{t("purchase.invalid")}</p>}
+          {!save.retryOnly && !calculated[i] && <p role="alert" className="col-span-full text-sm text-destructive">{t("purchase.invalid")}</p>}
         </li>;
       })}</ul>
-      <div className="surface-panel grid min-w-0 items-start gap-3 p-3 text-sm sm:grid-cols-2 sm:p-4">
-        <label className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold sm:col-span-2">
-          <input type="checkbox" className="size-5 accent-primary" checked={createBill} onChange={e => setCreateBill(e.target.checked)} />
+      <div className="grid min-w-0 grid-cols-1 items-start gap-3 text-sm font-medium sm:grid-cols-2 xl:grid-cols-4">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-base font-semibold col-span-full">
+          <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={createBill} onChange={e => setCreateBill(e.target.checked)} />
           {t("purchase.recordBill")}
         </label>
-        <label>{t("purchase.invoice")}<Input dir="auto" value={invoice} maxLength={120} required={createBill} onChange={e => setInvoice(e.target.value)} /></label>
-        <label>{t("purchase.discount")}<AmountInput value={discount} onValueChange={setDiscount} placeholder="0.00" /></label>
-        {createBill && <label className="min-w-0">{t("bills.dueDate")}<Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>}
-        <label>{t("common.note")}<Input value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
+        <label className="grid min-w-0 gap-1">{t("purchase.invoice")}<Input dir="auto" value={invoice} maxLength={120} required={createBill} onChange={e => setInvoice(e.target.value)} /></label>
+        <label className="grid min-w-0 gap-1">{t("purchase.discount")}<AmountInput value={discount} onValueChange={setDiscount} placeholder="0.00" /></label>
+        {createBill && <label className="grid min-w-0 gap-1">{t("bills.dueDate")}<Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>}
+        <label className="grid min-w-0 gap-1 sm:last:even:col-span-2">{t("common.note")}<Input dir="auto" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
       </div>
     </fieldset>
     <DocumentBar label={t(initial && save.retryOnly ? "common.retry" : "purchase.receiving")}

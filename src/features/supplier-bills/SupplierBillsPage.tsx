@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { ApplyCredit } from "./components/ApplyCredit";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Pencil, Plus, Search, Users } from "lucide-react";
 import { useStore } from "@/app/StoreProvider";
@@ -42,6 +42,8 @@ export default function SupplierBillsPage() {
   const [search, setSearch] = useState("");
   const [bill, focusBill] = useRecordParam("bill");
   const [unpaid, setUnpaid] = useState(false);
+  const supplierList = useRef<HTMLHeadingElement>(null);
+  const billList = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<Supplier>();
   const [editor, edit] = useState<Supplier | "new">();
   const [creating, setCreating] = useState(false);
@@ -60,15 +62,15 @@ export default function SupplierBillsPage() {
 
   return (
     <PageContainer>
-      <PageHeader title={t("bills.title")} actions={<>
-        <Button variant="outline" onClick={() => edit("new")}>{t("suppliers.add")}</Button>
-        <Button disabled={!pendingBill && !suppliers.isSuccess} onClick={() => setCreating(true)}>
+      <PageHeader title={t("bills.title")} divider={false} actions={<>
+        <Button variant="secondary" onClick={() => edit("new")}>{t("suppliers.add")}</Button>
+        <Button size="lg" className="whitespace-normal" disabled={!pendingBill && !suppliers.isSuccess} onClick={() => setCreating(true)}>
           {!pendingBill && <Plus />}{t(pendingBill ? "bills.reviewBill" : "bills.add")}
         </Button>
       </>} />
-      <div className="mb-5">
+      <div className="mb-4 sm:mb-6">
         {totals.isError || !totals.data ? <QueryState query={totals} /> : <AccountSummary items={[
-          { label: t("suppliers.totalPayable"), value: money(totals.data.outstanding) },
+          { label: t("suppliers.totalPayable"), emphasis: true, value: money(totals.data.outstanding) },
           { label: t("bills.paid"), value: money(totals.data.paid) },
           { label: t("bills.credited"), value: money(totals.data.credited) },
           ...(totals.data.availableCredit ? [{ label: t("supplier.available"), value: money(totals.data.availableCredit) }] : []),
@@ -76,34 +78,38 @@ export default function SupplierBillsPage() {
         ]} />}
       </div>
       {!!totals.data?.availableCredit && credits.isError && <QueryState query={credits} />}
-      <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div className="mb-3 flex flex-wrap items-center gap-2 sm:gap-3">
         <div className="relative min-w-0 flex-1 basis-60">
           <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input type="search" aria-label={t("bills.search")} className="ps-9" placeholder={t("bills.searchHint")} value={search} onChange={e => setSearch(e.target.value)} />
         </div>
-        <div className="flex max-w-full gap-1 rounded-xl bg-muted p-1">
-          {[false, true].map(only => <Button key={String(only)} variant={unpaid === only ? "outline" : "ghost"}
+        <div className="flex min-w-0 max-w-full flex-wrap gap-1 rounded-xl bg-muted p-1">
+          {[false, true].map(only => <Button key={String(only)} variant="ghost" className="whitespace-normal px-3 aria-pressed:bg-card aria-pressed:shadow-sm"
             aria-pressed={unpaid === only} onClick={() => setUnpaid(only)}>{t(only ? "bills.open" : "common.all")}</Button>)}
         </div>
+        <Button variant="ghost" className="ms-auto whitespace-normal px-2 xl:hidden" onClick={() => {
+          supplierList.current?.focus({ preventScroll: true });
+          supplierList.current?.scrollIntoView({ block: "start" });
+        }}><Users />{t("suppliers.title")}</Button>
       </div>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <section className="min-w-0">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-6">
+        <section ref={billList} tabIndex={-1} aria-label={t("bills.title")} className="min-w-0">
           {bill && <Button variant="outline" className="mb-3" onClick={() => focusBill()}>{t("history.clear")}</Button>}
-          {selected && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
-            <div><strong>{selected.name}</strong><p className="text-sm text-muted-foreground">{[selected.phone, selected.note].filter(Boolean).join(" · ")}</p></div>
+          {selected && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-primary-soft px-3 py-2 [overflow-wrap:anywhere]">
+            <div className="min-w-0"><strong><bdi>{selected.name}</bdi></strong><p className="text-sm text-muted-foreground">{[selected.phone, selected.note].filter(Boolean).join(" · ")}</p></div>
             <Button variant="outline" onClick={() => setSelected(undefined)}>{t("ledger.previous")}</Button>
           </div>}
           {bills.isError || bills.isPending ? <QueryState query={bills} /> : !rows?.length ?
             <EmptyState title={t(needle || unpaid || selected || bill ? "bills.none" : "bills.empty")} /> :
-            <ul className="surface-panel divide-y">
+            <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
               {rows.map(b => {
                 const pending = api.supplierBills.pendingPayment(b.id);
                 const payable = b.remainingAmount > 0 && !b.needsReview;
                 const overdue = b.remainingAmount > 0 && b.dueDate && b.dueDate < today;
-                return <li key={b.id} className="grid min-w-0 items-center gap-3 p-4 [overflow-wrap:anywhere] md:grid-cols-[1fr_auto]">
+                return <li key={b.id} className="grid min-w-0 grid-cols-1 items-center gap-x-4 gap-y-2 p-3 [overflow-wrap:anywhere] sm:px-4 [@container(min-width:38rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-semibold">{b.supplierName}</h2>
+                      <h2 className="font-semibold"><bdi>{b.supplierName}</bdi></h2>
                       <StatusPill tone={overdue ? "danger" : b.status === "paid" ? "success" : "neutral"}>
                         {t(overdue ? "bills.statusOverdue" : b.status === "paid" ? b.creditedAmount ? "supplier.settled" : "bills.statusPaid" : b.status === "partial" ? "bills.statusPartial" : "bills.statusUnpaid")}
                       </StatusPill>
@@ -114,17 +120,17 @@ export default function SupplierBillsPage() {
                       {b.dueDate && " · " + t("bills.dueDate") + " " + formatDate(b.dueDate, locale)}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div><p className="text-sm text-muted-foreground">{t("bills.remaining")}</p><bdi className="num text-xl font-bold">{money(b.remainingAmount)}</bdi></div>
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 [&>button]:whitespace-normal">
+                    <div className="me-auto"><p className="text-sm text-muted-foreground">{t("bills.remaining")}</p><bdi className="num text-xl font-bold">{money(b.remainingAmount)}</bdi></div>
                     {payable && available.has(b.supplierId) &&
-                      <Button variant="outline" onClick={() => setCreditBill(b)}>{t("supplier.use")}</Button>}
+                      <Button variant="secondary" onClick={() => setCreditBill(b)}>{t("supplier.use")}</Button>}
                     {(pending || payable) && <Button onClick={() => setPaying(b)}>
                       {t(pending ? "bills.reviewPayment" : "bills.payNow")}
                     </Button>}
                   </div>
-                  {b.needsReview && <p className="text-sm text-destructive md:col-span-2">{t("purchase.review")}</p>}
-                  <details className="md:col-span-2">
-                    <summary className="min-h-11 cursor-pointer py-2 text-sm">
+                  {b.needsReview && <p className="text-sm text-destructive col-span-full">{t("purchase.review")}</p>}
+                  <details className="col-span-full">
+                    <summary className="min-h-11 cursor-pointer py-2 text-sm tabular-nums">
                       {t("common.total")} <bdi className="num font-medium">{money(b.totalAmount)}</bdi>
                       {" · "}{t("bills.paid")} <bdi className="num font-medium">{money(b.paidAmount)}</bdi>
                       {!!b.creditedAmount && <span> · {t("bills.credited")} <bdi>{money(b.creditedAmount)}</bdi></span>}
@@ -144,23 +150,24 @@ export default function SupplierBillsPage() {
               })}
             </ul>}
         </section>
-        <aside className="surface-panel min-w-0 divide-y">
-          <h2 className="flex items-center gap-2 p-4 font-semibold"><Users className="size-4" />{t("suppliers.title")}</h2>
+        <aside className="min-w-0 divide-y rounded-2xl bg-card">
+          <h2 ref={supplierList} tabIndex={-1} className="flex scroll-mt-3 items-center gap-2 p-4 text-lg font-semibold"><Users className="size-4" />{t("suppliers.title")}</h2>
           {suppliers.isError || suppliers.isPending ? <QueryState query={suppliers} /> : !vendors?.length ?
             <p className="p-4 text-sm text-muted-foreground">{t(needle ? "suppliers.none" : "suppliers.empty")}</p> : vendors.map(s =>
               <div key={s.id} className="flex min-w-0 items-center gap-1 pe-2">
-                <button className="flex min-w-0 flex-1 items-center justify-between gap-2 p-3 text-start hover:bg-muted" onClick={() => {
+                <button aria-current={selected?.id === s.id} className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl p-3 text-start hover:bg-muted aria-[current=true]:bg-primary-soft" onClick={() => {
                   focusBill(); setSelected(s); setSearch(""); setUnpaid(false);
-                  document.querySelector("main")?.scrollTo({ top: 0 });
+                  billList.current?.focus({ preventScroll: true });
+                  billList.current?.scrollIntoView({ block: "start" });
                 }}>
-                  <span className="min-w-0"><span className="block truncate font-medium">{s.name}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]"><bdi className="block font-medium">{s.name}</bdi>
                     {bills.isSuccess && <bdi className="num text-sm text-muted-foreground">{money((balances.get(s.id) ?? 0) / 100)}</bdi>}
                     {available.has(s.id) && <span className="block text-sm">{t("supplier.available")} <bdi>
                       {money((available.get(s.id) ?? 0) / 100)}
                     </bdi></span>}</span>
-                  <ChevronRight className="size-4 rtl:rotate-180" />
+                  <ChevronRight className="size-4 shrink-0 rtl:rotate-180" />
                 </button>
-                <Button variant="ghost" size="icon" aria-label={t("suppliers.edit") + " · " + s.name} onClick={() => edit(s)}><Pencil /></Button>
+                <Button variant="ghost" size="icon" className="shrink-0" aria-label={t("suppliers.edit") + " · " + s.name} onClick={() => edit(s)}><Pencil /></Button>
               </div>)}
         </aside>
       </div>

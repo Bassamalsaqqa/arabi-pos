@@ -21,16 +21,16 @@ export function CatalogTools({ products, categories, selected, onChanged }: Cata
   const [dialog, setDialog] = useState<"import" | "bulk" | "labels">();
   const close = () => setDialog(undefined);
   return <>
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 [&>button]:whitespace-normal">
       {selected.length ? <>
-        <Button variant="outline" size="sm" onClick={() => setDialog("labels")}><Printer />{t("products.labels")}</Button>
+        <Button variant="secondary" size="sm" onClick={() => setDialog("labels")}><Printer />{t("products.labels")}</Button>
         <Button size="sm" onClick={() => setDialog("bulk")}><SlidersHorizontal />{t("products.bulk")}</Button>
       </> : <>
-        <Button size="sm" variant="outline" className="px-2" aria-label={t("products.import")} title={t("products.import")} onClick={() => setDialog("import")}>
+        <Button size="sm" variant="secondary" className="px-2" aria-label={t("products.import")} title={t("products.import")} onClick={() => setDialog("import")}>
           <FileUp className="hidden sm:block" /><span className="hidden sm:inline">{t("products.import")}</span>
           <span className="sm:hidden">{t("file.import")}</span>
         </Button>
-        {!!products.length && <Button size="sm" variant="outline" className="max-sm:px-2" aria-label={t("products.export")} title={t("products.export")}
+        {!!products.length && <Button size="sm" variant="secondary" className="max-sm:px-2" aria-label={t("products.export")} title={t("products.export")}
           onClick={() => downloadCsv(productsToCsv(products, categories), "catalog.csv")}>
           <Download className="hidden sm:block" /><span className="hidden sm:inline">{t("products.export")}</span>
           <span className="sm:hidden">{t("file.export")}</span>

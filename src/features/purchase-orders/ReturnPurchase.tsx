@@ -70,10 +70,10 @@ export function ReturnPurchase({ order, receipt, onCancel, onSaved, initial }: P
   return <>
     <PageHeader title={t("purchase.return")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{receipt.supplierInvoiceNumber || order.orderNumber}</bdi></>} divider={false} />
     <fieldset className="min-w-0 space-y-4" disabled={save.locked}>
-      <ul className="surface-panel divide-y">{rows.map(({ source, item, draft, cents }) => {
+      <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">{rows.map(({ source, item, draft, cents }) => {
         if (save.saved && !save.saved.body.items.some(line => line.receiptItemId === source.id)) return null;
         const name = productName(item, locale);
-        return <li key={source.id} className="grid min-w-0 items-center gap-2 p-3 sm:grid-cols-[1fr_10rem_9rem] sm:gap-4 sm:p-4">
+        return <li key={source.id} className="grid min-w-0 grid-cols-1 items-center gap-2 p-3 [overflow-wrap:anywhere] sm:gap-4 sm:px-4 [@container(min-width:36rem)]:grid-cols-[minmax(0,1fr)_12rem_9rem]">
           <div className="min-w-0 [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
@@ -86,13 +86,13 @@ export function ReturnPurchase({ order, receipt, onCancel, onSaved, initial }: P
         </li>;
       })}</ul>
       <label className="grid gap-1 text-sm font-medium">{t("purchase.returnReason")}
-        <Input value={reason} required maxLength={300} onChange={e => setReason(e.target.value)} />
+        <Input dir="auto" value={reason} required maxLength={300} onChange={e => setReason(e.target.value)} />
       </label>
       {!billed && <p className="rounded-lg bg-muted p-3 text-sm">{t("purchase.stockOnly")}</p>}
       {billed && remaining === undefined && <QueryState query={balance} />}
       {needsReview && <p role="alert">{t("purchase.review")}</p>}
       {billed && remaining !== undefined && !needsReview && <>
-        <dl className="space-y-2 text-sm">
+        <dl className="space-y-2 tabular-nums">
           <div className="flex flex-wrap justify-between gap-2">
             <dt>{t("purchase.creditApplied")}</dt><dd><bdi className="num">{invalid ? "—" : money(applied / 100)}</bdi></dd>
           </div>
@@ -102,7 +102,7 @@ export function ReturnPurchase({ order, receipt, onCancel, onSaved, initial }: P
         </dl>
         <p className="text-sm text-muted-foreground">{t("supplier.applyNote")}</p>
         {changed && <label className="flex min-h-11 cursor-pointer items-center gap-3">
-          <Checkbox className="size-5" checked={checked} disabled={invalid || !items.length}
+          <Checkbox className="size-5 shrink-0" checked={checked} disabled={invalid || !items.length}
             onCheckedChange={value => setReviewed(value === true ? { due, total } : undefined)} />
           {t("purchase.checkedCredit")}
         </label>}

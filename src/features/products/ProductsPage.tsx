@@ -112,7 +112,7 @@ export default function ProductsPage() {
   return <PageContainer>
     <PageHeader title={t("products.title")} divider={false}
       actions={<Button size="lg" onClick={() => openDialog({ action: "add" })} disabled={!loaded}><Plus />{t("products.add")}</Button>} />
-    <div className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-[minmax(12rem,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="grid min-w-0 grid-cols-2 gap-2 sm:gap-3 md:grid-cols-[minmax(15rem,2fr)_repeat(2,minmax(0,1fr))]">
       <div className="relative col-span-2 min-w-0 md:col-span-1">
         <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 size-4 text-muted-foreground" />
         <Input ref={input} className="ps-9 [&:not(:placeholder-shown)]:pe-12 md:text-base" data-barcode="" autoComplete="off" aria-label={t("catalog.search")} placeholder={t("catalog.searchHint")}
@@ -137,24 +137,24 @@ export default function ProductsPage() {
         <option value="all">{t("common.all")}</option>
       </NativeSelect>
     </div>
-    {(itemId || limited || (loaded && !shown.length && (search || category || status !== "active"))) &&
-      <Button className="mt-2" variant="outline" onClick={clearFilters}><X />{t("history.clear")}</Button>}
     {(products.isPending || products.isError) && <QueryState query={products} />}
     {categories.isError && <QueryState query={categories} />}
     {loaded && <>
-      <div className="my-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-medium">
+      <div className="my-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
           {!!visible.length && <label className="grid size-11 cursor-pointer place-items-center">
             <input className="size-5 accent-primary" type="checkbox" aria-label={t("catalog.selectPage")} checked={all}
               ref={element => { if (element) element.indeterminate = !all && visible.some(p => selection.has(p.id)); }}
               onChange={togglePage} />
           </label>}
-          <span aria-live="polite">{selected.length ? t("products.selected") : t("products.title")} · {selected.length || filtered.length}</span>
+          <span aria-live="polite" className="tabular-nums">{selected.length ? t("products.selected") : t("products.title")} · {selected.length || filtered.length}</span>
+          {(itemId || limited || category || status !== "active" || (search && !shown.length)) &&
+            <Button variant="ghost" size="sm" onClick={clearFilters}><X />{t("history.clear")}</Button>}
           {!!selected.length && <Button variant="ghost" size="sm" onClick={() => setSelection(new Set())}><X />{t("catalog.deselect")}</Button>}
         </div>
         <CatalogTools categories={categories.data!} products={filtered} selected={selected} onChanged={onChanged} />
       </div>
-      {shown.length ? <ul className="surface-panel min-w-0 divide-y">
+      {shown.length ? <ul className="min-w-0 divide-y rounded-2xl bg-card [container-type:inline-size]">
         {shown.map(p => <ProductRow key={p.id} product={p} category={byId.get(p.categoryId)} selected={selection.has(p.id)}
           onSelect={toggleOne} openDialog={openDialog} />)}
       </ul> : <EmptyState title={t(products.data!.length ? "catalog.none" : "catalog.first")} icon={<Package />} />}
