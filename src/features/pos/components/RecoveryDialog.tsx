@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { orderBody } from "@/services/approvalOperation";
@@ -21,7 +21,9 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
   const { restricted } = useAuth();
   const navigate = useNavigate();
   const { pending, corrupt, busy, unposted, ownerReview, supervisors } = checkout;
+  const descriptionId = useId();
   const [verify, setVerify] = useState<typeof pending>(null);
+  const [readFailed, setReadFailed] = useState(false);
   const recovery = supervisors?.length ? { supervisors, verify: checkout.verifySupervisor } : undefined;
   const resumed = !restricted && ownerReview?.state !== "none" ? ownerReview : undefined;
   if (!pending && !corrupt) return null;
@@ -55,12 +57,22 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
   }
   return (
     <Dialog open>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto [&>[data-popup-close]]:hidden"
+      <DialogContent aria-describedby={descriptionId} className="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere] [&>[data-popup-close]]:hidden"
         onPointerDownOutside={e => e.preventDefault()} onEscapeKeyDown={e => e.preventDefault()}>
-        <DialogHeader>
-          <DialogTitle>{t("pos.pendingSale")}</DialogTitle>
-          <DialogDescription>{t(corrupt ? "pos.storageFailed" : "pos.pendingNote")}</DialogDescription>
+        <DialogHeader className="pe-0">
+          <DialogTitle className="leading-snug">{t(corrupt ? "pos.unreadableSale" : "pos.pendingSale")}</DialogTitle>
+          <DialogDescription id={descriptionId} className="text-base text-foreground">
+            {t(corrupt ? "pos.unreadableNote" : "pos.pendingNote")}
+          </DialogDescription>
         </DialogHeader>
+        {corrupt && <>
+          {readFailed && <p role="alert">{t("pos.readFailed")}</p>}
+          <DialogFooter>
+            <Button disabled={busy} className="whitespace-normal" onClick={() => setReadFailed(!checkout.retryRead())}>
+              {t("pos.retryRead")}
+            </Button>
+          </DialogFooter>
+        </>}
         {pending && <>
           <div className="max-h-40 divide-y overflow-y-auto">
             {pending.items.map((item, i) => <div key={i} className="flex items-center justify-between gap-2 py-1.5">
@@ -69,15 +81,17 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
           </div>
           {pending.payments.map((part, i) => <div key={i} className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-              {t(resumed && part.method === "cash" ? "access.cashApplied" : `receipt.method.${part.method}`)} <bdi>{money(part.amount)}</bdi>
+              {t(part.method === "cash" ? "access.cashApplied" : `receipt.method.${part.method}`)} <bdi>{money(part.amount)}</bdi>
             </div>
-            {resumed && part.tenderedAmount != null && <div className="flex flex-wrap justify-between gap-2">
+            {part.method === "cash" && part.tenderedAmount != null && <div className="flex flex-wrap justify-between gap-2">
               {t("access.returned")} <bdi>{money(part.tenderedAmount)}</bdi>
             </div>}
-            {resumed && part.changeAmount != null && <div className="flex flex-wrap justify-between gap-2">
+            {part.method === "cash" && part.changeAmount != null && <div className="flex flex-wrap justify-between gap-2">
               {t("access.change")} <bdi>{money(part.changeAmount)}</bdi>
             </div>}
-            {resumed && part.terminalReference && <bdi className="block break-all">{part.terminalReference}</bdi>}
+            {part.method === "card" && part.terminalReference && <div className="flex flex-wrap justify-between gap-2">
+              {t("ledger.referenceTerminal")} <bdi dir="ltr">{part.terminalReference}</bdi>
+            </div>}
           </div>)}
           {resumed?.state === "waiting" ? <div role="status" className="space-y-2">
             <p>{t("access.waitOwner")}</p>
@@ -91,7 +105,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
             </div>
             : unposted && <p role="status">{t(restricted ? "access.saved" : "pos.notFoundYet")}</p>}
           {restricted && <p className="text-sm text-muted-foreground">{t("access.contact")}</p>}
-          <DialogFooter className="sm:flex-wrap">
+          <DialogFooter className="[&>button]:whitespace-normal">
             <Button disabled={busy} variant={unposted && resumed?.state !== "waiting" ? "outline" : "default"}
               onClick={async () => { await network.retry(); checkout.check(); }}>
               {t(busy ? "common.loading" : "pos.checkResult")}

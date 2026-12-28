@@ -128,13 +128,23 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   }
 }
 
-export function pendingCheckout(scope: string): PendingCheckout | null {
+export function pendingCheckout(scope: string, cashierId?: string): PendingCheckout | null {
   const raw = localStorage.getItem(pendingKey(scope));
-  if (!raw) return null;
+  if (raw === null) return null;
   const command: PendingCheckout = JSON.parse(raw);
-  if (!command?.cashSessionId || !command.cashierId || !command.idempotencyKey || !command.items?.length || !command.payments?.length) {
+  if (!command?.cashSessionId || typeof command.cashSessionId !== "string" || !command.cashierId
+    || !command.idempotencyKey || typeof command.idempotencyKey !== "string"
+    || (cashierId !== undefined && command.cashierId !== cashierId)
+    || !Array.isArray(command.items) || !command.items.length
+    || !Array.isArray(command.payments) || !command.payments.length) {
     throw new Error("Invalid pending checkout");
   }
+  if (command.items.some(item => typeof item?.name !== "string" || (item.nameAr != null && typeof item.nameAr !== "string")
+    || !Number.isFinite(item.quantity) || !Array.isArray(item.modifiers))) throw new Error("Invalid saved item");
+  if (command.payments.some(part => !Number.isFinite(part?.amount) || !["cash", "card", "debt", "store_credit"].includes(part.method)
+    || (part.terminalReference != null && typeof part.terminalReference !== "string")
+    || (part.tenderedAmount != null && !Number.isFinite(part.tenderedAmount))
+    || (part.changeAmount != null && !Number.isFinite(part.changeAmount)))) throw new Error("Invalid saved payment");
   return command;
 }
 

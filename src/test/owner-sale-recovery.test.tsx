@@ -66,6 +66,58 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("shows the saved split payment before ordinary retry, including cash received, change and card reference", async () => {
+  const command = pendingCheckout(scope)!;
+  command.payments = [
+    { method: "card", amount: 3, terminalConfirmed: true, terminalReference: "004-TERM-83" },
+    { method: "cash", amount: 5, tenderedAmount: 9, changeAmount: 4 },
+  ];
+  localStorage.setItem(pendingKey(scope), JSON.stringify(command));
+  const saved = journal();
+  openTill(false);
+  await screen.findByText("pos.pendingRetry");
+  expect(screen.getByText("access.cashApplied")).toHaveTextContent("5.00");
+  expect(screen.getByText("access.returned")).toHaveTextContent("9.00");
+  expect(screen.getByText("access.change")).toHaveTextContent("4.00");
+  expect(screen.getByText("ledger.referenceTerminal")).toHaveTextContent("004-TERM-83");
+  expect(screen.getByText("receipt.method.card")).toHaveTextContent("3.00");
+  expect(calls.checkout).not.toHaveBeenCalled();
+  expect(journal()).toEqual(saved);
+});
+
+it("keeps an unreadable sale locked and private until a scoped reread can check the original receipt", async () => {
+  const command = pendingCheckout(scope)!;
+  const saved = journal();
+  const key = pendingKey(scope);
+  const other = { ...command, cashierId: "another", payments: [{ method: "card", amount: 8, terminalReference: "private" }] };
+  localStorage.setItem(pendingKey(ticketScope("shop", "another")), JSON.stringify(other));
+  localStorage.setItem(key, "{");
+  openTill(false);
+  const read = screen.getByRole("button", { name: "pos.retryRead" });
+  fireEvent.keyDown(read, { key: "Escape" });
+  expect(screen.getByText("pos.unreadableNote")).toBeVisible();
+  for (const raw of ["{", "", null, JSON.stringify(other), JSON.stringify({ ...command, payments: [null] })]) {
+    if (raw === null) {
+      localStorage.removeItem(key);
+      fireEvent(window, new StorageEvent("storage", { key }));
+    } else localStorage.setItem(key, raw);
+    fireEvent.click(read);
+    expect(screen.getByRole("alert")).toHaveTextContent("pos.readFailed");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/private|Coffee/);
+    expect(read).toBeEnabled();
+    expect(screen.queryByText("pos.pendingRetry")).toBeNull();
+    expect(screen.queryByText("pos.checkResult")).toBeNull();
+    expect(journal()).toEqual([saved[0], raw]);
+    expect(calls.recoverCheckout).not.toHaveBeenCalled();
+  }
+  localStorage.setItem(key, saved[1]!);
+  fireEvent.click(read);
+  await screen.findByText("pos.pendingRetry");
+  expect(calls.recoverCheckout).toHaveBeenCalledExactlyOnceWith(command.idempotencyKey, command.cashSessionId);
+  expect(calls.checkout).not.toHaveBeenCalled();
+  expect(journal()).toEqual(saved);
+});
+
 it("requires explicit posting of the exact live decision and keeps it out of storage across remounts", async () => {
   const saved = journal();
   const command = pendingCheckout(scope)!;

@@ -23,11 +23,6 @@ function receivedMoney(command: PendingCheckout) {
   return command.payments.some(part => part.method === "cash" || (part.method === "card" && part.terminalConfirmed));
 }
 
-function initialState(scope: string) {
-  try { return { pending: pendingCheckout(scope), corrupt: false }; }
-  catch { return { pending: null, corrupt: true }; }
-}
-
 export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined,
   onCompleted: (order: Order, clear: boolean) => void, onSettled: () => void, approvalRequired: boolean) {
   const qc = useQueryClient();
@@ -36,7 +31,11 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const registerId = register?.id;
   const { refresh } = useStore();
   const { t } = useI18n();
-  const [state, setState] = useState(() => initialState(scope));
+  const readState = useCallback(() => {
+    try { return { pending: pendingCheckout(scope, userId), corrupt: false }; }
+    catch { return { pending: null, corrupt: true }; }
+  }, [scope, userId]);
+  const [state, setState] = useState(readState);
   const { pending, corrupt } = state;
   const [busy, setBusy] = useState(false);
   // Keep the live decision in memory only, and bind it to the exact lookup and access mode.
@@ -86,17 +85,18 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }, [scope, t]);
   const reviewed = useCallback((command: PendingCheckout, error: unknown) => {
     if (!(error instanceof ApiError && error.status === 422 && error.fields?.reconciled)) return false;
-    if (pendingCheckout(scope)?.idempotencyKey !== command.idempotencyKey) {
-      setState(initialState(scope));
+    const current = readState();
+    if (current.pending?.idempotencyKey !== command.idempotencyKey) {
+      setState(current);
       return true;
     }
     const { clear } = finishCheckout(scope, command.idempotencyKey, true);
     if (clear) settled.current();
     setRecovery(undefined);
-    setState(initialState(scope));
+    setState(readState());
     toast.info(t("pos.reconciled"));
     return true;
-  }, [scope, t]);
+  }, [scope, readState, t]);
 
   const finish = useCallback(async (command: PendingCheckout, order: Order, stock?: CheckoutStock[]) => {
     const claim = () => finishCheckout(scope, command.idempotencyKey, true);
@@ -167,7 +167,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       if (decision || (pending && !approvalToken && receivedMoney(command) && error instanceof ApiError && status === 422 && fields?.approval)) {
         if (fields?.approval) missingGrant.current = command.idempotencyKey;
         setRecovery(undefined);
-        setState(initialState(scope));
+        setState(readState());
         if (decision) toast.error(t(status === 422 ? "access.checkPayment" : "access.notPosted"));
         return;
       }
@@ -200,7 +200,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         return;
       }
       setRecovery(undefined);
-      setState(initialState(scope));
+      setState(readState());
     }
   };
 
@@ -262,13 +262,25 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   useEffect(() => {
     if (pending && !busy && lookupKey !== checked.current) void lookup(pending);
   }, [busy, pending, lookup, lookupKey]);
+  const refreshSavedSale = useCallback(() => {
+    if (lock.current) return false;
+    const next = readState();
+    // Losing the record after a read error is not proof the sale was resolved.
+    if (corrupt && !next.pending) return false;
+    if (corrupt || next.corrupt) {
+      checked.current = "";
+      setRecovery(undefined);
+    }
+    setState(next);
+    return !!next.pending;
+  }, [corrupt, readState]);
   useEffect(() => {
     const refresh = (event: StorageEvent) => {
-      if (event.key === pendingKey(scope) && !lock.current) setState(initialState(scope));
+      if (event.key === pendingKey(scope)) refreshSavedSale();
     };
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
-  }, [scope]);
+  }, [scope, refreshSavedSale]);
 
   async function run(cart?: PosCartSnapshot, approvalToken?: string, decision?: PaymentReview) {
     if (lock.current || corrupt || (cart && (!sessionId || !userId || pending))) return;
@@ -276,14 +288,14 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     setBusy(true);
     try {
       const execute = async () => {
-        const saved = pendingCheckout(scope);
+        const saved = pendingCheckout(scope, userId);
         if (cart && (cart.payments.length || cart.cashReceived > 0) && acceptedCommand(scope) !== cart.commandId) throw new Error("Recorded payment changed");
         if (saved && cart) {
           setState({ pending: saved, corrupt: false });
           return;
         }
         if (!cart && (!saved || !unposted || saved.idempotencyKey !== pending?.idempotencyKey)) {
-          setState(initialState(scope));
+          setState(readState());
           return;
         }
         const command = saved ?? startCheckout(scope, {
@@ -291,7 +303,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         });
         checked.current = "";
         if (restricted) {
-          setState(initialState(scope));
+          setState(readState());
           return;
         }
         await send(command, approvalToken, decision);
@@ -299,7 +311,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       if (navigator.locks) await navigator.locks.request(pendingKey(scope), execute);
       else await execute();
     } catch {
-      setState(initialState(scope));
+      setState(readState());
       toast.error(t("pos.storageFailed"));
     } finally {
       lock.current = false;
@@ -312,6 +324,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     dismissReview: () => setReviewPrice(false),
     submit: (cart: PosCartSnapshot, token?: string) => void run(cart, token),
     check: () => pending && void lookup(pending),
+    retryRead: () => corrupt && refreshSavedSale(),
     retry: () => { if (ownerReview?.state === "none") void run(); },
     recordReviewed: () => { if (ownerReview?.state === "approved") void run(undefined, undefined, ownerReview.review); },
     settle,
