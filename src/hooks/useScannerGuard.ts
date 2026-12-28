@@ -24,8 +24,8 @@ function feedbackHost() {
 // Only the first key of a rejected burst can restore its snapshot, using the
 // current handler so the original ticket's stale permissions are never reused.
 const tracked = new WeakSet<KeyboardEvent>();
-type EntryEnd = "idle" | "manual" | "interrupted" | "possibleScan" | "scan";
-type EntryResult = "fresh" | "review" | void;
+type EntryEnd = "idle" | "manual" | "interrupted" | "lostInput" | "possibleScan" | "scan";
+type EntryResult = "fresh" | "review" | "locked" | void;
 const rollbacks = new WeakMap<KeyboardEvent, { finish: (end: EntryEnd, candidate?: string) => EntryResult; lockedText: () => string | undefined }>();
 export function useScanRollback<T>(snapshot: T, finish: (original: T, end: EntryEnd, candidate?: string) => EntryResult, lockedText?: string) {
   const current = useRef({ finish, lockedText });
@@ -44,7 +44,7 @@ type Field = HTMLInputElement | HTMLTextAreaElement;
 const input = (target: EventTarget | null): target is Field =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
-type Burst = { keys: string; numpad: boolean; original: string };
+type Burst = { keys: string; numpad: boolean; original: string; paused?: boolean };
 
 // Only for fast, unprefixed bursts. A wedge can also type a perfectly ordinary amount or PIN.
 function looksLikeScan(field: Field, { keys, numpad, original }: Burst, value = field.value) {
@@ -88,7 +88,9 @@ export function useScannerGuard() {
       first: KeyboardEvent; prefixed: boolean; notReady?: boolean; target: EventTarget | null; time: number;
       lostInput?: boolean; suspended?: boolean; disabledBlur?: boolean; interruptedText?: string; wholeOnly?: boolean;
     } | undefined;
-    let typedAmount: { field: Field; text: string; numpad: boolean; idle?: boolean } | undefined;
+    // An amount can span several scanner bursts and idle saves. Only its
+    // first key knows whether the cashier originally started from blank.
+    let typedAmount: { first: KeyboardEvent; field: Field; text: string; numpad: boolean; idle?: boolean } | undefined;
     let whole: {
       first: KeyboardEvent; target: Field; original: string; keys: string; start: number; quickKeys: number;
       before: string; after: string; paused: boolean;
@@ -122,6 +124,12 @@ export function useScannerGuard() {
       if (keys.length < 3 || last - start > keys.length * burstGapMs) return;
       if (original || (quickKeys === keys.length - 2 && last - capture.time <= burstGapMs)) return whole;
     };
+    // A paused amount can also end in a nonzero scanner burst. Preserve
+    // the whole candidate for review instead of restoring a payable prefix.
+    const pausedCandidate = (burst: Burst, code?: typeof whole) => {
+      if (code) return code.paused ? code.before + code.keys : undefined;
+      if (burst.paused) return moneyText(burst.original + burst.keys);
+    };
     // Apply the same scan checks before an interruption, reload or shortcut
     // can turn the current keyboard input into payable cash.
     const finishTyping = (end?: number, reason?: "interrupt" | "idle") => {
@@ -136,6 +144,9 @@ export function useScannerGuard() {
       const code = rapidWholeCode(burst.target, raw, end);
       const suspect = !!burst.lostInput || !!code || (!burst.wholeOnly && looksLikeScan(burst.target, burst, raw));
       const locked = burst.disabledBlur || burst.target.disabled;
+      // Idle doesn't end a failed edit. Keep its rollback until the next
+      // key or deliberate change of focus, even for a single nonzero digit.
+      if (reason === "idle" && !suspect && burst.target.disabled && raw !== undefined) return;
       // A shortcut can land between scanner digits. Keep the original
       // snapshot and count the rest of the burst without entering more cash.
       if (interrupt && suspect) {
@@ -148,11 +159,14 @@ export function useScannerGuard() {
       const original = code && rollbacks.get(code.first);
       // An idle save only records where a fresh numpad edit paused. Its
       // continuation still needs an explicit choice if it resembles a scan.
-      if (!suspect && !locked && reason === "idle" && typed?.numpad) {
-        if (entry.finish("idle") === "fresh") typedAmount = { ...typed, idle: true };
+      if (!suspect && !locked && reason === "idle") {
+        const session = typed?.numpad && rollbacks.get(typed.first);
+        const result = session ? session.finish("idle") : entry.finish("manual");
+        if (result === "fresh" && typed) typedAmount = { ...typed, idle: true };
+        if (result === "locked") capture = burst;
       } else {
         const reviewing = (original ?? entry).finish(suspect ? "possibleScan" : locked ? "interrupted" : "manual",
-          code?.paused ? code.before + code.keys : undefined);
+          suspect ? pausedCandidate(burst, code) : undefined);
         // A suffix arriving just after F8 must not write the choice again.
         if (reviewing === "review") reset();
       }
@@ -209,7 +223,8 @@ export function useScannerGuard() {
         && (target === document.body || target === field) && (suffix || event.key.length === 1)) {
         // A lookup can finish before Enter without returning keyboard focus.
         const raw = capture.interruptedText ?? (field.disabled ? rollbacks.get(capture.first)?.lockedText() : field.value);
-        if (raw !== undefined && (time - capture.time <= burstGapMs || (whole && time - whole.start <= wholeCodeMs))) {
+        const recent = time - capture.time <= burstGapMs || (whole && time - whole.start <= wholeCodeMs);
+        if (raw !== undefined && (field.disabled || capture.lostInput || recent)) {
           // Locked amounts can be formatted. Count subsequent characters only for
           // scan detection, without typing them into this or any other field.
           target = field;
@@ -239,7 +254,7 @@ export function useScannerGuard() {
           const rollback = rollbacks.get(burst.first);
           if (rollback) {
             if ((!target.disabled && !target.readOnly) || interrupted !== undefined) {
-              if (rollback.finish("scan", code?.paused ? code.before + code.keys : undefined) === "review") return;
+              if (rollback.finish("scan", pausedCandidate(burst, code)) === "review") return;
             }
           } else {
             const proto = target instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
@@ -282,14 +297,14 @@ export function useScannerGuard() {
       const fresh = !capture || capture.target !== target || time - capture.time > burstGapMs;
       const replace = amount && (!amount.value || (amount.selectionStart === 0 && amount.selectionEnd === amount.value.length));
       const numpad = event.code.startsWith("Numpad");
-      const sameEntry = !!amount && typedAmount?.field === amount && typedAmount.numpad === numpad
+      const previous = amount && typedAmount?.field === amount && typedAmount.numpad === numpad
         && typedAmount.text === moneyText(amount.value)
-        && amount.selectionStart === amount.value.length && amount.selectionEnd === amount.value.length;
-      const paused = sameEntry && !!typedAmount?.idle;
-      const continuing = sameEntry && !paused;
-      const text = moneyText((continuing ? amount.value : "") + character);
-      typedAmount = amount && interrupted === undefined && (replace || continuing) && /^[1-9]\d*(?:\.\d*)?$/.test(text)
-        ? { field: amount, text, numpad } : undefined;
+        && amount.selectionStart === amount.value.length && amount.selectionEnd === amount.value.length ? typedAmount : undefined;
+      const paused = !!previous?.idle;
+      const continuing = !!previous && !paused;
+      const text = moneyText((previous?.text ?? "") + character);
+      typedAmount = amount && interrupted === undefined && (replace || previous) && /^[1-9]\d*(?:\.\d*)?$/.test(text)
+        ? { first: previous?.first ?? event, field: amount, text, numpad } : undefined;
       if (amount && interrupted === undefined) tracked.add(event);
       if (whole && whole.target === amount && time - whole.start <= wholeCodeMs &&
         (interrupted !== undefined || /^\d$/.test(character)) && matches(interrupted)) {
@@ -309,7 +324,8 @@ export function useScannerGuard() {
         capture.interruptedText = insertedText() ?? interrupted + character;
         if (!capture.lostInput && !capture.suspended) {
           // Retry must stop pointing at a truncated write before the suffix.
-          rollbacks.get(whole?.first ?? capture.first)?.finish("possibleScan");
+          rollbacks.get(whole?.first ?? capture.first)?.finish("lostInput",
+            whole?.paused || capture.paused ? capture.interruptedText : undefined);
           capture.lostInput = true;
         }
         // After a pause only the full zero-prefixed code can identify the
@@ -318,7 +334,7 @@ export function useScannerGuard() {
       } else if (!capture || fresh) {
         capture = {
           first: event, prefixed: false, target, original: input(target) ? target.value : "", keys: "", time,
-          numpad: !!replace || continuing,
+          numpad: !!replace || continuing, paused,
         };
       }
       capture.numpad &&= numpad;

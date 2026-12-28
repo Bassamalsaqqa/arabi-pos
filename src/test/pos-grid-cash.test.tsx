@@ -589,13 +589,21 @@ it.each([
 });
 
 it.each([
+  // Chromium lost the 0 after a failed save of 170, then received Tab 8.1 ms later.
+  ["70", "Tab", 1, 1, false, 72.8],
+  ["70", "Tab", 1, 1, false, 56], ["70", "Tab", 1, 1, true, 73],
+  ["70", "Tab", 1, 1, false, 120], ["23", "Enter", 0, 1, true, 550],
+  ["31", "Tab", 1, 2, false, 81], ["45", "Enter", 0, 2, true, 120],
+  ["56", "Tab", 2, 2, true, 79], ["67", "Enter", 0, 0, false, 200],
+  ["88", "Enter", 0, 1, false, 70], ["99", "Tab", 1, 1, true, 550],
+  ["12", "Tab", 1, 1, true, 120], ["81", "Enter", 0, 2, false, 700],
   ["07", "Tab", 1, 1, false, 5], ["07", "Enter", 0, 0, true, 5],
   ["07", "Tab", 1, 1, false, 56], ["07", "Tab", 1, 1, true, 73],
   ["07", "Tab", 1, 1, false, 120], ["07", "Enter", 0, 1, true, 120],
   ["007", "Tab", 1, 1, true, 73], ["000003", "Enter", 1, 1, false, 73],
   ["007", "Enter", 0, 1, false, 73], ["000003", "Tab", 0, 1, true, 73],
   ["007", "Tab", 2, 2, false, 73], ["000003", "Enter", 0, 2, true, 73],
-] as const)("keeps 10 after interrupted insertion of %s and %s at %i..%i (split %s, gap %i), Retry and reopen", async (digits, suffix, start, stop, split, gap) => {
+] as const)("keeps 10 after interrupted insertion of %s and %s at %i..%i (split %s, gap %s), Retry and reopen", async (digits, suffix, start, stop, split, gap) => {
   const payments = split ? [{ method: "cash" as const, amount: 1, tenderedAmount: 1, changeAmount: 0 }] : [];
   saveDraft(scope, {
     commandId: "sale", ticketId: "ticket", cashSessionId: "shift", paymentMethod: "cash", payments,
@@ -607,11 +615,15 @@ it.each([
   await waitFor(() => expect(field).toBeEnabled());
   const key = typeScan(field, "", {}, "Numpad");
   field.setSelectionRange(start, stop);
-  failCashWrite(".accepted", "10".slice(0, start) + "0" + "10".slice(stop));
-  key("0");
+  failCashWrite(".accepted", "10".slice(0, start) + digits[0] + "10".slice(stop));
+  key(digits[0]);
   expect(field).toBeDisabled();
-  for (const [index, digit] of [...digits.slice(1)].entries()) key(digit, index ? 5 : gap);
-  expect(key(suffix)).toBe(false);
+  // Let the real idle timer elapse on the longer delays as well.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, gap)); });
+  for (const [index, digit] of [...digits.slice(1)].entries()) expect(key(digit, index ? 5 : gap)).toBe(false);
+  const suffixGap = gap === 72.8 ? 8.1 : 5;
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, suffixGap)); });
+  expect(key(suffix, suffixGap)).toBe(false);
   expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
   expect(field).toHaveValue("10.00");
   expect(container.querySelector(".pos-action-primary")).toBeDisabled();
@@ -758,7 +770,7 @@ it.each([
   expect(screen.getByTestId("change-due")).toHaveTextContent("993.00");
 });
 
-async function pausedCash(pause: number, end: string, split = false, locale: "en" | "ar" = "en", failAt?: string) {
+async function cashOnOneUnitSale(split: boolean, locale: "en" | "ar") {
   const product = { ...products[0], price: split ? 2 : 1 };
   vi.spyOn(api.products, "list").mockResolvedValue([product]);
   const payments = split ? [{ method: "cash" as const, amount: 1, tenderedAmount: 1, changeAmount: 0 }] : [];
@@ -770,9 +782,98 @@ async function pausedCash(pause: number, end: string, split = false, locale: "en
   const view = openTill(locale);
   const field = screen.getByLabelText<HTMLInputElement>(dictionaries[locale]["pos.cashTender"]);
   await waitFor(() => expect(field).toBeEnabled());
+  return { ...view, field, payments };
+}
+
+it.each([
+  // Chromium posted 10 with 9 change for the first sequence. Last gap is to Tab.
+  ["10", [69.1, 120.9, 34.6, 17.6], false],
+  ["10", [56, 120, 35, 5], false], ["10", [70, 120, 35, 5], true],
+  ["10", [73, 120, 35, 5], false], ["10", [79, 120, 35, 5], true],
+  ["27", [120, 120, 35, 5], true], ["32", [550, 120, 70, 5], false],
+  ["498", [56, 79, 550, 35, 5], false], ["762", [120, 70, 120, 35, 5], true],
+] as const)("protects fresh %s00 with mixed pauses %j and Tab then F8 (split %s) through reopen", async (prefix, gaps, split) => {
+  const { field, container, payments } = await cashOnOneUnitSale(split, "en");
+  const amount = prefix + "00";
   vi.useFakeTimers();
   try {
-    const key = typeScan(field, "1", {}, "Numpad");
+    const key = typeScan(field, amount[0], {}, "Numpad");
+    for (const [index, gap] of gaps.entries()) {
+      act(() => { vi.advanceTimersByTime(gap); });
+      if (index === prefix.length - 1) expect(loadDraft(scope)?.cashText).toBe(prefix);
+      key(amount[index + 1] ?? "Tab", gap);
+    }
+    key("F8");
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+  } finally {
+    vi.useRealTimers();
+  }
+  const check = (root: HTMLElement) => {
+    const protectedCash = { cashText: "", priorCashText: prefix, unconfirmedCashText: amount, cashChoice: true, payments };
+    expect(loadDraft(scope)).toMatchObject(protectedCash);
+    expect(readDraft(localStorage.getItem(acceptedKey(scope)))).toMatchObject(protectedCash);
+    expect(root.querySelector(".pos-action-primary")).toBeDisabled();
+    expect(screen.queryByTestId("change-due")).toBeNull();
+    expect(screen.getByRole("button", { name: /Use .*\.00/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Keep .*\.00/ })).toBeEnabled();
+    expect(api.orders.checkout).not.toHaveBeenCalled();
+  };
+  check(container);
+  cleanup();
+  renderHook(useScannerGuard);
+  const reopened = openTill("en");
+  const tender = screen.getByLabelText(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(tender).toBeEnabled());
+  fireEvent.keyDown(tender, { key: "F8" });
+  check(reopened.container);
+});
+
+it.each(["rapid digits", "failed digit", "before suffix", "failed idle save"] as const)(
+  "never makes a fresh prefix payable after %s, Retry and reopen", async mode => {
+    const { field, container, payments } = await cashOnOneUnitSale(true, "en");
+    vi.useFakeTimers();
+    try {
+      const key = typeScan(field, "1", {}, "Numpad");
+      if (mode === "failed idle save") failCashWrite(".accepted", "1");
+      act(() => { vi.advanceTimersByTime(120); });
+      if (mode === "failed digit" || mode === "before suffix") failCashWrite(".accepted", "17");
+      expect(key("7", 120)).toBe(mode !== "failed idle save");
+      if (mode !== "rapid digits") expect(field).toBeDisabled();
+      for (const digit of "892") {
+        act(() => { vi.advanceTimersByTime(35); });
+        key(digit, 35);
+      }
+      if (mode !== "before suffix") key("Tab");
+      if (mode !== "rapid digits") {
+        const retry = screen.getByText(dictionaries.en["common.retry"]);
+        expect(retry).toBeEnabled();
+        fireEvent.click(retry);
+        expect(field).toBeEnabled();
+      }
+      key("F8");
+      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    } finally {
+      vi.useRealTimers();
+    }
+    const check = (root: HTMLElement) => {
+      expect(loadDraft(scope)).toMatchObject({ cashText: "", payments });
+      expect(loadDraft(scope)?.cashChoice).toBeUndefined();
+      expect(root.querySelector(".pos-action-primary")).toBeDisabled();
+      expect(api.orders.checkout).not.toHaveBeenCalled();
+    };
+    check(container);
+    cleanup();
+    const reopened = openTill("en");
+    await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
+    check(reopened.container);
+  },
+);
+
+async function pausedCash(pause: number, end: string, split = false, locale: "en" | "ar" = "en", failAt?: string) {
+  const view = await cashOnOneUnitSale(split, locale);
+  vi.useFakeTimers();
+  try {
+    const key = typeScan(view.field, "1", {}, "Numpad");
     act(() => { vi.advanceTimersByTime(pause); });
     expect(loadDraft(scope)?.cashText).toBe("1");
     if (failAt) failCashWrite(".accepted", failAt);
@@ -795,7 +896,7 @@ async function pausedCash(pause: number, end: string, split = false, locale: "en
   } finally {
     vi.useRealTimers();
   }
-  return { ...view, field, payments };
+  return view;
 }
 
 it.each([
@@ -1060,7 +1161,7 @@ it("never restores a decimal barcode prefix when writing the next character fail
   expect(container.querySelector(".pos-action-primary")).toBeDisabled();
 });
 
-it.each(["short", "paste", "focus", "timeout", "slow", "backspace"] as const)("keeps the failed manual cash entry on %s interruption", async reason => {
+it.each(["short", "paste", "focus", "idle", "timeout", "slow", "backspace"] as const)("retries a failed manual cash entry only if no keys were lost on %s interruption", async reason => {
   restoreCash();
   vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
   const scanner = renderHook(useScannerGuard);
@@ -1079,17 +1180,19 @@ it.each(["short", "paste", "focus", "timeout", "slow", "backspace"] as const)("k
   }
   if (reason === "slow") {
     for (const digit of "00003") key(digit, 70);
+  } else if (reason === "idle") {
+    // A failed edit is still safe to retry after idle if no key was lost.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 120)); });
   } else if (reason !== "short") {
     for (const digit of "125") key(digit, reason === "timeout" ? 700 : 5);
   }
   key("Enter");
-  // The slow case lost keystrokes while the field was disabled. Retry must
-  // restore the previous amount rather than record only its first character.
-  if (reason === "slow") expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
+  const lost = reason === "slow" || reason === "timeout";
+  if (lost) expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
   else expect(scanner.result.current.warning).toBeUndefined();
   await waitFor(() => expect(screen.getByText(dictionaries.en["common.retry"])).toBeEnabled());
   fireEvent.click(screen.getByText(dictionaries.en["common.retry"]));
-  expect(loadDraft(scope)?.cashText).toBe(reason === "slow" ? "10.00" : amount);
+  expect(loadDraft(scope)?.cashText).toBe(lost ? "10.00" : amount);
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
 

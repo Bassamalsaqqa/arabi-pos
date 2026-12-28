@@ -272,17 +272,19 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     setTypingCash(false);
     if (candidate && idleCash.current === original && (failedCash?.kind === "entry"
       || (draft.priorCashText === original.cashText && draft.unconfirmedCashText === candidate))) {
-      // Never fall back to a payable prefix. Offer a choice only for the
-      // matching numpad zeros, not arbitrary scanned digits.
-      idleCash.current = undefined;
+      // Block Retry from paying a prefix on the first lost key. Only
+      // offer the two amounts after the full input matches numpad zeros.
+      const complete = end !== "lostInput";
+      if (complete) idleCash.current = undefined;
       const review: CashWrite = { kind: "entry", scanRollback: true, cashText: "", priorCashText: original.cashText,
-        unconfirmedCashText: candidate, cashChoice: validCashChoice(original.cashText, candidate) || undefined };
+        unconfirmedCashText: candidate, cashChoice: complete && validCashChoice(original.cashText, candidate) ? true : undefined };
       if (failedCash || accountBlocked || !prepareCash(review)?.save()) failedWrite(review);
       return "review";
     }
     if (failedCash && interruptedEntry === undefined) return;
     if ((end === "manual" || end === "idle") && typingCashText !== undefined && !accountBlocked) {
       const savedEntry = prepareCash({ kind: "entry", cashText: typingCashText, priorCashText: readMoney(typingCashText) ? undefined : priorCashText })?.save();
+      if (savedEntry === false) return "locked";
       if (savedEntry && end === "idle" && /^[1-9]\d*$/.test(typingCashText) && readMoney(typingCashText)
         && !original.cashText && !original.priorCashText && !original.unconfirmedCashText) {
         idleCash.current = saved.current;
@@ -291,7 +293,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     }
     // An interrupted burst stays unconfirmed. If a key failed to save,
     // Retry must also stop pointing at the suspected barcode.
-    if (end !== "scan" && !(end === "possibleScan" && failedCash)) return;
+    if (end !== "scan" && !((end === "possibleScan" || end === "lostInput") && failedCash)) return;
     const rollback: CashWrite = {
       kind: "entry", scanRollback: true, cashText: original.cashText,
       priorCashText: original.priorCashText, unconfirmedCashText: original.unconfirmedCashText, cashChoice: original.cashChoice,
