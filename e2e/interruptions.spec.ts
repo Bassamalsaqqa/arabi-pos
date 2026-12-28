@@ -398,6 +398,11 @@ for (const locale of ["ar", "en"] as const) {
         await expect(message).toContainText(locale === "ar" ? "نفد المخزون" : "Out of stock");
         await expect(message).toContainText(locale === "ar" ? "أعد النقد" : "Return the cash");
         await expect(loser.locator("#cash-received")).toHaveValue("10.00");
+        const amounts = loser.locator(".till-amounts");
+        await expect(amounts).toContainText(locale === "ar" ? "أعد المبلغ كاملًا للزبون" : "Return the full amount");
+        await expect(amounts).toContainText("10.00");
+        await expect(amounts).not.toContainText("7.00");
+        await expect(loser.getByTestId("change-due")).toHaveCount(0);
         await expect(loser.locator(".pos-action-primary")).toBeDisabled();
         if (process.env.POS_EVIDENCE_DIR) await loser.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/last-unit-" + locale + ".png", animations: "disabled" });
         await loser.getByRole("button", { name: locale === "ar" ? "أعد النقد للزبون وامسح المبلغ" : "Return cash and clear the amount" }).click();
