@@ -238,7 +238,14 @@ for (const [profile, chromium, webkit] of [
       expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 
       await page.reload();
-      if (profile === "phone") await tap(page, page.getByTestId("show-pay"));
+      // The loading status occupies a row above the pane switch until the till is ready.
+      await expect(page.locator(".pos-canvas")).toHaveAttribute("data-scan-ready", "true");
+      await expect(page.locator(".pos-canvas > [role=status]")).toHaveCount(0);
+      if (profile === "phone") {
+        const pay = page.getByTestId("show-pay");
+        await tap(page, pay);
+        await expect(pay).toHaveAttribute("aria-pressed", "true");
+      }
       await expect(cash).toHaveValue("10");
       expect(await ticket()).toBe(original);
       await tap(page, open);
