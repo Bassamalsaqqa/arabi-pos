@@ -15,7 +15,13 @@ import {
 } from "../utils/cart";
 import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
 
-type CashWrite = { kind: "entry" | "correction" | "return" | "held"; claim?: string; cashText: string; priorCashText?: string };
+type CashWrite = {
+  kind: "entry" | "correction" | "return" | "held";
+  claim?: string;
+  cashText: string;
+  priorCashText?: string;
+  scanRollback?: boolean;
+};
 
 function watchTender(notify: () => void) {
   window.addEventListener("storage", notify);
@@ -76,8 +82,12 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   useLayoutEffect(() => {
     if (otherPayment) void checkClosedTerminal(scope).catch(() => setStorageFailed(true));
   }, [scope, otherPayment]);
-  const { lines, orderDiscount, payments, cashText, priorCashText } = draft;
   const failedCash = failedEdit?.commandId === draft.commandId ? failedEdit : undefined;
+  // Scanned digits may still be on disk, but are never the previous tender.
+  const entry = failedCash?.scanRollback
+    ? { ...draft, cashText: failedCash.cashText, priorCashText: failedCash.priorCashText }
+    : draft;
+  const { lines, orderDiscount, payments, cashText, priorCashText } = entry;
   // A failed decision belongs to its original command. A cleanup error after
   // a committed replacement must never be retried against the new command.
   const storageFailed = draftFailed || tenderReadFailed || !!failedCash;
@@ -103,7 +113,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   // A legacy handback still locks edits even when its amount is unusable.
   const locked = tenderReadFailed || !!failedCash || payments.length > 0 || !!priorCashText || (!paidCash && initial.paidVersion === draft.commandId);
   const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
-  const snapshot: PosCartSnapshot = { ...draft, customerId, paymentMethod: "cash", cashReceived, changeDue };
+  const snapshot: PosCartSnapshot = { ...entry, customerId, paymentMethod: "cash", cashReceived, changeDue };
   const policy = { enabled, ...accountLimits(customer.data) };
   const checkingAccount = !!customerId && (customer.isPending || customer.isFetching);
   const issue = customerId && (!customer.isSuccess || customer.data?.id !== customerId)
@@ -239,10 +249,14 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   };
   const rememberCashEntry = useScanRollback(draft, original => {
     // Cash keystrokes replace the command, but never the ticket, lines or split.
-    if (failedCash || accountBlocked || ticketIdentity(original) !== ticketIdentity(draft)
+    if (accountBlocked || ticketIdentity(original) !== ticketIdentity(draft)
       || original.lines !== lines || original.payments !== payments) return;
-    prepareCash({ kind: "entry", cashText: original.cashText, priorCashText: original.priorCashText })?.save();
-  });
+    const rollback: CashWrite = { kind: "entry", cashText: original.cashText, priorCashText: original.priorCashText, scanRollback: true };
+    // If a digit failed, only replace the pending edit. Retry still has to
+    // check ownership and save the original entry before unlocking the till.
+    if (failedCash?.kind === "entry") failedWrite(rollback);
+    else if (!failedCash) prepareCash(rollback)?.save();
+  }, failedCash?.kind === "entry" && !failedCash.scanRollback ? failedCash.cashText : undefined);
   const addSplitPayment = (payment: PendingPayment, checkpoint = false, selected?: Customer | null) => {
     const recordingCard = payment.method === "card" && payment.terminalConfirmed && !checkpoint;
     if (accountBlocked && !recordingCard) return false;
