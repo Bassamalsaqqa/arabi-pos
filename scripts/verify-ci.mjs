@@ -45,8 +45,10 @@ export function pushReviewed(sha, branch, git = gitCommand) {
 }
 
 export async function verify({ current, get, local, sleep, log, push }, args = []) {
+  if (args[0] === "--watch" && args.length !== 1)
+    throw new Error("verify:ci accepts no arguments. Use push:ci or verify:local separately.");
   const { branch, sha } = current();
-  if (args.length) {
+  if (args.length && args[0] !== "--watch") {
     if (args.length !== 2 || args[1] !== sha || !["--push", "--local"].includes(args[0]))
       throw new Error("Supply the full reviewed SHA matching the clean checkout.");
     if (args[0] === "--local") {
@@ -107,7 +109,8 @@ export async function verify({ current, get, local, sleep, log, push }, args = [
   // GitHub sets started_at even for pre-run denials. Never trust test output
   // or a billing annotation on one job to excuse another job's failure.
   const failed = jobs.filter(job => job.conclusion !== "success");
-  if (run.conclusion !== "failure" || !failed.length || !failed.every(job =>
+  // A rerun can be denied after a genuine test failure on an earlier attempt.
+  if (run.run_attempt !== 1 || run.conclusion !== "failure" || !failed.length || !failed.every(job =>
     job.conclusion === "failure" && job.runner_id === 0 && job.steps?.length === 0
     && job.run_attempt === run.run_attempt && Number.isSafeInteger(job.id)
     && deniedBeforeStart(get, job.id, sha)

@@ -12,7 +12,7 @@
     "check:production-health": "node scripts/check-production-health.mjs",
     "push:ci": "node scripts/verify-ci.mjs --push",
     "verify:local": "node scripts/verify-ci.mjs --local",
-    "verify:ci": "node scripts/verify-ci.mjs",
+    "verify:ci": "node scripts/verify-ci.mjs --watch",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "preview": "vite preview",

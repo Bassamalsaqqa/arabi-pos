@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { current, pushReviewed, verify } from "./verify-ci.mjs";
 
 const branch = "ci/check";
@@ -176,4 +177,36 @@ test("local-only checks require the reviewed SHA and leave GitHub unverified", a
   await assert.rejects(verify(inputs, ["--local"]), /reviewed SHA/);
   assert.match(await verify(inputs, ["--local", sha]), /GitHub verdict unverified/);
   assert.deepEqual(inputs.calls, [sha]);
+});
+
+test("a billing denial on a rerun cannot hide a failed first attempt", async () => {
+  const { inputs, jobs, run, denied } = fixture();
+  run.conclusion = "failure";
+  jobs[0].conclusion = "failure";
+  await assert.rejects(verify(inputs), /did not pass/);
+
+  denied();
+  run.run_attempt = 2;
+  for (const job of jobs) job.run_attempt = 2;
+  await assert.rejects(verify(inputs), /did not pass/);
+  assert.deepEqual(inputs.calls, []);
+});
+
+test("verify:ci accepts no extra arguments and cannot be turned into a push or local-only command", async () => {
+  const { scripts } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const mode = scripts["verify:ci"].split(" ").slice(2);
+  const { inputs } = fixture();
+  inputs.push = () => assert.fail("Unexpected push");
+  assert.equal(await verify(inputs, mode), "GitHub");
+  for (const args of [["--push", sha], ["--local", sha], [sha], ["--watch"]])
+    await assert.rejects(verify(inputs, [...mode, ...args]), /no arguments/);
+  assert.deepEqual(inputs.calls, []);
+});
+
+test("a complete green hosted rerun remains a GitHub result", async () => {
+  const { inputs, run, jobs } = fixture();
+  run.run_attempt = 2;
+  for (const job of jobs) job.run_attempt = 2;
+  assert.equal(await verify(inputs), "GitHub");
+  assert.deepEqual(inputs.calls, []);
 });

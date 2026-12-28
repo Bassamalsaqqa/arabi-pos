@@ -41,9 +41,9 @@ Run each command in a separate terminal at the repository root. Restart the API 
 | Already pushed `main` or `ci/**` | `npm run verify:ci` |
 | Actions unavailable, trusted local checks only | `npm run verify:local -- <reviewed-full-SHA>` |
 
-Use the 40-character commit ID from review. Only `push:ci` writes to GitHub. It pushes that single branch without force. Leave the command running for automatic fallback. A plain push starts hosted tests only.
+Use the 40-character commit ID from review. `verify:ci` is read-only on GitHub and accepts no arguments. Only `push:ci` writes to GitHub. It pushes that single branch without force. Leave the command running for automatic fallback. A plain push starts hosted tests only.
 
-The watcher checks the exact push run. If GitHub denies every failed job before startup exclusively for billing or exhausted minutes, it runs the same [gates](../scripts/ci-gate.sh) in a private temporary clone. Test failures, missing evidence, cancellation, changed revisions and unavailable prerequisites fail verification. A local result leaves GitHub’s verdict unchanged. Investigate genuine failures even when local checks pass.
+The watcher checks the exact push run. Automatic local fallback runs the same [gates](../scripts/ci-gate.sh) in a private temporary clone only when GitHub blocks every failed job before startup for billing or exhausted minutes on the first attempt. Reruns must pass on GitHub. Test failures, missing evidence, cancellation, changed revisions and unavailable prerequisites fail verification. A local result leaves GitHub’s verdict unchanged. Investigate genuine failures even when local checks pass.
 
 Local checks need unprivileged Linux, Bash, Git, the tools above, PDO MySQL, MySQL 8.4 `mysqld` on PATH, Playwright system dependencies and dependency downloads. MySQL uses fresh socket-only storage. To reuse installed tools, a private `~/.config/arabi-pos/ci/` can contain an executable `mysqld` wrapper, a `browsers` directory or link to matching Playwright Chromium and WebKit builds, and an optional `fonts.conf`. Without a browser cache the runner downloads both engines. It does not copy ignored files or pass login credentials to the tests.
 
