@@ -8,7 +8,7 @@ import { api } from "@/services/api";
 import type { CreateHeldOrderInput } from "@/services/api/heldOrders";
 import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
-import { acceptedCommand, completed, finishHold, holdKey, pendingHold } from "@/services/ticketStorage";
+import { acceptedCommand, completed, finishHold, holdKey, pendingHold, ticketClosed } from "@/services/ticketStorage";
 import type { PosCart } from "./usePosCart";
 
 function restore(scope: string) {
@@ -97,7 +97,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
     if (lock.current || state.corrupt) return;
     try {
       const saved = pendingHold(scope);
-      if (!saved && (completed(scope, cart.commandId) || acceptedCommand(scope) === cart.commandId
+      if (!saved && (completed(scope, cart.commandId) || ticketClosed(scope, cart.ticketId) || acceptedCommand(scope)
         || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length)) return;
       const input = saved ?? draft();
       if (!saved) localStorage.setItem(holdKey(scope), JSON.stringify(input));

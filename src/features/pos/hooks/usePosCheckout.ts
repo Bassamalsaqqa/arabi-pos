@@ -320,7 +320,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         if (!storeId || (cart.commandId && localStorage.getItem(cashReturnKey(ticketScope(storeId, userId), cart.commandId)) !== null)) return;
         const command = startCheckout(scope, {
           ...buildPosOrderInput(cart, userId, sessionId!, cart.commandId), expectedRegisterId: registerId ?? null,
-        });
+        }, cart.ticketId);
         checked.current = "";
         if (restricted) {
           setState(readState());

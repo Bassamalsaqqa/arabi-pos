@@ -2,8 +2,8 @@ import { savedMovement } from "./drawerMovement";
 import { branchTenders, finishTender, readTender, type TenderPart } from "./savedTender";
 import type { TicketIdentity } from "@/types";
 import {
-  acceptedKey, assignmentKey, branchTickets, completionKey, deviceId, finishHold, holdKey, pendingCheckout, pendingHold,
-  pendingKey, readDraft, reviewKey, ticketScope, terminalKey,
+  acceptedKey, assignmentKey, branchTickets, closeTicket, completionKey, deviceId, finishHold, holdKey, pendingCheckout, pendingHold,
+  pendingKey, readDraft, reviewKey, saleId, ticketScope, terminalKey,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
 
@@ -16,7 +16,7 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   const pending = pendingCheckout(scope, cashierId, registerId);
   const draft = readDraft(original[1]);
   const hold = pendingHold(scope);
-  const command = draft?.commandId ?? hold?.idempotencyKey;
+  const command = draft ? saleId(draft) : hold?.idempotencyKey;
   const sessionId = pending?.cashSessionId ?? draft?.cashSessionId;
   if ((!hold && !sessionId) || (hold && (draft || pending))
     || (pending && command && !pending.idempotencyKey.endsWith("." + command))) throw new Error("Inconsistent device ticket");
@@ -51,7 +51,10 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
       ensureCurrent();
       // Make an old tab's matching draft ineligible before clearing only the reviewed records.
       if (hold) finishHold(scope, key);
-      else localStorage.setItem(completionKey(scope), key);
+      else {
+        localStorage.setItem(completionKey(scope), key);
+        closeTicket(scope, draft);
+      }
       keys.forEach((item, index) => {
         if (original[index] && localStorage.getItem(item) === original[index]) localStorage.removeItem(item);
       });

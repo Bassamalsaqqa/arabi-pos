@@ -6,6 +6,7 @@ import { useCashReturn } from "@/features/pos/hooks/useCashReturn";
 import { useHoldTicket } from "@/features/pos/hooks/useHoldTicket";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
+import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
   acceptedKey, cashReturnKey, completionKey, deviceId, draftKey, finishAssignment, finishCheckout, holdKey, loadDraft, pendingKey,
@@ -147,6 +148,171 @@ it("marks an unpaid duplicate stale when another tab checkpoints its command", (
   expect(peer.result.current.cart.stale).toBe(true);
 });
 
+// Browser tabs share localStorage but duplicate sessionStorage only at creation.
+function tabStorage(copy?: Storage): Storage {
+  const data = new Map<string, string>();
+  if (copy) for (let i = 0; i < copy.length; i++) {
+    const key = copy.key(i)!;
+    data.set(key, copy.getItem(key)!);
+  }
+  return {
+    get length() { return data.size; },
+    key: index => [...data.keys()][index] ?? null,
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => { data.set(key, value); },
+    removeItem: key => { data.delete(key); },
+    clear: () => data.clear(),
+  };
+}
+
+function advanceSplit() {
+  const source = tabStorage();
+  vi.stubGlobal("sessionStorage", source);
+  const original = openTicket();
+  act(() => original.result.current.cart.addProduct({ ...draft.lines[0].product, price: 7 }));
+  const duplicate = tabStorage(source);
+  expect(duplicate).not.toBe(source);
+  const unpaid = loadDraft(counter)!;
+  act(() => { expect(original.result.current.cart.addSplitPayment(card, true)).toBe(true); });
+  act(() => { expect(original.result.current.cart.addSplitPayment(card)).toBe(true); });
+  const applied = original.result.current.cart.commandId;
+  expect(applied).not.toBe(unpaid.commandId);
+  expect(duplicate.getItem(draftKey(counter))).not.toBeNull();
+  original.unmount();
+  const finish = () => {
+    vi.stubGlobal("sessionStorage", source);
+    const active = openTicket();
+    act(() => active.result.current.cart.setCashReceived(5));
+    const sale = active.result.current.cart;
+    expect(sale.commandId).not.toBe(applied);
+    const posted = startCheckout(counter, buildPosOrderInput(sale.snapshot, "cashier", "drawer", sale.commandId));
+    expect(posted.payments.map(p => [p.method, p.amount])).toEqual([["card", 2], ["cash", 5]]);
+    finishCheckout(counter, posted.idempotencyKey, true);
+    active.unmount();
+    return posted.idempotencyKey;
+  };
+  return { source, duplicate, unpaid, finish };
+}
+
+it.each(["early", "late", "missing"])("cannot sell a duplicate after card and cash advance the command (%s events)", timing => {
+  const { duplicate, unpaid, finish } = advanceSplit();
+  vi.stubGlobal("sessionStorage", duplicate);
+  const peer = openTicket();
+  const applied = localStorage.getItem(acceptedKey(counter));
+  const notify = (key: string, newValue: string | null) => act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+  });
+  if (timing === "early") notify(acceptedKey(counter), applied);
+  const receipt = finish();
+  vi.stubGlobal("sessionStorage", duplicate);
+  if (timing === "late") notify(acceptedKey(counter), applied);
+  if (timing !== "missing") {
+    notify(completionKey(counter), receipt);
+    notify(acceptedKey(counter), null);
+  }
+  act(() => peer.result.current.cart.setCashReceived(7));
+  expect(peer.result.current.cart.canComplete).toBe(false);
+  const replay = buildPosOrderInput({ ...unpaid, cashReceived: 7 }, "cashier", "drawer", "another-command");
+  expect(() => startCheckout(counter, replay, unpaid.ticketId)).toThrow();
+  expect(localStorage.getItem(acceptedKey(counter))).toBeNull();
+  expect(loadDraft(counter)).toBeNull();
+  expect(localStorage.getItem(pendingKey(counter))).toBeNull();
+});
+
+it("restores the latest split instead of the inherited unpaid basket after the command advances", () => {
+  const { duplicate } = advanceSplit();
+  vi.stubGlobal("sessionStorage", duplicate);
+  const { cart } = openTicket().result.current;
+  expect(cart.payments).toEqual([card]);
+  expect(cart.remainingDue).toBe(5);
+});
+
+it("rejects an untouched duplicate on reload even after another receipt replaces the latest completion", () => {
+  const { duplicate, unpaid, finish } = advanceSplit();
+  finish();
+  localStorage.setItem(completionKey(counter), "another.receipt");
+  vi.stubGlobal("sessionStorage", duplicate);
+  expect(loadDraft(counter)).toBeNull();
+  expect(() => saveDraft(counter, { ...unpaid, commandId: "stale", previousCommandId: unpaid.commandId, cashText: "7" })).toThrow();
+  const fresh = openTicket();
+  expect(fresh.result.current.cart.lines).toHaveLength(0);
+  act(() => fresh.result.current.cart.addProduct(unpaid.lines[0].product));
+  act(() => fresh.result.current.cart.setCashReceived(7));
+  expect(fresh.result.current.cart.canComplete).toBe(true);
+});
+
+it("preserves an independent unpaid basket with identical items through another tab’s split sale", () => {
+  const independent = tabStorage();
+  vi.stubGlobal("sessionStorage", independent);
+  const own = openTicket();
+  act(() => own.result.current.cart.addProduct({ ...draft.lines[0].product, price: 7 }));
+  const command = own.result.current.cart.commandId;
+  const { finish } = advanceSplit();
+  const receipt = finish();
+  vi.stubGlobal("sessionStorage", independent);
+  act(() => { window.dispatchEvent(new StorageEvent("storage", { key: completionKey(counter), newValue: receipt })); });
+  expect(loadDraft(counter)?.commandId).toBe(command);
+  act(() => own.result.current.cart.setCashReceived(7));
+  expect(own.result.current.cart.canComplete).toBe(true);
+});
+
+it.each([false, true])("blocks an already-open duplicate that missed every storage event (legacy %s)", legacy => {
+  const source = tabStorage();
+  vi.stubGlobal("sessionStorage", source);
+  if (legacy) source.setItem(draftKey(counter), JSON.stringify({ ...draft, cashText: "", cashReceived: 0 }));
+  const original = openTicket();
+  if (!legacy) act(() => original.result.current.cart.addProduct(draft.lines[0].product));
+  const duplicate = tabStorage(source);
+  vi.stubGlobal("sessionStorage", duplicate);
+  const peer = openTicket();
+  vi.stubGlobal("sessionStorage", source);
+  act(() => original.result.current.cart.setNote("Later edit"));
+  act(() => original.result.current.cart.setCashReceived(10));
+  const sale = original.result.current.cart;
+  const command = startCheckout(counter, buildPosOrderInput(sale.snapshot, "cashier", "drawer", sale.commandId), sale.ticketId);
+  finishCheckout(counter, command.idempotencyKey, true);
+  vi.stubGlobal("sessionStorage", duplicate);
+  act(() => peer.result.current.cart.setCashReceived(10));
+  expect(peer.result.current.cart.stale).toBe(true);
+  expect(peer.result.current.cart.canComplete).toBe(false);
+  expect(loadDraft(counter)).toBeNull();
+});
+
+it("keeps the same sale key through a rejected attempt, a new cash entry and register transfer", () => {
+  const { duplicate, unpaid } = advanceSplit();
+  vi.stubGlobal("sessionStorage", duplicate);
+  const first = openTicket();
+  const [review] = deviceTickets("shop");
+  const key = review.identity.key;
+  act(() => first.result.current.cart.setCashReceived(5));
+  const before = first.result.current.cart;
+  const attempt = startCheckout(counter, buildPosOrderInput(before.snapshot, "cashier", "drawer", before.commandId));
+  expect(attempt.idempotencyKey).toBe(key);
+  finishCheckout(counter, key, false);
+  act(() => first.result.current.cart.setCashReceived(10));
+  const after = first.result.current.cart;
+  expect(after.commandId).not.toBe(before.commandId);
+  prepareAssignment("shop", "cashier", "till", after.commandId);
+  finishAssignment("shop", "cashier", "till");
+  const register = ticketScope("shop", "cashier", "till");
+  const current = openTicket(register).result.current.cart;
+  expect(current.payments).toEqual([card]);
+  expect(current.changeDue).toBe(5);
+  const final = startCheckout(register, buildPosOrderInput(current.snapshot, "cashier", "drawer", current.commandId));
+  expect(final.idempotencyKey).toBe(key);
+  expect(deviceTickets("shop")[0].identity.key).toBe(key);
+  finishCheckout(register, key, true);
+  expect(unsettledTicket(register)).toBe(false);
+  expect(() => saveDraft(counter, { ...unpaid, cashText: "7" })).toThrow();
+});
+
+it("gives an independent sale a new key even with identical items and tenders", () => {
+  const first = advanceSplit().finish();
+  const second = advanceSplit().finish();
+  expect(second).not.toBe(first);
+  expect(Object.keys(localStorage).filter(k => k.includes(".open."))).toEqual([]);
+});
+
 it.each(["handback", "checkout"])("admits only the first tab when %s queues first on a register", async first => {
   auth.register = { id: "till" };
   const scope = ticketScope("shop", "cashier", auth.register.id);
@@ -236,7 +402,7 @@ it("keeps a repaired tender locked until receipt recovery, then saves and comple
   expect(loadDraft(scope)?.lines).toHaveLength(1);
   act(() => result.current.cart.setCashReceived(10));
   expect(result.current.cart.canComplete).toBe(true);
-  const nextKey = deviceId() + "." + result.current.cart.commandId;
+  const nextKey = deviceId() + "." + result.current.cart.ticketId;
   expect(nextKey).not.toBe(command.idempotencyKey);
   orders.checkout.mockResolvedValueOnce({ data: { ...receipt, id: "next", receiptNumber: "R2" }, stock: [] });
   act(() => result.current.checkout.submit(result.current.cart.snapshot));

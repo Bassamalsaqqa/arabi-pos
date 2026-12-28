@@ -1,6 +1,7 @@
 import type { CardApproval } from "../hooks/useDiscountApproval";
 import { useEffect, useState } from "react";
 import { openTender } from "@/services/tenderLock";
+import { ticketClosed } from "@/services/ticketStorage";
 import { Banknote, CreditCard, Trash2, UserRound, Wallet } from "lucide-react";
 import { AmountInput } from "@/components/AmountInput";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,9 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
   const [failed, setFailed] = useState<false | "storage" | "payment">(false);
   const [access, setAccess] = useState<boolean>();
   const [initial] = useState(cart.commandId);
-  useEffect(() => openTender(cart.scope, initial, setAccess), [cart.scope, initial]);
+  useEffect(() => openTender(cart.scope, initial, acquired => {
+    setAccess(acquired && !ticketClosed(cart.scope, cart.ticketId));
+  }), [cart.scope, cart.ticketId, initial]);
   const amount = readMoney(draft) ?? 0;
   const customerMethod = method === "debt" || method === "store_credit";
   const exceeds = customerMethod && selected && accountIssue(

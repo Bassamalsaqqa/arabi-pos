@@ -3,7 +3,10 @@ import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
-import { acceptedCommand, acceptedKey, completed, completionKey, draftKey, loadDraft, needsTenderJournal, pendingCheckout, pendingHold, pendingKey, saveDraft, type TicketDraft } from "@/services/ticketStorage";
+import {
+  acceptedKey, completed, completionKey, draftKey, loadDraft, needsTenderJournal, openTicketKey, pendingCheckout,
+  pendingHold, pendingKey, readDraft, saleId, sameTicket, saveDraft, ticketClosed, ticketIdentity, type TicketDraft,
+} from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
   accountIssue, accountLimits, addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
@@ -21,7 +24,8 @@ function watchTender(notify: () => void) {
 }
 
 function emptyTicket(): TicketDraft {
-  return { lines: [], paymentMethod: "cash", payments: [], cashText: "", changeDue: 0, cashReceived: 0, commandId: createClientId() };
+  const commandId = createClientId();
+  return { lines: [], paymentMethod: "cash", payments: [], cashText: "", changeDue: 0, cashReceived: 0, commandId, ticketId: commandId };
 }
 
 function restore(scope: string) {
@@ -92,25 +96,28 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
 
   useLayoutEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.key === completionKey(scope) && event.newValue?.endsWith("." + draft.commandId)) {
-        paidVersion.current = undefined;
-        setDraft(emptyTicket());
-        setStale(false);
-        setPrevious(undefined);
-      } else if (event.key === acceptedKey(scope)) {
-        try {
-          if (paidVersion.current || acceptedCommand(scope) === draft.commandId) setStale(true);
-        } catch { setStorageFailed(true); }
-      }
+      if (event.key !== completionKey(scope) && event.key !== acceptedKey(scope)
+        && (!draft.ticketId || event.key !== openTicketKey(scope, draft.ticketId))) return;
+      try {
+        if ((event.key === completionKey(scope) && (event.newValue?.endsWith("." + saleId(draft)) || event.newValue === "hold." + draft.commandId))
+          || (draft.lines.length && ticketClosed(scope, draft.ticketId))) {
+          paidVersion.current = undefined;
+          setDraft(emptyTicket());
+          setStale(false);
+          setPrevious(undefined);
+        } else if (event.key === acceptedKey(scope) && (paidVersion.current || sameTicket(draft, readDraft(event.newValue)))) {
+          setStale(true);
+        }
+      } catch { setStorageFailed(true); }
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
-  }, [scope, draft.commandId]);
+  }, [scope, draft]);
 
   useLayoutEffect(() => {
     if (restoreFailed || stale || saved.current === draft) return;
     try {
-      paidVersion.current = saveDraft(scope, draft, paidVersion.current);
+      paidVersion.current = saveDraft(scope, draft, paidVersion.current, saved.current?.lines.length === 0);
       saved.current = draft;
       setStorageFailed(false);
     } catch { setStorageFailed(true); }
@@ -119,7 +126,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   // The storage event may still be queued when a duplicate tries to edit or clear.
   const peerRecordedPayment = () => {
     try {
-      if (paidVersion.current || acceptedCommand(scope) !== draft.commandId) return false;
+      if (paidVersion.current || !sameTicket(draft, readDraft(localStorage.getItem(acceptedKey(scope))))) return false;
       setStale(true);
     } catch { setStorageFailed(true); }
     return true;
@@ -127,7 +134,12 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const canEdit = () => {
     if (restoreFailed || peerRecordedPayment()) return false;
     try {
-      return draft.pendingRemoval === undefined && !stale && !completed(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope) && (!paidVersion.current || canTakeTender(scope, draft.commandId));
+      if (lines.length && ticketClosed(scope, draft.ticketId)) {
+        setStale(true);
+        return false;
+      }
+      return draft.pendingRemoval === undefined && !stale && !completed(scope, draft.commandId)
+        && !pendingCheckout(scope) && !pendingHold(scope) && (!paidVersion.current || canTakeTender(scope, draft.commandId));
     } catch {
       setStorageFailed(true);
       return false;
@@ -136,7 +148,10 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const mutate = (change: (d: TicketDraft) => Partial<TicketDraft>) => {
     if (!canEdit()) return;
     const commandId = createClientId();
-    setDraft(current => ({ ...current, cashSessionId: current.cashSessionId ?? sessionId, ...change(current), previousCommandId: current.commandId, commandId }));
+    setDraft(current => ({
+      ...current, ticketId: ticketIdentity(current), cashSessionId: current.cashSessionId ?? sessionId,
+      ...change(current), previousCommandId: current.commandId, commandId,
+    }));
   };
   const editLines = (edit: (current: CartLine[]) => CartLine[]) => {
     if (locked || paidCash) return;
@@ -172,7 +187,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     try {
       if (stale || !canTakeTender(scope, draft.commandId)) return false;
       const next = {
-        ...draft, cashSessionId: draft.cashSessionId ?? sessionId, ...patch,
+        ...draft, ticketId: ticketIdentity(draft), cashSessionId: draft.cashSessionId ?? sessionId, ...patch,
         previousCommandId: draft.commandId, commandId: checkpoint ? draft.commandId : createClientId(),
       };
       paidVersion.current = saveDraft(scope, next, paidVersion.current);
@@ -217,7 +232,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   };
 
   return {
-    scope, otherPayment, lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
+    scope, ticketId: draft.ticketId, otherPayment, lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
     changeDue, canComplete, stale, snapshot, enabled, customer, locked, paidCash, cashText, sessionChanged,
     accountBlocked, checkingAccount, accountIssue: issue,
     note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,

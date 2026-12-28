@@ -23,6 +23,8 @@ export interface PendingPayment {
 
 export interface PosCartSnapshot {
   lines: CartLine[];
+  /** Stable for the life of a basket. The command changes on edits. */
+  ticketId?: string;
   commandId?: string;
   note?: string;
   heldOrderId?: string;

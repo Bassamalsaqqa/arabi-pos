@@ -1,6 +1,6 @@
 import { api } from "@/services/api";
 import {
-  acceptedKey, completed, deviceId, pendingCheckout, readDraft, ticketScope, type PendingCheckout,
+  acceptedKey, completed, deviceId, pendingCheckout, readDraft, saleId, ticketScope, type PendingCheckout,
 } from "@/services/ticketStorage";
 import { readMoney } from "@/utils/numbers";
 import { canCompleteCart, cartTotal, cashChangeDue, cashRemaining, paymentTotal } from "./cart";
@@ -10,9 +10,9 @@ import { buildPosOrderInput } from "./checkout";
 // Rebuild only to compare. The original pending command is the only one we may send.
 export function matchesAcceptedSale(scope: string, command: PendingCheckout, storeId: string, userId: string, registerId?: string) {
   const draft = readDraft(localStorage.getItem(acceptedKey(scope)));
-  if (!draft || draft.pendingRemoval !== undefined || completed(scope, draft.commandId)
+  if (!draft || draft.pendingRemoval !== undefined || completed(scope, saleId(draft))
     || scope !== ticketScope(storeId, userId, registerId) || draft.cashSessionId !== command.cashSessionId
-    || command.idempotencyKey !== deviceId() + "." + draft.commandId
+    || command.idempotencyKey !== deviceId() + "." + saleId(draft)
     || draft.lines.some(line => line.product.storeId !== storeId)
     || JSON.stringify(pendingCheckout(scope)) !== JSON.stringify(command)) return false;
 
