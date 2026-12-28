@@ -18,7 +18,16 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: process.env.E2E_VIDEO === "1" ? "retain-on-failure" : "off",
-    ...devices["Desktop Chrome"],
-    channel: process.env.CI ? undefined : "chrome",
   },
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"], channel: process.env.CI ? undefined : "chrome" },
+    },
+    ...(process.env.E2E_WEBKIT === "1" ? [{
+      name: "webkit",
+      testMatch: /keypad\.spec\.ts$/,
+      use: devices["Desktop Safari"],
+    }] : []),
+  ],
 });
