@@ -4,7 +4,7 @@ Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMA
 
 ## Deployed 2026-12-28
 
-GitHub tag `v2026.12.21` and Hostinger both point to `14c579df0c6f52453556e973f3ceb3fdac4dd377`. The downloaded release package matched its SHA-256 checksum. Start the next migration comparison at **56 applied**. Check the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data) before a pilot.
+Hostinger runs the backend from `v2026.12.21` at `14c579df0c6f52453556e973f3ceb3fdac4dd377`. The downloaded release package matched its SHA-256 checksum. Start the next migration comparison at **56 applied**. Check the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data) before a pilot.
 
 ## Protect an interrupted shift
 
@@ -13,6 +13,8 @@ Keep the original tab, device and browser storage. Match the ticket, receipt, dr
 If no PIN supervisor is available after cutoff, have the owner check the cashier’s reference in **الصندوق / Drawer** on another signed-in device. Match cash, card, credit, debt, discounts and change. Keep the drawer open during payment review. After renewal, look up the original receipt. If approval expired and the sale is missing, choose **التحقّق مع المشرف / Verify with a supervisor** on the original till. Confirm the saved amounts and discounts before entering a supervisor PIN. If no PIN is available, check the drawer with the owner and contact support.
 
 ## Verify the candidate
+
+For a POS-only update, compare the live shell and hashed assets with the new package. Verify the unchanged API and menu against their deployed manifests.
 
 After changing dependencies, run `npm audit` and `composer audit --locked` in their respective roots. Confirm a clean install and run the complete suite, including the Vitest 4 tests.
 
