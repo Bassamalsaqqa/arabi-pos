@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
-import { Barcode, Clock3, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
+import { Barcode, Clock3, LayoutGrid, Rows3, Search, Star, X } from "lucide-react";
 import { searchKey } from "@/utils/searchKey";
 import { formatQuantity } from "@/utils/numbers";
 import { Input } from "@/components/ui/input";
@@ -96,21 +96,22 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
   return (
     <div className="relative min-w-0">
       <button type="button" disabled={unavailable || out} onClick={() => onChoose(product)}
-        className={cn("flex h-full w-full rounded-xl border bg-card text-start enabled:hover:border-primary enabled:hover:bg-primary/[0.035]",
-          list ? "min-h-16 items-center gap-3 px-3 pe-14" : "min-h-28 flex-col items-stretch gap-1 px-3 py-2")}
+        className={cn("flex h-full w-full bg-card text-start [overflow-wrap:anywhere] enabled:hover:bg-primary/[0.05]",
+          list ? "min-h-16 items-center gap-2 px-3 py-2 pe-14" : "min-h-28 flex-col items-stretch gap-1 rounded-xl border px-3 py-2 enabled:hover:border-primary")}
       >
         {image && <ProductThumbnail src={image} key={image}
           className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}</div>
-          {(list || image) && <bdi className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{product.sku || product.barcode}</bdi>}
+        {/* A failed thumbnail unmounts. Leave room for the pin beside the name. */}
+        <div className={cn("min-w-0 flex-1", !list && image && "first:pe-9")}>
+          <div className="font-semibold leading-snug"><bdi>{name}</bdi></div>
+          {(list || image) && <bdi className="block text-sm text-muted-foreground">{product.sku || product.barcode}</bdi>}
           {stockStatus && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockStatus}</span>}
         </div>
         {!list && !image && <div className="order-first flex min-h-9 flex-wrap items-center gap-x-1 pe-9 text-sm text-muted-foreground [overflow-wrap:anywhere]">
           <bdi>{product.sku || product.barcode}</bdi>
           {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
         </div>}
-        <bdi className={cn("num font-bold text-primary", list ? "text-lg" : "text-xl [overflow-wrap:anywhere]")}>{money(product.price)}
+        <bdi className={cn("num font-bold text-primary", list ? "max-w-[45%] text-lg" : "text-xl")}>{money(product.price)}
           {(product.unit === "kg" || product.unit === "liter") && <small> / {t(product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</small>}
         </bdi>
       </button>
@@ -230,7 +231,6 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     <section className="till-products flex flex-col min-w-0 min-h-0 gap-2">
       <div className="till-search flex flex-wrap items-center gap-2">
         <div className="relative flex-1 basis-60">
-          <ScanLine className="pointer-events-none absolute start-3 top-3.5 size-5 text-primary" />
           <Input data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
             onKeyDown={event => {
               if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;
@@ -239,7 +239,11 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
               if (code) onScanCode(code);
             }}
             autoComplete="off" spellCheck={false} placeholder={t("pos.searchHint")} aria-label={t("pos.searchPlaceholder")}
-            aria-keyshortcuts="F2" className="h-12 rounded-xl bg-card pe-12 ps-10 text-base" />
+            aria-keyshortcuts="F2" className="h-12 rounded-xl bg-card px-12 text-base" />
+          {search ? <Button type="button" variant="ghost" size="icon" className="absolute start-0.5 top-0.5 size-11"
+            aria-label={locale === "ar" ? "مسح البحث" : "Clear search"}
+            onClick={() => { setSearch(""); searchInputRef?.current?.focus(); }}><X /></Button>
+            : <Search className="pointer-events-none absolute start-3.5 top-3.5 size-5 text-muted-foreground" />}
           <Button type="button" variant="ghost" size="icon" className="absolute end-0.5 top-0.5 size-11"
             onClick={() => setScanOpen(true)} aria-label={t("pos.scan.open")}><Barcode /></Button>
         </div>
@@ -262,7 +266,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
           <p>{t(search.trim() || categoryId || view !== "all" ? "catalog.none" : "pos.emptyProducts")}</p>
           {(view !== "all" || search) && <Button variant="outline" onClick={() => { setView("all"); setSearch(""); }}>{t("common.all")}</Button>}
         </div>}
-        <div className={cn("grid gap-2 pb-2", !list && "till-grid")}>
+        <div className={cn("grid", list ? "divide-y overflow-hidden rounded-xl bg-card" : "till-grid gap-2 pb-2")}>
           {orderedProducts.slice(0, limit).map(product => (
             <ProductTile key={product.id} product={product} list={list} pinned={favorites.has(product.id)}
               unavailable={unavailable} money={money} onChoose={chooseProduct} onTogglePin={togglePin} />

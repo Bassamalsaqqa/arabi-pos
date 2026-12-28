@@ -1,5 +1,5 @@
 import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product } from "@/types";
-import { fitsUnit, measuredUnit } from "@/utils/numbers";
+import { fitsUnit, measuredUnit, readMoney } from "@/utils/numbers";
 import type { CartLine, PosCartSnapshot } from "../types";
 
 export function makeCartLineKey(productId: string, modifiers: OrderItemModifier[] = []) {
@@ -9,6 +9,12 @@ export function makeCartLineKey(productId: string, modifiers: OrderItemModifier[
 // Round prices to cents, quantities and rates to thousandths.
 export function cents(amount: number) {
   return Math.round(amount * 100);
+}
+
+// Display only. Retry identity includes the original text, and zero is an unpaid draft.
+export function lockedCashDisplay(text: string) {
+  const amount = readMoney(text);
+  return amount ? amount.toFixed(2) : text;
 }
 
 export function lineUnitPrice(line: CartLine) {

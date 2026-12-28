@@ -21,7 +21,9 @@ export function PendingReturns({ claims }: { claims: CollectionReturn[] }) {
     <h2 className="py-3 font-bold">{t("collection.title")} · {claims.length}</h2>
     {claims.map(claim => <div key={claim.id} className="flex flex-wrap items-center gap-3 py-3">
       <Details claim={claim} />
-      <Button variant="outline" onClick={() => select(claim.id)}>{t("collection.review")}</Button>
+      <Button variant="outline" onClick={() => select(claim.id)}>
+        {t("collection.review")}<span className="sr-only"> {claim.number}</span>
+      </Button>
     </div>)}
     {selected && <Review key={selected.id} claim={selected} onClose={() => select(undefined)} />}
   </section>;

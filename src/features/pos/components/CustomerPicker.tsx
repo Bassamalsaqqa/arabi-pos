@@ -51,7 +51,7 @@ export function CustomerPicker({ customer, onChange, locked }: {
   });
   const next = query.data?.nextCursor;
   if (customer) return (
-    <div className="rounded-xl border bg-muted/30 p-3">
+    <div className="space-y-1 rounded-lg bg-muted p-3">
       <div className="flex items-center gap-2">
         <Check className="size-4 text-primary" />
         <div className="min-w-0 flex-1 break-words">
@@ -80,12 +80,12 @@ export function CustomerPicker({ customer, onChange, locked }: {
       </div>
       {!ready || query.isPending ? <p role="status">{t("common.loading")}</p>
         : query.isError ? <Button type="button" variant="outline" onClick={() => void query.refetch()}>{t("common.retry")}</Button>
-        : <div key={cursor} className="max-h-36 divide-y overflow-y-auto rounded-lg border">
-          {query.data.rows.map(c => <button key={c.id} type="button" className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-start text-sm hover:bg-muted focus-visible:bg-muted"
+        : <div key={cursor} className="max-h-40 divide-y overflow-y-auto">
+          {query.data.rows.map(c => <button key={c.id} type="button" className="flex min-h-12 w-full items-center justify-between gap-2 px-2 py-1 text-start hover:bg-muted focus-visible:bg-muted focus-visible:outline-offset-[-2px]"
             onClick={() => onChange(c)}>
             <span className="min-w-0 [overflow-wrap:anywhere]">
               <bdi>{c.name}</bdi>
-              {c.phone && <bdi dir="ltr" className="num block text-muted-foreground">{c.phone}</bdi>}
+              {c.phone && <bdi dir="ltr" className="num block text-sm text-muted-foreground">{c.phone}</bdi>}
             </span>
             <CustomerCode id={c.id} />
           </button>)}

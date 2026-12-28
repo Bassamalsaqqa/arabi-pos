@@ -88,20 +88,22 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
   };
   return (
     <Dialog open onOpenChange={next => { if (!next && !confirmed && remove === undefined) close(); }}>
-      <DialogContent className="max-h-[94dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-4 sm:p-6">
+      <DialogContent className="max-h-[94dvh] grid-rows-[auto_minmax(6rem,1fr)_auto] gap-3 [overflow-wrap:anywhere]">
         <DialogHeader className="pe-8">
           <DialogTitle>{t("pos.otherMethods")}</DialogTitle>
-          <DialogDescription>{t("pos.split.remaining")} · <bdi className="num font-bold text-foreground">{money(cart.remainingDue)}</bdi></DialogDescription>
+          <DialogDescription className="flex flex-wrap items-baseline gap-x-2 text-base">
+            {t("pos.split.remaining")} <bdi className="num text-xl font-bold text-foreground">{money(cart.remainingDue)}</bdi>
+          </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 overflow-y-auto overscroll-contain p-1">
-          {cart.payments.length > 0 && <div className="divide-y rounded-xl border px-3">
+        <div className="space-y-4 overflow-y-auto p-1">
+          {cart.payments.length > 0 && <div className="divide-y border-b">
             {cart.payments.map((p, i) => <div key={i} className="flex items-center gap-3 py-1">
               <div className="min-w-0 flex-1">
                 {t(`receipt.method.${p.method}`)}
                 {p.terminalReference && <bdi className="ms-2 text-sm text-muted-foreground">{p.terminalReference}</bdi>}
               </div>
-              <bdi className="num">{money(p.amount)}</bdi>
-              <Button variant="ghost" size="icon" className="size-11" disabled={!exclusive || confirmed || remove !== undefined}
+              <bdi className="num max-w-[45%] font-semibold">{money(p.amount)}</bdi>
+              <Button variant="ghost" size="icon" className="size-11 shrink-0" disabled={!exclusive || confirmed || remove !== undefined}
                 onClick={() => { if (exclusive && cart.beginRemoval(i) !== true) setFailed("storage"); }}
                 aria-label={t("pos.split.remove") + " " + t(`receipt.method.${p.method}`) + " " + money(p.amount)}><Trash2 /></Button>
             </div>)}
@@ -111,11 +113,12 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
             : (!access || (!acceptTender && !(offline && confirmed))) && <p role="alert" className="text-sm font-medium text-warning">{t(!access || cart.otherPayment ? "pos.finishOtherTab" : "pos.blockedPayment")}</p>}
           {confirmed && !failed && <p role="status" className="text-sm font-medium">{t(offline ? "pos.cardHeldOffline" : "pos.cardPending")} <bdi>{terminal.terminalReference}</bdi></p>}
           {failed && <p role="alert" className="text-sm text-destructive">{t(failed === "storage" ? "pos.storageFailed" : "pos.checkPayment")}</p>}
-          {cart.remainingDue > 0 && <fieldset disabled={!acceptTender || !exclusive || confirmed} className="space-y-4">
+          {cart.remainingDue > 0 && <fieldset disabled={!acceptTender || !exclusive || confirmed} className="min-w-0 space-y-4">
             <div role="group" aria-label={t("pos.split.method")} className="grid grid-cols-2 gap-2">
               {cart.enabled.map(key => {
                 const Icon = icons[key];
-                return <Button key={key} variant="outline" aria-pressed={method === key} className="h-12 justify-start aria-pressed:border-primary aria-pressed:bg-primary/10"
+                return <Button key={key} variant="outline" aria-pressed={method === key}
+                  className="min-h-12 justify-start whitespace-normal px-2 text-start text-base aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:font-bold"
                   onClick={() => { setMethod(key); setTerminal(unconfirmed); setFailed(false); setSelectedId(undefined); setLinking(false); }}>
                   <Icon />{t(`receipt.method.${key}`)}
                 </Button>;
@@ -146,7 +149,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
             </>}
           </fieldset>}
         </div>
-        <DialogFooter>
+        <DialogFooter className="flex-row flex-wrap [&>button]:w-auto [&>button]:max-w-full [&>button]:whitespace-normal max-sm:[&>button]:grow">
           {!confirmed && <Button variant="outline" onClick={close}>{t("common.close")}</Button>}
           {offline && confirmed && <Button variant="outline" disabled={!exclusive} onClick={() => savePayment()}>{t("pos.reviewTicket")}</Button>}
           {linking ? <Button disabled={!selected || !exclusive || !acceptTender} onClick={() => {

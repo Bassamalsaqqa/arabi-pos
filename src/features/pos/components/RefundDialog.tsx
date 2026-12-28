@@ -114,16 +114,16 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   };
   return (
     <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
-      <DialogContent className="max-h-[94dvh] max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] gap-3 p-4 sm:p-5">
+      <DialogContent className="max-h-[94dvh] max-w-2xl grid-rows-[auto_minmax(6rem,1fr)_auto] gap-3 [overflow-wrap:anywhere] sm:p-5">
         <DialogHeader className="pe-9">
           <DialogTitle>{t("orders.refundDialog.title")} · <bdi className="num">{order.receiptNumber}</bdi></DialogTitle>
           <DialogDescription>{t("orders.refundDialog.selectItems")}</DialogDescription>
         </DialogHeader>
-        <fieldset disabled={submitting} className="min-w-0 space-y-4 overflow-y-auto overscroll-contain scroll-py-2 px-1 pb-3 [&_[role=combobox]]:scroll-my-2">
+        <fieldset disabled={submitting} className="min-w-0 space-y-4 overflow-y-auto scroll-py-2 px-1 pb-3 [&_[role=combobox]]:scroll-my-2">
           {!sessionId && <p role="alert">{t("orders.refundDialog.requireSession")}</p>}
           {returned.isError ? <Button variant="outline" onClick={() => void returned.refetch()}>{t("orders.refundDialog.reload")}</Button>
             : returned.isPending ? <p role="status">{t("common.loading")}</p>
-            : <div className="divide-y rounded-xl border">
+            : <div className="divide-y border-y">
               {rows.map(({ item, already, remaining, quantity, draft, invalid }) => {
                 const modifiers = item.modifiers.map(m => catalogName(m, locale)).join(" · ");
                 const discountReason = item.discount && t(`discount.reason.${item.discount.reasonCode}`);
@@ -135,7 +135,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                 const name = [stockLabel(catalogName(item, locale), item), modifiers, discountReason, note, soldLabel + " " + original].filter(Boolean).join(" · ");
                 const line = result?.lines.find(l => l.orderItemId === item.id);
                 const set = (value: QuantityDraft) => setDrafts(old => ({ ...old, [item.id]: value }));
-                return <article key={item.id} className="space-y-2 p-3">
+                return <article key={item.id} className="space-y-2 py-3">
                   <div className="flex flex-wrap items-start justify-between gap-x-3">
                     <div className="min-w-0 [overflow-wrap:anywhere]">
                       <div className="font-semibold [overflow-wrap:anywhere]">{catalogName(item, locale)}</div>
@@ -154,27 +154,31 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                     </div>
                     {line && <strong>{t("orders.return.mode.refund")} <bdi className="num">{money(line.amountCents / 100)}</bdi></strong>}
                   </div>
-                  {remaining > 0 && <div className="flex flex-wrap items-end gap-2">
-                    <QuantityInput unit={item.unit} value={draft} onValueChange={set} placeholder="0" wrapperClassName="w-40 max-w-full"
+                  {remaining > 0 && <div className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                    <QuantityInput unit={item.unit} value={draft} onValueChange={set} placeholder="0"
                       label={t("common.quantity")} nameDetail={name} aria-invalid={invalid} />
-                    <Button variant="outline" className="min-h-11" aria-label={t("orders.maxReturn") + " · " + name}
+                    <Button variant="outline" className="min-h-11 whitespace-normal px-2" aria-label={t("orders.maxReturn") + " · " + name}
                       onClick={() => set(quantityDraft(item.unit, remaining, draft.small))}>{t("orders.maxReturn")}</Button>
-                    {!!quantity && <Select value={dispositions[item.id] ?? "restock"}
-                      onValueChange={value => setDispositions(old => ({ ...old, [item.id]: value as ReturnDisposition }))}>
-                      <SelectTrigger aria-label={t("orders.disposition") + " · " + name} className="h-11 min-w-36 flex-1"><SelectValue /></SelectTrigger>
-                      <SelectContent>{(["restock", "damaged", "waste", "no_restock"] as const).map(key =>
-                        <SelectItem key={key} value={key}>{t(`orders.return.disposition.${key}`)}</SelectItem>)}</SelectContent>
-                    </Select>}
+                    {!!quantity && <div className="min-w-0 space-y-1 max-sm:col-span-full">
+                      <Label htmlFor={"disposition-" + item.id}>{t("orders.disposition")}</Label>
+                      <Select value={dispositions[item.id] ?? "restock"}
+                        onValueChange={value => setDispositions(old => ({ ...old, [item.id]: value as ReturnDisposition }))}>
+                        <SelectTrigger id={"disposition-" + item.id} aria-label={t("orders.disposition") + " · " + name}
+                          className="h-auto min-h-11 [&>span]:line-clamp-none"><SelectValue /></SelectTrigger>
+                        <SelectContent>{(["restock", "damaged", "waste", "no_restock"] as const).map(key =>
+                          <SelectItem key={key} value={key}>{t(`orders.return.disposition.${key}`)}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </div>}
                   </div>}
                   {quantity != null && invalid && <p role="alert" className="text-sm text-destructive">{t(!fitsReturnQuantity(quantity, item) ? "pos.wholeUnits" : "orders.quantityExceeded")}</p>}
                 </article>;
               })}
             </div>}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="reason-code">{t("orders.return.reasonCode")}</Label>
               <Select value={reasonCode} onValueChange={v => setReasonCode(v as ReturnReasonCode)}>
-                <SelectTrigger id="reason-code"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="reason-code" className="h-auto min-h-11 [&>span]:line-clamp-none"><SelectValue /></SelectTrigger>
                 <SelectContent>{(["changed_mind", "wrong_item", "damaged", "defective", "quality", "other"] as const).map(key =>
                   <SelectItem key={key} value={key}>{t(`orders.return.reason.${key}`)}</SelectItem>)}</SelectContent>
               </Select>
@@ -182,7 +186,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
             <div className="space-y-1">
               <Label htmlFor="return-method">{t("orders.refundDialog.refundMethod")}</Label>
               <Select value={method} onValueChange={v => setMethod(v as CreateRefundInput["refundMethod"])}>
-                <SelectTrigger id="return-method"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="return-method" className="h-auto min-h-11 [&>span]:line-clamp-none"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="original">{t("orders.originalTender")}</SelectItem>
                   {store?.settings?.payments.cashEnabled && order.payments.some(p => p.method === "debt") &&

@@ -11,7 +11,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { catalogName, stockLabel } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, measuredUnit, quantityDraft, readMoney, readQuantityDraft } from "@/utils/numbers";
-import { cashRemaining, cashTenderOptions, cents, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice } from "../utils/cart";
+import { cashRemaining, cashTenderOptions, cents, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice, lockedCashDisplay } from "../utils/cart";
 import type { PosCart } from "../hooks/usePosCart";
 import type { useCashReturn } from "../hooks/useCashReturn";
 import type { CartLine } from "../types";
@@ -60,7 +60,7 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
   const remove = () => onAction(line, "remove");
   return (
     <article className="till-line">
-      <div className="flex min-w-0 items-center justify-between gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] items-baseline gap-2 [overflow-wrap:anywhere]">
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-baseline gap-x-2 font-semibold">
             <bdi>{catalogName(line.product, locale)}</bdi>
@@ -68,8 +68,8 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
           </div>
           {modifiers && <div className="text-sm text-muted-foreground">{modifiers}</div>}
         </div>
-        <div className="shrink-0 text-end">
-          <bdi className="num font-bold">{money(lineNetTotal(line))}</bdi>
+        <div className="min-w-0 text-end">
+          <bdi className="num text-lg font-bold">{money(lineNetTotal(line))}</bdi>
           {measured && <div className="text-sm text-muted-foreground">
             <bdi>{money(lineUnitPrice(line))}</bdi> / {t(line.product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}
           </div>}
@@ -81,8 +81,8 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
         {line.discount?.reasonCode === "other" && <bdi>{line.discount.reasonNote}</bdi>}
       </div>}
       <div className="mt-1 flex flex-wrap items-center gap-1">
-        <div className={measured ? "min-w-0 flex-1" : "inline-flex items-center rounded-lg border"}>
-          {!measured && <Button size="icon" variant="ghost" className="size-11"
+        <div className={measured ? "min-w-0 flex-1" : "inline-flex items-center rounded-lg bg-muted"}>
+          {!measured && <Button size="icon" variant="ghost" className="size-11 hover:bg-card"
             aria-label={(locale === "ar" ? "إنقاص الكمية " : "Decrease quantity ") + name}
             onClick={() => line.quantity <= 1 ? remove() : onAction(line, "decrease")}><Minus /></Button>}
           <Button type="button" variant={measured ? "outline" : "ghost"}
@@ -92,11 +92,11 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
             <bdi className={measured ? "num text-xl font-bold [overflow-wrap:anywhere]" : "num"}>{formatQuantity(line.quantity, line.product.unit, locale)}</bdi>
             {measured && <span className="inline-flex min-w-0 items-center gap-1 text-primary [overflow-wrap:anywhere]"><Pencil aria-hidden />{editLabel}</span>}
           </Button>
-          {!measured && <Button size="icon" variant="ghost" className="size-11"
+          {!measured && <Button size="icon" variant="ghost" className="size-11 text-primary hover:bg-card"
             aria-label={(locale === "ar" ? "زيادة الكمية " : "Increase quantity ") + name}
             onClick={() => onAction(line, "increase")}><Plus /></Button>}
         </div>
-        {!measured && <span className="num flex-1 text-sm text-muted-foreground">{money(lineUnitPrice(line))}</span>}
+        {!measured && <bdi className="num flex-1 text-center text-sm text-muted-foreground">{money(lineUnitPrice(line))}</bdi>}
         <Button variant="ghost" className="min-h-11 min-w-11 px-1"
           aria-label={t("pos.discount") + " " + name + (line.discount ? " · " + money(discountValue) : "")} onClick={() => onAction(line, "discount")}>
           {line.discount ? <bdi className="num">{money(discountValue)}</bdi> : <BadgePercent />}
@@ -143,6 +143,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const returnTitle = useRef<HTMLHeadingElement>(null);
   const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
   const takeCash = takePayment && cart.remainingDue > 0;
+  const cashEntry = unsavedCash ?? cart.cashText;
   const setCash = (value: string | number) => {
     if (takeCash && cashReturn.canEnter) cart.setCashReceived(value);
   };
@@ -254,7 +255,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
               <Banknote className="size-5" />{t("pos.cashTender")}
             </label>
-            <AmountInput id="cash-received" className="h-12 text-xl font-semibold" value={unsavedCash ?? cart.cashText} placeholder="0.00"
+            <AmountInput id="cash-received" className="h-12 text-xl font-semibold" value={takeCash ? cashEntry : lockedCashDisplay(cashEntry)} placeholder="0.00"
               disabled={!takeCash} onValueChange={setCash} onFocus={event => event.target.select()}
               onKeyDown={event => {
                 if (event.key === "Enter") event.preventDefault();

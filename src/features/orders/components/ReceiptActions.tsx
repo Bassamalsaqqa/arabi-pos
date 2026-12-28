@@ -235,19 +235,19 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
             <DialogTitle>{t("orders.void.title")} · <bdi>{order.receiptNumber}</bdi></DialogTitle>
             <DialogDescription>{t("history.voidConfirm")}</DialogDescription>
           </DialogHeader>
-          <div className="flex items-center justify-between gap-2 font-bold">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
             {t("history.amount")} <bdi className="num text-xl">{money(order.total)}</bdi>
           </div>
-          <dl className="divide-y rounded-lg border px-3 text-sm">
+          <dl className="divide-y border-y [overflow-wrap:anywhere]">
             {order.customerLabel && <div className="flex flex-wrap items-center justify-between gap-2 py-2">
               <dt>{t("orders.refundDialog.creditCustomer")}</dt>
               <dd className="break-words"><bdi>{receiptCustomer(order.customerLabel)}</bdi></dd>
             </div>}
-            {order.payments.map(part => <div key={part.id} className="flex items-start justify-between gap-2 py-2">
+            {order.payments.map(part => <div key={part.id} className="flex flex-wrap items-start justify-between gap-x-2 py-2">
               <dt className="min-w-0">{t(`receipt.method.${part.method}`)}
                 {part.terminalReference && <bdi className="block break-words text-muted-foreground">{part.terminalReference}</bdi>}
               </dt>
-              <dd className="num shrink-0 font-semibold"><bdi>{money(part.amount)}</bdi></dd>
+              <dd className="num ms-auto font-semibold"><bdi>{money(part.amount)}</bdi></dd>
             </div>)}
           </dl>
           <label className="space-y-2 text-sm font-medium">

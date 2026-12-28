@@ -481,7 +481,7 @@ test("ambiguous legacy identifiers require a choice before the next scan, with n
   expect(response.status()).toBe(422);
   expect(response.request().postDataJSON().items[0].chosenCodes).toEqual(["0007"]);
   await expect(page.locator(".pos-action-primary")).toBeDisabled();
-  await expect(page.locator("#cash-received")).toHaveValue("20");
+  await expect(page.locator("#cash-received")).toHaveValue("20.00");
 });
 
 for (const locale of ["ar", "en"] as const) {

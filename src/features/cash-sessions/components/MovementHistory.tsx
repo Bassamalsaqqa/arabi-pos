@@ -80,13 +80,13 @@ export function MovementRows({ events }: { events: CashDrawerEvent[] }) {
   };
   return <ol className="min-w-0 divide-y text-sm [overflow-wrap:anywhere]">
     {events.map(e => <li key={e.id} className="space-y-1 py-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 font-semibold">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-base font-semibold">
         <span>{labels[e.type]}</span>
-        <bdi className="num text-base" dir="ltr">
+        <bdi className="num ms-auto" dir="ltr">
           {e.type === "supplier_payment_reversal" && e.amount > 0 && "+"}{money(e.amount)}
         </bdi>
       </div>
-      <div className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap gap-x-2 text-muted-foreground">
         <ReceiptDateTime iso={e.createdAt} timeZone={store?.settings?.localization.timezone} />
         {e.createdByName && <bdi>{e.createdByName}</bdi>}
         {e.approvedByUserId && <span>{t("drawer.approver")} <bdi>{e.approvedByName || e.approvedByUserId.slice(-8)}</bdi></span>}

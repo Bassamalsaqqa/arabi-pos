@@ -38,7 +38,8 @@ export function DiscountDialog({ open, title, current, maximumFixed, onClose, on
   useEffect(() => {
     if (!open) return;
     setType(current?.type ?? "fixed");
-    setValue(current ? String(current.value) : "");
+    const saved = current ? String(current.value) : "";
+    setValue(current?.type === "fixed" ? readMoney(saved)?.toFixed(2) ?? saved : saved);
     setReasonCode(current?.reasonCode ?? "promotion");
     setReasonNote(current?.reasonNote ?? "");
   }, [current, open]);

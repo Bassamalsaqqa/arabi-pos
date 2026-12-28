@@ -109,13 +109,13 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
             e.preventDefault();
             setSubmitted(true);
           }}
-          placeholder={t("orders.searchHint")} aria-label={t("orders.searchPlaceholder")} className="h-12 bg-card pe-1.5 ps-8 placeholder:text-sm" />
+          placeholder={t("orders.searchHint")} aria-label={t("orders.searchPlaceholder")} className="h-12 bg-card pe-2 ps-8 text-base" />
       </div>
       {(!linked || !hasSummary || showFilters) && <BusinessDates period={period} options={["today","all","custom"]} range={range} onChange={setRange} onPeriod={setPeriod} />}
       <Button variant="outline" onClick={() => toggle(!showFilters)} aria-expanded={showFilters}><ListFilter />{t("history.filters")}</Button>
-      {showFilters && <div className="flex basis-full flex-wrap gap-2">
+      {showFilters && <div className="grid min-w-0 flex-1 basis-full grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
         <Select value={status ?? "any"} onValueChange={value => setStatus(value === "any" ? undefined : value as ReceiptFilters["status"])}>
-          <SelectTrigger className="min-h-11 max-w-xs" aria-label={t("history.status")}><SelectValue /></SelectTrigger>
+          <SelectTrigger className="min-h-11 bg-card" aria-label={t("history.status")}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="any">{t("history.status")} · {t("orders.filter.all")}</SelectItem>
             {(["completed","partially_refunded","refunded","voided"] as const).map(key =>
@@ -123,7 +123,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
           </SelectContent>
         </Select>
         {!partial && <Select value={method ?? "any"} onValueChange={value => setMethod(value === "any" ? undefined : value as ReceiptFilters["method"])}>
-          <SelectTrigger className="min-h-11 max-w-xs" aria-label={t("history.method")}><SelectValue /></SelectTrigger>
+          <SelectTrigger className="min-h-11 bg-card" aria-label={t("history.method")}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="any">{t("history.method")} · {t("orders.filter.all")}</SelectItem>
             {(["cash","card","store_credit","debt"] as const).map(key =>

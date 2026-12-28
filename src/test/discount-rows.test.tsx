@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { CartPanel } from "@/features/pos/components/CartPanel";
+import { DiscountDialog } from "@/features/pos/components/DiscountDialog";
 import { RefundDialog } from "@/features/pos/components/RefundDialog";
 import { useCashReturn } from "@/features/pos/hooks/useCashReturn";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
@@ -44,6 +45,17 @@ function Till() {
   return <CartPanel cart={cart} cashReturn={cashReturn} storeReady busy={false} acceptTender reviewRequired={false}
     productsById={new Map([[product.id, product]])} onHold={vi.fn()} onResume={vi.fn()} onClear={vi.fn()} onComplete={vi.fn()} />;
 }
+
+it.each([["fixed", 5, "5.00"], ["fixed", 1.5, "1.50"], ["percentage", 5, "5"]] as const)(
+  "prefills a saved %s discount of %s without formatting new keystrokes", (type, value, expected) => {
+    mount("en", <DiscountDialog open title="Discount" current={{ type, value, reasonCode: "promotion" }}
+      maximumFixed={10} onClose={vi.fn()} onApply={vi.fn()} />);
+    const input = screen.getByLabelText("Value");
+    expect(input).toHaveValue(expected);
+    fireEvent.change(input, { target: { value: "٣٫" } });
+    expect(input).toHaveValue("3.");
+  },
+);
 
 for (const locale of ["ar", "en"]) {
   const ar = locale === "ar";

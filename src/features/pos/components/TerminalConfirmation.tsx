@@ -15,8 +15,8 @@ export function TerminalConfirmation({ value, amount, onChange, refund = false, 
   const { t } = useI18n();
   const id = useId();
   return (
-    <fieldset className="space-y-2 rounded-xl border p-3">
-      <legend className="px-1 text-sm font-semibold">{t("pos.card.terminalTitle")}</legend>
+    <fieldset className="min-w-0 space-y-2 border-t pt-2">
+      <legend className="pe-2 font-semibold">{t("pos.card.terminalTitle")}</legend>
       <p className="text-sm text-muted-foreground">{t("pos.terminalUnknown")}</p>
       <Label htmlFor={id} className="block">{t("pos.terminalRef")}</Label>
       <Input id={id} maxLength={80} autoComplete="off" dir="ltr" value={value.terminalReference}

@@ -936,6 +936,20 @@ it.each(["confirm", "retry save", "cash still held"])("keeps a cash return open 
   }
 });
 
+it.each(["en", "ar"] as const)("clears %s product search and restores scanner focus without changing the ticket", async locale => {
+  const labels = dictionaries[locale];
+  vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+  openTill(locale);
+  fireEvent.click((await screen.findByText(locale === "ar" ? "صنف 0" : "Item 0")).closest("button")!);
+  const search = screen.getByLabelText(labels["pos.searchPlaceholder"]);
+  fireEvent.change(search, { target: { value: "0007" } });
+  fireEvent.click(screen.getByLabelText(locale === "ar" ? "مسح البحث" : "Clear search"));
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("");
+  expect(loadDraft(scope)?.lines).toMatchObject([{ quantity: 1 }]);
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
 it("renders only new or changed Arabic tiles and keeps all 192 idle during cash entry", async () => {
   const saved = () => readDraft(localStorage.getItem(acceptedKey(scope)));
   const tiles = vi.spyOn(catalog, "catalogImage"); // Once per tile, including tiles without images.
@@ -1062,7 +1076,7 @@ it.each(["en", "ar"] as const)("retries only the failed %s entry over an uncerta
   else fireEvent.change(cash, { target: { value: "12.50" } });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(cash).toBeDisabled();
-  expect(cash).toHaveValue(ar ? "9" : "12.50");
+  expect(cash).toHaveValue(ar ? "9.00" : "12.50");
   expect(screen.getByText(labels["pos.keepCashOpen"])).toBeVisible();
   expect(screen.queryByText(ar ? "صحّح المبلغ" : "Correct amount")).toBeNull();
   expect(screen.queryByText(ar ? "ما استلمت نقد" : "No cash taken")).toBeNull();
@@ -1227,8 +1241,10 @@ it("keeps a failed paste visible and retries against the last saved tender witho
 });
 
 it.each([
-  ["en", false, "10.00"], ["ar", true, "۱۲٫۰۰"], ["ar", false, ""], ["en", true, ""],
-] as const)("retains a failed %s stock correction in this tab (prior tender %s, decision %j)", async (locale, prior, decision) => {
+  ["en", false, "10.00", "10.00"], ["ar", true, "۱۲٫۰۰", "12.00"],
+  ["en", false, "10", "10"], ["ar", true, "۱۲٫۰", "12.0"],
+  ["ar", false, "", ""], ["en", true, "", ""],
+] as const)("retains a failed %s stock correction in this tab (prior tender %s, decision %j)", async (locale, prior, decision, raw) => {
   const labels = dictionaries[locale];
   const ar = locale === "ar";
   const none = ar ? "ما استلمت نقد" : "No cash taken";
@@ -1283,7 +1299,8 @@ it.each([
   if (decision) {
     await screen.findByText(labels["pos.returnFullCash"]);
     expect(container.querySelector(".till-amounts")).toHaveTextContent(actual);
-    expect(loadDraft(scope)?.cashText).toBe(actual);
+    expect(cash).toHaveValue(actual);
+    expect(loadDraft(scope)?.cashText).toBe(raw);
     expect(remove).toBeDisabled();
     fireEvent.click(screen.getByText(labels["pos.clearTender"]));
     fireEvent.click(screen.getByText(labels["pos.returnedTender"]));

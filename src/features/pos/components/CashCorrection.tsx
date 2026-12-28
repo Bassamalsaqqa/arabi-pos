@@ -6,6 +6,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/I18nProvider";
 import { readMoney } from "@/utils/numbers";
+import { lockedCashDisplay } from "../utils/cart";
 import { NumericKeypad } from "./NumericKeypad";
 
 interface CashCorrectionProps {
@@ -82,7 +83,7 @@ export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, st
         {!clearing && <div className="grid gap-2">
           <label htmlFor="corrected-cash">{ar ? "المبلغ اللي استلمته نقدًا" : "Cash actually received"}</label>
           <div className="flex items-start gap-2">
-            <AmountInput id="corrected-cash" wrapperClassName="flex-1" className="h-12 text-xl" value={failedAmount ?? amount}
+            <AmountInput id="corrected-cash" wrapperClassName="flex-1" className="h-12 text-xl" value={retry ? lockedCashDisplay(failedAmount) : amount}
               aria-describedby={zero ? "cash-zero" : undefined}
               readOnly={retry} onValueChange={setAmount} />
             {!retry && <NumericKeypad value={amount} onChange={setAmount} />}

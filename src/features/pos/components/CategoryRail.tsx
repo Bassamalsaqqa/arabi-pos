@@ -63,7 +63,7 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
   }
 
   return (
-    <div ref={panel} role="group" aria-label={t("nav.categories")} className="till-categories surface-panel">
+    <div ref={panel} role="group" aria-label={t("nav.categories")} className="till-categories rounded-xl bg-card">
       {arrow(false)}
       <div ref={strip} className="scroll-soft flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory overflow-auto [flex-direction:inherit]">
         <div className="flex min-w-full shrink-0 gap-1 [flex-direction:inherit]">
@@ -86,7 +86,7 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
                 count={count}
                 leading={
                   <span
-                    className="h-2.5 w-2.5 rounded-full ring-2 ring-white/40"
+                    className="size-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: categoryColor(category.color) }}
                   />
                 }
@@ -128,16 +128,7 @@ function RailButton({ active, onClick, label, count, leading }: RailButtonProps)
         {leading}
         <span className="truncate">{label}</span>
       </span>
-      <span
-        className={cn(
-          "shrink-0 inline-flex items-center justify-center min-w-[1.5rem] h-5 px-1.5 rounded-full text-[11px] font-semibold num",
-          active
-            ? "border border-current/40 text-primary-foreground"
-            : "bg-[hsl(var(--surface-sunken))] text-muted-foreground",
-        )}
-      >
-        {count}
-      </span>
+      <bdi className={cn("num text-sm", !active && "text-muted-foreground")}>{count}</bdi>
     </button>
   );
 }
