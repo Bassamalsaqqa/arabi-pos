@@ -1,10 +1,9 @@
 import { expect, test, type Page, type APIRequestContext } from "@playwright/test";
-import { shop, visit } from "./shop";
+import { base, shop, visit } from "./shop";
 import { checkTill } from "./till-layout";
 
 const sizes = [[320, 568], [360, 740], [390, 844], [412, 915], [600, 800], [768, 1024],
   [800, 600], [1024, 600], [1024, 768], [1280, 720], [1366, 768], [1920, 1080]] as const;
-const base = "http://127.0.0.1:8001/api/v1";
 
 async function till(request: APIRequestContext, page: Page, locale = "en") {
   const session = await request.post(base + "/auth/login", {

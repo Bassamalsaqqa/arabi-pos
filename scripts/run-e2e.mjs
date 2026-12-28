@@ -1,7 +1,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { withFixture } from "./e2e-fixture.mjs";
+import { randomInt } from "node:crypto";
+import { createInterface } from "node:readline";
+import { stripVTControlCharacters } from "node:util";
+import { origins, withFixture } from "./e2e-fixture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const backend = resolve(root, "backend");
@@ -29,7 +32,6 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
     VITE_APP_ENV: built ? "production" : "staging",
     VITE_API_MODE: "remote",
     VITE_API_BASE_URL: "/api/v1",
-    VITE_DEV_API_PROXY: "http://127.0.0.1:8001",
   };
   const children = new Map();
   const controller = new AbortController();
@@ -53,7 +55,10 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
 
   function start(command, args, cwd, env, server = false) {
     signal.throwIfAborted();
-    const child = spawn(command, args, { cwd, env, stdio: "inherit" });
+    const stream = command === "php" ? "stderr" : "stdout";
+    const stdio = ["inherit", "inherit", "inherit"];
+    if (server) stdio[stream === "stdout" ? 1 : 2] = "pipe";
+    const child = spawn(command, args, { cwd, env, stdio });
     const done = new Promise(resolveExit => {
       child.on("error", error => console.error(`E2E ${command} failed: ${error.code}`));
       child.once("close", code => {
@@ -63,7 +68,25 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
       });
     });
     children.set(child, done);
-    return done;
+    if (!server) return done;
+
+    // Only probe a loopback address announced by our own listening child.
+    return new Promise((ready, reject) => {
+      const timeout = setTimeout(() => reject(new Error("E2E server did not announce its port.")), 30_000);
+      const lines = createInterface({ input: child[stream] });
+      lines.on("line", line => {
+        process[stream].write(line + "\n");
+        const match = /(?:Development Server \(|Local:\s+)http:\/\/127\.0\.0\.1:(\d+)[)/]/.exec(stripVTControlCharacters(line));
+        if (match) {
+          clearTimeout(timeout);
+          ready(match[1]);
+        }
+      });
+      done.then(() => {
+        clearTimeout(timeout);
+        reject(new Error("E2E server stopped during startup."));
+      });
+    });
   }
 
   process.on("SIGINT", stop);
@@ -78,13 +101,27 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
       const status = await start(process.execPath, [vite, "build"], root, frontendEnv);
       if (status !== 0) return status;
     }
-    start("php", ["-S", "127.0.0.1:8001", "../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"],
+    const menuConfig = ["--config", "menu/vite.config.ts"];
+    const menuStatus = await start(process.execPath, [vite, "build", ...menuConfig], root, frontendEnv);
+    if (menuStatus !== 0) return menuStatus;
+    const apiPort = await start("php", ["-S", "127.0.0.1:0", "../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"],
       resolve(backend, "public"), phpEnv(), true);
-    start(process.execPath, [vite, ...(built ? ["preview", "--config", "scripts/vite.e2e-preview.config.mjs"] : []), "--host", "127.0.0.1", "--port", "4173", "--strictPort"],
-      root, frontendEnv, true);
+    frontendEnv.VITE_DEV_API_PROXY = "http://127.0.0.1:" + apiPort;
+    // Vite preview supports port zero. Dev mode maps zero to the fixed
+    // default, so choose a high port and fail if another process holds it.
+    const serve = options => start(process.execPath,
+      [vite, ...options, "--host", "127.0.0.1", "--port", options.length ? "0" : String(randomInt(32768, 61000)),
+        "--strictPort"], root, frontendEnv, true);
+    const [posPort, menuPort] = await Promise.all([
+      serve(built ? ["preview", "--config", "scripts/vite.e2e-preview.config.mjs"] : []),
+      serve(["preview", ...menuConfig]),
+    ]);
+    playwrightEnv.E2E_PORTS = [apiPort, posPort, menuPort].join(",");
+    const { api, pos, menu } = origins(playwrightEnv);
     await Promise.all([
-      waitFor("http://127.0.0.1:8001/api/v1/health", 60, signal),
-      waitFor("http://127.0.0.1:4173/login", 120, signal),
+      waitFor(api + "/api/v1/health", 60, signal),
+      waitFor(pos + "/login", 120, signal),
+      waitFor(menu, 120, signal),
     ]);
     const status = await start(process.execPath, [cli, "test", ...process.argv.slice(2)], root, playwrightEnv);
     return signal.aborted ? 1 : status;

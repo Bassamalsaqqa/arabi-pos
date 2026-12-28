@@ -1,7 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { shop, visit } from "./shop";
-
-const apiBase = "http://127.0.0.1:8001/api/v1";
+import { base as apiBase, shop, visit } from "./shop";
 
 async function merchantSetup(request: APIRequestContext) {
   const login = await request.post(`${apiBase}/auth/login`, {

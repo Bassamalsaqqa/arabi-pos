@@ -1,11 +1,15 @@
 import { expect, test, type Request } from "@playwright/test";
-import { base, shop, visit } from "./shop";
+import { base, pos, shop, visit } from "./shop";
 import { pause } from "./till";
 
 const built = process.env.E2E_BUILD === "1" || (!!process.env.CI && process.env.E2E_BUILD !== "0");
 test.skip(!built, "Requires the hashed production assets");
 
-const posAsset = /^http:\/\/127\.0\.0\.1:4173\/assets\/PosPage-[A-Za-z0-9_-]+\.(css|js)$/;
+function posAsset(url: URL) {
+  return url.origin === pos && !url.search && !url.hash
+    ? /^\/assets\/PosPage-[A-Za-z0-9_-]+\.(css|js)$/.exec(url.pathname)?.[1]
+    : undefined;
+}
 
 for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pending: true }]) {
   test(`missing POS ${ext} blocks payment until a fresh Arabic reload${pending ? " with session lookup pending" : ""}`, async ({ request, page }) => {
@@ -28,7 +32,7 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
     }
 
     let dropped = false;
-    await page.route(url => posAsset.exec(url.href)?.[1] === ext, route => {
+    await page.route(url => posAsset(url) === ext, route => {
       dropped = true;
       return route.abort("failed");
     }, { times: 1 });
@@ -62,7 +66,7 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
 
 test("anonymous POS redirect and merchant-hinted admin login skip POS assets", async ({ page, request }) => {
   let hits = 0;
-  page.on("request", req => { if (posAsset.test(req.url())) hits++; });
+  page.on("request", req => { if (posAsset(new URL(req.url()))) hits++; });
   await page.goto("/pos");
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.locator("#companyCode")).toBeVisible();

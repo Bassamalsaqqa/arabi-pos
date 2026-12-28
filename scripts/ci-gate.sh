@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared by GitHub Actions and the isolated local fallback.
 set -euo pipefail
-[[ ${GITHUB_ACTIONS:-} == true || $PWD == /tmp/arabi-ci.????????/src ]] ||
+[[ ${GITHUB_ACTIONS:-} == true || ( $PWD == "$HOME/src" && $HOME == */arabi-ci.???????? ) ]] ||
   { echo "Use npm run verify:ci from your trusted checkout." >&2; exit 1; }
 
 case "$1" in
@@ -24,11 +24,13 @@ case "$1" in
     if [[ ${GITHUB_ACTIONS:-} == true ]]; then
       export DB_HOST=127.0.0.1 DB_PORT=3306 DB_PASSWORD=root DB_SOCKET=''
     else
-      [[ ${DB_SOCKET:-} == /tmp/arabi-ci.????????/mysql.sock && -S $DB_SOCKET ]] || exit 1
+      [[ ${DB_SOCKET:-} == "$HOME/mysql.sock" && -S $DB_SOCKET ]] || exit 1
       export DB_HOST=invalid.invalid DB_PASSWORD=''
     fi
-    php artisan test --exclude-group=mysql-concurrency
-    php artisan test --group=mysql-concurrency
+    for group in --exclude-group=mysql-concurrency --group=mysql-concurrency; do
+      php ../scripts/ci-mysql.php
+      php artisan test "$group"
+    done
     ;;
   e2e)
     E2E_BUILD=1 E2E_WEBKIT=1 npm run test:e2e

@@ -1,6 +1,9 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { origins } from "../scripts/e2e-fixture.mjs";
 
-export const base = "http://127.0.0.1:8001/api/v1";
+const { api, pos, menu } = origins();
+export { pos, menu };
+export const base = api + "/api/v1";
 export const bearer = (token: string) => ({ Authorization: "Bearer " + token, Accept: "application/json" });
 
 export async function admin(request: APIRequestContext) {

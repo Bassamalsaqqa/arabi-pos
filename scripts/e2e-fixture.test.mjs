@@ -6,7 +6,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fixturePath, withFixture } from "./e2e-fixture.mjs";
+import { fixturePath, origins, withFixture } from "./e2e-fixture.mjs";
 
 function checkout(t) {
   const backend = mkdtempSync(join(tmpdir(), "e2e-test-"));
@@ -117,4 +117,17 @@ test("cleanup leaves unrelated files alone", async t => {
     writeFileSync(extra, "keep");
   }), { code: "ENOTEMPTY" });
   assert.ok(existsSync(extra));
+});
+
+test("isolated browser origins require three distinct bound ports and a private fixture", async t => {
+  const ports = "45001,45002,45003";
+  assert.throws(() => origins({ E2E_PORTS: ports }), /fixture/);
+  await withFixture(checkout(t), { E2E_PORTS: "inherited" }, async ({ playwrightEnv }) => {
+    assert.equal(playwrightEnv.E2E_PORTS, undefined);
+    assert.deepEqual(origins({ ...playwrightEnv, E2E_PORTS: ports }), {
+      api: "http://127.0.0.1:45001", pos: "http://127.0.0.1:45002", menu: "http://127.0.0.1:45003",
+    });
+    for (const value of ["45001,45001,45003", "1,2,3", "45001,45002,65536", "45001,45002,45003@external.invalid"])
+      assert.throws(() => origins({ ...playwrightEnv, E2E_PORTS: value }), /ports/);
+  });
 });

@@ -35,6 +35,18 @@ export function fixturePath({ E2E_DIR, E2E_ID }) {
   return database;
 }
 
+// Direct Playwright discovery keeps the original development defaults.
+// A runner may pass numeric ports only alongside its own private fixture.
+export function origins(env = process.env) {
+  if (env.E2E_PORTS !== undefined) fixturePath(env);
+  const ports = (env.E2E_PORTS ?? "8001,4173,4174").split(",");
+  if (ports.length !== 3 || new Set(ports).size !== 3 ||
+      ports.some(value => !/^[1-9]\d{3,4}$/.test(value) || +value < 1024 || +value > 65535))
+    throw new Error("Invalid E2E ports.");
+  const [api, pos, menu] = ports.map(port => "http://127.0.0.1:" + port);
+  return { api, pos, menu };
+}
+
 export async function withFixture(backend, inherited, run) {
   if (Object.keys(inherited).some(key => key.toUpperCase() === "APP_CONFIG_CACHE")) {
     throw new Error("Unset APP_CONFIG_CACHE before running E2E with uncached configuration.");
@@ -42,7 +54,7 @@ export async function withFixture(backend, inherited, run) {
   const cache = join(backend, "bootstrap/cache/config.php");
   checkConfig(cache);
   const clientEnv = Object.fromEntries(Object.entries(inherited).filter(([key]) =>
-    !/^(APP_KEY$|APP_PREVIOUS_KEYS$|DB_|E2E_DIR$|E2E_ID$|PHP_CLI_SERVER_WORKERS$)/i.test(key)));
+    !/^(APP_KEY$|APP_PREVIOUS_KEYS$|DB_|E2E_DIR$|E2E_ID$|E2E_PORTS$|PHP_CLI_SERVER_WORKERS$)/i.test(key)));
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "arabi-pos-e2e-"));
   const database = join(directory, "e2e.sqlite");
   let playwrightEnv;

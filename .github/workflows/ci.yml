@@ -15,12 +15,6 @@ concurrency:
 
 jobs:
   frontend:
-    # Same-repository main and ci/** heads already receive push checks.
-    # Forks always use the unprivileged pull_request event.
-    if: &run-ci >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      (github.head_ref != 'main' && !startsWith(github.head_ref, 'ci/'))
     runs-on: ubuntu-latest
     steps:
       - &checkout
@@ -36,7 +30,6 @@ jobs:
       - run: bash scripts/ci-gate.sh frontend
 
   backend:
-    if: *run-ci
     runs-on: ubuntu-latest
     steps:
       - *checkout
@@ -52,7 +45,6 @@ jobs:
       - run: bash scripts/ci-gate.sh backend
 
   backend-mysql:
-    if: *run-ci
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -71,10 +63,11 @@ jobs:
       - *checkout
       - *php
       - *composer
+      - name: Match the hosted database's READ-COMMITTED default
+        run: docker exec "${{ job.services.mysql.id }}" mysql -uroot -proot -e "SET GLOBAL transaction_isolation = 'READ-COMMITTED'"
       - run: bash scripts/ci-gate.sh backend-mysql
 
   e2e:
-    if: *run-ci
     runs-on: ubuntu-latest
     steps:
       - *checkout

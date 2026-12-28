@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { current, verify } from "./verify-ci.mjs";
+import { current, pushReviewed, verify } from "./verify-ci.mjs";
 
 const branch = "ci/check";
 const sha = "a".repeat(40);
@@ -23,7 +23,10 @@ function fixture() {
       if (path === "actions/workflows/ci.yml/runs?branch=ci%2Fcheck&head_sha=" + sha + "&event=push&per_page=1")
         return { workflow_runs: [run] };
       if (path === "actions/runs/12/jobs?filter=latest") return { total_count: jobs.length, jobs };
-      if (/^check-runs\/[1-4]\/annotations$/.test(path))
+      if (/^check-runs\/[1-4]$/.test(path))
+        return { id: Number(path.at(-1)), head_sha: sha, app: { slug: "github-actions" }, conclusion: "failure",
+          output: { annotations_count: 1 } };
+      if (/^check-runs\/[1-4]\/annotations\?per_page=100$/.test(path))
         return [{ annotation_level: "failure", message: inputs.denial }];
       throw new Error("Unexpected API request " + path);
     },
@@ -122,4 +125,55 @@ test("a newer GitHub attempt during fallback invalidates the local verdict", asy
   inputs.get = path => structuredClone(get(path));
   inputs.local = () => { run.run_attempt++; };
   await assert.rejects(verify(inputs), /attempt/);
+});
+
+test("a new attempt or changed identity invalidates a hosted success", async () => {
+  for (const change of [{ run_attempt: 2 }, { status: "queued" }, { conclusion: "failure" },
+    { id: 14 }, { head_sha: "b".repeat(40) }, { event: "pull_request" }]) {
+    const { inputs, run } = fixture();
+    const get = inputs.get;
+    inputs.get = path => {
+      const data = structuredClone(get(path));
+      if (path.includes("/jobs?")) Object.assign(run, change);
+      return data;
+    };
+    await assert.rejects(verify(inputs), /attempt/);
+    assert.deepEqual(inputs.calls, []);
+  }
+});
+
+test("mixed or incomplete annotations cannot excuse a failure", async () => {
+  for (const count of [2, 3, 101]) {
+    const { inputs, denied } = fixture();
+    denied();
+    const get = inputs.get;
+    inputs.get = path => {
+      const data = get(path);
+      if (data.output) data.output.annotations_count = count;
+      if (Array.isArray(data) && count === 2) data.push({ annotation_level: "failure", message: "Unrelated error" });
+      return data;
+    };
+    await assert.rejects(verify(inputs), /did not pass/);
+    assert.deepEqual(inputs.calls, []);
+  }
+});
+
+test("opt-in push sends one reviewed ci/** ref and watches that exact SHA", async () => {
+  const { inputs } = fixture();
+  const pushes = [];
+  const git = (...args) => args[0] === "remote" ? "https://github.com/" + repo : pushes.push(args);
+  inputs.push = (revision, name) => pushReviewed(revision, name, git);
+  await assert.rejects(verify(inputs, ["--push", "b".repeat(40)]), /reviewed SHA/);
+  assert.throws(() => pushReviewed(sha, "main", git), /ci\//);
+  assert.throws(() => pushReviewed(sha, branch, () => "https://github.com/" + repo + "\nhttps://other.invalid"), /destination/);
+  assert.equal(await verify(inputs, ["--push", sha]), "GitHub");
+  assert.deepEqual(pushes, [["push", "--no-follow-tags", "--recurse-submodules=no", "origin", sha + ":refs/heads/" + branch]]);
+});
+
+test("local-only checks require the reviewed SHA and leave GitHub unverified", async () => {
+  const { inputs } = fixture();
+  inputs.get = () => assert.fail("No GitHub access expected");
+  await assert.rejects(verify(inputs, ["--local"]), /reviewed SHA/);
+  assert.match(await verify(inputs, ["--local", sha]), /GitHub verdict unverified/);
+  assert.deepEqual(inputs.calls, [sha]);
 });

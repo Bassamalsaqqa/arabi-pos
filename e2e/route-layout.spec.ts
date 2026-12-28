@@ -3,12 +3,10 @@ import { dictionaries, type Locale, type TranslationKey } from "../src/i18n/dict
 import { platformText } from "../src/i18n/platform";
 import { capture } from "./platform";
 import { expectSearchHint } from "./search-hint";
-import { base, bearer, shop } from "./shop";
+import { base, bearer, menu, pos as app, shop } from "./shop";
 
 const phone = { width: 320, height: 568 };
 const desktop = { width: 1366, height: 768 };
-const app = "http://127.0.0.1:4173";
-const menu = "http://127.0.0.1:4174";
 test.use({ viewport: phone });
 
 // Each route gets a fresh browser context. Only the disposable Laravel fixture is shared.

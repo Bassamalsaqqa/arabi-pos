@@ -4,14 +4,18 @@ set -euo pipefail
 umask 077
 revision=$1
 branch=$2
+config=$3
+scratch=$4
+mysql=mysqld
+if [[ -x "$config/mysqld" ]]; then mysql="$config/mysqld"; fi
 [[ $revision =~ ^[0-9a-f]{40}$ && ( $branch == main || $branch == ci/* ) ]]
 [[ $(node -p 'process.versions.node.split(".")[0]') == 24 ]] || { echo "Node 24 required." >&2; exit 1; }
-mysqld --no-defaults --version | grep -Eq 'Ver 8\.4\.' || { echo "MySQL 8.4 mysqld required on PATH." >&2; exit 1; }
+"$mysql" --no-defaults --version | grep -Eq 'Ver 8\.4\.' || { echo "MySQL 8.4 mysqld required on PATH." >&2; exit 1; }
 php -r 'exit(PHP_VERSION_ID >= 80200 && extension_loaded("mbstring") && extension_loaded("pdo_sqlite") && extension_loaded("pdo_mysql") ? 0 : 1);' ||
   { echo "PHP 8.2+ with mbstring, pdo_sqlite and pdo_mysql required." >&2; exit 1; }
 command -v composer >/dev/null || { echo "Composer required." >&2; exit 1; }
 
-work=$(mktemp -d /tmp/arabi-ci.XXXXXXXX)
+work=$(mktemp -d "$scratch/arabi-ci.XXXXXXXX")
 server=
 cleanup() {
   if [[ -n $server ]]; then
@@ -32,7 +36,6 @@ git checkout --quiet --detach "$revision"
 
 npm ci
 (cd backend && composer install --no-interaction --prefer-dist && cp .env.example .env && php artisan key:generate)
-node_modules/.bin/playwright install chromium webkit
 
 bash scripts/ci-gate.sh frontend
 bash scripts/ci-gate.sh backend
@@ -42,8 +45,8 @@ bash scripts/ci-gate.sh backend
 socket="$work/mysql.sock"
 options=(--no-defaults --datadir="$work/data" --socket="$socket" --pid-file="$work/mysql.pid"
   --skip-networking --mysqlx=OFF --skip-log-bin --secure-file-priv=NULL --transaction-isolation=READ-COMMITTED)
-mysqld "${options[@]}" --initialize-insecure
-mysqld "${options[@]}" &
+"$mysql" "${options[@]}" --initialize-insecure
+"$mysql" "${options[@]}" &
 server=$!
 export DB_SOCKET="$socket"
 for ((i=0; i<120; i++)); do
@@ -57,4 +60,11 @@ unset DB_SOCKET
 kill "$server"
 wait "$server"
 server=
+# Reuse a compatible cache without installing into it or collecting its files.
+if [[ -d "$config/browsers" ]]; then
+  export PLAYWRIGHT_BROWSERS_PATH="$config/browsers"
+else
+  node_modules/.bin/playwright install chromium webkit
+fi
+if [[ -f "$config/fonts.conf" ]]; then export FONTCONFIG_FILE="$config/fonts.conf"; fi
 bash scripts/ci-gate.sh e2e

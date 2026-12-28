@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { platform } from "./platform";
-import { base, shop, visit } from "./shop";
+import { base, menu as menuOrigin, shop, visit } from "./shop";
 
 async function evidence(page: Page, name: string) {
   if (process.env.POS_EVIDENCE_DIR) {
@@ -53,7 +53,7 @@ for (const locale of ["ar", "en"] as const) {
       });
       await visitor.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
       await visitor.setViewportSize({ width: 360, height: 740 });
-      await visitor.goto("http://127.0.0.1:4174/" + slug);
+      await visitor.goto(menuOrigin + "/" + slug);
       const name = ar ? "شاي بالميرمية" : "Sage tea";
       await visitor.getByRole("button", { name: new RegExp(name) }).click();
       await expect(visitor.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");

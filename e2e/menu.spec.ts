@@ -1,8 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
-import { base, shop } from "./shop";
+import { base, menu as menuOrigin, shop } from "./shop";
 
-const publicSite = "http://127.0.0.1:4174/";
+const publicSite = menuOrigin + "/";
 const settings = base + "/store/online-menu";
 
 async function menuFixture(request: APIRequestContext, locale: "ar" | "en" = "ar") {
