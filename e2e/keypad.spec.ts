@@ -54,10 +54,16 @@ test.describe("touch tender", () => {
           await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
         }
         await page.setViewportSize({ width, height });
-        await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, scale);
+        await page.evaluate(size => {
+          document.documentElement.style.fontSize = size + "%";
+          // Let the till's ResizeObserver select its panes before choosing Ticket or Pay.
+          return new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        }, scale);
         const pay = page.getByTestId("show-pay");
         const ticket = page.getByTestId("show-ticket");
-        if (await pay.isVisible()) await tap(page, pay);
+        const separate = await pay.isVisible();
+        await expect(page.locator(".till-workspace")).toHaveAttribute("data-separate", String(separate));
+        if (separate) await tap(page, pay);
         else if (await ticket.isVisible()) await tap(page, ticket);
         await tap(page, page.getByRole("button", { name: ar ? "فتح لوحة الأرقام" : "Open numeric keypad" }));
 
