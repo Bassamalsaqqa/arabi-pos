@@ -224,15 +224,15 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
 });
 
 // Playwright's Numpad0 can send Insert. Use Chromium's Num Lock digit events.
-async function numpad(page: Page, digits: string, suffix?: string, pause = 0) {
+async function numpad(page: Page, digits: string, suffix?: string, pause: number | readonly number[] = 0) {
   const keypad = await page.context().newCDPSession(page);
   try {
-    const started = performance.now();
+    let due = performance.now();
     for (const [index, digit] of [...digits].entries()) {
       // Schedule real keydowns from the first digit. Sleeping after keyup adds
       // browser round trips to each gap and can push 70 ms past the idle timer.
       if (pause && index) {
-        const due = started + pause + (index - 1) * 35;
+        due += typeof pause === "number" ? (index === 1 ? pause : 35) : pause[index - 1];
         await new Promise(resolve => setTimeout(resolve, Math.max(0, due - performance.now())));
       }
       const key = { key: digit, code: "Numpad" + digit, isKeypad: true, windowsVirtualKeyCode: 96 + Number(digit) };
@@ -369,29 +369,50 @@ for (const [pause, suffix] of [[70, "Tab"], [120, "Tab"], [550, "Tab"], [70, "F8
   });
 }
 
+async function recordSplitCard(page: Page) {
+  await page.getByRole("button", { name: "Other methods" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Card", exact: true }).click();
+  await dialog.locator("#split-amount").fill("1.05");
+  await dialog.getByLabel(/Terminal reference/).fill("TEST-MIDDLE");
+  await dialog.getByRole("checkbox").check();
+  await dialog.getByRole("button", { name: /Record payment/ }).click();
+  await expect(dialog).toBeHidden();
+}
+
 // The paused sequence below previously settled a 1.00 ticket for 1 after an
 // intended 1000. Both choices must survive a reload without submitting a sale.
 test.describe("cash amount review", () => {
   test.use({ hasTouch: true });
   for (const [pause, suffix, locale, keep] of [
+    [70, "Tab", "en", false], [70, "Tab", "ar", true],
     [119.6, "Tab", "en", false], [550.7, "Tab", "ar", false],
     [120, "F8", "ar", false], [550, "F8", "en", true],
     [120, "Enter", "en", false], [550, "Enter", "ar", true],
   ] as const) {
-    test(`paused numpad cash ${pause} ms ${suffix} · ${locale} · ${keep ? "keep 1" : "use 1000"}`, async ({ page, request }) => {
+    const mixed = pause === 70;
+    const previous = mixed ? "10" : "1";
+    const split = mixed && keep;
+    const price = split ? 2.05 : 1;
+    const cadence = mixed ? [70, 120, 35] : [pause, 35, 35];
+    const action = keep ? "keep " + previous : "use 1000";
+    test(`paused numpad cash ${cadence.join("/")} ms ${suffix} · ${locale} · ${action}`, async ({ page, request }) => {
       await observeCashKeys(page);
       const { post, stats, product, headers } = await prepare(request, page);
-      const item = await post("/products", { ...tea("Small tea", "000881", product.categoryId), price: 1, stockQty: 1 });
+      const item = await post("/products", { ...tea("Small tea", "000881", product.categoryId), price, stockQty: 1 });
       await page.reload();
       await page.getByRole("button", { name: /^Delete Still water/ }).click();
       await page.getByRole("button", { name: /^Small tea/ }).click();
+      if (split) await recordSplitCard(page);
+      const { payments } = await savedCash(page);
+      expect(payments).toHaveLength(split ? 1 : 0);
       const ar = locale === "ar";
       if (ar) await page.getByRole("button", { name: "العربية", exact: true }).tap();
       await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
       const cash = page.locator("#cash-received");
       const complete = page.locator(".pos-action-primary");
       const useAmount = page.getByRole("button", { name: ar ? /استخدم.*1,000\.00/ : /Use.*1,000\.00/ });
-      const keepAmount = page.getByRole("button", { name: ar ? /احتفظ.*1\.00/ : /Keep.*1\.00/ });
+      const keepAmount = page.getByRole("button", { name: new RegExp((ar ? "احتفظ" : "Keep") + ".*" + previous + "\\.00") });
       const stock = async () => {
         const result = await request.get(base + "/products/find-by-code?code=" + item.barcode, { headers });
         expect(result.ok()).toBe(true);
@@ -413,7 +434,7 @@ test.describe("cash amount review", () => {
         await expect(cash).toHaveValue("");
         await expect(complete).toBeDisabled();
         await expect(page.getByTestId("change-due")).toHaveCount(0);
-        expect(await savedCash(page)).toEqual({ ...emptyTender, previous: "1", unconfirmed: "1000", cashChoice: true, journal: true });
+        expect(await savedCash(page)).toEqual({ ...emptyTender, payments, previous, unconfirmed: "1000", cashChoice: true, journal: true });
         for (const choice of [useAmount, keepAmount]) {
           await expect(choice).toBeInViewport({ ratio: 1 });
           const box = await choice.boundingBox();
@@ -427,13 +448,15 @@ test.describe("cash amount review", () => {
       }
       await pay();
       await cash.focus();
-      await numpad(page, "1000", suffix, pause);
+      await numpad(page, "1000", suffix, cadence);
       const keys = await keyEvidence(page, "reviewed numpad 1000", 5);
       expect(keys.map(key => key.code)).toEqual(["Numpad1", "Numpad0", "Numpad0", "Numpad0", suffix]);
-      expect(keys[1].gap).toBeGreaterThanOrEqual(pause - 10);
-      expect(keys[1].gap).toBeLessThan(pause + 30);
+      for (const [index, gap] of cadence.entries()) {
+        expect(keys[index + 1].gap).toBeGreaterThanOrEqual(gap - 10);
+        expect(keys[index + 1].gap).toBeLessThan(gap === 70 ? 80 : gap + 30);
+      }
       if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
-        path: process.env.POS_EVIDENCE_DIR + "/choice-" + locale + "-" + suffix + ".png",
+        path: process.env.POS_EVIDENCE_DIR + "/choice-" + locale + "-" + suffix + "-" + pause + ".png",
       });
       await pending();
       await page.keyboard.press("F8");
@@ -444,12 +467,13 @@ test.describe("cash amount review", () => {
       await page.keyboard.press("F8");
       await pending();
       await (keep ? keepAmount : useAmount).tap();
-      const amount = keep ? "1" : "1000";
-      const confirmed = { ...emptyTender, cash: amount, journal: true };
+      const amount = keep ? previous : "1000";
+      const change = Number(amount) - 1;
+      const confirmed = { ...emptyTender, payments, cash: amount, journal: true };
       await expect(cash).toHaveValue(amount);
       await expect(complete).toBeEnabled();
       expect(await savedCash(page)).toEqual(confirmed);
-      await expect(page.getByTestId("change-due")).toContainText(keep ? "0.00" : "999.00");
+      await expect(page.getByTestId("change-due")).toContainText(change.toFixed(2));
       await page.reload();
       await pay();
       await expect(cash).toHaveValue(amount);
@@ -462,10 +486,11 @@ test.describe("cash amount review", () => {
       const response = await posted;
       expect(response.status()).toBe(201);
       expect((await response.json()).data.payments).toEqual([
-        expect.objectContaining({ method: "cash", amount: 1, tenderedAmount: Number(amount), changeAmount: keep ? 0 : 999 }),
+        ...(split ? [expect.objectContaining({ method: "card", amount: 1.05, terminalReference: "TEST-MIDDLE" })] : []),
+        expect.objectContaining({ method: "cash", amount: 1, tenderedAmount: Number(amount), changeAmount: change }),
       ]);
       await expect(page.locator("[data-receipt]")).toBeVisible();
-      expect(await stats()).toMatchObject({ orders: 1, totalSales: 1, expectedCash: 1 });
+      expect(await stats()).toMatchObject({ orders: 1, totalSales: price, expectedCash: 1 });
       expect(await stock()).toBe(0);
       expect(posts).toBe(1);
     });
@@ -622,21 +647,11 @@ test("F9 isolates a scan in a PIN dialog and an intentional fast PIN still works
   await expect(dialog.getByRole("button", { name: "Confirm" })).toBeFocused();
 });
 
-for (const gap of [56, 73, 120]) {
-  test(`paused numpad cash cannot promote a partial middle edit after a failed save · ${gap} ms`, async ({ page, request }) => {
+for (const [digits, gap, split] of [["07", 56, false], ["07", 73, true], ["07", 120, false], ["70", 73, false], ["70", 73, true]] as const) {
+  test(`paused numpad cash cannot promote a partial middle edit after a failed save · ${digits} at ${gap} ms${split ? " split" : ""}`, async ({ page, request }) => {
     await observeCashKeys(page);
     const { stats } = await prepare(request, page);
-    const split = gap === 73;
-    if (split) {
-      await page.getByRole("button", { name: "Other methods" }).click();
-      const dialog = page.getByRole("dialog");
-      await dialog.getByRole("button", { name: "Card", exact: true }).click();
-      await dialog.locator("#split-amount").fill("1.05");
-      await dialog.getByLabel(/Terminal reference/).fill("TEST-MIDDLE");
-      await dialog.getByRole("checkbox").check();
-      await dialog.getByRole("button", { name: /Record payment/ }).click();
-      await expect(dialog).toBeHidden();
-    }
+    if (split) await recordSplitCard(page);
     const cash = page.locator("#cash-received");
     const complete = page.locator(".pos-action-primary");
     let posts = 0;
@@ -651,30 +666,33 @@ for (const gap of [56, 73, 120]) {
     await cash.press("End");
     await page.keyboard.press("ArrowLeft");
     expect(await cash.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([1, 1]);
-    await page.evaluate(() => {
+    await page.evaluate(failed => {
       const write = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, raw) {
         if (key.endsWith(".counter.accepted")) {
           const draft = JSON.parse(raw);
-          if ((draft.unconfirmedCashText ?? draft.cashText) === "100") {
+          if ((draft.unconfirmedCashText ?? draft.cashText) === failed) {
             Storage.prototype.setItem = write;
             throw new DOMException("Full", "QuotaExceededError");
           }
         }
         write.call(this, key, raw);
       };
-    });
-    await numpad(page, "07", "Tab", gap);
+    }, "1" + digits[0] + "0");
+    await numpad(page, digits, "Tab", gap);
     // The first failed write disables the field. The remaining events can target the document.
     const events = await page.evaluate(() => Reflect.get(window, "scanIntervals")(3));
     await test.info().attach("interrupted insertion", { body: JSON.stringify(events), contentType: "application/json" });
-    expect(events.map((event: { code: string }) => event.code)).toEqual(["Numpad0", "Numpad7", "Tab"]);
+    expect(events.map((event: { code: string }) => event.code)).toEqual(["Numpad" + digits[0], "Numpad" + digits[1], "Tab"]);
     expect(events[0].cash).toBe(true);
     expect(events[1].gap).toBeGreaterThanOrEqual(gap - 10);
     expect(events[1].gap).toBeLessThan(gap + 30);
     await expect(cash).toBeDisabled();
     await expect(complete).toBeDisabled();
     await expect(page.getByText("Keep this tab open and try again.", { exact: true })).toBeVisible();
+    await page.keyboard.press("F8");
+    await expect(complete).toBeDisabled();
+    expect(posts).toBe(0);
     await page.getByRole("button", { name: "Try again", exact: true }).click();
     for (const reopen of [false, true]) {
       if (reopen) await page.reload();
