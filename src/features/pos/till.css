@@ -300,7 +300,8 @@
   /* WebKit rounds down the scrollport height at fractional text sizes.
      Borrow one pixel of the panel padding to keep the button edge visible. */
   .till-category-strip { padding-block-end: 1px; margin-block-end: -1px; }
-  .till-category-strip button { padding-inline: .375rem; gap: .25rem; font-size: 1rem; }
+  /* Enlarged text should use the space beside All before padding forces arrows. */
+  .till-category-strip button { padding-inline: 6px; gap: .25rem; font-size: 1rem; }
   .till-category-strip button:first-child { max-width: calc(100cqi - var(--arrow-space)); }
   .till-category-strip button:only-child { max-width: 100cqi; }
   .till-category-strip button:first-child .till-category-label { white-space: normal; }
