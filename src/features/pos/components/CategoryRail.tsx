@@ -55,8 +55,23 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
     return <button type="button" aria-label={label} title={label} aria-disabled={!enabled}
       className="grid size-11 shrink-0 place-items-center rounded-lg bg-muted hover:text-primary aria-disabled:bg-transparent aria-disabled:text-muted-foreground aria-disabled:opacity-50"
       onClick={() => {
+        if (!enabled) return;
         const view = strip.current!;
-        if (enabled) view.scrollBy({ left: (view.clientWidth - 16) * (forward === (dir === "ltr") ? 1 : -1) });
+        const bounds = view.getBoundingClientRect();
+        const buttons = Array.from(view.querySelectorAll("button"));
+        if (!forward) buttons.reverse();
+        const right = forward === (dir === "ltr");
+        // A page-width jump can skip a partially visible category entirely.
+        const target = buttons.find(button => {
+          const box = button.getBoundingClientRect();
+          return right ? box.right > bounds.right + 1 : box.left < bounds.left - 1;
+        });
+        if (target && target.offsetWidth <= view.clientWidth) {
+          target.scrollIntoView({ block: "nearest", inline: "start" });
+        } else {
+          // A custom name can be wider than the visible strip.
+          view.scrollBy({ left: (view.clientWidth - 16) * (right ? 1 : -1) });
+        }
       }}>
       <Icon aria-hidden className="size-5 rtl:rotate-180" />
     </button>;

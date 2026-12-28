@@ -42,6 +42,16 @@
   overflow-x: auto;
   padding: 4px;
 }
+.till-category-strip {
+  /* A transient vertical scrollbar moves the initial RTL snap point in WebKit. */
+  overflow-y: hidden;
+  /* Leave room for the browser to round fractional horizontal snap offsets. */
+  scroll-padding-inline: 1px;
+}
+.till-category-strip button:first-child .till-category-label {
+  overflow: visible;
+  text-overflow: clip;
+}
 .till-products { grid-area: products; }
 .till-grid { grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); }
 .till-switch, .till-pay { display: none; }
@@ -350,4 +360,5 @@
     grid-template-rows: minmax(0, 1fr);
   }
   .till-categories { flex-direction: column; overflow: auto; }
+  .till-category-strip { overflow-y: auto; }
 }

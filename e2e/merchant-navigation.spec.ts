@@ -132,3 +132,53 @@ for (const locale of ["ar", "en"] as const) {
     await expect(back).toBeHidden();
   });
 }
+
+test.describe("Touch category navigation", () => {
+  test.use({ hasTouch: true });
+
+  for (const locale of ["ar", "en"] as const) {
+    test(`The first category stays visible until the cashier browses · ${locale}`, async ({ page, request, browserName }) => {
+      const { session, headers } = await shop(request);
+      const drawer = await request.post(base + "/cash-sessions", {
+        headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 },
+      });
+      expect(drawer.ok()).toBeTruthy();
+      const ar = locale === "ar";
+      const copy = dictionaries[locale];
+      const rail = page.getByRole("group", { name: copy["nav.categories"] });
+      const back = rail.getByRole("button", { name: ar ? "الأقسام السابقة" : "Previous categories" });
+      const next = rail.getByRole("button", { name: ar ? "الأقسام التالية" : "Next categories" });
+      const all = rail.getByRole("button", { name: new RegExp(copy["pos.allCategories"]) });
+      const drinks = rail.getByRole("button", { name: ar ? /^مشروبات/ : /^Beverages/ });
+      const tiles = page.locator(".till-grid > div");
+      for (const width of [320, 360]) {
+        await page.setViewportSize({ width, height: 740 });
+        for (const size of ["100%", "150%"]) {
+          await visit(page, session.token, "/pos", locale);
+          await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
+          await expect(tiles).toHaveCount(5);
+          await page.evaluate(async () => { await document.fonts.ready; });
+          await expect(back).toHaveAttribute("aria-disabled", "true");
+          await expect(next).toHaveAttribute("aria-disabled", "false");
+          await expect(all).toHaveAttribute("aria-pressed", "true");
+          await expectWholeWords(all, copy["pos.allCategories"]);
+          await capture(page, ["categories", browserName, locale, width, size].join("-"));
+          await next.tap();
+          await expect(back).toHaveAttribute("aria-disabled", "false");
+          await expect(drinks).toBeInViewport({ ratio: 1 });
+          await expect(all).toHaveAttribute("aria-pressed", "true");
+          await drinks.tap();
+          await expect(tiles).toHaveCount(2);
+          await expect(drinks).toHaveAttribute("aria-pressed", "true");
+          await expect(drinks).toBeInViewport({ ratio: 1 });
+          await back.tap();
+          await expect(all).toBeInViewport({ ratio: 1 });
+          await expect(drinks).toHaveAttribute("aria-pressed", "true");
+          await all.tap();
+          await expect(tiles).toHaveCount(5);
+          await expect(back).toHaveAttribute("aria-disabled", "true");
+        }
+      }
+    });
+  }
+});
