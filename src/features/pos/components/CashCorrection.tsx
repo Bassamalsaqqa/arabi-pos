@@ -46,11 +46,11 @@ export function CashCorrection({ legacy, inlineEntry, previous, choice, remainin
         <p id="cash-choice" role="status" className="col-span-full font-semibold">
           {ar ? "كم استلمت نقدًا؟" : "How much cash did you receive?"}
         </p>
-        <Button type="button" variant="outline" className="h-auto min-h-12 flex-wrap whitespace-normal px-1"
+        <Button type="button" variant="outline" className="h-auto min-h-12 flex-wrap gap-y-0 whitespace-normal px-1 py-1"
           onClick={() => onResolve(choice.candidate)}>
           {ar ? "استخدم" : "Use"} <bdi className="num [overflow-wrap:anywhere]">{choice.formatted}</bdi>
         </Button>
-        <Button type="button" variant="outline" className="h-auto min-h-12 flex-wrap whitespace-normal px-1"
+        <Button type="button" variant="outline" className="h-auto min-h-12 flex-wrap gap-y-0 whitespace-normal px-1 py-1"
           onClick={() => onResolve(choice.previous)}>
           {ar ? "احتفظ بـ" : "Keep"} <bdi className="num [overflow-wrap:anywhere]">{previous}</bdi>
         </Button>

@@ -415,7 +415,6 @@ test.describe("cash amount review", () => {
         await expect(page.getByTestId("change-due")).toHaveCount(0);
         expect(await savedCash(page)).toEqual({ ...emptyTender, previous: "1", unconfirmed: "1000", cashChoice: true, journal: true });
         for (const choice of [useAmount, keepAmount]) {
-          await choice.scrollIntoViewIfNeeded();
           await expect(choice).toBeInViewport({ ratio: 1 });
           const box = await choice.boundingBox();
           expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(44);
