@@ -95,7 +95,6 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     setBarcodeChoice(undefined);
     acceptBarcode.current?.(item);
     acceptBarcode.current = undefined;
-    if (!item) searchInputRef.current?.focus();
   };
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const [scans, setScans] = useState(0);
@@ -252,7 +251,8 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   }, [scanSession, closeOptions]);
   const active = useRef(true);
   const choose = useRef(onProductClick);
-  const committed = useRef({ catalog, canAdd });
+  const canResumeSearch = !!scanSession && !cart.locked && !cart.paidCash && !cart.otherPayment && !cart.storageFailed && claims.valid;
+  const committed = useRef({ catalog, canAdd, canResumeSearch });
   useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; options.current?.resolve(); acceptBarcode.current?.(); };
@@ -339,7 +339,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const scan = useRef(handleScanCode);
   // Keep grid callbacks stable while clicks and queued scans use the latest committed ticket and locks.
   useLayoutEffect(() => {
-    committed.current = { catalog, canAdd };
+    committed.current = { catalog, canAdd, canResumeSearch };
     choose.current = onProductClick;
     scan.current = handleScanCode;
   });
@@ -502,7 +502,13 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           onClear={claims.clear} claimEnded={claims.ended} />
       </div>
       {barcodeChoice && <Dialog open onOpenChange={open => { if (!open) selectBarcode(); }}>
-        <DialogContent data-modifier-options="">
+        <DialogContent data-modifier-options="" onCloseAutoFocus={event => {
+          event.preventDefault();
+          // A later scan may already have opened its own dialog or moved focus.
+          if (document.activeElement !== document.body || !committed.current.canResumeSearch
+            || acceptBarcode.current || options.current || document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+          searchInputRef.current?.focus({ preventScroll: true });
+        }}>
           <DialogHeader>
             <DialogTitle>{t(barcodeChoice.items.length === 1 ? "pos.scan.priceChanged" : "pos.scan.multiple")}</DialogTitle>
             <DialogDescription><bdi>{barcodeChoice.code}</bdi></DialogDescription>

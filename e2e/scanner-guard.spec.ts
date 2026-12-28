@@ -111,6 +111,11 @@ for (const change of ["price", "barcode owner"] as const) {
     await expect(lines).toHaveCount(3);
     await expect(search).toBeFocused();
     await expect(page.locator("#cash-received")).toBeEnabled();
+    // No click or F2 before the next unprefixed scan.
+    await page.keyboard.type("000023");
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".till-amounts")).toContainText(change === "price" ? "11.00" : "9.00");
+    await expect(search).toBeFocused();
     expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
   });
 }
