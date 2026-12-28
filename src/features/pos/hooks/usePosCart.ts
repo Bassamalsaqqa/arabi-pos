@@ -259,23 +259,24 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const keyPending = useRef(false);
   const interruptedEntry = failedCash?.kind === "entry" && !failedCash.scanRollback ? failedCash.cashText
     : !failedCash ? typingCashText ?? cashText : undefined;
-  const rememberKey = useScanRollback(draft, original => {
+  const rememberKey = useScanRollback(draft, (original, end) => {
     keyPending.current = false;
     // Cash keystrokes replace the command, but never the ticket, lines or split.
     if ((failedCash && interruptedEntry === undefined) || ticketIdentity(original) !== ticketIdentity(draft)
       || original.lines !== lines || original.payments !== payments) return;
+    setTypingCash(false);
+    if (end === "manual" && typingCashText !== undefined && !accountBlocked) {
+      prepareCash({ kind: "entry", cashText: typingCashText, priorCashText: readMoney(typingCashText) ? undefined : priorCashText })?.save();
+    }
+    // An interrupted burst stays unconfirmed. If a key failed to save,
+    // Retry must also stop pointing at the suspected barcode.
+    if (end !== "scan" && !(end === "possibleScan" && failedCash)) return;
     const rollback: CashWrite = {
       kind: "entry", scanRollback: true, cashText: original.cashText,
       priorCashText: original.priorCashText, unconfirmedCashText: original.unconfirmedCashText,
     };
     // Retain only the pre-scan decision if admission or storage is unavailable.
     if (failedCash || accountBlocked || !prepareCash(rollback)?.save()) failedWrite(rollback);
-  }, manual => {
-    keyPending.current = false;
-    if (typingCashText === undefined) return;
-    setTypingCash(false);
-    if (!manual || accountBlocked) return;
-    prepareCash({ kind: "entry", cashText: typingCashText, priorCashText: readMoney(typingCashText) ? undefined : priorCashText })?.save();
   }, interruptedEntry);
   const rememberCashEntry = (key: KeyboardEvent) => { keyPending.current = rememberKey(key); };
   const addSplitPayment = (payment: PendingPayment, checkpoint = false, selected?: Customer | null) => {

@@ -51,6 +51,29 @@ it.each([
   expect(result.current.warning?.key).toBe("pos.scan.wrongField");
 });
 
+it.each([
+  ["007", "Enter", ""], ["07", "Tab", ""], ["٠٠٧", "Tab", "10.00"],
+] as const)("rejects a rapid whole-field %s with a delayed %s", (digits, suffix, original) => {
+  const { result } = renderHook(useScannerGuard);
+  field.value = original;
+  field.select();
+  // WebKit recorded 47 ms, 8 ms and 73 ms between 0, 0, 7 and Enter.
+  for (const [i, digit] of [...digits].entries()) press(digit, [0, 47, 8][i]);
+  expect(press(suffix, 73)).toBe(false);
+  expect(field).toHaveValue(original);
+  expect(result.current.warning?.key).toBe("pos.scan.wrongField");
+});
+
+it.each([
+  ["100", 47, 8, 73], ["007", 70, 8, 73], ["007", 47, 70, 73], ["007", 250, 8, 73],
+] as const)("allows manual %s with gaps of %i, %i and %i ms", (digits, first, second, suffix) => {
+  const { result } = renderHook(useScannerGuard);
+  for (const [i, digit] of [...digits].entries()) press(digit, [0, first, second][i]);
+  expect(press("Enter", suffix)).toBe(true);
+  expect(field).toHaveValue(digits);
+  expect(result.current.warning).toBeUndefined();
+});
+
 it("leaves an unsuffixed edit alone and does not undo a replacement paste", () => {
   renderHook(useScannerGuard);
   for (const digit of "000003") press(digit);

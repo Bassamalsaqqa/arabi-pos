@@ -24,15 +24,15 @@ function feedbackHost() {
 // Only the first key of a rejected burst can restore its snapshot, using the
 // current handler so the original ticket's stale permissions are never reused.
 const tracked = new WeakSet<KeyboardEvent>();
-const rollbacks = new WeakMap<KeyboardEvent, { restore: () => void; finish: (manual: boolean) => void; lockedText: () => string | undefined }>();
-export function useScanRollback<T>(snapshot: T, restore: (original: T) => void, finish: (manual: boolean) => void, lockedText?: string) {
-  const current = useRef({ restore, finish, lockedText });
-  useLayoutEffect(() => { current.current = { restore, finish, lockedText }; });
+type EntryEnd = "manual" | "interrupted" | "possibleScan" | "scan";
+const rollbacks = new WeakMap<KeyboardEvent, { finish: (end: EntryEnd) => void; lockedText: () => string | undefined }>();
+export function useScanRollback<T>(snapshot: T, finish: (original: T, end: EntryEnd) => void, lockedText?: string) {
+  const current = useRef({ finish, lockedText });
+  useLayoutEffect(() => { current.current = { finish, lockedText }; });
   return (key: KeyboardEvent) => {
     if (!tracked.has(key)) return false;
     rollbacks.set(key, {
-      finish: manual => current.current.finish(manual),
-      restore: () => current.current.restore(snapshot),
+      finish: end => current.current.finish(snapshot, end),
       lockedText: () => current.current.lockedText,
     });
     return true;
@@ -91,23 +91,38 @@ export function useScannerGuard() {
       whole = undefined;
       window.clearTimeout(timer);
     };
-    // Only an ordinary end of typing can promote keyboard text to tender.
-    // Teardown, disabled blur and a rejected suffix leave no such permission.
-    const finishTyping = (manual = true) => {
+    // A zero-prefixed code must account for the entire field. For long
+    // codes a busy till can stall if at least half the keys arrived rapidly.
+    const rapidWholeCode = (target: EventTarget | null, raw?: string, end?: number) => {
+      if (!whole || !capture || whole.target !== target || (raw ?? moneyText(whole.target.value)) !== whole.keys) return;
+      const { keys, quickKeys, start, original } = whole;
+      if (keys.length >= 6) return quickKeys * 2 >= keys.length ? whole : undefined;
+      if (!/^0\d+$/.test(keys)) return;
+      // Allow a delayed suffix after fast digits. When replacing a selection,
+      // protect the existing amount if the overall pace is fast even when
+      // individual events stall. In a blank field allow just one stalled key.
+      if (quickKeys === keys.length - 1) return whole;
+      const last = end ?? capture.time;
+      if (keys.length < 3 || last - start > keys.length * burstGapMs) return;
+      if (original || (quickKeys === keys.length - 2 && last - capture.time <= burstGapMs)) return whole;
+    };
+    // Apply the same scan checks before an interruption, reload or shortcut
+    // can turn the current keyboard input into payable cash.
+    const finishTyping = (end?: number) => {
       const burst = capture;
+      const entry = burst && rollbacks.get(burst.first);
+      if (!entry || !burst || !input(burst.target) || !burst.target.isConnected) return reset();
+      const raw = burst.interruptedText ?? entry.lockedText();
+      const code = rapidWholeCode(burst.target, raw, end);
+      const suspect = !!code || (!burst.wholeOnly && looksLikeScan(burst.target, burst.keys, burst.numpad, raw));
+      const locked = burst.disabledBlur || burst.target.disabled;
       reset();
-      if (!burst || !input(burst.target) || !burst.target.isConnected) return;
-      rollbacks.get(burst.first)?.finish(manual && !burst.disabledBlur && !burst.target.disabled);
+      const original = code && rollbacks.get(code.first);
+      (original ?? entry).finish(suspect ? "possibleScan" : locked ? "interrupted" : "manual");
+      return suspect;
     };
     const cancelBurst = () => {
       if (!capture?.prefixed) finishTyping();
-    };
-    // A reload may precede the idle timer. Preserve ordinary manual amounts
-    // synchronously, but never promote a possible scan on navigation.
-    const onPageHide = () => {
-      if (!capture || capture.prefixed) return;
-      if (!input(capture.target)) return reset();
-      finishTyping(!looksLikeScan(capture.target, whole?.keys ?? capture.keys, capture.numpad));
     };
     const onBlur = (event: FocusEvent) => {
       // A failed write or customer refresh can move keyboard input to the body.
@@ -117,8 +132,7 @@ export function useScannerGuard() {
         capture.disabledBlur = true;
         return;
       }
-      if (!event.relatedTarget) onPageHide();
-      else cancelBurst();
+      cancelBurst();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return cancelBurst();
@@ -159,19 +173,15 @@ export function useScannerGuard() {
       }
       if (suffix) {
         const burst = capture;
-        const code = whole;
+        const code = rapidWholeCode(target, interrupted, time);
         if (!burst) return;
         if (!burst.prefixed) {
           if (burst.target !== target || !burst.keys) return reset();
-          // A busy till can pause between digits or before the suffix. Require
-          // at least half the keys in a long, zero-prefixed code to be rapid.
-          if (code && code.target === target && code.keys.length >= 6 &&
-            time - code.start <= wholeCodeMs && code.quickKeys * 2 >= code.keys.length &&
-            (interrupted ?? moneyText(code.target.value)) === code.keys) {
+          if (code && time - code.start <= wholeCodeMs) {
             burst.first = code.first;
             burst.original = code.original;
           } else if (burst.wholeOnly || time - burst.time > burstGapMs ||
-            (input(target) && !looksLikeScan(target, burst.keys, burst.numpad, interrupted))) return finishTyping();
+            (input(target) && !looksLikeScan(target, burst.keys, burst.numpad, interrupted))) return finishTyping(time);
         }
         reset();
         consume();
@@ -183,7 +193,7 @@ export function useScannerGuard() {
         if (!burst.prefixed && input(target)) {
           const rollback = rollbacks.get(burst.first);
           if (rollback) {
-            if ((!target.disabled && !target.readOnly) || interrupted !== undefined) rollback.restore();
+            if ((!target.disabled && !target.readOnly) || interrupted !== undefined) rollback.finish("scan");
           } else {
             const proto = target instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
             Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(target, burst.original);
@@ -209,8 +219,9 @@ export function useScannerGuard() {
       }
       if (event.key.length !== 1) {
         // Let the existing sale shortcut see a just-confirmed manual entry.
-        if (event.key === "F8" && capture && rollbacks.has(capture.first)) flushSync(finishTyping);
-        else finishTyping();
+        if (event.key === "F8" && capture && rollbacks.has(capture.first)) {
+          if (flushSync(finishTyping)) consume();
+        } else finishTyping();
         return;
       }
       // A stalled key or suffix can split a scan. Keep the pre-scan draft only
@@ -241,14 +252,14 @@ export function useScannerGuard() {
       window.clearTimeout(timer);
       timer = window.setTimeout(finishTyping, capture.prefixed ? 1500 : whole ? wholeCodeMs : 80);
     };
-    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pagehide", cancelBurst);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("paste", cancelBurst, true);
     window.addEventListener("pointerdown", cancelBurst, true);
     window.addEventListener("focusout", onBlur, true);
     window.addEventListener("focusin", cancelBurst, true);
     return () => {
-      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pagehide", cancelBurst);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("paste", cancelBurst, true);
       window.removeEventListener("pointerdown", cancelBurst, true);
