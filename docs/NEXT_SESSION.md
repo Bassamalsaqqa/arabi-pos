@@ -4,9 +4,11 @@ Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMA
 
 ## Deployed 2026-12-28
 
-Hostinger serves the POS from [v2026.12.28](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28) (`84b64f1`). Both downloaded files matched the published checksums. ZIP SHA-256 `1f7baaf62e6d430de7da1b914ed78e49a54e4bb5be581e5697fb23a52ae6162d`.
+Hostinger serves the POS, menu and API from [v2026.12.28.1](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28.1) (`0985e21`). [PR #1](https://github.com/Bassamalsaqqa/arabi-pos/pull/1) merged as `f8f8f9f` with the same Git tree. ZIP SHA-256 `7e86c2220a5a3abb0b03dd8974029c9d438f73d2f90c2ad64abc8fb886572431`.
 
-The API and menu remain on `v2026.12.21` (`14c579d`), with **56 migrations applied**. The POS update required no database changes. Check the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data) before a pilot.
+Maintenance ran from 21:09:40 to 21:12:32 UTC (172 seconds). Both sites reopened with **57 migrations applied and none pending**. See [release and restore evidence](PRODUCTION_CHECKLIST.md#release-evidence--2026-12-28) and the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data).
+
+**Menu follow-up.** After a crawler visit, a normal request sometimes received cached preview metadata for the same store. Only the metadata differed. No cross-store content was observed. Recheck both request orders after the cache fix.
 
 ## Protect an interrupted shift
 
@@ -14,21 +16,17 @@ If the cash return dialog cannot read the ticket or check whether another tab is
 
 Keep the original tab, device and browser storage. Match the ticket, receipt, drawer and terminal. After renewal, retry only the original sale or collection with its saved key, even with supervisor approval. Never take or return money twice. Release a hold only after proving it is unpaid.
 
-In the local candidate, a blank, zero or invalid edit after a positive cash amount keeps the ticket locked. Check the cash with the customer. The previous entry is for reference only. Enter what you hold in **استلمت / Received** if it’s editable. Otherwise use **صحّح المبلغ / Correct amount** and confirm the amount. If you took no cash, choose **ما استلمت نقد / No cash taken** and confirm before clearing a previous positive entry. If saving fails, the decision is only in memory. Keep the tab open, restore storage and choose **حاول مرة أخرى / Try again** on the same decision before taking or returning any money. While one tab shows the instruction to return cash, finish there. If it closed, check whether the cash has already been returned before choosing a response in the other tab. Verify [cash corrections](../e2e/cash-correction.spec.ts) against the disposable API before release.
+A blank, zero or invalid edit after a positive cash amount keeps the ticket locked. Check the cash with the customer. The previous entry is for reference only. Enter what you hold in **استلمت / Received** if it’s editable. Otherwise use **صحّح المبلغ / Correct amount** and confirm the amount. If you took no cash, choose **ما استلمت نقد / No cash taken** and confirm before clearing a previous positive entry. If saving fails, the decision is only in memory. Keep the tab open, restore storage and choose **حاول مرة أخرى / Try again** on the same decision before taking or returning any money. While one tab shows the instruction to return cash, finish there. If it closed, check whether the cash has already been returned before choosing a response in the other tab. Rehearse [cash corrections](../e2e/cash-correction.spec.ts) on a disposable shop before the pilot.
 
 When a pause during keypad entry leaves two possible cash amounts, checkout stays blocked after Tab, Enter, F8 and reload. Check the cash with the customer. **استخدم / Use** selects the full entry and **احتفظ بـ / Keep** selects the displayed earlier amount. Neither choice submits a sale. Check the change and complete the sale once. If saving fails during entry, keep the tab open and use **حاول مرة أخرى / Try again**. Verify the restored amount and any split payment before continuing. Repeat the [scanner and paused cash checks](../e2e/scanner-guard.spec.ts) on the shop’s actual keypad and scanner before rollout.
 
 If no PIN supervisor is available after cutoff, have the owner check the cashier’s reference in **الصندوق / Drawer** on another signed-in device. Match cash, card, credit, debt, discounts and change. Keep the drawer open during payment review. After renewal, look up the original receipt. If approval expired and the sale is missing, choose **التحقّق مع المشرف / Verify with a supervisor** on the original till. Confirm the saved amounts and discounts before entering a supervisor PIN. If no PIN is available, check the drawer with the owner and contact support.
 
-## [PR #1](https://github.com/Bassamalsaqqa/arabi-pos/pull/1) · verification in progress
+## Verification history
 
-**Hold deployment.** [GitHub CI on `7acc807`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52366766945) reported 738 browser passes, eight Chromium failures and one flaky case. Repeat hosted CI on the reviewed revision, then rebuild and verify the backend `REVISION`. The `4b2da25` and `7acc807` packages are superseded.
+The [previous CI run](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52366766945) had eight failures and one flaky keypad case. The [second delivery](../e2e/catalog.spec.ts) now confirms the supplier quote, short tills keep scan feedback and payment controls visible, and the keypad title no longer moves the zero key when a warning clears. The exact cause of the missed digit on GitHub remains unconfirmed.
 
-- Four [catalog cases](../e2e/catalog.spec.ts) stopped before the stale edit or CSV checks. The second delivery now confirms the supplier quote. Quantities, discounts and accounting assertions are unchanged.
-- Four [compact till cases](../e2e/compact-scan.spec.ts) lost space for search or payment controls. Short screens now use compact scan feedback and tighter payment spacing. At 320×390 with 125% text, [Pay](../e2e/counter.spec.ts) can wrap whole buttons to keep the amount and Complete sale visible before and after selecting cash.
-- The Arabic [keypad](../e2e/keypad.spec.ts) showed `10.0` instead of `10.00` before passing on retry. Locally at 800×600 with reduced motion, clearing a decimal warning moved zero down 102.75 px in Arabic and 150 px in English. Disabling the title transition fixed both first-layout failures. The isolated fix passed 18 Chromium and WebKit cases and 360 rapid tap trials. The exact hosted cause remains unconfirmed.
-
-On `0824c7a`, both production builds, type checks, scoped lint and 328 focused unit tests passed. All 27 browser cases passed without retries against a disposable Laravel and SQLite fixture, including the eight failures and the flaky case above. Chromium and WebKit covered narrow Pay, F9 feedback and keypad entry with both motion settings in Arabic and English. Physical till checks remain open.
+On `0824c7a`, both production builds, type checks, scoped lint and 328 focused unit tests passed. All 27 focused browser cases passed without retries, including those nine cases. See the [final hosted results](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only).
 
 The [Composer lockfile](../backend/composer.lock) update cleared five advisories. Both development and production installs passed on PHP 8.2.37. SQLite passed 547 tests and skipped the 73 MySQL-only cases.
 
@@ -38,7 +36,7 @@ In Arabic and English, delayed focus after Recount sent input to the wrong field
 
 Since `b119970`, the till confirms F9 additions on short screens and rejects a 201st row without losing the ticket. On-account amounts stay distinct from cash. Delayed checkout and supervisor decisions require the initiating login. Reconcile uncertain cash before releasing a ticket. A refused retry leaves an unconfirmed refund or void pending.
 
-Use the displayed remaining unit for returns and transfers. Enter the supplier quote when the estimate is stale and explicitly enter zero for a free delivery. In a [focused purchase check](../e2e/purchase-cost.spec.ts), correcting a rejected invoice created one ₪30 bill. All 27 [measured entry tests](../src/test/measured-entry.test.tsx) passed on `a22101a`. Verify the combined revision on GitHub before release.
+Use the displayed remaining unit for returns and transfers. Enter the supplier quote when the estimate is stale and explicitly enter zero for a free delivery. In a [focused purchase check](../e2e/purchase-cost.spec.ts), correcting a rejected invoice created one ₪30 bill. All 27 [measured entry tests](../src/test/measured-entry.test.tsx) passed on `a22101a`.
 
 [Earlier CI on `27062d7`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52336239064) passed 1,008 frontend tests. SQLite passed 535 and skipped the 73 MySQL-specific concurrency checks. MySQL passed both groups. See [browser coverage by revision](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only).
 
@@ -58,7 +56,7 @@ If a missing sale used only debt or store credit and a discount needs approval, 
 
 Checkout and cash handback require IndexedDB in every tab, including those with Web Locks. If another tab is sending the sale, let it finish. If that tab closed, check the saved sale before retrying it with the original key. If storage fails, preserve the original tab and browser data. Restore browser storage access, reload the same ticket and check the original receipt before taking or returning any cash. Verify [the fallback cases](../e2e/tender-lock.spec.ts) against the disposable API.
 
-Release the API and POS together after the [release gates](PRODUCTION_CHECKLIST.md). The [discounted cost migration](../backend/database/migrations/2026_12_28_090000_preserve_discounted_cost_basis.php) adds nullable cost totals and quantities to products, stock movements, order items and transfer items. Historical unit costs stay intact. Verify a matching backup and restore before cutover. The migration refuses rollback once exact costs exist. Preserve subsequent transactions and reconcile them before any downgrade.
+The [discounted cost migration](../backend/database/migrations/2026_12_28_090000_preserve_discounted_cost_basis.php) adds nullable cost totals and quantities to products, stock movements, order items and transfer items. Historical unit costs stay intact. The migration refuses rollback once exact costs exist. Preserve subsequent transactions and reconcile them before any downgrade.
 
 Changing an existing product’s cost requires [the reviewed cost](API_CONTRACT.md#other-writes). Older tabs can still save unrelated edits and echo an unchanged cost. Reload the POS before replacing or clearing a cost.
 

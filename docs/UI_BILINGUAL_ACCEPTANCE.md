@@ -44,6 +44,8 @@ Log each locale privately with build, role, browser/OS, device, viewport, periph
 
 ## Automated evidence only
 
+[Hosted verification on `0985e21`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52378088261/job/162011219317) passed all 749 real-API browser cases with zero flaky results. Chromium covered [Pay at 320×390 with 125% text](../e2e/counter.spec.ts) before and after cash selection and with F9 feedback. Chromium and WebKit checked [keypad stability](../e2e/keypad.spec.ts) as the decimal warning cleared in Arabic and English.
+
 On `a6a4590`, [Arabic and English editor checks](../e2e/product-unit-cost.spec.ts) and supplemental Chromium checks at 320 px used Laravel and disposable SQLite. A stale save preserved the newer purchase amount and quantity even when both costs displayed ₪0.67. After review, changing kg to pieces cleared the old ratio. The API, database and reopened editor agreed for ₪0.67, zero and unknown. Separately verify a concurrent change of sale unit on the combined revision.
 
 [Earlier hosted verification on `27062d7`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52336239064) passed 637 Chromium cases and a [51-case WebKit keypad subset](../playwright.config.ts) without retries or skips. Coverage includes phone keypad rotation, short category labels at 180% text and Arabic and English search hints clear of the controls.
