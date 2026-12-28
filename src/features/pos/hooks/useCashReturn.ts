@@ -21,11 +21,11 @@ const record = (cashText: string) => JSON.stringify([deviceId(), cashText]);
 export function useCashReturn(cashierScope: string, cart: PosCart, waiting: boolean, needsReturn: boolean) {
   const { commandId, scope, cashText, paidCash, enabled } = cart;
   const disabledMethod = cart.payments.find(p => !enabled.includes(p.method))?.method ??
-    (paidCash && !enabled.includes("cash") ? "cash" : undefined);
+    (cashText && !enabled.includes("cash") ? "cash" : undefined);
   const required = paidCash && !waiting && (needsReturn || !!disabledMethod);
   const key = cashReturnKey(cashierScope, commandId);
   const read = () => {
-    if (!paidCash) return "clear";
+    if (!cashText) return "clear";
     try {
       const saved = localStorage.getItem(key);
       if (saved === null) return "clear";
@@ -57,11 +57,11 @@ export function useCashReturn(cashierScope: string, cart: PosCart, waiting: bool
     return () => { active = false; };
   }, [cashText, commandId, failed, key, required, scope, status]);
 
-  const decide = (choice: "held" | "returned") => {
+  const decide = (choice: "held" | "clear") => {
     try {
       requireCurrentTicket(scope, commandId);
       if (read() !== "pending") throw new Error("Cash return changed");
-      if (choice === "returned") {
+      if (choice === "clear") {
         cart.setCashReceived("");
         // The cart writes synchronously. If saving failed, retain the decision
         // for the original command and let the cashier retry.
@@ -75,14 +75,16 @@ export function useCashReturn(cashierScope: string, cart: PosCart, waiting: bool
   };
 
   const pending = status === "pending";
-  const action = !paidCash ? "normal"
+  const canClearEntry = !!cashText && !paidCash && !waiting && !failed && !pending && (needsReturn || !!disabledMethod);
+  const action = !paidCash && !pending && !failed ? "normal"
     : cart.stale || cart.otherPayment ? "wait"
+    : pending && !paidCash ? "check"
     : pending && offer !== key ? "confirm"
     : waiting || failed || (required && !pending) ? "wait"
     : required ? "return"
     : pending ? "confirm" : "normal";
   return {
-    action, disabledMethod, failed, blocked: required || pending || failed,
+    action, canClearEntry, disabledMethod, failed, blocked: required || pending || failed,
     show: () => setOffer(undefined),
     decide,
     // Recheck before an edit or submit, even before a peer's storage event arrives.

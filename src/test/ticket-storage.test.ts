@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
-  acceptedKey, completionKey, draftKey, finishHold, holdKey, prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, unsettledTicket,
+  acceptedKey, cashReturnKey, completionKey, deviceId, draftKey, finishHold, holdKey, prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, unsettledTicket,
   type TicketDraft,
 } from "@/services/ticketStorage";
 
@@ -132,6 +132,33 @@ describe("register checkout journal", () => {
     expect(loadDraft(from)).toBeNull();
     expect(loadDraft(scope)).toMatchObject({ commandId: "first", cashText: "1.05" });
     expect(unresolvedCount("store")).toBe(1);
+  });
+
+  it("keeps a legacy zero return protected on the assigned register without counting it as cash", () => {
+    const from = ticketScope("store", "cashier");
+    const entry = { ...draft, cashText: "0.00" };
+    localStorage.setItem(acceptedKey(from), JSON.stringify(entry));
+    const key = cashReturnKey(from, entry.commandId);
+    const marker = JSON.stringify([deviceId(), entry.cashText]);
+    localStorage.setItem(key, marker);
+    prepareAssignment("store", "cashier", "one", entry.commandId);
+    finishAssignment("store", "cashier", "one");
+    expect(loadDraft(from)).toBeNull();
+    expect(localStorage.getItem(acceptedKey(scope))).not.toBeNull();
+    expect(localStorage.getItem(key)).toBe(marker);
+    expect(deviceTickets("store")[0].tenders()).toEqual([]);
+    expect(unsettledTicket(scope)).toBe(true);
+  });
+
+  it("keeps a tab's invalid cash separate from a peer's counted cash", () => {
+    saveDraft(scope, draft);
+    const accepted = localStorage.getItem(acceptedKey(scope));
+    saveDraft(scope, { ...draft, commandId: "another", cashText: "10.123" });
+    expect(loadDraft(scope)?.cashText).toBe("10.123");
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(accepted);
+    expect(() => saveDraft(scope, { ...draft, commandId: "new", previousCommandId: "another" })).toThrow();
+    sessionStorage.clear();
+    expect(loadDraft(scope)?.cashText).toBe("1.05");
   });
 
   it("freezes counted cash while its register assignment is underway", () => {

@@ -54,7 +54,19 @@ export function acceptedCommand(scope: string) {
 // Unpaid drafts stay in their tab. Recorded tenders must survive the tab closing.
 export const acceptedKey = (scope: string) => scope + ".accepted";
 export const completionKey = (scope: string) => scope + ".completed";
-export const hasTender = (draft: TicketDraft) => !!(draft.payments.length || draft.cashText || draft.terminal?.terminalConfirmed);
+
+export function hasTender(draft: TicketDraft) {
+  return !!(draft.payments.length || draft.terminal?.terminalConfirmed || (readMoney(draft.cashText) ?? 0) > 0);
+}
+
+export function needsTenderJournal(scope: string, draft: TicketDraft) {
+  if (hasTender(draft)) return true;
+  if (!draft.cashText) return false;
+  // Older tills could offer a return for invalid input. Keep its journal protected
+  // across register changes until the cashier explicitly checks the cash.
+  const cashierScope = scope.slice(0, scope.lastIndexOf(".") + 1) + "counter";
+  return localStorage.getItem(cashReturnKey(cashierScope, draft.commandId)) !== null;
+}
 
 // A duplicate tab inherits the original sessionStorage. Remember every held command
 // independently of the most recent receipt, even if the duplicate is away from Sell.
@@ -150,8 +162,9 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   // Restoring the cart must never rewrite or demote the evidence for a pending sale.
   const frozen = localStorage.getItem(pendingKey(scope)) !== null || localStorage.getItem(reviewKey(scope))
     || localStorage.getItem(assignmentKey(scope)) || otherTerminal(scope);
-  if (frozen && (hasTender(draft) || previousAccepted || owns)) {
-    if (draft.commandId === accepted?.commandId && hasTender(draft)) return;
+  const protectedTender = needsTenderJournal(scope, draft);
+  if (frozen && (protectedTender || previousAccepted || owns)) {
+    if (draft.commandId === accepted?.commandId && protectedTender) return draft.commandId;
     throw new Error("Another tab is updating this ticket");
   }
   if (draft.lines.length && previousAccepted && previousAccepted !== accepted?.commandId) throw new Error("Payment changed in another tab");
@@ -161,7 +174,6 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
     return;
   }
   if (completed(scope, draft.commandId) || (draft.previousCommandId && completed(scope, draft.previousCommandId))) throw new Error("Checkout already completed");
-  const protectedTender = hasTender(draft);
   if (protectedTender && accepted && !owns) throw new Error("A recorded tender changed in another tab");
   const lines = draft.lines.map(({ product, ...line }) => ({
     ...line, product: {
@@ -175,6 +187,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
     deviceId();
     localStorage.setItem(acceptedKey(scope), raw);
     sessionStorage.removeItem(draftKey(scope));
+    return draft.commandId;
   } else {
     sessionStorage.setItem(draftKey(scope), raw);
     if (owns) localStorage.removeItem(acceptedKey(scope));
@@ -282,7 +295,7 @@ export function finishCheckout(scope: string, key: string, posted: boolean) {
 export function unsettledTicket(scope: string) {
   const draft = loadDraft(scope);
   return !!localStorage.getItem(movementKey(scope)) || !!savedTenderKey(scope) || !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(terminalKey(scope)) || !!localStorage.getItem(acceptedKey(scope))
-    || !!draft?.payments.length || !!draft?.terminal?.terminalConfirmed || !!draft?.cashText;
+    || (!!draft && needsTenderJournal(scope, draft));
 }
 
 export function reviewedCash(scope: string) {
@@ -350,7 +363,7 @@ export function prepareAssignment(storeId: string, userId: string, registerId: s
   const from = ticketScope(storeId, userId);
   const to = ticketScope(storeId, userId, registerId);
   const draft = moveCandidate(from, to, commandId);
-  const storage = hasTender(draft) ? localStorage : sessionStorage;
+  const storage = needsTenderJournal(from, draft) ? localStorage : sessionStorage;
   const prior = storage.getItem(assignmentKey(from));
   const intent = JSON.stringify({ registerId, commandId });
   if (prior && prior !== intent) throw new Error("Register assignment in progress");
@@ -373,12 +386,12 @@ export function finishAssignment(storeId: string, userId: string, registerId: st
     if (source && source.commandId !== commandId) throw new Error("Unresolved register assignment");
     if (source) {
       const draft = moveCandidate(from, to, commandId);
-      saveDraft(to, draft);
-      if (draft.heldOrderId && draft.heldClaimKey && !hasTender(draft)) {
+      const protectedTender = saveDraft(to, draft);
+      if (draft.heldOrderId && draft.heldClaimKey && !protectedTender) {
         sessionStorage.setItem(to + ".claim." + draft.heldOrderId, draft.heldClaimKey);
         sessionStorage.removeItem(from + ".claim." + draft.heldOrderId);
       }
-      if (hasTender(draft)) localStorage.removeItem(acceptedKey(from));
+      if (protectedTender) localStorage.removeItem(acceptedKey(from));
       else sessionStorage.removeItem(draftKey(from));
     }
     storage.removeItem(key);

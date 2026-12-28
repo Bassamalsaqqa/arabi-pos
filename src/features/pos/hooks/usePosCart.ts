@@ -3,7 +3,7 @@ import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
-import { acceptedKey, completed, completionKey, draftKey, hasTender, loadDraft, pendingCheckout, pendingHold, pendingKey, saveDraft, type TicketDraft } from "@/services/ticketStorage";
+import { acceptedKey, completed, completionKey, draftKey, loadDraft, needsTenderJournal, pendingCheckout, pendingHold, pendingKey, saveDraft, type TicketDraft } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
   accountIssue, accountLimits, addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
@@ -25,8 +25,10 @@ function emptyTicket(): TicketDraft {
 }
 
 function restore(scope: string) {
-  try { return { draft: loadDraft(scope) ?? emptyTicket(), invalid: false }; }
-  catch { return { draft: emptyTicket(), invalid: true }; }
+  try {
+    const draft = loadDraft(scope) ?? emptyTicket();
+    return { draft, invalid: false, paidVersion: needsTenderJournal(scope, draft) ? draft.commandId : undefined };
+  } catch { return { draft: emptyTicket(), invalid: true }; }
 }
 
 function paymentOptions(settings?: StoreSettings["payments"]) {
@@ -42,7 +44,7 @@ function paymentOptions(settings?: StoreSettings["payments"]) {
 export function usePosCart(scope: string, sessionId?: string, settings?: StoreSettings["payments"]) {
   const [initial] = useState(() => restore(scope));
   const [draft, setDraft] = useState(initial.draft);
-  const paidVersion = useRef(hasTender(initial.draft) ? initial.draft.commandId : undefined);
+  const paidVersion = useRef(initial.paidVersion);
   const [stale, setStale] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(initial.invalid);
   const [storageFailed, setStorageFailed] = useState(restoreFailed);
@@ -75,8 +77,9 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const remainingDue = cashRemaining(total, paidSoFar);
   const cashReceived = readMoney(cashText) ?? 0;
   const changeDue = cashChangeDue(remainingDue, cashReceived);
-  const locked = payments.length > 0;
-  const paidCash = !!cashText;
+  const paidCash = cashReceived > 0;
+  // A legacy handback still locks edits even when its amount is unusable.
+  const locked = payments.length > 0 || (!paidCash && !!cashText && initial.paidVersion === draft.commandId);
   const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
   const snapshot: PosCartSnapshot = { ...draft, customerId, paymentMethod: "cash", cashReceived, changeDue };
   const policy = { enabled, ...accountLimits(customer.data) };
@@ -105,9 +108,8 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   useLayoutEffect(() => {
     if (restoreFailed || stale || saved.current === draft) return;
     try {
-      saveDraft(scope, draft, paidVersion.current);
+      paidVersion.current = saveDraft(scope, draft, paidVersion.current);
       saved.current = draft;
-      paidVersion.current = hasTender(draft) ? draft.commandId : undefined;
       setStorageFailed(false);
     } catch { setStorageFailed(true); }
   }, [scope, draft, payments.length, restoreFailed, stale]);
@@ -162,8 +164,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
         ...draft, cashSessionId: draft.cashSessionId ?? sessionId, ...patch,
         previousCommandId: draft.commandId, commandId: checkpoint ? draft.commandId : createClientId(),
       };
-      saveDraft(scope, next, paidVersion.current);
-      paidVersion.current = hasTender(next) ? next.commandId : undefined;
+      paidVersion.current = saveDraft(scope, next, paidVersion.current);
       if (!checkpoint) {
         saved.current = next;
         setPrevious(undefined);

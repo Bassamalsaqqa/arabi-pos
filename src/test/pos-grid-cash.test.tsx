@@ -10,7 +10,7 @@ import PosPage from "@/features/pos/PosPage";
 import * as i18n from "@/i18n/I18nProvider";
 import { dictionaries } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
-import { acceptedKey, loadDraft, readDraft, saveDraft, ticketScope } from "@/services/ticketStorage";
+import { acceptedKey, cashReturnKey, deviceId, loadDraft, readDraft, saveDraft, ticketScope, unsettledTicket } from "@/services/ticketStorage";
 import type { Product } from "@/types";
 import * as catalog from "@/utils/catalog";
 
@@ -76,6 +76,103 @@ function restoreCash(held = false, customerId?: string) {
     ...(held && { heldOrderId: "hold", heldClaimId: "claim", heldClaimKey: "key" }),
   });
 }
+
+function expectNoCashReturn(locale: "en" | "ar") {
+  const labels = dictionaries[locale];
+  expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
+  expect(screen.queryByText(labels["pos.clearTender"])).toBeNull();
+  expect(screen.queryByText(labels["pos.returnBeforeEdit"])).toBeNull();
+  expect(screen.queryByText(labels["pos.changeBack"])).toBeNull();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+}
+
+it.each([["en", "0", "0"], ["ar", "٠٫٠٠", "0.00"], ["en", ".", "."], ["ar", "١٠٫٠٠١", "10.001"]] as const)(
+  "keeps %s cash entry %s editable as an unpaid draft when stock changes", async (locale, text, normalized) => {
+    const labels = dictionaries[locale];
+    vi.spyOn(api.products, "list").mockResolvedValueOnce([products[0]]).mockResolvedValue([{ ...products[0], stockQty: 0 }]);
+    const { client } = openTill(locale);
+    fireEvent.click((await screen.findByText(locale === "ar" ? "صنف 0" : "Item 0")).closest("button")!);
+    const cash = screen.getByLabelText(labels["pos.cashTender"]);
+    fireEvent.change(cash, { target: { value: text } });
+    expect(cash).toHaveValue(normalized);
+    void client.invalidateQueries({ queryKey: ["products", "pos"] });
+    await waitFor(() => expect(cash).toBeDisabled());
+    await screen.findByText(labels["pos.adjustBeforePayment"]);
+    fireEvent.keyDown(window, { key: "F8" });
+    expectNoCashReturn(locale);
+    expect(unsettledTicket(scope)).toBe(false);
+    expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
+    expect(Object.keys(localStorage).some(k => k.includes(".cash-return."))).toBe(false);
+    cleanup();
+    const { container } = openTill(locale);
+    await screen.findByText(labels["pos.adjustBeforePayment"]);
+    expectNoCashReturn(locale);
+    expect(screen.getByLabelText(labels["pos.cashTender"])).toHaveValue(normalized);
+    expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+    fireEvent.click(screen.getByText(locale === "ar" ? "امسح الرقم" : "Clear entry"));
+    expect(loadDraft(scope)?.cashText).toBe("");
+    fireEvent.click(within(screen.getByTestId("ticket-lines")).getByLabelText(new RegExp(labels["common.delete"])));
+    expect(loadDraft(scope)).toBeNull();
+  },
+);
+
+it("protects the first positive cent after a zero prefix and restores it on a new tab", async () => {
+  const labels = dictionaries.ar;
+  vi.spyOn(api.products, "list").mockResolvedValueOnce([products[0]]).mockResolvedValue([{ ...products[0], stockQty: 0 }]);
+  openTill("ar");
+  fireEvent.click((await screen.findByText("صنف 0")).closest("button")!);
+  const cash = screen.getByLabelText(labels["pos.cashTender"]);
+  for (const value of ["٠", "٠٫", "٠٫٠"]) {
+    fireEvent.change(cash, { target: { value } });
+    expect(unsettledTicket(scope)).toBe(false);
+  }
+  fireEvent.change(cash, { target: { value: "٠٫٠١" } });
+  expect(unsettledTicket(scope)).toBe(true);
+  cleanup();
+  sessionStorage.clear();
+  const { container } = openTill("ar");
+  await screen.findByText(labels["pos.returnFullCash"]);
+  expect(container.querySelector(".till-amounts")).toHaveTextContent("0.01");
+  expect(screen.getByText(labels["pos.clearTender"])).toBeEnabled();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+});
+
+it("keeps a recorded split when clearing unusable cash during a correction", async () => {
+  restoreCash();
+  const payment = { method: "cash" as const, amount: 2, tenderedAmount: 2, changeAmount: 0 };
+  saveDraft(scope, { ...loadDraft(scope)!, payments: [payment], cashText: "1.234" });
+  vi.spyOn(api.products, "list").mockResolvedValue([{ ...products[0], stockQty: 0 }]);
+  const { container } = openTill("en");
+  await screen.findByText(dictionaries.en["pos.checkBeforeEdit"]);
+  expectNoCashReturn("en");
+  fireEvent.click(screen.getByText("Clear entry"));
+  expect(readDraft(localStorage.getItem(acceptedKey(scope)))).toMatchObject({ cashText: "", payments: [payment] });
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(screen.getByText(dictionaries.en["pos.otherMethods"]).closest("button")).toBeEnabled();
+});
+
+it("requires an explicit check for an older invalid cash return before clearing the entry", async () => {
+  restoreCash();
+  const saved = JSON.stringify({ ...loadDraft(scope), cashText: "0.00" });
+  localStorage.setItem(acceptedKey(scope), saved);
+  const key = cashReturnKey(scope, "sale");
+  localStorage.setItem(key, JSON.stringify([deviceId(), "0.00"]));
+  const { container } = openTill("en");
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).not.toHaveTextContent(/return/i);
+  expect(dialog).toHaveTextContent("Check the cash");
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  fireEvent.keyDown(window, { key: "F8" });
+  expect(dialog).toBeVisible();
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  fireEvent.click(within(dialog).getByText("I checked. Clear entry"));
+  expect(loadDraft(scope)?.cashText).toBe("");
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
 
 async function expectNeutralCash(container: HTMLElement, locale: "en" | "ar") {
   // The initial drawer/register checks also hide cash actions. Wait until those have settled.
@@ -203,7 +300,9 @@ it("rechecks a peer’s cash return before the storage event reaches the till", 
   localStorage.setItem(key, marker);
   fireEvent.keyDown(window, { key: "F8" });
   fireEvent.click(complete);
-  fireEvent.change(screen.getByLabelText(dictionaries.en["pos.cashTender"]), { target: { value: "12" } });
+  for (const value of ["12", "0", "12.345"]) {
+    fireEvent.change(screen.getByLabelText(dictionaries.en["pos.cashTender"]), { target: { value } });
+  }
   expect(loadDraft(scope)?.cashText).toBe("10.00");
   expect(api.orders.checkout).not.toHaveBeenCalled();
   fireEvent(window, new StorageEvent("storage", { key, newValue: marker }));

@@ -51,6 +51,7 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
   const outstanding = cashRemaining(cart.remainingDue, cart.cashReceived);
   const hasCash = cart.enabled.includes("cash");
   const { disabledMethod, action: cashAction } = cashReturn;
+  const checkEntry = cashAction === "check";
   const returnTitle = useRef<HTMLHeadingElement>(null);
   const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
   const setCash = (value: string | number) => {
@@ -174,7 +175,7 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
         </div>
         {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
-        {(hasCash || cart.paidCash) && cart.remainingDue > 0 && <>
+        {(hasCash || cart.cashText) && cart.remainingDue > 0 && <>
           <div className="till-cash">
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
               <Banknote className="size-5" />{t("pos.cashTender")}
@@ -186,7 +187,11 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
           </div>
           {cashAction === "return" &&
             <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
-          {!disabledMethod && <div className="till-notes">
+          {cashReturn.canClearEntry ?
+            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => {
+              if (cashReturn.canProceed()) cart.setCashReceived("");
+            }}>{locale === "ar" ? "امسح الرقم" : "Clear entry"}</Button>
+          : !disabledMethod && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
               <button key={amount} type="button" className="cash-chip" disabled={!takePayment}
                 aria-pressed={cart.cashReceived === amount} onClick={() => setCash(amount)}>
@@ -202,7 +207,7 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
           <button type="button" className="pos-action-secondary" disabled={!canHold} onClick={onHold}>
             <CirclePause />{t("pos.holdCart")}
           </button>
-          <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.paidCash || (!cart.locked && (!acceptTender || !cart.enabled.length))}
+          <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.paidCash || cashReturn.blocked || (!cart.locked && (!acceptTender || !cart.enabled.length))}
             onClick={() => setDialog("payment")}><Wallet />{t(cart.pendingRemoval === undefined ? "pos.otherMethods" : "pos.reviewPart")}{cart.locked && <bdi>({cart.payments.length})</bdi>}</button>
           <button type="button" className="pos-action-secondary" disabled={!canClear} onClick={() => setDialog("clear")}>
             <Trash2 />{t(claimEnded ? "pos.claim.clear" : cart.heldLabel ? "pos.returnHeld" : "pos.clearCart")}
@@ -239,23 +244,30 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-      <AlertDialog open={cashAction === "confirm" && !busy}>
+      <AlertDialog open={(cashAction === "confirm" || checkEntry) && !busy}>
         <AlertDialogContent onEscapeKeyDown={event => event.preventDefault()} onOpenAutoFocus={event => {
           event.preventDefault();
           returnTitle.current?.focus();
         }}>
           <AlertDialogHeader>
-            <AlertDialogTitle ref={returnTitle} tabIndex={-1}>{locale === "ar" ? "هل أعدت النقد للزبون؟" : "Did you return the cash?"}</AlertDialogTitle>
+            <AlertDialogTitle ref={returnTitle} tabIndex={-1}>{checkEntry
+              ? (locale === "ar" ? "تأكّد من النقد" : "Check the cash")
+              : (locale === "ar" ? "هل أعدت النقد للزبون؟" : "Did you return the cash?")}</AlertDialogTitle>
             {(cart.storageFailed || cashReturn.failed) && <p role="alert" className="text-destructive">{t("pos.storageFailed")}</p>}
-            <AlertDialogDescription>{t("pos.cashTender")} <bdi className="num font-semibold">{validCash ? money(cart.cashReceived) : cart.cashText}</bdi>
+            {checkEntry ? <AlertDialogDescription>
+              {locale === "ar" ? "المبلغ غير صحيح. تأكّد مع الزبون قبل مسح الرقم. لا تدفع أي مبلغ."
+                : "The amount is invalid. Check with the customer before clearing it. Don’t pay out any cash."}
+            </AlertDialogDescription> : <AlertDialogDescription>{t("pos.cashTender")} <bdi className="num font-semibold">{money(cart.cashReceived)}</bdi>
               <span className="block">{locale === "ar" ? "تأكّد من المبلغ ولا ترجعه مرّتين." : "Check the amount. Don’t return it twice."}</span>
-            </AlertDialogDescription>
+            </AlertDialogDescription>}
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2">
-            <Button className="h-auto min-h-11 whitespace-normal" variant="outline" disabled={busy} onClick={() => cashReturn.decide("held")}>
+            {!checkEntry && <Button className="h-auto min-h-11 whitespace-normal" variant="outline" disabled={busy} onClick={() => cashReturn.decide("held")}>
               {locale === "ar" ? "النقد لسه معي" : "I still have the cash"}
+            </Button>}
+            <Button className="h-auto min-h-11 whitespace-normal" disabled={busy} onClick={() => cashReturn.decide("clear")}>
+              {checkEntry ? (locale === "ar" ? "تأكّدت، امسح الرقم" : "I checked. Clear entry") : t("pos.returnedTender")}
             </Button>
-            <Button className="h-auto min-h-11 whitespace-normal" disabled={busy} onClick={() => cashReturn.decide("returned")}>{t("pos.returnedTender")}</Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
