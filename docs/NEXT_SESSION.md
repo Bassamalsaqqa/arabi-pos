@@ -10,6 +10,8 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 ## Verify the candidate
 
+After changing dependencies, run `npm audit` and `composer audit --locked` in their respective roots. Confirm a clean install and run the complete suite, including the Vitest 4 tests.
+
 Run the [local checks](LOCAL_DEVELOPMENT.md#checks) on a clean commit, including both disposable MySQL groups, real-API browser tests and both production builds. On small screens, check the return reason and payment method with enlarged text and confirm unavailable menu items cannot be sent. For layout changes, switch from Arabic RTL to English LTR and back in the running app. Use the [device checklist](UI_BILINGUAL_ACCEPTANCE.md).
 
 Exercise these cases on disposable data against the [posting rules](DOMAIN_WORKFLOWS.md).
