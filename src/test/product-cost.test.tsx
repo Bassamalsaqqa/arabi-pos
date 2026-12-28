@@ -26,12 +26,13 @@ const cost = () => document.getElementById("product-cost")!;
 const price = () => document.getElementById("product-price")!;
 const enter = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
 
-function open() {
+function open(copy = false) {
   const onChanged = vi.fn();
   const update = vi.spyOn(productsApi, "update");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const editor = () => <QueryClientProvider client={client}><I18nProvider>
-    <ProductDialog product={{ ...products[0] }} categories={[]} onClose={vi.fn()} onChanged={onChanged} />
+    <ProductDialog {...(copy ? { copyFrom: { ...products[0] } } : { product: { ...products[0] } })}
+      categories={[]} onClose={vi.fn()} onChanged={onChanged} />
   </I18nProvider></QueryClientProvider>;
   const view = render(editor());
   return { update, onChanged, rerender: () => view.rerender(editor()) };
@@ -62,6 +63,82 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     return open();
   };
 
+  it.each(["expectedCost", "expectedSaleUnit"])("blocks old amounts after a concurrent unit change via %s", async field => {
+    const { update, onChanged } = imported();
+    enter(cost(), "2.50");
+    Object.assign(products[0], { unit: "piece", cost: 0.67, costBasis: undefined, trackStock: true, lowStockThreshold: 3 });
+    update.mockRejectedValueOnce(new http.ApiError(422, "validation_failed", "Changed", { [field]: ["Changed"] }));
+    fireEvent.click(save());
+    await screen.findByRole("alert");
+    if (field === "expectedCost") fireEvent.click(review());
+    const reload = () => screen.getByRole("button", { name: ar ? "إعادة تحميل المنتج" : "Reload product" });
+    await waitFor(() => expect(reload()).toBeEnabled());
+    expect(save()).toBeDisabled();
+    expect(cost()).toBeDisabled();
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(update.mock.calls).toStrictEqual([["tea", { cost: 2.5, expectedSaleUnit: "kg",
+      expectedCost: { amountCents: 100, quantityUnits: 1500 } }]]);
+    vi.spyOn(productsApi, "list").mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(reload());
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ar ? /تعذّر/ : /Couldn’t reload/));
+    expect(save()).toBeDisabled();
+    fireEvent.click(reload());
+    await waitFor(() => expect(saleUnit()).toHaveValue("piece"));
+    expect(cost()).toHaveValue("0.67");
+    expect(document.getElementById("product-threshold")).toHaveValue("3");
+    expect(save()).toBeDisabled();
+    enter(cost(), "1.20");
+    fireEvent.click(save());
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(update).toHaveBeenLastCalledWith("tea", { cost: 1.2, expectedCost: 67, expectedSaleUnit: "piece" });
+  });
+
+  it("repairs an invalid legacy piece threshold without rewriting price or cost", async () => {
+    products[0].lowStockThreshold = 0.125;
+    const { update, onChanged } = open();
+    expect(save()).toBeDisabled();
+    enter(document.getElementById("product-threshold")!, "0");
+    expect(save()).toBeEnabled();
+    fireEvent.click(save());
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(update).toHaveBeenCalledWith("tea", { lowStockThreshold: 0, expectedSaleUnit: "piece" });
+  });
+
+  it("guards a tracking-only edit with the opened sale unit", async () => {
+    const { update, onChanged } = imported();
+    fireEvent.click(screen.getByRole("switch", { name: ar ? "تتبع المخزون" : "Track stock" }));
+    fireEvent.click(save());
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(update).toHaveBeenCalledWith("tea", { trackStock: true, expectedSaleUnit: "kg" });
+  });
+
+  it("re-sends a deliberate unchanged threshold with the tracked unit change", async () => {
+    Object.assign(products[0], { stockQty: 0, lowStockThreshold: 2, costBasis: undefined });
+    const { update, onChanged } = open();
+    enter(saleUnit(), "box");
+    expect(save()).toBeDisabled();
+    enter(document.getElementById("product-threshold")!, "2");
+    fireEvent.click(save());
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(update).toHaveBeenCalledWith("tea", { unit: "box", lowStockThreshold: 2, expectedSaleUnit: "piece" });
+  });
+
+  it.each([0, 0.55, undefined])("requires a cost decision when duplicating a paid 4/1000 item, chosen %s", async value => {
+    Object.assign(products[0], { cost: 0, costBasis: { amount: 4, quantity: 1000 } });
+    const create = vi.spyOn(productsApi, "create").mockResolvedValue(tea);
+    const { onChanged } = open(true);
+    enter(screen.getByRole("textbox", { name: ar ? "الاسم" : "Name", exact: true }), ar ? "شاي أخضر" : "Green tea");
+    expect(cost()).toHaveValue("");
+    expect(screen.getByRole("dialog")).toHaveTextContent(/4\.00.*1000/);
+    expect(save()).toBeDisabled();
+    if (value === undefined) fireEvent.click(screen.getByLabelText(ar ? "التكلفة غير معروفة" : "Cost unknown"));
+    else enter(cost(), String(value));
+    fireEvent.click(save());
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0]).toMatchObject({ cost: value, stockQty: 0 });
+    expect(create.mock.calls[0][0]).not.toHaveProperty("costBasis");
+  });
+
   it.each([0.67, 0, undefined])("requires deliberate entry of %s for each new unit, including the same rounded cents", async replacement => {
     const { update, onChanged } = imported();
     enter(saleUnit(), "box");
@@ -77,7 +154,7 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     fireEvent.click(save());
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(update.mock.calls).toStrictEqual([["tea", { unit: "piece", lowStockThreshold: 0, cost: replacement,
-      expectedCost: { amountCents: 100, quantityUnits: 1500 } }]]);
+      expectedSaleUnit: "kg", expectedCost: { amountCents: 100, quantityUnits: 1500 } }]]);
   });
 
   it.each([false, true])("switches back to the original unit without replacing its cost (refreshed %s)", async refresh => {
@@ -109,7 +186,7 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     rerender();
     fireEvent.click(save());
     expect(await screen.findByRole("alert")).toHaveTextContent(ar ? /تغيّرت التكلفة/ : /The cost changed/);
-    expect(update).toHaveBeenCalledWith("tea", { cost: 2.5, expectedCost: { amountCents: 100, quantityUnits: 3000 } });
+    expect(update).toHaveBeenCalledWith("tea", { cost: 2.5, expectedSaleUnit: "piece", expectedCost: { amountCents: 100, quantityUnits: 3000 } });
     expect(cost()).toHaveValue("2.50");
     enter(price(), "9");
     expect(save()).toBeDisabled();
@@ -123,7 +200,7 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     products[0].costBasis = { amount: 1.99, quantity: 6 };
     fireEvent.click(save());
     await screen.findByRole("alert");
-    expect(update).toHaveBeenLastCalledWith("tea", { price: 9, cost: 2.5, expectedCost: { amountCents: 301, quantityUnits: 9000 } });
+    expect(update).toHaveBeenLastCalledWith("tea", { price: 9, cost: 2.5, expectedSaleUnit: "piece", expectedCost: { amountCents: 301, quantityUnits: 9000 } });
     fireEvent.click(review());
     expect(await screen.findByRole("status")).toHaveTextContent(/1\.99.*6/);
     fireEvent.click(save());
@@ -140,7 +217,7 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     products[0].costBasis = latest;
     fireEvent.click(save());
     await screen.findByRole("alert");
-    expect(update).toHaveBeenCalledWith("tea", { price: 10, cost: undefined, expectedCost: 33 });
+    expect(update).toHaveBeenCalledWith("tea", { price: 10, cost: undefined, expectedSaleUnit: "piece", expectedCost: 33 });
     vi.spyOn(productsApi, "list").mockRejectedValueOnce(new Error("offline"));
     fireEvent.click(review());
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ar ? /تعذّر/ : /Couldn’t load/));
@@ -173,7 +250,7 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
     enter(cost(), "0");
     fireEvent.click(save());
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(update).toHaveBeenCalledWith("tea", { cost: 0, expectedCost: null });
+    expect(update).toHaveBeenCalledWith("tea", { cost: 0, expectedSaleUnit: "piece", expectedCost: null });
     expect(products[0].cost).toBe(0);
   });
 });

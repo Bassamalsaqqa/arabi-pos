@@ -12,9 +12,10 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import type { Category, Product, ProductType, ProductUnit } from "@/types";
 import { catalogImage, catalogName } from "@/utils/catalog";
-import { fitsUnit, formatQuantity, readQuantityDraft } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, quantityDraft, readQuantityDraft } from "@/utils/numbers";
 import { costPreview } from "@/utils/purchases";
 import { PurchaseCost } from "./PurchaseCost";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
@@ -33,10 +34,19 @@ const grid = "grid min-w-0 gap-3 sm:grid-cols-2";
 const toggle = "flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium";
 const disclosure = "cursor-pointer py-3 font-semibold";
 
-export function ProductDialog({ product, copyFrom, categories, onClose, onChanged }: Props) {
+export function ProductDialog(props: Props) {
+  // An explicit reload replaces the whole editing session, including its original unit and retry state.
+  const [reload, setReload] = useState<{ product: Product; version: number }>();
+  return <ProductEditor key={reload?.version ?? 0} {...props} product={reload?.product ?? props.product}
+    onReload={product => setReload({ product, version: (reload?.version ?? 0) + 1 })} />;
+}
+
+function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onReload }: Props & { onReload: (product: Product) => void }) {
   const { locale, t } = useI18n();
   const client = useQueryClient();
   const [opened] = useState(() => product && { ...product, costBasis: product.costBasis && { ...product.costBasis } });
+  const [copiedBasis] = useState(() => copyFrom?.costBasis && { ...copyFrom.costBasis });
+  const [unitConflict, setUnitConflict] = useState(false);
   const [initial] = useState(() => {
     if (!copyFrom) return productDraft(product, locale);
     // Keep the useful defaults. A cancelled copy must create no rows and carry no sellable identity.
@@ -59,6 +69,11 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
       return { ...latest, costBasis: latest.costBasis && { ...latest.costBasis } };
     },
     onSuccess: (latest, previousCost: string) => {
+      if (unitConflict) return onReload(latest);
+      if ((latest.unit ?? "piece") !== initial.unit) {
+        setUnitConflict(true);
+        return;
+      }
       // Switching back must not write the previous unit's outdated, rounded cost.
       if (replaceBasis || (latest.costBasis && draft.unit !== initial.unit)) setDraft(old => old.cost === previousCost
         ? { ...old, cost: latest.cost?.toFixed(2) ?? "" } : old);
@@ -67,18 +82,31 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
   });
   // Only an explicit review changes the cost baseline. Keep every other original field and draft.
   const reviewed = refresh.data ?? opened;
-  const exactCost = reviewed?.costBasis ?? opened?.costBasis ?? copyFrom?.costBasis;
-  const replaceBasis = !!exactCost && draft.unit !== initial.unit;
-  const before = readProduct(initial, locale);
+  const exactCost = reviewed?.costBasis ?? opened?.costBasis ?? copiedBasis;
+  const replaceBasis = !!exactCost && (!!copyFrom || draft.unit !== initial.unit);
+  // A legacy fractional piece threshold must remain comparable while the operator corrects it.
+  const before = readProduct({ ...initial, threshold: quantityDraft(initial.unit) }, locale);
+  if (before && opened?.trackStock) before.lowStockThreshold = opened.lowStockThreshold ?? 0;
   const data = readProduct(draft, locale, replaceBasis);
   const patch = reviewed && data && before
     ? productChanges({ ...before, cost: reviewed.cost ?? undefined, costBasis: exactCost }, data) : {};
   const sameName = copyFrom && data && !data.barcode && !data.sku &&
     (["ar", "en"] as const).some(lang => catalogName(copyFrom, lang).trim().toLowerCase() === catalogName(data, lang).trim().toLowerCase());
-  const disabled = !data || !!sameName || (reviewed && !Object.keys(patch).length) || invalidPhoto;
-  const { submit, error, errorKey, pending, resetError } = useCatalogSave(() => {
+  const disabled = unitConflict || !data || !!sameName || (reviewed && !Object.keys(patch).length) || invalidPhoto;
+  const { submit, error, errorKey, pending, resetError } = useCatalogSave(async () => {
     if (!reviewed) return api.products.create(data!);
-    return api.products.update(reviewed.id, "cost" in patch ? { ...patch, expectedCost: costPreview(reviewed) } : patch);
+    const unitSensitive = "cost" in patch || "lowStockThreshold" in patch || "trackStock" in patch || "unit" in patch;
+    const request = {
+      ...patch,
+      ...(unitSensitive && { expectedSaleUnit: initial.unit }),
+      ...("cost" in patch && { expectedCost: costPreview(reviewed) }),
+    };
+    try {
+      return await api.products.update(reviewed.id, request);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.fields?.expectedSaleUnit) setUnitConflict(true);
+      throw cause;
+    }
   }, onChanged);
   const stale = errorKey === "catalog.costChanged";
   const change = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => {
@@ -103,7 +131,9 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
       aria-describedby={replaceBasis ? "product-cost-review" : undefined} aria-invalid={replaceBasis && draft.newUnitCost === ""} />
     {replaceBasis && <>
       <span id="product-cost-review">
-        {locale === "ar" ? "أدخل تكلفة الوحدة الجديدة أو حدّد أنها غير معروفة." : "Enter the cost for the new unit or mark it unknown."}
+        {copyFrom
+          ? (locale === "ar" ? "أدخل تكلفة النسخة أو حدّد أنها غير معروفة." : "Enter the cost for the copy or mark it unknown.")
+          : (locale === "ar" ? "أدخل تكلفة الوحدة الجديدة أو حدّد أنها غير معروفة." : "Enter the cost for the new unit or mark it unknown.")}
       </span>
       {!refresh.data && <span className="text-muted-foreground">
         {t("catalog.currentCost")} · <PurchaseCost product={{ unit: initial.unit, costBasis: exactCost }} />
@@ -146,7 +176,7 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
         {copyFrom && <p className="text-sm text-muted-foreground">{t("catalog.copyDraft")}</p>}
       </DialogHeader>
       <div className="scroll-soft min-w-0 p-1 [@media(min-height:32rem)]:overflow-y-auto">
-        <fieldset className="min-w-0 space-y-3" disabled={pending}>
+        <fieldset className="min-w-0 space-y-3" disabled={pending || unitConflict}>
           <div className={grid}>
             <label className={field}>{t("common.name")}
               <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
@@ -215,11 +245,15 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
         </fieldset>
       </div>
       <div className="space-y-2">
-        {error && <p role="alert" className="text-sm text-destructive">{stale && refresh.isError ? t("catalog.costUnavailable") : error}</p>}
-        {stale && <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate(reviewed?.cost?.toFixed(2) ?? "")}>
-          {t(refresh.isPending ? "common.loading" : "catalog.reviewCost")}
+        {unitConflict ? <p role="alert" className="text-sm text-destructive">
+          {refresh.isError && (locale === "ar" ? "تعذّر تحميل المنتج. " : "Couldn’t reload the product. ")}
+          {locale === "ar" ? "تغيّرت وحدة البيع. أعد تحميل المنتج وأدخل تعديلاتك من جديد." :
+            "The sale unit changed. Reload the product and re-enter your changes."}
+        </p> : error && <p role="alert" className="text-sm text-destructive">{stale && refresh.isError ? t("catalog.costUnavailable") : error}</p>}
+        {(unitConflict || stale) && <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate(reviewed?.cost?.toFixed(2) ?? "")}>
+          {refresh.isPending ? t("common.loading") : unitConflict ? (locale === "ar" ? "إعادة تحميل المنتج" : "Reload product") : t("catalog.reviewCost")}
         </Button>}
-        {!stale && refresh.data && <div role="status" className="space-y-1 text-sm [overflow-wrap:anywhere]">
+        {!unitConflict && !stale && refresh.data && <div role="status" className="space-y-1 text-sm [overflow-wrap:anywhere]">
           <p>{t("catalog.currentCost")} · {refresh.data.costBasis ? <PurchaseCost product={refresh.data} /> :
             refresh.data.cost == null ? t("transfer.unknownCost") : <Money value={refresh.data.cost} />}</p>
           {"cost" in patch && <>

@@ -43,7 +43,7 @@ for (const locale of ["ar", "en"] as const) {
       const reply = page.waitForResponse(r => r.url().endsWith("/products/" + product.id) && r.request().method() === "PATCH");
       await save.tap();
       const response = await reply;
-      expect(response.request().postDataJSON()).toEqual({ unit: "piece", lowStockThreshold: 0, cost: value, expectedCost });
+      expect(response.request().postDataJSON()).toEqual({ unit: "piece", expectedSaleUnit: "kg", lowStockThreshold: 0, cost: value, expectedCost });
       expect(response.status()).toBe(status);
     };
     basis(201, 3000);
