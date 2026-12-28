@@ -121,18 +121,21 @@ for (const change of ["price", "barcode owner"] as const) {
 }
 
 test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({ page, request }) => {
+  // Observe Enter before the scanner guard can consume it with stopImmediatePropagation.
+  await page.addInitScript(() => {
+    const events: { time: number; cash: boolean }[] = [];
+    window.addEventListener("keydown", e => events.push({ time: e.timeStamp, cash: e.target === document.querySelector("#cash-received") }), true);
+    Object.defineProperty(window, "scanIntervals", { value: () => events.map(({ time, cash }, i) => ({
+      cash, gap: i && time - events[i - 1].time,
+    })) });
+  });
   const { stats } = await prepare(request, page);
   const cash = page.locator("#cash-received");
   await cash.focus();
   await expect(cash).toBeFocused();
-  const keys = await page.evaluateHandle(() => {
-    const events: { time: number; cash: boolean }[] = [];
-    window.addEventListener("keydown", e => events.push({ time: e.timeStamp, cash: e.target === document.querySelector("#cash-received") }), true);
-    return events;
-  });
   await page.keyboard.type("007");
   await page.keyboard.press("Enter");
-  const timing = await keys.evaluate(events => events.map(({ time, cash }, i) => ({ cash, gap: i && time - events[i - 1].time })));
+  const timing: { cash: boolean; gap: number }[] = await page.evaluate(() => Reflect.get(window, "scanIntervals")());
   await test.info().attach("007 key intervals", { body: JSON.stringify(timing), contentType: "application/json" });
   expect(timing.map(event => event.cash)).toEqual([true, true, true, true]);
   const saved = () => page.evaluate(() => {
