@@ -70,25 +70,49 @@ for (const locale of ["ar", "en"] as const) {
       const dialog = page.getByRole("dialog").last();
       await expect(dialog.locator("input[type=password]")).toHaveCount(0);
       await expect(dialog.getByTestId("request-owner-review")).toBeVisible();
-      const requested = page.waitForRequest(r => r.url().endsWith("/staff/settlements/review"));
-      await dialog.getByTestId("request-owner-review").click();
-      const operation = (await requested).postDataJSON().operation;
-      const { idempotencyKey: key, body } = operation;
-      expect(operation.path).toBe(path.slice(1));
-      expect(body.cashSessionId).toBe(drawer.id);
-      if (original) {
-        expect(key).toBe(original.headers()["idempotency-key"]);
-        expect(body).toEqual(original.postDataJSON());
-      } else {
-        const saved = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.endsWith(".pending"))?.[1]);
-        expect(JSON.parse(saved!).idempotencyKey).toBe(key);
-      }
-      const reference = dialog.getByTestId("payment-reference");
-      await expect(reference).toHaveText(/^[0-9]{8}$/);
-      const code = await reference.innerText();
       const ownerPage = await browser.newPage({ baseURL, viewport: { width: 375, height: 812 } });
       try {
-        await visit(ownerPage, session.token, "/cash-sessions", locale);
+        const close = { name: ar ? "إغلاق الجلسة" : "Close session", exact: true };
+        const closeButton = ownerPage.getByRole("main").getByRole("button", close);
+        const count = ownerPage.getByRole("dialog", close);
+        const pending = ar ? "دفعة قيد المراجعة" : "Payment under review";
+        if (kind === "sale") {
+          // The owner starts counting before the other device requests a review.
+          await visit(ownerPage, session.token, "/cash-sessions", locale);
+          await closeButton.click();
+          await count.locator("#closing-amount").fill("0");
+        }
+        const requested = page.waitForRequest(r => r.url().endsWith("/staff/settlements/review"));
+        await dialog.getByTestId("request-owner-review").click();
+        const operation = (await requested).postDataJSON().operation;
+        const { idempotencyKey: key, body } = operation;
+        expect(operation.path).toBe(path.slice(1));
+        expect(body.cashSessionId).toBe(drawer.id);
+        if (original) {
+          expect(key).toBe(original.headers()["idempotency-key"]);
+          expect(body).toEqual(original.postDataJSON());
+        } else {
+          const saved = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.endsWith(".pending"))?.[1]);
+          expect(JSON.parse(saved!).idempotencyKey).toBe(key);
+        }
+        const reference = dialog.getByTestId("payment-reference");
+        await expect(reference).toHaveText(/^[0-9]{8}$/);
+        const code = await reference.innerText();
+        if (kind === "sale") {
+          const rejected = ownerPage.waitForResponse(r => r.url().endsWith("/cash-sessions/" + drawer.id + "/close"));
+          await count.getByRole("button", close).click();
+          const result = await rejected;
+          expect(result.status()).toBe(422);
+          expect((await result.json()).error.fields.paymentReview).toBeTruthy();
+          await expect(count.getByRole("alert")).toContainText(pending);
+          await expect(count.locator("#closing-amount")).toHaveValue("0");
+          await expect(count.getByRole("button", close)).toBeDisabled();
+          await count.getByRole("button", { name: ar ? "إلغاء" : "Cancel", exact: true }).click();
+        } else {
+          await visit(ownerPage, session.token, "/cash-sessions", locale);
+        }
+        await expect(ownerPage.getByRole("main")).toContainText(pending);
+        await expect(closeButton).toBeDisabled();
         await ownerPage.getByRole("button", { name: ar ? "مراجعة دفعة الكاشير" : "Review cashier payment" }).click();
         const review = ownerPage.getByRole("dialog");
         await review.locator("#payment-reference").fill(ar ? code.replace(/\d/g, d => "٠١٢٣٤٥٦٧٨٩"[Number(d)]) : code);
@@ -110,7 +134,8 @@ for (const locale of ["ar", "en"] as const) {
         await password.fill(owner.password);
         await approve.click();
         await expect(review).toHaveCount(0);
-        expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+        await expect(closeButton).toBeDisabled();
+        expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0, ownerReviewPending: true });
         for (const tab of [page, ownerPage]) {
           expect(await tab.evaluate(({ pass, code }) => [localStorage, sessionStorage].some(storage => {
             const data = JSON.stringify(storage);
@@ -156,6 +181,16 @@ for (const locale of ["ar", "en"] as const) {
         } else {
           const products = await read("/products?active=all");
           expect(products.find((row: { id: string }) => row.id === productId).stockQty).toBe(3);
+        }
+        if (kind === "sale") {
+          await ownerPage.getByRole("button", { name: ar ? "تحديث الرصيد" : "Refresh balance" }).click();
+          await expect(ownerPage.getByRole("main")).not.toContainText(pending);
+          await closeButton.click();
+          await count.locator("#closing-amount").fill("10");
+          const closed = ownerPage.waitForResponse(r => r.url().endsWith("/cash-sessions/" + drawer.id + "/close"));
+          await count.getByRole("button", close).click();
+          expect((await (await closed).json()).data).toMatchObject({ status: "closed", expectedCash: 10, difference: 0 });
+          await expect(ownerPage.locator("[data-receipt]")).toContainText("10.00");
         }
       } finally {
         await ownerPage.close();

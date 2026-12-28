@@ -1210,28 +1210,46 @@ class MysqlConcurrentCheckoutTest extends TestCase
             $payment = $this->branchPost(self::OWNER_SETTLEMENT, $cashier, 'retry', $decision);
             $this->afterCompetingBranchPost(fn () => $this->postJson($close, $count), $payment, 201)
                 ->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
-            $this->assertSame('open', $session->fresh()->status);
-            $count['review'] = $this->drawerReview($session->id);
-            $this->postJson($close, $count)->assertOk();
-            $this->assertCashCollectionOnce($session, $customer, $cashier, $decision);
         } else {
             Auth::forgetGuards();
             $this->withToken($cashier);
             $this->afterCompetingBranchPost(fn () => $this->postJson(self::OWNER_SETTLEMENT, $decision),
-                $this->branchPost($close, $owner, 'close', $count), 200)
-                ->assertUnprocessable()->assertJsonValidationErrors('cashSessionId', 'error.fields');
-            $this->postJson(self::OWNER_SETTLEMENT, $decision)->assertUnprocessable()
-                ->assertJsonValidationErrors('cashSessionId', 'error.fields');
-            $this->assertSame(20.0, $customer->fresh()->total_debt);
-            $this->assertDatabaseCount('customer_debt_movements', 0);
-            $this->assertDatabaseCount('cash_drawer_events', 1);
-            $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+                $this->branchPost($close, $owner, 'close', $count), 422)->assertCreated();
+            Auth::forgetGuards();
+            $this->withToken($owner);
         }
+
+        $this->assertSame('open', $session->fresh()->status);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'cash_session.closed']);
+        $count = ['review' => $this->drawerReview($session->id), 'closingAmount' => 6.05];
+        $this->postJson($close, $count)->assertOk();
+        $this->assertCashCollectionOnce($session, $customer, $cashier, $decision);
         $session->refresh();
         $this->assertSame('closed', $session->status);
-        $this->assertEquals($collectFirst ? 6.05 : 0, $session->closing_snapshot['collections']);
-        $this->assertEquals($collectFirst ? 6.05 : 0, $session->closing_snapshot['expectedCash']);
+        $this->assertEquals(6.05, $session->closing_snapshot['collections']);
+        $this->assertEquals(6.05, $session->closing_snapshot['expectedCash']);
         $this->assertSame(0.0, $session->difference);
+    }
+
+    public function test_owner_review_cannot_post_a_collection_to_an_already_closed_drawer(): void
+    {
+        [$session, $customer, $cashier, , $decision, $confirm] = $this->interruptedCashCollection();
+        $this->postJson(self::OWNER_SETTLEMENT.'/confirm', $confirm)->assertOk();
+        // A drawer closed before the guard was introduced must stay closed on a late retry.
+        $session->update(['status' => 'closed', 'open_key' => null, 'closed_at' => now(),
+            'closing_snapshot' => DrawerSummary::for($session->store, $session, closing: true)]);
+        Auth::forgetGuards();
+        $this->withToken($cashier);
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $this->postJson(self::OWNER_SETTLEMENT, $decision)->assertUnprocessable()
+                ->assertJsonValidationErrors('cashSessionId', 'error.fields');
+        }
+        $this->assertSame('closed', $session->fresh()->status);
+        $this->assertEquals(0, $session->fresh()->closing_snapshot['collections']);
+        $this->assertSame(20.0, $customer->fresh()->total_debt);
+        $this->assertDatabaseCount('customer_debt_movements', 0);
+        $this->assertDatabaseCount('cash_drawer_events', 1);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
     }
 
     #[TestWith([true])]

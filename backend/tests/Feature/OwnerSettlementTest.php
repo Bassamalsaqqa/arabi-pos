@@ -319,6 +319,91 @@ final class OwnerSettlementTest extends TestCase
         $this->assertSame(1, BusinessAuditLog::where('action', 'settlement.recorded')->count());
     }
 
+    public function test_received_sale_blocks_a_stale_close_until_the_cashier_posts_and_the_owner_recounts(): void
+    {
+        $drawer = self::API."cash-sessions/{$this->id}";
+        $operation = $this->block();
+        $this->asToken($this->ownerToken);
+        $this->postJson(self::API.'registers/select', ['registerId' => $operation['body']['expectedRegisterId']])->assertOk();
+        $count = ['review' => $this->drawerReview($this->id), 'closingAmount' => 0];
+
+        $this->asToken($this->cashierToken);
+        $before = $this->getJson($drawer.'/stats')->assertOk()->json();
+        $review = $this->requestReview($operation);
+        $this->getJson($drawer.'/stats')->assertOk()->assertExactJson($before);
+        $this->postJson($drawer.'/close', $count)->assertUnprocessable()->assertJsonValidationErrors('paymentReview', 'error.fields');
+
+        $this->asToken($this->ownerToken);
+        $this->getJson($drawer.'/stats')->assertOk()->assertJsonPath('data.ownerReviewPending', true);
+        $this->postJson($drawer.'/close', $count)->assertUnprocessable()->assertJsonValidationErrors('paymentReview', 'error.fields');
+        $this->confirm($review)->assertOk();
+        $this->postJson($drawer.'/close', $count)->assertUnprocessable()->assertJsonValidationErrors('paymentReview', 'error.fields');
+        $this->assertDatabaseHas('cash_sessions', ['id' => $this->id, 'status' => 'open', 'closing_snapshot' => null]);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'cash_session.closed']);
+
+        $this->asToken($this->cashierToken);
+        $this->postJson(self::SETTLE, compact('operation', 'review'))->assertCreated();
+        $this->asToken($this->ownerToken);
+        $this->postJson($drawer.'/close', $count)->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+        $fresh = $this->getJson($drawer.'/stats')->assertOk()->assertJsonMissingPath('data.ownerReviewPending')
+            ->assertJsonPath('data.expectedCash', 10)->json('data.review');
+        $count = ['review' => $fresh, 'closingAmount' => 10];
+        $closed = $this->postJson($drawer.'/close', $count)->assertOk()->assertJsonPath('data.difference', 0)->json();
+        $this->postJson($drawer.'/close', $count)->assertOk()->assertExactJson($closed);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'cash_session.closed')->count());
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+    }
+
+    public function test_resolving_one_of_two_payments_does_not_release_the_other_review(): void
+    {
+        $operation = $this->block();
+        $other = ['idempotencyKey' => 'second.saved'] + $operation;
+        $this->requestReview($other);
+        $decision = $this->approved($operation);
+        $this->postJson(self::SETTLE, $decision)->assertCreated();
+
+        $this->asToken($this->ownerToken);
+        $register = $operation['body']['expectedRegisterId'];
+        $this->postJson(self::API.'registers/select', ['registerId' => $register])->assertOk();
+        $drawer = self::API."cash-sessions/{$this->id}";
+        $count = ['review' => $this->drawerReview($this->id), 'closingAmount' => 10];
+        $this->postJson($drawer.'/close', $count)->assertUnprocessable()->assertJsonValidationErrors('paymentReview', 'error.fields');
+
+        $identity = ['kind' => 'sale', 'key' => $other['idempotencyKey'], 'cashierId' => $this->cashier->id,
+            'registerId' => $register, 'cashSessionId' => $this->id];
+        $recover = self::API.'cash-sessions/recoveries';
+        $proof = $this->postJson($recover.'/inspect', $identity)->assertOk()->assertJsonPath('data.status', 'unposted')->json('data.review');
+        $this->postJson($recover, $identity + [
+            'review' => $proof, 'status' => 'unposted', 'verified' => true, 'reason' => 'Checked and returned the second payment',
+            'observed' => [['method' => 'cash', 'amount' => 10]],
+        ], ['Idempotency-Key' => 'verified-return'])->assertOk();
+        $this->getJson($drawer.'/stats')->assertOk()->assertJsonMissingPath('data.ownerReviewPending');
+        $this->postJson($drawer.'/close', $count)->assertOk()->assertJsonPath('data.difference', 0);
+        $this->assertDatabaseCount('orders', 1);
+    }
+
+    #[TestWith([false, 600])]
+    #[TestWith([true, 120])]
+    public function test_unavailable_cashier_cannot_block_close_past_the_review_deadline(bool $confirmed, int $seconds): void
+    {
+        $operation = $this->block(true);
+        $review = $this->requestReview($operation);
+        $this->asToken($this->ownerToken);
+        $this->postJson(self::API.'registers/select', ['registerId' => $operation['body']['expectedRegisterId']])->assertOk();
+        if ($confirmed) {
+            $this->confirm($review)->assertOk();
+        }
+        $this->cashier->update(['active' => false]);
+        $drawer = self::API."cash-sessions/{$this->id}";
+        $count = ['review' => $this->drawerReview($this->id), 'closingAmount' => 0];
+        $this->postJson($drawer.'/close', $count)->assertUnprocessable()->assertJsonValidationErrors('paymentReview', 'error.fields');
+        $this->travel($seconds + 1)->seconds();
+        $this->getJson($drawer.'/stats')->assertOk()->assertJsonMissingPath('data.ownerReviewPending');
+        $this->postJson($drawer.'/close', $count)->assertOk();
+        $this->assertDatabaseCount('customer_debt_movements', 0);
+    }
+
     public function test_resumed_drawer_signals_only_live_owner_work_and_an_ordinary_retry_wins_once(): void
     {
         $stats = self::API."cash-sessions/{$this->id}/stats";

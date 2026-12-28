@@ -41,6 +41,10 @@ import { ShiftReportDialog } from "./components/ShiftReportDialog";
 
 type Action = { type: "close"; draft: CloseCashSessionInput } | { type: "movement"; draft: DrawerEventDraft };
 
+function paymentUnderReview(error: Error | null) {
+  return (error instanceof ApiError && !!error.fields?.paymentReview) || error?.message === "payment-review/pending";
+}
+
 function watchDevice(notify: () => void) {
   window.addEventListener("storage", notify);
   window.addEventListener(reviewEvent, notify);
@@ -99,6 +103,7 @@ export default function CashSessionsPage() {
   const stats = useQuery({
     queryKey: ["session", "stats", current?.id], queryFn: () => api.cashSessions.stats(current!.id), enabled: !!current, staleTime: 0,
   });
+  const paymentBlocked = role === "owner" && !!stats.data?.ownerReviewPending;
   const released = useDrawerRelease(storeId, user?.id, current?.id, unresolved);
   const checkingClose = released || stats.fetchStatus !== "idle" ||
     (reviewCards && cardReturns.fetchStatus !== "idle") || (canReview && returns.fetchStatus !== "idle");
@@ -135,6 +140,7 @@ export default function CashSessionsPage() {
         return recordMovement(current.storeId, user.id, register?.id, input.id, input.draft, idempotencyKey =>
           api.cashSessions.addEvent(input.id, { ...input.draft, idempotencyKey, approvalToken: input.approvalToken }));
       }
+      if (paymentBlocked) throw new Error("payment-review/pending");
       if (cardBlocked) throw new Error("card-return/pending");
       if (returnBlocked) throw new Error("return/pending");
       if (checkingClose || !stats.isSuccess || !stats.data?.review) throw new Error(t("drawer.unsettled"));
@@ -148,6 +154,12 @@ export default function CashSessionsPage() {
       else toast.success(t("ledger.confirmed"));
     },
     onError: async (error, input) => {
+      if (input.type === "close" && paymentUnderReview(error)) {
+        setApproval(null);
+        // Keep the draft bound to the original count. A refresh must never retry the close.
+        void stats.refetch();
+        return;
+      }
       if (input.type === "close" && ((error instanceof ApiError && error.fields?.review) || error.message === "session/changed")) {
         return reviewAgain();
       }
@@ -207,6 +219,7 @@ export default function CashSessionsPage() {
     return [t(manualLabels[type]), money(signedMovement(approval.draft)), reasonCode, reasonNote].filter(Boolean).join(" · ");
   };
   const busy = post.isPending || !!approval;
+  const closeWarning = warning ?? (paymentBlocked || paymentUnderReview(post.error) ? t("drawer.paymentReviewCount") : undefined);
   const ready = !!figures?.review && !stats.isError && !devices.isError && devices.isSuccess && !choose;
   return (
     <PageContainer>
@@ -226,6 +239,9 @@ export default function CashSessionsPage() {
       </>}
       {canReview && (returns.isError ? <QueryState query={returns} /> : !!returns.data?.length &&
         <PendingReturns claims={returns.data} />)}
+      {paymentBlocked && <p role="alert" className="mb-3 rounded-lg border border-warning/60 bg-card p-3">
+        {t("drawer.paymentReview")}
+      </p>}
       {role === "owner" && <OwnerPaymentReview key={storeId} restricted={restricted} pendingReview={figures?.ownerReviewPending} />}
       <SavedTenderReview drawerId={shift.isSuccess ? current?.id : undefined} review={supervisor && unresolved === 1 ? () => open("review") : undefined} />
       {storeId && pendingMove && !post.isPending && <MovementRecovery key={pendingMove} storeId={storeId} cashierId={user?.id}
@@ -251,7 +267,7 @@ export default function CashSessionsPage() {
             <div className="flex flex-wrap gap-2">
               {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
                 {!restricted && <Button variant="outline" data-testid="cash-movement" disabled={!ready || busy || !!pendingMove || unresolved == null} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>}
-                <Button size="lg" disabled={!ready || busy || checkingClose || !!warning || returnBlocked} onClick={() => open("close")}>{t("session.close")}</Button>
+                <Button size="lg" disabled={!ready || busy || checkingClose || !!warning || paymentBlocked || returnBlocked} onClick={() => open("close")}>{t("session.close")}</Button>
               </>}
             </div>
           </div>
@@ -293,7 +309,7 @@ export default function CashSessionsPage() {
         onSubmit={(openingFloat, notes) => opening.mutate({ openingFloat, notes })} submitting={opening.isPending} />}
       {dialog === "register" && choose && <OpenSessionDialog open onClose={() => open(null)} />}
       {dialog === "close" && current && count?.id === current.id && <CloseDialog key={current.id} stats={count.stats} busy={busy || stats.isFetching} onCancel={() => open(null)}
-        blocked={!!warning || !ready || checkingClose || returnBlocked} error={warning ?? (cardBlocked ? t("cardReturn.pending") : returnBlocked ? t("collection.pending") : stats.isError ? t("ledger.retry") : post.error
+        blocked={!!closeWarning || !ready || checkingClose || returnBlocked} error={closeWarning ?? (cardBlocked ? t("cardReturn.pending") : returnBlocked ? t("collection.pending") : stats.isError ? t("ledger.retry") : post.error
           ? post.error.message === t("drawer.unsettled") ? post.error.message : explain(post.error)
           : count.changed ? t("drawer.changed") : undefined)}
         onSubmit={draft => submit({ type: "close", draft })} />}

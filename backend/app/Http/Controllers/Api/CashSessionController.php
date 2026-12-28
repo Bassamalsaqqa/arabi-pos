@@ -223,6 +223,12 @@ class CashSessionController extends Controller
             if (CollectionReturnClaim::where('store_id', $store->id)->where('active', true)->where('cash_session_id', $sessionId)->exists()) {
                 CollectionReturnClaim::conflict();
             }
+            // Review creation and settlement share this branch lock. Confirmation alone has not posted the payment.
+            if (OwnerSettlement::pending($store, $session->id)) {
+                throw ValidationException::withMessages(['paymentReview' => [
+                    'Payment under review. Verify the receipt with the cashier, then refresh the balance and recount.',
+                ]]);
+            }
             $settings = $this->cashSettings($store);
             if (isset($data['denominations']) && ! $settings['denominationCountEnabled']) {
                 throw ValidationException::withMessages(['denominations' => ['Denomination counting is disabled for this store.']]);
