@@ -581,10 +581,12 @@ it.each(["en", "ar"] as const)("requires an explicit decision in %s after reload
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
 
-function blockHandbackReads() {
+function blockHandbackReads(blocked: "marker" | "accepted" | "both" = "marker") {
   const get = Storage.prototype.getItem;
   return vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
-    if (key.includes(".cash-return.")) throw new Error("blocked");
+    if ((blocked !== "accepted" && key.includes(".cash-return.")) || (blocked !== "marker" && key.endsWith(".accepted"))) {
+      throw new Error("blocked");
+    }
     return get.call(this, key);
   });
 }
@@ -637,7 +639,7 @@ it("keeps the returned decision reachable after failed admission and failed cust
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
 
-it("keeps a confirmed amount retry reachable through persistent marker read errors", async () => {
+it.each(["marker", "both"] as const)("keeps a confirmed amount retry reachable through persistent marker read errors (%s)", async journal => {
   restoreCash();
   const labels = dictionaries.en;
   vi.spyOn(api.products, "list").mockResolvedValueOnce([products[0]]).mockResolvedValue([{ ...products[0], stockQty: 0 }]);
@@ -649,7 +651,7 @@ it("keeps a confirmed amount retry reachable through persistent marker read erro
   fireEvent.click(await screen.findByText("Correct amount"));
   const dialog = within(screen.getByRole("alertdialog"));
   fireEvent.change(dialog.getByRole("textbox"), { target: { value: "10.00" } });
-  const blocked = blockHandbackReads();
+  const blocked = blockHandbackReads(journal);
   fireEvent.click(dialog.getByText("Confirm amount"));
   const retry = dialog.getByText(labels["common.retry"]);
   expect(retry).toBeEnabled();
@@ -660,6 +662,12 @@ it("keeps a confirmed amount retry reachable through persistent marker read erro
   blocked.mockRestore();
   expect(loadDraft(scope)).toMatchObject({ cashText: "10.009", priorCashText: "10.00" });
   fireEvent.click(retry);
+  if (journal === "both") {
+    expect(loadDraft(scope)?.cashText).toBe("10.009");
+    expect(dialog.getByRole("textbox")).toHaveValue("10.00");
+    expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
+    fireEvent.click(retry);
+  }
   expect(await screen.findByText(labels["pos.returnFullCash"])).toBeVisible();
   expect(loadDraft(scope)?.cashText).toBe("10.00");
   expect(api.orders.checkout).not.toHaveBeenCalled();
@@ -687,6 +695,67 @@ it("keeps an Arabic return retry reachable through persistent marker read errors
   fireEvent.click(returned);
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(loadDraft(scope)?.cashText).toBe("");
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each(["accepted", "both"] as const)("rechecks %s journals in the Arabic return dialog without applying a decision", async blockedKey => {
+  restoreCash(false, customer.id);
+  const labels = dictionaries.ar;
+  vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([]);
+  const { container } = openTill("ar");
+  fireEvent.click(await screen.findByText(labels["pos.clearTender"]));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  const marker = cashReturnKey(scope, "sale");
+  const original = localStorage.getItem(marker);
+  const blocked = blockHandbackReads(blockedKey);
+  fireEvent.click(dialog.getByText(labels["pos.returnedTender"]));
+  const retry = await dialog.findByText(labels["common.retry"]);
+  const returned = dialog.getByText(labels["pos.returnedTender"]);
+  const held = dialog.getByText("النقد لسه معي");
+  expect(screen.queryByText(labels["pos.finishOtherTab"])).toBeNull();
+  expect(returned).toBeDisabled();
+  expect(held).toBeDisabled();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  fireEvent.click(retry);
+  expect(retry).toBeEnabled();
+  expect(returned).toBeDisabled();
+  expect(held).toBeDisabled();
+  expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
+  blocked.mockRestore();
+  fireEvent.click(retry);
+  await waitFor(() => expect(returned).toBeEnabled());
+  expect(held).toBeDisabled();
+  expect(localStorage.getItem(marker)).toBe(original);
+  expect(loadDraft(scope)?.cashText).toBe("10.00");
+  fireEvent.click(returned);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(localStorage.getItem(marker)).toBeNull();
+  expect(loadDraft(scope)?.cashText).toBe("");
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each(["peer claim", "missing device"])("keeps a read-only recheck safe after both journals were unreadable (%s)", async change => {
+  restoreCash(false, customer.id);
+  const labels = dictionaries.en;
+  vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([]);
+  openTill("en");
+  fireEvent.click(await screen.findByText(labels["pos.clearTender"]));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  const blocked = blockHandbackReads("both");
+  fireEvent.click(dialog.getByText(labels["pos.returnedTender"]));
+  const retry = await dialog.findByText(labels["common.retry"]);
+  blocked.mockRestore();
+  const key = cashReturnKey(scope, "sale");
+  if (change === "peer claim") localStorage.setItem(key, JSON.stringify([deviceId(), "10.00", "peer"]));
+  else localStorage.removeItem("pos.v2.device");
+  const before = { ...localStorage };
+  fireEvent.click(retry);
+  if (change === "peer claim") await screen.findByText(labels["pos.reload"]);
+  else await screen.findByText(labels["pos.storageFailed"]);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
+  expect({ ...localStorage }).toEqual(before);
+  expect(loadDraft(scope)?.cashText).toBe("10.00");
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
 

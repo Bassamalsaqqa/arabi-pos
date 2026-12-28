@@ -194,6 +194,11 @@ export function finishHold(scope: string, commandId: string) {
 }
 
 const deviceKey = "pos.v2.device";
+// Checking existing cash evidence must never assign a new device identity.
+export function matchesDevice(id: unknown) {
+  return typeof id === "string" && !!id && localStorage.getItem(deviceKey) === id;
+}
+
 export function deviceId() {
   const existing = localStorage.getItem(deviceKey);
   if (existing) return existing;

@@ -65,6 +65,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const outstanding = cashRemaining(cart.remainingDue, cart.cashReceived);
   const hasCash = cart.enabled.includes("cash");
   const { disabledMethod, action: cashAction } = cashReturn;
+  const retryHandback = cashReturn.retryRead ?? (cashReturn.probeFailed ? cashReturn.retryProbe : undefined);
   const unsavedCash = cart.failedCash?.kind === "entry" ? cart.failedCash.cashText : undefined;
   const checkEntry = cashAction === "check";
   const previous = cart.priorCashText ? readMoney(cart.priorCashText)
@@ -219,7 +220,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           </>}
         </div>
         {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
-        {cashReturn.retryRead && <Button variant="outline" className="min-h-11" onClick={cashReturn.retryRead}>
+        {cashReturn.retryRead && cashAction !== "confirm" && <Button variant="outline" className="min-h-11" onClick={cashReturn.retryRead}>
           {t("common.retry")}
         </Button>}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
@@ -322,7 +323,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             <AlertDialogTitle ref={returnTitle} tabIndex={-1}>
               {locale === "ar" ? "هل أعدت النقد للزبون؟" : "Did you return the cash?"}</AlertDialogTitle>
             {(cart.storageFailed || cashReturn.failed) && <p role="alert" className="text-destructive">{t("pos.storageFailed")} {t("pos.keepCashOpen")}</p>}
-            {cashReturn.probeFailed ? <Button className="min-h-11" onClick={cashReturn.retryProbe}>{t("common.retry")}</Button>
+            {retryHandback ? <Button className="min-h-11" onClick={retryHandback}>{t("common.retry")}</Button>
               : cashReturn.awaitingOwner && <p role="status">{t("pos.finishOtherTab")}</p>}
             <AlertDialogDescription>{t("pos.cashTender")} <bdi className="num font-semibold">{money(cart.cashReceived)}</bdi>
               <span className="block">{locale === "ar" ? "تأكّد من المبلغ ولا ترجعه مرّتين." : "Check the amount. Don’t return it twice."}</span>

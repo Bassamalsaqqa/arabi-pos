@@ -834,6 +834,56 @@ it("does not invalidate the committed return if obsolete marker removal fails", 
   expect(openHandback().result.current.action).toBe("normal");
 });
 
+it.each(["unchanged", "peer claim", "peer payment", "written marker"] as const)(
+  "readmits a failed initial offer under the register lock after reads recover (%s)", async scenario => {
+    saveDraft(counter, draft);
+    const marker = cashReturnKey(counter, draft.commandId);
+    let grant!: () => Promise<void>;
+    const request = vi.fn((_name: string, enter: () => Promise<void>) =>
+      new Promise<void>((resolve, reject) => {
+        grant = async () => { await enter().then(resolve, reject); };
+      }));
+    vi.stubGlobal("navigator", { locks: { request } });
+    const till = openHandback();
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    const get = Storage.prototype.getItem;
+    const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+      const value = get.call(this, key);
+      if (key === marker && (scenario !== "written marker" || value !== null)) throw new Error("blocked");
+      return value;
+    });
+    try {
+      await act(async () => { await grant(); });
+      expect(till.result.current.failed).toBe(true);
+      expect(till.result.current.action).toBe("wait");
+      expect(till.result.current.retryRead).toBeDefined();
+    } finally { blocked.mockRestore(); }
+    act(() => { till.result.current.retryRead!(); });
+    if (scenario === "written marker") {
+      await waitFor(() => expect(till.result.current.canReturn).toBe(true));
+      expect(till.result.current.action).toBe("confirm");
+      expect(till.result.current.claim).toBe(localStorage.getItem(marker));
+      expect(request).toHaveBeenCalledTimes(1);
+      return;
+    }
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(till.result.current.action).toBe("wait");
+    expect(localStorage.getItem(marker)).toBeNull();
+    const peer = JSON.stringify([deviceId(), draft.cashText, "peer"]);
+    if (scenario === "peer claim") localStorage.setItem(marker, peer);
+    if (scenario === "peer payment") localStorage.setItem(acceptedKey(counter), JSON.stringify({ ...draft, commandId: "other" }));
+    await act(async () => { await grant(); });
+    if (scenario === "unchanged") {
+      expect(till.result.current.action).toBe("return");
+      expect(till.result.current.claim).toBe(localStorage.getItem(marker));
+      expect(till.result.current.failed).toBe(false);
+    } else {
+      expect(till.result.current.action).toBe(scenario === "peer claim" ? "confirm" : "wait");
+      expect(localStorage.getItem(marker)).toBe(scenario === "peer claim" ? peer : null);
+      expect(loadDraft(counter)?.commandId).toBe(scenario === "peer claim" ? draft.commandId : "other");
+    }
+  });
+
 it("keeps a paid owner and peer neutral during delayed admission after customer revalidation", async () => {
   saveDraft(counter, draft);
   let needsReturn = true;

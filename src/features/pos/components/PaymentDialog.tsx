@@ -51,7 +51,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
   const exceeds = customerMethod && selected && accountIssue(
     [...cart.payments, { method, amount, customerId: selected.id }], selected.id, accountLimits(selected));
   const needsApproval = method === "card" && cardApproval && !terminal.terminalConfirmed && !cardApproval.allows(amount);
-  const exclusive = !!access && !cart.otherPayment && !cart.stale;
+  const exclusive = !!access && !cart.otherPayment && !cart.tenderReadFailed && !cart.stale;
   const confirmed = method === "card" && terminal.terminalConfirmed;
   const eligible = exclusive && remove === undefined && acceptTender && !linking && amount > 0 && amount <= cart.remainingDue
     && !exceeds && (!(customerMethod || cart.customerId) || !!selected)

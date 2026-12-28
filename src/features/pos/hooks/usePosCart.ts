@@ -5,7 +5,7 @@ import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
 import {
-  acceptedKey, cashReturnMarker, completed, completionKey, deviceId, draftKey, loadDraft, needsTenderJournal, openTicketKey, pendingCheckout,
+  acceptedKey, cashReturnMarker, completed, completionKey, draftKey, loadDraft, matchesDevice, needsTenderJournal, openTicketKey, pendingCheckout,
   pendingHold, pendingKey, readDraft, saleId, sameTicket, saveDraft, ticketClosed, ticketIdentity, type TicketDraft,
 } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
@@ -65,10 +65,14 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     try { recoveryKey.current = pendingCheckout(scope)?.idempotencyKey; }
     catch { recoveryKey.current = undefined; }
   });
-  const otherPayment = useSyncExternalStore(watchTender, () => {
-    try { return !canTakeTender(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope); }
-    catch { return true; }
+  const tenderAccess = useSyncExternalStore(watchTender, () => {
+    try {
+      return !canTakeTender(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope)
+        ? "other" : "available";
+    } catch { return "unreadable"; }
   });
+  const otherPayment = tenderAccess === "other";
+  const tenderReadFailed = tenderAccess === "unreadable";
   useLayoutEffect(() => {
     if (otherPayment) void checkClosedTerminal(scope).catch(() => setStorageFailed(true));
   }, [scope, otherPayment]);
@@ -76,7 +80,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const failedCash = failedEdit?.commandId === draft.commandId ? failedEdit : undefined;
   // A failed decision belongs to its original command. A cleanup error after
   // a committed replacement must never be retried against the new command.
-  const storageFailed = draftFailed || !!failedCash;
+  const storageFailed = draftFailed || tenderReadFailed || !!failedCash;
   // A queued control can still call the previous render's handler after a
   // failed decision. Only handlers for the current draft and decision may edit.
   const currentEdit = useRef({ draft, failedCash });
@@ -97,7 +101,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const changeDue = cashChangeDue(remainingDue, cashReceived);
   const paidCash = cashReceived > 0;
   // A legacy handback still locks edits even when its amount is unusable.
-  const locked = !!failedCash || payments.length > 0 || !!priorCashText || (!paidCash && initial.paidVersion === draft.commandId);
+  const locked = tenderReadFailed || !!failedCash || payments.length > 0 || !!priorCashText || (!paidCash && initial.paidVersion === draft.commandId);
   const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
   const snapshot: PosCartSnapshot = { ...draft, customerId, paymentMethod: "cash", cashReceived, changeDue };
   const policy = { enabled, ...accountLimits(customer.data) };
@@ -153,12 +157,12 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     setFailedEdit(failure);
   };
   const canEdit = (attempt?: CashWrite) => {
-    if (restoreFailed || (!attempt && cashLocked())) return false;
+    if (restoreFailed || tenderReadFailed || (!attempt && cashLocked())) return false;
     try {
       // A peer can replace a claim before either storage event arrives. A read
       // exception must retain the decision, while a mismatch belongs to the peer.
       if (attempt && (cashReturnMarker(scope, draft.commandId) !== (attempt.claim ?? null)
-        || (attempt.claim && JSON.parse(attempt.claim)[0] !== deviceId()))) {
+        || (attempt.claim && !matchesDevice(JSON.parse(attempt.claim)[0])))) {
         window.dispatchEvent(new Event("pos:payment-access"));
         return false;
       }
@@ -192,7 +196,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   };
   const reset = () => {
     try {
-      if (cashLocked() || peerRecordedPayment()) return;
+      if (tenderReadFailed || cashLocked() || peerRecordedPayment()) return;
     } catch { return failedWrite(); }
     if (restoreFailed) {
       // Clear is also available for unpaid tickets. Only a matching completion
@@ -286,7 +290,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   };
 
   return {
-    scope, ticketId: draft.ticketId, otherPayment, lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
+    scope, ticketId: draft.ticketId, otherPayment, tenderReadFailed, lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
     changeDue, canComplete, stale, snapshot, enabled, customer, locked, paidCash, cashText, priorCashText, sessionChanged,
     accountBlocked, checkingAccount, accountIssue: issue,
     failedCash,
