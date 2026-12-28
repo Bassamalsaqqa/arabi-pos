@@ -31,16 +31,21 @@ async function checkKeys(dialog: Locator) {
 }
 
 test.describe("touch tender", () => {
-  test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+  test.use({ hasTouch: true, isMobile: true });
 
   const screens = [
     [320, 568, 125], [568, 320, 100], [640, 360, 100],
     [740, 360, 125], [800, 600, 100], [1024, 600, 125],
   ];
+  const variants = [["ar", "no-preference"], ["en", "no-preference"], ["ar", "reduce"], ["en", "reduce"]] as const;
   for (const [width, height, scale] of screens) {
-    for (const locale of ["ar", "en"]) {
-      test(`${locale} ${width}×${height} at ${scale}% text returns 7 from 10`, async ({ page, request, browserName }) => {
+    for (const [locale, reducedMotion] of variants) {
+      const reduced = reducedMotion === "reduce";
+      const title = `${locale} ${width}×${height} at ${scale}% text returns 7 from 10`;
+      test(title + (reduced ? " · reduced motion" : ""), async ({ page, request, browserName }) => {
+        await page.emulateMedia({ reducedMotion });
         const { stats, headers, drawer } = await prepare(request, page);
+        expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(reduced);
         const ar = locale === "ar";
         await tap(page, page.getByRole("button", { name: "العربية", exact: true }));
         await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
@@ -74,15 +79,27 @@ test.describe("touch tender", () => {
         await checkKeys(dialog);
         expect(await key("0").boundingBox()).toEqual(zero);
         if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
-          path: process.env.POS_EVIDENCE_DIR + `/keypad-${browserName}-${locale}-${width}.png`,
+          path: process.env.POS_EVIDENCE_DIR + `/keypad-${browserName}-${locale}-${width}${reduced ? "-reduced" : ""}.png`,
+        });
+        let submissions = 0;
+        page.on("request", req => {
+          if (req.method() === "POST" && req.url().endsWith("/api/v1/orders")) submissions++;
         });
         await tap(page, key(ar ? "تم" : "Done"));
         await expect(dialog).toBeHidden();
+        // Check immediately. A closed overlay can still intercept the next touch while fading.
+        const reachable = await page.evaluate(() => {
+          const sale = document.querySelector(".pos-action-primary")!;
+          const box = sale.getBoundingClientRect();
+          return sale.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        });
+        expect(reachable).toBe(true);
         await expect(page.locator("#cash-received")).toHaveValue("10.00");
         const change = page.getByTestId("change-due");
         await expect(change).toContainText("7.00");
         await expect(change).toBeInViewport({ ratio: 1 });
         expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+        expect(submissions, "Done must not submit the sale").toBe(0);
         const posted = page.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
         await tap(page, page.locator(".pos-action-primary"));
         const sale = (await (await posted).json()).data;
@@ -90,6 +107,7 @@ test.describe("touch tender", () => {
           total: 3, payments: [{ method: "cash", amount: 3, tenderedAmount: 10, changeAmount: 7 }],
         });
         await expect(page.locator("[data-receipt]")).toContainText("7.00");
+        expect(submissions).toBe(1);
         const report = await request.get(base + "/cash-sessions/" + drawer.id + "/report", { headers });
         expect(report.ok()).toBeTruthy();
         expect((await report.json()).data).toMatchObject({
