@@ -140,16 +140,28 @@ const emptyTender = {
   cash: "", previous: undefined, unconfirmed: undefined, payments: [], quantities: [1], journal: false, extraJournal: false,
 };
 
-test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({ page, request }) => {
+async function observeCashKeys(page: Page) {
   // Observe suffixes before the scanner guard consumes them with stopImmediatePropagation.
   await page.addInitScript(() => {
-    const events: { time: number; cash: boolean }[] = [];
-    window.addEventListener("keydown", e => events.push({ time: e.timeStamp, cash: e.target === document.querySelector("#cash-received") }), true);
-    Object.defineProperty(window, "scanIntervals", { value: () => {
-      const burst = events.slice(-4);
-      return burst.map(({ time, cash }, i) => ({ cash, gap: i && time - burst[i - 1].time }));
+    const events: { time: number; cash: boolean; code: string }[] = [];
+    window.addEventListener("keydown", e => events.push({ time: e.timeStamp, code: e.code, cash: e.target === document.querySelector("#cash-received") }), true);
+    Object.defineProperty(window, "scanIntervals", { value: (count: number) => {
+      const burst = events.slice(-count);
+      return burst.map(({ time, code, cash }, i) => ({ cash, code, gap: i && time - burst[i - 1].time }));
     } });
   });
+}
+
+async function keyEvidence(page: Page, name: string, count: number) {
+  const events: { cash: boolean; code: string; gap: number }[] =
+    await page.evaluate(n => Reflect.get(window, "scanIntervals")(n), count);
+  await test.info().attach(name + " key intervals", { body: JSON.stringify(events), contentType: "application/json" });
+  expect(events.map(event => event.cash)).toEqual(Array(count).fill(true));
+  return events;
+}
+
+test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({ page, request }) => {
+  await observeCashKeys(page);
   const { stats } = await prepare(request, page);
   const cash = page.locator("#cash-received");
   const complete = page.locator(".pos-action-primary");
@@ -160,8 +172,7 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
     await expect(cash).toBeFocused();
     await page.keyboard.type("007");
     await page.keyboard.press(suffix);
-    const timing: { cash: boolean; gap: number }[] = await page.evaluate(() => Reflect.get(window, "scanIntervals")());
-    await test.info().attach("007 " + suffix + " key intervals", { body: JSON.stringify(timing), contentType: "application/json" });
+    await keyEvidence(page, "007 " + suffix, 4);
     const before = await savedCash(page);
     const value = await cash.inputValue();
     const focused = await cash.evaluate(el => el === document.activeElement);
@@ -174,7 +185,6 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
     await test.info().attach("007 " + suffix + " ticket", {
       body: JSON.stringify({ before, after, value, focused, disabled, change, warned }), contentType: "application/json",
     });
-    expect(timing.map(event => event.cash)).toEqual([true, true, true, true]);
     expect(before).toEqual(expected);
     expect(after).toEqual(expected);
     expect(value).toBe(expected.cash);
@@ -212,6 +222,130 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
   await expect(cash).toHaveValue("10.00");
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 });
+
+// Playwright's Numpad0 can send Insert. Use Chromium's Num Lock digit events.
+async function numpad(page: Page, digits: string, suffix?: string, pause = 0) {
+  const keypad = await page.context().newCDPSession(page);
+  try {
+    for (const [index, digit] of [...digits].entries()) {
+      // A real pause must let the till's idle timer run, not just change event timestamps.
+      if (pause && index) await new Promise(resolve => setTimeout(resolve, index === 1 ? pause : 35));
+      const key = { key: digit, code: "Numpad" + digit, isKeypad: true, windowsVirtualKeyCode: 96 + Number(digit) };
+      await keypad.send("Input.dispatchKeyEvent", { ...key, type: "keyDown", text: digit });
+      await keypad.send("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
+    }
+    if (suffix) await page.keyboard.press(suffix);
+  } finally { await keypad.detach(); }
+}
+
+for (const [digits, suffix, partial] of [
+  ["007", "Tab", false], ["000003", "Enter", false], ["007", "F8", false],
+  ["007", "Tab", true], ["000003", "Enter", true], ["007", "F8", true],
+] as const) {
+  test(`confirmed cash protects 10 from ${digits} + ${suffix} at ${partial ? "partial selection" : "end"}`, async ({ page, request, browserName }) => {
+    await observeCashKeys(page);
+    const { stats } = await prepare(request, page);
+    const cash = page.locator("#cash-received");
+    const complete = page.locator(".pos-action-primary");
+    let posts = 0;
+    page.on("request", req => {
+      if (req.method() === "POST" && req.url().endsWith("/api/v1/orders")) posts++;
+    });
+    await cash.fill("10");
+    await expect(complete).toBeEnabled();
+    const original = { ...emptyTender, cash: "10", journal: true };
+    expect(await savedCash(page)).toEqual(original);
+    await cash.press("End");
+    if (partial) await page.keyboard.press("Shift+ArrowLeft");
+    expect(await cash.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([partial ? 1 : 2, 2]);
+
+    if (browserName === "chromium") await numpad(page, digits, suffix);
+    else {
+      await page.keyboard.type(digits);
+      await page.keyboard.press(suffix);
+    }
+    const keys = await keyEvidence(page, digits + " " + suffix, digits.length + 1);
+    const before = await savedCash(page);
+    const value = await cash.inputValue();
+    const disabled = await complete.isDisabled();
+    const change = await page.getByTestId("change-due").allTextContents();
+    const focused = await cash.evaluate(el => el === document.activeElement);
+    await page.reload();
+    await expect(cash).toBeEnabled();
+    const after = await savedCash(page);
+    await test.info().attach("confirmed cash before and after reopening", {
+      body: JSON.stringify({ before, after, value, disabled, change, focused, posts }), contentType: "application/json",
+    });
+    if (browserName === "chromium") expect(keys.slice(0, -1).map(key => key.code)).toEqual([...digits].map(d => "Numpad" + d));
+    const interrupted = suffix === "F8";
+    const expected = interrupted
+      ? { ...original, cash: "", previous: "10", unconfirmed: (partial ? "1" : "10") + digits }
+      : original;
+    expect(before).toEqual(expected);
+    expect(after).toEqual(expected);
+    expect(value).toBe(expected.cash);
+    expect(disabled).toBe(interrupted);
+    expect(focused).toBe(true);
+    await expect(cash).toHaveValue(expected.cash);
+    if (interrupted) {
+      await expect(complete).toBeDisabled();
+      await expect(page.locator(".till-amounts")).toContainText("10.00");
+      await expect(page.getByTestId("change-due")).toHaveCount(0);
+    } else {
+      expect(change.join("")).toContain("7.00");
+      await expect(page.getByTestId("change-due")).toContainText("7.00");
+      await expect(complete).toBeEnabled();
+    }
+    expect(posts).toBe(0);
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+}
+
+for (const [pause, suffix] of [[70, "Tab"], [120, "Tab"], [550, "Tab"], [70, "F8"]] as const) {
+  test(`paused numpad cash 1000 after ${pause} ms and ${suffix}`, async ({ page, request }) => {
+    await observeCashKeys(page);
+    const { stats, headers, product } = await prepare(request, page);
+    const cash = page.locator("#cash-received");
+    await cash.focus();
+    let posts = 0;
+    page.on("request", req => {
+      if (req.method() === "POST" && req.url().endsWith("/api/v1/orders")) posts++;
+    });
+    const posted = suffix === "F8"
+      ? page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"))
+      : undefined;
+    await numpad(page, "1000", suffix, pause);
+    const keys = await keyEvidence(page, "paused 1000", 5);
+    expect(keys.slice(0, -1).map(k => k.code)).toEqual(["Numpad1", "Numpad0", "Numpad0", "Numpad0"]);
+    if (posted) {
+      const response = await posted;
+      expect(response.status()).toBe(201);
+      expect((await response.json()).data.payments).toMatchObject([{ method: "cash", amount: 3, tenderedAmount: 1000, changeAmount: 997 }]);
+      await expect(page.locator("[data-receipt]")).toContainText("997.00");
+      expect(await stats()).toMatchObject({ orders: 1, totalSales: 3, expectedCash: 3 });
+      const stock = await request.get(base + "/products/find-by-code?code=" + product.barcode, { headers });
+      expect((await stock.json()).data).toMatchObject({ id: product.id, stockQty: 0 });
+      expect(posts).toBe(1);
+    } else {
+      const expected = { ...emptyTender, cash: "1000", journal: true };
+      const before = await savedCash(page);
+      const focused = await cash.evaluate(el => el === document.activeElement);
+      await page.reload();
+      await expect(cash).toBeEnabled();
+      const after = await savedCash(page);
+      await test.info().attach("paused numpad ticket", {
+        body: JSON.stringify({ before, after, focused, posts }), contentType: "application/json",
+      });
+      expect(focused).toBe(false);
+      expect(before).toEqual(expected);
+      expect(after).toEqual(expected);
+      await expect(cash).toHaveValue("1000");
+      await expect(page.getByTestId("change-due")).toContainText("997.00");
+      expect(posts).toBe(0);
+      expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+    }
+  });
+}
 
 for (const action of ["F8", "F8 over previous cash", "F5", "Control+r", "pointer", "reload"] as const) {
   test(`a scan interrupted by ${action} before its suffix cannot post cash`, async ({ page, request }) => {
@@ -327,16 +461,8 @@ test("cash entry keeps fast amounts, keypad digits and pasted text and allows Ta
   await expect(cash).not.toBeFocused();
 
   await cash.fill("");
-  // Chromium maps Shift+Numpad0 to Insert. Send Num Lock digits as keypad events.
   await cash.focus();
-  const keypad = await page.context().newCDPSession(page);
-  try {
-    for (const digit of "1000") {
-      const key = { key: digit, code: "Numpad" + digit, isKeypad: true, windowsVirtualKeyCode: 96 + Number(digit) };
-      await keypad.send("Input.dispatchKeyEvent", { ...key, type: "keyDown", text: digit });
-      await keypad.send("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
-    }
-  } finally { await keypad.detach(); }
+  await numpad(page, "1000");
   await expect(cash).toHaveValue("1000");
   await page.keyboard.press("Tab");
   await expect(cash).toHaveValue("1000");
