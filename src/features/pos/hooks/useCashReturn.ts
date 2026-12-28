@@ -95,8 +95,8 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
   const returned = paidCash && retry?.kind === "return" && retry.cashText === "";
   const canRetry = !!retry && (!unavailable || returned) && !inFlight && !awaitingOwner && !invalid
     && !cart.stale && !cart.otherPayment && retry.claim === claim;
-  const canCorrectEntry = !paidCash && !pending && (failedCorrection !== undefined
-    ? canRetry : !failed && !waiting && (!!priorCashText || (!!cashText && needsCorrection)));
+  const canCorrectEntry = cart.typingCashText === undefined && !paidCash && !pending && (failedCorrection !== undefined
+    ? canRetry : !failed && !waiting && (cart.unconfirmedCash || !!priorCashText || (!!cashText && needsCorrection)));
   const action = claimChanged || (inFlight && inFlight !== claim) ? "wait"
     : !paidCash && !pending && !failed ? "normal"
     : cart.stale || cart.otherPayment ? "wait"

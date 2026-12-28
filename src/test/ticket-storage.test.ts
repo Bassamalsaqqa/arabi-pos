@@ -22,6 +22,24 @@ const input = buildPosOrderInput(draft, "cashier", "morning", draft.commandId);
 describe("register checkout journal", () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
 
+  it("retains the split but excludes unconfirmed keyboard cash from review and checkout", () => {
+    const payments = [{ method: "cash" as const, amount: 1, tenderedAmount: 1, changeAmount: 0 }];
+    const ticket = { ...draft, cashText: "", unconfirmedCashText: "000003", cashReceived: 0, changeDue: 0, payments };
+    saveDraft(scope, ticket);
+    const stored = loadDraft(scope);
+    expect(stored).toMatchObject({ cashText: "", unconfirmedCashText: "000003", payments });
+    expect(unsettledTicket(scope)).toBe(true);
+    expect(deviceTickets("store")[0].tenders()).toEqual(payments);
+    expect(() => startCheckout(scope, buildPosOrderInput(ticket, "cashier", "morning", ticket.commandId))).toThrow("Reconcile");
+    expect(localStorage.getItem(pendingKey(scope))).toBeNull();
+    expect(loadDraft(scope)).toEqual(stored);
+  });
+
+  it("rejects conflicting confirmed and unconfirmed keyboard cash", () => {
+    localStorage.setItem(acceptedKey(scope), JSON.stringify({ ...draft, unconfirmedCashText: "000003" }));
+    expect(() => loadDraft(scope)).toThrow("Invalid saved draft");
+  });
+
   it("requires the original device for every rewrite, release or transfer of an older accepted ticket", () => {
     const from = ticketScope("store", "cashier");
     const saved = JSON.stringify(draft);

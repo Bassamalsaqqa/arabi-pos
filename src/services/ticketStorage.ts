@@ -12,6 +12,8 @@ import { createClientId } from "@/utils/runtime";
 export type PendingCheckout = Omit<CreateOrderInput, "approvalToken" | "idempotencyKey"> & { idempotencyKey: string };
 export interface TicketDraft extends PosCartSnapshot {
   cashText: string;
+  /** Physical keys awaiting scanner classification. Never an accepted amount. */
+  unconfirmedCashText?: string;
   /** Older accepted drafts have only the device ID stored by the browser. */
   acceptedDeviceId?: string;
   /** Last positive entry while the edited value is unusable. Never a payout amount. */
@@ -168,7 +170,7 @@ export function sameTicket(own: TicketDraft, accepted: TicketDraft | null) {
 }
 
 export function hasTender(draft: TicketDraft) {
-  return !!(draft.payments.length || draft.terminal?.terminalConfirmed || draft.priorCashText || (readMoney(draft.cashText) ?? 0) > 0);
+  return !!(draft.payments.length || draft.terminal?.terminalConfirmed || draft.priorCashText || (readMoney(draft.unconfirmedCashText ?? draft.cashText) ?? 0) > 0);
 }
 
 const returnKey = (scope: string, commandId: string) =>
@@ -324,6 +326,7 @@ export function readDraft(raw: string | null): TicketDraft | null {
   if (raw === null) return null;
   const draft: TicketDraft = JSON.parse(raw);
   if (typeof draft?.commandId !== "string" || !draft.commandId || typeof draft.cashText !== "string"
+    || (draft.unconfirmedCashText !== undefined && (typeof draft.unconfirmedCashText !== "string" || draft.cashText !== ""))
     || (draft.acceptedDeviceId !== undefined && (typeof draft.acceptedDeviceId !== "string" || !draft.acceptedDeviceId))
     || (draft.priorCashText !== undefined && (typeof draft.priorCashText !== "string"
       || !readMoney(draft.priorCashText) || readMoney(draft.cashText)))
@@ -442,7 +445,7 @@ export function withRecordedLineTotals(items: CreateOrderInput["items"], expecte
 // Split tenders are recorded in order. The final cash amount and change are
 // derived on the till, so use the typed cash instead of cached display totals.
 function matchesRecordedSale(draft: TicketDraft, command: CreateOrderInput) {
-  if (draft.priorCashText || draft.pendingRemoval !== undefined || (draft.cashSessionId != null && draft.cashSessionId !== command.cashSessionId)) return false;
+  if (draft.unconfirmedCashText !== undefined || draft.priorCashText || draft.pendingRemoval !== undefined || (draft.cashSessionId != null && draft.cashSessionId !== command.cashSessionId)) return false;
   const customer = draft.customerId ?? draft.payments.find(part => part.customerId)?.customerId;
   if (customer !== (command.customerId ?? undefined)) return false;
   const total = cartTotal(draft.lines, draft.orderDiscount);

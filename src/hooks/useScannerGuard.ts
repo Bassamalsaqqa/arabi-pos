@@ -1,4 +1,5 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { moneyText, readQuantity, toWesternDigits } from "@/utils/numbers";
 
 export const scanEvent = "pos:barcode";
@@ -22,15 +23,19 @@ function feedbackHost() {
 // Controlled fields with durable side effects need more than the old DOM text.
 // Only the first key of a rejected burst can restore its snapshot, using the
 // current handler so the original ticket's stale permissions are never reused.
-const rollbacks = new WeakMap<KeyboardEvent, { restore: () => void; lockedText: () => string | undefined }>();
-export function useScanRollback<T>(snapshot: T, restore: (original: T) => void, lockedText?: string) {
-  const current = useRef({ restore, lockedText });
-  useLayoutEffect(() => { current.current = { restore, lockedText }; });
+const tracked = new WeakSet<KeyboardEvent>();
+const rollbacks = new WeakMap<KeyboardEvent, { restore: () => void; finish: (manual: boolean) => void; lockedText: () => string | undefined }>();
+export function useScanRollback<T>(snapshot: T, restore: (original: T) => void, finish: (manual: boolean) => void, lockedText?: string) {
+  const current = useRef({ restore, finish, lockedText });
+  useLayoutEffect(() => { current.current = { restore, finish, lockedText }; });
   return (key: KeyboardEvent) => {
-    if (key.key.length === 1) rollbacks.set(key, {
+    if (!tracked.has(key)) return false;
+    rollbacks.set(key, {
+      finish: manual => current.current.finish(manual),
       restore: () => current.current.restore(snapshot),
       lockedText: () => current.current.lockedText,
     });
+    return true;
   };
 }
 
@@ -86,8 +91,23 @@ export function useScannerGuard() {
       whole = undefined;
       window.clearTimeout(timer);
     };
+    // Only an ordinary end of typing can promote keyboard text to tender.
+    // Teardown, disabled blur and a rejected suffix leave no such permission.
+    const finishTyping = (manual = true) => {
+      const burst = capture;
+      reset();
+      if (!burst || !input(burst.target) || !burst.target.isConnected) return;
+      rollbacks.get(burst.first)?.finish(manual && !burst.disabledBlur && !burst.target.disabled);
+    };
     const cancelBurst = () => {
-      if (!capture?.prefixed) reset();
+      if (!capture?.prefixed) finishTyping();
+    };
+    // A reload may precede the idle timer. Preserve ordinary manual amounts
+    // synchronously, but never promote a possible scan on navigation.
+    const onPageHide = () => {
+      if (!capture || capture.prefixed) return;
+      if (!input(capture.target)) return reset();
+      finishTyping(!looksLikeScan(capture.target, whole?.keys ?? capture.keys, capture.numpad));
     };
     const onBlur = (event: FocusEvent) => {
       // A failed write or customer refresh can move keyboard input to the body.
@@ -97,7 +117,8 @@ export function useScannerGuard() {
         capture.disabledBlur = true;
         return;
       }
-      cancelBurst();
+      if (!event.relatedTarget) onPageHide();
+      else cancelBurst();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return cancelBurst();
@@ -108,7 +129,7 @@ export function useScannerGuard() {
         event.stopImmediatePropagation();
       };
       if (event.key === "F9") {
-        reset();
+        finishTyping();
         consume();
         // Readiness can change before the suffix, even if focus stays on the same field.
         const notReady = !!document.querySelector('[data-scan-ready="false"]');
@@ -139,10 +160,9 @@ export function useScannerGuard() {
       if (suffix) {
         const burst = capture;
         const code = whole;
-        reset();
         if (!burst) return;
         if (!burst.prefixed) {
-          if (burst.target !== target || !burst.keys) return;
+          if (burst.target !== target || !burst.keys) return reset();
           // A busy till can pause between digits or before the suffix. Require
           // at least half the keys in a long, zero-prefixed code to be rapid.
           if (code && code.target === target && code.keys.length >= 6 &&
@@ -151,8 +171,9 @@ export function useScannerGuard() {
             burst.first = code.first;
             burst.original = code.original;
           } else if (burst.wholeOnly || time - burst.time > burstGapMs ||
-            (input(target) && !looksLikeScan(target, burst.keys, burst.numpad, interrupted))) return;
+            (input(target) && !looksLikeScan(target, burst.keys, burst.numpad, interrupted))) return finishTyping();
         }
+        reset();
         consume();
         if (burst.notReady && burst.keys) {
           warn("pos.scan.notReady");
@@ -186,11 +207,17 @@ export function useScannerGuard() {
         }
         return;
       }
-      if (event.key.length !== 1) { reset(); return; }
+      if (event.key.length !== 1) {
+        // Let the existing sale shortcut see a just-confirmed manual entry.
+        if (event.key === "F8" && capture && rollbacks.has(capture.first)) flushSync(finishTyping);
+        else finishTyping();
+        return;
+      }
       // A stalled key or suffix can split a scan. Keep the pre-scan draft only
       // while zero-prefixed keystrokes account for the entire decimal field.
       const amount = !capture?.prefixed && input(target) && target.inputMode === "decimal" ? target : undefined;
       const character = amount ? toWesternDigits(event.key) : "";
+      if (amount && interrupted === undefined) tracked.add(event);
       if (whole && whole.target === amount && time - whole.start <= wholeCodeMs &&
         (interrupted !== undefined || /^\d$/.test(character)) && (interrupted ?? moneyText(whole.target.value)) === whole.keys) {
         if (capture && time - capture.time <= burstGapMs) whole.quickKeys++;
@@ -212,14 +239,16 @@ export function useScannerGuard() {
       capture.keys += event.key;
       capture.time = time;
       window.clearTimeout(timer);
-      timer = window.setTimeout(reset, capture.prefixed ? 1500 : whole ? wholeCodeMs : 80);
+      timer = window.setTimeout(finishTyping, capture.prefixed ? 1500 : whole ? wholeCodeMs : 80);
     };
+    window.addEventListener("pagehide", onPageHide);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("paste", cancelBurst, true);
     window.addEventListener("pointerdown", cancelBurst, true);
     window.addEventListener("focusout", onBlur, true);
     window.addEventListener("focusin", cancelBurst, true);
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("paste", cancelBurst, true);
       window.removeEventListener("pointerdown", cancelBurst, true);

@@ -238,7 +238,7 @@ it.each([
   await waitFor(() => expect(field).toBeEnabled());
   const journal = unsettledTicket(scope);
   const key = typeScan(field, "000003", split ? 3 : -1);
-  expect(loadDraft(scope)?.cashText).toBe("000003");
+  expect(loadDraft(scope)?.cashText).toBe("");
   expect(key(split ? "Tab" : "Enter")).toBe(false);
   expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
   expect(field).toHaveValue(cashText);
@@ -266,7 +266,8 @@ it.each([
 function failCashWrite(failKey: string, failText: string) {
   const set = Storage.prototype.setItem;
   const failure = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, raw) {
-    if (key.endsWith(failKey) && JSON.parse(raw).cashText === failText) {
+    const entry = key.endsWith(failKey) && JSON.parse(raw);
+    if (entry && (entry.unconfirmedCashText ?? entry.cashText) === failText) {
       failure.mockRestore();
       throw new Error("full");
     }
@@ -303,6 +304,7 @@ it.each([
   const key = typeScan(field, digits, split && digits.startsWith("0") ? 2 : -1);
   expect(field.disabled).toBe(failAt !== "suffix");
   const before = loadDraft(scope);
+  expect(before?.cashText).toBe("");
   expect(key(suffix, failAt === 4 ? 125 : 5)).toBe(false);
   expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
   expect(field).toHaveValue(cashText);
@@ -368,6 +370,7 @@ it.each(["failed write", "refresh pending", "refresh finished"])("keeps a reject
   expect(field).toHaveValue("");
   expect(complete).toBeDisabled();
   if (mode !== "refresh finished") {
+    expect(loadDraft(scope)?.cashText).toBe("");
     expect(loadDraft(scope)).toEqual(before);
     const retry = screen.getByText(dictionaries.en["common.retry"]);
     expect(retry).toBeDisabled();
@@ -381,6 +384,147 @@ it.each(["failed write", "refresh pending", "refresh finished"])("keeps a reject
   expect(field).toBeEnabled();
   expect(complete).toBeDisabled();
   expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["customer", false], ["customer", true], ["catalog", false], ["shift", true],
+  ["rollback failure", false], ["digit failure", true], ["before suffix", false],
+] as const)("cannot restore scanned cash after %s (split %s)", async (reason, split) => {
+  const product = { ...products[0], price: 3 };
+  const payments = split ? [{ method: "cash" as const, amount: 1, tenderedAmount: 1, changeAmount: 0 }] : [];
+  const productsList = vi.spyOn(api.products, "list").mockResolvedValue([product]);
+  const current = vi.spyOn(api.cashSessions, "current");
+  const customers = vi.mocked(api.customerDebts.listCustomers).mockResolvedValue([customer]);
+  saveDraft(scope, {
+    commandId: "sale", ticketId: "ticket", cashSessionId: "shift", customerId: customer.id,
+    paymentMethod: "cash", payments, cashText: "", cashReceived: 0, changeDue: 0,
+    lines: pricing.addProductLine([], product),
+  }, undefined, true);
+  const scanner = renderHook(useScannerGuard);
+  const { client, container } = openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const failed = reason === "digit failure";
+  if (failed) failCashWrite(".accepted", "123");
+  const key = typeScan(field, failed ? "123456" : "000003");
+  const refresh = reason === "customer" || reason === "catalog" || reason === "shift";
+  if (refresh) {
+    const stalled = new Promise<never>(() => {});
+    if (reason === "customer") customers.mockReturnValueOnce(stalled);
+    if (reason === "catalog") productsList.mockReturnValueOnce(stalled);
+    if (reason === "shift") current.mockReturnValueOnce(stalled);
+    void client.invalidateQueries({ queryKey: [reason === "customer" ? "customers" : reason === "catalog" ? "products" : "session"] });
+    await waitFor(() => expect(field).toBeDisabled());
+    fireEvent.focusOut(field, { relatedTarget: null });
+  }
+  if (reason === "rollback failure") failCashWrite(".draft", "");
+  if (reason !== "before suffix") {
+    expect(key("Enter")).toBe(false);
+    expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
+  }
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  cleanup();
+  const reopened = openTill("en");
+  const input = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(input).toBeEnabled());
+  expect(input).toHaveValue("");
+  expect(reopened.container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(loadDraft(scope)).toMatchObject({ cashText: "", payments });
+  expectNoCashReturn("en");
+  if (reason === "before suffix") {
+    expect(loadDraft(scope)?.unconfirmedCashText).toBe("000003");
+    renderHook(useScannerGuard);
+    const rescan = typeScan(input, "000004");
+    expect(rescan("Enter")).toBe(false);
+    expect(loadDraft(scope)?.unconfirmedCashText).toBe("000003");
+    fireEvent.click(screen.getByText("No cash taken"));
+    expect(loadDraft(scope)?.unconfirmedCashText).toBeUndefined();
+    expect(unsettledTicket(scope)).toBe(false);
+  }
+  fireEvent.keyDown(window, { key: "F8" });
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each(["10", "100", "1.05"])("saves keyboard cash %s on manual confirmation and survives reopen", async text => {
+  restoreCash();
+  renderHook(useScannerGuard);
+  openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const key = typeScan(field, text);
+  expect(key("Tab")).toBe(true);
+  expect(loadDraft(scope)?.cashText).toBe(text);
+  cleanup();
+  openTill("en");
+  await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toHaveValue(text));
+});
+
+it.each(["Enter", "timeout", "F8"] as const)("keeps typed cash guarded until %s and confirms only the manual amount", async end => {
+  restoreCash();
+  renderHook(useScannerGuard);
+  const { container } = openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const key = typeScan(field, "20");
+  expect(readDraft(localStorage.getItem(acceptedKey(scope)))).toMatchObject({
+    cashText: "", priorCashText: "10.00", unconfirmedCashText: "20",
+  });
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  if (end === "F8") vi.mocked(api.orders.checkout).mockRejectedValueOnce(new Error("offline"));
+  if (end !== "timeout") key(end);
+  await waitFor(() => expect(loadDraft(scope)?.cashText).toBe("20"));
+  expect(loadDraft(scope)?.unconfirmedCashText).toBeUndefined();
+  expect(loadDraft(scope)?.priorCashText).toBeUndefined();
+  if (end === "F8") {
+    await waitFor(() => expect(api.orders.checkout).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.orders.checkout).mock.calls[0][0].payments).toMatchObject([{ method: "cash", tenderedAmount: 20 }]);
+  } else expect(container.querySelector(".pos-action-primary")).toBeEnabled();
+});
+
+it.each(["Enter", "timeout"] as const)("does not replace a peer's cash during scanner %s", async end => {
+  restoreCash();
+  renderHook(useScannerGuard);
+  const { container } = openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const key = typeScan(field, "000003");
+  const draft = loadDraft(scope)!;
+  saveDraft(scope, { ...draft, commandId: "peer", previousCommandId: draft.commandId, cashText: "25.00",
+    priorCashText: undefined, unconfirmedCashText: undefined }, draft.commandId);
+  if (end === "Enter") expect(key(end)).toBe(false);
+  else await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)); });
+  expect(loadDraft(scope)).toMatchObject({ commandId: "peer", cashText: "25.00" });
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each(["1.05", "000003"])("keeps immediate reload safe for keyboard input %s", async text => {
+  vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+  renderHook(useScannerGuard);
+  openTill("en");
+  fireEvent.click((await screen.findByText("Item 0")).closest("button")!);
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  typeScan(field, text);
+  expect(field).toHaveValue(text);
+  fireEvent(window, new Event("pagehide"));
+  expect(loadDraft(scope)?.cashText).toBe(text === "000003" ? "" : text);
+});
+
+it("never restores a decimal barcode prefix when writing the next character fails", async () => {
+  restoreCash();
+  renderHook(useScannerGuard);
+  openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  failCashWrite(".accepted", "12.50A");
+  const key = typeScan(field, "12.50A");
+  expect(field).toBeDisabled();
+  expect(key("Enter")).toBe(false);
+  cleanup();
+  const { container } = openTill("en");
+  await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
+  expect(loadDraft(scope)?.cashText).toBe("");
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
 });
 
 it.each(["short", "paste", "focus", "timeout", "slow", "backspace"] as const)("keeps the failed manual cash entry on %s interruption", async reason => {

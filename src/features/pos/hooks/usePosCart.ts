@@ -21,6 +21,7 @@ type CashWrite = {
   cashText: string;
   priorCashText?: string;
   scanRollback?: boolean;
+  unconfirmedCashText?: string;
 };
 
 function watchTender(notify: () => void) {
@@ -85,11 +86,14 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     if (otherPayment) void checkClosedTerminal(scope).catch(() => setStorageFailed(true));
   }, [scope, otherPayment]);
   const failedCash = failedEdit?.commandId === draft.commandId ? failedEdit : undefined;
-  // Scanned digits may still be on disk, but are never the previous tender.
+  // Until a keyboard burst is classified its raw text belongs only in the active input.
   const entry = failedCash?.scanRollback
     ? { ...draft, cashText: failedCash.cashText, priorCashText: failedCash.priorCashText }
     : draft;
   const { lines, orderDiscount, payments, cashText, priorCashText } = entry;
+  const [typingCash, setTypingCash] = useState(false);
+  const unconfirmedCash = draft.unconfirmedCashText !== undefined;
+  const typingCashText = typingCash && !failedCash ? draft.unconfirmedCashText : undefined;
   // A failed decision belongs to its original command. A cleanup error after
   // a committed replacement must never be retried against the new command.
   const storageFailed = draftFailed || tenderReadFailed || !!failedCash;
@@ -98,7 +102,8 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const currentEdit = useRef({ draft, failedCash });
   useLayoutEffect(() => { currentEdit.current = { draft, failedCash }; }, [draft, failedCash]);
   const isCurrent = () => currentEdit.current.draft === draft && currentEdit.current.failedCash === failedCash;
-  const cashLocked = () => !!failedCash || !!currentEdit.current.failedCash;
+  const cashLocked = () => unconfirmedCash || currentEdit.current.draft.unconfirmedCashText !== undefined
+    || !!failedCash || !!currentEdit.current.failedCash;
   // A customer chosen for one part follows that part. Only an explicit ticket
   // assignment (including a resumed hold) survives removing the last such part.
   const paymentCustomer = payments.find(p => p.customerId)?.customerId;
@@ -113,7 +118,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const changeDue = cashChangeDue(remainingDue, cashReceived);
   const paidCash = cashReceived > 0;
   // A legacy handback still locks edits even when its amount is unusable.
-  const locked = tenderReadFailed || !!failedCash || payments.length > 0 || !!priorCashText || (!paidCash && initial.paidVersion === draft.commandId);
+  const locked = unconfirmedCash || tenderReadFailed || !!failedCash || payments.length > 0 || !!priorCashText || (!paidCash && initial.paidVersion === draft.commandId);
   const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
   const snapshot: PosCartSnapshot = { ...entry, customerId, paymentMethod: "cash", cashReceived, changeDue };
   const policy = { enabled, ...accountLimits(customer.data) };
@@ -121,7 +126,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const issue = customerId && (!customer.isSuccess || customer.data?.id !== customerId)
     ? "customer" : accountIssue(payments, customerId, policy);
   const accountBlocked = checkingAccount || !!issue;
-  const canComplete = !priorCashText && draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && !accountBlocked
+  const canComplete = !unconfirmedCash && !priorCashText && draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && !accountBlocked
     && (!cashText || remainingDue > 0) && canCompleteCart(snapshot, !!sessionId, policy);
 
   useLayoutEffect(() => {
@@ -251,18 +256,28 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       return "storage" as const;
     }
   };
+  const keyPending = useRef(false);
   const interruptedEntry = failedCash?.kind === "entry" && !failedCash.scanRollback ? failedCash.cashText
-    : !failedCash && accountBlocked ? draft.cashText : undefined;
-  const rememberCashEntry = useScanRollback(draft, original => {
+    : !failedCash ? typingCashText ?? cashText : undefined;
+  const rememberKey = useScanRollback(draft, original => {
+    keyPending.current = false;
     // Cash keystrokes replace the command, but never the ticket, lines or split.
     if ((failedCash && interruptedEntry === undefined) || ticketIdentity(original) !== ticketIdentity(draft)
       || original.lines !== lines || original.payments !== payments) return;
-    const rollback: CashWrite = { kind: "entry", cashText: original.cashText, priorCashText: original.priorCashText, scanRollback: true };
-    // Reject the scan even if verification just locked the field. Keep only
-    // the original entry for Retry, which rechecks ownership before saving.
-    if (failedCash || accountBlocked) failedWrite(rollback);
-    else prepareCash(rollback)?.save();
+    const rollback: CashWrite = {
+      kind: "entry", scanRollback: true, cashText: original.cashText,
+      priorCashText: original.priorCashText, unconfirmedCashText: original.unconfirmedCashText,
+    };
+    // Retain only the pre-scan decision if admission or storage is unavailable.
+    if (failedCash || accountBlocked || !prepareCash(rollback)?.save()) failedWrite(rollback);
+  }, manual => {
+    keyPending.current = false;
+    if (typingCashText === undefined) return;
+    setTypingCash(false);
+    if (!manual || accountBlocked) return;
+    prepareCash({ kind: "entry", cashText: typingCashText, priorCashText: readMoney(typingCashText) ? undefined : priorCashText })?.save();
   }, interruptedEntry);
+  const rememberCashEntry = (key: KeyboardEvent) => { keyPending.current = rememberKey(key); };
   const addSplitPayment = (payment: PendingPayment, checkpoint = false, selected?: Customer | null) => {
     const recordingCard = payment.method === "card" && payment.terminalConfirmed && !checkpoint;
     if (accountBlocked && !recordingCard) return false;
@@ -293,7 +308,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   };
   // Capture the exact decision before reading storage or waiting for a lock.
   // Returning cash and keeping it are different decisions even for the same claim.
-  const prepareCash = (attempt: CashWrite) => {
+  const prepareCash = (attempt: CashWrite, typing = false) => {
     if (!isCurrent()) return;
     if (failedCash && (failedCash.kind !== attempt.kind || failedCash.cashText !== attempt.cashText
       || failedCash.claim !== attempt.claim)) return;
@@ -301,7 +316,13 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     const save = () => {
       if (!isCurrent() || !canEdit(attempt)) return false;
       const { cashText, priorCashText } = attempt;
-      const result = attempt.kind === "held" || persistPayment({ cashText, priorCashText });
+      // A crash or another tab can read this write before the scanner suffix.
+      // Keep the raw edit and any real previous tender outside payable cash.
+      const result = attempt.kind === "held" || persistPayment(typing
+        ? { cashText: "", cashReceived: 0, changeDue: 0, unconfirmedCashText: cashText,
+          priorCashText: draft.priorCashText ?? (paidCash ? draft.cashText : undefined) }
+        : { cashText, priorCashText, unconfirmedCashText: attempt.unconfirmedCashText });
+      if (result === true) setTypingCash(typing);
       if (result === "storage") fail();
       if (result === true && failedCash) setFailedEdit(undefined);
       return result === true;
@@ -313,7 +334,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     scope, ticketId: draft.ticketId, otherPayment, tenderReadFailed, lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
     changeDue, canComplete, stale, snapshot, enabled, customer, locked, paidCash, cashText, priorCashText, sessionChanged,
     accountBlocked, checkingAccount, accountIssue: issue,
-    failedCash,
+    failedCash, unconfirmedCash, typingCashText,
     retryCashEdit: () => {
       if (failedCash?.kind === "entry") prepareCash(failedCash)?.save();
     },
@@ -331,11 +352,15 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     applyLineDiscount: (key: string, value?: DiscountInput) => editLines(current => current.map(line =>
       line.key === key ? { ...line, discount: value } : line)),
     setCashReceived: (value: number | string) => {
+      const keyboard = keyPending.current;
+      keyPending.current = false;
       if (failedCash || (accountBlocked && value !== "")) return;
       // Publish this key before React compares the new draft with the other tabs.
       // A transient mismatch disables the field and drops the remaining keystrokes.
       const next = typeof value === "string" ? moneyText(value) : value.toFixed(2);
-      prepareCash({ kind: "entry", cashText: next, priorCashText: readMoney(next) ? undefined : priorCashText ?? (paidCash ? cashText : undefined) })?.save();
+      const amount = readMoney(next);
+      prepareCash({ kind: "entry", cashText: next, priorCashText: amount ? undefined : priorCashText ?? (paidCash ? cashText : undefined) },
+        keyboard)?.save();
     },
     // Explicit reconciliation can record money already held even when new cash is disabled.
     resolveCash: (amount: string) => (amount === "" || !!readMoney(amount))

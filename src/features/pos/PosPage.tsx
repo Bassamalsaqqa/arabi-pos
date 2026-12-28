@@ -198,7 +198,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const needsCorrection = !!discountIssue || changes.length > 0 || checkout.reviewPrice;
   const customerUnverified = !!cart.customerId && (!cart.customer.isSuccess || cart.customer.fetchStatus !== "idle");
   // Even a rollback to blank cash may have a scanned amount in storage.
-  const verifyCash = cart.paidCash || !!cart.priorCashText || !!cart.failedCash?.scanRollback;
+  const verifyCash = cart.unconfirmedCash || cart.paidCash || !!cart.priorCashText || !!cart.failedCash?.scanRollback;
   const waitingForVerification = !catalogVerified || claims.current.fetchStatus !== "idle" || (!claims.valid && !claims.ended)
     || (verifyCash && (customerUnverified || shift.fetchStatus !== "idle" || registers.fetchStatus !== "idle"));
   const reviewRequired = waitingForVerification || needsCorrection;
