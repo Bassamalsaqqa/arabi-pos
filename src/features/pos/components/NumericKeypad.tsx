@@ -65,7 +65,9 @@ export function NumericKeypad({
           <Calculator className="h-4 w-4" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-sm gap-2 p-3 sm:p-3 [@media(max-height:440px)]:grid-cols-[minmax(0,1fr)_auto] [@media(max-height:440px)]:p-2">
+      {/* A label-sized column can lose a fractional pixel in WebKit after rotation.
+          Scale Clear and Done with the text size instead of the font's glyph widths. */}
+      <DialogContent className="max-w-sm gap-2 p-3 sm:p-3 [@media(max-height:440px)]:grid-cols-[minmax(0,1fr)_4.5rem] [@media(max-height:440px)]:p-2">
         <div className="col-span-full flex min-h-10 flex-wrap items-center justify-between gap-x-2 pe-12">
           <DialogTitle className={error ? "sr-only" : "flex-1 text-base leading-tight"}>{t("pos.keypad.title")}</DialogTitle>
           {error && <p role="alert" className="flex-1 text-sm font-semibold leading-tight text-destructive">
@@ -96,10 +98,10 @@ export function NumericKeypad({
         </div>
 
         <div className="grid grid-cols-2 gap-2 [@media(max-height:440px)]:grid-cols-1">
-          <Button type="button" variant="outline" onClick={() => edit("")} className="text-base">
+          <Button type="button" variant="outline" onClick={() => edit("")} className="px-2">
             {t("pos.keypad.clear")}
           </Button>
-          <Button type="button" onClick={() => setOpen(false)} className="text-base">
+          <Button type="button" onClick={() => setOpen(false)} className="px-2">
             {t("pos.keypad.done")}
           </Button>
         </div>
