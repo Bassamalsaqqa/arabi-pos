@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { accessibilityFailures } from "./accessibility";
 import { base, shop, visit } from "./shop";
 import { pause } from "./till";
+import type { StockMovement } from "../src/types";
 
 async function prepare(page: Page, request: APIRequestContext, locale: "ar" | "en" = "en") {
   const { headers, session } = await shop(request);
@@ -17,6 +18,100 @@ async function prepare(page: Page, request: APIRequestContext, locale: "ar" | "e
   const open = (path: string) => visit(page, session.token, path, locale);
   return { headers, session, create, category, open, post };
 }
+
+async function sellAndCheckStock(page: Page, request: APIRequestContext, headers: Record<string, string>,
+  productId: string, total: number, balances: number[]) {
+  await page.locator("#cash-received").fill(total.toFixed(2));
+  const sale = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
+  await page.locator(".pos-action-primary").click();
+  const response = await sale;
+  expect(response.status()).toBe(201);
+  const { data: order, stock } = await response.json();
+  expect(order.total).toBe(total);
+  expect(stock).toMatchObject([{ productId, stockQty: balances.at(-1) }]);
+  const receiptTotal = page.locator("[data-receipt] dl > div").filter({ has: page.getByText(/^(Total|الإجمالي)$/) });
+  await expect(receiptTotal.locator("dd")).toContainText(total.toFixed(2));
+  const history = await request.get(base + "/products/" + productId + "/stock-movements", { headers });
+  const movements: StockMovement[] = (await history.json()).data;
+  expect(movements.filter(m => m.reason === "sale").reverse()).toMatchObject(balances.map((balanceAfter, i) => ({
+    referenceId: order.id, balanceAfter, delta: -order.items[i].quantity,
+  })));
+  return order;
+}
+
+test("an identical scan after a line discount stays full price on the restored ticket and receipt", async ({ page, request }) => {
+  const { open, create, headers } = await prepare(page, request);
+  const item = await create("Olive oil", { barcode: "00661", price: 8, stockQty: 2 });
+  await open("/pos");
+  const scan = async () => {
+    const input = page.locator(".till-products [data-barcode]");
+    await input.fill("00661");
+    await input.press("Enter");
+  };
+  await expect(page.getByRole("button", { name: /^Olive oil/ })).toBeVisible();
+  await scan();
+  const lines = page.locator(".till-lines article");
+  await lines.getByRole("button", { name: /^Discount Olive oil/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("#discount-type").click();
+  await page.getByRole("option", { name: "Percentage" }).click();
+  await dialog.locator("#controlled-discount-value").fill("50");
+  await dialog.getByRole("button", { name: "Apply discount" }).click();
+  await expect(dialog).toBeHidden();
+  await scan();
+  await expect(lines).toHaveCount(2);
+  await page.reload();
+  await expect(lines).toContainText(["4.00", "8.00"]);
+  await scan();
+  await expect(page.getByText("Out of stock", { exact: true }).first()).toBeVisible();
+  const order = await sellAndCheckStock(page, request, headers, item.id, 12, [1, 0]);
+  expect(order.items).toMatchObject([
+    { productId: item.id, quantity: 1, unitPrice: 8, lineDiscount: 4 },
+    { productId: item.id, quantity: 1, unitPrice: 8, lineDiscount: 0 },
+  ]);
+  const rows = page.locator("[data-receipt] tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("4.00");
+  await expect(rows.last()).not.toContainText("4.00");
+});
+
+test("Arabic measured edits share the stock limit and sell 125 g for 2.50 after reload", async ({ page, request }) => {
+  const { open, create, headers } = await prepare(page, request, "ar");
+  const item = await create("Cheese", { nameAr: "جبنة", unit: "kg", price: 20, stockQty: 0.25 });
+  await open("/pos");
+  const dialog = page.getByRole("dialog");
+  const lines = page.locator(".till-lines article");
+  const add = async (amount: string) => {
+    await page.getByRole("button", { name: /^جبنة/ }).click();
+    await dialog.getByRole("textbox").fill(amount);
+    await dialog.getByRole("button", { name: /إضافة للفاتورة/ }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await add("٠٫١٢٥");
+  await lines.getByRole("button", { name: /^خصم جبنة/ }).click();
+  await dialog.locator("#controlled-discount-value").fill("١");
+  await dialog.getByRole("button", { name: "تطبيق الخصم" }).click();
+  await expect(dialog).toBeHidden();
+  await add("٠٫١");
+  await expect(lines).toHaveCount(2);
+  await page.reload();
+  await lines.last().getByRole("button", { name: /تعديل الكمية.*100 غ/ }).click();
+  const qty = dialog.getByRole("textbox", { name: /الكمية.*كغ/ });
+  const save = dialog.getByRole("button", { name: "حفظ", exact: true });
+  await qty.fill("٠٫١٢٦");
+  await expect(save).toBeDisabled();
+  await expect(dialog.getByRole("alert")).toContainText("125 غ");
+  await qty.fill("٠٫١٢٥");
+  await expect(dialog).toContainText("2.50");
+  await save.click();
+  await lines.first().getByRole("button", { name: /^حذف جبنة/ }).click();
+  await page.reload();
+  await expect(lines).toHaveCount(1);
+  await expect(lines).toContainText("125 غ");
+  const order = await sellAndCheckStock(page, request, headers, item.id, 2.5, [0.125]);
+  expect(order.items).toMatchObject([{ productId: item.id, quantity: 0.125, unitPrice: 20, lineDiscount: 0, lineTotal: 2.5 }]);
+  await expect(page.locator("[data-receipt] tbody tr")).toContainText("125 غ");
+});
 
 test("the till sells 125 g from a 250 g balance and preserves the next scan", async ({ page, request }) => {
   const { open, create, headers } = await prepare(page, request, "ar");
