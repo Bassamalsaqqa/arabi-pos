@@ -130,6 +130,23 @@ test.describe("touch tender", () => {
         if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
           path: process.env.POS_EVIDENCE_DIR + `/correction-${browserName}-${locale}-${width}.png`,
         });
+        // No locator scrolling or swipe should be needed to discover the decision.
+        await expect(none).toBeInViewport({ ratio: 1 });
+        expect(await none.evaluate(button => {
+          const box = button.getBoundingClientRect();
+          return box.height >= 44 && box.width >= 44 &&
+            button.scrollHeight <= button.clientHeight + 1 && button.scrollWidth <= button.clientWidth + 1 &&
+            button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        })).toBe(true);
+        await tap(page, none);
+        const dialog = page.getByRole("alertdialog");
+        await expect(dialog).toContainText(due);
+        await expect(dialog.locator("bdi")).toContainText(["3.00", "10.00"]);
+        const cancel = dialog.getByRole("button", { name: ar ? "إلغاء" : "Cancel" });
+        await expect(cancel).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(none).toBeFocused();
+        await expect(amounts.locator("bdi")).toContainText(["3.00", "10.00"]);
         if (browserName === "chromium" && width === 360) {
           const panel = (await page.locator(".till-ticket").boundingBox())!;
           const point = (fraction: number) => [{ x: panel.x + panel.width / 2, y: panel.y + panel.height * fraction }];
@@ -142,21 +159,7 @@ test.describe("touch tender", () => {
             await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
           } finally { await touch.detach(); }
           await expect.poll(() => page.locator(".till-ticket").evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-        } else await none.evaluate(button => {
-          const panel = button.closest(".till-ticket")!;
-          const box = button.getBoundingClientRect();
-          const top = panel.getBoundingClientRect().top + panel.clientTop;
-          if (box.bottom > top + panel.clientHeight) panel.scrollBy(0, box.y - top + (box.height - panel.clientHeight) / 2);
-        });
-        await tap(page, none);
-        const dialog = page.getByRole("alertdialog");
-        await expect(dialog).toContainText(due);
-        await expect(dialog.locator("bdi")).toContainText(["3.00", "10.00"]);
-        const cancel = dialog.getByRole("button", { name: ar ? "إلغاء" : "Cancel" });
-        await expect(cancel).toBeFocused();
-        await page.keyboard.press("Escape");
-        await expect(none).toBeFocused();
-        await expect(amounts.locator("bdi")).toContainText(["3.00", "10.00"]);
+        }
         expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
       });
 

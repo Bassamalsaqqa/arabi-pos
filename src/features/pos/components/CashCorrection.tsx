@@ -40,14 +40,14 @@ export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, st
     setDecision("clear");
   }}>{noCash}</Button>;
   return <>
-    {!legacy && !retry && <div className="grid grid-cols-2 gap-2">
-      <p role="status" className="col-span-full font-medium">{check}</p>
-      {inlineEntry && <p>{ar ? "أدخل المبلغ الصحيح فوق." : "Enter the correct amount above."}</p>}
+    {!legacy && !retry && <div className={inlineEntry ? "grid gap-1" : "grid grid-cols-2 gap-2"}>
       {none}
       {!inlineEntry && <Button className="h-auto min-h-11 whitespace-normal" onClick={event => {
         trigger.current = event.currentTarget;
         setDecision("edit");
       }}>{correct}</Button>}
+      <p role="status" className="col-span-full font-medium">{check}</p>
+      {inlineEntry && <p>{ar ? "أدخل المبلغ الصحيح فوق." : "Enter the correct amount above."}</p>}
     </div>}
     <AlertDialog open={legacy || !!decision || retry} onOpenChange={open => {
       if (open || retry) return;
