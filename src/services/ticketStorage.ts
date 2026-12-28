@@ -2,7 +2,9 @@ import { runtimeConfig } from "@/config/env";
 import type { CreateHeldOrderInput } from "@/services/api/heldOrders";
 import type { CreateOrderInput } from "@/services/api/orders";
 import type { DiscountInput } from "@/types";
-import type { PosCartSnapshot } from "@/features/pos/types";
+import { cartTotal, cashChangeDue, cashRemaining, paymentTotal } from "@/features/pos/utils/cart";
+import { readMoney } from "@/utils/numbers";
+import type { CartLine, PendingPayment, PosCartSnapshot } from "@/features/pos/types";
 import { createClientId } from "@/utils/runtime";
 
 export type PendingCheckout = Omit<CreateOrderInput, "approvalToken" | "idempotencyKey"> & { idempotencyKey: string };
@@ -77,10 +79,54 @@ export function deviceId() {
   return id;
 }
 
+const optionalText = (value: unknown) => value == null || typeof value === "string";
+const validAmount = (value: unknown) => typeof value === "number" && Number.isSafeInteger(Math.round(value * 100));
+
+function validDiscount(discount?: DiscountInput) {
+  return discount == null || ((discount.type === "fixed" || discount.type === "percentage")
+    && validAmount(discount.value) && typeof discount.reasonCode === "string" && optionalText(discount.reasonNote));
+}
+
+const textList = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string");
+const validPaymentMethod = (value: string) => ["cash", "card", "debt", "store_credit"].includes(value);
+
+function validModifiers(modifiers: CartLine["modifiers"]) {
+  return Array.isArray(modifiers) && modifiers.every(option =>
+    typeof option?.name === "string" && optionalText(option.nameAr) && validAmount(option.priceDelta)
+    && typeof option.groupId === "string" && typeof option.optionId === "string");
+}
+
+function validPayment(part: PendingPayment) {
+  return validAmount(part?.amount) && validPaymentMethod(part.method) && optionalText(part.customerId)
+    && optionalText(part.terminalReference) && (part.terminalConfirmed == null || typeof part.terminalConfirmed === "boolean")
+    && (part.tenderedAmount == null || validAmount(part.tenderedAmount))
+    && (part.changeAmount == null || validAmount(part.changeAmount));
+}
+
+function validDraftLine(line: CartLine) {
+  const product = line?.product;
+  return typeof line?.key === "string" && Number.isFinite(line.quantity) && line.quantity > 0
+    && typeof product?.id === "string" && typeof product.storeId === "string" && typeof product.categoryId === "string"
+    && typeof product.name === "string" && optionalText(product.nameAr) && optionalText(product.sku) && optionalText(product.barcode)
+    && validAmount(product.price) && typeof product.active === "boolean" && textList(product.modifierGroupIds)
+    && (product.unit == null || ["piece", "box", "kg", "liter"].includes(product.unit))
+    && (line.scannedCodes == null || textList(line.scannedCodes)) && (line.chosenCodes == null || textList(line.chosenCodes))
+    && validModifiers(line.modifiers) && validDiscount(line.discount);
+}
+
 export function readDraft(raw: string | null): TicketDraft | null {
-  if (!raw) return null;
+  if (raw === null) return null;
   const draft: TicketDraft = JSON.parse(raw);
-  if (!Array.isArray(draft?.lines) || !draft.commandId || !Array.isArray(draft.payments)) throw new Error("Invalid saved draft");
+  if (typeof draft?.commandId !== "string" || !draft.commandId || typeof draft.cashText !== "string"
+    || ![draft.previousCommandId, draft.cashSessionId, draft.customerId, draft.note, draft.heldOrderId,
+      draft.heldClaimKey, draft.heldClaimId, draft.heldLabel].every(optionalText)
+    || !Array.isArray(draft.lines) || !draft.lines.length || !draft.lines.every(validDraftLine) || !validDiscount(draft.orderDiscount)
+    || !validPaymentMethod(draft.paymentMethod) || !validAmount(draft.cashReceived) || !validAmount(draft.changeDue)
+    || !Array.isArray(draft.payments) || !draft.payments.every(validPayment)
+    || (draft.pendingRemoval !== undefined && (!Number.isInteger(draft.pendingRemoval) || !draft.payments[draft.pendingRemoval]))
+    || (draft.terminal != null && (typeof draft.terminal.terminalConfirmed !== "boolean" || typeof draft.terminal.terminalReference !== "string"))) {
+    throw new Error("Invalid saved draft");
+  }
   return draft;
 }
 
@@ -96,13 +142,15 @@ export function loadDraft(scope: string) {
 
 export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: string) {
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
-  const frozen = localStorage.getItem(reviewKey(scope)) || localStorage.getItem(assignmentKey(scope)) || otherTerminal(scope);
-  if (frozen && (hasTender(draft) || previousAccepted)) {
+  const owns = accepted && [draft.commandId, draft.previousCommandId].includes(accepted.commandId);
+  // Restoring the cart must never rewrite or demote the evidence for a pending sale.
+  const frozen = localStorage.getItem(pendingKey(scope)) !== null || localStorage.getItem(reviewKey(scope))
+    || localStorage.getItem(assignmentKey(scope)) || otherTerminal(scope);
+  if (frozen && (hasTender(draft) || previousAccepted || owns)) {
     if (draft.commandId === accepted?.commandId && hasTender(draft)) return;
     throw new Error("Another tab is updating this ticket");
   }
   if (draft.lines.length && previousAccepted && previousAccepted !== accepted?.commandId) throw new Error("Payment changed in another tab");
-  const owns = accepted && [draft.commandId, draft.previousCommandId].includes(accepted.commandId);
   if (!draft.lines.length) {
     sessionStorage.removeItem(draftKey(scope));
     if (previousAccepted && accepted?.commandId === previousAccepted) localStorage.removeItem(acceptedKey(scope));
@@ -129,12 +177,31 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   }
 }
 
-const optionalText = (value: unknown) => value == null || typeof value === "string";
-const validAmount = (value: unknown) => typeof value === "number" && Number.isSafeInteger(Math.round(value * 100));
-
-function validDiscount(discount?: DiscountInput) {
-  return discount == null || ((discount.type === "fixed" || discount.type === "percentage")
-    && validAmount(discount.value) && typeof discount.reasonCode === "string" && optionalText(discount.reasonNote));
+// Split tenders are recorded in order. The final cash amount and change are
+// derived on the till, so use the typed cash instead of cached display totals.
+function matchesRecordedPayment(draft: TicketDraft, command: CreateOrderInput) {
+  if (draft.pendingRemoval !== undefined || (draft.cashSessionId != null && draft.cashSessionId !== command.cashSessionId)) return false;
+  const customer = draft.customerId ?? draft.payments.find(part => part.customerId)?.customerId;
+  if (customer !== (command.customerId ?? undefined)) return false;
+  const total = cartTotal(draft.lines, draft.orderDiscount);
+  const paid = paymentTotal(draft.payments);
+  if (!validAmount(total) || paid > total) return false;
+  const due = cashRemaining(total, paid);
+  const expected = [...draft.payments];
+  if (draft.cashText) {
+    const received = readMoney(draft.cashText);
+    if (!due || received == null || received < due) return false;
+    expected.push({ method: "cash", amount: due, tenderedAmount: received, changeAmount: cashChangeDue(due, received) });
+  } else if (due) {
+    if (draft.paymentMethod !== "card" || !draft.terminal?.terminalConfirmed) return false;
+    expected.push({ method: "card", amount: due, terminalConfirmed: true, terminalReference: draft.terminal.terminalReference.trim() || undefined });
+  }
+  return expected.length === command.payments.length && expected.every((part, index) => {
+    const saved = command.payments[index];
+    return part.method === saved?.method && part.amount === saved.amount && part.customerId === saved.customerId
+      && part.terminalConfirmed === saved.terminalConfirmed && part.terminalReference === saved.terminalReference
+      && part.tenderedAmount === saved.tenderedAmount && part.changeAmount === saved.changeAmount;
+  });
 }
 
 export function pendingCheckout(scope: string, cashierId?: string, registerId?: string | null): PendingCheckout | null {
@@ -149,28 +216,26 @@ export function pendingCheckout(scope: string, cashierId?: string, registerId?: 
     || !Array.isArray(command.payments) || !command.payments.length) {
     throw new Error("Invalid pending checkout");
   }
+  // The posting tab must be able to check its own draft in finishCheckout.
+  // A supervisor inspecting a different cashier's journal doesn't need it.
+  if (cashierId !== undefined) readDraft(sessionStorage.getItem(draftKey(scope)));
   // Some older checkouts have no accepted draft. When present it fixes the
   // original key and drawer. Never generate a replacement device ID on a read.
   const rawAccepted = localStorage.getItem(acceptedKey(scope));
   if (rawAccepted !== null) {
     const accepted = readDraft(rawAccepted);
     const device = localStorage.getItem(deviceKey);
-    if (!accepted || !device || typeof accepted.commandId !== "string"
+    if (!accepted || !device
       || command.idempotencyKey !== device + "." + accepted.commandId
-      || (accepted.cashSessionId != null && accepted.cashSessionId !== command.cashSessionId)) {
+      || !matchesRecordedPayment(accepted, command)) {
       throw new Error("Recorded payment identity changed");
     }
   }
   if (!validDiscount(command.orderDiscount) || command.items.some(item =>
     typeof item?.name !== "string" || !optionalText(item.nameAr) || !optionalText(item.sku) || !optionalText(item.barcode)
     || !Number.isFinite(item.quantity) || !validAmount(item.unitPrice) || (item.lineTotal != null && !validAmount(item.lineTotal))
-    || !validDiscount(item.discount) || !Array.isArray(item.modifiers) || item.modifiers.some(option =>
-      typeof option?.name !== "string" || !optionalText(option.nameAr) || !validAmount(option.priceDelta)
-      || typeof option.groupId !== "string" || typeof option.optionId !== "string"))) throw new Error("Invalid saved item");
-  if (command.payments.some(part => !validAmount(part?.amount) || !["cash", "card", "debt", "store_credit"].includes(part.method)
-    || !optionalText(part.terminalReference) || (part.terminalConfirmed != null && typeof part.terminalConfirmed !== "boolean")
-    || (part.tenderedAmount != null && !validAmount(part.tenderedAmount))
-    || (part.changeAmount != null && !validAmount(part.changeAmount)))) throw new Error("Invalid saved payment");
+    || !validDiscount(item.discount) || !validModifiers(item.modifiers))) throw new Error("Invalid saved item");
+  if (!command.payments.every(validPayment)) throw new Error("Invalid saved payment");
   return command;
 }
 
@@ -181,7 +246,9 @@ export function startCheckout(scope: string, input: CreateOrderInput): PendingCh
   if (input.idempotencyKey && completed(scope, input.idempotencyKey)) throw new Error("Checkout already completed");
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   if (accepted?.pendingRemoval !== undefined) throw new Error("Payment reversal needs review");
-  if (accepted && accepted.commandId !== input.idempotencyKey) throw new Error("Reconcile the recorded tender first");
+  if (accepted && (accepted.commandId !== input.idempotencyKey || !matchesRecordedPayment(accepted, input))) {
+    throw new Error("Reconcile the recorded tender first");
+  }
   const { approvalToken: _approval, idempotencyKey, ...command } = input;
   // Bind the retry to this browser and to a distinct checkout, even for identical baskets.
   const action = { ...command, idempotencyKey: deviceId() + "." + (idempotencyKey || createClientId()) };

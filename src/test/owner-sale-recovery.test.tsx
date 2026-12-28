@@ -4,11 +4,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
+import { usePosCart } from "@/features/pos/hooks/usePosCart";
 import { RecoveryDialog } from "@/features/pos/components/RecoveryDialog";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { orderBody } from "@/services/approvalOperation";
 import { ApiError } from "@/services/http";
-import { acceptedKey, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
+import { acceptedKey, draftKey, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
 
 const auth = vi.hoisted(() => ({ restricted: false, register: undefined as { id: string } | undefined }));
 const calls = vi.hoisted(() => ({
@@ -39,7 +40,9 @@ const rejected = (key: string) => new ApiError(422, "validation", "Rejected", { 
 const journal = () => [acceptedKey(scope), pendingKey(scope)].map(key => localStorage.getItem(key));
 
 function Recovery({ approvalRequired }: { approvalRequired: boolean }) {
-  const checkout = usePosCheckout(ticketScope("shop", "cashier", auth.register?.id), "cashier", "drawer", calls.completed, calls.reconciled, approvalRequired);
+  const till = ticketScope("shop", "cashier", auth.register?.id);
+  usePosCart(till, "drawer");
+  const checkout = usePosCheckout(till, "cashier", "drawer", calls.completed, calls.reconciled, approvalRequired);
   return <RecoveryDialog checkout={checkout} />;
 }
 
@@ -59,7 +62,8 @@ beforeEach(() => {
   calls.listPinUsers.mockResolvedValue([]);
   calls.resumeSaleReview.mockResolvedValue({ state: "approved", review });
   calls.refresh.mockResolvedValue(undefined);
-  saveDraft(scope, draft);
+  // The cart stores typed cash and calculates the received amount and change at checkout.
+  saveDraft(scope, { ...draft, cashReceived: 0, changeDue: 0 });
   startCheckout(scope, { ...buildPosOrderInput(draft, "cashier", "drawer", draft.commandId), expectedRegisterId: null });
 });
 afterEach(() => {
@@ -70,12 +74,11 @@ afterEach(() => {
 });
 
 it("shows the saved split payment before ordinary retry, including cash received, change and card reference", async () => {
-  const command = pendingCheckout(scope)!;
-  command.payments = [
-    { method: "card", amount: 3, terminalConfirmed: true, terminalReference: "004-TERM-83" },
-    { method: "cash", amount: 5, tenderedAmount: 9, changeAmount: 4 },
-  ];
-  localStorage.setItem(pendingKey(scope), JSON.stringify(command));
+  const split: TicketDraft = { ...draft, cashText: "9", cashReceived: 0, changeDue: 0,
+    payments: [{ method: "card", amount: 3, terminalConfirmed: true, terminalReference: "004-TERM-83" }] };
+  localStorage.clear();
+  saveDraft(scope, split);
+  startCheckout(scope, buildPosOrderInput({ ...split, cashReceived: 9, changeDue: 4 }, "cashier", "drawer", split.commandId));
   const saved = journal();
   openTill(false);
   await screen.findByText("pos.pendingRetry");
@@ -170,17 +173,52 @@ it("discards a missing-receipt result if the accepted identity changed while loo
   expect(calls.recoverCheckout).toHaveBeenCalledTimes(1);
 });
 
-it("does not submit a different payment under the last lookup's key", async () => {
+it.each(["accepted", "tab"])("keeps an unreadable %s modifier out of cart totals and preserves the journal on reload", async source => {
+  const original = journal();
+  const broken = JSON.stringify({ ...draft, lines: [{ ...draft.lines[0], modifiers: [null] }] });
+  if (source === "accepted") localStorage.setItem(acceptedKey(scope), broken);
+  else sessionStorage.setItem(draftKey(scope), broken);
+  const saved = journal();
   openTill(false);
+  expect(screen.getByText("pos.unreadableNote")).toBeVisible();
+  fireEvent.click(screen.getByText("pos.retryRead"));
+  expect(screen.getByRole("alert")).toHaveTextContent("pos.readFailed");
+  expect(calls.recoverCheckout).not.toHaveBeenCalled();
+  expect(calls.checkout).not.toHaveBeenCalled();
+  expect(journal()).toEqual(saved);
+  if (source === "accepted") localStorage.setItem(acceptedKey(scope), original[0]!);
+  else {
+    expect(sessionStorage.getItem(draftKey(scope))).toBe(broken);
+    sessionStorage.removeItem(draftKey(scope));
+  }
+  fireEvent.click(screen.getByText("pos.retryRead"));
+  await screen.findByText("pos.pendingRetry");
+  expect(journal()).toEqual(original);
+});
+
+it("blocks altered cash across repeated retries and reload until the original payment is restored", async () => {
+  const original = journal();
+  const first = openTill(false);
   const retry = await screen.findByText("pos.pendingRetry");
   const command = pendingCheckout(scope)!;
   Object.assign(command.payments[0], { tenderedAmount: 20, changeAmount: 12 });
   localStorage.setItem(pendingKey(scope), JSON.stringify(command));
   const saved = journal();
   fireEvent.click(retry);
-  await waitFor(() => expect(calls.recoverCheckout).toHaveBeenCalledTimes(2));
+  fireEvent.click(await screen.findByText("pos.retryRead"));
+  expect(screen.queryByText("pos.pendingRetry")).toBeNull();
+  first.unmount();
+  openTill(false);
+  fireEvent.click(screen.getByText("pos.retryRead"));
+  expect(screen.getByRole("alert")).toHaveTextContent("pos.readFailed");
+  expect(calls.recoverCheckout).toHaveBeenCalledTimes(1);
   expect(calls.checkout).not.toHaveBeenCalled();
   expect(journal()).toEqual(saved);
+  localStorage.setItem(pendingKey(scope), original[1]!);
+  fireEvent.click(screen.getByText("pos.retryRead"));
+  await screen.findByText("pos.pendingRetry");
+  expect(calls.recoverCheckout).toHaveBeenCalledTimes(2);
+  expect(calls.checkout).not.toHaveBeenCalled();
 });
 
 it.each([false, true])("hides another register's terminal reference before lookup (restricted %s)", restricted => {
@@ -370,8 +408,6 @@ async function confirmWithManager() {
 }
 
 it("offers a newly available manager only for the original unposted sale and requires fresh verification", async () => {
-  // As saved by usePosCart, the typed text is durable while change is derived on render.
-  saveDraft(scope, { ...draft, cashReceived: 0, changeDue: 0 });
   const original = pendingCheckout(scope)!;
   const operation = { path: "orders", idempotencyKey: original.idempotencyKey, body: orderBody(original) };
   const saved = journal();
@@ -456,7 +492,7 @@ it.each(["drawer", "register", "device", "tender", "unconfirmed card", "missing 
     calls.resumeSaleReview.mockResolvedValue({ state: "unavailable" });
     calls.listPinUsers.mockResolvedValue([manager]);
     openTill();
-    if (change === "device" || change === "drawer" || change === "register") {
+    if (change === "device" || change === "drawer" || change === "register" || change === "tender") {
       expect(screen.getByText("pos.unreadableNote")).toBeVisible();
       expect(calls.recoverCheckout).not.toHaveBeenCalled();
     } else await screen.findByText("access.reviewUnavailable");
@@ -484,7 +520,7 @@ it.each(["different supervisor", "changed identity", "closed drawer", "different
     if (change === "changed cash") localStorage.setItem(acceptedKey(scope), JSON.stringify({ ...draft, cashText: "12" }));
     const saved = journal();
     fireEvent.click(record);
-    await screen.findByText("pos.checkResult");
+    await screen.findByText(change === "changed cash" ? "pos.unreadableNote" : "pos.checkResult");
     expect(screen.queryByLabelText("staff.pin")).toBeNull();
     expect(screen.queryByText("pos.pendingRetry")).toBeNull();
     expect(calls.settle).not.toHaveBeenCalled();

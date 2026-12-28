@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
-  completionKey, draftKey, finishHold, holdKey, prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, saveDraft, startCheckout, ticketScope, unsettledTicket,
+  acceptedKey, completionKey, draftKey, finishHold, holdKey, prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, unsettledTicket,
   type TicketDraft,
 } from "@/services/ticketStorage";
 
@@ -20,6 +20,54 @@ const input = buildPosOrderInput(draft, "cashier", "morning", draft.commandId);
 
 describe("register checkout journal", () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
+
+  it.each([
+    { lines: [null] },
+    { lines: [{ ...draft.lines[0], product: null }] },
+    { lines: [{ ...draft.lines[0], modifiers: [null] }] },
+    { lines: [{ ...draft.lines[0], scannedCodes: [{}] }] },
+    { lines: [{ ...draft.lines[0], discount: { type: "percentage", value: 1e308, reasonCode: "staff" } }] },
+    { payments: [null] },
+    { payments: [{ method: "card", amount: 1, terminalReference: {} }] },
+    { terminal: { terminalConfirmed: true, terminalReference: [] } },
+    { cashText: {} },
+    { pendingRemoval: 0 },
+  ])("rejects an unsafe tab draft without clearing it %j", fields => {
+    const saved = JSON.stringify({ ...draft, cashText: "", ...fields });
+    sessionStorage.setItem(draftKey(scope), saved);
+    expect(() => loadDraft(scope)).toThrow("Invalid saved draft");
+    expect(sessionStorage.getItem(draftKey(scope))).toBe(saved);
+  });
+
+  it("checks typed cash and the drawer before first posting, including older drafts without a drawer or unit", () => {
+    saveDraft(scope, { ...draft, cashReceived: 0, changeDue: 0 });
+    const saved = localStorage.getItem(acceptedKey(scope));
+    expect(() => startCheckout(scope, { ...input, cashSessionId: "another" })).toThrow();
+    expect(() => startCheckout(scope, { ...input, payments: [{ method: "cash", amount: 1, tenderedAmount: 2, changeAmount: 1 }] })).toThrow();
+    expect(localStorage.getItem(pendingKey(scope))).toBeNull();
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+    const older = { ...draft, cashSessionId: undefined,
+      lines: [{ ...draft.lines[0], product: { ...draft.lines[0].product, unit: undefined } }] };
+    saveDraft(scope, older);
+    const command = startCheckout(scope, buildPosOrderInput(older, "cashier", "morning", older.commandId));
+    expect(pendingCheckout(scope)).toEqual(JSON.parse(JSON.stringify(command)));
+  });
+
+  it.each([
+    { terminalReference: "other" }, { terminalConfirmed: false }, { method: "cash" as const }, { amount: 0.4 }, { customerId: "different" },
+  ])("rejects changed split payment details before posting and on reload %j", fields => {
+    const card = { method: "card" as const, amount: 0.5, terminalReference: "original", terminalConfirmed: true };
+    const split = { ...draft, payments: [card], cashText: "0.55", cashReceived: 0.55 };
+    saveDraft(scope, split);
+    const command = buildPosOrderInput(split, "cashier", "morning", draft.commandId);
+    const altered = [{ ...card, ...fields }, command.payments[1]];
+    expect(() => startCheckout(scope, { ...command, payments: altered })).toThrow();
+    const pending = startCheckout(scope, command);
+    const saved = JSON.stringify({ ...pending, payments: altered });
+    localStorage.setItem(pendingKey(scope), saved);
+    expect(() => pendingCheckout(scope)).toThrow();
+    expect(localStorage.getItem(pendingKey(scope))).toBe(saved);
+  });
 
   it("only assigns a counter ticket with the confirmed register, preserving cash and its original command", () => {
     const from = ticketScope("store", "cashier");
@@ -148,8 +196,9 @@ describe("register checkout journal", () => {
 
   it("keeps accepted tender through a closed tab and a validation rejection", () => {
     const payment = { method: "card" as const, amount: 0.50, terminalConfirmed: true };
-    saveDraft(scope, { ...draft, payments: [payment] });
-    const pending = startCheckout(scope, input);
+    const split = { ...draft, payments: [payment], changeDue: 0.55 };
+    saveDraft(scope, split);
+    const pending = startCheckout(scope, buildPosOrderInput(split, "cashier", "morning", split.commandId));
     sessionStorage.clear();
     finishCheckout(scope, pending.idempotencyKey, false);
     expect(loadDraft(scope)?.payments).toEqual([payment]);
