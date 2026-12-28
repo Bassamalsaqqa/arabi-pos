@@ -132,8 +132,9 @@ test.describe("touch tender", () => {
         });
         await none.evaluate(button => {
           const panel = button.closest(".till-ticket")!;
-          const bottom = button.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom;
-          if (bottom > 0) panel.scrollBy(0, Math.ceil(bottom));
+          const box = button.getBoundingClientRect();
+          const top = panel.getBoundingClientRect().top + panel.clientTop;
+          if (box.bottom > top + panel.clientHeight) panel.scrollBy(0, box.y - top + (box.height - panel.clientHeight) / 2);
         });
         await tap(page, none);
         const dialog = page.getByRole("alertdialog");
