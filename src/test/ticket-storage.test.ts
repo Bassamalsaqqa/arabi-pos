@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
   acceptedKey, cashReturnKey, completionKey, deviceId, draftKey, finishHold, holdKey, prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, unsettledTicket,
-  type TicketDraft,
+  openTicketKey, retireCheckout, ticketClosed, type TicketDraft,
 } from "@/services/ticketStorage";
 
 const scope = ticketScope("store", "cashier", "one");
@@ -321,6 +321,35 @@ describe("register checkout journal", () => {
     expect(loadDraft(scope)).toMatchObject({ commandId: "first", cashText: "1.05" });
     expect(unsettledTicket(scope)).toBe(true);
     expect(() => saveDraft(scope, { ...draft, commandId: "other" })).toThrow();
+  });
+
+  it.each(["accepted", "pending"])("can resume cleanup of a corrected receipt after interruption before removing %s", step => {
+    const ticketId = "basket";
+    saveDraft(scope, { ...draft, ticketId }, undefined, true);
+    const original = startCheckout(scope, input, ticketId);
+    retireCheckout(scope, original);
+    const corrected = startCheckout(scope, input, ticketId);
+    const { idempotencyKey } = corrected;
+    expect(idempotencyKey).not.toBe(original.idempotencyKey);
+    const remove = Storage.prototype.removeItem;
+    const interrupted = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+      if (key === scope + "." + step) throw new Error("Tab closed");
+      remove.call(this, key);
+    });
+    try {
+      expect(() => finishCheckout(scope, idempotencyKey, true, corrected)).toThrow("Tab closed");
+    } finally { interrupted.mockRestore(); }
+    expect(localStorage.getItem(acceptedKey(scope)) !== null).toBe(step === "accepted");
+    expect(pendingCheckout(scope, "cashier")).toEqual(corrected);
+    sessionStorage.clear();
+    expect(ticketClosed(scope, ticketId)).toBe(true);
+    expect(pendingCheckout(scope, "cashier")).toEqual(corrected);
+    expect(deviceTickets("store")[0].identity.key).toBe(idempotencyKey);
+    expect(loadDraft(scope)).toBeNull();
+    expect(finishCheckout(scope, idempotencyKey, true, corrected)).toEqual({ original: false, clear: true });
+    expect(unsettledTicket(scope)).toBe(false);
+    expect(localStorage.getItem(openTicketKey(scope, ticketId))).toBeNull();
+    expect(() => saveDraft(scope, { ...draft, ticketId })).toThrow();
   });
 
   it("grants one original receipt and refuses to reopen a resolved command", () => {

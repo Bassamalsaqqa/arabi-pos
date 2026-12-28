@@ -255,6 +255,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             Route::post('/orders/refunds/quote', [OrderController::class, 'quote']);
             Route::post('/orders/refunds', [OrderController::class, 'refund']);
             Route::get('/orders/checkout-result', [OrderController::class, 'checkoutResult']);
+            Route::post('/orders/checkout-result', [OrderController::class, 'checkoutResult']);
             Route::get('/orders/{orderId}', [OrderController::class, 'show']);
             Route::get('/orders/{orderId}/refunded-by-item', [OrderController::class, 'refundedByItem']);
             Route::post('/orders/{orderId}/void', [OrderController::class, 'void']);

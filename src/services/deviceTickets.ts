@@ -2,7 +2,7 @@ import { savedMovement } from "./drawerMovement";
 import { branchTenders, finishTender, readTender, type TenderPart } from "./savedTender";
 import type { TicketIdentity } from "@/types";
 import {
-  acceptedKey, assignmentKey, branchTickets, closeTicket, completionKey, deviceId, finishHold, holdKey, pendingCheckout, pendingHold,
+  acceptedKey, assignmentKey, branchTickets, closeAcceptedTicket, completionKey, deviceId, finishHold, holdKey, pendingCheckout, pendingHold,
   pendingKey, readDraft, reviewKey, saleId, ticketScope, terminalKey,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
@@ -53,7 +53,7 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
       if (hold) finishHold(scope, key);
       else {
         localStorage.setItem(completionKey(scope), key);
-        closeTicket(scope, draft);
+        if (draft) closeAcceptedTicket(scope, draft);
       }
       keys.forEach((item, index) => {
         if (original[index] && localStorage.getItem(item) === original[index]) localStorage.removeItem(item);

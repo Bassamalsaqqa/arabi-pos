@@ -25,7 +25,7 @@ For stale tabs, carry forward missing immutable hashed files from each site’s 
 
 For compatible static-only changes, take a [pre-release backup](DISASTER_RECOVERY.md), swap only affected roots and run [public acceptance](#public-acceptance) without Laravel downtime. For API or schema changes, staff a maintenance window.
 
-This candidate requires a coordinated API and POS release. Install Laravel before the POS and reload every till before resuming trade. Old tabs can misinterpret an ordinary rejection. [Saved checkout recovery](API_CONTRACT.md#retries-and-interrupted-trade) uses the existing audit index. The only schema change is for discounted costs.
+This candidate requires a coordinated API and POS release. Install Laravel before the POS and reload every till before resuming trade. Old tabs can misinterpret an ordinary rejection. New tills keep a saved sale pending if the API cannot provide matching rejection proof or verify a receipt through `POST /orders/checkout-result`. [Saved checkout recovery](API_CONTRACT.md#retries-and-interrupted-trade) uses the existing audit index. The only schema change is for discounted costs.
 
 1. Pause writers. Before refreshing any till, follow [shift recovery](NEXT_SESSION.md#protect-an-interrupted-shift). Older tabs hold baskets and keys in memory. Match sales, returns, supplier payments and holds on another device. Finish approvals. Save verified unpaid lines once, including resumed baskets. Leave unresolved tabs open and stop on uncertainty.
 2. Run `php artisan down --retry=60` in the active backend. Confirm API maintenance on both origins even if shells load. Drain writes. Privately snapshot the revision, migration names, branch access, currency, timezone, open registers and drawers, holds, receipt sequences, cash, balances, stock and business totals. Record existing unit costs and transfer flags by row ID for step 5. Keep sessions open.
@@ -55,7 +55,7 @@ This candidate requires a coordinated API and POS release. Install Laravel befor
 
 Stop writers. Preserve failed trees, logs and database state. Apply these limits to every restore and rollback, including drills and static swaps.
 
-- Retain every `checkout.rejected` record in `business_audit_logs` and the unique `one_resolution_per_ticket` index on `(store_id, reconciled_ticket)` indefinitely. Require a compatible API that blocks delayed originals store-wide and a till that requires matching rejection proof before releasing a saved retry for correction.
+- Retain every `checkout.rejected` record in `business_audit_logs` and the unique `one_resolution_per_ticket` index on `(store_id, reconciled_ticket)` indefinitely. Keep the store-wide rejection check in `CheckoutService`. The till must verify recovered receipts, require matching rejection proof before releasing a saved sale for correction and preserve the replacement key through interrupted cleanup.
 - Once either cost basis column contains a value on any of the four tables, the migration refuses rollback. After exact costs are written, never downgrade to a schema or application that loses or ignores them.
 
 If either guarantee cannot be met, **keep writes paused and repair forward**. Otherwise use the applicable path below.

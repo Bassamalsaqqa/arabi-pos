@@ -71,6 +71,7 @@ export function ticketClosed(scope: string, id?: string) {
   const state = localStorage.getItem(openTicketKey(scope, id));
   // Copies made before the upgrade have no open key. Remember their retirement
   // explicitly so that a late copy cannot recreate it.
+  if (state?.startsWith("closed.")) return true;
   return id.startsWith("legacy.") ? state === "closed" : state !== "open" && !state?.startsWith("retry.");
 }
 
@@ -100,10 +101,25 @@ export function closeTicket(scope: string, draft: Basket | null) {
   else localStorage.removeItem(key);
 }
 
+// Block old copies first. A replacement key must stay readable until the
+// accepted journal is gone, even if the tab closes after any storage write.
+export function closeAcceptedTicket(scope: string, draft: TicketDraft) {
+  const key = openTicketKey(scope, ticketIdentity(draft));
+  const state = localStorage.getItem(key);
+  if (state?.startsWith("retry.")) {
+    retirePredecessor(scope, draft);
+    localStorage.setItem(key, "closed." + state);
+  } else if (!state?.startsWith("closed.retry.")) {
+    closeTicket(scope, draft);
+  }
+  localStorage.removeItem(acceptedKey(scope));
+  if (state?.startsWith("retry.") || state?.startsWith("closed.retry.")) closeTicket(scope, draft);
+}
+
 // Pending sales from older clients retain their original command-based key.
 export function saleId(scope: string, draft: TicketDraft) {
   const ticket = ticketIdentity(draft);
-  const state = localStorage.getItem(openTicketKey(scope, ticket));
+  const state = localStorage.getItem(openTicketKey(scope, ticket))?.replace(/^closed\./, "");
   if (!state?.startsWith("retry.")) return ticket.replace(/^legacy\./, "");
   const match = /^retry\.([a-zA-Z0-9-]+)\.(.+)$/.exec(state);
   if (!match) throw new Error("Invalid checkout identity");
@@ -421,11 +437,10 @@ export function finishCheckout(scope: string, key: string, posted: boolean, expe
   if (posted) {
     // Publish before clearing. The posting tab may have lost the response while a peer recovered it.
     if (original) localStorage.setItem(completionKey(scope), key);
-    if (acceptedMatches) closeTicket(scope, accepted);
+    if (acceptedMatches && accepted) closeAcceptedTicket(scope, accepted);
     else if (ownMatches) closeTicket(scope, ownDraft);
     if (pending?.heldOrderId && pending.idempotencyKey === key) sessionStorage.removeItem(scope + ".claim." + pending.heldOrderId);
     if (ownMatches) sessionStorage.removeItem(draftKey(scope));
-    if (acceptedMatches) localStorage.removeItem(acceptedKey(scope));
   }
   if (pending?.idempotencyKey === key) localStorage.removeItem(pendingKey(scope));
   return { clear: ownDraft ? ownMatches : !accepted || acceptedMatches, original };
@@ -450,8 +465,7 @@ export function clearReviewedCash(scope: string, key: string) {
   const own = readDraft(sessionStorage.getItem(draftKey(scope)));
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   localStorage.setItem(completionKey(scope), key);
-  closeTicket(scope, accepted);
-  localStorage.removeItem(acceptedKey(scope));
+  if (accepted) closeAcceptedTicket(scope, accepted);
   localStorage.removeItem(reviewKey(scope));
   return !own || sameTicket(own, accepted);
 }
@@ -528,16 +542,19 @@ export function finishAssignment(storeId: string, userId: string, registerId: st
     if (source) {
       const draft = moveCandidate(from, to, commandId);
       const ticket = ticketIdentity(draft);
-      const state = localStorage.getItem(openTicketKey(from, ticket));
+      // Resuming after a failed source cleanup must keep the same replacement.
+      const state = localStorage.getItem(openTicketKey(from, ticket))?.replace(/^closed\./, "");
       const protectedTender = saveDraft(to, draft, undefined, true);
       if (state?.startsWith("retry.")) localStorage.setItem(openTicketKey(to, ticket), state);
       if (draft.heldOrderId && draft.heldClaimKey && !protectedTender) {
         sessionStorage.setItem(to + ".claim." + draft.heldOrderId, draft.heldClaimKey);
         sessionStorage.removeItem(from + ".claim." + draft.heldOrderId);
       }
-      closeTicket(from, draft);
-      if (protectedTender) localStorage.removeItem(acceptedKey(from));
-      else sessionStorage.removeItem(draftKey(from));
+      if (protectedTender) closeAcceptedTicket(from, draft);
+      else {
+        closeTicket(from, draft);
+        sessionStorage.removeItem(draftKey(from));
+      }
     }
     storage.removeItem(key);
   }

@@ -61,7 +61,7 @@ class OrderController extends Controller
         return response()->json(['data' => $data])->header('Cache-Control', 'private, no-store');
     }
 
-    public function checkoutResult(Request $request, Store $store): JsonResponse
+    public function checkoutResult(Request $request, Store $store, CheckoutService $checkout): JsonResponse
     {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $data = $request->validate(['cashSessionId' => ['required', 'string']]);
@@ -74,7 +74,31 @@ class OrderController extends Controller
                 && $order->register_id === $request->user()->currentAccessToken()?->register_id, 403);
         }
 
+        if ($request->isMethod('POST')) {
+            // Verification must never post a missing sale or reprice a historical one.
+            abort_unless($order, 404);
+            $checkout->assertReplay($order, $store, $request->user(), $this->checkoutInput($request));
+
+            return response()->json(['data' => ['matchedOrderId' => $order->id]])->header('Cache-Control', 'private, no-store');
+        }
+
         return $this->checkoutResponse($request, $store, $order);
+    }
+
+    private function checkoutInput(Request $request): array
+    {
+        return $request->validate([
+            ...TicketInput::rules($request),
+            'cashSessionId' => ['required', 'string'],
+            'heldOrderId' => ['nullable', 'string'],
+            'heldClaimKey' => ['nullable', 'string', 'max:100'],
+            'payments' => ['required', 'array', 'min:1', 'max:10'],
+            'payments.*.terminalConfirmed' => ['sometimes', 'boolean'],
+            'payments.*.terminalReference' => ['nullable', 'string', 'max:80'],
+            'payments.*.method' => ['required', Rule::in(['cash', 'card', 'debt', 'store_credit'])],
+            'payments.*.amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
+            'payments.*.changeAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
+        ]);
     }
 
     public function store(
@@ -87,18 +111,7 @@ class OrderController extends Controller
         $idempotencyKey = TicketInput::key($request);
         $recovery = $request->header('X-Checkout-Recovery');
         abort_if($recovery !== null && $recovery !== $store->id.'/'.$request->user()->id, 403);
-        $data = $request->validate([
-            ...TicketInput::rules($request),
-            'cashSessionId' => ['required', 'string'],
-            'heldOrderId' => ['nullable', 'string'],
-            'heldClaimKey' => ['nullable', 'string', 'max:100'],
-            'payments' => ['required', 'array', 'min:1', 'max:10'],
-            'payments.*.terminalConfirmed' => ['sometimes', 'boolean'],
-            'payments.*.terminalReference' => ['nullable', 'string', 'max:80'],
-            'payments.*.method' => ['required', Rule::in(['cash', 'card', 'debt', 'store_credit'])],
-            'payments.*.amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
-            'payments.*.changeAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
-        ]);
+        $data = $this->checkoutInput($request);
         try {
             [$order, $created, $stock] = $checkout->complete(
                 $store, $request->user(), $data, $idempotencyKey,

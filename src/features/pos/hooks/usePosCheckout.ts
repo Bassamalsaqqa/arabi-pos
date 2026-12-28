@@ -26,11 +26,13 @@ function receivedMoney(command: PendingCheckout) {
 
 // A lookup by key alone must never clear a different tender after a conflict.
 // Receipt rows may be returned out of order. Compare each part, including duplicates.
-function matchesTender(saved: PendingCheckout, posted: Order) {
+function matchesReceipt(saved: PendingCheckout, posted: Order) {
   const parts = (payments: PendingCheckout["payments"]) => payments.map(part => JSON.stringify([
     part.method, part.amount, part.tenderedAmount, part.changeAmount ?? 0, part.terminalReference?.trim() || null,
   ])).sort();
+  const lines = (items: PendingCheckout["items"]) => items.map(item => JSON.stringify([item.productId, item.quantity])).sort();
   return Array.isArray(posted.payments) && (saved.customerId ?? null) === (posted.customerId ?? null)
+    && JSON.stringify(lines(saved.items)) === JSON.stringify(lines(posted.items))
     && JSON.stringify(parts(saved.payments)) === JSON.stringify(parts(posted.payments));
 }
 
@@ -122,7 +124,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     // A peer may already have recovered this ticket while our POST was delayed.
     // A supervisor settlement also hands us a receipt without live quantities.
     if (!original || !stock) {
-      const current = await api.orders.recoverCheckout(command.idempotencyKey, command.cashSessionId).catch(() => null);
+      const current = await api.orders.recoverCheckout(command.idempotencyKey, command.cashSessionId, command).catch(() => null);
       stock = current?.data?.id === order.id ? current.stock : undefined;
     }
     const balances = new Map<string, CheckoutStock>(stock?.map(row => [row.productId, row]));
@@ -154,7 +156,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const settle = useCallback(async (saved: PendingCheckout, posted: Order, stock?: CheckoutStock[]) => {
     const expectedRegister = saved.expectedRegisterId === undefined ? registerId ?? null : saved.expectedRegisterId;
     if (!posted?.id || !posted.receiptNumber || !posted.items?.length || posted.storeId !== storeId
-      || saved.cashSessionId !== posted.cashSessionId || !matchesTender(saved, posted)
+      || saved.cashSessionId !== posted.cashSessionId || !matchesReceipt(saved, posted)
       || saved.cashierId !== posted.cashierId || (runtimeConfig.apiMode === "remote" && expectedRegister !== (posted.registerId ?? null))) {
       throw new Error("Check the original ticket");
     }
@@ -162,7 +164,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }, [finish, storeId, registerId]);
 
   const send = async (command: PendingCheckout, approvalToken?: string, decision?: PaymentReview) => {
-    const recovering = !!pending && receivedMoney(command) && runtimeConfig.apiMode === "remote";
+    const recovering = !!pending && runtimeConfig.apiMode === "remote";
     try {
       if (decision) {
         const posted = await api.staffAccess.settleReviewed(saleOperation(command), decision);
@@ -252,7 +254,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     const key = mode + "." + command.idempotencyKey;
     checked.current = key;
     try {
-      const { data, stock } = await api.orders.recoverCheckout(command.idempotencyKey, command.cashSessionId);
+      const { data, stock } = await api.orders.recoverCheckout(command.idempotencyKey, command.cashSessionId, command);
       if (data !== null) {
         await settle(command, data, stock);
         return;
@@ -284,7 +286,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
 
   async function verifySupervisor(person: PinUser) {
     if (!pending || !storeId || verifying.current !== pending) throw new Error("Sale changed");
-    const { data, stock } = await api.orders.recoverCheckout(pending.idempotencyKey, pending.cashSessionId);
+    const { data, stock } = await api.orders.recoverCheckout(pending.idempotencyKey, pending.cashSessionId, pending);
     if (data !== null) {
       await settle(pending, data, stock);
       return false;

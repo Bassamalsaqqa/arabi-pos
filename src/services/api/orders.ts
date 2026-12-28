@@ -341,7 +341,13 @@ function withCheckoutStock<T extends Order | null>(data: T) {
 export const ordersApi = {
   ...sales,
   checkout: (input: CreateOrderInput) => sales.create(input).then(data => withCheckoutStock(data)),
-  recoverCheckout: (key: string, cashSessionId: string) => sales.checkoutResult(key, cashSessionId).then(data => withCheckoutStock(data)),
+  recoverCheckout: async (key: string, cashSessionId: string, command?: CreateOrderInput) => {
+    const data = await sales.checkoutResult(key, cashSessionId);
+    if (data && command && completed.get(receiptKey(key))?.payload !== JSON.stringify({ ...command, approvalToken: undefined })) {
+      throw new Error("Checkout changed");
+    }
+    return withCheckoutStock(data);
+  },
   refund: reversals.refund,
   voidCompleted: reversals.voidCompleted,
   recordReprint: (orderId: string, input: RecordReceiptReprintInput) => {

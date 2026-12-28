@@ -39,9 +39,7 @@ final class RejectedCheckout extends JsonResponse
                     throw $error;
                 }
             }
-            if (! $fields || ! collect($input['payments'])->contains(fn ($part) => $part['method'] === 'cash'
-                || ($part['method'] === 'card' && ($part['terminalConfirmed'] ?? false)))
-                || InterruptedPayment::original($store, $key)
+            if (! $fields || InterruptedPayment::original($store, $key)
                 || $store->orders()->where('idempotency_key', $key)->lockForUpdate()->exists()) {
                 throw $error;
             }

@@ -36,7 +36,7 @@ const draft: TicketDraft = {
 const review = { reviewId: "temporary-decision", reference: "91475639" };
 const manager = { id: "manager", role: "manager", username: "layla", name: "Layla" };
 const receipt = { id: "order", storeId: "shop", cashSessionId: "drawer", cashierId: "cashier", receiptNumber: "R-000001",
-  items: [{ productId: "p" }], payments: [{ method: "cash", amount: 8, tenderedAmount: 10, changeAmount: 2 }] };
+  items: [{ productId: "p", quantity: 1 }], payments: [{ method: "cash", amount: 8, tenderedAmount: 10, changeAmount: 2 }] };
 const rejected = (key: string) => new ApiError(422, "validation", "Rejected", { [key]: ["Denied"] });
 const journal = () => [acceptedKey(scope), pendingKey(scope)].map(key => localStorage.getItem(key));
 
@@ -120,7 +120,7 @@ it("keeps an unreadable sale locked and private until a scoped reread can check 
   localStorage.setItem(key, saved[1]!);
   fireEvent.click(read);
   await screen.findByText("pos.pendingRetry");
-  expect(calls.recoverCheckout).toHaveBeenCalledExactlyOnceWith(command.idempotencyKey, command.cashSessionId);
+  expect(calls.recoverCheckout).toHaveBeenCalledExactlyOnceWith(command.idempotencyKey, command.cashSessionId, command);
   expect(calls.checkout).not.toHaveBeenCalled();
   expect(journal()).toEqual(saved);
 });
@@ -143,7 +143,7 @@ it("rejects a one-character key change on reread and recovers only the original 
   localStorage.setItem(key, saved[1]!);
   fireEvent.click(read);
   await waitFor(() => expect(calls.completed).toHaveBeenCalledExactlyOnceWith(receipt, true));
-  expect(calls.recoverCheckout).toHaveBeenCalledExactlyOnceWith(command.idempotencyKey, "drawer");
+  expect(calls.recoverCheckout).toHaveBeenCalledExactlyOnceWith(command.idempotencyKey, "drawer", command);
   expect(calls.checkout).not.toHaveBeenCalled();
   expect(journal()).toEqual([null, null]);
 });
@@ -251,7 +251,7 @@ it("distinguishes explicit counter sales from older register records without an 
   localStorage.setItem(pendingKey(till), JSON.stringify(command));
   fireEvent.click(read);
   await screen.findByText("pos.pendingRetry");
-  expect(calls.recoverCheckout).toHaveBeenCalledExactlyOnceWith(command.idempotencyKey, "drawer");
+  expect(calls.recoverCheckout).toHaveBeenCalledExactlyOnceWith(command.idempotencyKey, "drawer", command);
   expect(calls.checkout).not.toHaveBeenCalled();
   expect(pendingCheckout(till)).toEqual(command);
   const posted = { ...receipt, registerId: auth.register.id };
@@ -342,6 +342,16 @@ it("keeps evidence and offers drawer review when approval expires between lookup
   expect(journal()).toEqual(saved);
   expect(calls.checkout).not.toHaveBeenCalled();
   expect(calls.completed).not.toHaveBeenCalled();
+});
+
+it("keeps both records for an equal payment and a different product on the same key", async () => {
+  const saved = journal();
+  calls.recoverCheckout.mockResolvedValue({ data: { ...receipt, items: [{ productId: "other", quantity: 1 }] } });
+  openTill(false);
+  await waitFor(() => expect(calls.recoverCheckout).toHaveBeenCalledTimes(1));
+  await act(async () => {});
+  expect(calls.completed).not.toHaveBeenCalled();
+  expect(journal()).toEqual(saved);
 });
 
 it("does not clear a conflicting tender when the same drawer and cashier have a receipt under the key", async () => {

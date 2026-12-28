@@ -27,7 +27,7 @@ final class EnsureSubscriptionAccess
         'staff/settlements/review', 'staff/settlements/lookup', 'staff/settlements/confirm',
         'cash-sessions/collection-returns/{claimId}/resolve', 'cash-sessions/card-returns/{claimId}/resolve',
         'cash-sessions/recoveries', 'cash-sessions/recoveries/inspect',
-        'orders/refunds/quote', 'orders/{orderId}/reprints',
+        'orders/checkout-result', 'orders/refunds/quote', 'orders/{orderId}/reprints',
         'customers/{customerId}/payments/{movementId}/reprints',
         'held-orders/{heldOrderId}/release', 'held-orders/{heldOrderId}/cancel',
     ];

@@ -409,6 +409,29 @@ it("keeps the same sale key through a rejected attempt, a new cash entry and reg
   expect(() => saveDraft(counter, { ...unpaid, cashText: "7" })).toThrow();
 });
 
+it.each(["debt", "store_credit"] as const)("requires server rejection before releasing a saved %s sale", async method => {
+  const account = { ...draft, cashText: "", cashReceived: 0, customerId: "buyer", payments: [{ method, amount: 10, customerId: "buyer" }] };
+  saveDraft(counter, account);
+  const command = startCheckout(counter, buildPosOrderInput(account, "cashier", "drawer", account.commandId));
+  const proof = [command.idempotencyKey, "shop", "cashier", "", "drawer"];
+  const accepted = localStorage.getItem(acceptedKey(counter));
+  orders.recoverCheckout.mockResolvedValue({ data: null });
+  orders.checkout.mockRejectedValueOnce(new ApiError(422, "validation_failed", "Stock", { delta: ["Stock"] }))
+    .mockRejectedValueOnce(new ApiError(422, "checkout_rejected", "Stock", { delta: ["Stock"], rejectedCheckout: proof }));
+  const client = new QueryClient();
+  const { result } = renderHook(() => usePosCheckout(counter, "cashier", "drawer", vi.fn(), vi.fn(), false),
+    { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect(result.current.unposted).toBe(true));
+  act(() => result.current.retry());
+  await waitFor(() => expect(orders.checkout).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: command.idempotencyKey }), "shop"));
+  await waitFor(() => expect(result.current.unposted).toBe(true));
+  expect(pendingCheckout(counter)?.idempotencyKey).toBe(command.idempotencyKey);
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.pending).toBeNull());
+  expect(localStorage.getItem(acceptedKey(counter))).toBe(accepted);
+  expect(deviceTickets("shop")[0].identity.key).not.toBe(command.idempotencyKey);
+});
+
 it("keeps the split tender through loss, a durable rejection, correction, register transfer and duplicate reload", async () => {
   const { duplicate, unpaid } = advanceSplit();
   const till = openTicket();
@@ -559,7 +582,7 @@ it("keeps a repaired tender locked until receipt recovery, then saves and comple
   localStorage.setItem(acceptedKey(scope), original);
   act(() => { expect(result.current.checkout.retryRead()).toBe(true); });
   await waitFor(() => expect(result.current.checkout.busy).toBe(false));
-  expect(orders.recoverCheckout).toHaveBeenCalledExactlyOnceWith(command.idempotencyKey, "drawer");
+  expect(orders.recoverCheckout).toHaveBeenCalledExactlyOnceWith(command.idempotencyKey, "drawer", command);
   act(() => result.current.cart.clearCart());
   expect(result.current.cart.storageFailed).toBe(true);
   expect(localStorage.getItem(acceptedKey(scope))).toBe(original);

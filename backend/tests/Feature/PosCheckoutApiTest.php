@@ -13,6 +13,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\Fluent\AssertableJson;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class PosCheckoutApiTest extends TestCase
@@ -117,6 +118,82 @@ class PosCheckoutApiTest extends TestCase
         $this->assertDatabaseCount('orders', 2);
     }
 
+    public function test_checkout_verification_matches_the_original_command_without_posting_or_repricing(): void
+    {
+        [$store, , $token, $product] = $this->fixture();
+        $other = $product->replicate();
+        $other->save();
+        $session = $this->openSession($token);
+        $body = $this->orderPayload($session['id'], $product, 'cash');
+        $body['items'][0]['expectedUnitPrice'] = 10;
+        $check = '/api/v1/orders/checkout-result';
+        $this->withHeader('Idempotency-Key', 'lookup');
+        $this->postJson($check, $body)->assertNotFound();
+        $this->assertDatabaseCount('orders', 0);
+        $id = $this->postJson('/api/v1/orders', $body)->assertCreated()->json('data.id');
+        $conflict = $body;
+        $conflict['items'][0]['productId'] = $other->id;
+        $this->getJson($check.'?cashSessionId='.$session['id'])->assertOk()->assertJsonPath('data.id', $id);
+        $this->postJson($check, $conflict)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->postJson($check, ['note' => 'A different command'] + $body)->assertUnprocessable();
+        $this->postJson($check, ['cashSessionId' => 'another'] + $body)->assertForbidden();
+        $product->update(['active' => false, 'price' => 11, 'stock_qty' => 0]);
+        $this->postJson($check, $body)->assertOk()->assertExactJson(['data' => ['matchedOrderId' => $id]]);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertEquals(0, $product->fresh()->stock_qty);
+        $this->assertEquals(10, $other->fresh()->stock_qty);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'checkout.rejected']);
+    }
+
+    public function test_historical_verification_needs_the_original_hash_but_no_new_register_selection(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $legacy = [
+            'cashSessionId' => $this->openSession($token)['id'],
+            'items' => [['productId' => $product->id, 'quantity' => 2, 'modifiers' => []]],
+            'payments' => [['method' => 'cash', 'amount' => 20, 'tenderedAmount' => 50, 'changeAmount' => 30]],
+        ];
+        $this->withHeader('Idempotency-Key', 'legacy-counter');
+        $id = $this->postJson('/api/v1/orders', $legacy)->assertCreated()->json('data.id');
+        $receipt = DB::table('orders')->where('id', $id);
+        $receipt->update(['seller_snapshot' => null, 'request_hash' => hash('sha256', json_encode($legacy, JSON_THROW_ON_ERROR))]);
+        $this->postJson('/api/v1/registers', ['name' => 'Front', 'code' => 'F1'])->assertCreated();
+        $this->postJson('/api/v1/orders/checkout-result', $legacy)->assertOk()->assertJsonPath('data.matchedOrderId', $id);
+        $this->postJson('/api/v1/orders/checkout-result', ['note' => 'Changed'] + $legacy)->assertUnprocessable();
+        $receipt->update(['request_hash' => '']);
+        $this->postJson('/api/v1/orders/checkout-result', $legacy)->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+    }
+
+    #[TestWith(['debt'])]
+    #[TestWith(['store_credit'])]
+    public function test_account_only_rejection_prevents_a_late_charge_after_restock(string $method): void
+    {
+        [$store, $user, $token, $product] = $this->fixture();
+        $drawer = $this->openSession($token)['id'];
+        $customer = $store->customers()->create(['name' => 'Buyer', 'total_debt' => 5, 'store_credit_balance' => 30]);
+        $body = $this->orderPayload($drawer, $product, $method);
+        $body['customerId'] = $body['payments'][0]['customerId'] = $customer->id;
+        $this->withHeader('Idempotency-Key', 'delayed-account');
+        $product->update(['stock_qty' => 0]);
+        $retry = $this->postJson('/api/v1/orders', $body, ['X-Checkout-Recovery' => $store->id.'/'.$user->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('delta', 'error.fields');
+        $product->update(['stock_qty' => 4]);
+        $this->postJson('/api/v1/orders', $body)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $retry->assertJsonPath('error.code', 'checkout_rejected');
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('customer_debt_movements', 0);
+        $this->assertDatabaseCount('customer_store_credit_movements', 0);
+        $this->assertDatabaseHas('customers', ['id' => $customer->id, 'total_debt' => 5, 'store_credit_balance' => 30]);
+        $this->withHeader('Idempotency-Key', 'next')->postJson('/api/v1/orders', $body)->assertCreated();
+        $this->assertDatabaseHas('customers', ['id' => $customer->id, 'total_debt' => $method === 'debt' ? 25 : 5,
+            'store_credit_balance' => $method === 'store_credit' ? 10 : 30]);
+    }
+
     public function test_rejected_retry_blocks_a_delayed_original_even_after_restock(): void
     {
         [$store, $user, $token, $product] = $this->fixture();
@@ -173,6 +250,7 @@ class PosCheckoutApiTest extends TestCase
         Auth::forgetGuards();
         $this->withToken($other->createToken('second', ['pos.sell', 'store:'.$store->id])->plainTextToken);
         $this->getJson('/api/v1/orders/checkout-result?cashSessionId='.$drawer)->assertForbidden();
+        $this->postJson('/api/v1/orders/checkout-result', $body)->assertForbidden();
         $this->withHeader('Idempotency-Key', 'shared')->postJson('/api/v1/orders', $body, $recover)->assertForbidden();
         $this->postJson('/api/v1/orders', $body, ['X-Checkout-Recovery' => $store->id.'/'.$other->id])
             ->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields')
@@ -295,6 +373,8 @@ class PosCheckoutApiTest extends TestCase
             ]);
 
             $this->postJson('/api/v1/orders', $legacy)->assertOk()->assertJsonPath('data.id', $id);
+            // The historical receipt lacks a register column. Keep the lookup scoped.
+            $this->postJson('/api/v1/orders/checkout-result', $legacy)->assertForbidden();
             $this->postJson('/api/v1/orders', ['note' => 'Changed'] + $legacy)->assertUnprocessable();
             $this->postJson('/api/v1/orders', ['expectedRegisterId' => $front] + $legacy)->assertUnprocessable();
             $changed = $legacy;
