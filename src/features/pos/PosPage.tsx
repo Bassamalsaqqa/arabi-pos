@@ -403,7 +403,9 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       {(cart.stale || cashReturn.claimChanged) && <div role="alert" className="flex items-center justify-center gap-3 p-2">
         {t("pos.otherTab")} <Button onClick={() => window.location.reload()}>{t("pos.reload")}</Button>
       </div>}
-      {(cart.storageFailed || hold.corrupt || cashReturn.failed) && <p role="alert">{t("pos.storageFailed")}</p>}
+      {(cart.storageFailed || hold.corrupt || cashReturn.failed) && <p role="alert">
+        {t("pos.storageFailed")} {cart.storageFailed && <span>{t("pos.storageHelp")}</span>}
+      </p>}
       {cart.snapshot.heldOrderId && !claims.valid && !claims.current.isFetching && !checkout.busy &&
         <div role="alert" className="flex flex-wrap items-center justify-center gap-3 p-2">
           {t(claims.ended ? "pos.claim.ended" : !claims.exclusive ? "pos.claim.otherTab" : "pos.claim.retry")}

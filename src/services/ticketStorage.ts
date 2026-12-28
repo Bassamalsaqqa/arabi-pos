@@ -58,11 +58,16 @@ export function pendingHold(scope: string): CreateHeldOrderInput | null {
 }
 
 export function acceptedCommand(scope: string) {
-  return readDraft(localStorage.getItem(acceptedKey(scope)))?.commandId;
+  const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
+  if (accepted) requireAcceptedDevice(accepted);
+  return accepted?.commandId;
 }
 
 // Unpaid drafts stay in their tab. Recorded tenders must survive the tab closing.
 export const acceptedKey = (scope: string) => scope + ".accepted";
+// Only direct store/cashier/register journals count. Nested keys can also end in ".accepted".
+export const isTicketJournal = (key: string) =>
+  /^pos\.v2\.(?:remote|mock)\.[^.]+\.[^.]+\.[^.]+\.(?:accepted|pending|hold|review)$/.test(key);
 export const completionKey = (scope: string) => scope + ".completed";
 
 // Commands change on every edit. A duplicate inherits the basket ID in its
@@ -106,6 +111,7 @@ export function closeTicket(scope: string, draft: Basket | null) {
 // Block old copies first. A replacement key must stay readable until the
 // accepted journal is gone, even if the tab closes after any storage write.
 export function closeAcceptedTicket(scope: string, draft: TicketDraft) {
+  requireAcceptedDevice(draft);
   const key = openTicketKey(scope, ticketIdentity(draft));
   const state = localStorage.getItem(key);
   if (state?.startsWith("retry.")) {
@@ -196,18 +202,38 @@ export function finishHold(scope: string, commandId: string) {
 }
 
 const deviceKey = "pos.v2.device";
-// Reading a saved tender must never manufacture a new checkout identity.
-export function acceptedSaleKey(scope: string, draft: TicketDraft) {
+// Older accepted tickets have no embedded ID. They still require an existing device.
+function requireAcceptedDevice(draft: TicketDraft) {
   const device = localStorage.getItem(deviceKey);
-  if (!device || (draft.acceptedDeviceId !== undefined && draft.acceptedDeviceId !== device)) {
+  if (!device?.trim() || (draft.acceptedDeviceId !== undefined && draft.acceptedDeviceId !== device)) {
     throw new Error("Payment device changed");
   }
-  return device + "." + saleId(scope, draft);
+  return device;
+}
+
+export function acceptedSaleKey(scope: string, draft: TicketDraft) {
+  return requireAcceptedDevice(draft) + "." + saleId(scope, draft);
+}
+
+// A partial scan cannot establish that all payments have been resolved.
+export function* deviceStorageKeys() {
+  const count = localStorage.length;
+  for (let i = 0; i < count; i++) {
+    const key = localStorage.key(i);
+    if (key === null) throw new Error("Payment device unavailable");
+    yield key;
+  }
+  if (localStorage.length !== count) throw new Error("Payment device unavailable");
 }
 
 export function deviceId() {
   const existing = localStorage.getItem(deviceKey);
-  if (existing) return existing;
+  if (existing?.trim()) return existing;
+  // This key is shared across registers and stores. Even a new basket or an
+  // automatic cash-return check could rebind an older tender. Check names only.
+  for (const key of deviceStorageKeys()) {
+    if (key.endsWith(".accepted") && isTicketJournal(key)) throw new Error("Payment device unavailable");
+  }
   const id = createClientId();
   localStorage.setItem(deviceKey, id);
   return id;
@@ -307,6 +333,10 @@ function retainsPayments(accepted: TicketDraft, draft: TicketDraft, previousAcce
 
 export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: string, opening = false) {
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
+  const recordedDevice = accepted ? requireAcceptedDevice(accepted) : undefined;
+  if (draft.acceptedDeviceId !== undefined && draft.acceptedDeviceId !== (recordedDevice ?? localStorage.getItem(deviceKey))) {
+    throw new Error("Payment device changed");
+  }
   const owns = accepted && [draft.commandId, draft.previousCommandId].includes(accepted.commandId);
   // Restoring the cart must never rewrite or demote the evidence for a pending sale.
   const frozen = localStorage.getItem(pendingKey(scope)) !== null || localStorage.getItem(reviewKey(scope))
@@ -340,12 +370,11 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
       price: product.price, modifierGroupIds: product.modifierGroupIds,
     },
   }));
-  const recordedDevice = accepted?.acceptedDeviceId ?? draft.acceptedDeviceId;
-  if (recordedDevice !== undefined && recordedDevice !== localStorage.getItem(deviceKey)) throw new Error("Payment device changed");
-  const raw = JSON.stringify({ ...draft, lines, acceptedDeviceId: protectedTender ? deviceId() : undefined });
+  const acceptedDeviceId = protectedTender ? recordedDevice ?? deviceId() : undefined;
+  const raw = JSON.stringify({ ...draft, lines, acceptedDeviceId });
   if (owns) retirePredecessor(scope, accepted);
   if (opening && draft.ticketId) {
-    deviceId();
+    if (!acceptedDeviceId && !recordedDevice) deviceId();
     localStorage.setItem(openTicketKey(scope, draft.ticketId), "open");
   }
   if (protectedTender) {
@@ -511,9 +540,8 @@ export function unresolvedCount(storeId: string): number | null {
   const prefix = branchTickets(storeId);
   const scopes = new Set<string>();
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key?.startsWith(prefix) || !/\.(accepted|pending|hold|review|taking|tender|movement)$/.test(key)) continue;
+    for (const key of deviceStorageKeys()) {
+      if (!key.startsWith(prefix) || !(isTicketJournal(key) || /\.(taking|tender|movement)$/.test(key))) continue;
       scopes.add(key.slice(0, key.lastIndexOf(".")));
     }
     return scopes.size;

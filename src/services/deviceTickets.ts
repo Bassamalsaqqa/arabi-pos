@@ -3,7 +3,7 @@ import { branchTenders, finishTender, readTender, type TenderPart } from "./save
 import type { TicketIdentity } from "@/types";
 import {
   acceptedKey, acceptedSaleKey, assignmentKey, branchTickets, closeAcceptedTicket, completionKey, finishHold, holdKey, pendingCheckout, pendingHold,
-  pendingKey, readDraft, reviewedCash, reviewKey, ticketScope, terminalKey,
+  deviceStorageKeys, isTicketJournal, pendingKey, readDraft, reviewedCash, reviewKey, ticketScope, terminalKey,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
 
@@ -88,9 +88,8 @@ export type DeviceTicket = ReturnType<typeof candidate>;
 export function deviceTickets(storeId: string) {
   const prefix = branchTickets(storeId);
   const scopes = new Set<string>();
-  for (let i = 0; i < localStorage.length; i++) {
-    const name = localStorage.key(i);
-    if (name?.startsWith(prefix) && /\.(accepted|pending|hold|review)$/.test(name)) scopes.add(name.slice(prefix.length, name.lastIndexOf(".")));
+  for (const name of deviceStorageKeys()) {
+    if (name.startsWith(prefix) && isTicketJournal(name)) scopes.add(name.slice(prefix.length, name.lastIndexOf(".")));
   }
   const payments: DeviceTicket[] = branchTenders(storeId).map(({ scope, record }) => {
     const ensureCurrent = () => {

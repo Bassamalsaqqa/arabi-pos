@@ -206,6 +206,32 @@ it.each(["duplicate", "independent", "review"])("retires the edited basket after
   }
 });
 
+it.each([false, true])("does not adopt a legacy accepted payment on cart restore without its device (return marker %s)", marked => {
+  const device = deviceId();
+  const original = JSON.stringify(draft);
+  const marker = cashReturnKey(counter, draft.commandId);
+  const claim = marked ? JSON.stringify([device, draft.cashText]) : null;
+  if (claim) localStorage.setItem(marker, claim);
+  localStorage.setItem(acceptedKey(counter), original);
+  localStorage.removeItem("pos.v2.device");
+  expect(() => deviceTickets("shop")).toThrow();
+  const till = openTicket();
+  expect(localStorage.getItem("pos.v2.device")).toBeNull();
+  expect(till.result.current.cart.storageFailed).toBe(true);
+  expect(till.result.current.cart.canComplete).toBe(false);
+  act(() => till.result.current.cart.setCashReceived(12));
+  expect(localStorage.getItem(acceptedKey(counter))).toBe(original);
+  expect(localStorage.getItem(marker)).toBe(claim);
+  expect(() => deviceTickets("shop")).toThrow();
+  till.unmount();
+  localStorage.setItem("pos.v2.device", device);
+  const recovered = openTicket();
+  expect(recovered.result.current.cart.storageFailed).toBe(false);
+  expect(deviceTickets("shop")[0].identity.key).toBe(device + "." + draft.commandId);
+  expect(JSON.parse(localStorage.getItem(acceptedKey(counter))!)).toMatchObject({ ...draft, acceptedDeviceId: device });
+  expect(localStorage.getItem(marker)).toBe(claim);
+});
+
 // Before ticketId, applying a checkpoint rotated the command once. Only the
 // recorded predecessor connects the unpaid tab to this accepted card.
 function preUpgradeSplit() {
@@ -214,6 +240,7 @@ function preUpgradeSplit() {
   const duplicate = tabStorage();
   duplicate.setItem(draftKey(counter), JSON.stringify(unpaid));
   const applied = { ...unpaid, commandId: "applied", previousCommandId: unpaid.commandId, payments: [card] };
+  deviceId(); // This pre-upgrade fixture still has its original browser identity.
   localStorage.setItem(acceptedKey(counter), JSON.stringify(applied));
   vi.stubGlobal("sessionStorage", tabStorage());
   return { duplicate, applied, unpaid };

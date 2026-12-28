@@ -21,6 +21,77 @@ const input = buildPosOrderInput(draft, "cashier", "morning", draft.commandId);
 describe("register checkout journal", () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
 
+  it("requires the original device for every rewrite, release or transfer of an older accepted ticket", () => {
+    const from = ticketScope("store", "cashier");
+    const saved = JSON.stringify(draft);
+    localStorage.setItem(acceptedKey(from), saved);
+    const loaded = loadDraft(from)!;
+    expect(() => saveDraft(from, loaded, draft.commandId)).toThrow();
+    expect(() => saveDraft(from, { ...loaded, cashText: "" }, draft.commandId)).toThrow();
+    expect(() => prepareAssignment("store", "cashier", "one", draft.commandId)).toThrow();
+    expect(() => startCheckout(from, input)).toThrow();
+    expect(() => finishCheckout(from, "replacement." + draft.commandId, true)).toThrow();
+    expect(localStorage.getItem("pos.v2.device")).toBeNull();
+    expect(localStorage.getItem(acceptedKey(from))).toBe(saved);
+    expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
+    expect(unresolvedCount("store")).toBe(1);
+  });
+
+  it.each([ticketScope("store", "cashier", "two"), ticketScope("other", "staff"), "pos.v2.remote.other.staff.counter"])(
+    "blocks replacement ID creation without reading another journal at %s", other => {
+      const key = acceptedKey(other);
+      localStorage.setItem(key, "private journal");
+      const read = vi.spyOn(Storage.prototype, "getItem");
+      try {
+        expect(() => deviceId()).toThrow("Payment device");
+        expect(() => saveDraft(scope, { ...draft, ticketId: "new", cashText: "" }, undefined, true)).toThrow("Payment device");
+        expect(() => saveDraft(scope, draft)).toThrow("Payment device");
+        expect(() => startCheckout(scope, input)).toThrow("Payment device");
+        expect(read).not.toHaveBeenCalledWith(key);
+      } finally { read.mockRestore(); }
+      expect(localStorage.getItem("pos.v2.device")).toBeNull();
+      expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
+      expect(localStorage.getItem(pendingKey(scope))).toBeNull();
+      expect(localStorage.getItem(key)).toBe("private journal");
+    },
+  );
+
+  it.each(["thrown", "missing"])("fails closed on a %s storage enumeration result", failure => {
+    localStorage.setItem(acceptedKey(scope), JSON.stringify(draft));
+    const key = vi.spyOn(Storage.prototype, "key").mockImplementation(() => {
+      if (failure === "thrown") throw new Error("Storage unavailable");
+      return null;
+    });
+    try {
+      expect(() => deviceId()).toThrow();
+      expect(unresolvedCount("store")).toBeNull();
+      expect(() => deviceTickets("store")).toThrow();
+    } finally { key.mockRestore(); }
+    expect(localStorage.getItem("pos.v2.device")).toBeNull();
+  });
+
+  it("initializes a fresh register without a scan of empty storage and reuses its ID without scanning", () => {
+    const key = vi.spyOn(Storage.prototype, "key");
+    try {
+      const id = deviceId();
+      saveDraft(scope, draft);
+      expect(startCheckout(scope, input).idempotencyKey).toBe(id + "." + draft.commandId);
+      expect(deviceId()).toBe(id);
+      expect(key).not.toHaveBeenCalled();
+    } finally { key.mockRestore(); }
+  });
+
+  it("ignores unrelated, retired and cleared storage keys on a new device", () => {
+    localStorage.setItem(acceptedKey(scope), "prior");
+    localStorage.removeItem(acceptedKey(scope));
+    for (const key of ["unrelated.accepted", "pos.v2.other.a.b.c.accepted", scope + ".open.accepted",
+      acceptedKey(scope) + ".old", completionKey(scope), "prefix." + acceptedKey(scope)]) localStorage.setItem(key, "old");
+    expect(unresolvedCount("store")).toBe(0);
+    expect(deviceTickets("store")).toEqual([]);
+    saveDraft(scope, draft);
+    expect(deviceTickets("store")[0].identity.key).toBe(deviceId() + "." + draft.commandId);
+  });
+
   it.each([
     { lines: [null] },
     { lines: [{ ...draft.lines[0], product: null }] },
@@ -141,9 +212,9 @@ describe("register checkout journal", () => {
   it.each(["0.00", ""])("protects legacy return %j across register assignment without counting it as cash", cashText => {
     const from = ticketScope("store", "cashier");
     const entry = { ...draft, cashText };
-    localStorage.setItem(acceptedKey(from), JSON.stringify(entry));
     const key = cashReturnKey(from, entry.commandId);
     const marker = JSON.stringify([deviceId(), entry.cashText]);
+    localStorage.setItem(acceptedKey(from), JSON.stringify(entry));
     localStorage.setItem(key, marker);
     prepareAssignment("store", "cashier", "one", entry.commandId);
     sessionStorage.clear(); // Another tab finishes the confirmed assignment.
