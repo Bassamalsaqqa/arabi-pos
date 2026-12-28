@@ -43,7 +43,7 @@ export function ReceiptList({ rows, sessionId, choose, zone, showMatch }: {
             </span>
             {row.customerName && <bdi className="block font-medium">{row.customerName}</bdi>}
             <span className="flex flex-wrap items-baseline gap-x-3 text-sm">
-              <time dateTime={row.postedAt} className="num text-muted-foreground">{formatDateTime(row.postedAt, locale, zone)}</time>
+              {zone && <time dateTime={row.postedAt} className="num text-muted-foreground">{formatDateTime(row.postedAt, locale, zone)}</time>}
               <span>{row.methods.map(method => t(`receipt.method.${method}`)).join(" + ")}</span>
             </span>
           </span>

@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, Receipt } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
-import { useStore } from "@/app/StoreProvider";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { ExpenseTable } from "./components/ExpenseTable";
 import { AccountSummary } from "@/components/AccountSummary";
@@ -66,7 +65,7 @@ export default function ExpensesPage() {
             <ExpenseTable expenses={list.data} zone={zone} updating={list.isFetching} onReverse={setEditing} />
           </>}
       </div>
-      {editing && <ExpenseDialog original={editing === "new" ? undefined : editing}
+      {editing && <ExpenseDialog zone={zone} original={editing === "new" ? undefined : editing}
         categories={[...new Set(active.map(e => e.category))].slice(0, 12)} onClose={() => setEditing(undefined)} />}
     </PageContainer>
   );
@@ -77,9 +76,10 @@ function isClosed(error: Error | null) {
     || error.message === "expense/closed" || error.message === "expense/reversed");
 }
 
-function ExpenseDialog({ original, categories, onClose }: { original?: Expense; categories: string[]; onClose: () => void }) {
+function ExpenseDialog({ original, categories, zone, onClose }: {
+  original?: Expense; categories: string[]; zone?: string; onClose: () => void;
+}) {
   const { t, locale } = useI18n();
-  const { store } = useStore();
   const { user } = useAuth();
   const money = useMoney();
   const save = useLedgerEntry(original ? () => null : api.expenses.pendingCreate, onClose, body => {
@@ -124,7 +124,7 @@ function ExpenseDialog({ original, categories, onClose }: { original?: Expense; 
             <p className="flex flex-wrap justify-between gap-1 font-semibold">
               <bdi>{original.category}</bdi><bdi className="num">{money(original.amount)}</bdi>
             </p>
-            <p className="text-sm">{t(`expenses.method.${original.paymentMethod}`)} · <bdi>{formatDateTime(original.createdAt, locale, store?.settings?.localization.timezone)}</bdi></p>
+            <p className="text-sm">{t(`expenses.method.${original.paymentMethod}`)}{zone && <> · <bdi>{formatDateTime(original.createdAt, locale, zone)}</bdi></>}</p>
             {original.reference && <p className="text-sm text-muted-foreground"><bdi>{original.reference}</bdi></p>}
           </div> : <>
             <label className="space-y-1 text-sm font-medium">{t("expenses.category")}

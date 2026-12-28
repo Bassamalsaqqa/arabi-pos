@@ -31,9 +31,9 @@ export function ExpenseTable({ expenses, zone, updating, onReverse }: Props) {
             <th scope="row" className="space-y-1 p-3 text-start font-normal sm:px-5">
               <bdi className="block font-semibold">{e.category}</bdi>
               <span className="block text-sm md:hidden">{method}</span>
-              <time dateTime={e.createdAt} className="block text-sm text-muted-foreground">
+              {zone && <time dateTime={e.createdAt} className="block text-sm text-muted-foreground">
                 <bdi>{formatDateTime(e.createdAt, locale, zone)}</bdi>
-              </time>
+              </time>}
               {(e.reference || e.note) && <p className="text-sm"><bdi>{e.reference}</bdi>{e.reference && e.note && " · "}<bdi>{e.note}</bdi></p>}
               {e.reversedAt && <p className="text-sm font-medium">{t("ledger.reversed")} · <bdi>{e.reversalReason}</bdi></p>}
             </th>

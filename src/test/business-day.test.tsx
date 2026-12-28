@@ -1,7 +1,8 @@
 import * as React from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { NetworkStatusProvider } from "@/app/NetworkStatusProvider";
 import { SessionQueries } from "@/app/SessionQueries";
 import { StoreProvider } from "@/app/StoreProvider";
 import { AccessNotice } from "@/components/AccessNotice";
@@ -31,7 +32,7 @@ vi.mock("@/services/api", () => {
   return { api: {
     store: { getCurrentStore: vi.fn() },
     orders: { page: vi.fn(pending) },
-    expenses: { pendingCreate: () => null, list: vi.fn(pending) },
+    expenses: { pendingCreate: () => null, list: vi.fn(pending), remove: vi.fn(async () => ({ ok: true })) },
     reports: {
       daily: vi.fn(pending), entries: vi.fn(pending),
       range: vi.fn(async () => ({ asOf: instant, summary: { orderCount: 0, refundCount: 0, netSales: 0, cashReceived: 0, refundAmount: 0, grossSales: 0 },
@@ -192,6 +193,53 @@ it.each([false, true])("avoids a second expense request unless midnight passed d
   expect(api.expenses.list).toHaveBeenCalledTimes(crossed ? 2 : 1);
   if (!crossed) await midnight();
   expect(api.expenses.list).toHaveBeenCalledTimes(2);
+});
+
+it.each(["en", "ar"] as const)("keeps expense and reversal details while waiting for branch time in %s", async locale => {
+  localStorage.setItem("pos.locale", locale);
+  vi.mocked(api.expenses.list).mockResolvedValueOnce([{
+    id: "taxi", storeId: "shop", createdByUserId: "owner", category: "Taxi", amount: 12.5,
+    reference: "TR-007", paymentMethod: "card", createdAt: instant, canReverse: true,
+  }]);
+  const hydrate = show(<NetworkStatusProvider><ExpensesPage /></NetworkStatusProvider>);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+  const table = screen.getByRole("table");
+  const reverse = locale === "ar" ? "عكس المصروف" : "Reverse expense";
+  fireEvent.click(within(table).getByRole("button", { name: reverse + " · Taxi" }));
+  const dialog = screen.getByRole("dialog");
+  for (const view of [table, dialog]) {
+    expect(view).toHaveTextContent("TR-007");
+    expect.soft(view).not.toHaveTextContent(formatDateTime(instant, locale, "Asia/Hebron"));
+  }
+  const reason = within(dialog).getByRole("textbox");
+  const submit = within(dialog).getByRole("button", { name: reverse });
+  expect(submit).toBeDisabled();
+  fireEvent.change(reason, { target: { value: "Duplicate" } });
+  await hydrate();
+  for (const view of [table, dialog]) expect(view).toHaveTextContent(formatDateTime(instant, locale, "UTC"));
+  expect(reason).toHaveValue("Duplicate");
+  expect(api.expenses.list).toHaveBeenCalledOnce();
+  vi.mocked(api.expenses.list).mockResolvedValueOnce([]);
+  fireEvent.click(submit);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+  expect(api.expenses.remove).toHaveBeenCalledExactlyOnceWith("taxi", "Duplicate");
+  expect(api.expenses.list).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText("Taxi")).toBeNull();
+});
+
+it("loads explicit receipts before the store without showing a provisional timestamp", async () => {
+  vi.mocked(api.orders.page).mockResolvedValueOnce({ rows: [{
+    id: "r", receiptNumber: "R-000001", postedAt: instant, createdAt: instant, total: 5, matchedAmount: 5,
+    status: "completed", methods: ["cash"],
+  }], control: null, nextCursor: null });
+  const hydrate = show(<OrdersPage />, "/orders?from=2026-01-01&to=2026-01-31");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+  expect(screen.getByText("R-000001")).toBeVisible();
+  expect(screen.getByRole("listitem").querySelector("time")).toBeNull();
+  await hydrate();
+  expect(screen.getByText(formatDateTime(instant, "en", "UTC"))).toBeVisible();
+  expect(api.orders.page).toHaveBeenCalledOnce();
 });
 
 it("preserves a linked receipt range across midnight", async () => {
