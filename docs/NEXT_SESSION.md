@@ -14,13 +14,19 @@ Keep the original tab, device and browser storage. Match the ticket, receipt, dr
 
 If no PIN supervisor is available after cutoff, have the owner check the cashier’s reference in **الصندوق / Drawer** on another signed-in device. Match cash, card, credit, debt, discounts and change. Keep the drawer open during payment review. After renewal, look up the original receipt. If approval expired and the sale is missing, choose **التحقّق مع المشرف / Verify with a supervisor** on the original till. Confirm the saved amounts and discounts before entering a supervisor PIN. If no PIN is available, check the drawer with the owner and contact support.
 
-## Pending single-product cost protection
+## Local candidate awaiting verification and release
 
-The local candidate requires [the reviewed cost](API_CONTRACT.md#other-writes) for changes to an existing product’s cost. Release the API and POS together. Older tabs can still save unrelated edits and echo an unchanged cost. Reload the POS before replacing or clearing a cost. No schema change is needed.
+Release the API and POS together after the [release gates](PRODUCTION_CHECKLIST.md). The [discounted cost migration](../backend/database/migrations/2026_12_28_090000_preserve_discounted_cost_basis.php) adds nullable cost totals and quantities to products, stock movements, order items and transfer items. Historical unit costs stay intact. Verify a matching backup and restore before cutover. The migration refuses rollback once exact costs exist. Preserve subsequent transactions and reconcile them before any downgrade.
 
-Focused SQLite and bilingual component tests cover two shipments that both display 0.33, draft recovery, stale retries and unknown versus zero cost. Before release, repeat with two real-API sessions on disposable MySQL. Open the editor at 1.00 for 3 units, receive 3.01 for 9 units in the second session, then save a different cost in the first. Confirm the draft survives, the current shipment is shown on review and only the next deliberate save can replace it.
+Changing an existing product’s cost requires [the reviewed cost](API_CONTRACT.md#other-writes). Older tabs can still save unrelated edits and echo an unchanged cost. Reload the POS before replacing or clearing a cost.
 
-Repeat that race with a CSV cost of 2.00. The first preview should show 1.00 for 3 units. After rejection, confirm the file, column mapping and update choice survive. Preview again and verify 3.01 for 9 units alongside 2.00 before applying. This passed in demo mode in Arabic and English at 320 and 1440 CSS pixels. Real-API verification is pending.
+The local Laravel browser checks in Arabic and English cover two shipments that both display 0.33. Open the editor at 1.00 for 3 units, receive 3.01 for 9 units in the second session, then save a different cost in the first. Confirm the draft survives, the current shipment is shown on review and only the next deliberate save can replace it. The corresponding concurrent edit and receipt test passed on disposable MySQL and MariaDB.
+
+Repeat that race with a CSV cost of 2.00. The first preview should show 1.00 for 3 units. After rejection, confirm the file, column mapping and update choice survive. Preview again and verify 3.01 for 9 units alongside 2.00 before applying. Local Chromium passed against Laravel with disposable SQLite in Arabic at 320 CSS pixels and English at 1440.
+
+### Human and hardware checks still pending
+
+Run the [Arabic and English acceptance tasks](UI_BILINGUAL_ACCEPTANCE.md) with two owners and three counter staff, including a participant aged 60+ with little technical experience. Use a disposable shop and test payments. Verify the Windows touch till, keyboard, screen reader, scanner with F9 and Enter, 58 and 80 mm printouts, drawer and payment terminal. Check the actual tablet and Android and iOS phones. Record assistance, mistakes and reconciliation differences. Complete the [owner and recovery checks](PRODUCTION_CHECKLIST.md#before-client-data) before a supervised pilot.
 
 ## Verify the candidate
 
