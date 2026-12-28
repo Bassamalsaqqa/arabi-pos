@@ -203,6 +203,47 @@ test("a cashier finds an older sale and the owner credits exactly three discount
   expect((await stats()).expectedCash).toBe(351);
 });
 
+for (const locale of ["ar", "en"] as const) {
+  test(`cart and return controls identify two sizes of the same product · ${locale}`, async ({ page, request }) => {
+    const { post, session } = await fixture(request);
+    const ar = locale === "ar";
+    const group = await post("/modifier-groups", { name: "Size", nameAr: "الحجم", selectionType: "single", required: true,
+      minSelect: 1, maxSelect: 1, options: [{ name: "Small", nameAr: "صغير", priceDelta: 0 }, { name: "Large", nameAr: "كبير", priceDelta: 2 }] });
+    await post("/products", { name: "Milk", nameAr: "حليب", price: 3, unit: "piece", active: true, modifierGroupIds: [group.id] });
+    await visit(page, session.token, "/pos", locale);
+    const sizes = ar ? ["صغير", "كبير"] : ["Small", "Large"];
+    const dialog = page.getByRole("dialog");
+    for (const size of sizes) {
+      await page.getByRole("button", { name: /^(Milk|حليب) / }).click();
+      await dialog.getByRole("button", { name: size }).click();
+      await dialog.getByRole("button", { name: /Add to ticket|إضافة للفاتورة/ }).click();
+    }
+    const actions = ar ? ["إنقاص الكمية", "تعديل الكمية", "زيادة الكمية", "حذف", "خصم"]
+      : ["Decrease quantity", "Edit quantity", "Increase quantity", "Delete", "Discount"];
+    for (const size of sizes) {
+      for (const action of actions) {
+        await expect(page.getByRole("button", { name: `${action} ${ar ? "حليب" : "Milk"} · ${size}` })).toBeEnabled();
+      }
+    }
+    await page.getByRole("button", { name: ar ? /تعديل الكمية.*كبير/ : /Edit quantity.*Large/ }).click();
+    await expect(dialog.getByRole("textbox", { name: sizes[1] })).toHaveValue("1");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /بالضبط|Exact amount/ }).click();
+    const sale = page.waitForResponse(r => r.url().endsWith("/orders") && r.request().method() === "POST");
+    await page.locator(".pos-action-primary").click();
+    const { receiptNumber } = (await (await sale).json()).data;
+    await expect(page.locator("[data-receipt]")).toContainText(receiptNumber);
+    await page.goto("/orders");
+    const form = await returnForm(page, receiptNumber);
+    for (const size of sizes) {
+      const name = ar ? `حليب · ${size}` : `Milk · ${size}`;
+      await form.getByRole("button", { name: (ar ? "كلّ المتبقي · " : "All remaining · ") + name }).click();
+      await expect(form.getByRole("textbox", { name })).toHaveValue("1");
+      await expect(form.getByRole("combobox", { name })).toBeVisible();
+    }
+  });
+}
+
 for (const locale of ["ar", "en"] as const) for (const destination of ["cash", "store_credit"] as const) {
   test(`return a partly collected debt via ${destination} · ${locale}`, async ({ page, request }) => {
     const { get, post, product, sell, session, stats } = await fixture(request);
@@ -232,11 +273,28 @@ for (const locale of ["ar", "en"] as const) for (const destination of ["cash", "
     await page.getByRole("option", { name: cash ? (arabic ? "نقداً" : "Cash") : (arabic ? "رصيد المتجر" : "Store credit"), exact: true }).click();
     await expect(form.getByRole("alert")).toContainText(arabic ? "اشرح سبب" : "Explain why");
     await expect(submit).toBeDisabled();
-    await form.locator("#refund-note").fill(arabic ? "اختيار الزبون للجزء المدفوع" : "Customer choice for the paid portion");
+    const reason = arabic ? "اختيار الزبون للجزء المدفوع" : "Customer choice for the paid portion";
+    await form.locator("#refund-note").fill(reason);
     await expect(submit).toBeEnabled();
     await expect(form.locator("[aria-live=polite]").last()).toContainText("12.00");
     await expect(form.locator("[aria-live=polite]").last()).toContainText("8.00");
+    const summary = form.locator("[aria-live=polite]").last();
+    const amount = (label: string) => summary.getByText(label, { exact: true }).locator("..").locator("bdi");
+    const paid = amount(cash ? (arabic ? "نقداً للزبون" : "Cash refund") : (arabic ? "إلى رصيد المتجر" : "Store credit"));
+    const debt = amount(arabic ? "تخفيض الدَّين" : "Debt reduction");
+    await expect(amount(arabic ? "إجمالي المرتجع" : "Refund total")).toContainText("20.00");
+    await expect(paid).toContainText("8.00");
+    await expect(debt).toContainText("12.00");
     await capture(page, "part-paid-" + destination + "-" + locale);
+    await page.setViewportSize({ width: 320, height: 568 });
+    for (const part of [paid, debt, submit]) await expect(part).toBeInViewport({ ratio: 1 });
+    await capture(page, "part-paid-small-" + destination + "-" + locale);
+    await form.locator("#refund-note").fill("");
+    await expect(submit).toBeDisabled();
+    await expect(paid).toHaveCount(0);
+    await expect(debt).toHaveCount(0);
+    await form.locator("#refund-note").fill(reason);
+    await expect(submit).toBeEnabled();
     const response = page.waitForResponse(r => r.url().endsWith("/orders/refunds") && r.request().method() === "POST");
     await submit.click();
     const refund = (await (await response).json()).data;

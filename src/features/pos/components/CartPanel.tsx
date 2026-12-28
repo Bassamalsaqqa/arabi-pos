@@ -56,6 +56,12 @@ export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired
   const canClear = !locked && count > 0;
   const canHold = count > 0 && !reviewRequired && !locked && !cart.heldLabel;
   const key = target?.key;
+  const describeLine = (line: CartLine) => {
+    const modifiers = line.modifiers.map(m => catalogName(m, locale)).join(" · ");
+    const name = [stockLabel(catalogName(line.product, locale), line.product), modifiers].filter(Boolean).join(" · ");
+    return { name, modifiers };
+  };
+  const targetName = target && (dialog === "quantity" || dialog === "discount") ? describeLine(target).name : "";
 
   useLayoutEffect(() => {
     if (list.current && count > prior.current) list.current.scrollTop = list.current.scrollHeight;
@@ -86,10 +92,9 @@ export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired
           <span>{t("pos.emptyCart")}</span>
         </div>}
         {cart.lines.map(line => {
-          const name = stockLabel(catalogName(line.product, locale), line.product);
+          const { name, modifiers } = describeLine(line);
           const discountValue = line.discount?.type === "fixed" ? line.discount.value : lineDiscountAmount(line);
           const code = line.product.sku || line.product.barcode;
-          const modifiers = line.modifiers.map(m => catalogName(m, locale)).join(" · ");
           const remove = () => count === 1 && cart.heldLabel ? setDialog("clear") : cart.removeLine(line.key);
           return (
             <article key={line.key} className="till-line">
@@ -194,7 +199,7 @@ export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired
       </div>
 
       {dialog === "payment" && <PaymentDialog cardApproval={cardApproval} cart={cart} acceptTender={takePayment && !busy} close={close} />}
-      {dialog === "discount" && <DiscountDialog open title={key ? t("pos.discount") + " · " + stockLabel(catalogName(target!.product, locale), target!.product) : t("pos.discount")}
+      {dialog === "discount" && <DiscountDialog open title={targetName ? t("pos.discount") + " · " + targetName : t("pos.discount")}
         current={key ? target?.discount : cart.orderDiscount} maximumFixed={target ? lineTotal(target) : cart.lines.reduce((sum, line) => sum + cents(lineNetTotal(line)), 0) / 100}
         onClose={close} onApply={value => {
           if (key) cart.applyLineDiscount(key, value);
@@ -203,11 +208,12 @@ export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired
         }} />}
       {(dialog === "quantity" || dialog === "note") && <Dialog open onOpenChange={open => { if (!open) close(); }}>
         <DialogContent className="max-w-sm">
-          <DialogHeader><DialogTitle>{dialog === "note" ? t("common.note") : t("pos.qtySet") + " · " + stockLabel(catalogName(target!.product, locale), target!.product)}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{dialog === "note" ? t("common.note") : t("pos.qtySet") + " · " + targetName}</DialogTitle></DialogHeader>
           {dialog === "note"
             ? <Textarea autoFocus value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} aria-label={t("common.note")} />
             : <label className="grid gap-1.5 text-sm font-medium">
               {t("common.quantity")}{target?.product.unit && <> · {t(`products.unit.${target.product.unit}`)}</>}
+              <span className="sr-only"> · {targetName}</span>
               <AmountInput autoFocus quantity value={draft} onFocus={e => e.target.select()} onValueChange={setDraft} />
             </label>}
           <DialogFooter>

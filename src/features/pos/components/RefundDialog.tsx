@@ -97,6 +97,9 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   });
   const current = input && input === settled && detail === reason.trim();
   const result = current && !quote.isFetching && quote.isSuccess ? quote.data : null;
+  const destination = locale === "ar"
+    ? { cash: "نقداً للزبون", card: "إلى البطاقة", debt: "تخفيض الدَّين", store_credit: "إلى رصيد المتجر" }
+    : { cash: "Cash refund", card: "Card refund", debt: "Debt reduction", store_credit: "Store credit" };
   const card = !managerRequired && result?.payments.find(p => p.method === "card");
   const fields = (quote.error as { fields?: Record<string, string[]> } | null)?.fields;
   const error = fields?.restock ? t("orders.restockBlocked") : fields?.reason ? t("orders.alternate")
@@ -120,7 +123,8 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
             : returned.isPending ? <p role="status">{t("common.loading")}</p>
             : <div className="divide-y rounded-xl border">
               {rows.map(({ item, already, remaining, quantity, draft, invalid }) => {
-                const name = stockLabel(catalogName(item, locale), item);
+                const modifiers = item.modifiers.map(m => catalogName(m, locale)).join(" · ");
+                const name = [stockLabel(catalogName(item, locale), item), modifiers].filter(Boolean).join(" · ");
                 const unit = item.unit && item.unit !== "piece" ? t(`products.unit.${item.unit}`) : "";
                 const line = result?.lines.find(l => l.orderItemId === item.id);
                 const set = (value: string) => setDrafts(old => ({ ...old, [item.id]: value }));
@@ -129,7 +133,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                     <div>
                       <div className="font-semibold [overflow-wrap:anywhere]">{catalogName(item, locale)}</div>
                       {(item.sku || item.barcode) && <bdi className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{stockCodes(item)}</bdi>}
-                      {item.modifiers.length > 0 && <div className="text-sm">{item.modifiers.map(m => catalogName(m, locale)).join(" · ")}</div>}
+                      {modifiers && <div className="text-sm [overflow-wrap:anywhere]">{modifiers}</div>}
                       <div className="text-sm text-muted-foreground">
                         {t("orders.refundDialog.remaining")} <bdi>{formatQuantity(remaining, item.unit, locale)}</bdi>
                         {already > 0 && <> · {t("orders.refundDialog.alreadyRefunded")} <bdi>{formatQuantity(already, item.unit, locale)}</bdi></>}
@@ -211,7 +215,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
         <div className="space-y-2 border-t pt-3">
           {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
           {current && quote.isError && <p role="alert" className="text-sm text-destructive">{error} <Button variant="link" onClick={() => void quote.refetch()}>{t("common.retry")}</Button></p>}
-          <div aria-live="polite">
+          <div aria-live="polite" aria-atomic="true">
             {result?.customerLabel && <p className="text-sm font-medium [overflow-wrap:anywhere]">
               {t("orders.refundDialog.creditCustomer")} · <bdi>{receiptCustomer(result.customerLabel)}</bdi>
             </p>}
@@ -220,14 +224,19 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
               {difference === 0 ? <span>{t("orders.exchangeEqual")}</span>
                 : <span>{t(difference > 0 ? "orders.exchangeCharge" : "orders.exchangeReturn")} <bdi>{money(Math.abs(difference) / 100)}</bdi></span>}
             </div>}
-            <div className="flex items-center justify-between gap-3 font-bold">
-              <span>{t("orders.refundDialog.refundTotal")}</span>
-              <bdi className="num text-lg">{result ? money(result.amountCents / 100) : "—"}</bdi>
-            </div>
+            <dl className="space-y-0.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm text-muted-foreground">
+                <dt>{t("orders.refundDialog.refundTotal")}</dt>
+                <dd><bdi className="num">{result ? money(result.amountCents / 100) : "—"}</bdi></dd>
+              </div>
+              {result?.payments.map(part => (
+                <div key={part.method} className="flex flex-wrap items-baseline justify-between gap-x-3 font-bold">
+                  <dt>{destination[part.method]}</dt>
+                  <dd><bdi className="num text-lg">{money(part.amountCents / 100)}</bdi></dd>
+                </div>
+              ))}
+            </dl>
             {result?.amountCents === 0 && <p className="text-sm">{t("orders.qtyOnly")}</p>}
-            <div className="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
-              {result?.payments.map(part => <span key={part.method}>{t(`receipt.method.${part.method}`)} <bdi>{money(part.amountCents / 100)}</bdi></span>)}
-            </div>
           </div>
           <DialogFooter className="flex-row flex-wrap [&>button]:w-auto [&>button]:max-w-full max-sm:[&>button]:grow [&>button]:whitespace-normal [&>button]:leading-normal [&>button]:[overflow-wrap:anywhere]">
             <Button variant="outline" onClick={onClose} disabled={submitting}>{t("common.cancel")}</Button>
