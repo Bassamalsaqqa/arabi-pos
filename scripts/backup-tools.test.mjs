@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
@@ -187,8 +187,17 @@ test("encrypted backup completes a guarded isolated restore drill", () => {
     const mysql = join(bin, "fake-mysql");
     writeFileSync(mysql, [
       "#!/usr/bin/env bash",
-      `if [[ " $* " == *" -Nse "* ]]; then if test -s '${bashPath(mysqlCapture)}'; then echo 7; else echo 0; fi; exit 0; fi`,
-      `cat > '${bashPath(mysqlCapture)}'`,
+      `capture='${bashPath(mysqlCapture)}'`,
+      'if [[ "$2" != -Nse ]]; then cat > "$capture"; exit; fi',
+      'if [[ "$4" != restore_drill ]]; then exit 2; fi',
+      'if [[ "$FAKE_EXISTING" == query_error ]]; then echo 0; exit 3; fi',
+      'if [[ -s "$capture" ]]; then',
+      // The restored schema also has a view, which must not count towards the dump.
+      `  if [[ "$3" == *"table_type = 'BASE TABLE'"* ]]; then echo "$FAKE_TABLE_COUNT"; else echo $((FAKE_TABLE_COUNT + 1)); fi`,
+      'elif [[ "$FAKE_EXISTING" == view && "$3" == *"BASE TABLE"* ]]; then echo 0',
+      'elif [[ "$FAKE_EXISTING" == view && "$3" == *information_schema.tables* ]]; then echo 1',
+      'elif [[ -n "$FAKE_EXISTING" && "$3" == *"information_schema.$FAKE_EXISTING"* ]]; then echo 1',
+      'else echo 0; fi',
       "",
     ].join("\n"));
     chmodSync(mysql, 0o700);
@@ -201,7 +210,21 @@ test("encrypted backup completes a guarded isolated restore drill", () => {
     ].join("\n"));
     chmodSync(restoreConfig, 0o600);
 
-    const restored = run(restoreScript, [artifact, nativeToolPath(key), bashPath(restoreConfig)]);
+    const restore = (existing = "", tables = 7) => run(restoreScript, [artifact, nativeToolPath(key), bashPath(restoreConfig)], {
+      FAKE_EXISTING: existing, FAKE_TABLE_COUNT: String(tables),
+    });
+    for (const existing of ["view", "tables", "routines", "events"]) {
+      const refused = restore(existing);
+      assert.notEqual(refused.status, 0, `Must refuse nonempty target (${existing})`);
+      assert.match(refused.stderr, /Restore database must exist and be empty/);
+      assert.equal(existsSync(mysqlCapture), false);
+      assert.deepEqual(readdirSync(restoreRoot), []);
+    }
+    assert.notEqual(restore("query_error").status, 0, "A failed check must block import even if it prints zero");
+    assert.equal(existsSync(mysqlCapture), false);
+    assert.deepEqual(readdirSync(restoreRoot), []);
+
+    const restored = restore();
     assert.equal(restored.status, 0, restored.stderr);
     assert.match(restored.stdout, /Isolated restore completed/);
     assert.match(readFileSync(mysqlCapture, "utf8"), /CREATE TABLE `orders`/);
@@ -215,9 +238,8 @@ test("encrypted backup completes a guarded isolated restore drill", () => {
     assert.match(evidence, /restored_tables=7/);
 
     writeFileSync(restoreConfig, readFileSync(restoreConfig, "utf8").replace(bashPath(restoreRoot), bashPath(join(root, "incomplete"))));
-    writeFileSync(mysql, readFileSync(mysql, "utf8").replace("echo 7;", "echo 6;"));
     rmSync(mysqlCapture);
-    const incomplete = run(restoreScript, [artifact, nativeToolPath(key), bashPath(restoreConfig)]);
+    const incomplete = restore("", 6);
     assert.notEqual(incomplete.status, 0);
     assert.match(incomplete.stderr, /table count does not match/);
     assert.ok(!readdirSync(join(root, "incomplete")).includes("RESTORE_EVIDENCE.txt"));

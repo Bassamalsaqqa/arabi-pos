@@ -108,13 +108,16 @@ user=$RESTORE_DB_USERNAME
 password="$escaped_password"
 EOF
 
-pos_restore_table_count() {
-  "$MYSQL_BIN" --defaults-extra-file="$mysql_options" -Nse \
-    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$RESTORE_DB_DATABASE' AND table_type = 'BASE TABLE'" "$RESTORE_DB_DATABASE" | tr -d '[:space:]'
+pos_restore_count() {
+  "$MYSQL_BIN" --defaults-extra-file="$mysql_options" -Nse "$1" "$RESTORE_DB_DATABASE" | tr -d '[:space:]'
 }
-table_count="$(pos_restore_table_count)"
-[[ "$table_count" == "0" ]] || {
-  echo "Restore database must exist and contain zero tables." >&2
+# The target must be empty, including views and objects independent of tables.
+existing_objects="$(pos_restore_count "SELECT
+  (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()) +
+  (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = DATABASE()) +
+  (SELECT COUNT(*) FROM information_schema.events WHERE event_schema = DATABASE())")"
+[[ "$existing_objects" == "0" ]] || {
+  echo "Restore database must exist and be empty (no tables, views, routines or events)." >&2
   exit 1
 }
 
@@ -128,7 +131,8 @@ printf '%s\n' \
   > "$restore_root/RESTORE_README.txt"
 gzip -dc "$work/database.sql.gz" | "$MYSQL_BIN" --defaults-extra-file="$mysql_options" "$RESTORE_DB_DATABASE"
 
-restored_tables="$(pos_restore_table_count)"
+restored_tables="$(pos_restore_count "SELECT COUNT(*) FROM information_schema.tables
+  WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'")"
 [[ "$restored_tables" == "$expected_tables" ]] || {
   echo "Restored table count does not match the dump." >&2; exit 1;
 }
