@@ -29,13 +29,13 @@ async function prepareShipment(page: Page, request: APIRequestContext, locale: "
   });
   const path = "/purchase-orders/" + order.id;
   const sent = await post(path + "/send", { expectedRevision: order.revision });
-  const receive = (expectedRevision: number, acceptedQuantity: number, discountAmount: number) =>
+  const receive = (expectedRevision: number, discountAmount: number, line: { acceptedQuantity: number; supplierCostEntered?: boolean }) =>
     post(path + "/receipts", { expectedRevision, discountAmount, items: [{
-      itemId: order.items[0].id, unitCost: 1, acceptedQuantity, damagedQuantity: 0, rejectedQuantity: 0, backorderedQuantity: 0,
+      itemId: order.items[0].id, unitCost: 1, ...line, damagedQuantity: 0, rejectedQuantity: 0, backorderedQuantity: 0,
     }] }, receiver);
-  const first = await receive(sent.revision, 3, 2);
+  const first = await receive(sent.revision, 2, { acceptedQuantity: 3 });
   const lookup = async () => (await (await request.get(base + "/products/find-by-code?code=062001", { headers })).json()).data;
-  return { open, product, lookup, receiveRest: () => receive(first.revision, 9, 5.99) };
+  return { open, product, lookup, receiveRest: () => receive(first.revision, 5.99, { acceptedQuantity: 9, supplierCostEntered: true }) };
 }
 
 for (const locale of ["ar", "en"] as const) {
