@@ -100,10 +100,15 @@ for (const locale of ["ar", "en"] as const) {
     expect((await renewal.json()).data.access.mode).toBe("full");
     await context.unroute(lookup);
     const recovered = page.waitForResponse(r => r.url().includes("/orders/checkout-result?") && r.ok());
+    const proofUrl = new URL("/api/v1/orders/checkout-result", page.url()).href;
+    const verified = page.waitForResponse(r => r.url() === proofUrl && r.request().method() === "POST");
     await page.reload();
-    const result = await recovered;
+    const [result, proof] = await Promise.all([recovered, verified]);
     expect(result.request().headers()["idempotency-key"]).toBe(key);
     expect((await result.json()).data.id).toBe(sale.id);
+    expect(proof.status()).toBe(200);
+    expect(proof.request().headers()["idempotency-key"]).toBe(key);
+    expect((await proof.json()).data.matchedOrderId).toBe(sale.id);
     await expect(page.locator("[data-receipt]")).toContainText(sale.receiptNumber);
     expect(await saved()).toBeUndefined();
     expect(writes).toEqual([key]);

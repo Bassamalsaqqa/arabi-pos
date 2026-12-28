@@ -103,6 +103,46 @@ test.describe("touch tender", () => {
     });
   }
 
+  for (const [width, height, scale] of [[360, 390, 125], [568, 320, 100]] as const) {
+    for (const locale of ["ar", "en"] as const) {
+      test(`${locale} price review stays reachable below a shift warning · ${width}×${height} at ${scale}%`, async ({ page, request }) => {
+        const { drawer, headers, post, product, stats } = await prepare(request, page);
+        await post("/cash-sessions/" + drawer.id + "/close", { review: (await stats()).review, closingAmount: 0 });
+        const next = await post("/cash-sessions", { openingFloat: 0 });
+        const updated = await request.patch(base + "/products/" + product.id, { headers, data: { price: 4 } });
+        expect(updated.ok(), await updated.text()).toBeTruthy();
+        await page.evaluate(lang => localStorage.setItem("pos.locale", lang), locale);
+        await page.setViewportSize({ width, height });
+        await page.reload();
+        await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, scale);
+
+        const ar = locale === "ar";
+        await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+        const resume = page.getByRole("button", { name: ar ? "متابعة في الوردية الحالية" : "Continue in this shift" });
+        const changes = page.locator("section[role=alert]").filter({ hasText: "Still water" });
+        await expect(resume).toBeVisible();
+        await expect(changes.locator("s")).toContainText("3.00");
+        await expect(changes).toContainText("4.00");
+        // Only scroll the two user-scrollable regions. A locator click can also scroll clipped ancestors.
+        await changes.evaluate(el => {
+          const main = el.closest("main")!;
+          main.scrollBy(0, el.getBoundingClientRect().top - main.getBoundingClientRect().top);
+          el.scrollTop = el.scrollHeight;
+        });
+        await tap(page, changes.getByRole("button", { name: ar ? "اعتماد الأسعار الحالية" : "Accept current prices" }));
+        await expect(changes).toHaveCount(0);
+        await page.getByRole("main").evaluate(el => { el.scrollTop = 0; });
+        await tap(page, resume);
+        await expect(resume).toHaveCount(0);
+        await expect(page.getByTestId("show-ticket")).toContainText("4.00");
+        await tap(page, page.getByTestId("show-pay"));
+        await expect(page.locator("#cash-received")).toBeEnabled();
+        const current = await request.get(base + "/cash-sessions/" + next.id + "/stats", { headers });
+        expect((await current.json()).data).toMatchObject({ orders: 0, expectedCash: 0 });
+      });
+    }
+  }
+
   const screens = [
     [320, 568, 125], [360, 390, 125], [568, 320, 100], [640, 360, 100],
     [740, 360, 125], [800, 600, 100], [1024, 600, 125],
