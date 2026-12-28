@@ -73,8 +73,8 @@ function Till({ current }: { current: Product }) {
 }
 
 it.each([
-  { locale: "en", unit: "kg", shown: "125 g", preview: "250 g", label: /Qty.*kg/, save: "Save", step: /^(Increase|Decrease) quantity/ },
-  { locale: "ar", unit: "liter", shown: "125 مل", preview: "250 مل", label: /الكمية.*لتر/, save: "حفظ", step: /^(زيادة|إنقاص) الكمية/ },
+  { locale: "en", unit: "kg", shown: "125 g", preview: "150 g", label: /Qty.*\bg\b/, save: "Save", step: /^(Increase|Decrease) quantity/ },
+  { locale: "ar", unit: "liter", shown: "125 مل", preview: "150 مل", label: /الكمية.*مل/, save: "حفظ", step: /^(زيادة|إنقاص) الكمية/ },
 ] as const)("edits $unit explicitly, with live units and stock shared between rows · $locale", async ({ locale, unit, shown, preview, label, save, step }) => {
   localStorage.setItem("pos.locale", locale);
   const item = { ...product, unit, price: 20 };
@@ -87,24 +87,26 @@ it.each([
   </I18nProvider></QueryClientProvider>);
   expect(screen.queryByRole("button", { name: step })).toBeNull();
   const edit = screen.getByRole("button", { name: new RegExp(shown) });
+  expect(edit).toHaveTextContent(unit === "kg" ? "Edit weight" : "تعديل الحجم");
+  expect(edit.closest("article")).toHaveTextContent(unit === "kg" ? /20\.00.*\/ kg/ : /20\.00.*\/ لتر/);
   fireEvent.click(edit);
   const dialog = within(screen.getByRole("dialog"));
   const input = dialog.getByRole("textbox", { name: label });
   const submit = dialog.getByRole("button", { name: save });
-  expect(input).toHaveValue("0.125");
+  expect(input).toHaveValue("125");
   expect(input).toHaveFocus();
   expect(dialog.getByText(shown)).toBeVisible();
   expect(dialog.getByText(/2\.50/)).toBeVisible();
-  for (const value of ["0", "0.1234", "0.251"]) {
+  for (const value of ["0", "0.1234", "125.5", "251"]) {
     fireEvent.change(input, { target: { value } });
     expect(submit).toBeDisabled();
     expect(loadDraft(scope)?.lines[1].quantity).toBe(0.125);
   }
-  fireEvent.change(input, { target: { value: "٠٫٢٥" } });
+  fireEvent.change(input, { target: { value: "١٥٠" } });
   expect(dialog.getByText(preview)).toBeVisible();
-  expect(dialog.getByText(/5\.00/)).toBeVisible();
+  expect(dialog.getByText(/3\.00/)).toBeVisible();
   fireEvent.click(submit);
-  expect(loadDraft(scope)?.lines).toEqual([restored[0], { ...restored[1], quantity: 0.25 }]);
+  expect(loadDraft(scope)?.lines).toEqual([restored[0], { ...restored[1], quantity: 0.15 }]);
   expect(edit).toHaveTextContent(preview);
   await waitFor(() => expect(edit).toHaveFocus());
 });

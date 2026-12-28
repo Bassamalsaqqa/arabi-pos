@@ -1,7 +1,7 @@
 import type { Locale } from "@/i18n/dictionaries";
 import { ApiError } from "@/services/http";
 import type { InventoryTransfer, InventoryTransferItem, InventoryTransferSummary, ProductUnit } from "@/types";
-import { readQuantity, fitsUnit } from "@/utils/numbers";
+import { readQuantityDraft, fitsUnit, type QuantityDraft } from "@/utils/numbers";
 
 export type EditTransfer = { transfer: InventoryTransfer; onSaved: (saved: InventoryTransfer) => void; onCancel: () => void };
 
@@ -13,8 +13,8 @@ export function branch(row: InventoryTransferSummary, locale: Locale, source = r
   return locale === "ar" && row.destinationStoreNameAr ? row.destinationStoreNameAr : row.destinationStoreName;
 }
 
-export function validateUnits(text: string, max: number, unit?: ProductUnit) {
-  const quantity = readQuantity(text);
+export function validateUnits(draft: QuantityDraft, max: number, unit?: ProductUnit) {
+  const quantity = readQuantityDraft(draft);
   return quantity && fitsUnit(quantity, unit) && quantity <= max ? quantity : null;
 }
 

@@ -136,7 +136,7 @@ function TransferDetail({ transfer: latest, stores, onCancel, refresh, onSaved }
         <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
           <bdi className="block font-semibold">{itemName(item, locale)}</bdi>
           <bdi className="text-sm text-muted-foreground">{stockCodes(item)}</bdi>
-          <TransferUnitCost cost={item.unitCostSnapshot} rounded={item.costRounded} />
+          <TransferUnitCost unit={item.unit} cost={item.unitCostSnapshot} rounded={item.costRounded} />
           {draft && !item.destinationMatched && <p className="max-w-prose text-sm text-destructive">{t("transfer.noMatch")}</p>}
         </div>
         <dl className="flex flex-wrap gap-4 sm:gap-6">{quantities.map(([label, value], index) => (index < 3 || value > 0) &&

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { AmountInput } from "@/components/AmountInput";
+import { QuantityInput } from "@/components/QuantityInput";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +17,7 @@ import type { Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCod
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { cents } from "../utils/cart";
 import { receiptCustomer } from "../utils/receipt";
-import { fitsReturnQuantity, formatQuantity, readQuantity } from "@/utils/numbers";
+import { fitsReturnQuantity, formatQuantity, quantityDraft, readQuantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { useTicketCustomer } from "../hooks/useTicketCustomer";
 import { CustomerPicker } from "./CustomerPicker";
 
@@ -42,7 +42,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   const { t, locale } = useI18n();
   const { store } = useStore();
   const money = useMoney();
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, QuantityDraft>>({});
   const [dispositions, setDispositions] = useState<Record<string, ReturnDisposition>>({});
   const [method, setMethod] = useState<CreateRefundInput["refundMethod"]>("original");
   const [reason, setReason] = useState("");
@@ -67,9 +67,9 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   const choices = candidates.data?.pages.flatMap(page => page.rows);
   const rows = useMemo(() => order.items.map(item => {
     const already = returned.data?.[item.id] ?? 0;
-    const remaining = Math.round((item.quantity - already) * 1000) / 1000;
-    const draft = drafts[item.id] ?? "";
-    const quantity = draft ? readQuantity(draft) : 0;
+    const remaining = (Math.round(item.quantity * 1000) - Math.round(already * 1000)) / 1000;
+    const draft = drafts[item.id] ?? quantityDraft(item.unit);
+    const quantity = draft.text ? readQuantityDraft(draft) : 0;
     return { item, already, remaining, quantity, draft, invalid: quantity == null || !fitsReturnQuantity(quantity, item) || quantity > remaining };
   }), [order, returned.data, drafts]);
   const detail = useDebouncedValue(reason.trim());
@@ -133,9 +133,8 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                   : cents(item.discountShare);
                 const original = money((cents(item.lineTotal) - share) / 100);
                 const name = [stockLabel(catalogName(item, locale), item), modifiers, discountReason, note, soldLabel + " " + original].filter(Boolean).join(" · ");
-                const unit = item.unit && item.unit !== "piece" ? t(`products.unit.${item.unit}`) : "";
                 const line = result?.lines.find(l => l.orderItemId === item.id);
-                const set = (value: string) => setDrafts(old => ({ ...old, [item.id]: value }));
+                const set = (value: QuantityDraft) => setDrafts(old => ({ ...old, [item.id]: value }));
                 return <article key={item.id} className="space-y-2 p-3">
                   <div className="flex flex-wrap items-start justify-between gap-x-3">
                     <div className="min-w-0 [overflow-wrap:anywhere]">
@@ -155,14 +154,11 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                     </div>
                     {line && <strong>{t("orders.return.mode.refund")} <bdi className="num">{money(line.amountCents / 100)}</bdi></strong>}
                   </div>
-                  {remaining > 0 && <div className="flex flex-wrap items-start gap-2">
-                    <label className="flex items-center gap-1.5 font-medium">
-                      <AmountInput quantity value={draft} onValueChange={set} placeholder="0" wrapperClassName="w-24"
-                        aria-invalid={invalid} aria-label={[t("common.quantity"), name, unit].filter(Boolean).join(" · ")} />
-                      {unit}
-                    </label>
+                  {remaining > 0 && <div className="flex flex-wrap items-end gap-2">
+                    <QuantityInput unit={item.unit} value={draft} onValueChange={set} placeholder="0" wrapperClassName="w-40 max-w-full"
+                      label={t("common.quantity")} nameDetail={name} aria-invalid={invalid} />
                     <Button variant="outline" className="min-h-11" aria-label={t("orders.maxReturn") + " · " + name}
-                      onClick={() => set(String(remaining))}>{t("orders.maxReturn")}</Button>
+                      onClick={() => set(quantityDraft(item.unit, remaining, draft.small))}>{t("orders.maxReturn")}</Button>
                     {!!quantity && <Select value={dispositions[item.id] ?? "restock"}
                       onValueChange={value => setDispositions(old => ({ ...old, [item.id]: value as ReturnDisposition }))}>
                       <SelectTrigger aria-label={t("orders.disposition") + " · " + name} className="h-11 min-w-36 flex-1"><SelectValue /></SelectTrigger>

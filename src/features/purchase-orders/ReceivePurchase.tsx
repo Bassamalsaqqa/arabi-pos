@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AmountInput } from "@/components/AmountInput";
+import { QuantityInput } from "@/components/QuantityInput";
 import { DocumentBar } from "@/components/DocumentBar";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -10,13 +11,13 @@ import { api } from "@/services/api";
 import type { Pending } from "@/services/pendingDocument";
 import type { PurchaseOrderItem, PurchaseReceiptInput, PurchaseReceiptRow } from "@/types";
 import { stockCodes, stockLabel } from "@/utils/catalog";
-import { formatQuantity, readMoney } from "@/utils/numbers";
+import { formatQuantity, measuredUnit, metricLabel, quantityDraft, readMoney, type QuantityDraft } from "@/utils/numbers";
 import { outstanding, qtyUnits, receiptAmounts } from "@/utils/purchases";
 import { countOf, productName, purchaseError, type PurchaseEdit } from "./purchase";
 import { usePurchaseSave } from "./usePurchaseSave";
 
 const other = ["damaged", "rejected", "backordered"] as const;
-type Draft = { item: PurchaseOrderItem; accepted: string; unitCost: string; damaged: string; rejected: string; backordered: string };
+type Draft = { item: PurchaseOrderItem; accepted: QuantityDraft; unitCost: string; damaged: QuantityDraft; rejected: QuantityDraft; backordered: QuantityDraft };
 
 function calculate(row: Draft): PurchaseReceiptRow | null {
   const { unit, id } = row.item;
@@ -36,8 +37,9 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
   const [rows, setRows] = useState<Draft[]>(() => order.items.flatMap(item => {
     const row = original?.items.find(line => line.itemId === item.id);
     if (!row && outstanding(item) <= 0) return [];
-    return [{ item, accepted: String(row?.acceptedQuantity || ""), damaged: String(row?.damagedQuantity || ""),
-      rejected: String(row?.rejectedQuantity || ""), backordered: String(row?.backorderedQuantity || ""),
+    const entry = (n?: number) => quantityDraft(item.unit, n || undefined);
+    return [{ item, accepted: entry(row?.acceptedQuantity), damaged: entry(row?.damagedQuantity),
+      rejected: entry(row?.rejectedQuantity), backordered: entry(row?.backorderedQuantity),
       unitCost: (row?.unitCost ?? item.estimatedUnitCost).toFixed(2) }];
   }));
   const [invoice, setInvoice] = useState(original?.supplierInvoiceNumber ?? "");
@@ -68,33 +70,36 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
         <p className="max-w-prose text-sm text-muted-foreground">{t("purchase.partialHint")}</p>
         <Button variant="outline" onClick={() => setRows(rows.map(row => {
           const taken = other.reduce((n, key) => n + qtyUnits(countOf(row[key], row.item.unit) ?? 0), 0);
-          return { ...row, accepted: String(Math.max(0, qtyUnits(outstanding(row.item)) - taken) / 1000) };
+          return { ...row, accepted: quantityDraft(row.item.unit, Math.max(0, qtyUnits(outstanding(row.item)) - taken) / 1000, row.accepted.small) };
         }))}>{t("purchase.fill")}</Button>
       </div>}
       <ul className="surface-panel divide-y">{rows.map((row, i) => {
         const { item } = row;
         if (save.saved && !save.saved.body.items.some(line => line.itemId === item.id)) return null;
         const name = productName(item, locale);
+        const costLabel = t("purchase.cost") + (measuredUnit(item.unit) ? " / " + t(`products.unit.${item.unit}`) : "");
         return <li key={item.id} className="grid min-w-0 gap-x-4 gap-y-2 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0 self-center [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
-            <span className="text-sm text-muted-foreground">{!save.retryOnly && <>{t("purchase.left")} <bdi>{formatQuantity(outstanding(item), item.unit, locale)}</bdi> · </>}{t(`products.unit.${item.unit}`)}</span>
+            {!save.retryOnly && <span className="text-sm text-muted-foreground">{t("purchase.left")} <bdi>{formatQuantity(outstanding(item), item.unit, locale)}</bdi></span>}
           </div>
           <div className="grid grid-cols-2 items-start gap-2 text-sm">
-            <label>{t("purchase.accepted")}<AmountInput quantity value={row.accepted} aria-label={t("purchase.accepted") + " " + stockLabel(name, item)}
-              onValueChange={accepted => update(row, { accepted })} placeholder="0" aria-invalid={!save.retryOnly && !calculated[i]} /></label>
-            <label>{t("purchase.cost")}<AmountInput value={row.unitCost} aria-label={t("purchase.cost") + " " + stockLabel(name, item)}
-              onValueChange={unitCost => update(row, { unitCost })} /></label>
+            <QuantityInput unit={item.unit} value={row.accepted} label={t("purchase.accepted")} nameDetail={stockLabel(name, item)}
+              onValueChange={accepted => update(row, { accepted })} placeholder="0" aria-invalid={!save.retryOnly && !calculated[i]} />
+            <label>{costLabel}
+              <AmountInput value={row.unitCost} aria-label={costLabel + " " + stockLabel(name, item)}
+                onValueChange={unitCost => update(row, { unitCost })} /></label>
           </div>
           <details className="min-w-0 lg:col-span-2">
             <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">
-              {other.some(key => row[key]) ? other.filter(key => row[key]).map(key => t(`purchase.${key}`) + " " + row[key]).join(" · ") : t("purchase.differences")}
+              {other.some(key => row[key].text) ? other.filter(key => row[key].text).map(key =>
+                [t(`purchase.${key}`), row[key].text, metricLabel(item.unit, row[key].small, locale)].filter(Boolean).join(" ")
+              ).join(" · ") : t("purchase.differences")}
             </summary>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2 text-sm">
-              {other.map(key => <label key={key}>{t(`purchase.${key}`)}
-                <AmountInput quantity aria-label={t(`purchase.${key}`) + " " + stockLabel(name, item)} value={row[key]} onValueChange={value => update(row, { [key]: value })} placeholder="0" />
-              </label>)}
+              {other.map(key => <QuantityInput key={key} unit={item.unit} label={t(`purchase.${key}`)} nameDetail={stockLabel(name, item)}
+                value={row[key]} onValueChange={value => update(row, { [key]: value })} placeholder="0" />)}
             </div>
           </details>
           {!save.retryOnly && !calculated[i] && <p role="alert" className="text-sm text-destructive lg:col-span-2">{t("purchase.invalid")}</p>}

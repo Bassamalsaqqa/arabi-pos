@@ -3,13 +3,14 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Pencil, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AmountInput } from "@/components/AmountInput";
+import { QuantityInput } from "@/components/QuantityInput";
 import { Textarea } from "@/components/ui/textarea";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { catalogName, stockLabel } from "@/utils/catalog";
-import { fitsUnit, formatQuantity, measuredUnit, readMoney, readQuantity } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, measuredUnit, quantityDraft, readMoney, readQuantityDraft } from "@/utils/numbers";
 import { cashRemaining, cashTenderOptions, cents, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice } from "../utils/cart";
 import type { PosCart } from "../hooks/usePosCart";
 import type { useCashReturn } from "../hooks/useCashReturn";
@@ -45,13 +46,14 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const [dialog, setDialog] = useState<"clear" | "payment" | "note" | "quantity" | "discount">();
   const [target, setTarget] = useState<CartLine>();
   const [draft, setDraft] = useState("");
+  const [amount, setAmount] = useState(() => quantityDraft());
   const quantityButton = useRef<HTMLButtonElement>();
   const list = useRef<HTMLDivElement>(null);
   const prior = useRef(0);
   const count = cart.lines.length;
   const close = () => setDialog(undefined);
   const locked = cart.locked || cart.paidCash || busy;
-  const value = readQuantity(draft);
+  const value = readQuantityDraft(amount);
   const quantity = value && fitsUnit(value, target?.product.unit) ? value : null;
   const unit = target?.product.unit;
   const measuredEdit = dialog === "quantity" && target && measuredUnit(unit);
@@ -114,6 +116,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
         {cart.lines.map(line => {
           const { name, modifiers, reason } = describeLine(line);
           const measured = measuredUnit(line.product.unit);
+          const editLabel = measured ? t(line.product.unit === "kg" ? "measure.editWeight" : "measure.editVolume") : t("pos.qtySet");
           const discountValue = line.discount?.type === "fixed" ? line.discount.value : lineDiscountAmount(line);
           const code = line.product.sku || line.product.barcode;
           const remove = () => count === 1 && cart.heldLabel ? setDialog("clear") : cart.removeLine(line.key);
@@ -127,7 +130,12 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
                   </div>
                   {modifiers && <div className="text-sm text-muted-foreground">{modifiers}</div>}
                 </div>
-                <bdi className="num shrink-0 font-bold">{money(lineNetTotal(line))}</bdi>
+                <div className="shrink-0 text-end">
+                  <bdi className="num font-bold">{money(lineNetTotal(line))}</bdi>
+                  {measured && <div className="text-sm text-muted-foreground">
+                    <bdi>{money(lineUnitPrice(line))}</bdi> / {t(line.product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}
+                  </div>}
+                </div>
               </div>
               {reason && <div className="flex flex-wrap gap-x-2 font-medium [overflow-wrap:anywhere]">
                 <span>{t("common.discount")} {line.discount?.type === "percentage" && <bdi dir="ltr">{line.discount.value}%</bdi>} · {reason}</span>
@@ -135,32 +143,33 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
                 {line.discount?.reasonCode === "other" && <bdi>{line.discount.reasonNote}</bdi>}
               </div>}
               <div className="mt-1 flex flex-wrap items-center gap-1">
-                <div className="inline-flex items-center rounded-lg border">
+                <div className={measured ? "min-w-0 flex-1" : "inline-flex items-center rounded-lg border"}>
                   {!measured && <Button size="icon" variant="ghost" className="size-11" disabled={locked}
                     aria-label={(locale === "ar" ? "إنقاص الكمية " : "Decrease quantity ") + name}
                     onClick={() => line.quantity <= 1 ? remove() : cart.updateQuantity(line.key, -1)}><Minus /></Button>}
-                  <Button type="button" variant="ghost" className="min-w-11 px-2 text-base font-bold" disabled={locked}
-                    aria-label={t("pos.qtySet") + " " + name + " · " + formatQuantity(line.quantity, line.product.unit, locale)}
+                  <Button type="button" variant={measured ? "outline" : "ghost"}
+                    className={measured ? "min-h-12 w-full flex-wrap gap-1 whitespace-normal px-2 text-base" : "min-w-11 px-2 text-base font-bold"} disabled={locked}
+                    aria-label={editLabel + " " + name + " · " + formatQuantity(line.quantity, line.product.unit, locale)}
                     onClick={event => {
                       quantityButton.current = event.currentTarget;
                       setTarget(line);
-                      setDraft(String(line.quantity));
+                      setAmount(quantityDraft(line.product.unit, line.quantity));
                       setDialog("quantity");
                     }}>
-                    <bdi className="num">{formatQuantity(line.quantity, line.product.unit, locale)}</bdi>
-                    {measured && <Pencil aria-hidden className="size-4 text-primary" />}
+                    <bdi className={measured ? "num text-xl font-bold [overflow-wrap:anywhere]" : "num"}>{formatQuantity(line.quantity, line.product.unit, locale)}</bdi>
+                    {measured && <span className="inline-flex min-w-0 items-center gap-1 text-primary [overflow-wrap:anywhere]"><Pencil aria-hidden />{editLabel}</span>}
                   </Button>
                   {!measured && <Button size="icon" variant="ghost" className="size-11" disabled={locked}
                     aria-label={(locale === "ar" ? "زيادة الكمية " : "Increase quantity ") + name}
                     onClick={() => cart.updateQuantity(line.key, 1)}><Plus /></Button>}
                 </div>
-                <span className="num flex-1 text-sm text-muted-foreground">{money(lineUnitPrice(line))}</span>
+                {!measured && <span className="num flex-1 text-sm text-muted-foreground">{money(lineUnitPrice(line))}</span>}
                 <Button variant="ghost" className="min-h-11 min-w-11 px-1" disabled={locked}
                   aria-label={t("pos.discount") + " " + name + (line.discount ? " · " + money(discountValue) : "")} onClick={() => { setTarget(line); setDialog("discount"); }}>
                   {line.discount ? <bdi className="num">{money(discountValue)}</bdi> : <BadgePercent />}
                 </Button>
                 <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive" disabled={locked}
-                  aria-label={t("common.delete") + " " + name} onClick={remove}><X /></Button>
+                  aria-label={t("common.delete") + " " + name} onClick={remove}>{measured ? <Trash2 /> : <X />}</Button>
               </div>
             </article>
           );
@@ -275,12 +284,9 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             {dialog === "note"
               ? <Textarea autoFocus value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} aria-label={t("common.note")} />
               : <div className="grid gap-2">
-                <label className="grid gap-1.5 font-medium">
-                  {t("common.quantity")}{unit && <> · {t(`products.unit.${unit}`)}</>}
-                  <span className="sr-only"> · {targetName}</span>
-                  <AmountInput autoFocus quantity value={draft} onFocus={e => e.target.select()} onValueChange={setDraft}
-                    aria-invalid={tooMuch || (!!value && !quantity)} className="text-lg" />
-                </label>
+                <QuantityInput autoFocus unit={unit} value={amount} label={t("common.quantity")} nameDetail={targetName}
+                  onFocus={e => e.target.select()} onValueChange={setAmount}
+                  aria-invalid={tooMuch || (!!value && !quantity)} className="h-12 text-xl md:text-xl" />
                 {!!value && !quantity && <p role="alert">{t("pos.wholeUnits")}</p>}
                 {preview != null && Number.isFinite(preview) && quantity && <p aria-live="polite" className="flex flex-wrap justify-between gap-2 font-semibold">
                   <bdi>{formatQuantity(quantity, unit, locale)}</bdi>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useStore } from "@/app/StoreProvider";
-import { AmountInput } from "@/components/AmountInput";
+import { QuantityInput } from "@/components/QuantityInput";
 import { QueryState } from "@/components/QueryState";
 import { TransferUnitCost } from "@/components/TransferUnitCost";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { api } from "@/services/api";
 import { documentScope } from "@/services/preferences";
 import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
 import { catalogName } from "@/utils/catalog";
-import { fitsUnit, formatQuantity, readQuantity } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, quantityDraft, readQuantityDraft } from "@/utils/numbers";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
 
 const manual = ["restock", "correction", "damage", "waste"] as const;
@@ -49,10 +49,10 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
   const [retry, setRetry] = useState(() => api.products.pendingAdjustment(product.id));
   const original = retry === "unavailable" ? null : retry?.body;
   const [reason, setReason] = useState<(typeof manual)[number]>(() => manual.find(key => key === original?.reason) ?? "restock");
-  const [quantity, setQuantity] = useState(() => original ? String(reason === "correction" ? original.delta : Math.abs(original.delta)) : "");
+  const [quantity, setQuantity] = useState(() => quantityDraft(product.unit, original ? (reason === "correction" ? original.delta : Math.abs(original.delta)) : undefined));
   const [note, setNote] = useState(original?.note ?? "");
   const correction = reason === "correction";
-  const parsed = readQuantity(quantity, correction);
+  const parsed = readQuantityDraft(quantity, correction);
   const delta = (parsed ?? 0) * (reason === "damage" || reason === "waste" ? -1 : 1);
   const current = product.stockQty ?? 0;
   const after = (Math.round(current * 1000) + Math.round(delta * 1000)) / 1000;
@@ -69,7 +69,7 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         if (saved && saved !== "unavailable") {
           const reason = manual.find(key => key === saved.body.reason) ?? "restock";
           setReason(reason);
-          setQuantity(String(reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
+          setQuantity(quantityDraft(product.unit, reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
           setNote(saved.body.note ?? "");
         }
       }
@@ -86,12 +86,12 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
       </div>
       <fieldset disabled={pending || !!retry} className="grid min-w-0 gap-3 text-sm font-medium">
         <label className="grid gap-1">{t("products.adjust.reason")}
-          <NativeSelect value={reason} onChange={event => { setReason(event.target.value as typeof reason); setQuantity(""); }}>
+          <NativeSelect value={reason} onChange={event => { setReason(event.target.value as typeof reason); setQuantity({ ...quantity, text: "" }); }}>
             {manual.map(key => <option value={key} key={key}>{t(reasonKeys[key])}</option>)}
           </NativeSelect></label>
         <div className="grid gap-1">
-          <label htmlFor="adjust-quantity">{t(correction ? "products.adjust.delta" : "products.stockQty")} · {t(`products.unit.${product.unit ?? "piece"}`)}</label>
-          <AmountInput id="adjust-quantity" autoFocus quantity signed={correction} value={quantity} onValueChange={setQuantity} />
+          <QuantityInput id="adjust-quantity" autoFocus unit={product.unit ?? "piece"} signed={correction}
+            label={t(correction ? "products.adjust.delta" : "products.stockQty")} value={quantity} onValueChange={setQuantity} />
           {!retry && after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
           {!fitsUnit(delta, product.unit) && <span role="alert" className="text-destructive">{t("catalog.whole")}</span>}
         </div>
@@ -133,7 +133,7 @@ export function HistoryDialog({ product, onClose }: Props) {
               <time dateTime={row.createdAt}>{formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}</time>
               {row.balanceAfter != null && <span>{t("catalog.after")} <bdi className="font-medium text-foreground">{formatQuantity(row.balanceAfter, row.unit, locale)}</bdi></span>}
             </span>
-            {row.unitCostSnapshot !== undefined && <span className="col-span-full min-w-0"><TransferUnitCost cost={row.unitCostSnapshot} rounded={row.costRounded} /></span>}
+            {row.unitCostSnapshot !== undefined && <span className="col-span-full min-w-0"><TransferUnitCost unit={row.unit} cost={row.unitCostSnapshot} rounded={row.costRounded} /></span>}
             {row.createdByName && <bdi className="col-span-full text-sm text-muted-foreground">{row.createdByName}</bdi>}
             {row.note && <bdi className="col-span-full text-sm [overflow-wrap:anywhere]">{row.note}</bdi>}
           </li>)}

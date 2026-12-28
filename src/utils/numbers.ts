@@ -67,16 +67,36 @@ export function fitsReturnQuantity(value: number, item: { unit?: string | null; 
     : fitsUnit(value, item.unit ?? undefined);
 }
 
+function smallMetric(value: number) {
+  const amount = Math.round(value * 1000);
+  return amount % 10 !== 0 || (amount !== 0 && Math.abs(amount) < 1000);
+}
+
+export function metricLabel(unit: string | undefined, small: boolean, locale: Locale) {
+  const ar = locale === "ar";
+  if (unit === "kg") return small ? (ar ? "غ" : "g") : (ar ? "كغ" : "kg");
+  if (unit === "liter") return small ? (ar ? "مل" : "ml") : (ar ? "لتر" : "L");
+  return "";
+}
+
+/** Choose the unit once when opening a field. Never infer it from subsequent keystrokes. */
+export type QuantityDraft = { text: string; small: boolean };
+
+export function quantityDraft(unit?: string, value?: number, small = value == null || smallMetric(value)): QuantityDraft {
+  small = measuredUnit(unit) && small;
+  return { small, text: value == null ? "" : String(small ? Math.round(value * 1000) : value) };
+}
+
+export function readQuantityDraft({ text, small }: QuantityDraft, signed = false) {
+  if (!small) return readQuantity(text, signed);
+  const value = moneyText(text);
+  const digits = signed && value.startsWith("-") ? value.slice(1) : value;
+  return /^\d{1,12}$/.test(digits) ? Number(value) / 1000 : null;
+}
+
 /** Keep the saved precision by switching small metric amounts to grams or millilitres. */
 export function formatQuantity(value: number, unit?: string, locale: Locale = "ar"): string {
-  const amount = Math.round(value * 1000);
-  const ar = locale === "ar";
-  if (unit === "kg" || unit === "liter") {
-    const small = amount % 10 !== 0 || (amount !== 0 && Math.abs(amount) < 1000);
-    const suffix = unit === "kg"
-      ? (small ? (ar ? "غ" : "g") : (ar ? "كغ" : "kg"))
-      : (small ? (ar ? "مل" : "ml") : (ar ? "لتر" : "L"));
-    return (small ? amount : amount / 1000) + " " + suffix;
-  }
-  return String(amount / 1000);
+  const { text, small } = quantityDraft(unit, Math.round(value * 1000) / 1000);
+  const suffix = metricLabel(unit, small, locale);
+  return suffix ? text + " " + suffix : text;
 }

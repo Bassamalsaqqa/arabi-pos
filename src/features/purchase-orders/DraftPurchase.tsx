@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { AmountInput } from "@/components/AmountInput";
+import { QuantityInput } from "@/components/QuantityInput";
 import { DocumentBar } from "@/components/DocumentBar";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -14,16 +15,16 @@ import { SupplierEditor } from "@/features/supplier-bills/components/SupplierEdi
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import type { Product, PurchaseOrder } from "@/types";
+import type { Product, ProductUnit, PurchaseOrder } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
-import { measuredUnit, readMoney } from "@/utils/numbers";
+import { measuredUnit, quantityDraft, readMoney, type QuantityDraft } from "@/utils/numbers";
 import { lineAmount, qtyUnits } from "@/utils/purchases";
 import { countOf, productName, purchaseError } from "./purchase";
 
-type Draft = { productId: string; quantity: string; unitCost: string };
+type Draft = { productId: string; quantity: QuantityDraft; unit: ProductUnit; unitCost: string };
 
-function draft(product: Product, quantity = 1): Draft {
-  return { productId: product.id, quantity: String(quantity), unitCost: product.cost?.toFixed(2) ?? "" };
+function draft(product: Product, quantity = measuredUnit(product.unit) ? undefined : 1): Draft {
+  return { productId: product.id, unit: product.unit ?? "piece", quantity: quantityDraft(product.unit, quantity), unitCost: product.cost?.toFixed(2) ?? "" };
 }
 
 export function DraftPurchase({ order, onSaved, onCancel }: {
@@ -37,7 +38,7 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
   const [note, setNote] = useState(order?.note ?? "");
   const [date, setDate] = useState(order?.expectedDate ?? "");
   const [lines, setLines] = useState<Draft[]>(() => order?.items.map(item => ({
-    productId: item.productId, quantity: String(item.orderedQuantity), unitCost: item.estimatedUnitCost.toFixed(2),
+    productId: item.productId, unit: item.unit, quantity: quantityDraft(item.unit, item.orderedQuantity), unitCost: item.estimatedUnitCost.toFixed(2),
   })) ?? []);
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
   const catalog = useQuery({ queryKey: ["products", "purchase-orders"], queryFn: () => api.products.list({ active: "active" }) });
@@ -47,9 +48,9 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
   const low = products.filter(p => p.trackStock && p.active && !selected.has(p.id) && (p.stockQty ?? 0) <= (p.lowStockThreshold ?? 0));
   const changes = lines.map(line => {
     const product = byId.get(line.productId);
-    const quantity = countOf(line.quantity, product?.unit ?? "piece");
+    const quantity = countOf(line.quantity, line.unit);
     const unitCost = readMoney(line.unitCost);
-    return product?.trackStock && quantity && unitCost != null ? { productId: product.id, quantity, unitCost } : null;
+    return product?.trackStock && line.unit === (product.unit ?? "piece") && quantity && unitCost != null ? { productId: product.id, quantity, unitCost } : null;
   });
   const items = changes.flatMap(row => row ? [row] : []);
   const total = items.reduce((n, row) => n + lineAmount(row.quantity, row.unitCost), 0);
@@ -92,8 +93,9 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
           const source = product ?? order?.items.find(i => i.productId === line.productId);
           const name = source && ("productName" in source ? productName(source, locale) : catalogName(source, locale));
           const label = stockLabel(name ?? "", source);
-          const unit = source?.unit ?? "piece";
-          const invalid = !!line.quantity && !countOf(line.quantity, unit);
+          const unit = line.unit;
+          const costLabel = t("purchase.cost") + (measuredUnit(unit) ? " / " + t(`products.unit.${unit}`) : "");
+          const invalid = !!line.quantity.text && !countOf(line.quantity, unit);
           return <li key={line.productId} className="grid min-w-0 items-center gap-2 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(0,1fr)_20rem_9rem]">
             <div className="flex min-w-0 items-center justify-between gap-2">
               <div className="min-w-0 [overflow-wrap:anywhere]">
@@ -103,15 +105,13 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
               <Button size="icon" variant="ghost" aria-label={t("stock.remove") + " " + label} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
             </div>
             <div className="grid grid-cols-2 items-start gap-2 text-sm">
-              <label>{t("common.quantity")}
-                <AmountInput quantity value={line.quantity} onValueChange={quantity => update(line, { quantity })}
-                  aria-label={t("common.quantity") + " " + label} aria-invalid={invalid} />
-              </label>
-              <label>{t("purchase.cost")}
-                <AmountInput value={line.unitCost} onValueChange={unitCost => update(line, { unitCost })} aria-label={t("purchase.cost") + " " + label} />
+              <QuantityInput unit={unit} value={line.quantity} onValueChange={quantity => update(line, { quantity })}
+                label={t("common.quantity")} nameDetail={label} aria-invalid={invalid} />
+              <label>{costLabel}
+                <AmountInput value={line.unitCost} onValueChange={unitCost => update(line, { unitCost })} aria-label={costLabel + " " + label} />
               </label>
             </div>
-            {(!product?.trackStock && catalog.isSuccess) ? <p role="alert" className="text-sm text-destructive">{t("purchase.changedProduct")}</p> :
+            {((!product?.trackStock || line.unit !== (product.unit ?? "piece")) && catalog.isSuccess) ? <p role="alert" className="text-sm text-destructive">{t("purchase.changedProduct")}</p> :
               invalid ? <span role="alert" className="text-sm text-destructive">{t(measuredUnit(unit) ? "purchase.invalid" : "catalog.whole")}</span>
               : <bdi className="num text-end font-semibold">{item ? money(lineAmount(item.quantity, item.unitCost) / 100) : "—"}</bdi>}
           </li>;

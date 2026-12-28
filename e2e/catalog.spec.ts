@@ -383,21 +383,21 @@ test("Arabic measured edits share the stock limit and sell 125 g for 2.50 after 
     await dialog.getByRole("button", { name: /إضافة للفاتورة/ }).click();
     await expect(dialog).toBeHidden();
   };
-  await add("٠٫١٢٥");
+  await add("١٢٥");
   await lines.getByRole("button", { name: /^خصم جبنة/ }).click();
   await dialog.locator("#controlled-discount-value").fill("١");
   await dialog.getByRole("button", { name: "تطبيق الخصم" }).click();
   await expect(dialog).toBeHidden();
-  await add("٠٫١");
+  await add("١٠٠");
   await expect(lines).toHaveCount(2);
   await page.reload();
-  await lines.last().getByRole("button", { name: /تعديل الكمية.*100 غ/ }).click();
-  const qty = dialog.getByRole("textbox", { name: /الكمية.*كغ/ });
+  await lines.last().getByRole("button", { name: /تعديل الوزن.*100 غ/ }).click();
+  const qty = dialog.getByRole("textbox", { name: /الكمية.* غ$/ });
   const save = dialog.getByRole("button", { name: "حفظ", exact: true });
-  await qty.fill("٠٫١٢٦");
+  await qty.fill("١٢٦");
   await expect(save).toBeDisabled();
   await expect(dialog.getByRole("alert")).toContainText("125 غ");
-  await qty.fill("٠٫١٢٥");
+  await qty.fill("١٢٥");
   await expect(dialog).toContainText("2.50");
   await save.click();
   await lines.first().getByRole("button", { name: /^حذف جبنة/ }).click();
@@ -420,9 +420,9 @@ test("the till sells 125 g from a 250 g balance and preserves the next scan", as
   await input.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("زيتون أخضر", { timeout: 2500 });
-  await dialog.getByRole("textbox").fill("٠٫٢٥١");
+  await dialog.getByRole("textbox").fill("٢٥١");
   await expect(dialog.getByRole("button", { name: /إضافة للفاتورة/ })).toBeDisabled();
-  await dialog.getByRole("textbox").fill("٠٫١٢٥");
+  await dialog.getByRole("textbox").fill("١٢٥");
   await expect(dialog).toContainText("1.00");
   await page.keyboard.press("F9");
   await page.keyboard.type("0017");
@@ -614,8 +614,8 @@ for (const locale of ["ar", "en"] as const) {
     expect(await lookup()).toMatchObject({ price: 2.25, stockQty: 0.125 });
     await expect(search).toHaveValue("٠٠٠٩٠٠٠");
     await page.getByRole("button", { name: new RegExp(ar ? "تعديل المخزون" : "Adjust stock") }).click();
-    await dialog.getByRole("combobox").selectOption("waste");
-    await dialog.getByRole("textbox").first().fill("0.125");
+    await dialog.getByRole("combobox", { name: ar ? "السبب" : "Reason", exact: true }).selectOption("waste");
+    await dialog.getByRole("textbox", { name: ar ? / غ$/ : / g$/ }).fill("125");
     await save.click();
     await expect(dialog).toBeHidden();
     expect((await lookup()).stockQty).toBe(0);
@@ -867,17 +867,21 @@ test("duplicating a product starts a new draft with no copied code or stock", as
   await expect(page.locator(".till-products button").filter({ hasText: "نسخة" })).toHaveCount(0);
 });
 
-for (const locale of ["ar", "en"] as const) test("measured ticket and return inputs stay in kg when the line shows grams · " + locale, async ({ request, page }) => {
+for (const locale of ["ar", "en"] as const) test("measured ticket and return inputs stay in grams through sale and partial refund · " + locale, async ({ request, page }) => {
   const ar = locale === "ar";
-  const { open, create } = await prepare(page, request, locale);
-  await create("Cheese", { nameAr: "جبنة", barcode: "001779", unit: "kg" });
+  const { open, create, headers } = await prepare(page, request, locale);
+  await create("Cheese", { nameAr: "جبنة", barcode: "001779", unit: "kg", price: 20 });
   await page.setViewportSize({ width: 320, height: 568 });
   await open("/pos");
   await page.getByRole("button", { name: ar ? /^جبنة/ : /^Cheese/ }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("textbox").fill("0.125");
+  await dialog.getByRole("textbox", { name: ar ? / غ$/ : / g$/ }).fill(ar ? "١٢٥" : "125");
+  await expect(dialog.getByRole("button", { name: ar ? /إضافة للفاتورة/ : /Add to ticket/ })).toContainText("2.50");
   await dialog.getByRole("button", { name: ar ? /إضافة للفاتورة/ : /Add to ticket/ }).click();
   await page.getByTestId("show-ticket").click();
+  const ticket = page.getByTestId("ticket-lines");
+  await expect(ticket).toContainText(ar ? /20\.00.*\/ كغ/ : /20\.00.*\/ kg/);
+  await expect(ticket.getByRole("button", { name: /Increase quantity|Decrease quantity|زيادة الكمية|إنقاص الكمية/ })).toHaveCount(0);
   // Arm before the click. Waiting for the textbox can miss the whole entrance.
   const opening = await page.evaluateHandle(() => ({
     frames: new Promise<number[][]>(resolve => {
@@ -898,24 +902,31 @@ for (const locale of ["ar", "en"] as const) test("measured ticket and return inp
       observer.observe(document.body, { childList: true, subtree: true });
     }),
   }));
-  await page.getByRole("button", { name: ar ? /تعديل الكمية.*125 غ/ : /Edit quantity.*125 g/ }).click();
-  const qty = dialog.getByRole("textbox", { name: ar ? /الكمية.*كغ/ : /Qty.*kg/ });
-  await expect(qty).toHaveValue("0.125");
+  await page.getByRole("button", { name: ar ? /تعديل الوزن.*125 غ/ : /Edit weight.*125 g/ }).click();
+  const qty = dialog.getByRole("textbox", { name: ar ? /الكمية.* غ$/ : /Qty.* g$/ });
+  await expect(qty).toHaveValue("125");
   const margins = await opening.evaluate(result => result.frames);
   expect(margins.filter(([left, right]) => Math.min(left, right) < 8 || Math.abs(left - right) > 2)).toEqual([]);
-  await expect(dialog).toContainText(ar ? "كغ" : "kg");
+  await expect(dialog.getByRole("combobox")).toHaveValue("small");
+  await qty.fill(ar ? "١٥٠" : "150");
+  await expect(dialog).toContainText("3.00");
   if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/quantity-kg-" + locale + ".png", animations: "disabled" });
   await dialog.getByRole("button", { name: ar ? "حفظ" : "Save", exact: true }).click();
-  await page.locator("#cash-received").fill("1");
+  if (await page.getByTestId("show-pay").isVisible()) await page.getByTestId("show-pay").click();
+  await page.locator("#cash-received").fill("3");
   const sale = page.waitForResponse(reply => reply.request().method() === "POST" && reply.url().endsWith("/orders"));
   await page.locator(".pos-action-primary").click();
-  expect((await sale).status()).toBe(201);
-  await expect(page.locator("[data-receipt]")).toContainText(ar ? "125 غ" : "125 g");
+  const response = await sale;
+  expect(response.status()).toBe(201);
+  expect((await response.json()).data).toMatchObject({ total: 3, items: [{ quantity: 0.15, unitPrice: 20, lineTotal: 3 }] });
+  await expect(page.locator("[data-receipt]")).toContainText(ar ? "150 غ" : "150 g");
+  const stock = async () => (await (await request.get(base + "/products/find-by-code?code=001779", { headers })).json()).data.stockQty;
+  expect(await stock()).toBe(2.85);
   await page.goto("/orders");
   await page.getByRole("button", { name: ar ? "إرجاع" : "Return", exact: true }).click();
   await expect(qty).toBeVisible();
-  await qty.fill("٠٫١٢٥");
-  await expect(dialog.locator('[aria-live="polite"]')).toContainText("1.00");
+  await qty.fill(ar ? "٢٥" : "25");
+  await expect(dialog.locator('[aria-live="polite"]')).toContainText("0.50");
   if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/return-kg-" + locale + ".png", animations: "disabled" });
 
   const cancel = dialog.getByRole("button", { name: ar ? "إلغاء" : "Cancel", exact: true });
@@ -941,6 +952,8 @@ for (const locale of ["ar", "en"] as const) test("measured ticket and return inp
   const reason = dialog.getByRole("combobox", { name: ar ? "تصنيف سبب الإرجاع" : "Return reason category" });
   const method = dialog.getByRole("combobox", { name: ar ? "طريقة إرجاع المبلغ" : "Refund method" });
   await expect(qty).toBeFocused();
+  await page.keyboard.press("Tab"); // Unit
+  await expect(form.getByRole("combobox", { name: ar ? /^الوحدة/ : /^Unit/ })).toBeFocused();
   await page.keyboard.press("Tab"); // All remaining
   await page.keyboard.press("Tab"); // Item disposition
   for (const field of [reason, method]) {
@@ -964,14 +977,21 @@ for (const locale of ["ar", "en"] as const) test("measured ticket and return inp
     await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   } finally { await touch.detach(); }
   for (const field of [reason, method, cancel, confirm]) await expect(field).toBeInViewport({ ratio: 1 });
-  await expect(qty).toHaveValue("0.125");
+  await expect(qty).toHaveValue("25");
 
   // Enlarge only the action labels so the same short viewport exercises the wrapped footer.
   await actions.evaluateAll(buttons => buttons.forEach(button => { button.style.fontSize = "2rem"; }));
   const [above, below] = await checkActions();
   expect(above.bottom).toBeLessThanOrEqual(below.top);
+  const refund = page.waitForResponse(reply => reply.request().method() === "POST" && reply.url().endsWith("/orders/refunds"));
+  await confirm.click();
+  const credit = await refund;
+  expect(credit.request().postDataJSON().lines).toMatchObject([{ quantity: 0.025, disposition: "restock" }]);
+  expect((await credit.json()).data.total).toBe(-0.5);
+  await expect(page.locator("[data-receipt]")).toContainText(ar ? "25 غ" : "25 g");
+  expect(await stock()).toBe(2.875);
   await page.goto("/products");
   await page.getByRole("checkbox", { name: ar ? /جبنة/ : /Cheese/ }).check();
   await page.getByRole("button", { name: ar ? "ملصقات الباركود" : "Barcode labels" }).click();
-  await expect(page.locator("#catalog-label-sheet")).toContainText(ar ? /8.00.*\/ كغ/ : /8.00.*\/ kg/);
+  await expect(page.locator("#catalog-label-sheet")).toContainText(ar ? /20\.00.*\/ كغ/ : /20\.00.*\/ kg/);
 });

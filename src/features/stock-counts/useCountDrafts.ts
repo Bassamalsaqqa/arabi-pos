@@ -7,7 +7,7 @@ import { api } from "@/services/api";
 import { countSession, observationLimit } from "@/services/countObservations";
 import { ApiError } from "@/services/http";
 import type { StockCount, StockCountItem } from "@/types";
-import { readQuantity } from "@/utils/numbers";
+import { readQuantity, type QuantityDraft } from "@/utils/numbers";
 import { changed, type Drafts, scanUnit, setCount, validCount } from "./counts";
 import { draftSlot, persist, restore } from "./draftStorage";
 
@@ -48,8 +48,8 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
     const draft = live.current[row.id];
     if (current() && !saving.current && !draft?.pending && !(draft && changed(row, draft))) replace(change(live.current));
   }, [current, replace]);
-  const update = useCallback((row: StockCountItem, text: string) =>
-    edit(row, old => setCount(old, row, text)), [edit]);
+  const update = useCallback((row: StockCountItem, entry: QuantityDraft | string) =>
+    edit(row, old => setCount(old, row, entry)), [edit]);
   const clear = useCallback((ids?: string[]) => {
     if (!current() || saving.current) return;
     const next = { ...live.current };
@@ -142,6 +142,6 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
     drafts, valid, save, inScope, dirty: edited.length > 0, clear, conflict, pending: pending.length > 0, newer,
     update, invalid,
     scan: (row: StockCountItem, key: string, manual = false) => edit(row, old =>
-      manual ? setCount(old, row, old[row.id]?.text ?? "", key) : scanUnit(old, row, key)),
+      manual ? setCount(old, row, old[row.id]?.entry ?? old[row.id]?.text ?? "", key) : scanUnit(old, row, key)),
   };
 }

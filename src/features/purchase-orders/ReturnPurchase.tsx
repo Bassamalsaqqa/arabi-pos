@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AmountInput } from "@/components/AmountInput";
+import { QuantityInput } from "@/components/QuantityInput";
 import { DocumentBar } from "@/components/DocumentBar";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -12,7 +12,7 @@ import { api } from "@/services/api";
 import type { Pending } from "@/services/pendingDocument";
 import type { PurchaseReceipt, SupplierReturnInput } from "@/types";
 import { stockCodes, stockLabel } from "@/utils/catalog";
-import { formatQuantity } from "@/utils/numbers";
+import { formatQuantity, quantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { minor, returnCents } from "@/utils/purchases";
 import { countOf, productName, purchaseError, type PurchaseEdit } from "./purchase";
 import { usePurchaseSave } from "./usePurchaseSave";
@@ -22,13 +22,13 @@ export function ReturnPurchase({ order, receipt, onCancel, onSaved, initial }: P
 }) {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(initial?.body.items.map(row => [row.receiptItemId, String(row.quantity)]) ?? []));
-  const [reason, setReason] = useState(initial?.body.reason ?? "");
   const byId = new Map(order.items.map(item => [item.id, item]));
+  const [drafts, setDrafts] = useState<Record<string, QuantityDraft>>(() =>
+    Object.fromEntries(initial?.body.items.map(row => [row.receiptItemId, quantityDraft(byId.get(row.itemId)?.unit, row.quantity)]) ?? []));
+  const [reason, setReason] = useState(initial?.body.reason ?? "");
   const rows = receipt.items.filter(item => (item.returnableQuantity ?? 0) > 0 || drafts[item.id]).map(source => {
     const item = byId.get(source.itemId)!;
-    const draft = drafts[source.id] ?? "";
+    const draft = drafts[source.id] ?? quantityDraft(item.unit);
     const quantity = countOf(draft, item.unit);
     const cents = quantity === 0 ? 0 : quantity != null ? returnCents(source, quantity) : null;
     return { source, item, draft, quantity, cents };
@@ -77,10 +77,10 @@ export function ReturnPurchase({ order, receipt, onCancel, onSaved, initial }: P
           <div className="min-w-0 [overflow-wrap:anywhere]">
             <bdi className="block font-semibold">{name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
-            <p className="text-sm text-muted-foreground">{!save.retryOnly && <>{t("purchase.returnable")} <bdi>{formatQuantity(source.returnableQuantity!, item.unit, locale)}</bdi> · </>}{t(`products.unit.${item.unit}`)}</p>
+            {!save.retryOnly && <p className="text-sm text-muted-foreground">{t("purchase.returnable")} <bdi>{formatQuantity(source.returnableQuantity!, item.unit, locale)}</bdi></p>}
           </div>
-          <label className="text-sm">{t("purchase.returnQty")}<AmountInput quantity value={draft} placeholder="0" aria-invalid={!save.retryOnly && cents == null}
-            aria-label={t("purchase.returnQty") + " " + stockLabel(name, item)} onValueChange={value => setDrafts({ ...drafts, [source.id]: value })} /></label>
+          <QuantityInput unit={item.unit} wrapperClassName="text-sm" value={draft} placeholder="0" aria-invalid={!save.retryOnly && cents == null}
+            label={t("purchase.returnQty")} nameDetail={stockLabel(name, item)} onValueChange={value => setDrafts({ ...drafts, [source.id]: value })} />
           {!save.retryOnly && (cents == null ? <p role="alert" className="text-sm text-destructive">{t("purchase.invalid")}</p>
             : <bdi className="num text-end font-semibold">{money(cents / 100)}</bdi>)}
         </li>;

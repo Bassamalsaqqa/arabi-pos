@@ -1,6 +1,7 @@
+import { measuredUnit } from "@/utils/numbers";
 import type { StockCount } from "@/types";
 import { documentScope } from "@/services/preferences";
-import type { Drafts } from "./counts";
+import { countText, type Drafts } from "./counts";
 
 export const draftSlot = (id: string) => "pos.count." + id + ":" + documentScope();
 
@@ -9,12 +10,17 @@ export function restore(slot: string, count: StockCount): Drafts {
   try {
     const stored = JSON.parse(sessionStorage.getItem(slot) ?? "{}");
     const drafts: Drafts = {};
-    for (const { id } of count.items) {
+    for (const { id, unit } of count.items) {
       const draft = stored[id];
       if (typeof draft?.text !== "string" || !Number.isSafeInteger(draft.revision) || !Number.isSafeInteger(draft.stockVersion)) continue;
       const { text, revision, stockVersion, scannedCodes, scanInvalid, rejected, pending } = draft;
       if (scannedCodes !== undefined && (!Array.isArray(scannedCodes) || !scannedCodes.every(key => typeof key === "string"))) continue;
       drafts[id] = { text, revision, stockVersion, scannedCodes, scanInvalid, rejected };
+      const entry = draft.entry;
+      if (typeof entry?.text === "string" && typeof entry.small === "boolean"
+        && (!entry.small || measuredUnit(unit)) && countText(entry) === text) {
+        drafts[id].entry = { text: entry.text, small: entry.small };
+      }
       if (pending && !scanInvalid && !rejected) {
         if (typeof pending.key === "string" && pending.key.trim() && Number.isSafeInteger(pending.index)) {
           drafts[id].pending = { key: pending.key, index: pending.index };
