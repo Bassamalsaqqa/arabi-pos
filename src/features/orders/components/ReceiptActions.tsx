@@ -124,11 +124,12 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       const freshRefusal = !unconfirmedPost && cause instanceof ApiError && cause.status === 422
         && !cause.fields?.idempotencyKey && !cause.fields?.reconciled && !cause.fields?.competingVoid;
       if (freshRefusal) tender.rejectReversal();
-      setUnconfirmedPost(runtimeConfig.apiMode === "remote" && !rejected ? command : undefined);
+      // A refusal on retry says nothing about whether the original post reached the drawer.
+      if (!unconfirmedPost && runtimeConfig.apiMode === "remote" && !rejected) setUnconfirmedPost(command);
       if (cause instanceof ApiError && cause.fields?.restock) {
         if (command.proof?.terminalConfirmed || unconfirmedPost) setError(t("cardReturn.elsewhere"));
         else reviewStock(command);
-      } else if (cause instanceof ApiError && cause.status === 422 && command.action === "pos.refund" && !cause.fields?.approval) {
+      } else if (!unconfirmedPost && cause instanceof ApiError && cause.status === 422 && command.action === "pos.refund" && !cause.fields?.approval) {
         // A rejected cash quote needs a new review. Never abandon a card reservation or a retry.
         if (freshRefusal && !command.proof?.terminalConfirmed && !command.input.terminalConfirmed
           && !command.quote.payments.some(part => part.method === "card")) setApproval(undefined);

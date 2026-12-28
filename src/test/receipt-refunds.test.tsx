@@ -6,15 +6,18 @@ import { ReceiptActions } from "@/features/orders/components/ReceiptActions";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
+import { readTender, tenderSnapshot } from "@/services/savedTender";
+import { ticketScope } from "@/services/ticketStorage";
 import type { Order, RefundQuote } from "@/types";
 
+const abilities = vi.hoisted(() => [] as string[]);
 vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote" } }));
 vi.mock("@/app/StoreProvider", () => ({ useCurrency: () => "ILS", useStore: () => ({}) }));
-vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ selectedStore: { id: "s" }, user: { id: "c" }, abilities: [] }) }));
+vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ selectedStore: { id: "s" }, user: { id: "c" }, abilities }) }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
 vi.mock("@/services/tenderLock", () => ({ openTender: (_scope: string, _id: string, ready: (value: boolean) => void) => ready(true) }));
 vi.mock("@/services/api", () => ({ api: {
-  orders: { getById: vi.fn(), refundedByItem: vi.fn(), quoteRefund: vi.fn(), refund: vi.fn() },
+  orders: { getById: vi.fn(), refundedByItem: vi.fn(), quoteRefund: vi.fn(), refund: vi.fn(), voidCompleted: vi.fn() },
   staffAccess: {
     listPinUsers: async () => [{ role: "manager", id: "m", name: "Manager", username: "manager" }],
     approve: vi.fn(async () => ({ token: "approved", expiresAt: new Date(Date.now() + 60000).toISOString() })),
@@ -22,7 +25,7 @@ vi.mock("@/services/api", () => ({ api: {
 } }));
 
 const item = { id: "i", productId: "p", name: "Cheese", unit: "kg", quantity: 2, unitPrice: 20, lineTotal: 40, modifiers: [] } as const;
-const order: Order = { id: "sale", receiptNumber: "002", storeId: "s", cashierId: "c", status: "completed",
+const order: Order = { id: "sale", receiptNumber: "002", storeId: "s", cashierId: "c", cashSessionId: "drawer", status: "completed",
   createdAt: "2026-12-01", subtotal: 40, discount: 0, total: 40, payments: [{ id: "cash", method: "cash", amount: 40 }],
   items: [{ ...item, modifiers: [] }] };
 const line = { orderItemId: "i", quantity: 0.5, disposition: "restock" as const, amountCents: 1000, creditedCents: 0,
@@ -32,24 +35,24 @@ const quote: RefundQuote = { quoteId: "original", amountCents: 1000, lines: [lin
 const orders = vi.mocked(api.orders, true);
 const change = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 const button = (name: string) => screen.getByRole("button", { name });
-function mount() {
+function mount(kind: "refund" | "void" = "refund", onClose = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><I18nProvider>
-    <ReceiptActions selection={{ kind: "refund", id: "sale" }} sessionId="drawer" onClose={vi.fn()} />
+    <ReceiptActions selection={{ kind, id: "sale" }} sessionId="drawer" onClose={onClose} />
   </I18nProvider></QueryClientProvider>);
   return client;
 }
-async function enterGrams() {
+async function enterGrams(action = "Request approval") {
   change(await screen.findByRole("combobox", { name: /Cheese/ }), "small");
   change(screen.getByRole("textbox", { name: /Cheese.* g$/ }), "500");
-  await waitFor(() => expect(button("Request approval")).toBeEnabled());
+  await waitFor(() => expect(button(action)).toBeEnabled());
 }
-async function approve() {
+async function approve(kind: "refund" | "void" = "refund") {
   fireEvent.click(button("Request approval"));
   const pin = await screen.findByLabelText("PIN");
   change(pin, "1234");
   fireEvent.click(button("Approve this action"));
-  await waitFor(() => expect(orders.refund).toHaveBeenCalled());
+  await waitFor(() => expect(kind === "refund" ? orders.refund : orders.voidCompleted).toHaveBeenCalled());
 }
 
 beforeEach(() => {
@@ -61,6 +64,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  abilities.length = 0;
   vi.resetAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -125,6 +129,51 @@ it("retries an unknown payout only with its original request and key", async () 
   expect(orders.refund.mock.calls[0][0].idempotencyKey).toBeTruthy();
   expect(orders.refund.mock.calls[1]).toEqual(orders.refund.mock.calls[0]);
   expect(api.staffAccess.approve).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { kind: "refund", manager: true }, { kind: "refund", manager: false }, { kind: "void", manager: true },
+] as const)("keeps an unconfirmed cash $kind through 429 and 422 until replay succeeds · manager=$manager", async ({ kind, manager }) => {
+  if (!manager) abilities.push("pos.refund");
+  const onClose = vi.fn();
+  const client = mount(kind, onClose);
+  const refund = kind === "refund";
+  if (refund) await enterGrams(manager ? "Request approval" : "Confirm refund");
+  else change(await screen.findByLabelText("Void reason"), "Duplicate");
+  const post = refund ? orders.refund : orders.voidCompleted;
+  const posted: Order = refund ? {
+    ...order, id: "credit", receiptNumber: "RF-002", refundOfOrderId: order.id, subtotal: -10, total: -10,
+    payments: [{ id: "returned", method: "cash", amount: -10 }], items: [{ ...order.items[0], quantity: -0.5, lineTotal: -10 }],
+  } : { ...order, status: "voided" };
+  post.mockRejectedValueOnce(new Error("Lost reply"))
+    .mockRejectedValueOnce(new ApiError(429, "throttled", "Try later"))
+    .mockRejectedValueOnce(new ApiError(422, "validation", "Changed", refund ? { quoteId: ["Changed"] } : { orderId: ["Changed"] }))
+    .mockResolvedValueOnce(posted);
+
+  if (manager) await approve(kind);
+  else fireEvent.click(button("Confirm refund"));
+  await screen.findByRole("button", { name: "Try again" });
+  const original = post.mock.calls[0][0];
+  const scope = ticketScope("s", "c");
+  const saved = tenderSnapshot(scope);
+  expect(original.idempotencyKey).toBeTruthy();
+  expect(readTender(scope)).toMatchObject({ submitted: true, identity: { kind, key: original.idempotencyKey, subjectId: order.id },
+    parts: [{ method: "cash", amount: refund ? 10 : 40 }] });
+  for (const attempt of [2, 3, 4]) {
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(retry.closest('[role="dialog"]')).toHaveTextContent("retry with the same details");
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(post).toHaveBeenCalledTimes(attempt);
+      expect(client.isMutating()).toBe(0);
+    });
+    expect(post.mock.calls[attempt - 1][0]).toEqual(original);
+    if (attempt < 4) expect(tenderSnapshot(scope)).toBe(saved);
+  }
+  if (refund) expect(await screen.findByRole("dialog", { name: "Refund recorded" })).toHaveTextContent("RF-002");
+  else expect(onClose).toHaveBeenCalledTimes(1);
+  expect(readTender(scope)).toBeNull();
+  expect(api.staffAccess.approve).toHaveBeenCalledTimes(manager ? 1 : 0);
 });
 
 it.each(["ar", "en"])("labels boxes in both reviews of a mixed measured refund · %s", async locale => {
