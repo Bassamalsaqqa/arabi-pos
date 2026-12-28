@@ -12,7 +12,7 @@ import { api } from "@/services/api";
 import type { Pending } from "@/services/pendingDocument";
 import type { PurchaseReceipt, SupplierReturnInput } from "@/types";
 import { stockCodes, stockLabel } from "@/utils/catalog";
-import { formatQuantity, quantityDraft, type QuantityDraft } from "@/utils/numbers";
+import { formatQuantity, quantityDraft, remainingQuantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { minor, returnCents } from "@/utils/purchases";
 import { countOf, productName, purchaseError, type PurchaseEdit } from "./purchase";
 import { usePurchaseSave } from "./usePurchaseSave";
@@ -28,7 +28,7 @@ export function ReturnPurchase({ order, receipt, onCancel, onSaved, initial }: P
   const [reason, setReason] = useState(initial?.body.reason ?? "");
   const rows = receipt.items.filter(item => (item.returnableQuantity ?? 0) > 0 || drafts[item.id]).map(source => {
     const item = byId.get(source.itemId)!;
-    const draft = drafts[source.id] ?? quantityDraft(item.unit);
+    const draft = drafts[source.id] ?? remainingQuantityDraft(item.unit, source.returnableQuantity);
     const quantity = countOf(draft, item.unit);
     const cents = quantity === 0 ? 0 : quantity != null ? returnCents(source, quantity) : null;
     return { source, item, draft, quantity, cents };

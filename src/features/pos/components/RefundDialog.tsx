@@ -16,8 +16,8 @@ import type { CreateRefundInput } from "@/services/api/orders";
 import type { Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { cents } from "../utils/cart";
-import { receiptCustomer } from "../utils/receipt";
-import { fitsReturnQuantity, formatQuantity, quantityDraft, readQuantityDraft, type QuantityDraft } from "@/utils/numbers";
+import { measuredRefundReview, receiptCustomer } from "../utils/receipt";
+import { fitsReturnQuantity, formatQuantity, measuredUnit, quantityDraft, readQuantityDraft, remainingQuantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { useTicketCustomer } from "../hooks/useTicketCustomer";
 import { CustomerPicker } from "./CustomerPicker";
 
@@ -68,7 +68,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   const rows = useMemo(() => order.items.map(item => {
     const already = returned.data?.[item.id] ?? 0;
     const remaining = (Math.round(item.quantity * 1000) - Math.round(already * 1000)) / 1000;
-    const draft = drafts[item.id] ?? quantityDraft(item.unit);
+    const draft = drafts[item.id] ?? remainingQuantityDraft(item.unit, remaining);
     const quantity = draft.text ? readQuantityDraft(draft) : 0;
     return { item, already, remaining, quantity, draft, invalid: quantity == null || !fitsReturnQuantity(quantity, item) || quantity > remaining };
   }), [order, returned.data, drafts]);
@@ -98,6 +98,8 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   });
   const current = input && input === settled && detail === reason.trim();
   const result = current && !quote.isFetching && quote.isSuccess ? quote.data : null;
+  const review = result ? measuredRefundReview(order, result, locale) : [];
+  const single = order.items.length === 1 && review.length === 1 ? review[0] : undefined;
   const soldLabel = locale === "ar" ? "صافي البيع" : "Sold for";
   const destination = locale === "ar"
     ? { cash: "نقداً للزبون", card: "إلى البطاقة", debt: "تخفيض الدَّين", store_credit: "إلى رصيد المتجر" }
@@ -152,9 +154,13 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                         {!!line?.creditedCents && <> · {t("orders.previousCredit")} <bdi>{money(line.creditedCents / 100)}</bdi></>}
                       </div>
                     </div>
-                    {line && <strong>{t("orders.return.mode.refund")} <bdi className="num">{money(line.amountCents / 100)}</bdi></strong>}
+                    {line && <strong>{t("orders.return.mode.refund")}{" "}
+                      {review.length > 1 && measuredUnit(item.unit) && <><bdi>{formatQuantity(line.quantity, item.unit, locale)}</bdi> · </>}
+                      <bdi className="num">{money(line.amountCents / 100)}</bdi>
+                    </strong>}
                   </div>
-                  {remaining > 0 && <div className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                  {/* A refetch can exhaust the balance. Keep an invalid edit accessible until cleared. */}
+                  {(remaining > 0 || !!draft.text) && <div className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
                     <QuantityInput unit={item.unit} value={draft} onValueChange={set} placeholder="0"
                       label={t("common.quantity")} nameDetail={name} aria-invalid={invalid} />
                     <Button variant="outline" className="min-h-11 whitespace-normal px-2" aria-label={t("orders.maxReturn") + " · " + name}
@@ -237,9 +243,17 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
               {difference === 0 ? <span>{t("orders.exchangeEqual")}</span>
                 : <span>{t(difference > 0 ? "orders.exchangeCharge" : "orders.exchangeReturn")} <bdi>{money(Math.abs(difference) / 100)}</bdi></span>}
             </div>}
+            {!single && review.length > 0 && <ul tabIndex={0} className="max-h-[16dvh] overflow-y-auto text-sm">
+              {review.map(line => <li key={line.id} className="flex flex-wrap justify-between gap-x-2">
+                <span><bdi>{line.name}</bdi> · <bdi className="font-semibold">{line.quantity}</bdi></span>{" "}
+                <bdi className="num">{money(line.amount)}</bdi>
+              </li>)}
+            </ul>}
             <dl className="space-y-0.5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm text-muted-foreground">
-                <dt>{t("orders.refundDialog.refundTotal")}</dt>
+                <dt>{t("orders.refundDialog.refundTotal")}
+                  {single && <> · <bdi className="font-semibold text-foreground">{single.quantity}</bdi></>}
+                </dt>
                 <dd><bdi className="num">{result ? money(result.amountCents / 100) : "—"}</bdi></dd>
               </div>
               {result?.payments.map(part => (

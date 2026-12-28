@@ -68,6 +68,7 @@ Use [focused local checks](LOCAL_DEVELOPMENT.md#checks) for diagnosis. On small 
 
 Exercise these cases on disposable data against the [posting rules](DOMAIN_WORKFLOWS.md).
 
+- **Measured returns and transfers.** Check [the quantity cases](../src/test/measured-entry.test.tsx) on a disposable shop in both languages. For 2 kg at ₪20/kg, enter ١, check that both reviews show 1 kg, then verify a ₪20 refund and 1 kg restored. Repeat after a partial return changes the remaining unit. Confirm a refreshed balance preserves typed quantities and explicit unit choices. Check the unit against the remaining balance on supplier returns, transfer receipts and discrepancies.
 - **Recovery.** Confirm a pending payment review blocks drawer close even after PIN setup. Race two cash voids and verify one payout, one stock restoration and one review. Cancel an interrupted card reservation only after proving zero payout. Verify the original till cannot proceed.
 - **Branches.** Lose the creation reply, then edit the branch as owner. As the original administrator, reopen Branches in the same browser and retry the saved request. Verify the owner’s edits survive and neither the branch nor opening stock is duplicated.
 - **Access.** Extend after expiry and exclude the service gap from billing. Check a billing pause separately from a sales pause. A sales pause must stop sales and the menu while allowing settlement. Account unlock must preserve the pause. Reconfirm plan retirement if the affected shops change.

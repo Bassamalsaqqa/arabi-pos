@@ -87,6 +87,11 @@ export function quantityDraft(unit?: string, value?: number, small = value == nu
   return { small, text: value == null ? "" : String(small ? Math.round(value * 1000) : value) };
 }
 
+/** Match the displayed balance without preselecting an amount to return or receive. */
+export function remainingQuantityDraft(unit: string | undefined, remaining: number | null | undefined): QuantityDraft {
+  return { ...quantityDraft(unit, remaining ?? undefined), text: "" };
+}
+
 export function readQuantityDraft({ text, small }: QuantityDraft, signed = false) {
   if (!small) return readQuantity(text, signed);
   const value = moneyText(text);

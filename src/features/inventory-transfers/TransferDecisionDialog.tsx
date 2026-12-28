@@ -9,7 +9,7 @@ import { useDocumentSave } from "@/hooks/useDocumentSave";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { TransferDecision } from "@/types";
-import { formatQuantity, measuredUnit, quantityDraft } from "@/utils/numbers";
+import { formatQuantity, measuredUnit, remainingQuantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { stockLabel } from "@/utils/catalog";
 import { branch, itemName, transferError, validateUnits, type EditTransfer } from "./transfer";
 
@@ -22,11 +22,11 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
   const options: TransferDecision[] = transfer.direction === "inbound" ? ["rejected", "damaged"] : ["returned", "damaged", "missing"];
   const field = fromRejected ? "rejectedQuantity" : "receivableQuantity";
   const choices = transfer.items.filter(item => item[field] > 0);
-  const [id, setId] = useState(choices[0]?.id);
+  const [entry, setEntry] = useState<{ id: string; draft?: QuantityDraft }>();
   const [decision, setDecision] = useState<TransferDecision>(options[0]);
   const [reason, setReason] = useState("");
-  const [draft, setDraft] = useState(() => quantityDraft(choices[0]?.unit));
-  const selected = choices.find(item => item.id === id);
+  const selected = entry ? choices.find(item => item.id === entry.id) : choices[0];
+  const draft = entry?.draft ?? remainingQuantityDraft(selected?.unit, selected?.[field]);
   const quantity = selected && validateUnits(draft, selected[field], selected.unit);
   const { revision } = transfer;
   const save = useDocumentSave(async () => {
@@ -46,7 +46,7 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
       <fieldset disabled={save.locked} className="min-w-0 space-y-3 text-sm">
         {discrepancy && selected ? <>
           {choices.length > 1 ? <label className="grid min-w-0 gap-1 font-medium">{t("transfer.product")}
-            <NativeSelect value={id} onChange={e => { setId(e.target.value); setDraft(quantityDraft(choices.find(item => item.id === e.target.value)?.unit)); }}>
+            <NativeSelect value={selected.id} onChange={e => setEntry({ id: e.target.value })}>
               {choices.map(item => <option value={item.id} key={item.id}>{stockLabel(itemName(item, locale), item)}</option>)}
             </NativeSelect>
           </label> : <bdi className="block font-semibold">{stockLabel(itemName(selected, locale), selected)}</bdi>}
@@ -58,7 +58,7 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
           </label>
           <p className="text-muted-foreground">{t(decision === "rejected" ? "transfer.rejectedHint" : decision === "returned" ? "transfer.returnHint" : "transfer.lostHint")}</p>
           <p className="text-muted-foreground">{t(fromRejected ? "transfer.rejected" : "transfer.remaining")} <bdi>{formatQuantity(selected[field], selected.unit, locale)}</bdi></p>
-          <QuantityInput unit={selected.unit} value={draft} onValueChange={setDraft}
+          <QuantityInput unit={selected.unit} value={draft} onValueChange={draft => setEntry({ id: selected.id, draft })}
             label={t("common.quantity")} aria-label={measuredUnit(selected.unit) ? undefined : t("common.quantity")} aria-invalid={!!draft.text && !quantity} />
           {draft.text && !quantity && <p role="alert" className="text-destructive">{t("transfer.invalid")}</p>}
         </> : <p>{t(action === "send" ? "transfer.sendHint" : "transfer.cancelHint")}</p>}

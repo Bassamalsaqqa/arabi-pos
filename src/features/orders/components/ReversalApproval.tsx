@@ -10,7 +10,7 @@ import { TerminalConfirmation } from "@/features/pos/components/TerminalConfirma
 import { unconfirmed, type TerminalState } from "@/features/pos/types";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
-import { receiptCustomer } from "@/features/pos/utils/receipt";
+import { measuredRefundReview, receiptCustomer } from "@/features/pos/utils/receipt";
 import { refundBody } from "@/services/approvalOperation";
 import type { CreateRefundInput, VoidOrderInput } from "@/services/api/orders";
 import { useCardReturnGuard } from "../useCardReturnGuard";
@@ -66,7 +66,7 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   onCheckpoint: (proof: PayoutProof) => boolean;
   onSubmit: (token?: string, proof?: PayoutProof) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const money = useMoney();
   const network = useNetworkStatus();
   const check = useMutation({
@@ -112,8 +112,10 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const card = payments.some(p => p.method === "card");
   const title = refund ? t(`orders.return.mode.${command.input.mode}`) : t("orders.void");
   const customer = refund ? command.quote.customerLabel : order.customerLabel;
+  const measured = refund ? measuredRefundReview(order, command.quote, locale) : [];
   const summary = [
     [title, order.receiptNumber, money(refund ? command.quote.amountCents / 100 : order.total)].join(" · "),
+    ...measured.map(line => [line.name, line.quantity, money(line.amount)].join(" · ")),
     customer && [t("orders.refundDialog.creditCustomer"), receiptCustomer(customer)].join(" · "),
     refund && command.quote.replacementReceiptNumber && [t("orders.replacementRecorded"), command.quote.replacementReceiptNumber].join(" · "),
     [refund && t(`orders.return.reason.${command.input.reasonCode}`), command.input.reason].filter(Boolean).join(" · "),

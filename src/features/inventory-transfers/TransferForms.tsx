@@ -16,7 +16,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { InventoryTransfer, Store } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
-import { formatQuantity, measuredUnit, quantityDraft, type QuantityDraft } from "@/utils/numbers";
+import { formatQuantity, measuredUnit, quantityDraft, remainingQuantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { branch, itemName, transferError, validateUnits, type EditTransfer } from "./transfer";
 
 type Draft = Omit<EditTransfer, "transfer"> & { transfer?: InventoryTransfer; stores: Store[] };
@@ -88,7 +88,7 @@ export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
   const [amounts, setAmounts] = useState<Record<string, QuantityDraft>>({});
   const [note, setNote] = useState("");
   const rows = transfer.items.filter(item => item.receivableQuantity > 0).map(item => {
-    const draft = amounts[item.id] ?? quantityDraft(item.unit);
+    const draft = amounts[item.id] ?? remainingQuantityDraft(item.unit, item.receivableQuantity);
     return { item, name: itemName(item, locale), draft, quantity: draft.text ? validateUnits(draft, item.receivableQuantity, item.unit) : 0 };
   });
   const items = rows.flatMap(row => row.quantity ? [{ itemId: row.item.id, quantity: row.quantity }] : []);

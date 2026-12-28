@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { ModifierDialog } from "@/features/pos/components/ModifierDialog";
+import { ReversalApproval } from "@/features/orders/components/ReversalApproval";
 import { RefundDialog } from "@/features/pos/components/RefundDialog";
 import { DraftPurchase } from "@/features/purchase-orders/DraftPurchase";
 import { ReceivePurchase } from "@/features/purchase-orders/ReceivePurchase";
@@ -16,15 +17,16 @@ import { useCountDrafts } from "@/features/stock-counts/useCountDrafts";
 import { scanUnit, setCount } from "@/features/stock-counts/counts";
 import { draftSlot } from "@/features/stock-counts/draftStorage";
 import { api } from "@/services/api";
-import { ordersApi } from "@/services/api/orders";
+import { ordersApi, type CreateRefundInput } from "@/services/api/orders";
 import { orders, products, stockMovements } from "@/services/api/mockData";
-import type { InventoryTransfer, Order, Product, PurchaseOrder, StockCount } from "@/types";
+import type { InventoryTransfer, Order, Product, PurchaseOrder, RefundQuote, StockCount } from "@/types";
 
 vi.mock("@/app/StoreProvider", () => ({ useCurrency: () => "ILS", useStore: () => ({}) }));
 vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ selectedStore: { id: "s" } }) }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
 vi.mock("@/services/api", () => ({ api: {
-  orders: { refundedByItem: async () => ({}), quoteRefund: vi.fn() },
+  orders: { refundedByItem: vi.fn(async () => ({})), quoteRefund: vi.fn() },
+  staffAccess: { listPinUsers: async () => [] },
   supplierBills: { listSuppliers: async () => [{ id: "v", name: "Farm" }] },
   purchaseOrders: { update: vi.fn(), receive: vi.fn(), createReturn: vi.fn() },
   inventoryTransfers: { update: vi.fn(), receive: vi.fn(), resolve: vi.fn() },
@@ -35,8 +37,13 @@ vi.mock("@/services/api", () => ({ api: {
 const product: Product = { id: "p", name: "Cheese", categoryId: "c", storeId: "s", unit: "kg", active: true,
   trackStock: true, stockQty: 1.125, price: 20, modifierGroupIds: [] };
 const props = { onSaved: vi.fn(), onCancel: vi.fn() };
-const mount = (children: React.ReactNode) => render(
-  <QueryClientProvider client={new QueryClient()}><I18nProvider>{children}</I18nProvider></QueryClientProvider>);
+const mount = (children: React.ReactNode, client = new QueryClient()) => render(
+  <QueryClientProvider client={client}><I18nProvider>{children}</I18nProvider></QueryClientProvider>);
+function mountApproval(order: Order, input: CreateRefundInput, quote: RefundQuote) {
+  mount(<ReversalApproval command={{ action: "pos.refund", input, quote }} order={order} busy={false}
+    error="" reservationKey="return" released={false} onReserve={vi.fn()} onClose={vi.fn()} onChanged={vi.fn()}
+    onCheckpoint={vi.fn()} onSubmit={vi.fn()} />);
+}
 const fill = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
 const field = (name: RegExp) => screen.getByRole("textbox", { name });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -75,40 +82,142 @@ const order: Order = { id: "sale", receiptNumber: "002", storeId: "s", cashierId
   createdAt: "2026-12-01", subtotal: 3, discount: 0, total: 3, payments: [],
   items: [{ id: "i", productId: "p", name: "Cheese", unit: "kg", quantity: 0.15, unitPrice: 20, lineTotal: 3, modifiers: [] }] };
 
-it("returns 25 g from a 150 g cash sale for 0.50 and restores just 25 g", async () => {
-  const cheese = { ...product, id: "measured-cheese", storeId: "store_1", stockQty: 3 };
-  products.push(cheese);
+it.each([
+  { locale: "en", unit: "kg", sold: 0.15, prior: 0, balance: "150 g", typed: "٢٥", quantity: 0.025, review: "25 g", credit: 0.5 },
+  { locale: "ar", unit: "kg", sold: 2, prior: 0, balance: "2 كغ", typed: "١", quantity: 1, review: "1 كغ", credit: 20 },
+  { locale: "en", unit: "liter", sold: 2, prior: 0, balance: "2 L", typed: "1", quantity: 1, review: "1 L", credit: 20 },
+  { locale: "ar", unit: "liter", sold: 2.125, prior: 0.125, balance: "2 لتر", typed: "١", quantity: 1, review: "1 لتر", credit: 20 },
+  { locale: "en", unit: "liter", sold: 2, prior: 0.875, balance: "1125 ml", typed: "1125", quantity: 1.125, review: "1125 ml", credit: 22.5 },
+] as const)("refunds $review out of $balance for $credit and restocks the quoted amount", async ({
+  locale, unit, sold, prior, balance, typed, quantity, review, credit,
+}) => {
+  localStorage.setItem("pos.locale", locale);
+  const ar = locale === "ar";
+  const stock = { ...product, id: "measured-item", name: unit === "kg" ? "Cheese" : "Milk", unit, storeId: "store_1", stockQty: 3 };
+  products.push(stock);
   const tender = { cashierId: "u_2", cashSessionId: "cs_open_1" };
+  const total = sold * 20;
   try {
-    const sale = await ordersApi.create({ ...tender, items: [{ productId: cheese.id, name: cheese.name, unit: "kg",
-      unitPrice: 20, quantity: 0.15, modifiers: [] }], payments: [{ method: "cash", amount: 3, tenderedAmount: 3, changeAmount: 0 }] });
-    expect(sale.total).toBe(3);
-    expect(cheese.stockQty).toBe(2.85);
-    vi.mocked(api.orders.quoteRefund).mockImplementation(input => ordersApi.quoteRefund(input));
+    const sale = await ordersApi.create({ ...tender, items: [{ productId: stock.id, name: stock.name, unit,
+      unitPrice: 20, quantity: sold, modifiers: [] }], payments: [{ method: "cash", amount: total, tenderedAmount: total, changeAmount: 0 }] });
+    expect(sale.total).toBe(total);
+    const orderItemId = sale.items[0].id;
+    if (prior) {
+      const previous: CreateRefundInput = { ...tender, originalOrderId: sale.id, refundMethod: "original", mode: "refund", reasonCode: "changed_mind",
+        lines: [{ orderItemId, quantity: prior, disposition: "restock" }] };
+      const quote = await ordersApi.quoteRefund(previous);
+      await ordersApi.refund({ ...previous, quoteId: quote.quoteId });
+    }
+    const before = 3 - sold + prior;
+    expect(stock.stockQty).toBe(before);
+    vi.mocked(api.orders.refundedByItem).mockImplementationOnce(ordersApi.refundedByItem);
+    vi.mocked(api.orders.quoteRefund).mockImplementationOnce(input => ordersApi.quoteRefund(input));
     const submit = vi.fn();
-    mount(<RefundDialog order={sale} open sessionId={tender.cashSessionId} cashierId={tender.cashierId}
+    const form = mount(<RefundDialog order={sale} open sessionId={tender.cashSessionId} cashierId={tender.cashierId}
       onClose={vi.fn()} onSubmit={submit} />);
-    const input = await screen.findByRole("textbox", { name: /Qty.*Cheese.*\bg\b/ });
-    fireEvent.click(button(/All remaining/));
-    expect(input).toHaveValue("150");
-    fill(input, "151");
-    expect(button("Confirm refund")).toBeDisabled();
-    fill(input, "٢٥");
-    await waitFor(() => expect(button("Confirm refund")).toBeEnabled());
-    expect(screen.getByRole("dialog")).toHaveTextContent("0.50");
-    fireEvent.click(button("Confirm refund"));
-    const lines = [{ orderItemId: sale.items[0].id, quantity: 0.025, disposition: "restock" }];
+    expect(await screen.findByRole("article")).toHaveTextContent((ar ? "المتاح للإرجاع " : "Refundable ") + balance);
+    const input = field(/Cheese|Milk/);
+    expect(input).toHaveValue("");
+    expect(input).toHaveAccessibleName(new RegExp(" " + balance.split(" ")[1] + "$"));
+    const confirm = button(ar ? "تأكيد المرتجع" : "Confirm refund");
+    if (sold === 0.15) {
+      fireEvent.click(button(/All remaining/));
+      expect(input).toHaveValue("150");
+      fill(input, "151");
+      expect(confirm).toBeDisabled();
+    }
+    fill(input, typed);
+    await waitFor(() => expect(confirm).toBeEnabled());
+    const summary = screen.getByRole("dialog").querySelector('[aria-live="polite"]');
+    expect(summary).toHaveTextContent(review);
+    expect(summary).toHaveTextContent(credit.toFixed(2));
+    fireEvent.click(confirm);
+    const lines = [{ orderItemId, quantity, disposition: "restock" }];
     expect(vi.mocked(api.orders.quoteRefund).mock.lastCall?.[0].lines).toEqual(lines);
     const [request, quote] = submit.mock.calls[0];
     expect(request).toMatchObject({ lines, quoteId: quote.quoteId });
-    expect(quote.amountCents).toBe(50);
-    expect(await ordersApi.refund(request)).toMatchObject({ total: -0.5, items: [{ quantity: -0.025, unit: "kg" }] });
-    expect(cheese.stockQty).toBe(2.875);
+    expect(quote.amountCents).toBe(credit * 100);
+    form.unmount();
+    mountApproval(sale, request, quote);
+    expect(screen.getByRole("dialog")).toHaveTextContent(stock.name + " · " + review);
+    expect(await ordersApi.refund(request)).toMatchObject({ total: -credit, items: [{ quantity: -quantity, unit }],
+      payments: [{ method: "cash", amount: -credit }] });
+    expect(stock.stockQty).toBe(before + quantity);
   } finally {
-    products.splice(products.indexOf(cheese), 1);
-    for (const row of orders.filter(o => o.items.some(i => i.productId === cheese.id))) orders.splice(orders.indexOf(row), 1);
-    for (const row of stockMovements.filter(m => m.productId === cheese.id)) stockMovements.splice(stockMovements.indexOf(row), 1);
+    products.splice(products.indexOf(stock), 1);
+    for (const row of orders.filter(o => o.items.some(i => i.productId === stock.id))) orders.splice(orders.indexOf(row), 1);
+    for (const row of stockMovements.filter(m => m.productId === stock.id)) stockMovements.splice(stockMovements.indexOf(row), 1);
   }
+});
+
+it("updates untouched units after delayed refunds without changing typed amounts or an explicit blank selection", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["orders", "refundedByItem", order.storeId, order.id], {});
+  let finish!: (value: Record<string, number>) => void;
+  vi.mocked(api.orders.refundedByItem).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const items = ["Rice", "Flour", "Sugar"].map(name => ({ ...order.items[0], id: name, name, quantity: 2, lineTotal: 40 }));
+  const sale = { ...order, items, subtotal: 120, total: 120 };
+  const submit = vi.fn();
+  const form = mount(<RefundDialog order={sale} open sessionId="d" cashierId="c"
+    onClose={vi.fn()} onSubmit={submit} />, client);
+  fill(field(/Rice/), "0.50");
+  fill(screen.getByRole("combobox", { name: /Flour/ }), "small");
+  expect(button("Confirm refund")).toBeDisabled();
+  finish({ Rice: 1.25, Sugar: 0.875 });
+  await screen.findByText("1125 g");
+  expect(field(/Sugar.* g$/)).toHaveValue("");
+  expect(field(/Rice.* kg$/)).toHaveValue("0.50");
+  expect(field(/Flour.* g$/)).toHaveValue("");
+  fireEvent.click(button(/All remaining.*Rice/));
+  expect(field(/Rice.* kg$/)).toHaveValue("0.75");
+  fireEvent.click(button(/All remaining.*Flour/));
+  expect(field(/Flour.* g$/)).toHaveValue("2000");
+  vi.mocked(api.orders.quoteRefund).mockResolvedValueOnce({
+    quoteId: "both", amountCents: 5500, sources: { cash: 5500 }, payments: [{ method: "cash", amountCents: 5500 }],
+    fullyReturned: false, alternate: false, lines: [
+      { orderItemId: "Rice", quantity: 0.75, disposition: "restock", amountCents: 1500, creditedCents: 2500, remainingCents: 0, remainingQuantity: 0 },
+      { orderItemId: "Flour", quantity: 2, disposition: "restock", amountCents: 4000, creditedCents: 0, remainingCents: 0, remainingQuantity: 0 },
+    ],
+  });
+  await waitFor(() => expect(button("Confirm refund")).toBeEnabled());
+  const [rice, flour] = screen.getAllByRole("article");
+  expect(rice).toHaveTextContent(/Refund 750 g .*15\.00/);
+  expect(flour).toHaveTextContent(/Refund 2 kg .*40\.00/);
+  const review = screen.getByRole("dialog").querySelector('[aria-live="polite"]');
+  expect(review).toHaveTextContent(/Rice · 750 g .*15\.00/);
+  expect(review).toHaveTextContent(/Flour · 2 kg .*40\.00/);
+  expect(review).not.toHaveTextContent("Sugar");
+  fireEvent.click(button("Confirm refund"));
+  const [request, quote] = submit.mock.calls[0];
+  expect(request.lines).toEqual([
+    { orderItemId: "Rice", quantity: 0.75, disposition: "restock" },
+    { orderItemId: "Flour", quantity: 2, disposition: "restock" },
+  ]);
+  form.unmount();
+  mountApproval(sale, request, quote);
+  const approval = screen.getByRole("dialog");
+  expect(approval).toHaveTextContent(/Rice · 750 g .*15\.00/);
+  expect(approval).toHaveTextContent(/Flour · 2 kg .*40\.00/);
+  expect(approval).not.toHaveTextContent("Sugar");
+});
+
+it("lets the cashier clear a stale quantity after another till returns all of that item", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["orders", "refundedByItem", order.storeId, order.id], {});
+  let finish!: (value: Record<string, number>) => void;
+  vi.mocked(api.orders.refundedByItem).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  mount(<RefundDialog order={order} open sessionId="d" cashierId="c" onClose={vi.fn()} onSubmit={vi.fn()} />, client);
+  const input = field(/Cheese/);
+  fill(input, "25");
+  finish({ i: 0.15 });
+  await screen.findByText("0 kg");
+  expect(input).toBeVisible();
+  expect(input).toHaveValue("25");
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(button("Confirm refund")).toBeDisabled();
+  fill(input, "");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(api.orders.quoteRefund).not.toHaveBeenCalled();
 });
 
 it.each([0.15, 1])("never infers grams from a unitless receipt for %s", async quantity => {
@@ -144,6 +253,23 @@ it("fills outstanding after damage and prices the delivery per kg", async () => 
   }), undefined));
 });
 
+it("prices the Arabic supplier return in the displayed kilograms", async () => {
+  localStorage.setItem("pos.locale", "ar");
+  const receipt = purchase.receipts[0];
+  const source = { ...receipt.items[0], acceptedQuantity: 2.125, netAmount: 42.5, returnableQuantity: 2 };
+  mount(<ReturnPurchase order={purchase} receipt={{ ...receipt, items: [source], netAmount: 42.5 }} {...props} />);
+  expect(screen.getByText("2 كغ")).toBeVisible();
+  const input = field(/كمية الإرجاع/);
+  expect(input).toHaveValue("");
+  expect(input).toHaveAccessibleName(/ كغ$/);
+  fill(input, "١٫٢٥");
+  fill(field(/سبب الإرجاع/), "تلف");
+  fireEvent.click(button("تأكيد الإرجاع"));
+  await waitFor(() => expect(api.purchaseOrders.createReturn).toHaveBeenCalledWith("po", expect.objectContaining({
+    expectedAmount: 25, items: [{ itemId: "i", receiptItemId: "ri", quantity: 1.25 }],
+  }), undefined));
+});
+
 it("prices a supplier return in grams", async () => {
   mount(<ReturnPurchase order={purchase} receipt={purchase.receipts[0]} {...props} />);
   fill(field(/Return quantity.*Cheese.*\bg\b/), "25");
@@ -169,7 +295,47 @@ it("receives exactly 1,125 ml and refuses over-receipt", async () => {
   expect(input).toHaveValue("1125");
   fireEvent.click(button("Confirm delivery"));
   await waitFor(() => expect(api.inventoryTransfers.receive).toHaveBeenCalledWith("x", expect.objectContaining({
-    items: [{ itemId: "i", quantity: 1.125 }],
+    expectedRevision: 2, items: [{ itemId: "i", quantity: 1.125 }],
+  })));
+});
+
+it("starts a transfer receipt in litres and fills in the operator's chosen millilitres", async () => {
+  const item = { ...transfer.items[0], receivableQuantity: 2 };
+  mount(<ReceiveTransfer transfer={{ ...transfer, items: [item] }} {...props} />);
+  expect(field(/Received.*Milk/)).toHaveAccessibleName(/ L$/);
+  const unit = screen.getByRole("combobox", { name: /Milk/ });
+  fill(unit, "small");
+  fireEvent.click(button("Fill outstanding quantities"));
+  expect(field(/Received.*Milk.*ml/)).toHaveValue("2000");
+  fill(unit, "base");
+  fill(field(/Received.*Milk.* L$/), "١");
+  fireEvent.click(button("Confirm delivery"));
+  await waitFor(() => expect(api.inventoryTransfers.receive).toHaveBeenCalledWith("x", expect.objectContaining({
+    expectedRevision: 2, items: [{ itemId: "i", quantity: 1 }],
+  })));
+});
+
+it.each(["discrepancy", "resolve"] as const)("uses the selected transfer balance for %s", async action => {
+  const rejected = action === "resolve";
+  if (rejected) localStorage.setItem("pos.locale", "ar");
+  const amount = (quantity: number) => ({ receivableQuantity: rejected ? 0.125 : quantity, rejectedQuantity: rejected ? quantity : 0.125 });
+  const milk = { ...transfer.items[0], ...amount(2) };
+  const rice = { ...milk, id: "rice", productName: "Rice", unit: "kg" as const, ...amount(1.125) };
+  mount(<TransferDecisionDialog action={action} transfer={{ ...transfer, direction: "outbound", items: [milk, rice] }} {...props} />);
+  const input = field(/Qty|الكمية/);
+  expect(input).toHaveAccessibleName(rejected ? / لتر$/ : / L$/);
+  const pick = screen.getByRole("combobox", { name: /Product|الصنف/ });
+  fill(pick, "rice");
+  expect(input).toHaveAccessibleName(rejected ? / غ$/ : / g$/);
+  fill(input, "125");
+  fill(pick, milk.id);
+  expect(input).toHaveValue("");
+  expect(input).toHaveAccessibleName(rejected ? / لتر$/ : / L$/);
+  fill(input, rejected ? "١" : "1");
+  fill(field(/Reason|السبب/), "Spill");
+  fireEvent.click(button(rejected ? "تأكيد" : "Confirm"));
+  await waitFor(() => expect(api.inventoryTransfers.resolve).toHaveBeenCalledWith("x", expect.objectContaining({
+    expectedRevision: 2, itemId: milk.id, action: "returned", fromRejected: rejected, quantity: 1, reason: "Spill",
   })));
 });
 
@@ -178,7 +344,9 @@ it("records a transfer discrepancy in ml", async () => {
   fill(field(/Qty.*ml/), "125");
   fill(field(/Reason/), "Spill");
   fireEvent.click(button("Confirm"));
-  await waitFor(() => expect(api.inventoryTransfers.resolve).toHaveBeenCalledWith("x", expect.objectContaining({ quantity: 0.125 })));
+  await waitFor(() => expect(api.inventoryTransfers.resolve).toHaveBeenCalledWith("x", {
+    expectedRevision: 2, itemId: "i", action: "rejected", fromRejected: false, quantity: 0.125, reason: "Spill",
+  }));
 });
 
 it("applies a signed correction to measured stock", async () => {
