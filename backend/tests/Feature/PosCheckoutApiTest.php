@@ -116,6 +116,33 @@ class PosCheckoutApiTest extends TestCase
         $this->assertDatabaseCount('orders', 2);
     }
 
+    public function test_duplicate_basket_key_replays_split_payment_but_rejects_a_second_cash_sale(): void
+    {
+        [, , $token, $product] = $this->fixture();
+        $product->update(['price' => 7]);
+        $session = $this->openSession($token);
+        $payload = [
+            'cashSessionId' => $session['id'],
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'payments' => [
+                ['method' => 'card', 'amount' => 2, 'terminalConfirmed' => true, 'terminalReference' => 'TERMINAL-2'],
+                ['method' => 'cash', 'amount' => 5, 'tenderedAmount' => 5, 'changeAmount' => 0],
+            ],
+        ];
+        $key = (string) str()->uuid().'.'.(string) str()->uuid();
+        $order = $this->withToken($token)->withHeader('Idempotency-Key', $key)->postJson('/api/v1/orders', $payload)->assertCreated()->json('data');
+        $this->postJson('/api/v1/orders', $payload)->assertOk()->assertJsonPath('data.id', $order['id']);
+        $payload['payments'] = [['method' => 'cash', 'amount' => 7, 'tenderedAmount' => 7, 'changeAmount' => 0]];
+        $this->postJson('/api/v1/orders', $payload)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('payments', 2);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 9]);
+        $this->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')->assertOk()
+            ->assertJsonPath('data.totalSales', 7)->assertJsonPath('data.cardSales', 2)
+            ->assertJsonPath('data.cashSales', 5)->assertJsonPath('data.expectedCash', 105);
+    }
+
     public function test_idempotent_retry_returns_same_order_and_rejects_key_reuse(): void
     {
         [, , $token, $product] = $this->fixture();
