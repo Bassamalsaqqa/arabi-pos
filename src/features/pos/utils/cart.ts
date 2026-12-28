@@ -1,5 +1,5 @@
 import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product } from "@/types";
-import { fitsUnit } from "@/utils/numbers";
+import { fitsUnit, measuredUnit } from "@/utils/numbers";
 import type { CartLine, PosCartSnapshot } from "../types";
 
 export function makeCartLineKey(productId: string, modifiers: OrderItemModifier[] = []) {
@@ -86,21 +86,27 @@ export function cashTenderOptions(total: number): number[] {
 }
 
 export function addProductLine(lines: CartLine[], product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, scannedCode?: string, choseProduct = false) {
-  const key = makeCartLineKey(product.id, modifiers);
-  const existing = lines.find((line) => line.key === key);
+  // A line discount covers only that row. Keep held and corrected rows with
+  // independent keys out of the scan group, even when their options match.
+  const group = makeCartLineKey(product.id, modifiers);
+  const existing = lines.find(line => !line.discount && line.product.id === product.id &&
+    (line.key === group || (line.key.startsWith(group + "::") && makeCartLineKey(line.product.id, line.modifiers) === group)));
 
   const field = choseProduct ? "chosenCodes" : "scannedCodes";
   const scans = scannedCode ? { [field]: Array.from(new Set([...(existing?.[field] ?? []), scannedCode.toLowerCase()])) } : {};
   if (existing) {
-    return lines.map((line) => (line.key === key ? { ...line, ...scans, quantity: (Math.round(line.quantity * 1000) + Math.round(quantity * 1000)) / 1000 } : line));
+    return lines.map((line) => (line === existing ? { ...line, ...scans, quantity: (Math.round(line.quantity * 1000) + Math.round(quantity * 1000)) / 1000 } : line));
   }
 
+  const keys = new Set(lines.map(line => line.key));
+  let key = group;
+  for (let i = 1; keys.has(key); i++) key = group + "::" + i;
   return [...lines, { key, product, quantity, modifiers, ...scans }];
 }
 
 export function updateLineQuantity(lines: CartLine[], key: string, delta: number) {
   return lines
-    .map((line) => (line.key === key ? { ...line, quantity: Math.max(0, Math.round((line.quantity + delta) * 1000) / 1000) } : line))
+    .map((line) => (line.key === key && !measuredUnit(line.product.unit) ? { ...line, quantity: line.quantity + delta } : line))
     .filter((line) => line.quantity > 0);
 }
 

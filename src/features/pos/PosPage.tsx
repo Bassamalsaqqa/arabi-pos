@@ -38,7 +38,7 @@ import { usePosShortcuts } from "./hooks/usePosShortcuts";
 import { useDiscountApproval } from "./hooks/useDiscountApproval";
 import { invalidDiscount } from "./utils/cart";
 import { TicketChanges, type TicketChange } from "./components/TicketChanges";
-import { buildCatalog, lineAvailable, reviewLine, reviewModifiers } from "./utils/catalog";
+import { availableQuantity, buildCatalog, lineAvailable, reviewLine, reviewModifiers } from "./utils/catalog";
 import "./till.css";
 
 export default function PosPage() {
@@ -444,7 +444,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={chooseProduct}
             onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
         </div>
-        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn}
+        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}
           reviewRequired={reviewRequired} acceptTender={!blocked && validTicket} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
@@ -477,8 +477,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         disabled={editing
           ? !canEditOptions || !changes.some(c => c.line === editing.line && c.optionsChanged && c.next.product === modifierProduct)
           : !scanSession || cart.locked || cart.paidCash || !claims.valid}
-        available={!editing && modifierProduct.trackStock ? (Math.round((modifierProduct.stockQty ?? 0) * 1000)
-          - cart.lines.reduce((n, line) => line.product.id === modifierProduct.id ? n + Math.round(line.quantity * 1000) : n, 0)) / 1000 : undefined}
+        available={!editing ? availableQuantity(modifierProduct, cart.lines) : undefined}
         onConfirm={(choices, quantity) => {
           if (editing) {
             // A new row key keeps later scans from merging into a line with different choices.

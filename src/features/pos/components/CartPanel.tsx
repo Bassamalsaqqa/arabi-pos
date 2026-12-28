@@ -1,6 +1,6 @@
 import type { CardApproval } from "../hooks/useDiscountApproval";
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet, X } from "lucide-react";
+import { ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Pencil, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AmountInput } from "@/components/AmountInput";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,11 +9,13 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
 import { catalogName, stockLabel } from "@/utils/catalog";
-import { fitsUnit, formatQuantity, readMoney, readQuantity } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, measuredUnit, readMoney, readQuantity } from "@/utils/numbers";
 import { cashRemaining, cashTenderOptions, cents, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice } from "../utils/cart";
 import type { PosCart } from "../hooks/usePosCart";
 import type { useCashReturn } from "../hooks/useCashReturn";
 import type { CartLine } from "../types";
+import type { Product } from "@/types";
+import { availableQuantity } from "../utils/catalog";
 import { NumericKeypad } from "./NumericKeypad";
 import { DiscountDialog } from "./DiscountDialog";
 import { CustomerCode, TicketAccountWarning } from "./CustomerPicker";
@@ -22,6 +24,7 @@ import { PaymentDialog } from "./PaymentDialog";
 interface CartPanelProps {
   storeReady: boolean;
   cart: PosCart;
+  productsById: ReadonlyMap<string, Product>;
   cashReturn: ReturnType<typeof useCashReturn>;
   busy: boolean;
   acceptTender: boolean;
@@ -35,12 +38,13 @@ interface CartPanelProps {
   onComplete: () => void;
 }
 
-export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "payment" | "note" | "quantity" | "discount">();
   const [target, setTarget] = useState<CartLine>();
   const [draft, setDraft] = useState("");
+  const quantityButton = useRef<HTMLButtonElement>();
   const list = useRef<HTMLDivElement>(null);
   const prior = useRef(0);
   const count = cart.lines.length;
@@ -48,6 +52,13 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
   const locked = cart.locked || cart.paidCash || busy;
   const value = readQuantity(draft);
   const quantity = value && fitsUnit(value, target?.product.unit) ? value : null;
+  const unit = target?.product.unit;
+  const measuredEdit = dialog === "quantity" && target && measuredUnit(unit);
+  const current = measuredEdit ? productsById.get(target.product.id) : undefined;
+  const available = current ? availableQuantity(current, cart.lines, target?.key) : undefined;
+  const preview = measuredEdit && quantity ? lineNetTotal({ ...target, quantity }) : undefined;
+  const tooMuch = available != null && !!quantity && quantity > available;
+  const canSaveQuantity = quantity && !locked && !tooMuch && (preview == null || Number.isFinite(preview));
   const outstanding = cashRemaining(cart.remainingDue, cart.cashReceived);
   const hasCash = cart.enabled.includes("cash");
   const { disabledMethod, action: cashAction } = cashReturn;
@@ -65,7 +76,7 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
   const describeLine = (line: CartLine) => {
     const modifiers = line.modifiers.map(m => catalogName(m, locale)).join(" · ");
     const name = [stockLabel(catalogName(line.product, locale), line.product), modifiers].filter(Boolean).join(" · ");
-    return { name, modifiers };
+    return { name: line.discount ? name + " · " + t(`discount.reason.${line.discount.reasonCode}`) : name, modifiers };
   };
   const targetName = target && (dialog === "quantity" || dialog === "discount") ? describeLine(target).name : "";
 
@@ -99,6 +110,7 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
         </div>}
         {cart.lines.map(line => {
           const { name, modifiers } = describeLine(line);
+          const measured = measuredUnit(line.product.unit);
           const discountValue = line.discount?.type === "fixed" ? line.discount.value : lineDiscountAmount(line);
           const code = line.product.sku || line.product.barcode;
           const remove = () => count === 1 && cart.heldLabel ? setDialog("clear") : cart.removeLine(line.key);
@@ -116,16 +128,23 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-1">
                 <div className="inline-flex items-center rounded-lg border">
-                  <Button size="icon" variant="ghost" className="size-11" disabled={locked}
+                  {!measured && <Button size="icon" variant="ghost" className="size-11" disabled={locked}
                     aria-label={(locale === "ar" ? "إنقاص الكمية " : "Decrease quantity ") + name}
-                    onClick={() => line.quantity <= 1 ? remove() : cart.updateQuantity(line.key, -1)}><Minus /></Button>
-                  <button type="button" className="num min-h-11 min-w-11 px-1 font-bold hover:bg-muted" disabled={locked}
-                    aria-label={t("pos.qtySet") + " " + name + " · " + formatQuantity(line.quantity, line.product.unit, locale)} onClick={() => { setTarget(line); setDraft(String(line.quantity)); setDialog("quantity"); }}>
-                    {formatQuantity(line.quantity, line.product.unit, locale)}
-                  </button>
-                  <Button size="icon" variant="ghost" className="size-11" disabled={locked}
+                    onClick={() => line.quantity <= 1 ? remove() : cart.updateQuantity(line.key, -1)}><Minus /></Button>}
+                  <Button type="button" variant="ghost" className="min-w-11 px-2 text-base font-bold" disabled={locked}
+                    aria-label={t("pos.qtySet") + " " + name + " · " + formatQuantity(line.quantity, line.product.unit, locale)}
+                    onClick={event => {
+                      quantityButton.current = event.currentTarget;
+                      setTarget(line);
+                      setDraft(String(line.quantity));
+                      setDialog("quantity");
+                    }}>
+                    <bdi className="num">{formatQuantity(line.quantity, line.product.unit, locale)}</bdi>
+                    {measured && <Pencil aria-hidden className="size-4 text-primary" />}
+                  </Button>
+                  {!measured && <Button size="icon" variant="ghost" className="size-11" disabled={locked}
                     aria-label={(locale === "ar" ? "زيادة الكمية " : "Increase quantity ") + name}
-                    onClick={() => cart.updateQuantity(line.key, 1)}><Plus /></Button>
+                    onClick={() => cart.updateQuantity(line.key, 1)}><Plus /></Button>}
                 </div>
                 <span className="num flex-1 text-sm text-muted-foreground">{money(lineUnitPrice(line))}</span>
                 <Button variant="ghost" className="min-h-11 min-w-11 px-1" disabled={locked}
@@ -224,24 +243,42 @@ export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, re
           close();
         }} />}
       {(dialog === "quantity" || dialog === "note") && <Dialog open onOpenChange={open => { if (!open) close(); }}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-w-sm" onCloseAutoFocus={event => {
+          if (dialog === "quantity" && quantityButton.current?.isConnected) {
+            event.preventDefault();
+            quantityButton.current.focus();
+          }
+        }}>
           <DialogHeader><DialogTitle>{dialog === "note" ? t("common.note") : t("pos.qtySet") + " · " + targetName}</DialogTitle></DialogHeader>
-          {dialog === "note"
-            ? <Textarea autoFocus value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} aria-label={t("common.note")} />
-            : <label className="grid gap-1.5 text-sm font-medium">
-              {t("common.quantity")}{target?.product.unit && <> · {t(`products.unit.${target.product.unit}`)}</>}
-              <span className="sr-only"> · {targetName}</span>
-              <AmountInput autoFocus quantity value={draft} onFocus={e => e.target.select()} onValueChange={setDraft} />
-            </label>}
-          <DialogFooter>
-            <Button variant="outline" onClick={close}>{t("common.cancel")}</Button>
-            {dialog === "quantity" && !!value && !quantity && <p role="alert">{t("pos.wholeUnits")}</p>}
-            <Button disabled={dialog === "quantity" && !quantity} onClick={() => {
-              if (dialog === "note" && cashReturn.canProceed()) cart.setNote(draft.trim());
-              if (dialog === "quantity" && quantity && key) cart.setQuantity(key, quantity);
-              close();
-            }}>{t("common.save")}</Button>
-          </DialogFooter>
+          <form className="grid gap-4" onSubmit={event => {
+            event.preventDefault();
+            if (dialog === "quantity") {
+              if (!canSaveQuantity || !key) return;
+              cart.setQuantity(key, quantity);
+            } else if (cashReturn.canProceed()) cart.setNote(draft.trim());
+            close();
+          }}>
+            {dialog === "note"
+              ? <Textarea autoFocus value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} aria-label={t("common.note")} />
+              : <div className="grid gap-2">
+                <label className="grid gap-1.5 font-medium">
+                  {t("common.quantity")}{unit && <> · {t(`products.unit.${unit}`)}</>}
+                  <span className="sr-only"> · {targetName}</span>
+                  <AmountInput autoFocus quantity value={draft} onFocus={e => e.target.select()} onValueChange={setDraft}
+                    aria-invalid={tooMuch || (!!value && !quantity)} className="text-lg" />
+                </label>
+                {!!value && !quantity && <p role="alert">{t("pos.wholeUnits")}</p>}
+                {preview != null && Number.isFinite(preview) && quantity && <p aria-live="polite" className="flex flex-wrap justify-between gap-2 font-semibold">
+                  <bdi>{formatQuantity(quantity, unit, locale)}</bdi>
+                  <bdi>{money(preview)}</bdi>
+                </p>}
+                {tooMuch && <p role="alert" className="text-destructive">{t("pos.insufficient")} {t("products.available")} <bdi>{formatQuantity(Math.max(0, available), unit, locale)}</bdi></p>}
+              </div>}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={close}>{t("common.cancel")}</Button>
+              <Button type="submit" disabled={dialog === "quantity" && !canSaveQuantity}>{t("common.save")}</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>}
       <AlertDialog open={(cashAction === "confirm" || checkEntry) && !busy}>
