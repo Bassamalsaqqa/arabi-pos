@@ -478,6 +478,64 @@ it.each(["en", "ar"] as const)("requires an explicit decision in %s after reload
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
 
+it("retains an ordinary cash entry through a failed handback marker read", async () => {
+  restoreCash();
+  const labels = dictionaries.en;
+  const { container } = openTill("en");
+  const field = screen.getByLabelText(labels["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const get = Storage.prototype.getItem;
+  const failure = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+    if (key === cashReturnKey(scope, "sale")) {
+      failure.mockRestore();
+      throw new Error("blocked");
+    }
+    return get.call(this, key);
+  });
+  fireEvent.change(field, { target: { value: "۱۰٫۰۰۹" } });
+  expect(field).toHaveValue("10.009");
+  expect(field).toBeDisabled();
+  expect(screen.getByText(labels["pos.keepCashOpen"])).toBeVisible();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(loadDraft(scope)?.cashText).toBe("10.00");
+  fireEvent.click(screen.getByText(labels["common.retry"]));
+  expect(loadDraft(scope)).toMatchObject({ priorCashText: "10.00", cashText: "10.009" });
+  expectNoCashReturn("en");
+});
+
+it.each(["en", "ar"] as const)("rechecks %s ownership and keeps only the returned decision after failed admission", async locale => {
+  restoreCash();
+  const labels = dictionaries[locale];
+  const key = cashReturnKey(scope, "sale");
+  localStorage.setItem(key, JSON.stringify([deviceId(), "10.00", "closed-owner"]));
+  vi.spyOn(indexedDB, "deleteDatabase").mockImplementationOnce(() => { throw new Error("blocked"); });
+  const { container } = openTill(locale);
+  const dialog = within(await screen.findByRole("alertdialog"));
+  const held = dialog.getByText(locale === "ar" ? "النقد لسه معي" : "I still have the cash");
+  const returned = dialog.getByText(labels["pos.returnedTender"]);
+  expect(held).toBeDisabled();
+  expect(returned).toBeDisabled();
+  fireEvent.click(dialog.getByText(labels["common.retry"]));
+  await waitFor(() => expect(returned).toBeEnabled());
+  await waitFor(() => expect(held).toBeEnabled());
+  expect(dialog.queryByRole("alert")).toBeNull();
+  vi.spyOn(indexedDB, "open").mockImplementationOnce(() => { throw new Error("blocked"); });
+  fireEvent.click(returned);
+  expect(await dialog.findByRole("alert")).toHaveTextContent(labels["pos.keepCashOpen"]);
+  expect(held).toBeDisabled();
+  expect(returned).toBeEnabled();
+  fireEvent.click(held);
+  fireEvent.keyDown(window, { key: "F8" });
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(loadDraft(scope)?.cashText).toBe("10.00");
+  expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
+  fireEvent.click(returned);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(loadDraft(scope)?.cashText).toBe("");
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
 it.each(["confirm", "retry save", "cash still held"])("keeps a cash return open across customer revalidation until explicit %s", async action => {
   restoreCash(false, customer.id);
   let release!: () => void;

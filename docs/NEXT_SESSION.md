@@ -10,6 +10,8 @@ The API and menu remain on `v2026.12.21` (`14c579d`), with **56 migrations appli
 
 ## Protect an interrupted shift
 
+If the cash return dialog cannot check whether another tab is still handling the money, restore browser storage and choose **حاول مرة أخرى / Try again**. This checks the other tab again without returning money. If saving **أعدتُ النقد / Cash returned** failed, keep this tab open and select the same response again. Do not hand the customer cash again.
+
 Keep the original tab, device and browser storage. Match the ticket, receipt, drawer and terminal. After renewal, retry only the original sale or collection with its saved key, even with supervisor approval. Never take or return money twice. Release a hold only after proving it is unpaid.
 
 In the local candidate, a blank, zero or invalid edit after a positive cash amount keeps the ticket locked. Check the cash with the customer. The previous entry is for reference only. Enter what you hold in **استلمت / Received** if it’s editable. Otherwise use **صحّح المبلغ / Correct amount** and confirm the amount. If you took no cash, choose **ما استلمت نقد / No cash taken** and confirm before clearing a previous positive entry. If saving fails, the decision is only in memory. Keep the tab open, restore storage and choose **حاول مرة أخرى / Try again** on the same decision before taking or returning any money. While one tab shows the instruction to return cash, finish there. If it closed, check whether the cash has already been returned before choosing a response in the other tab. Verify [cash corrections](../e2e/cash-correction.spec.ts) against the disposable API before release.

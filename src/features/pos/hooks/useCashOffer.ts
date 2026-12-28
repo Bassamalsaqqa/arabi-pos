@@ -24,12 +24,15 @@ function release(db: IDBDatabase) {
 
 type Offer = { key: string; value: string; db: IDBDatabase };
 
-export function useCashOffer(key: string, claim: string | undefined, setFailure: (key: string) => void) {
+export function useCashOffer(key: string, claim: string | undefined) {
   const [offer, setOffer] = useState<Offer>();
   const [released, setReleased] = useState<string>();
+  const [failedProbe, setFailedProbe] = useState<string>();
   const ownsOffer = offer?.key === key && offer.value === claim;
   const id: string | undefined = claim && JSON.parse(claim)[2];
   const awaitingOwner = !!id && !ownsOffer && released !== claim;
+  const probeFailed = awaitingOwner && failedProbe === claim;
+  const retryProbe = useCallback(() => setFailedProbe(undefined), []);
   const active = useRef(false);
 
   useLayoutEffect(() => {
@@ -59,8 +62,16 @@ export function useCashOffer(key: string, claim: string | undefined, setFailure:
 
   useLayoutEffect(() => {
     if (!awaitingOwner) return;
+    if (probeFailed) {
+      window.addEventListener("pos:payment-access", retryProbe);
+      window.addEventListener("focus", retryProbe);
+      return () => {
+        window.removeEventListener("pos:payment-access", retryProbe);
+        window.removeEventListener("focus", retryProbe);
+      };
+    }
     let live = true;
-    const fail = () => { if (live) setFailure(key); };
+    const fail = () => { if (live) setFailedProbe(claim); };
     try {
       // A blocked deletion stays queued until the connection closes. It can
       // enable a fresh decision, never replay an earlier button press.
@@ -69,7 +80,7 @@ export function useCashOffer(key: string, claim: string | undefined, setFailure:
       probe.onerror = fail;
     } catch { fail(); }
     return () => { live = false; };
-  }, [awaitingOwner, claim, id, key, setFailure]);
+  }, [awaitingOwner, claim, id, probeFailed, retryProbe]);
 
   const withOffer = useCallback(async (cashText: string, admit: (publish: () => void) => Promise<void>) => {
     const id = createClientId();
@@ -98,5 +109,5 @@ export function useCashOffer(key: string, claim: string | undefined, setFailure:
     if (ownsOffer) setReleased(claim);
     setOffer(undefined);
   };
-  return { ownsOffer, awaitingOwner, withOffer, show };
+  return { ownsOffer, awaitingOwner, withOffer, show, probeFailed, retryProbe };
 }

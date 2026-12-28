@@ -154,12 +154,16 @@ export function hasTender(draft: TicketDraft) {
   return !!(draft.payments.length || draft.terminal?.terminalConfirmed || draft.priorCashText || (readMoney(draft.cashText) ?? 0) > 0);
 }
 
+export function cashReturnMarker(scope: string, commandId: string) {
+  const cashierScope = scope.slice(0, scope.lastIndexOf(".") + 1) + "counter";
+  return localStorage.getItem(cashReturnKey(cashierScope, commandId));
+}
+
 export function needsTenderJournal(scope: string, draft: TicketDraft) {
   if (hasTender(draft)) return true;
   // Older tills could offer a return even for blank or invalid input. Keep its journal protected
   // across register changes until the cashier explicitly checks the cash.
-  const cashierScope = scope.slice(0, scope.lastIndexOf(".") + 1) + "counter";
-  return localStorage.getItem(cashReturnKey(cashierScope, draft.commandId)) !== null;
+  return cashReturnMarker(scope, draft.commandId) !== null;
 }
 
 // A duplicate tab inherits the original sessionStorage. Remember every held command

@@ -4,7 +4,7 @@ import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
 import {
-  acceptedKey, completed, completionKey, draftKey, loadDraft, needsTenderJournal, openTicketKey, pendingCheckout,
+  acceptedKey, cashReturnMarker, completed, completionKey, deviceId, draftKey, loadDraft, needsTenderJournal, openTicketKey, pendingCheckout,
   pendingHold, pendingKey, readDraft, saleId, sameTicket, saveDraft, ticketClosed, ticketIdentity, type TicketDraft,
 } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
@@ -14,7 +14,7 @@ import {
 } from "../utils/cart";
 import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
 
-type CashWrite = { kind: "entry" | "correction" | "return"; claim?: string; cashText: string; priorCashText?: string };
+type CashWrite = { kind: "entry" | "correction" | "return" | "held"; claim?: string; cashText: string; priorCashText?: string };
 
 function watchTender(notify: () => void) {
   window.addEventListener("storage", notify);
@@ -53,7 +53,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const paidVersion = useRef(initial.paidVersion);
   const [stale, setStale] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(initial.invalid);
-  const [storageFailed, setStorageFailed] = useState(restoreFailed);
+  const [draftFailed, setStorageFailed] = useState(restoreFailed);
   const [failedEdit, setFailedEdit] = useState<CashWrite & { commandId: string }>();
   const [previous, setPrevious] = useState<TicketDraft>();
   const saved = useRef<TicketDraft>();
@@ -73,6 +73,15 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   }, [scope, otherPayment]);
   const { lines, orderDiscount, payments, cashText, priorCashText } = draft;
   const failedCash = failedEdit?.commandId === draft.commandId ? failedEdit : undefined;
+  // A failed decision belongs to its original command. A cleanup error after
+  // a committed replacement must never be retried against the new command.
+  const storageFailed = draftFailed || !!failedCash;
+  // A queued control can still call the previous render's handler after a
+  // failed decision. Only handlers for the current draft and decision may edit.
+  const currentEdit = useRef({ draft, failedCash });
+  useLayoutEffect(() => { currentEdit.current = { draft, failedCash }; }, [draft, failedCash]);
+  const isCurrent = () => currentEdit.current.draft === draft && currentEdit.current.failedCash === failedCash;
+  const cashLocked = () => !!failedCash || !!currentEdit.current.failedCash;
   // A customer chosen for one part follows that part. Only an explicit ticket
   // assignment (including a resumed hold) survives removing the last such part.
   const paymentCustomer = payments.find(p => p.customerId)?.customerId;
@@ -136,19 +145,29 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     return changed;
   };
   const failedWrite = (attempt?: CashWrite) => {
-    setStorageFailed(true);
-    if (attempt) setFailedEdit({ ...attempt, commandId: draft.commandId });
+    if (!isCurrent()) return;
+    if (!attempt) return setStorageFailed(true);
+    const failure = { ...attempt, commandId: draft.commandId };
+    currentEdit.current = { draft, failedCash: failure };
+    setFailedEdit(failure);
   };
   const canEdit = (attempt?: CashWrite) => {
-    if ((failedCash && !attempt) || restoreFailed) return false;
+    if (restoreFailed || (!attempt && cashLocked())) return false;
     try {
-      if (peerRecordedPayment(attempt?.kind === "return")) return false;
+      // A peer can replace a claim before either storage event arrives. A read
+      // exception must retain the decision, while a mismatch belongs to the peer.
+      if (attempt && (cashReturnMarker(scope, draft.commandId) !== (attempt.claim ?? null)
+        || (attempt.claim && JSON.parse(attempt.claim)[0] !== deviceId()))) {
+        window.dispatchEvent(new Event("pos:payment-access"));
+        return false;
+      }
+      if (peerRecordedPayment(!!attempt?.claim)) return false;
       if (lines.length && ticketClosed(scope, draft.ticketId)) {
         setStale(true);
         return false;
       }
       return draft.pendingRemoval === undefined && !stale && !completed(scope, draft.commandId)
-        && !pendingCheckout(scope) && !pendingHold(scope) && (!paidVersion.current || canTakeTender(scope, draft.commandId));
+        && !pendingCheckout(scope) && !pendingHold(scope) && ((!paidVersion.current && !attempt?.claim) || canTakeTender(scope, draft.commandId));
     } catch {
       failedWrite(attempt);
       return false;
@@ -172,7 +191,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   };
   const reset = () => {
     try {
-      if (failedCash || peerRecordedPayment()) return;
+      if (cashLocked() || peerRecordedPayment()) return;
     } catch { return failedWrite(); }
     if (restoreFailed) {
       // Clear is also available for unpaid tickets. Only a matching completion
@@ -241,15 +260,22 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     setPrevious(undefined);
     setDraft({ ...emptyTicket(), ...next, cashSessionId: sessionId });
   };
-  // Keep the exact attempted write separate from the journal until storage accepts it.
-  // In particular, an empty correction means "no cash taken", not an unfinished edit.
-  const writeCash = (attempt: CashWrite) => {
-    if (!canEdit(attempt)) return false;
-    const { cashText, priorCashText } = attempt;
-    const result = persistPayment({ cashText, priorCashText });
-    if (result === "storage") failedWrite(attempt);
-    if (result === true && failedCash) setFailedEdit(undefined);
-    return result === true;
+  // Capture the exact decision before reading storage or waiting for a lock.
+  // Returning cash and keeping it are different decisions even for the same claim.
+  const prepareCash = (attempt: CashWrite) => {
+    if (!isCurrent()) return;
+    if (failedCash && (failedCash.kind !== attempt.kind || failedCash.cashText !== attempt.cashText
+      || failedCash.claim !== attempt.claim)) return;
+    const fail = () => failedWrite(attempt);
+    const save = () => {
+      if (!isCurrent() || !canEdit(attempt)) return false;
+      const { cashText, priorCashText } = attempt;
+      const result = attempt.kind === "held" || persistPayment({ cashText, priorCashText });
+      if (result === "storage") fail();
+      if (result === true && failedCash) setFailedEdit(undefined);
+      return result === true;
+    };
+    return { save, fail };
   };
 
   return {
@@ -258,7 +284,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     accountBlocked, checkingAccount, accountIssue: issue,
     failedCash,
     retryCashEdit: () => {
-      if (failedCash?.kind === "entry") writeCash(failedCash);
+      if (failedCash?.kind === "entry") prepareCash(failedCash)?.save();
     },
     note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
     setNote: (note: string) => mutate(() => ({ note })),
@@ -278,13 +304,14 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       // Publish this key before React compares the new draft with the other tabs.
       // A transient mismatch disables the field and drops the remaining keystrokes.
       const next = typeof value === "string" ? moneyText(value) : value.toFixed(2);
-      writeCash({ kind: "entry", cashText: next, priorCashText: readMoney(next) ? undefined : priorCashText ?? (paidCash ? cashText : undefined) });
+      prepareCash({ kind: "entry", cashText: next, priorCashText: readMoney(next) ? undefined : priorCashText ?? (paidCash ? cashText : undefined) })?.save();
     },
     // Explicit reconciliation can record money already held even when new cash is disabled.
-    resolveCash: (amount: string, claim?: string) => {
-      const kind = claim ? "return" : "correction";
-      if (failedCash && (failedCash.kind !== kind || failedCash.cashText !== amount || failedCash.claim !== claim)) return false;
-      return (amount === "" || !!readMoney(amount)) && writeCash({ kind, claim, cashText: amount });
+    resolveCash: (amount: string) => (amount === "" || !!readMoney(amount))
+      && !!prepareCash({ kind: "correction", cashText: amount })?.save(),
+    prepareCashReturn: (claim: string, choice: "held" | "clear", amount: string) => {
+      if (choice === "held") return prepareCash({ kind: "held", claim, cashText });
+      if (amount === "" || !!readMoney(amount)) return prepareCash({ kind: "return", claim, cashText: amount });
     },
     setCustomerId: (id?: string) => {
       if (!paymentCustomer && !paidCash && !locked) mutate(() => ({ customerId: id }));

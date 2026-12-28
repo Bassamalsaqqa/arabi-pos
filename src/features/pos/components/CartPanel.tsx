@@ -74,7 +74,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
   const takeCash = takePayment && cart.remainingDue > 0;
   const setCash = (value: string | number) => {
-    if (takeCash && cashReturn.canProceed()) cart.setCashReceived(value);
+    if (takeCash && cashReturn.canEnter) cart.setCashReceived(value);
   };
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
@@ -316,16 +316,17 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             <AlertDialogTitle ref={returnTitle} tabIndex={-1}>
               {locale === "ar" ? "هل أعدت النقد للزبون؟" : "Did you return the cash?"}</AlertDialogTitle>
             {(cart.storageFailed || cashReturn.failed) && <p role="alert" className="text-destructive">{t("pos.storageFailed")} {t("pos.keepCashOpen")}</p>}
-            {cashReturn.awaitingOwner && <p role="status">{t("pos.finishOtherTab")}</p>}
+            {cashReturn.probeFailed ? <Button className="min-h-11" onClick={cashReturn.retryProbe}>{t("common.retry")}</Button>
+              : cashReturn.awaitingOwner && <p role="status">{t("pos.finishOtherTab")}</p>}
             <AlertDialogDescription>{t("pos.cashTender")} <bdi className="num font-semibold">{money(cart.cashReceived)}</bdi>
               <span className="block">{locale === "ar" ? "تأكّد من المبلغ ولا ترجعه مرّتين." : "Check the amount. Don’t return it twice."}</span>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2">
-            <Button className="h-auto min-h-11 whitespace-normal" variant="outline" disabled={busy || cashReturn.awaitingOwner || !!cart.failedCash} onClick={() => cashReturn.decide("held")}>
+            <Button className="h-auto min-h-11 whitespace-normal" variant="outline" disabled={busy || !cashReturn.canKeep} onClick={() => cashReturn.decide("held")}>
               {locale === "ar" ? "النقد لسه معي" : "I still have the cash"}
             </Button>
-            <Button className="h-auto min-h-11 whitespace-normal" disabled={busy || cashReturn.awaitingOwner} onClick={() => cashReturn.decide("clear")}>
+            <Button className="h-auto min-h-11 whitespace-normal" disabled={busy || !cashReturn.canReturn} onClick={() => cashReturn.decide("clear")}>
               {t("pos.returnedTender")}
             </Button>
           </AlertDialogFooter>
