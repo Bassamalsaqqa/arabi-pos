@@ -43,16 +43,29 @@ for (const [locale, width] of [["ar", 320], ["en", 1280], ["en", 320]] as const)
     await save.click();
     await expect(page.getByRole("alert")).toContainText(ar ? "أعد العد" : "Count again");
     await expect(submit).toBeDisabled();
+    const scanner = page.locator("main [data-barcode]");
+    if (width === 320) {
+      // Refocus the scanner as soon as Recount unlocks the row, before the next paint.
+      await quantity.evaluate(field => {
+        const observer = new MutationObserver(() => {
+          if (field.matches(":disabled")) return;
+          observer.disconnect();
+          document.querySelector<HTMLInputElement>("main [data-barcode]")!.focus();
+        });
+        observer.observe(field, { attributes: true, attributeFilter: ["disabled"] });
+      });
+    }
     await button(ar ? "إعادة العد" : "Recount").click();
     await expect(quantity).toHaveValue("");
-    const scanner = page.locator("main [data-barcode]");
-    await scanner.focus();
+    if (width === 320) await page.evaluate(() => new Promise(requestAnimationFrame));
+    else await scanner.focus();
     for (let i = 0; i < 8; i++) {
       await page.keyboard.press("F9");
       await page.keyboard.type("000510");
       await page.keyboard.press("Enter");
     }
     await expect(quantity).toHaveValue("8");
+    await expect(scanner).toBeFocused();
     const checkFooter = async (saving: boolean) => {
       const last = saving ? button(ar ? "جارٍ التحميل…" : "Loading…") : save;
       const clear = button(ar ? "مسح المسودات" : "Clear drafts");
@@ -95,6 +108,9 @@ for (const [locale, width] of [["ar", 320], ["en", 1280], ["en", 320]] as const)
     } else await save.click();
     await expect(submit).toBeEnabled();
     if (width === 320) await expect(submit).toBeInViewport({ ratio: 1 });
+    await page.reload();
+    await expect(quantity).toHaveValue("8");
+    await expect(submit).toBeEnabled();
     await submit.click();
     await sell(1);
     await page.reload();

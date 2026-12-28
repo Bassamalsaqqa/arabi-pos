@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, RefreshCw, ScanBarcode } from "lucide-react";
 import { toast } from "sonner";
@@ -32,6 +32,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [first, setFirst] = useState("");
+  const [focusTarget, setFocusTarget] = useState<{ id: string; center?: boolean }>();
   const [limit, setLimit] = useState(40);
   const [refreshing, setRefreshing] = useState(false);
   const scanner = useRef<HTMLInputElement>(null);
@@ -78,15 +79,18 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
 
   const next = editing && count.items.length > 1 && !conflict && !edits.pending
     ? edits.invalid ?? count.items.find(item => item.available && needsCount(item) && !drafts[item.id]) : undefined;
+  // Focus as the row becomes available. A later frame can steal the next scan or keystroke.
+  useLayoutEffect(() => {
+    if (!focusTarget) return;
+    const target = document.getElementById(focusTarget.id);
+    target?.focus({ preventScroll: focusTarget.center });
+    if (focusTarget.center) target?.scrollIntoView({ block: "center" });
+  }, [focusTarget]);
   const reveal = useCallback((id: string, recount: boolean) => {
     setFilter("all");
     setSearch("");
     setFirst(id);
-    requestAnimationFrame(() => {
-      const target = document.getElementById((recount ? "recount-" : "count-") + id);
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "center" });
-    });
+    setFocusTarget({ id: (recount ? "recount-" : "count-") + id, center: true });
   }, []);
   const recount = useCallback((id: string) => {
     clear([id]);
@@ -112,7 +116,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     if (measuredUnit(row.unit) || (!needsCount(row) && row.countedVersion !== row.stockVersion && !drafts[row.id])) {
       edits.scan(row, key, true);
       toast.info(t(measuredUnit(row.unit) ? "count.weigh" : "count.changed"));
-      requestAnimationFrame(() => document.getElementById("count-" + row.id)?.focus());
+      setFocusTarget({ id: "count-" + row.id });
       return;
     }
     edits.scan(row, key);

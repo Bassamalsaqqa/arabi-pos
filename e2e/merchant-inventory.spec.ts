@@ -79,6 +79,42 @@ for (const locale of ["ar", "en"] as const) {
     }
   });
 
+  test("switching rows before the next frame keeps typed counts on the chosen item · " + locale, async ({ request, page }) => {
+    const { session, post, headers } = await shelf(request);
+    const count = await post("/stock-counts", { name: "Shelf", type: "full" });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await visit(page, session.token, "/stock-counts?count=" + count.id, locale);
+    const main = page.getByRole("main");
+    const milk = main.getByRole("textbox", { name: /0012/ });
+    const tea = main.getByRole("textbox", { name: /0013/ });
+    await milk.fill("1");
+    const next = main.getByRole("button", { name: ar ? "الصنف التالي للجرد" : "Next uncounted item" });
+    // Return to Milk after the row change commits but before the browser paints.
+    await next.evaluate(async (button, id) => {
+      (button as HTMLButtonElement).click();
+      await Promise.resolve();
+      document.getElementById(id!)!.focus();
+      await new Promise(requestAnimationFrame);
+    }, await milk.getAttribute("id"));
+    await page.keyboard.type(ar ? "٢" : "2");
+    await expect(milk).toHaveValue("12");
+    await expect(tea).toHaveValue("");
+    await next.tap();
+    await expect(tea).toBeFocused();
+    await page.keyboard.type(ar ? "٠" : "0");
+    await page.keyboard.press("Tab");
+    await page.reload();
+    await expect(milk).toHaveValue("12");
+    await expect(tea).toHaveValue("0");
+    await main.getByRole("button", { name: copy["count.save"] }).tap();
+    await expect(main.getByRole("button", { name: copy["count.submit"] })).toBeEnabled();
+    const result = await request.get(base + "/stock-counts/" + count.id, { headers });
+    expect((await result.json()).data.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ barcode: "0012", countedQuantity: 12, currentQuantity: 2 }),
+      expect.objectContaining({ barcode: "0013", countedQuantity: 0, currentQuantity: 30 }),
+    ]));
+  });
+
   test("find the next uncounted item across filters without losing a zero · " + locale, async ({ request, page }) => {
     const { session, post, headers } = await shelf(request);
     const count = await post("/stock-counts", { name: "Shelf", type: "full" });

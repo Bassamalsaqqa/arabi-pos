@@ -22,6 +22,8 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 ## [PR #1](https://github.com/Bassamalsaqqa/arabi-pos/pull/1) · verification in progress
 
+At 320×568 in Arabic and English, switch to the scanner immediately after Recount. [Eight scans](../e2e/stock-counts.spec.ts) must still show eight after saving and reloading. When [switching count rows](../e2e/merchant-inventory.spec.ts), verify that the next digit goes to the chosen item and a zero survives reload.
+
 Since `b119970`, the till confirms F9 additions on short screens and rejects a 201st row without losing the ticket. On-account amounts stay distinct from cash. Delayed checkout and supervisor decisions require the initiating login. Reconcile uncertain cash before releasing a ticket. A refused retry leaves an unconfirmed refund or void pending.
 
 Use the displayed remaining unit for returns and transfers. Enter the supplier quote when the estimate is stale and explicitly enter zero for a free delivery. In a [focused purchase check](../e2e/purchase-cost.spec.ts), correcting a rejected invoice created one ₪30 bill. All 27 [measured entry tests](../src/test/measured-entry.test.tsx) passed on `a22101a`. Verify the combined revision on GitHub before release.
