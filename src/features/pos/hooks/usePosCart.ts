@@ -10,10 +10,13 @@ import {
 } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
-  accountIssue, accountLimits, addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
+  accountIssue, accountLimits, tryAddProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
   cartSubtotal, cartTotal, removeCartLine, updateLineQuantity,
 } from "../utils/cart";
 import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
+
+type Addition = Pick<CartLine, "product" | "modifiers"> & { code?: string; quantity?: number };
+type TicketState = { draft: TicketDraft; previous?: TicketDraft; addition?: Addition; rejected?: Addition };
 
 type CashWrite = {
   kind: "entry" | "correction" | "return" | "held";
@@ -58,13 +61,12 @@ function paymentOptions(settings?: StoreSettings["payments"]) {
 
 export function usePosCart(scope: string, sessionId?: string, settings?: StoreSettings["payments"]) {
   const [initial] = useState(() => restore(scope));
-  const [draft, setDraft] = useState(initial.draft);
+  const [{ draft, previous, addition, rejected }, setTicket] = useState<TicketState>({ draft: initial.draft });
   const paidVersion = useRef(initial.paidVersion);
   const [stale, setStale] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(initial.invalid);
   const [draftFailed, setStorageFailed] = useState(restoreFailed);
   const [failedEdit, setFailedEdit] = useState<CashWrite & { commandId: string }>();
-  const [previous, setPrevious] = useState<TicketDraft>();
   const saved = useRef<TicketDraft>();
   // A repaired journal can become readable on a same-tab retry, without a storage event.
   const recoveryKey = useRef<string>();
@@ -138,9 +140,8 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
         if ((event.key === completionKey(scope) && (event.newValue?.endsWith("." + saleId(scope, draft)) || event.newValue === "hold." + draft.commandId))
           || (draft.lines.length && ticketClosed(scope, draft.ticketId))) {
           paidVersion.current = undefined;
-          setDraft(emptyTicket());
+          setTicket({ draft: emptyTicket() });
           setStale(false);
-          setPrevious(undefined);
         } else if (event.key === acceptedKey(scope) && (paidVersion.current || sameTicket(draft, readDraft(event.newValue)))) {
           setStale(true);
         }
@@ -202,21 +203,38 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       return false;
     }
   };
-  const mutate = (change: (d: TicketDraft) => Partial<TicketDraft>) => {
+  const mutate = (change: (d: TicketDraft) => Partial<TicketDraft> & { addition?: Addition }, removable = false) => {
     if (!canEdit()) return;
     const commandId = createClientId();
-    setDraft(current => ({
-      ...current, ticketId: ticketIdentity(current), cashSessionId: current.cashSessionId ?? sessionId,
-      ...change(current), previousCommandId: current.commandId, commandId,
-    }));
+    setTicket(state => {
+      const current = state.draft;
+      const { addition, ...patch } = change(current);
+      // Resolve against the latest queued edit. A refused scan only updates
+      // feedback, preserving the draft, retry identity and removal undo.
+      if (addition && addition.quantity === undefined) return { ...state, addition: undefined, rejected: addition };
+      return {
+        draft: {
+          ...current, ticketId: ticketIdentity(current), cashSessionId: current.cashSessionId ?? sessionId,
+          ...patch, previousCommandId: current.commandId, commandId,
+        },
+        previous: removable ? current : patch.lines ? undefined : state.previous,
+        addition, rejected: addition ? state.rejected : undefined,
+      };
+    });
   };
-  const editLines = (edit: (current: CartLine[]) => CartLine[]) => {
+  const addProduct = (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, code?: string, choseProduct = false) => {
     if (locked || paidCash) return;
-    setPrevious(undefined);
+    mutate(current => {
+      const { lines, added } = tryAddProductLine(current.lines, product, modifiers, quantity, code, choseProduct);
+      return { lines, addition: { product, modifiers, code, quantity: added?.quantity } };
+    });
+  };
+  const editLines = (edit: (current: CartLine[]) => CartLine[], removable = false) => {
+    if (locked || paidCash) return;
     mutate(current => {
       const next = edit(current.lines);
       return next.length ? { lines: next } : emptyTicket();
-    });
+    }, removable);
   };
   const reset = () => {
     try {
@@ -232,13 +250,10 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       } catch { return; }
       setRestoreFailed(false);
     }
-    setDraft(emptyTicket());
-    setPrevious(undefined);
+    setTicket({ draft: emptyTicket() });
   };
   const removeLine = (key: string) => {
-    if (locked || paidCash) return;
-    editLines(current => removeCartLine(current, key));
-    setPrevious(draft);
+    editLines(current => removeCartLine(current, key), true);
   };
   // Store financial edits before acknowledging them. A checked terminal approval is
   // recoverable even if the tab closes before the cashier returns to the ticket.
@@ -252,8 +267,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       paidVersion.current = saveDraft(scope, next, paidVersion.current);
       if (!checkpoint) {
         saved.current = next;
-        setPrevious(undefined);
-        setDraft(next);
+        setTicket({ draft: next });
         setStorageFailed(false);
       }
       return true;
@@ -327,8 +341,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   };
   const restoreSnapshot = (next: PosCartSnapshot) => {
     if (lines.length) return;
-    setPrevious(undefined);
-    setDraft({ ...emptyTicket(), ...next, cashSessionId: sessionId });
+    setTicket({ draft: { ...emptyTicket(), ...next, cashSessionId: sessionId } });
   };
   // Capture the exact decision before reading storage or waiting for a lock.
   // Returning cash and keeping it are different decisions even for the same claim.
@@ -366,12 +379,12 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     },
     reviewOpen, note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
     setNote: (note: string) => mutate(() => ({ note })),
-    addProduct: (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, code?: string, choseProduct = false) => editLines(current => addProductLine(current, product, modifiers, quantity, code, choseProduct)),
+    addProduct, addition, rejected,
     updateQuantity: (key: string, delta: number) => editLines(current => updateLineQuantity(current, key, delta)),
     setQuantity: (key: string, quantity: number) => editLines(current => current.map(line => line.key === key ? { ...line, quantity } : line)),
     rememberCashEntry, removeLine, clearCart: reset, restoreSnapshot,
     acceptPrices: (reviewed: CartLine[]) => editLines(() => reviewed),
-    undo: previous && !locked && !paidCash ? () => { if (canEdit()) { setDraft(previous); setPrevious(undefined); } } : undefined,
+    undo: previous && !locked && !paidCash ? () => { if (canEdit()) setTicket({ draft: previous }); } : undefined,
     applyOrderDiscount: (value?: DiscountInput) => {
       if (!locked && !paidCash) mutate(() => ({ orderDiscount: value }));
     },

@@ -91,23 +91,34 @@ export function cashTenderOptions(total: number): number[] {
   return Array.from(new Set<number>([safeTotal, ...usable]));
 }
 
-export function addProductLine(lines: CartLine[], product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, scannedCode?: string, choseProduct = false) {
+// Matches TicketInput's items rule. Only an append consumes a row.
+export const MAX_TICKET_LINES = 200;
+
+export function tryAddProductLine(lines: CartLine[], product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, scannedCode?: string, choseProduct = false) {
   // A line discount covers only that row. Keep held and corrected rows with
   // independent keys out of the scan group, even when their options match.
   const group = makeCartLineKey(product.id, modifiers);
   const existing = lines.find(line => !line.discount && line.product.id === product.id &&
     (line.key === group || (line.key.startsWith(group + "::") && makeCartLineKey(line.product.id, line.modifiers) === group)));
 
+  if (!existing && lines.length >= MAX_TICKET_LINES) return { lines, added: undefined };
+
   const field = choseProduct ? "chosenCodes" : "scannedCodes";
   const scans = scannedCode ? { [field]: Array.from(new Set([...(existing?.[field] ?? []), scannedCode.toLowerCase()])) } : {};
   if (existing) {
-    return lines.map((line) => (line === existing ? { ...line, ...scans, quantity: (Math.round(line.quantity * 1000) + Math.round(quantity * 1000)) / 1000 } : line));
+    const added = { ...existing, ...scans, quantity: (Math.round(existing.quantity * 1000) + Math.round(quantity * 1000)) / 1000 };
+    return { lines: lines.map(line => line === existing ? added : line), added };
   }
 
   const keys = new Set(lines.map(line => line.key));
   let key = group;
   for (let i = 1; keys.has(key); i++) key = group + "::" + i;
-  return [...lines, { key, product, quantity, modifiers, ...scans }];
+  const added: CartLine = { key, product, quantity, modifiers, ...scans };
+  return { lines: [...lines, added], added };
+}
+
+export function addProductLine(...args: Parameters<typeof tryAddProductLine>) {
+  return tryAddProductLine(...args).lines;
 }
 
 export function updateLineQuantity(lines: CartLine[], key: string, delta: number) {
@@ -174,7 +185,7 @@ export function invalidDiscount(lines: CartLine[], orderDiscount?: DiscountInput
 
 export function canCompleteCart(snapshot: PosCartSnapshot, hasOpenSession: boolean, policy?: CheckoutPolicy) {
   const { lines, payments, customerId, cashReceived, paymentMethod } = snapshot;
-  if (!hasOpenSession || !lines.length || lines.length > 200 || payments.length > 10) return false;
+  if (!hasOpenSession || !lines.length || lines.length > MAX_TICKET_LINES || payments.length > 10) return false;
   if (lines.some(({ quantity, product }) => quantity <= 0 || quantity >= 1e9 ||
     !fitsUnit(quantity, product.unit) || !validAmount(product.price) ||
     product.active === false || product.soldOut)) return false;

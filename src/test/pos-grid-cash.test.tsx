@@ -2701,3 +2701,125 @@ it("keeps the weight through a price change and rechecks the barcode on confirma
   expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/1000.*scan again/i));
   expect(screen.getByLabelText(dictionaries.en["pos.searchPlaceholder"])).toHaveFocus();
 });
+
+it.each(["en", "ar"] as const)("confirms the regular row for repeated scans and rapid A/B/A in %s", async locale => {
+  const labels = dictionaries[locale];
+  const lines = products.slice(0, 29).map(item => pricing.addProductLine([], item)[0]);
+  lines.unshift({ ...lines[0], key: "damaged", discount: { type: "percentage", value: 50, reasonCode: "damaged" } });
+  saveDraft(scope, { commandId: "basket", cashSessionId: "shift", paymentMethod: "cash",
+    payments: [], cashText: "", cashReceived: 0, changeDue: 0, lines });
+  openTill(locale);
+  const search = screen.getByLabelText(labels["pos.searchPlaceholder"]);
+  const cash = screen.getByLabelText(labels["pos.cashTender"]);
+  await waitFor(() => expect(cash).toBeEnabled(), { container: cash });
+  const list = screen.getByTestId("ticket-lines");
+  list.scrollTop = 2000;
+  search.focus();
+  const scan = (code: string) => window.dispatchEvent(new CustomEvent(scanEvent, { detail: code }));
+  const name = locale === "ar" ? "صنف 0" : "Item 0";
+  vi.mocked(toast.error).mockClear();
+  act(() => { scan("1000"); });
+  const status = screen.getByTestId("ticket-add");
+  expect(status).toHaveAttribute("aria-live", "polite");
+  expect(status).toHaveTextContent(name);
+  expect(status).toHaveTextContent("1000");
+  expect(status).toHaveTextContent(/2$/);
+  act(() => { scan("1000"); scan("1001"); scan("1000"); });
+  expect(status).toHaveTextContent(name);
+  expect(status).toHaveTextContent(/4$/);
+  expect(loadDraft(scope)?.lines.slice(0, 3).map(row => row.quantity)).toEqual([1, 4, 2]);
+  expect(search).toHaveFocus();
+  expect(list.scrollTop).toBe(2000);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+function largeTicket(size: number) {
+  const items = Array.from({ length: 202 }, (_, i) => ({
+    ...products[0], id: String(i), barcode: String(1000 + i), name: "Item " + i, nameAr: "صنف " + i,
+  }));
+  const lines = items.slice(0, size).map(item => pricing.addProductLine([], item)[0]);
+  lines[0].discount = { type: "percentage", value: 50, reasonCode: "damaged" };
+  saveDraft(scope, { commandId: "large", cashSessionId: "shift", paymentMethod: "cash",
+    payments: [], cashText: "", cashReceived: 0, changeDue: 0, lines });
+  return items;
+}
+
+it.each(["en", "ar"] as const)("keeps a full ticket payable after refusing a discounted scan and a tile in %s", async locale => {
+  const items = largeTicket(200);
+  vi.spyOn(api.products, "list").mockResolvedValue([items[200], ...items.slice(0, 200)]);
+  const { container } = openTill(locale);
+  const cash = container.querySelector<HTMLInputElement>("#cash-received")!;
+  await waitFor(() => expect(cash).toBeEnabled(), { container: cash });
+  const search = container.querySelector<HTMLInputElement>(".till-search input")!;
+  act(() => search.focus());
+  act(() => { window.dispatchEvent(new CustomEvent(scanEvent, { detail: "1000" })); });
+  const warning = container.querySelector('[role="alert"]')!;
+  expect(warning).toHaveTextContent(locale === "ar" ? "لم يُضف" : "Not added");
+  expect(warning).toHaveTextContent(locale === "ar" ? "صنف 0" : "Item 0");
+  expect(warning).toHaveTextContent("200");
+  expect(search).toHaveFocus();
+  fireEvent.click(container.querySelector(".till-grid button")!);
+  expect(warning).toHaveTextContent(locale === "ar" ? "صنف 200" : "Item 200");
+  expect(loadDraft(scope)?.commandId).toBe("large");
+  expect(loadDraft(scope)?.lines).toHaveLength(200);
+  expect(within(container.querySelector<HTMLElement>(".till-actions")!).getByText(dictionaries[locale]["pos.holdCart"])).toBeEnabled();
+  fireEvent.click(container.querySelector(".cash-chip")!);
+  expect(container.querySelector(".pos-action-primary")).toBeEnabled();
+  expect(loadDraft(scope)?.cashText).toBe("1396.50");
+}, 15000);
+
+it("accepts the last measured option, rejects another option and a queued scan, and merges the same option", async () => {
+  const items = largeTicket(199);
+  const weighed: Product = { ...items[199], unit: "kg", modifierGroupIds: ["extra"] };
+  vi.spyOn(api.products, "list").mockResolvedValue([weighed, items[200], ...items.slice(0, 199)]);
+  vi.spyOn(api.modifiers, "list").mockResolvedValue([{
+    id: "extra", storeId: "shop", name: "Flavour", required: true, selectionType: "single",
+    options: ["Mint", "Lime"].map(name => ({ id: name, groupId: "extra", name, priceDelta: 0 })),
+  }]);
+  const { container } = openTill("en");
+  const tile = () => container.querySelector(".till-grid button")!;
+  const search = container.querySelector<HTMLInputElement>(".till-search input")!;
+  await waitFor(() => expect(tile()).toBeEnabled(), { container: search });
+  const add = (flavour: string, queued = false) => {
+    fireEvent.click(tile());
+    const dialog = within(document.querySelector<HTMLElement>("[data-modifier-options]")!);
+    fireEvent.change(document.getElementById("measured-quantity")!, { target: { value: "125" } });
+    fireEvent.click(dialog.getByText(flavour));
+    if (queued) act(() => { window.dispatchEvent(new CustomEvent(scanEvent, { detail: "1200" })); });
+    fireEvent.click(dialog.getByText("Add to ticket"));
+  };
+  add("Mint", true);
+  const status = screen.getByTestId("ticket-add");
+  expect(status).toHaveTextContent(/Mint.*125 g/);
+  await waitFor(() => expect(container.querySelector('[role="alert"]')).toHaveTextContent("Item 200"), { container: status });
+  expect(search).toHaveFocus();
+  const full = loadDraft(scope)!;
+  expect(full.lines).toHaveLength(200);
+  add("Lime");
+  expect(container.querySelector('[role="alert"]')).toHaveTextContent(/Item 199.*Lime/);
+  expect(loadDraft(scope)?.commandId).toBe(full.commandId);
+  add("Mint");
+  expect(status).toHaveTextContent(/Mint.*250 g/);
+  expect(loadDraft(scope)?.lines[199]).toMatchObject({ quantity: 0.25, modifiers: [{ name: "Mint" }] });
+  expect(loadDraft(scope)?.lines).toHaveLength(200);
+}, 15000);
+
+it("explains a restored oversized ticket and re-enables hold and payment after removing the excess", async () => {
+  const items = largeTicket(201);
+  vi.spyOn(api.products, "list").mockResolvedValue(items);
+  const { container } = openTill("en");
+  const cash = container.querySelector("#cash-received")!;
+  const hold = within(container.querySelector<HTMLElement>(".till-actions")!).getByText(dictionaries.en["pos.holdCart"]);
+  const alert = container.querySelector<HTMLElement>('[role="alert"]')!;
+  await waitFor(() => expect(container.querySelector(".till-grid button")).toBeEnabled(), { container: alert });
+  expect(alert).toHaveTextContent(/201.*Remove.*200.*hold or pay/);
+  expect(cash).toBeDisabled();
+  expect(hold).toBeDisabled();
+  const last = screen.getByTestId("ticket-lines").querySelectorAll("article")[200];
+  fireEvent.click(within(last).getByLabelText(/^Delete/));
+  expect(alert).not.toBeInTheDocument();
+  expect(loadDraft(scope)?.lines).toHaveLength(200);
+  expect(cash).toBeEnabled();
+  expect(hold).toBeEnabled();
+}, 15000);

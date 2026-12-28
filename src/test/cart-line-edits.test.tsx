@@ -6,7 +6,7 @@ import { I18nProvider } from "@/i18n/I18nProvider";
 import { CartPanel } from "@/features/pos/components/CartPanel";
 import { useCashReturn } from "@/features/pos/hooks/useCashReturn";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
-import { addProductLine, cartTotal, removeCartLine, updateLineQuantity } from "@/features/pos/utils/cart";
+import { addProductLine, canCompleteCart, cartTotal, removeCartLine, updateLineQuantity } from "@/features/pos/utils/cart";
 import { lineAvailable } from "@/features/pos/utils/catalog";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { loadDraft, saveDraft, ticketScope } from "@/services/ticketStorage";
@@ -115,4 +115,22 @@ it.each(["kg", "liter"] as const)("rejects one-unit +/- operations on %s at the 
   const lines = addProductLine([], { ...product, unit }, [], 0.125);
   expect(updateLineQuantity(lines, lines[0].key, 1)).toEqual(lines);
   expect(updateLineQuantity(lines, lines[0].key, -1)).toEqual(lines);
+});
+
+it("allows the 200th row and exact merges but keeps a discounted SKU out of row 201", () => {
+  const items = Array.from({ length: 201 }, (_, i) => ({ ...product, id: String(i), price: 10 }));
+  const lines = items.slice(0, 199).map(item => addProductLine([], item)[0]);
+  const full = addProductLine(lines, items[199]);
+  expect(full).toHaveLength(200);
+  const merged = addProductLine(full, items[0]);
+  expect(merged).toHaveLength(200);
+  expect(merged[0].quantity).toBe(2);
+  const discounted = [{ ...full[0], discount: damaged }, ...full.slice(1)];
+  for (const item of [items[0], items[200]]) {
+    const after = addProductLine(discounted, item, [], 1, "ABC");
+    expect.soft(after.length).toBe(200);
+    expect.soft(cartTotal(after)).toBe(1995);
+    expect.soft(canCompleteCart({ ...ticket, lines: after, cashReceived: 1995 }, true)).toBe(true);
+    expect(after[0]).toEqual(discounted[0]);
+  }
 });

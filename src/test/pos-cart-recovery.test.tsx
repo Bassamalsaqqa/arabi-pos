@@ -6,6 +6,7 @@ import { useCashReturn } from "@/features/pos/hooks/useCashReturn";
 import { useHoldTicket } from "@/features/pos/hooks/useHoldTicket";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
+import { toast } from "sonner";
 import { ApiError } from "@/services/http";
 import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
@@ -1301,4 +1302,24 @@ it.each(["", "   ", null, 42])("keeps a malformed handback claim %j locked for r
   expect(till.result.current.action).toBe("wait");
   expect(till.result.current.canProceed()).toBe(false);
   expect(localStorage.getItem(key)).toBe(marker);
+});
+
+it("refuses oversized holds locally and recognizes an old pending hold rejected for row count", async () => {
+  const lines = Array.from({ length: 201 }, (_, i) => ({ ...draft.lines[0], key: String(i) }));
+  saveDraft(counter, { ...draft, lines, cashText: "", cashReceived: 0 });
+  const till = openTicket();
+  act(() => till.result.current.hold.submit());
+  expect(localStorage.getItem(holdKey(counter))).toBeNull();
+  expect(heldOrders.create).not.toHaveBeenCalled();
+  const pending = till.result.current.hold.draft();
+  till.unmount();
+  localStorage.setItem(holdKey(counter), JSON.stringify(pending));
+  const error = vi.spyOn(toast, "error");
+  onTestFinished(() => { error.mockRestore(); });
+  heldOrders.create.mockRejectedValueOnce(new ApiError(422, "validation_failed", "Invalid items", { items: ["Too many"] }));
+  const restored = openTicket();
+  await waitFor(() => expect(restored.result.current.hold.unresolved).toBe(false));
+  expect(heldOrders.create).toHaveBeenCalledOnce();
+  expect(error).toHaveBeenCalledWith(expect.stringMatching(/not held.*200/));
+  expect(loadDraft(counter)?.lines).toHaveLength(201);
 });

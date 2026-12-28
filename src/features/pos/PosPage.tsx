@@ -21,6 +21,7 @@ import { measuredUnit, toWesternDigits } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { catalogName, stockLabel } from "@/utils/catalog";
 import type { Order, Product } from "@/types";
+import { TicketFeedback } from "./components/TicketFeedback";
 import { CartPanel } from "./components/CartPanel";
 import { CategoryRail } from "./components/CategoryRail";
 import { HeldCartsDialog } from "./components/HeldCartsDialog";
@@ -35,7 +36,7 @@ import { useCashReturn } from "./hooks/useCashReturn";
 import { usePosCheckout } from "./hooks/usePosCheckout";
 import { usePosShortcuts } from "./hooks/usePosShortcuts";
 import { useDiscountApproval } from "./hooks/useDiscountApproval";
-import { invalidDiscount } from "./utils/cart";
+import { invalidDiscount, MAX_TICKET_LINES } from "./utils/cart";
 import { TicketChanges, type TicketChange } from "./components/TicketChanges";
 import { availableQuantity, buildCatalog, currentScanItems, lineAvailable, reviewLine, reviewModifiers, type BarcodeScan } from "./utils/catalog";
 import "./till.css";
@@ -196,7 +197,8 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         optionsChanged: !updated && problem !== "unavailable",
         available: !rescan && product.active && product.trackStock ? (product.soldOut ? 0 : product.stockQty ?? undefined) : undefined }] : [];
   }), [catalogVerified, cart.lines, catalog, modifiers.data]);
-  const needsCorrection = !!discountIssue || changes.length > 0 || checkout.reviewPrice;
+  const oversized = cart.lines.length > MAX_TICKET_LINES;
+  const needsCorrection = oversized || !!discountIssue || changes.length > 0 || checkout.reviewPrice;
   const customerUnverified = !!cart.customerId && (!cart.customer.isSuccess || cart.customer.fetchStatus !== "idle");
   // Even a rollback to blank cash may have a scanned amount in storage.
   const verifyCash = cart.unconfirmedCash || cart.paidCash || !!cart.priorCashText || !!cart.failedCash?.scanRollback;
@@ -204,7 +206,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     || (verifyCash && (customerUnverified || shift.fetchStatus !== "idle" || registers.fetchStatus !== "idle"));
   const reviewRequired = waitingForVerification || needsCorrection;
   const temporarilyBlocked = busy || scans > 0 || cart.otherPayment || waitingForVerification || network.status === "offline";
-  const validTicket = cart.total > 0 && cart.lines.length <= 200;
+  const validTicket = cart.total > 0;
   const cashReturn = useCashReturn(ticketScope(storeId, userId), cart, temporarilyBlocked,
     needsCorrection || claims.ended || cart.sessionChanged || !validTicket || !!cart.accountIssue);
   const showCorrections = cashReturn.action === "normal" || cashReturn.action === "return";
@@ -424,6 +426,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         <button type="button" ref={payButton} className="till-pay" data-testid="show-pay"
           aria-pressed={activePane === "pay"} onClick={openPayment}>{locale === "ar" ? "الدفع" : "Pay"}</button>
       </div>
+      <TicketFeedback cart={cart} paying={activePane === "pay" && separatePayment} />
       {scans > 0 && <div className="sr-only" role="status">{t("pos.scan.lookup")}</div>}
       {shift.isError || registers.isError || productQuery.isError || categoryQuery.isError || modifiers.isError ? (
         <div role="alert" className="flex flex-wrap items-center justify-center gap-2 p-2">

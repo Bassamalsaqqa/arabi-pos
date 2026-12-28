@@ -9,6 +9,7 @@ import type { CreateHeldOrderInput } from "@/services/api/heldOrders";
 import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
 import { acceptedCommand, completed, finishHold, holdKey, pendingHold, ticketClosed } from "@/services/ticketStorage";
+import { MAX_TICKET_LINES } from "../utils/cart";
 import type { PosCart } from "./usePosCart";
 
 function restore(scope: string) {
@@ -17,7 +18,7 @@ function restore(scope: string) {
 }
 
 export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const qc = useQueryClient();
   const { register, refreshSession } = useAuth();
   const { refresh } = useStore();
@@ -59,7 +60,14 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
         void qc.invalidateQueries({ queryKey: ["registers"] });
         if (error instanceof ApiError && error.fields?.register) void refreshSession().catch(() => undefined);
         if (error instanceof ApiError && (error.fields?.approval || error.fields?.paymentMethod)) await refresh().catch(() => undefined);
-        toast.error(t(error instanceof ApiError && error.fields?.approval ? "pos.checkApproval" : "pos.changedPrice"));
+        const fields = error instanceof ApiError ? error.fields : undefined;
+        if (fields?.items && input.items.length > MAX_TICKET_LINES) {
+          toast.error(locale === "ar" ? `لم تُعلّق الفاتورة. الحد الأقصى ${MAX_TICKET_LINES} سطر.`
+            : `Ticket not held. The limit is ${MAX_TICKET_LINES} rows.`);
+        } else {
+          toast.error(t(fields?.approval ? "pos.checkApproval" : fields?.register ? "pos.checkRegister"
+            : fields?.paymentMethod ? "pos.checkPayment" : fields?.customerId ? "pos.checkCredit" : "pos.changedPrice"));
+        }
       }
       setState(restore(scope));
     },
@@ -100,7 +108,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
     try {
       const saved = pendingHold(scope);
       if (!saved && (completed(scope, cart.commandId) || ticketClosed(scope, cart.ticketId) || acceptedCommand(scope)
-        || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length)) return;
+        || !cart.lines.length || cart.lines.length > MAX_TICKET_LINES || cart.locked || cart.paidCash || !cart.enabled.length)) return;
       const input = saved ?? draft();
       if (!saved) localStorage.setItem(holdKey(scope), JSON.stringify({ ...input, ticketId: cart.ticketId }));
       attempted.current = true;
