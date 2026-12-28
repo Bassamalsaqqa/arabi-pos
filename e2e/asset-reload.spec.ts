@@ -22,8 +22,8 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
     const lookup = pending ? pause() : undefined;
     const held: Request[] = [];
     if (lookup) {
-      // Keep interception active while the one-shot asset route expires.
-      // Removing the last handler also continues in-flight requests.
+      // Keep interception active while the lookup is held. Removing the last
+      // handler also continues in-flight requests.
       await page.route("**/api/v1/auth/me", async route => {
         held.push(route.request());
         await lookup.gate;
@@ -31,11 +31,14 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
       });
     }
 
+    // A failed modulepreload can be followed by a fresh import of the same JS.
+    // Keep the asset missing for every attempt in this document.
+    const missingAsset = (url: URL) => posAsset(url) === ext;
     let dropped = false;
-    await page.route(url => posAsset(url) === ext, route => {
+    await page.route(missingAsset, route => {
       dropped = true;
       return route.abort("failed");
-    }, { times: 1 });
+    });
     await visit(page, session.token, "/pos", "ar");
     await expect.poll(() => dropped).toBe(true);
     const error = page.getByRole("heading", { name: /تعذر تشغيل التطبيق/ });
@@ -50,6 +53,13 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
       lookup.release();
     }
 
+    await page.route(pos + "/pos", async route => {
+      const navigation = route.request();
+      if (navigation.isNavigationRequest() && navigation.frame() === page.mainFrame()) {
+        await page.unroute(missingAsset);
+      }
+      await route.continue();
+    });
     await Promise.all([
       page.waitForEvent("load"),
       page.getByRole("button", { name: /إعادة المحاولة/ }).click(),
