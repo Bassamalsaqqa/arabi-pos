@@ -3,46 +3,73 @@ import { acceptedCommand, branchTickets, completed, assignmentKey, pendingKey, h
 type Post = () => Promise<void>;
 type Admit = () => Post | void;
 
-// A cash handback and a new sale both claim the same recorded tender.
-// Admission must check and write the journal synchronously, before any network work.
-export async function withCheckoutLock(scope: string, admit: Admit) {
-  const key = pendingKey(scope);
-  if (navigator.locks) return navigator.locks.request(key, () => admit()?.());
-  const post = await admitWithIndexedDB(key, admit);
-  return post?.();
+export class TenderBusy extends Error {
+  constructor() { super("Payment in progress"); }
 }
 
-// Overlapping readwrite transactions on a store are exclusive across tabs. Run
-// admission inside the request callback, while the transaction is active. No
-// lock record survives a crash. The pending journal protects the subsequent POST.
-function admitWithIndexedDB(key: string, admit: Admit) {
-  return new Promise<Post | void>((resolve, reject) => {
-    const opening = indexedDB.open("pos.tender-admission", 1);
+// Web Locks still coordinate native callers. Both paths also need the same
+// register gate because a peer may have no Web Locks in its browsing context.
+export async function withCheckoutLock(scope: string, admit: Admit, action: "claim" | "retry" = "claim") {
+  const key = pendingKey(scope);
+  const enter = () => withRegisterGate(key, admit, action === "retry");
+  return navigator.locks ? navigator.locks.request(key, enter) : enter();
+}
+
+// Admission checks and writes the journal synchronously in a readwrite transaction.
+// Keep the connection (not the transaction) until the POST settles. A retry must
+// win a version upgrade, which IndexedDB cannot grant while a sender is connected.
+// A closed or crashed tab releases its connection without leaving a lock record.
+function withRegisterGate(key: string, admit: Admit, retry: boolean) {
+  const name = "pos.tender-admission." + key;
+  return new Promise<void>((resolve, reject) => {
     let waiting = true;
-    const fail = () => {
+    let connection: IDBDatabase | undefined;
+    const fail = (error: Error) => {
+      if (!waiting) return;
       waiting = false;
       clearTimeout(timer);
-      reject(new Error("Tender storage unavailable"));
+      connection?.close();
+      reject(error);
     };
-    const timer = setTimeout(fail, 5000);
-    opening.onblocked = opening.onerror = fail;
-    opening.onupgradeneeded = () => opening.result.createObjectStore("registers");
-    opening.onsuccess = () => {
-      const db = opening.result;
-      try {
-        if (!waiting) return;
-        const transaction = db.transaction("registers", "readwrite");
-        transaction.onabort = fail;
-        transaction.objectStore("registers").get(key).onsuccess = () => {
-          // A stalled open or queued request must never submit after a timeout.
-          if (!waiting) return;
-          clearTimeout(timer);
-          try { resolve(admit()); }
-          catch (error) { reject(error); }
-        };
-      } catch { fail(); }
-      finally { db.close(); }
+    const unavailable = () => fail(new Error("Tender storage unavailable"));
+    const timer = setTimeout(unavailable, 5000);
+    const open = (version?: number) => {
+      const request = indexedDB.open(name, version);
+      let upgraded = false;
+      request.onerror = () => request.error?.name === "VersionError" ? fail(new TenderBusy()) : unavailable();
+      request.onblocked = () => fail(new TenderBusy());
+      request.onupgradeneeded = event => {
+        upgraded = true;
+        if (!event.oldVersion) request.result.createObjectStore("admission");
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        // Blocked and timed-out opens may still finish. Never run a late retry.
+        if (!waiting) return db.close();
+        connection = db;
+        try {
+          if (retry && !upgraded) {
+            db.close();
+            // A concurrent retry already won this version.
+            if (version !== undefined) return fail(new TenderBusy());
+            return open(db.version + 1);
+          }
+          const transaction = db.transaction("admission", "readwrite");
+          transaction.onabort = unavailable;
+          transaction.objectStore("admission").get(key).onsuccess = async () => {
+            if (!waiting) return;
+            waiting = false;
+            clearTimeout(timer);
+            try {
+              await admit()?.();
+              resolve();
+            } catch (error) { reject(error); }
+            finally { db.close(); }
+          };
+        } catch { unavailable(); }
+      };
     };
+    try { open(); } catch { unavailable(); }
   });
 }
 

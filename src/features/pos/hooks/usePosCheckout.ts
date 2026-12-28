@@ -9,7 +9,7 @@ import { runtimeConfig } from "@/config/env";
 import { api } from "@/services/api";
 import { orderBody } from "@/services/approvalOperation";
 import type { PaymentReview, SaleReviewStatus } from "@/types/ownerSettlement";
-import { withCheckoutLock } from "@/services/tenderLock";
+import { TenderBusy, withCheckoutLock } from "@/services/tenderLock";
 import { acceptedCommand, acceptedKey, cashReturnKey, clearReviewedCash, finishCheckout, reviewedCash, pendingCheckout, pendingKey, startCheckout, ticketScope, type PendingCheckout } from "@/services/ticketStorage";
 import type { CheckoutStock, Order, PinUser, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
@@ -327,10 +327,10 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         }
         return () => send(command, approvalToken, decision);
       };
-      await withCheckoutLock(scope, admit);
-    } catch {
+      await withCheckoutLock(scope, admit, cart ? "claim" : "retry");
+    } catch (error) {
       setState(readState());
-      toast.error(t("pos.storageFailed"));
+      toast.error(t(error instanceof TenderBusy ? "pos.finishOtherTab" : "pos.storageFailed"));
     } finally {
       lock.current = false;
       setBusy(false);

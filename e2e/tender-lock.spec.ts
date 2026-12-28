@@ -2,59 +2,89 @@ import { expect, test, type Page } from "@playwright/test";
 import { visit } from "./shop";
 import { pause, prepare } from "./till";
 
-test.beforeEach(async ({ context }) => {
-  await context.addInitScript(() => { Object.defineProperty(navigator, "locks", { value: undefined }); });
+const withoutWebLocks = (page: Page) => page.addInitScript(() => {
+  Object.defineProperty(navigator, "locks", { value: undefined });
 });
 
 const journal = (page: Page) => page.evaluate(() => Object.keys(localStorage)
   .filter(key => key.endsWith(".accepted") || key.endsWith(".pending") || key.includes(".cash-return."))
   .sort().map(key => [key, localStorage.getItem(key)]));
 
-test("without Web Locks a pending sale blocks handback in both tabs until a definitive rejection", async ({ page, context, request }) => {
-  const { session, post, product, stats } = await prepare(request, page);
-  await page.locator("#cash-received").fill("10.00");
-  await post(`/products/${product.id}/stock-movements`, { delta: -1, reason: "damage" });
-  const peer = await context.newPage();
-  const paused = pause();
-  await page.route("**/api/v1/orders", async route => {
-    await paused.gate;
-    await route.continue();
-  }, { times: 1 });
-  const response = page.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
-  try {
-    await page.locator(".pos-action-primary").click();
-    await expect.poll(() => journal(page)).toHaveLength(2);
-    await visit(peer, session.token, "/pos");
-    await expect(peer.getByRole("button", { name: "Retry the same sale" })).toBeEnabled();
-    await expect(peer.locator(".till-grid")).toContainText("Out of stock");
-    for (const tab of [page, peer]) {
-      await expect(tab.locator(".till-amounts")).not.toContainText(/Return the full amount|Change to give/);
-      await expect(tab.locator("#cash-received")).toBeDisabled();
+for (const mode of ["fallback", "native sender", "native retry"] as const) {
+  test(`peer retry protects the pending sale until the original settles · ${mode}`, async ({ page, context, request }) => {
+    if (mode !== "native sender") await withoutWebLocks(page);
+    const { session, post, product, stats } = await prepare(request, page);
+    await page.locator("#cash-received").fill("10.00");
+    await post(`/products/${product.id}/stock-movements`, { delta: -1, reason: "damage" });
+    const peer = await context.newPage();
+    if (mode !== "native retry") await withoutWebLocks(peer);
+    const paused = pause();
+    let peerPosts = 0;
+    peer.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/api/v1/orders")) peerPosts++; });
+    await page.route("**/api/v1/orders", async route => {
+      await paused.gate;
+      await route.continue();
+    }, { times: 1 });
+    const response = page.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
+    try {
+      await page.locator(".pos-action-primary").click();
+      await expect.poll(() => journal(page)).toHaveLength(2);
+      await visit(peer, session.token, "/pos");
+      expect(await page.evaluate(() => !!navigator.locks)).toBe(mode === "native sender");
+      expect(await peer.evaluate(() => !!navigator.locks)).toBe(mode === "native retry");
+      const retry = peer.getByRole("button", { name: "Retry the same sale" });
+      await expect(retry).toBeEnabled();
+      await expect(peer.locator(".till-grid")).toContainText("Out of stock");
+      const pending = await journal(page);
+      await retry.click();
+      await expect(peer.getByText(/Finish payment in the other tab first/)).toBeVisible();
+      await expect(retry).toBeEnabled();
+      expect(peerPosts).toBe(0);
+      expect(await journal(page)).toEqual(pending);
+      for (const tab of [page, peer]) {
+        await expect(tab.locator(".till-amounts")).not.toContainText(/Return the full amount|Change to give/);
+        await expect(tab.locator("#cash-received")).toBeDisabled();
+      }
+      expect((await journal(page)).some(([key]) => key?.endsWith(".pending"))).toBe(true);
+      // With stock restored the delayed original can now commit. No tab may have
+      // told the cashier to return the 10.00 while the retry saw zero stock.
+      if (mode !== "fallback") await post(`/products/${product.id}/stock-movements`, { delta: 1, reason: "restock" });
+    } finally { paused.release(); }
+    if (mode !== "fallback") {
+      expect((await response).status()).toBe(201);
+      await expect(page.locator("[data-receipt]")).toContainText("7.00");
+      await expect(peer.getByRole("dialog")).toBeHidden();
+      await expect(peer.getByRole("alertdialog")).toHaveCount(0);
+      await expect(peer.locator(".till-amounts")).not.toContainText("Return the full amount");
+      expect(await journal(peer)).toEqual([]);
+      expect(peerPosts).toBe(0);
+      expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
+      return;
     }
-    expect((await journal(page)).some(([key]) => key?.endsWith(".pending"))).toBe(true);
-  } finally { paused.release(); }
-  expect((await response).status()).toBe(422);
-  const state = async (tab: Page) => {
-    if (await tab.getByRole("alertdialog").isVisible()) return "confirm";
-    return await tab.getByText("Return the full amount", { exact: true }).isVisible() ? "return" : "waiting";
-  };
-  await expect.poll(async () => (await Promise.all([state(page), state(peer)])).sort()).toEqual(["confirm", "return"]);
-  const winner = await page.getByRole("alertdialog").isVisible() ? peer : page;
-  await expect(winner.locator(".till-amounts")).toContainText("10.00");
-  await expect(winner.getByTestId("change-due")).toHaveCount(0);
-  const marked = await journal(winner);
-  expect(marked).toHaveLength(2);
-  expect(marked.some(([key]) => key?.includes(".cash-return."))).toBe(true);
-  await winner.reload();
-  await expect(winner.getByRole("alertdialog")).toContainText("10.00");
-  expect(await journal(winner)).toEqual(marked);
-  await winner.getByRole("button", { name: "Cash returned" }).click();
-  await expect(winner.locator("#cash-received")).toHaveValue("");
-  expect(await journal(winner)).toEqual([]);
-  expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
-});
+    expect((await response).status()).toBe(422);
+    const state = async (tab: Page) => {
+      if (await tab.getByRole("alertdialog").isVisible()) return "confirm";
+      return await tab.getByText("Return the full amount", { exact: true }).isVisible() ? "return" : "waiting";
+    };
+    await expect.poll(async () => (await Promise.all([state(page), state(peer)])).sort()).toEqual(["confirm", "return"]);
+    const winner = await page.getByRole("alertdialog").isVisible() ? peer : page;
+    await expect(winner.locator(".till-amounts")).toContainText("10.00");
+    await expect(winner.getByTestId("change-due")).toHaveCount(0);
+    const marked = await journal(winner);
+    expect(marked).toHaveLength(2);
+    expect(marked.some(([key]) => key?.includes(".cash-return."))).toBe(true);
+    await winner.reload();
+    await expect(winner.getByRole("alertdialog")).toContainText("10.00");
+    expect(await journal(winner)).toEqual(marked);
+    await winner.getByRole("button", { name: "Cash returned" }).click();
+    await expect(winner.locator("#cash-received")).toHaveValue("");
+    expect(await journal(winner)).toEqual([]);
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+}
 
 test("without Web Locks or IndexedDB a sale stays intact and can be retried after reload", async ({ page, request }) => {
+  await withoutWebLocks(page);
   const { stats } = await prepare(request, page);
   await page.locator("#cash-received").fill("10.00");
   const saved = await journal(page);
@@ -72,7 +102,8 @@ test("without Web Locks or IndexedDB a sale stays intact and can be retried afte
   expect(await stats()).toMatchObject({ orders: 1, totalSales: 3, expectedCash: 3 });
 });
 
-test("without Web Locks a queued checkout rechecks a handback claimed by another tab", async ({ page, context, request }) => {
+test("a queued fallback checkout rechecks a handback claimed by a Web Locks tab", async ({ page, context, request }) => {
+  await withoutWebLocks(page);
   const { session, post, product, stats } = await prepare(request, page);
   await page.locator("#cash-received").fill("10.00");
   await post(`/products/${product.id}/stock-movements`, { delta: -1, reason: "damage" });
@@ -116,4 +147,35 @@ test("without Web Locks a queued checkout rechecks a handback claimed by another
   await expect(page.getByText(/Check browser storage before selling/)).toHaveCount(0);
   expect(posts).toBe(0);
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+});
+
+test("closing the sending tab releases fallback admission for the original saved sale", async ({ page, context, request }) => {
+  await withoutWebLocks(page);
+  const { session, stats } = await prepare(request, page);
+  await page.locator("#cash-received").fill("10.00");
+  const paused = pause();
+  await page.route("**/api/v1/orders", async route => {
+    await paused.gate;
+    await route.abort();
+  });
+  const sending = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/v1/orders"));
+  await page.locator(".pos-action-primary").click();
+  const key = (await sending).headers()["idempotency-key"];
+  expect(key).toBeTruthy();
+  const saved = await journal(page);
+  try { await page.close(); }
+  finally { paused.release(); }
+
+  const peer = await context.newPage();
+  await withoutWebLocks(peer);
+  await visit(peer, session.token, "/pos");
+  const retry = peer.getByRole("button", { name: "Retry the same sale" });
+  await expect(retry).toBeEnabled();
+  expect(await journal(peer)).toEqual(saved);
+  const retrying = peer.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/v1/orders"));
+  await retry.click();
+  expect((await retrying).headers()["idempotency-key"]).toBe(key);
+  await expect(peer.locator("[data-receipt]")).toContainText("7.00");
+  expect(await journal(peer)).toEqual([]);
+  expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
 });
