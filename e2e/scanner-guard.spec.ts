@@ -139,8 +139,10 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
   await test.info().attach("007 key intervals", { body: JSON.stringify(timing), contentType: "application/json" });
   expect(timing.map(event => event.cash)).toEqual([true, true, true, true]);
   const saved = () => page.evaluate(() => {
-    const key = Object.keys(sessionStorage).find(name => name.endsWith(".counter.draft"))!;
-    const draft = JSON.parse(sessionStorage.getItem(key)!);
+    const accepted = Object.keys(localStorage).find(name => name.endsWith(".counter.accepted"));
+    const key = Object.keys(sessionStorage).find(name => name.endsWith(".counter.draft"));
+    if (!!accepted === !!key) throw new Error("Expected exactly one saved ticket");
+    const draft = JSON.parse(accepted ? localStorage.getItem(accepted)! : sessionStorage.getItem(key!)!);
     return {
       cash: draft.cashText, previous: draft.priorCashText, payments: draft.payments,
       quantities: draft.lines.map((line: { quantity: number }) => line.quantity),
