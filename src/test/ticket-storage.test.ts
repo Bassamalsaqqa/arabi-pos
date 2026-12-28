@@ -262,6 +262,38 @@ describe("register checkout journal", () => {
     expect(() => startCheckout(from, input)).toThrow();
   });
 
+  it.each(["missing", "changed"])("refuses accepted-only inspection with a %s device ID", change => {
+    saveDraft(scope, draft);
+    const saved = localStorage.getItem(acceptedKey(scope));
+    const [ticket] = deviceTickets("store");
+    if (change === "missing") localStorage.removeItem("pos.v2.device");
+    else localStorage.setItem("pos.v2.device", "changed");
+    expect(() => ticket.tenders()).toThrow();
+    expect(() => ticket.beginReview()).toThrow();
+    expect(() => ticket.finish("resolved")).toThrow();
+    expect(() => deviceTickets("store")).toThrow();
+    expect(localStorage.getItem("pos.v2.device")).toBe(change === "missing" ? null : "changed");
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+    expect(localStorage.getItem(completionKey(scope))).toBeNull();
+    expect(localStorage.getItem(reviewKey(scope))).toBeNull();
+  });
+
+  it("keeps an older accepted journal locked until its original review device is restored", () => {
+    const device = deviceId();
+    const saved = JSON.stringify(draft);
+    localStorage.setItem(acceptedKey(scope), saved);
+    const [ticket] = deviceTickets("store");
+    ticket.beginReview();
+    localStorage.setItem("pos.v2.device", "replacement");
+    expect(() => ticket.finish("confirmed")).toThrow();
+    expect(() => deviceTickets("store")).toThrow();
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+    expect(localStorage.getItem(reviewKey(scope))).toBe(ticket.identity.key);
+    localStorage.setItem("pos.v2.device", device);
+    deviceTickets("store")[0].finish("confirmed");
+    expect(unsettledTicket(scope)).toBe(false);
+  });
+
   it("does not let a confirmed supervisor review become a new note or first assignment", () => {
     const from = ticketScope("store", "cashier");
     saveDraft(from, draft);

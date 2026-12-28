@@ -382,12 +382,19 @@ it("keeps an accepted tender and its pending key when an ordinary retry lacks a 
   expect(calls.completed).not.toHaveBeenCalled();
 });
 
-async function requestAccountApproval(method: "debt" | "store_credit") {
+async function requestAccountApproval(method: "debt" | "store_credit", format = "current") {
   localStorage.clear();
   const ticket = { ...draft, cashText: "", cashReceived: 0, changeDue: 0, customerId: "buyer",
     payments: [{ method, amount: 8, customerId: "buyer" }] };
   saveDraft(scope, ticket);
-  const original = startCheckout(scope, { ...buildPosOrderInput(ticket, "cashier", "drawer", ticket.commandId), expectedRegisterId: null });
+  let original = startCheckout(scope, { ...buildPosOrderInput(ticket, "cashier", "drawer", ticket.commandId), expectedRegisterId: null });
+  if (format === "missing total") delete original.items[0].lineTotal;
+  if (format === "reordered") {
+    const { idempotencyKey, ...body } = original;
+    const { quantity, ...details } = body.items[0];
+    original = { idempotencyKey, ...body, items: [{ quantity, ...details }], payments: [{ customerId: "buyer", amount: 8, method }] };
+  }
+  localStorage.setItem(pendingKey(scope), JSON.stringify(original));
   const saved = journal();
   calls.listPinUsers.mockResolvedValue([manager]);
   calls.checkout.mockRejectedValueOnce(rejected("approval"));
@@ -398,14 +405,18 @@ async function requestAccountApproval(method: "debt" | "store_credit") {
   await screen.findByText(manager.name);
   expect(screen.getByRole("dialog")).toHaveTextContent("receipt.method." + method);
   expect(screen.getByRole("dialog")).toHaveTextContent("20%");
+  expect(screen.getByRole("dialog")).toHaveTextContent("access.ticketDiscount · 2.00");
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(journal()).toEqual(saved);
   fireEvent.change(screen.getByLabelText("staff.pin"), { target: { value: "٤٢٣١" } });
   return original;
 }
 
-it.each(["debt", "store_credit"] as const)("renews the discount grant on the unchanged saved %s sale", async method => {
-  const original = await requestAccountApproval(method);
+it.each([
+  ["debt", "current"], ["store_credit", "current"], ["debt", "missing total"], ["store_credit", "missing total"],
+  ["debt", "reordered"], ["store_credit", "reordered"],
+] as const)("renews the discount grant on the unchanged saved %s sale (%s)", async (method, format) => {
+  const original = await requestAccountApproval(method, format);
   const posted = { ...receipt, customerId: "buyer", payments: original.payments };
   calls.checkout.mockResolvedValue({ data: posted, stock: [] });
   fireEvent.click(screen.getByText("approval.authorize"));
@@ -414,6 +425,7 @@ it.each(["debt", "store_credit"] as const)("renews the discount grant on the unc
     { path: "orders", body: orderBody(original), total: 8, discount: 2 });
   expect(calls.checkout).toHaveBeenCalledTimes(2);
   expect(calls.checkout).toHaveBeenLastCalledWith({ ...original, approvalToken: "fresh-grant" }, "shop");
+  expect(JSON.stringify(calls.checkout.mock.calls[1][0])).toBe(JSON.stringify({ ...original, approvalToken: "fresh-grant" }));
   expect(calls.resumeSaleReview).not.toHaveBeenCalled();
   expect(calls.settle).not.toHaveBeenCalled();
   expect(journal()).toEqual([null, null]);

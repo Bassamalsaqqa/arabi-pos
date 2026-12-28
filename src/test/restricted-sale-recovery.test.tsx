@@ -174,7 +174,8 @@ it("finishes the final confirmed review lock without asking the supervisor to re
   expect(calls.resolveTicket).not.toHaveBeenCalled();
 });
 
-it("withholds tenders if the device identity changes during drawer inspection", async () => {
+it.each(["pending", "accepted only"])("withholds tenders if the device identity changes during drawer inspection (%s)", async kind => {
+  if (kind === "accepted only") localStorage.removeItem(pendingKey(scope));
   const saved = journal();
   calls.inspectTicket.mockImplementationOnce(async () => {
     localStorage.setItem(deviceKey, "changed");
@@ -185,6 +186,50 @@ it("withholds tenders if the device identity changes during drawer inspection", 
   expect(screen.queryByText("drawer.reviewLocal")).toBeNull();
   expect(screen.queryByText("drawer.reviewSave")).toBeNull();
   expect(journal()).toEqual(saved);
+});
+
+it("withdraws an open accepted-only review when another tab changes the device", async () => {
+  localStorage.removeItem(pendingKey(scope));
+  const saved = journal();
+  calls.inspectTicket.mockResolvedValue({ status: "unposted", cashier: "Cashier" });
+  open(<DeviceReview storeId="shop" onClose={vi.fn()} onDone={vi.fn()} />);
+  await screen.findByText("drawer.reviewLocal");
+  localStorage.setItem(deviceKey, "changed");
+  fireEvent(window, new StorageEvent("storage", { key: deviceKey }));
+  await screen.findByText("drawer.reviewRetry");
+  expect(screen.queryByText("drawer.reviewLocal")).toBeNull();
+  expect(screen.queryByText("drawer.reviewSave")).toBeNull();
+  expect(calls.resolveTicket).not.toHaveBeenCalled();
+  expect(journal()).toEqual(saved);
+});
+
+it.each(["reconnecting", "resolving"])("preserves an accepted-only payment when device identity changes while %s", async step => {
+  const original = pendingCheckout(scope)!.idempotencyKey;
+  localStorage.removeItem(pendingKey(scope));
+  const saved = journal();
+  calls.inspectTicket.mockResolvedValue({ status: "unposted", cashier: "Cashier" });
+  calls.resolveTicket.mockImplementation(async () => {
+    localStorage.setItem(deviceKey, "changed");
+    return { resolutionId: "decision" };
+  });
+  const done = vi.fn();
+  open(<DeviceReview storeId="shop" onClose={vi.fn()} onDone={done} />);
+  await screen.findByText("drawer.reviewLocal");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Matched the payment" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  if (step === "reconnecting") {
+    network.status = "offline";
+    network.retry.mockImplementationOnce(async () => localStorage.removeItem(deviceKey));
+  }
+  fireEvent.click(screen.getByText("drawer.reviewSave"));
+  await screen.findByText("drawer.reviewRetry");
+  expect(calls.resolveTicket).toHaveBeenCalledTimes(step === "resolving" ? 1 : 0);
+  expect(localStorage.getItem(reviewKey(scope))).toBe(step === "resolving" ? original : null);
+  expect(localStorage.getItem(completionKey(scope))).toBeNull();
+  expect(journal()).toEqual(saved);
+  expect(done).not.toHaveBeenCalled();
+  expect(screen.queryByText("drawer.reviewLocal")).toBeNull();
+  expect(screen.queryByText("drawer.reviewSave")).toBeNull();
 });
 
 it("keeps another register's terminal reference out of counter review and allows retry after repair", async () => {

@@ -13,7 +13,7 @@ import { TenderBusy, withCheckoutLock } from "@/services/tenderLock";
 import { acceptedCommand, acceptedKey, cashReturnKey, clearReviewedCash, finishCheckout, pendingCheckout, pendingKey, retireCheckout, reviewedCash, startCheckout, ticketScope, type PendingCheckout } from "@/services/ticketStorage";
 import type { CheckoutStock, Order, PinUser, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
-import { matchesAcceptedSale, saleSupervisors } from "../utils/supervisorRecovery";
+import { saleSupervisors, verifiedSaleItems } from "../utils/supervisorRecovery";
 import { buildPosOrderInput } from "../utils/checkout";
 
 function saleOperation(command: PendingCheckout) {
@@ -56,7 +56,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const { pending, corrupt } = state;
   const [busy, setBusy] = useState(false);
   // Keep the live decision in memory only, and bind it to the exact lookup and access mode.
-  const [recovery, setRecovery] = useState<{ key: string; status: SaleReviewStatus; supervisors?: PinUser[]; discountApproval?: boolean }>();
+  const [recovery, setRecovery] = useState<{ key: string; status: SaleReviewStatus; supervisors?: PinUser[]; items?: PendingCheckout["items"] }>();
   const mode = restricted ? "paused" : approvalRequired ? "review" : "active";
   const lookupKey = mode + "." + pending?.idempotencyKey;
   const ownerReview = pending && recovery?.key === lookupKey ? recovery.status : undefined;
@@ -64,7 +64,8 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const currentCashier = pending?.cashSessionId === sessionId && user?.role === "cashier" && user.id === userId
     && (!register || (register.active && register.storeId === storeId));
   const supervisors = ownerReview?.state === "unavailable" && currentCashier ? recovery?.supervisors : undefined;
-  const discountApproval = ownerReview?.state === "none" && currentCashier && !!recovery?.discountApproval;
+  const verifiedItems = ownerReview ? recovery?.items : undefined;
+  const discountApproval = ownerReview?.state === "none" && currentCashier && !!verifiedItems && !!pending && accountOnly(pending);
   const canSettle = restricted && !!pending && receivedMoney(pending);
   const verifying = useRef<PendingCheckout | null>();
   useLayoutEffect(() => {
@@ -268,6 +269,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       }
       let status: SaleReviewStatus = { state: "none" };
       let supervisors: PinUser[] | undefined;
+      let items: PendingCheckout["items"] | undefined;
       const denied = missingGrant.current === command.idempotencyKey;
       if (mode !== "paused" && user?.role === "cashier" && receivedMoney(command) && (mode === "review" || denied)) {
         status = await api.staffAccess.resumeSaleReview(saleOperation(command));
@@ -275,18 +277,18 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
           missingGrant.current = command.idempotencyKey;
           // Only a server-matched interruption qualifies. An ordinary missing grant does not.
           try {
-            if (matchesAcceptedSale(scope, command, storeId, userId, registerId)) {
-              supervisors = await saleSupervisors(command, storeId);
-            }
+            items = verifiedSaleItems(scope, command, storeId, userId, registerId);
+            if (items) supervisors = await saleSupervisors(command, storeId);
           } catch { toast.error(t("pos.lookupFailed")); }
         }
         if (denied && status.state === "none") status = { state: "unavailable" };
       }
       // No cash or card was received. Renew the discount approval through the
       // normal checkout path, never through a received-payment settlement.
-      const discountApproval = denied && mode !== "paused" && accountOnly(command) && !!storeId
-        && matchesAcceptedSale(scope, command, storeId, userId, registerId);
-      if (stillCurrent(command)) setRecovery({ key, status, supervisors, discountApproval });
+      if (denied && mode !== "paused" && accountOnly(command) && storeId) {
+        items = verifiedSaleItems(scope, command, storeId, userId, registerId);
+      }
+      if (stillCurrent(command)) setRecovery({ key, status, supervisors, items });
     } catch (error) {
       if (!reviewed(command, error)) toast.error(t("pos.lookupFailed"));
     } finally {
@@ -306,7 +308,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     const current = status.state === "unavailable" && await saleSupervisors(pending, storeId);
     if (!current || !current.some(item => item.id === person.id && item.role === person.role
       && item.name === person.name && item.username === person.username)
-      || verifying.current !== pending || !matchesAcceptedSale(scope, pending, storeId, userId, registerId)) {
+      || verifying.current !== pending || !verifiedSaleItems(scope, pending, storeId, userId, registerId)) {
       throw new Error("Check the original payment");
     }
     return true;
@@ -347,7 +349,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         if (!cart) {
           if (!pending || !unposted || restricted || !stillCurrent(pending)) return;
           if (approvalToken && (!discountApproval || verifying.current !== pending || !storeId
-            || !matchesAcceptedSale(scope, pending, storeId, userId, registerId))) return;
+            || !verifiedSaleItems(scope, pending, storeId, userId, registerId))) return;
           checked.current = "";
           return () => send(pending, approvalToken, decision);
         }
@@ -380,7 +382,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }
 
   return {
-    busy, pending, unposted, corrupt, reviewPrice, ownerReview, supervisors, verifySupervisor, discountApproval, canSettle,
+    busy, pending, unposted, corrupt, reviewPrice, ownerReview, supervisors, verifySupervisor, discountApproval, verifiedItems, canSettle,
     approveDiscount: (token: string) => { if (discountApproval && token) void run(undefined, token); },
     dismissReview: () => setReviewPrice(false),
     submit: (cart: PosCartSnapshot, token?: string) => void run(cart, token),

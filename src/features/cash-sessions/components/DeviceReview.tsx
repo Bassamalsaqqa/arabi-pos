@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { manualLabels } from "../movements";
-import { deviceTickets } from "@/services/deviceTickets";
+import { deviceTickets, watchDevice } from "@/services/deviceTickets";
 import { unresolvedCount } from "@/services/ticketStorage";
 
 export function DeviceReview({ storeId, onClose, onDone }: {
@@ -36,12 +36,18 @@ export function DeviceReview({ storeId, onClose, onDone }: {
       const ticket = list[index];
       if (!ticket) throw new Error("Device tickets changed");
       if (network.status === "offline") await network.retry();
+      ticket.ensureCurrent();
       const match = await api.cashSessions.inspectTicket(ticket.identity);
+      ticket.ensureCurrent();
       const tenders = match.status === "active" ? [] : ticket.tenders();
       return { ticket, match, tenders, count: list.length };
     },
   });
   const review = check.data;
+  const current = useSyncExternalStore(watchDevice, () => {
+    try { review?.ticket.ensureCurrent(); return true; }
+    catch { return false; }
+  });
   const save = useMutation({
     mutationFn: async () => {
       if (!review || review.match.status === "active" || review.match.returnClaimId || review.match.cardReturnId) throw new Error("No review available");
@@ -63,7 +69,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
       }
     },
   });
-  const match = review && review.match.status !== "active" ? review.match : undefined;
+  const match = current && review && review.match.status !== "active" ? review.match : undefined;
   const already = !!match?.resolutionId;
   const competing = match?.status === "voided_elsewhere";
   const movement = review?.ticket.identity.movementType;
@@ -79,7 +85,8 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           ? <DialogDescription role="alert" className="text-base font-semibold text-warning">{t("tender.voidedElsewhere")}</DialogDescription>
           : <DialogDescription>{t(movement ? "drawer.moveHint" : "drawer.reviewHint")}</DialogDescription>}
       </DialogHeader>
-      {!check.isSuccess ? <QueryState query={check} /> : !review ? <p role="status">{t("drawer.reviewSaved")}</p>
+      {!check.isSuccess ? <QueryState query={check} /> : !current ? <p role="alert">{t("drawer.reviewRetry")}</p>
+        : !review ? <p role="status">{t("drawer.reviewSaved")}</p>
         : !match ? <p>{t("drawer.reviewActive")}</p>
         : match.cardReturnId ? <p role="status">{t("cardReturn.pending")}</p> : match.returnClaimId ? <p role="status">{t("collection.pending")}</p> : <>
         <section className="space-y-2">
@@ -115,7 +122,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           </label>
         </>}
       </>}
-      {save.isError && <p role="alert" className="text-sm text-destructive">{t("drawer.reviewRetry")}</p>}
+      {save.isError && current && <p role="alert" className="text-sm text-destructive">{t("drawer.reviewRetry")}</p>}
       <DialogFooter>
         <Button variant="outline" onClick={onClose} disabled={save.isPending}>{t("common.close")}</Button>
         {review && review.count > 1 && <Button variant="outline" disabled={disabled} onClick={() => {

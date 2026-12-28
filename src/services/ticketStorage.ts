@@ -12,6 +12,8 @@ import { createClientId } from "@/utils/runtime";
 export type PendingCheckout = Omit<CreateOrderInput, "approvalToken" | "idempotencyKey"> & { idempotencyKey: string };
 export interface TicketDraft extends PosCartSnapshot {
   cashText: string;
+  /** Older accepted drafts have only the device ID stored by the browser. */
+  acceptedDeviceId?: string;
   /** Last positive entry while the edited value is unusable. Never a payout amount. */
   priorCashText?: string;
   commandId: string;
@@ -194,9 +196,13 @@ export function finishHold(scope: string, commandId: string) {
 }
 
 const deviceKey = "pos.v2.device";
-// Checking existing cash evidence must never assign a new device identity.
-export function matchesDevice(id: unknown) {
-  return typeof id === "string" && !!id && localStorage.getItem(deviceKey) === id;
+// Reading a saved tender must never manufacture a new checkout identity.
+export function acceptedSaleKey(scope: string, draft: TicketDraft) {
+  const device = localStorage.getItem(deviceKey);
+  if (!device || (draft.acceptedDeviceId !== undefined && draft.acceptedDeviceId !== device)) {
+    throw new Error("Payment device changed");
+  }
+  return device + "." + saleId(scope, draft);
 }
 
 export function deviceId() {
@@ -205,6 +211,11 @@ export function deviceId() {
   const id = createClientId();
   localStorage.setItem(deviceKey, id);
   return id;
+}
+
+// Checking existing cash evidence must never assign a new device identity.
+export function matchesDevice(id: unknown) {
+  return typeof id === "string" && !!id && localStorage.getItem(deviceKey) === id;
 }
 
 const optionalText = (value: unknown) => value == null || typeof value === "string";
@@ -246,6 +257,7 @@ export function readDraft(raw: string | null): TicketDraft | null {
   if (raw === null) return null;
   const draft: TicketDraft = JSON.parse(raw);
   if (typeof draft?.commandId !== "string" || !draft.commandId || typeof draft.cashText !== "string"
+    || (draft.acceptedDeviceId !== undefined && (typeof draft.acceptedDeviceId !== "string" || !draft.acceptedDeviceId))
     || (draft.priorCashText !== undefined && (typeof draft.priorCashText !== "string"
       || !readMoney(draft.priorCashText) || readMoney(draft.cashText)))
     || (draft.ticketId !== undefined && (typeof draft.ticketId !== "string" || !draft.ticketId))
@@ -328,14 +340,15 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
       price: product.price, modifierGroupIds: product.modifierGroupIds,
     },
   }));
-  const raw = JSON.stringify({ ...draft, lines });
+  const recordedDevice = accepted?.acceptedDeviceId ?? draft.acceptedDeviceId;
+  if (recordedDevice !== undefined && recordedDevice !== localStorage.getItem(deviceKey)) throw new Error("Payment device changed");
+  const raw = JSON.stringify({ ...draft, lines, acceptedDeviceId: protectedTender ? deviceId() : undefined });
   if (owns) retirePredecessor(scope, accepted);
   if (opening && draft.ticketId) {
     deviceId();
     localStorage.setItem(openTicketKey(scope, draft.ticketId), "open");
   }
   if (protectedTender) {
-    deviceId();
     localStorage.setItem(acceptedKey(scope), raw);
     removeSessionCopy(scope, raw);
     return draft.commandId;
@@ -346,6 +359,14 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
       localStorage.removeItem(acceptedKey(scope));
     }
   }
+}
+
+// Older commands omitted the derived gross. Fill only the comparison copy,
+// leaving every supplied amount and the original outgoing payload untouched.
+export function withRecordedLineTotals(items: CreateOrderInput["items"], expected: CreateOrderInput["items"]) {
+  return items.map((item, index) => ({
+    ...item, lineTotal: item?.lineTotal === undefined ? expected[index]?.lineTotal : item.lineTotal,
+  }));
 }
 
 // Split tenders are recorded in order. The final cash amount and change are
@@ -368,11 +389,7 @@ function matchesRecordedSale(draft: TicketDraft, command: CreateOrderInput) {
     cashReceived: received, changeDue: cashChangeDue(due, received),
   }, command.cashierId, command.cashSessionId);
 
-  // Compare the complete ordered lines and tenders independently of JSON property
-  // order. Older inputs may omit the derived line total. Never rewrite the retry.
-  const items = command.items.map((item, index) => ({
-    ...item, lineTotal: item?.lineTotal ?? expected.items[index]?.lineTotal,
-  }));
+  const items = withRecordedLineTotals(command.items, expected.items);
   return command.heldOrderId === expected.heldOrderId && command.heldClaimKey === expected.heldClaimKey
     && hashKey([items, command.orderDiscount, command.payments]) === hashKey([expected.items, expected.orderDiscount, expected.payments]);
 }
@@ -397,9 +414,7 @@ export function pendingCheckout(scope: string, cashierId?: string, registerId?: 
   const rawAccepted = localStorage.getItem(acceptedKey(scope));
   if (rawAccepted !== null) {
     const accepted = readDraft(rawAccepted);
-    const device = localStorage.getItem(deviceKey);
-    if (!accepted || !device
-      || command.idempotencyKey !== device + "." + saleId(scope, accepted)
+    if (!accepted || command.idempotencyKey !== acceptedSaleKey(scope, accepted)
       || !matchesRecordedSale(accepted, command)) {
       throw new Error("Recorded payment identity changed");
     }
@@ -428,8 +443,8 @@ export function startCheckout(scope: string, input: CreateOrderInput, ticketId?:
   }
   const { approvalToken: _approval, idempotencyKey, ...command } = input;
   // Validate this exact edit above, but post all copies under one sale key.
-  const id = accepted ? saleId(scope, accepted) : idempotencyKey || createClientId();
-  const action = { ...command, idempotencyKey: deviceId() + "." + id };
+  const key = accepted ? acceptedSaleKey(scope, accepted) : deviceId() + "." + (idempotencyKey || createClientId());
+  const action = { ...command, idempotencyKey: key };
   localStorage.setItem(pendingKey(scope), JSON.stringify(action));
   return action;
 }
@@ -477,7 +492,7 @@ export function reviewedCash(scope: string) {
     return null;
   }
   const record = readDraft(raw);
-  if (!record?.cashSessionId || key !== device + "." + saleId(scope, record)) throw new Error("Review identity changed");
+  if (!record?.cashSessionId || key !== acceptedSaleKey(scope, record)) throw new Error("Review identity changed");
   return { key, cashSessionId: record.cashSessionId };
 }
 

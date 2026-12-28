@@ -33,12 +33,13 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
       t(label), money(discountAmount(base, d)), d.type === "percentage" && d.value + "%",
       t(`discount.reason.${d.reasonCode}`), d.reasonNote,
     ].filter(Boolean).join(" · ");
-    const lines = pending.items.flatMap(item => [
+    const items = checkout.verifiedItems ?? pending.items;
+    const lines = items.flatMap(item => [
       stockLabel(catalogName(item, locale), item) + " × " + formatQuantity(item.quantity, item.unit, locale),
       ...item.modifiers.map(option => catalogName(option, locale) + " · " + money(option.priceDelta)),
       item.discount && discount("access.itemDiscount", item.discount, item.lineTotal ?? 0),
     ]);
-    const base = pending.items.reduce((sum, item) => sum + cents(item.lineTotal ?? 0)
+    const base = items.reduce((sum, item) => sum + cents(item.lineTotal ?? 0)
       - cents(discountAmount(item.lineTotal ?? 0, item.discount)), 0) / 100;
     const amounts = pending.payments.map(part => [
       t(part.method === "cash" ? "access.cashApplied" : `receipt.method.${part.method}`), money(part.amount), part.terminalReference,
@@ -51,7 +52,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
     const close = () => { setVerify(null); checkout.check(); };
     const body = orderBody(pending);
     if (discountApproval) {
-      const gross = pending.items.reduce((sum, item) => sum + cents(item.lineTotal ?? 0), 0);
+      const gross = items.reduce((sum, item) => sum + cents(item.lineTotal ?? 0), 0);
       return <ManagerApprovalDialog action="pos.discount" summary={summary} onClose={close}
         operation={{ path: "orders", body, total, discount: (gross - cents(total)) / 100 }}
         onApproved={grant => { setVerify(null); checkout.approveDiscount(grant.token); }} />;

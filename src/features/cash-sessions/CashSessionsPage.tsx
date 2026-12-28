@@ -24,7 +24,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { checkBranchTerminals } from "@/services/tenderLock";
-import { reviewEvent } from "@/services/deviceTickets";
+import { watchDevice } from "@/services/deviceTickets";
 import { OwnerPaymentReview } from "./components/OwnerPaymentReview";
 import { SavedTenderReview } from "./components/SavedTenderReview";
 import { DeviceReview } from "./components/DeviceReview";
@@ -43,21 +43,6 @@ type Action = { type: "close"; draft: CloseCashSessionInput } | { type: "movemen
 
 function paymentUnderReview(error: Error | null) {
   return (error instanceof ApiError && !!error.fields?.paymentReview) || error?.message === "payment-review/pending";
-}
-
-function watchDevice(notify: () => void) {
-  window.addEventListener("storage", notify);
-  window.addEventListener(reviewEvent, notify);
-  window.addEventListener("pos:payment-access", notify);
-  window.addEventListener("focus", notify);
-  window.addEventListener("pageshow", notify);
-  return () => {
-    window.removeEventListener("storage", notify);
-    window.removeEventListener(reviewEvent, notify);
-    window.removeEventListener("pos:payment-access", notify);
-    window.removeEventListener("focus", notify);
-    window.removeEventListener("pageshow", notify);
-  };
 }
 
 export default function CashSessionsPage() {

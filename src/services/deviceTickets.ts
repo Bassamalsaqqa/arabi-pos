@@ -2,12 +2,27 @@ import { savedMovement } from "./drawerMovement";
 import { branchTenders, finishTender, readTender, type TenderPart } from "./savedTender";
 import type { TicketIdentity } from "@/types";
 import {
-  acceptedKey, assignmentKey, branchTickets, closeAcceptedTicket, completionKey, deviceId, finishHold, holdKey, pendingCheckout, pendingHold,
-  pendingKey, readDraft, reviewedCash, reviewKey, saleId, ticketScope, terminalKey,
+  acceptedKey, acceptedSaleKey, assignmentKey, branchTickets, closeAcceptedTicket, completionKey, finishHold, holdKey, pendingCheckout, pendingHold,
+  pendingKey, readDraft, reviewedCash, reviewKey, ticketScope, terminalKey,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
 
 export const reviewEvent = "pos:ticket-reviewed";
+
+export function watchDevice(notify: () => void) {
+  window.addEventListener("storage", notify);
+  window.addEventListener(reviewEvent, notify);
+  window.addEventListener("pos:payment-access", notify);
+  window.addEventListener("focus", notify);
+  window.addEventListener("pageshow", notify);
+  return () => {
+    window.removeEventListener("storage", notify);
+    window.removeEventListener(reviewEvent, notify);
+    window.removeEventListener("pos:payment-access", notify);
+    window.removeEventListener("focus", notify);
+    window.removeEventListener("pageshow", notify);
+  };
+}
 
 function candidate(storeId: string, cashierId: string, registerId: string | null) {
   const scope = ticketScope(storeId, cashierId, registerId ?? undefined);
@@ -16,18 +31,17 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   const pending = pendingCheckout(scope, cashierId, registerId);
   const draft = readDraft(original[1]);
   const hold = pendingHold(scope);
-  const command = draft ? saleId(scope, draft) : hold?.idempotencyKey;
+  const key = pending?.idempotencyKey ?? hold?.idempotencyKey ?? (draft && acceptedSaleKey(scope, draft));
   const sessionId = pending?.cashSessionId ?? draft?.cashSessionId;
-  if ((!hold && !sessionId) || (hold && (draft || pending))
-    || (pending && command && !pending.idempotencyKey.endsWith("." + command))) throw new Error("Inconsistent device ticket");
-  const key = pending?.idempotencyKey ?? hold?.idempotencyKey ?? deviceId() + "." + command;
+  if (!key || (!hold && !sessionId) || (hold && (draft || pending))) throw new Error("Inconsistent device ticket");
   const identity: TicketIdentity = { key, kind: hold ? "hold" : "sale", registerId, cashierId, cashSessionId: sessionId ?? null };
+  let locked = localStorage.getItem(reviewKey(scope)) !== null;
   const ensureCurrent = () => {
     if (keys.some((item, index) => localStorage.getItem(item) !== original[index])) throw new Error("Device ticket changed");
     const review = localStorage.getItem(reviewKey(scope));
-    if (review !== null && review !== key) throw new Error("Device review changed");
+    if ((locked || review !== null) && review !== key) throw new Error("Device review changed");
     // The device identity can change independently of the ticket during inspection.
-    if (pending && pendingCheckout(scope, cashierId, registerId)?.idempotencyKey !== key) throw new Error("Device ticket changed");
+    if (draft && acceptedSaleKey(scope, draft) !== key) throw new Error("Device ticket changed");
   };
   return {
     identity, ensureCurrent,
@@ -38,7 +52,9 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
       if (localStorage.getItem(terminalKey(scope))) throw new Error("Payment in progress");
       if (draft && !pending) {
         localStorage.setItem(reviewKey(scope), key);
+        locked = true;
         window.dispatchEvent(new Event("pos:payment-access"));
+        ensureCurrent();
       }
     },
     tenders(): TenderPart[] {
