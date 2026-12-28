@@ -12,7 +12,7 @@ class InventoryTransferItem extends Model
 
     protected $fillable = [
         'inventory_transfer_id', 'source_product_id', 'destination_product_id',
-        'product_name', 'product_name_ar', 'sku', 'barcode', 'unit', 'unit_cost_snapshot', 'unit_cost_known', 'requested_quantity',
+        'product_name', 'product_name_ar', 'sku', 'barcode', 'unit', 'unit_cost_snapshot', 'cost_basis_cents', 'cost_basis_units', 'unit_cost_known', 'requested_quantity',
         'sent_quantity', 'received_quantity',
     ];
 

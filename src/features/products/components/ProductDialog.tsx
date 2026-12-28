@@ -13,6 +13,7 @@ import { api } from "@/services/api";
 import type { Category, Product, ProductType, ProductUnit } from "@/types";
 import { catalogImage, catalogName } from "@/utils/catalog";
 import { formatQuantity, measuredUnit } from "@/utils/numbers";
+import { PurchaseCost } from "./PurchaseCost";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
 import { productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
 
@@ -66,7 +67,10 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
     </NativeSelect>
   </label>;
   const cost = <div className={field}><label htmlFor="product-cost">{t("common.cost")}</label>
-    <AmountInput id="product-cost" value={draft.cost} onValueChange={v => change("cost", v)} placeholder="0.00" /></div>;
+    <AmountInput id="product-cost" value={draft.cost} onValueChange={v => change("cost", v)} placeholder="0.00" />
+    {product?.costBasis && data?.cost === product.cost && <span className="text-sm text-muted-foreground">
+      {t("purchase.net")} <PurchaseCost product={product} />
+    </span>}</div>;
   const unit = <label className={field}>{t("products.unit")}
     <NativeSelect value={draft.unit} disabled={!!product?.stockQty} onChange={event => change("unit", event.target.value as ProductUnit)}>
       {units.map(key => <option key={key} value={key}>{t(`products.unit.${key}`)}</option>)}

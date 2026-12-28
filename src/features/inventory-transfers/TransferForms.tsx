@@ -67,7 +67,7 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
             <bdi className="block font-semibold">{row.name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(row.product)}</bdi>
             <span className="text-sm text-muted-foreground">{t("transfer.available")} <bdi>{formatQuantity(row.available, row.product?.unit, locale)}</bdi></span>
-            <TransferUnitCost cost={row.product?.cost ?? null} />
+            <TransferUnitCost cost={row.product?.cost ?? null} rounded={!!row.product?.costBasis} />
           </div>
           <label className="flex min-w-0 items-center gap-2 text-sm">{t("common.quantity")} · {t(`products.unit.${row.product?.unit ?? "piece"}`)}
             <AmountInput quantity wrapperClassName="w-24" value={row.text} aria-label={t("common.quantity") + " " + stockLabel(row.name, row.product)}
@@ -111,7 +111,7 @@ export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
             <bdi className="block font-semibold">{name}</bdi>
             <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
             <span className="text-sm text-muted-foreground">{t("transfer.remaining")} <bdi>{formatQuantity(item.receivableQuantity, item.unit, locale)}</bdi></span>
-            <TransferUnitCost cost={item.unitCostSnapshot} />
+            <TransferUnitCost cost={item.unitCostSnapshot} rounded={item.costRounded} />
           </div>
           <label className="flex items-center gap-2 text-sm">{t("transfer.received")} · {t(`products.unit.${item.unit}`)}
             <AmountInput quantity wrapperClassName="w-28" placeholder="0" value={text} aria-label={t("transfer.received") + " " + stockLabel(name, item)}

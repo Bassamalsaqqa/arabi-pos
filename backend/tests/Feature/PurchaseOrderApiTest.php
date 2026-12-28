@@ -9,6 +9,7 @@ use App\Models\SupplierReturnItem;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\Posting;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -432,6 +433,123 @@ class PurchaseOrderApiTest extends TestCase
         $this->postJson("/api/v1/supplier-bills/{$bill->id}/payments", ['method' => 'transfer', 'amount' => 15])->assertUnprocessable();
         $this->assertEquals(8, $product->fresh()->stock_qty);
         $this->assertEquals(40, $bill->fresh()->remaining_amount);
+    }
+
+    public function test_discounted_receipt_cost_survives_split_sales_repricing_and_partial_restock(): void
+    {
+        [$store, $product, $path, $line] = $this->purchase(4);
+        $receipt = $this->receive($path, $line, 3, 1, 'Discount', 2);
+        $this->assertEquals(1, $receipt['items'][0]['netAmount']);
+        $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id, 'reason' => 'purchase_receipt',
+            'unit_cost_snapshot' => 0.33, 'cost_basis_cents' => 100, 'cost_basis_units' => 3000]);
+        $this->patchJson("/api/v1/products/{$product->id}", ['name' => 'Coffee beans', 'cost' => 0.33])
+            ->assertOk()->assertJsonPath('data.costBasis.amount', 1)->assertJsonPath('data.costBasis.quantity', 3);
+        $this->getJson('/api/v1/products?till=1')->assertOk()->assertJsonMissingPath('data.0.costBasis');
+        $this->assertEquals(1, $receipt['bill']['totalAmount']);
+        $this->assertEquals(3, $product->fresh()->stock_qty);
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 20])
+            ->assertCreated()->json('data.id');
+        foreach ([1, 2] as $quantity) {
+            $input = ['cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => $quantity]],
+                'payments' => [['method' => 'cash', 'amount' => 8 * $quantity, 'tenderedAmount' => 8 * $quantity]]];
+            $sale = $this->withHeader('Idempotency-Key', "sell-$quantity")->postJson('/api/v1/orders', $input)->assertCreated()->json('data');
+            $this->postJson('/api/v1/orders', $input)->assertOk()->assertJsonPath('data.id', $sale['id']);
+        }
+        $this->assertEquals(0, $product->fresh()->stock_qty);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 23);
+        $this->receive($path, $line, 1, 7, 'Later');
+        $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.summary.grossMargin', 23)
+            ->assertJsonPath('data.products.0.margin', 23)->assertJsonPath('data.categories.0.margin', 23);
+        $this->assertStringContainsString('estimatedProfit,23.00', $this->getJson('/api/v1/reports/range.csv')->assertOk()->json('data.content'));
+        $this->withHeader('Idempotency-Key', 'return')->postJson('/api/v1/orders/refunds', $this->quotedRefund([
+            'originalOrderId' => $sale['id'], 'cashSessionId' => $session,
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+            'refundMethod' => 'cash', 'reasonCode' => 'changed_mind', 'mode' => 'refund',
+        ]))->assertCreated();
+        $this->assertEquals(2, $product->fresh()->stock_qty);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 15.33);
+        $this->assertEquals(7, $product->fresh()->cost);
+        $this->assertNull($product->fresh()->cost_basis_units);
+        $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id, 'reason' => 'return',
+            'cost_basis_cents' => 100, 'cost_basis_units' => 3000]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $sale['id'], 'cost_basis_cents' => 100, 'cost_basis_units' => 3000]);
+
+        Auth::forgetGuards();
+        [, $other] = $this->merchant('other');
+        Auth::forgetGuards();
+        $this->withToken($other)->getJson($path)->assertNotFound();
+        $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.summary.estimatedProfit', 0)
+            ->assertJsonCount(0, 'data.products');
+    }
+
+    public function test_mixed_costs_round_once_at_a_half_cent_and_reverse_on_the_void_day(): void
+    {
+        $start = CarbonImmutable::parse('2026-12-15 23:55:00', 'Asia/Hebron')->utc();
+        $this->travelTo($start);
+        [, $product, $path, $line] = $this->purchase(10);
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 50])
+            ->assertCreated()->json('data.id');
+        $sales = [];
+        // One third of a cent plus one sixth of a cent and an ordinary 50-cent snapshot.
+        foreach ([[3, 0.01, 0.02], [6, 0.01, 0.05], [1, 0.50, 0]] as [$count, $price, $discount]) {
+            $this->receive($path, $line, $count, $price, "Bill-$count", $discount);
+            $sales[] = $this->withHeader('Idempotency-Key', "sell-$count")->postJson('/api/v1/orders', [
+                'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => 1]],
+                'payments' => [['method' => 'cash', 'amount' => 8, 'tenderedAmount' => 8]],
+            ])->assertCreated()->json('data.id');
+        }
+        $this->withHeader('Idempotency-Key', 'expense')->postJson('/api/v1/expenses', [
+            'category' => 'Delivery', 'amount' => 0.5, 'paymentMethod' => 'card', 'reference' => 'CARD1',
+        ])->assertCreated();
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 22.99);
+        $this->travelTo($start->addMinutes(10));
+        foreach ($sales as $id) {
+            $this->withHeader('Idempotency-Key', "void-$id")->postJson("/api/v1/orders/$id/void", ['reason' => 'Wrong ticket'])->assertOk();
+        }
+        $this->getJson('/api/v1/reports/range?from=2026-12-16&to=2026-12-16')->assertOk()
+            ->assertJsonPath('data.summary.estimatedProfit', -23.49)->assertJsonPath('data.products.0.margin', -23.49)
+            ->assertJsonPath('data.comparison.summary.estimatedProfit', 22.99);
+        $this->getJson('/api/v1/reports/range?from=2026-12-15&to=2026-12-16')->assertOk()
+            ->assertJsonPath('data.summary.grossMargin', 0)->assertJsonPath('data.summary.estimatedProfit', -0.5);
+        $this->assertEquals(10, $product->fresh()->stock_qty);
+    }
+
+    public function test_fractional_receipts_use_net_over_accepted_weight_only_after_a_discount(): void
+    {
+        [, $product, $path, $line] = $this->purchase(0.25, 'kg');
+        $this->receive($path, $line, 0.125, 1.01, 'Plain');
+        $this->assertEquals(1.01, $product->fresh()->cost);
+        $discounted = $this->receive($path, $line, 0.125, 1.01, 'Reduced', 0.01);
+        $this->assertEquals(0.12, $discounted['netAmount']);
+        $this->assertEquals(0.96, $product->fresh()->cost);
+        $this->assertNull($product->fresh()->cost_basis_units);
+    }
+
+    public function test_subcent_cost_keeps_the_half_cent_and_manual_edits_do_not_reprice_history(): void
+    {
+        [$store, $product, $path, $line] = $this->purchase(6);
+        $receipt = $this->receive($path, $line, 6, 0.01, 'Small', 0.05);
+        $this->getJson('/api/v1/products')->assertOk()->assertJsonPath('data.0.cost', 0)
+            ->assertJsonPath('data.0.costBasis.amount', 0.01)->assertJsonPath('data.0.costBasis.quantity', 6);
+        $this->withHeader('Idempotency-Key', 'source')->postJson("$path/returns",
+            $this->returnItems($line, $receipt['items'][0]['id'], 1) + ['expectedAmount' => 0, 'expectedRemainingAmount' => 0.01])
+            ->assertCreated()->assertJsonPath('data.returns.0.items.0.amount', 0);
+        $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id, 'reason' => 'supplier_return',
+            'cost_basis_cents' => 1, 'cost_basis_units' => 6000]);
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])
+            ->assertCreated()->json('data.id');
+        $sale = $this->withHeader('Idempotency-Key', 'sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => 3]],
+            'payments' => [['method' => 'cash', 'amount' => 24, 'tenderedAmount' => 24]],
+        ])->assertCreated()->json('data.id');
+        $this->patchJson("/api/v1/products/{$product->id}", ['cost' => 5])->assertOk()->assertJsonMissingPath('data.costBasis');
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 23.99);
+        $history = $store->orders()->findOrFail($sale)->items();
+        $history->update(['cost_basis_units' => null]);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', null);
+        // A legacy sale has only its original two-decimal snapshot. Never reconstruct one from the catalog.
+        $history->update(['cost_basis_cents' => null, 'unit_cost_snapshot' => 0.33]);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 23.01);
     }
 
     private function purchase(float $quantity, string $unit = 'piece', bool $send = true): array

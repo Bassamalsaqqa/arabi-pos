@@ -71,7 +71,7 @@ class ProductController extends Controller
         $matches = $found->map(function (Product $product) use ($request) {
             $payload = CatalogPayload::product($product);
             if (! $request->user()->tokenCan('catalog.write')) {
-                unset($payload['cost'], $payload['recipe']);
+                unset($payload['cost'], $payload['costBasis'], $payload['recipe']);
             }
 
             return $payload;
@@ -148,6 +148,10 @@ class ProductController extends Controller
                 }
                 if ($value > Money::MAX_CENTS) {
                     throw ValidationException::withMessages(['value' => ['The resulting amount is too large.']]);
+                }
+                if ($operation === 'set_cost') {
+                    // Explicit replacement also covers setting a rounded sub-cent cost to a real zero.
+                    $product->cost_basis_cents = $product->cost_basis_units = null;
                 }
                 $product->update([$field => Money::decimal($value)]);
             }
@@ -290,7 +294,8 @@ class ProductController extends Controller
         $costs = TransferCosts::forHistory($store, $product, $movements);
 
         return response()->json(['data' => $movements->map(fn ($row) => CatalogPayload::stockMovement($row)
-            + (array_key_exists($row->id, $costs) ? ['unitCostSnapshot' => $costs[$row->id]] : []))->values()]);
+            + (array_key_exists($row->id, $costs) ? ['unitCostSnapshot' => $costs[$row->id],
+                ...($row->cost_basis_units ? ['costRounded' => true] : [])] : []))->values()]);
     }
 
     public function adjustStock(

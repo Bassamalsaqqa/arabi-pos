@@ -189,14 +189,15 @@ class CheckoutService
         $items = $modifiers = [];
         foreach ($snapshots as $snapshot) {
             $id = strtolower((string) Str::ulid());
-            $items[] = ['id' => $id, 'order_id' => $order->id] + $posted + Arr::except($snapshot, ['product', 'modifiers']);
+            $items[] = ['id' => $id, 'order_id' => $order->id] + $posted + CostBasis::snapshot($snapshot['product'])->columns()
+                + Arr::except($snapshot, ['product', 'modifiers']);
             foreach ($snapshot['modifiers'] as $option) {
                 $modifiers[] = ['id' => strtolower((string) Str::ulid()), 'order_item_id' => $id] + $posted + $option;
             }
         }
 
         // Keep each query below the 999-parameter limit on older SQLite builds.
-        foreach (array_chunk($items, 35) as $lines) {
+        foreach (array_chunk($items, 33) as $lines) {
             DB::table('order_items')->insert($lines);
         }
         foreach (array_chunk($modifiers, 100) as $rows) {

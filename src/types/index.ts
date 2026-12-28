@@ -290,7 +290,8 @@ export interface Product {
   description?: string;
   descriptionAr?: string;
   price: number;
-  cost?: number; // estimated cost — used for rough profit
+  cost?: number; // Editable unit price, rounded to cents
+  costBasis?: { amount: number; quantity: number }; // Exact net purchase when the unit price is rounded
   sku?: string;
   /** Barcode (EAN/UPC/etc.) — used for keyboard-wedge scanner matching. */
   barcode?: string;
@@ -335,6 +336,7 @@ export interface StockBalance {
 }
 
 export interface StockMovement {
+  costRounded?: boolean;
   unitCostSnapshot?: number | null;
   productNameAr?: string;
   unit?: ProductUnit;
@@ -921,6 +923,7 @@ export interface InventoryTransferItem {
   sku?: string;
   barcode?: string;
   unit: ProductUnit;
+  costRounded?: boolean;
   unitCostSnapshot: number | null;
   requestedQuantity: number;
   sentQuantity: number;

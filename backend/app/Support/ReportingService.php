@@ -11,11 +11,15 @@ use Illuminate\Support\Facades\DB;
 
 final class ReportingService
 {
-    // Sales and costs are summed as cents and thousandths of cents, respectively.
     // Damaged or discarded returns give the buyer money but restore no asset.
-    private const ITEM_TOTALS = "COUNT(*) AS line_count, COUNT(i.unit_cost_snapshot) AS known_lines,
+    public const RECOVERS_COST = "o.refund_of_order_id IS NULL OR i.return_disposition = 'restock' OR i.return_disposition IS NULL";
+
+    private const ITEM_TOTALS = 'COUNT(*) AS line_count,
+        COUNT(CASE WHEN (i.cost_basis_units IS NULL AND i.cost_basis_cents IS NULL)
+            OR (i.cost_basis_units > 0 AND i.cost_basis_cents IS NOT NULL) THEN i.unit_cost_snapshot END) AS known_lines,
+        COUNT(i.cost_basis_units) AS fractional_lines,
         SUM(o.entry_sign * (ROUND(i.line_total * 100) - ROUND(i.discount_share * 100))) AS sales_cents,
-        SUM(CASE WHEN o.refund_of_order_id IS NULL OR i.return_disposition = 'restock' OR i.return_disposition IS NULL
+        SUM(CASE WHEN i.cost_basis_units IS NULL AND ('.self::RECOVERS_COST.")
             THEN o.entry_sign * ROUND(i.unit_cost_snapshot * 100) * ROUND(i.quantity * 1000) ELSE 0 END) AS cost_milli,
         SUM(CASE WHEN o.refund_of_order_id IS NOT NULL AND i.return_disposition IS NULL AND (i.product_id IS NULL OR
             (SELECT COALESCE(SUM(ROUND(s.delta * 1000)),0) FROM stock_movements s WHERE s.store_id=o.store_id AND s.product_id=i.product_id
@@ -28,7 +32,7 @@ final class ReportingService
     {
         return DB::transaction(function () use ($store, $date, $allProducts) {
             $ledger = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $date, $date));
-            $period = $this->period($ledger);
+            $period = $this->period($ledger, $costs);
             $summary = $period['summary'];
             $net = $period['payments']->pluck('amount', 'method');
 
@@ -39,7 +43,7 @@ final class ReportingService
                 'totalCash' => $net['cash'], 'totalCard' => $net['card'], 'totalDebt' => $net['debt'], 'totalCredit' => $net['store_credit'],
                 'totalDiscount' => $summary['discountAmount'], 'totalExpenses' => $summary['expenseAmount'],
                 'estimatedProfit' => $summary['estimatedProfit'],
-                'topProducts' => $this->items($ledger, false, $allProducts ? null : 5)->map(fn (array $row) => [
+                'topProducts' => $this->items($ledger, $costs, false, $allProducts ? null : 5)->map(fn (array $row) => [
                     'productId' => $row['id'], 'name' => $row['name'], 'unit' => $row['unit'], 'nameAr' => $row['nameAr'],
                     'quantity' => $row['quantity'], 'total' => $row['sales'],
                 ]),
@@ -52,7 +56,7 @@ final class ReportingService
     {
         return DB::transaction(function () use ($store, $from, $to, $export) {
             $ledger = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $from, $to));
-            $period = $this->period($ledger);
+            $period = $this->period($ledger, $costs);
             $previousFrom = $from->subDays(StoreTime::days($from, $to));
             $previousTo = $from->subDay();
             $prior = $this->period(new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $previousFrom, $previousTo)))['summary'];
@@ -69,7 +73,7 @@ final class ReportingService
                 'range' => $this->range($from, $to), 'asOf' => now()->toISOString(),
                 ...$period,
                 'comparison' => ['range' => $this->range($previousFrom, $previousTo), 'summary' => $prior, 'changes' => $changes],
-                'products' => $this->items($ledger), 'categories' => $this->items($ledger, true),
+                'products' => $this->items($ledger, $costs), 'categories' => $this->items($ledger, $costs, true),
                 'hours' => $this->hours($ledger), 'cashiers' => $this->cashiers($ledger),
                 'discounts' => $this->discounts($ledger, $period['summary']['discountAmount']),
                 'exceptions' => ReportExceptions::for($ledger, $live, $export),
@@ -91,13 +95,14 @@ final class ReportingService
         ];
     }
 
-    public function period(PeriodLedger $ledger): array
+    public function period(PeriodLedger $ledger, ?DiscountedCosts &$costs = null): array
     {
         $sales = SalesTotals::for($ledger->orders());
         $activity = $ledger->amounts();
         $items = $this->lines($ledger)->selectRaw(self::ITEM_TOTALS.', COUNT(DISTINCT o.id) AS documents')->first();
+        $costs = $items->fractional_lines ? new DiscountedCosts($this->lines($ledger)) : null;
         $margin = (int) $items->documents === $sales['orders'] + $sales['refunds']
-            + $sales['priorVoidCount'] && (int) $items->sales_cents === Money::cents($sales['totalSales']) ? $this->margin($items) : null;
+            + $sales['priorVoidCount'] && (int) $items->sales_cents === Money::cents($sales['totalSales']) ? $this->margin($items, $costs) : null;
         $summary = [
             'netSales' => $sales['totalSales'], 'grossSales' => $sales['grossSales'],
             'orderCount' => $sales['orders'], 'averageOrderValue' => $sales['averageSale'],
@@ -127,13 +132,17 @@ final class ReportingService
         return $ledger->orders()->join('order_items as i', 'i.order_id', '=', 'o.id');
     }
 
-    private function margin(object $row): ?float
+    private function margin(object $row, ?DiscountedCosts $costs, ?bool $category = null): ?float
     {
-        return (int) $row->line_count === (int) $row->known_lines && ! $row->uncertain_returns
-            ? Money::decimal((int) $row->sales_cents - (int) round($row->cost_milli / 1000)) : null;
+        if ((int) $row->line_count !== (int) $row->known_lines || $row->uncertain_returns) {
+            return null;
+        }
+        $cost = $row->fractional_lines ? $costs?->withRegularCost($row, $category) : (int) round($row->cost_milli / 1000);
+
+        return $cost === null ? null : Money::decimal((int) $row->sales_cents - $cost);
     }
 
-    private function items(PeriodLedger $ledger, bool $categories = false, ?int $limit = null): Collection
+    private function items(PeriodLedger $ledger, ?DiscountedCosts $costs, bool $categories = false, ?int $limit = null): Collection
     {
         $key = $categories ? 'i.category_id_snapshot' : 'i.product_id';
         $name = $categories ? 'i.category_name_snapshot' : 'i.name';
@@ -157,13 +166,13 @@ final class ReportingService
             $query->limit($limit);
         }
 
-        return $query->get()->map(function ($row) {
+        return $query->get()->map(function ($row) use ($costs, $categories) {
             $unit = in_array($row->unit, ['piece', 'box', 'kg', 'liter'], true) ? $row->unit : null;
 
             return [
                 'id' => $row->entity_id, 'name' => $row->display_name, 'nameAr' => $row->arabic_name,
                 'unit' => $unit, 'quantity' => $unit === null ? null : (int) $row->units / 1000,
-                'sales' => Money::decimal((int) $row->sales_cents), 'margin' => $this->margin($row),
+                'sales' => Money::decimal((int) $row->sales_cents), 'margin' => $this->margin($row, $costs, $categories),
             ];
         });
     }

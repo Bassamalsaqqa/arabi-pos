@@ -72,7 +72,8 @@ final class PurchaseReceiving
             $item->save();
             if ($counts['accepted']) {
                 $product = $item->product;
-                $product->update(['cost' => PurchaseAmounts::unitCost($line)]);
+                $basis = CostBasis::receipt($line);
+                $product->forceFill(['cost' => $basis->cost, ...$basis->columns()])->save();
                 $this->stock->adjust($product, $counts['accepted'] / 1000, 'purchase_receipt', $order->order_number, $user, 'purchase_receipt', $receipt->id);
             }
         }

@@ -69,6 +69,7 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
             <bdi className="font-medium">{title(item.itemId)}</bdi>
             <span className="flex flex-wrap gap-x-3">
               {pricedQuantity(item.itemId, item.acceptedQuantity, item.unitCost)}
+              {!!item.discountAmount && <span>{t("common.discount")} <bdi>{money(item.discountAmount)}</bdi></span>}
               {!!item.damagedQuantity && <span>{t("purchase.damaged")} {quantity(item.itemId, item.damagedQuantity)}</span>}
               {!!item.rejectedQuantity && <span>{t("purchase.rejected")} {quantity(item.itemId, item.rejectedQuantity)}</span>}
               {!!item.backorderedQuantity && <span>{t("purchase.backordered")} {quantity(item.itemId, item.backorderedQuantity)}</span>}

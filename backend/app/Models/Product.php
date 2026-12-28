@@ -19,6 +19,15 @@ class Product extends Model
         'active', 'menu_visible', 'menu_sort_order', 'sold_out', 'track_stock', 'stock_qty', 'low_stock_threshold', 'unit', 'product_type', 'recipe',
     ];
 
+    // Catalog edits that echo the displayed cost must preserve a more precise receipt basis.
+    public function setCostAttribute(?float $cost): void
+    {
+        if ($cost !== $this->cost) {
+            $this->attributes['cost_basis_cents'] = $this->attributes['cost_basis_units'] = null;
+        }
+        $this->attributes['cost'] = $cost;
+    }
+
     protected function casts(): array
     {
         return [

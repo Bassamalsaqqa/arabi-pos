@@ -71,7 +71,7 @@ final class SupplierReturns
             ]);
             $item->update(['returned_quantity' => $returned / 1000]);
             $this->stock->adjust($item->product, -$quantity / 1000, 'supplier_return', $data['reason'], $user,
-                'supplier_return', $return->id, unitCostSnapshot: PurchaseAmounts::unitCost($source));
+                'supplier_return', $return->id, unitCostSnapshot: CostBasis::receipt($source));
         }
         if ($bill && $total > 0) {
             SupplierCredits::issue($store, $return, $bill, $total, $user);

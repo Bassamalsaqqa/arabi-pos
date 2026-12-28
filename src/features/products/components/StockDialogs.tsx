@@ -133,7 +133,7 @@ export function HistoryDialog({ product, onClose }: Props) {
               <time dateTime={row.createdAt}>{formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}</time>
               {row.balanceAfter != null && <span>{t("catalog.after")} <bdi className="font-medium text-foreground">{formatQuantity(row.balanceAfter, row.unit, locale)}</bdi></span>}
             </span>
-            {row.unitCostSnapshot !== undefined && <span className="col-span-full min-w-0"><TransferUnitCost cost={row.unitCostSnapshot} /></span>}
+            {row.unitCostSnapshot !== undefined && <span className="col-span-full min-w-0"><TransferUnitCost cost={row.unitCostSnapshot} rounded={row.costRounded} /></span>}
             {row.createdByName && <bdi className="col-span-full text-sm text-muted-foreground">{row.createdByName}</bdi>}
             {row.note && <bdi className="col-span-full text-sm [overflow-wrap:anywhere]">{row.note}</bdi>}
           </li>)}

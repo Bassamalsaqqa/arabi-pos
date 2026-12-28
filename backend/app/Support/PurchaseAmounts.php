@@ -31,17 +31,4 @@ final class PurchaseAmounts
             ? self::gross(Money::cents($item->unit_cost), StockQuantity::units($item->accepted_quantity))
             : Money::cents($item->net_amount);
     }
-
-    /** Value inventory at the last net purchase price. Preserve the actual unit price on undiscounted fractional receipts. */
-    public static function unitCost(PurchaseReceiptItem $item): float
-    {
-        $cost = Money::cents($item->unit_cost);
-        $discount = Money::cents($item->discount_amount);
-        if ($discount === 0) {
-            return Money::decimal($cost);
-        }
-        $net = self::net($item);
-
-        return Money::decimal(Money::prorate($cost, $net, $net + $discount));
-    }
 }

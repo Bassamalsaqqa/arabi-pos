@@ -185,6 +185,30 @@ class InventoryTransferApiTest extends TestCase
         $this->assertDatabaseHas('business_audit_logs', ['action' => 'inventory_transfer.returned', 'store_id' => $source->id]);
     }
 
+    public function test_subcent_dispatch_is_neither_free_nor_unknown_and_keeps_its_basis_after_repricing(): void
+    {
+        [$source, $destination, $token] = $this->merchantWithTwoStores();
+        [$out, $in] = $this->matchingProducts($source, $destination);
+        $token = $this->selectStore($token, $source);
+        $order = $this->withToken($token)->withHeader('Idempotency-Key', 'draft')->postJson('/api/v1/inventory-transfers', [
+            'destinationStoreId' => $destination->id, 'items' => [['productId' => $out->id, 'quantity' => 5]],
+        ])->assertCreated()->json('data');
+        $path = '/api/v1/inventory-transfers/'.$order['id'];
+        $basis = ['cost_basis_cents' => 1, 'cost_basis_units' => 6000];
+        $out->forceFill(['cost' => 0] + $basis)->save();
+        $this->postJson("$path/send")->assertOk()->assertJsonPath('data.items.0.costRounded', true);
+        $out->update(['cost' => 9]);
+        $token = $this->selectStore($token, $destination);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'receive')->postJson("$path/receipts", [
+            'items' => [['itemId' => $order['items'][0]['id'], 'quantity' => 5]],
+        ])->assertCreated()->assertJsonPath('data.items.0.unitCostSnapshot', 0)->assertJsonPath('data.items.0.costRounded', true);
+        $this->getJson("/api/v1/products/{$in->id}/stock-movements")->assertOk()
+            ->assertJsonPath('data.0.unitCostSnapshot', 0)->assertJsonPath('data.0.costRounded', true);
+        $this->assertDatabaseHas('stock_movements', ['reason' => 'transfer_in', 'product_id' => $in->id] + $basis);
+        $this->assertEquals(1, $in->fresh()->cost);
+        $this->assertNull($in->fresh()->cost_basis_units);
+    }
+
     public function test_legacy_zeroes_need_matching_dispatch_evidence_and_do_not_use_current_costs(): void
     {
         [$source, $destination, $token] = $this->merchantWithTwoStores();

@@ -48,6 +48,8 @@ class CatalogPayload
             'name' => $product->name, 'nameAr' => $product->name_ar,
             'description' => $product->description, 'descriptionAr' => $product->description_ar,
             'price' => $product->price, 'cost' => $product->cost,
+            ...($product->cost_basis_units ? ['costBasis' => ['amount' => Money::decimal($product->cost_basis_cents),
+                'quantity' => $product->cost_basis_units / 1000]] : []),
             'sku' => $product->sku, 'barcode' => $product->barcode, 'imageUrl' => $product->image_url,
             'active' => $product->active, 'menuVisible' => $product->menu_visible,
             'menuSortOrder' => $product->menu_sort_order, 'soldOut' => $product->sold_out,

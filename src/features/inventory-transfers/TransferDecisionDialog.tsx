@@ -50,7 +50,7 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
               {choices.map(item => <option value={item.id} key={item.id}>{stockLabel(itemName(item, locale), item)}</option>)}
             </NativeSelect>
           </label> : <bdi className="block font-semibold">{stockLabel(itemName(selected, locale), selected)}</bdi>}
-          <TransferUnitCost cost={selected.unitCostSnapshot} />
+          <TransferUnitCost cost={selected.unitCostSnapshot} rounded={selected.costRounded} />
           <label className="block">{t("transfer.decision")}
             <NativeSelect value={decision} onChange={e => setDecision(e.target.value as TransferDecision)}>
               {options.map(key => <option key={key} value={key}>{t(`transfer.${key}`)}</option>)}

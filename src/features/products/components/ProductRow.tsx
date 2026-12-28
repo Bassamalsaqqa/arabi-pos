@@ -10,6 +10,7 @@ import { api } from "@/services/api";
 import type { Category, Product } from "@/types";
 import { catalogImage, catalogName, categoryColor, stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
+import { PurchaseCost } from "./PurchaseCost";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
 
 export type ProductAction = "edit" | "adjust" | "history" | "archive" | "restore" | "duplicate";
@@ -66,7 +67,7 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
       <div className="min-w-0 lg:col-start-3 lg:row-start-1">
         <Money value={p.price} variant="strong" />
         {p.unit && p.unit !== "piece" && <span className="ms-1 text-sm text-muted-foreground">/ {t(`products.unit.${p.unit}`)}</span>}
-        {p.cost != null && <div className="hidden text-sm text-muted-foreground lg:block">{t("common.cost")} <Money value={p.cost} /></div>}
+        {p.cost != null && <div className="hidden text-sm text-muted-foreground lg:block">{t("common.cost")} {p.costBasis ? <PurchaseCost product={p} /> : <Money value={p.cost} />}</div>}
       </div>
       <div className="ms-auto min-w-0 max-w-full lg:col-start-4 lg:row-start-1 lg:ms-0 lg:justify-self-start">
         {p.active && p.trackStock ?
