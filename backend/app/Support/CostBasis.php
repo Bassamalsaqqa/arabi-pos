@@ -32,6 +32,29 @@ final readonly class CostBasis
         return new self($cost, $source->cost_basis_cents, $source->cost_basis_units);
     }
 
+    public function matchesPreview(mixed $expected): bool
+    {
+        if ($this->units === null) {
+            return $expected === ($this->cost === null ? null : Money::cents($this->cost));
+        }
+
+        return is_array($expected) && count($expected) === 2
+            && ($expected['amountCents'] ?? null) === $this->cents
+            && ($expected['quantityUnits'] ?? null) === $this->units;
+    }
+
+    public function adjustedCents(int $basisPoints): int
+    {
+        $factor = 10000 + $basisPoints;
+        if ($this->units === null) {
+            return Money::prorate(Money::cents($this->cost), $factor, 10000);
+        }
+
+        // Cancel 1000 quantity units against the percentage divisor before multiplying.
+        // At most 999999999999 cents × 1010000 plus half the divisor fits a signed 64-bit integer.
+        return intdiv($this->cents * $factor + 5 * $this->units, 10 * $this->units);
+    }
+
     public function columns(): array
     {
         return ['cost_basis_cents' => $this->cents, 'cost_basis_units' => $this->units];

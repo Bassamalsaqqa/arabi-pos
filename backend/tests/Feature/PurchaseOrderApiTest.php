@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BusinessAuditLog;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\Supplier;
@@ -550,6 +551,102 @@ class PurchaseOrderApiTest extends TestCase
         // A legacy sale has only its original two-decimal snapshot. Never reconstruct one from the catalog.
         $history->update(['cost_basis_cents' => null, 'unit_cost_snapshot' => 0.33]);
         $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 23.01);
+    }
+
+    public function test_bulk_cost_uses_the_exact_receipt_basis_once_and_rejects_an_equally_rounded_stale_preview(): void
+    {
+        [, $product, $path, $line] = $this->purchase(12);
+        $this->receive($path, $line, 3, 1, 'First', 2);
+        $url = '/api/v1/products/bulk';
+        $input = ['productIds' => [$product->id], 'operation' => 'adjust_cost_percent', 'value' => 100,
+            'expectedValues' => [$product->id => ['amountCents' => 100, 'quantityUnits' => 3000]]];
+        $this->withHeader('Idempotency-Key', 'double')->patchJson($url, $input)->assertOk()
+            ->assertJsonPath('data.0.cost', 0.67)->assertJsonMissingPath('data.0.costBasis');
+        $this->patchJson($url, $input)->assertOk()->assertJsonPath('data.0.cost', 0.67);
+        $this->patchJson($url, ['value' => 50] + $input)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+
+        $this->receive($path, $line, 9, 1, 'Second', 5.99);
+        $this->assertEquals(0.33, $product->fresh()->cost);
+        foreach (['adjust_cost_percent', 'set_cost'] as $operation) {
+            $this->withHeader('Idempotency-Key', "stale-$operation")->patchJson($url, ['operation' => $operation] + $input)
+                ->assertUnprocessable()->assertJsonValidationErrors('expectedValues', 'error.fields');
+        }
+        $this->withHeader('Idempotency-Key', 'double')->patchJson($url, $input)->assertOk()
+            ->assertJsonPath('data.0.costBasis.amount', 3.01)->assertJsonPath('data.0.costBasis.quantity', 9);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'catalog.products_bulk_updated')->count());
+        $this->withHeader('Idempotency-Key', 'manual')->patchJson($url, [
+            'operation' => 'set_cost', 'value' => 0.33, 'productIds' => [$product->id],
+            'expectedValues' => [$product->id => ['amountCents' => 301, 'quantityUnits' => 9000]],
+        ])->assertOk()->assertJsonPath('data.0.cost', 0.33)->assertJsonMissingPath('data.0.costBasis');
+    }
+
+    public function test_bulk_cost_requires_a_matching_basis_and_keeps_a_zero_percent_no_op(): void
+    {
+        [, $product, $path, $line] = $this->purchase(3);
+        $this->receive($path, $line, 3, 1, 'Basis', 2);
+        $url = '/api/v1/products/bulk';
+        $input = ['productIds' => [$product->id], 'operation' => 'adjust_cost_percent', 'value' => 100];
+        foreach ([[$product->id => 33], null, [$product->id => ['amountCents' => 100, 'quantityUnits' => 3001]]] as $i => $expected) {
+            $body = $expected === null ? $input : $input + ['expectedValues' => $expected];
+            $this->withHeader('Idempotency-Key', "stale-$i")->patchJson($url, $body)
+                ->assertUnprocessable()->assertJsonValidationErrors('expectedValues', 'error.fields');
+        }
+        $input['expectedValues'] = [$product->id => ['quantityUnits' => 3000, 'amountCents' => 100]];
+        $this->withHeader('Idempotency-Key', 'keep')->patchJson($url, ['value' => 0] + $input)
+            ->assertOk()->assertJsonPath('data.0.costBasis.amount', 1);
+        $this->withHeader('Idempotency-Key', 'tiny')->patchJson($url, ['value' => 0.01] + $input)
+            ->assertOk()->assertJsonPath('data.0.cost', 0.33)->assertJsonMissingPath('data.0.costBasis');
+        $this->withHeader('Idempotency-Key', 'now-ordinary')->patchJson($url, $input)
+            ->assertUnprocessable()->assertJsonValidationErrors('expectedValues', 'error.fields');
+        $this->withHeader('Idempotency-Key', 'legacy')->patchJson($url, ['expectedValues' => [$product->id => 33]] + $input)
+            ->assertOk()->assertJsonPath('data.0.cost', 0.66);
+    }
+
+    public function test_bulk_cost_removes_subcent_basis_when_reduced_to_zero_before_checkout(): void
+    {
+        [, $product, $path, $line] = $this->purchase(6);
+        $this->receive($path, $line, 6, 0.01, 'Small', 0.05);
+        $this->withHeader('Idempotency-Key', 'free')->patchJson('/api/v1/products/bulk', [
+            'productIds' => [$product->id], 'operation' => 'adjust_cost_percent', 'value' => -100,
+            'expectedValues' => [$product->id => ['amountCents' => 1, 'quantityUnits' => 6000]],
+        ])->assertOk()->assertJsonPath('data.0.cost', 0)->assertJsonMissingPath('data.0.costBasis');
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])
+            ->assertCreated()->json('data.id');
+        $this->withHeader('Idempotency-Key', 'sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => 6]],
+            'payments' => [['method' => 'cash', 'amount' => 48, 'tenderedAmount' => 48]],
+        ])->assertCreated();
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 48);
+    }
+
+    public function test_bulk_cost_handles_large_quantities_and_rejects_out_of_range_results_atomically(): void
+    {
+        [, $product, $path, $line] = $this->purchase(2);
+        $this->receive($path, $line, 2, 1, 'Two', 0.01);
+        $large = $product->fresh()->replicate();
+        $large->forceFill(['name' => 'Large', 'unit' => 'kg', 'cost' => 10, 'cost_basis_cents' => 999999999998, 'cost_basis_units' => 999999999999])->save();
+        $url = '/api/v1/products/bulk';
+        $this->withHeader('Idempotency-Key', 'large')->patchJson($url, [
+            'productIds' => [$large->id], 'operation' => 'adjust_cost_percent', 'value' => 10000,
+            'expectedValues' => [$large->id => ['amountCents' => 999999999998, 'quantityUnits' => 999999999999]],
+        ])->assertOk()->assertJsonPath('data.0.cost', 1010)->assertJsonMissingPath('data.0.costBasis');
+        $large->forceFill(['cost' => 5000000000, 'cost_basis_cents' => 999999999999, 'cost_basis_units' => 2000])->save();
+        $this->withHeader('Idempotency-Key', 'overflow')->patchJson($url, [
+            'productIds' => [$product->id, $large->id], 'operation' => 'adjust_cost_percent', 'value' => 10000,
+            'expectedValues' => [$product->id => ['amountCents' => 199, 'quantityUnits' => 2000],
+                $large->id => ['amountCents' => 999999999999, 'quantityUnits' => 2000]],
+        ])->assertUnprocessable()->assertJsonValidationErrors('value', 'error.fields');
+        $this->assertEquals(199, $product->fresh()->cost_basis_cents);
+        $this->assertEquals(999999999999, $large->fresh()->cost_basis_cents);
+
+        Auth::forgetGuards();
+        [, $other] = $this->merchant('other');
+        Auth::forgetGuards();
+        $this->withToken($other)->withHeader('Idempotency-Key', 'foreign')->patchJson($url, [
+            'productIds' => [$product->id], 'operation' => 'adjust_cost_percent', 'value' => 10,
+            'expectedValues' => [$product->id => ['amountCents' => 199, 'quantityUnits' => 2000]],
+        ])->assertUnprocessable()->assertJsonValidationErrors('productIds', 'error.fields');
+        $this->assertEquals(199, $product->fresh()->cost_basis_cents);
     }
 
     private function purchase(float $quantity, string $unit = 'piece', bool $send = true): array

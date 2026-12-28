@@ -9,6 +9,7 @@ use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\BranchAction;
 use App\Support\CatalogPayload;
+use App\Support\CostBasis;
 use App\Support\ModifierRules;
 use App\Support\Money;
 use App\Support\ProductCode;
@@ -122,14 +123,17 @@ class ProductController extends Controller
                 throw ValidationException::withMessages(['productIds' => ['Choose active products from this store.']]);
             }
             foreach ($products as $product) {
-                if (isset($data['expectedValues'])) {
-                    $current = match (true) {
-                        $operation === 'set_sold_out' => (bool) $product->sold_out,
-                        str_contains($operation, 'price') => Money::cents($product->price),
-                        default => $product->cost === null ? null : Money::cents($product->cost),
+                $cost = str_contains($operation, 'cost') ? CostBasis::snapshot($product) : null;
+                // A rounded legacy preview cannot authorize replacing a fractional cost.
+                if (isset($data['expectedValues']) || ($cost && $product->cost_basis_units !== null)) {
+                    $expected = $data['expectedValues'] ?? [];
+                    $seen = $expected[$product->id] ?? null;
+                    $matches = match (true) {
+                        $operation === 'set_sold_out' => $seen === (bool) $product->sold_out,
+                        $cost !== null => $cost->matchesPreview($seen),
+                        default => $seen === Money::cents($product->price),
                     };
-                    if (count($data['expectedValues']) !== count($data['productIds']) || ! array_key_exists($product->id, $data['expectedValues']) ||
-                        $data['expectedValues'][$product->id] !== $current) {
+                    if (! $matches || count($expected) !== count($data['productIds']) || ! array_key_exists($product->id, $expected)) {
                         throw ValidationException::withMessages(['expectedValues' => ['Review the latest product values.']]);
                     }
                 }
@@ -138,19 +142,22 @@ class ProductController extends Controller
 
                     continue;
                 }
-                $field = str_contains($operation, 'price') ? 'price' : 'cost';
+                $field = $cost ? 'cost' : 'price';
                 $value = Money::cents($data['value']);
                 if ($percent) {
                     if ($product->{$field} === null) {
                         throw ValidationException::withMessages(['cost' => ['Set missing costs before changing them by a percentage.']]);
                     }
-                    $value = Money::prorate(Money::cents($product->{$field}), 10000 + $value, 10000);
+                    if ($value === 0) {
+                        continue;
+                    }
+                    $value = $cost ? $cost->adjustedCents($value) : Money::prorate(Money::cents($product->price), 10000 + $value, 10000);
                 }
                 if ($value > Money::MAX_CENTS) {
                     throw ValidationException::withMessages(['value' => ['The resulting amount is too large.']]);
                 }
-                if ($operation === 'set_cost') {
-                    // Explicit replacement also covers setting a rounded sub-cent cost to a real zero.
+                if ($cost) {
+                    // A manual cent result replaces the exact basis even when the displayed value is unchanged.
                     $product->cost_basis_cents = $product->cost_basis_units = null;
                 }
                 $product->update([$field => Money::decimal($value)]);

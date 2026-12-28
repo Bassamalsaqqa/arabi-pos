@@ -49,7 +49,9 @@ export interface CatalogImportPreview {
   summary: { create: number; update: number; invalid: number; total: number };
 }
 
-export type ProductBulkUpdate = { expectedValues?: Record<string, number | boolean | null> } & (
+export type ProductBulkUpdate = {
+  expectedValues?: Record<string, number | boolean | null | { amountCents: number; quantityUnits: number }>;
+} & (
   | { productIds: string[]; operation: "set_price" | "set_cost" | "adjust_price_percent" | "adjust_cost_percent"; value: number }
   | { productIds: string[]; operation: "set_sold_out"; value: boolean });
 

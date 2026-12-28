@@ -14,6 +14,8 @@ import type { Product } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { readMoney } from "@/utils/numbers";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
+import { minor, qtyUnits } from "@/utils/purchases";
+import { PurchaseCost } from "./PurchaseCost";
 
 type Operation = ProductBulkUpdate["operation"];
 const names: Record<Operation, TranslationKey> = {
@@ -36,22 +38,31 @@ export function BulkDialog({ selected, onClose, onChanged }: {
   const availability = operation === "set_sold_out";
   const amount = readMoney(draft, percent);
   const value = availability ? (draft ? draft === "true" : null) : amount;
-  const expectedValues: Record<string, number | boolean | null> = {};
+  const noChange = percent && value === 0;
+  const expectedValues: NonNullable<ProductBulkUpdate["expectedValues"]> = {};
   const encode = (value: boolean | number | null) => value == null ? "—" : typeof value === "boolean"
     ? t(value ? "products.soldOut" : "products.available") : money(value / 100);
   let validation = percent && amount != null && (amount < -100 || amount > 10000) ? t("catalog.range") : "";
   const preview = products.map(product => {
     const current = price ? product.price : product.cost;
-    const before = availability ? !!product.soldOut : current == null ? null : Math.round(current * 100);
-    expectedValues[product.id] = before;
+    const before = availability ? !!product.soldOut : current == null ? null : minor(current);
+    const basis = !availability && !price && product.costBasis
+      ? { amountCents: minor(product.costBasis.amount), quantityUnits: qtyUnits(product.costBasis.quantity) } : null;
+    expectedValues[product.id] = basis ?? before;
     let after: number | boolean | null = value;
     if (typeof value === "number") {
-      const cents = Math.round(value * 100);
-      if (percent && before == null) validation = t("catalog.missingCost");
-      after = percent ? typeof before === "number" && !validation ? prorate(before, 10000 + cents, 10000) : null : cents;
+      const cents = minor(value);
+      after = cents;
+      if (percent) {
+        if (before == null) validation = t("catalog.missingCost");
+        // Apply basis points to the receipt ratio before rounding once to cents.
+        after = typeof before === "number" && !validation
+          ? prorate(basis?.amountCents ?? before, 10000 + cents, basis ? 10 * basis.quantityUnits : 10000) : null;
+      }
       if (after != null && after > 999999999999) validation = t("catalog.excess");
     }
-    return { product, before, after };
+    const original = basis ? <PurchaseCost product={product} /> : <bdi>{encode(before)}</bdi>;
+    return { product, original, after };
   });
   const { submit, pending, error, resetError } = useCatalogSave(async () => {
     const shared = { productIds: products.map(p => p.id), expectedValues };
@@ -88,8 +99,9 @@ export function BulkDialog({ selected, onClose, onChanged }: {
         <div className="divide-y">
           <div className={columns + " text-muted-foreground"}><span>{t("common.name")}</span>
             <span>{t("catalog.before")}</span><span>{t("catalog.new")}</span></div>
-          {preview.map(({ product, before, after }) => <div key={product.id} className={columns}>
-            <bdi>{catalogName(product, locale)}</bdi><bdi>{encode(before)}</bdi><bdi className="font-bold">{validation ? "—" : encode(after)}</bdi>
+          {preview.map(({ product, original, after }) => <div key={product.id} className={columns}>
+            <bdi>{catalogName(product, locale)}</bdi>{original}
+            <span className="font-bold">{noChange ? original : <bdi>{validation ? "—" : encode(after)}</bdi>}</span>
           </div>)}
         </div>
       </div>
@@ -97,7 +109,7 @@ export function BulkDialog({ selected, onClose, onChanged }: {
         {(error || validation) && <p role="alert" className="text-sm text-destructive">{error || validation}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={pending || !!validation || value == null || error === t("catalog.stale")} onClick={() => submit()}>
+          <Button disabled={pending || noChange || !!validation || value == null || error === t("catalog.stale")} onClick={() => submit()}>
             {t(pending ? "common.loading" : "common.save")}</Button>
         </DialogFooter>
       </div>
