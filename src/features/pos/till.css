@@ -151,6 +151,8 @@
 }
 @container till (max-width: 885px) or (max-height: 465px) {
   .till-switch {
+    /* Keep the pane targets in place as loading messages appear and clear. */
+    order: -1;
     display: grid;
     grid-template-columns: 2fr 3fr;
     gap: 4px;

@@ -1,6 +1,6 @@
 import { devices, expect, test, type Locator, type Page } from "@playwright/test";
 import { base } from "./shop";
-import { prepare } from "./till";
+import { pause, prepare } from "./till";
 
 // Locator.click/tap can scroll a clipped control into view before interacting.
 async function tap(page: Page, button: Locator) {
@@ -32,6 +32,42 @@ async function checkKeys(dialog: Locator) {
 
 test.describe("touch tender", () => {
   test.use({ hasTouch: true, isMobile: true });
+
+  for (const locale of ["ar", "en"] as const) {
+    test(`${locale} Pay stays under the finger as the restored till finishes loading`, async ({ page, request }) => {
+      const { stats } = await prepare(request, page);
+      await page.evaluate(lang => localStorage.setItem("pos.locale", lang), locale);
+      await page.setViewportSize({ width: 568, height: 320 });
+      const store = pause();
+      await page.route("**/api/v1/store", async route => {
+        await store.gate;
+        await route.continue();
+      });
+      const till = page.locator(".pos-canvas");
+      const loading = page.locator(".pos-canvas > p[role=status]");
+      const pay = page.getByTestId("show-pay");
+      let before;
+      try {
+        await page.reload();
+        await expect(till).toHaveAttribute("data-scan-ready", "false");
+        await expect(page.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
+        await expect(loading.first()).toBeVisible();
+        await expect(pay).toBeInViewport({ ratio: 1 });
+        before = await pay.boundingBox();
+      } finally {
+        store.release();
+      }
+      if (!before) throw new Error("Pay has no touch target");
+      await expect(till).toHaveAttribute("data-scan-ready", "true");
+      await expect(loading).toHaveCount(0);
+      await expect(pay).toHaveAttribute("aria-pressed", "false");
+      expect(await pay.boundingBox()).toEqual(before);
+      await page.touchscreen.tap(before.x + before.width / 2, before.y + before.height / 2);
+      await expect(pay).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator("#cash-received")).toBeEnabled();
+      expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+    });
+  }
 
   const screens = [
     [320, 568, 125], [360, 390, 125], [568, 320, 100], [640, 360, 100],
