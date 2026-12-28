@@ -133,7 +133,16 @@ test.describe("touch tender", () => {
         // No locator scrolling or swipe should be needed to discover the decision.
         await expect(none).toBeInViewport({ ratio: 1 });
         const warning = ar ? "لا تدفع أي مبلغ" : "Don’t pay out any cash";
-        await expect(page.locator(".till-payment [role=status]").filter({ hasText: warning })).toBeInViewport({ ratio: 1 });
+        const guidance = page.locator(".till-payment [role=status]").filter({ hasText: warning });
+        await expect(guidance).toBeInViewport({ ratio: 1 });
+        // Arabic glyphs can cross the bounds of a fully visible line box.
+        const headroom = await amounts.evaluate(el => {
+          const ticket = el.closest(".till-ticket")!;
+          return el.getBoundingClientRect().top - ticket.getBoundingClientRect().top - ticket.clientTop;
+        });
+        expect(headroom).toBeGreaterThanOrEqual(6);
+        const action = (await none.boundingBox())!;
+        expect((await guidance.boundingBox())!.y - action.y - action.height).toBeGreaterThanOrEqual(10);
         expect(await none.evaluate(button => {
           const box = button.getBoundingClientRect();
           return box.height >= 44 && box.width >= 44 &&

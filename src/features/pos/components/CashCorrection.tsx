@@ -40,7 +40,7 @@ export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, st
     setDecision("clear");
   }}>{noCash}</Button>;
   return <>
-    {!legacy && !retry && <div className={inlineEntry ? "grid gap-1" : "grid grid-cols-2 gap-2"}>
+    {!legacy && !retry && <div className={inlineEntry ? "till-cash-correction" : "till-cash-correction grid-cols-2"}>
       {none}
       {!inlineEntry && <Button className="h-auto min-h-11 whitespace-normal" onClick={event => {
         trigger.current = event.currentTarget;

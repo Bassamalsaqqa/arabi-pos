@@ -115,6 +115,8 @@
   align-items: center;
   gap: 8px;
 }
+/* Leave room for Arabic diacritics above the first line of the warning. */
+.till-cash-correction { display: grid; gap: 10px .5rem; }
 .till-notes, .till-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -263,8 +265,12 @@
 /* Short portrait Pay has no ticket lines to shrink. Size label lines from their
    own text, not the larger till font. With a scan warning, share the amount row. */
 @container till (max-height: 384px) {
+  /* Arabic strokes can extend above the line box in WebKit. Reserve space
+     inside the card before the first label, including on landscape tills. */
+  .till-payment:has(> .till-cash-correction) { padding-block-start: 6px; }
   @container ticket (width < 33rem) {
     .till-payment { gap: 2px; padding-block: 0; }
+    .till-payment:has(> .till-cash-correction) .till-amounts > div > bdi { line-height: 1.1; }
     [data-scan-feedback]:not(:empty) + .till-payment .till-amounts > div {
       display: flex;
       align-items: center;
@@ -289,9 +295,10 @@
 /* On short phones put the three view controls beside search and results.
    Preserve both barcode and clear targets without squeezing the query. */
 @container till (max-height: 384px) and (width < 26rem) {
-  /* At enlarged text sizes WebKit can size the grid to a one-character
-     ticket column during rotation. Only the middle label should wrap. */
-  .till-switch { display: flex; flex: none; }
+  /* Flex keeps WebKit from wrapping the ticket one character at a time.
+     Reuse outer spacing for labels and keep Pay stable in every pane. */
+  .till-switch { display: flex; flex: none; margin-top: 0; padding-block: 0; }
+  .till-workspace[data-pane=pay] { padding-block-end: 0; }
   .till-switch button { flex: none; }
   .till-switch button:nth-child(2) { flex: 1; min-width: 0; }
   .till-switch .till-pay { min-width: max(48px, 3rem); }
