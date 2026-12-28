@@ -293,7 +293,7 @@ function advanceSplit() {
   return { source, duplicate, unpaid, finish };
 }
 
-it.each(["early", "late", "missing"])("cannot sell a duplicate after card and cash advance the command (%s events)", timing => {
+it.each(["early", "late", "missing"])("cannot sell a duplicate after card and cash advance the command (%s events)", async timing => {
   const { duplicate, unpaid, finish } = advanceSplit();
   vi.stubGlobal("sessionStorage", duplicate);
   const peer = openTicket();
@@ -309,7 +309,7 @@ it.each(["early", "late", "missing"])("cannot sell a duplicate after card and ca
     notify(completionKey(counter), receipt);
     notify(acceptedKey(counter), null);
   }
-  act(() => peer.result.current.cart.setCashReceived(7));
+  await act(async () => { peer.result.current.cart.setCashReceived(7); });
   expect(peer.result.current.cart.canComplete).toBe(false);
   const replay = buildPosOrderInput({ ...unpaid, cashReceived: 7 }, "cashier", "drawer", "another-command");
   expect(() => startCheckout(counter, replay, unpaid.ticketId)).toThrow();

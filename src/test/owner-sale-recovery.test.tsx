@@ -161,12 +161,14 @@ it.each([false, true])("rechecks the accepted identity before a stale retry (rev
 });
 
 it("discards a missing-receipt result if the accepted identity changed while looking up", async () => {
-  calls.recoverCheckout.mockImplementationOnce(async () => {
-    localStorage.setItem(acceptedKey(scope), JSON.stringify({ ...draft, commandId: "another" }));
-    fireEvent(window, new StorageEvent("storage", { key: acceptedKey(scope) }));
-    return { data: null };
-  });
+  let finish!: (result: { data: null }) => void;
+  const lookup = new Promise<{ data: null }>(resolve => { finish = resolve; });
+  calls.recoverCheckout.mockReturnValueOnce(lookup);
   openTill(false);
+  expect(screen.getByText("common.loading")).toBeDisabled();
+  localStorage.setItem(acceptedKey(scope), JSON.stringify({ ...draft, commandId: "another" }));
+  fireEvent(window, new StorageEvent("storage", { key: acceptedKey(scope) }));
+  await act(async () => { finish({ data: null }); await lookup; });
   await screen.findByText("pos.unreadableNote");
   expect(screen.queryByText("pos.pendingRetry")).toBeNull();
   expect(calls.checkout).not.toHaveBeenCalled();

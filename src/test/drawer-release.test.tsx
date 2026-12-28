@@ -15,7 +15,7 @@ vi.mock("@/services/api", () => ({ api: {
     list: reads.history, pendingCardReturns: reads.cards, stats: reads.stats,
   },
   customerDebts: { pendingReturns: reads.collections },
-  staffAccess: { listRegisters: reads.registers },
+  staffAccess: { listRegisters: reads.registers, listPinUsers: async () => [] },
 } }));
 vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({
   user: { id: "owner", role: "owner" }, selectedStore: { id: "shop" }, abilities,
