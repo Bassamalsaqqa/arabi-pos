@@ -12,8 +12,9 @@ import OrdersPage from "@/features/orders/OrdersPage";
 import ReportsPage from "@/features/reports/ReportsPage";
 import { NewCountDialog } from "@/features/stock-counts/NewCountDialog";
 import SupplierBillsPage from "@/features/supplier-bills/SupplierBillsPage";
-import { formatDateTime, I18nProvider } from "@/i18n/I18nProvider";
+import { formatDate, formatDateTime, I18nProvider } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import { makeSettings } from "@/services/api/mockData";
 import type { Store } from "@/types";
 
@@ -31,13 +32,18 @@ vi.mock("@/services/api", () => {
     store: { getCurrentStore: vi.fn() },
     orders: { page: vi.fn(pending) },
     expenses: { pendingCreate: () => null, list: vi.fn(pending) },
-    reports: { daily: vi.fn(pending), range: vi.fn(pending), entries: vi.fn(pending) },
+    reports: {
+      daily: vi.fn(pending), entries: vi.fn(pending),
+      range: vi.fn(async () => ({ asOf: instant, summary: { orderCount: 0, refundCount: 0, netSales: 0, cashReceived: 0, refundAmount: 0, grossSales: 0 },
+        exceptions: { items: [], counts: { total: 0 } } })),
+    },
+    products: { list: async () => [{ id: "item", name: "Milk", sku: "M1", trackStock: true }] },
     cashSessions: { current: vi.fn(pending) }, staffAccess: { listRegisters: pending },
     customerDebts: { opening: vi.fn(pending) }, stockCounts: { create: vi.fn(pending) },
     supplierBills: {
       credits: pending, pendingCreate: () => null, pendingPayment: () => null, totals: pending, listSuppliers: pending,
-      list: async () => [{ id: "bill", supplierName: "Vendor", status: "unpaid", remainingAmount: 5, totalAmount: 5,
-        paidAmount: 0, payments: [], createdAt: instant, dueDate: before }],
+      list: async () => [{ id: "bill", supplierName: "Vendor", status: "partial", remainingAmount: 4, totalAmount: 5,
+        paidAmount: 1, payments: [{ id: "p", paidAt: instant, amount: 1, method: "cash" }], createdAt: instant, dueDate: before }],
     },
   } };
 });
@@ -85,6 +91,19 @@ it("fetches only the branch day for both dashboard panels, then rolls both over"
   expect(vi.mocked(api.orders.page).mock.calls[1][0]).toMatchObject({ from: after, to: after });
 });
 
+it("rolls over at Cairo's skipped midnight and again after the 23-hour day", async () => {
+  vi.setSystemTime(new Date("2026-04-23T21:59:59Z"));
+  await show(<DashboardPage />)("Africa/Cairo");
+  await midnight();
+  vi.setSystemTime(new Date("2026-04-24T20:59:59Z"));
+  fireEvent.focus(window);
+  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([["2026-04-23"], ["2026-04-24"]]);
+  // A resumed device may have missed the scheduled check.
+  vi.setSystemTime(new Date("2026-04-24T21:00:00Z"));
+  fireEvent(document, new Event("visibilitychange"));
+  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([["2026-04-23"], ["2026-04-24"], ["2026-04-25"]]);
+});
+
 it("waits for the branch month for reports and drill-down entries, including after resume", async () => {
   const hydrate = show(<ReportsPage />, "/reports?period=month&entries=expense");
   expect(api.reports.range).not.toHaveBeenCalled();
@@ -96,6 +115,22 @@ it("waits for the branch month for reports and drill-down entries, including aft
   vi.setSystemTime(new Date("2026-02-03T08:00:00Z"));
   fireEvent.focus(window);
   expect(ranges()).toEqual([["2026-01-01", before], [after, "2026-02-03"]]);
+});
+
+it("loads explicit reports and entries without showing a provisional local time", async () => {
+  vi.mocked(api.reports.entries).mockResolvedValueOnce({ rows: [
+    { id: "item", documentId: "document", label: "Delivery", amount: 1, postedAt: instant, reversed: false },
+  ], nextCursor: null });
+  const hydrate = show(<ReportsPage />, "/reports?from=2026-01-01&to=2026-01-31&entries=expense");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+  expect(screen.getByText("Delivery")).toBeVisible();
+  expect(document.body).not.toHaveTextContent(formatDateTime(instant, "en", "Asia/Hebron"));
+  await hydrate();
+  const local = formatDateTime(instant, "en", "UTC");
+  expect(screen.getByText(local)).toBeVisible();
+  expect(document.body).toHaveTextContent("Updated " + local);
+  expect(api.reports.range).toHaveBeenCalledOnce();
+  expect(api.reports.entries).toHaveBeenCalledOnce();
 });
 
 it("keeps explicit report dates independent of hydration and midnight", async () => {
@@ -149,6 +184,16 @@ it("starts server-filtered expenses immediately and refreshes at the store's mid
   expect(api.expenses.list).toHaveBeenCalledTimes(2);
 });
 
+it.each([false, true])("avoids a second expense request unless midnight passed during hydration (%s)", async crossed => {
+  const hydrate = show(<ExpensesPage />);
+  expect(api.expenses.list).toHaveBeenCalledOnce();
+  if (crossed) await midnight();
+  await hydrate();
+  expect(api.expenses.list).toHaveBeenCalledTimes(crossed ? 2 : 1);
+  if (!crossed) await midnight();
+  expect(api.expenses.list).toHaveBeenCalledTimes(2);
+});
+
 it("preserves a linked receipt range across midnight", async () => {
   const hydrate = show(<OrdersPage />, "/orders?from=2026-01-01&to=2026-01-04&kind=sale");
   expect(api.orders.page).toHaveBeenCalledOnce();
@@ -189,9 +234,11 @@ it.each([
 
 it("marks a bill overdue only after the store's midnight", async () => {
   const hydrate = show(<SupplierBillsPage />);
-  await hydrate();
   await act(async () => { await vi.advanceTimersByTimeAsync(5); });
   expect(screen.getByText("Vendor")).toBeVisible();
+  expect(document.body).not.toHaveTextContent(formatDate(instant, "en", "Asia/Hebron"));
+  await hydrate();
+  expect(document.body).toHaveTextContent(formatDateTime(instant, "en", "UTC"));
   expect(screen.queryByText("Overdue")).toBeNull();
   await midnight();
   expect(screen.getByText("Overdue")).toBeVisible();
@@ -210,14 +257,40 @@ it.each(["", "My count"])("uses the current stock count title after midnight wit
   expect(api.stockCounts.create).toHaveBeenCalledWith(expect.objectContaining({ name: name || "Full count · " + after }));
 });
 
-it("retries the same stock count if the first response is lost before midnight", async () => {
-  vi.mocked(api.stockCounts.create).mockRejectedValueOnce(new Error("interrupted"));
+it.each(["", "Full count · 2026-01-31"])("updates only the automatic title after a rejected count with name %s", async name => {
+  vi.mocked(api.stockCounts.create).mockRejectedValueOnce(new ApiError(422, "VALIDATION", "Overlap", { overlap: ["Open"] }));
+  await show(<NewCountDialog onSaved={vi.fn()} onClose={vi.fn()} />)();
+  const start = screen.getByRole("button", { name: "Start count" });
+  const input = screen.getByLabelText("Count name");
+  if (name) fireEvent.change(input, { target: { value: name } });
+  await act(async () => { fireEvent.click(start); });
+  await midnight();
+  const type = screen.getByRole("combobox");
+  expect(type).toBeEnabled();
+  fireEvent.change(type, { target: { value: "cycle" } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+  fireEvent.click(screen.getByRole("checkbox"));
+  await act(async () => { fireEvent.click(start); });
+  expect(api.stockCounts.create).toHaveBeenLastCalledWith(expect.objectContaining({
+    type: "cycle", productIds: ["item"], name: name || "Cycle count · " + after,
+  }));
+});
+
+it.each([
+  new Error("interrupted"),
+  new ApiError(408, "TIMEOUT", "Timeout"),
+  new ApiError(422, "NON_JSON_RESPONSE", "Bad response"),
+])("retries the same stock count after midnight on %s", async error => {
+  vi.mocked(api.stockCounts.create).mockRejectedValueOnce(error);
   await show(<NewCountDialog onSaved={vi.fn()} onClose={vi.fn()} />)();
   const start = screen.getByRole("button", { name: "Start count" });
   await act(async () => { fireEvent.click(start); });
   await midnight();
+  expect(screen.getByRole("combobox")).toBeDisabled();
   await act(async () => { fireEvent.click(start); });
-  expect(vi.mocked(api.stockCounts.create).mock.calls.map(([input]) => input.name)).toEqual([
+  const calls = vi.mocked(api.stockCounts.create).mock.calls;
+  expect(calls[1]).toEqual(calls[0]);
+  expect(calls.map(([input]) => input.name)).toEqual([
     "Full count · " + before, "Full count · " + before,
   ]);
 });

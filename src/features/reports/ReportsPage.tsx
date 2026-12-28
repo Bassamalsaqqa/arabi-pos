@@ -73,7 +73,7 @@ export default function ReportsPage() {
           <ReportSummaryGrid summary={report.summary} period={range} zone={zone} live={!!report.current} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             {!empty && <Comparison report={report} />}
-            <p className="text-sm text-muted-foreground" aria-live="polite">{query.isFetching ? t("common.loading") :
+            <p className="text-sm text-muted-foreground" aria-live="polite">{query.isFetching || !zone ? t("common.loading") :
               t("figures.updated", { at: formatDateTime(report.asOf, locale, zone) })}</p>
           </div>
         </div>

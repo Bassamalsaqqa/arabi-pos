@@ -113,7 +113,7 @@ export default function SupplierBillsPage() {
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">
                       <bdi>{b.invoiceNumber || t(b.purchaseReceiptId ? "bills.source" : "bills.noReference")}</bdi>
-                      {" · "}{formatDate(b.createdAt, locale, zone)}
+                      {zone && " · " + formatDate(b.createdAt, locale, zone)}
                       {b.dueDate && " · " + t("bills.dueDate") + " " + formatDate(b.dueDate, locale)}
                     </p>
                   </div>
@@ -138,7 +138,7 @@ export default function SupplierBillsPage() {
                     </Button>}
                     {!!b.credits?.length && <h3 className="mt-2 text-sm font-semibold">{t("supplier.creditHistory")}</h3>}
                     {b.credits?.map(c => <div key={c.id} className="flex flex-wrap justify-between gap-2 border-t py-2 text-sm">
-                      <span>{formatDate(c.createdAt, locale, zone)} · {t("supplier.creditFrom")} <bdi>{c.invoiceNumber}</bdi></span>
+                      <span>{zone && formatDate(c.createdAt, locale, zone) + " · "}{t("supplier.creditFrom")} <bdi>{c.invoiceNumber}</bdi></span>
                       <bdi className="num">{money(c.amount)}</bdi>
                     </div>)}
                     <PaymentHistory bill={b} blocked={!!pending || bills.fetchStatus !== "idle"} />

@@ -32,8 +32,10 @@ export default function ExpensesPage() {
   const [includeReversed, showReversed] = useState(false);
   const [editing, setEditing] = useState<Expense | "new">();
   const pendingExpense = api.expenses.pendingCreate();
-  // The server resolves "today". The day here only refreshes the cache at midnight.
-  const list = useQuery({ queryKey: ["expenses", { day: day || storeDay(), today, includeReversed }],
+  // The server resolves "today". Keep the first request until the branch day actually changes.
+  const [openedBeforeStore] = useState(() => day ? null : new Date());
+  const refreshKey = openedBeforeStore && (!day || storeDay(zone, openedBeforeStore) === day) ? openedBeforeStore : day;
+  const list = useQuery({ queryKey: ["expenses", { day: today ? refreshKey : undefined, today, includeReversed }],
     queryFn: () => api.expenses.list({ today, includeReversed }), staleTime: 0, refetchOnWindowFocus: true });
   const active = list.data?.filter(e => !e.reversedAt) ?? [];
   const total = (cashOnly = false) => active.reduce((sum, e) => sum + (cashOnly && e.paymentMethod !== "cash" ? 0 : Math.round(e.amount * 100)), 0) / 100;

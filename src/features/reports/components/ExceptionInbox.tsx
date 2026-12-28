@@ -45,7 +45,7 @@ export function ExceptionInbox({ items, counts, zone }: SalesRangeReport["except
             label={<>
               <span className="block font-semibold">{t(`flags.${item.type}`)} {label && <>· <bdi>{label}</bdi></>}</span>
               <span className="block text-sm text-muted-foreground">
-                {[item.scope === "current" && t("figures.now"), item.occurredAt && formatDateTime(item.occurredAt, locale, zone)].filter(Boolean).join(" · ")}
+                {[item.scope === "current" && t("figures.now"), zone && item.occurredAt && formatDateTime(item.occurredAt, locale, zone)].filter(Boolean).join(" · ")}
               </span>
             </>} />;
         })}

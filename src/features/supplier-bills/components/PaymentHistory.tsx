@@ -23,8 +23,8 @@ function PaymentLine({ payment, label }: { payment: SupplierBillPayment; label?:
   return <div className="grid min-w-0 gap-1">
     {label && <strong>{label}</strong>}
     <div className="flex flex-wrap justify-between gap-1">
-      <span><time dateTime={payment.paidAt}><bdi>{formatDateTime(payment.paidAt, locale, store?.settings?.localization.timezone)}</bdi></time>
-        {" · "}{t(`expenses.method.${payment.method}`)}</span>
+      <span>{store && <><time dateTime={payment.paidAt}><bdi>{formatDateTime(payment.paidAt, locale, store.settings?.localization.timezone)}</bdi></time> · </>}
+        {t(`expenses.method.${payment.method}`)}</span>
       <bdi className="num text-base font-semibold">{money(payment.amount)}</bdi>
     </div>
     {payment.note && <p className="text-muted-foreground"><bdi>{payment.note}</bdi></p>}

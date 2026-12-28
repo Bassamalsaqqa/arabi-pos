@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { useStore } from "@/app/StoreProvider";
-import { storeDay } from "@/utils/storeTime";
+import { defaultTimeZone, storeDay } from "@/utils/storeTime";
 
 function watchDay(refresh: () => void) {
   // Align checks with the minute boundary so midnight doesn't depend on mount time.
@@ -24,7 +24,7 @@ function watchDay(refresh: () => void) {
 /** Read the current zone synchronously. An empty key means the store is still loading. */
 export function useBusinessDay() {
   const { store } = useStore();
-  const zone = store?.settings?.localization.timezone;
+  const zone = store ? store.settings?.localization.timezone ?? defaultTimeZone : undefined;
   const day = useSyncExternalStore(watchDay, () => store ? storeDay(zone) : "");
   return { zone, day };
 }

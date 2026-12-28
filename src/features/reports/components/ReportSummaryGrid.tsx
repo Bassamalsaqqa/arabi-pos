@@ -43,7 +43,7 @@ export function ReportSummaryGrid({ summary, period, live, zone }: {
     const current = stats.data;
     items.push({ label: t("session.expectedCash"), value: current?.blindClose ? t("figures.blind") :
       current?.expectedCash == null ? "—" : money(current.expectedCash),
-      detail: t("figures.opening", { date: formatDateTime(session.openedAt, locale, zone) }), onSelect: () => navigate("/cash-sessions") });
+      detail: zone && t("figures.opening", { date: formatDateTime(session.openedAt, locale, zone) }), onSelect: () => navigate("/cash-sessions") });
   }
   return <AccountSummary items={items} />;
 }

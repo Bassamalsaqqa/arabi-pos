@@ -9,7 +9,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { searchKey } from "@/utils/searchKey";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import type { StockCount } from "@/types";
+import { ApiError } from "@/services/http";
+import type { CountInput, StockCount } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { countError } from "./counts";
@@ -24,20 +25,22 @@ export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) 
   const [limit, setLimit] = useState(30);
   const [ids, setIds] = useState<string[]>([]);
   const { day } = useBusinessDay();
-  const title = day && t(`count.${type}`) + " · " + day;
   const query = useQuery({ queryKey: ["products", "stock-counts", store?.id], queryFn: () => api.products.list({ active: "active", till: true }), enabled: type === "cycle" });
   const needle = searchKey(search);
   const matching = query.data?.filter(p => p.trackStock && (!needle || searchKey([p.name, p.nameAr, p.sku, p.barcode].join(" ")).includes(needle))) ?? [];
-  const start = useMutation({
-    mutationFn: () => api.stockCounts.create({ name: name.trim() || title, type, notes: note.trim() || undefined,
-      productIds: type === "cycle" ? ids : undefined }),
-    onSuccess: onSaved,
-  });
+  const start = useMutation({ mutationFn: (input: CountInput) => api.stockCounts.create(input), onSuccess: onSaved });
+  const error = start.error;
+  const rejected = error instanceof ApiError
+    ? error.status >= 400 && error.status < 500 && error.status !== 408 && error.code !== "NON_JSON_RESPONSE"
+    : error?.message === "Count in progress" || error?.message === "Check products";
+  // Keep the exact submitted document until the server confirms or rejects it.
+  const submitted = start.isPending || (start.isError && !rejected) ? start.variables : undefined;
+  const title = submitted?.name ?? (day && t(`count.${type}`) + " · " + day);
   return <Dialog open onOpenChange={open => { if (!open && !start.isPending) onClose(); }}>
     <DialogContent className="max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
       <DialogHeader><DialogTitle>{t("count.new")}</DialogTitle></DialogHeader>
       <div className="scroll-soft min-h-0 overflow-y-auto p-1">
-        <fieldset disabled={start.isPending} className="grid min-w-0 gap-3 text-sm font-medium sm:grid-cols-2">
+        <fieldset disabled={!!submitted} className="grid min-w-0 gap-3 text-sm font-medium sm:grid-cols-2">
           <label className="grid gap-1">{t("products.type")}
             <NativeSelect value={type} onChange={event => setType(event.target.value as StockCount["type"])}>
               <option value="full">{t("count.full")}</option><option value="cycle">{t("count.cycle")}</option>
@@ -63,11 +66,11 @@ export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) 
         {start.error && <p role="alert" className="text-sm text-destructive">{t(countError(start.error))}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={start.isPending} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={start.isPending || (!name.trim() && !title) || (type === "cycle" && !ids.length)} onClick={() => {
-            // Keep the same document on retry, even if the default changes overnight.
-            if (!name.trim()) setName(title);
-            start.mutate();
-          }}>{t(start.isPending ? "common.loading" : "count.start")}</Button>
+          <Button disabled={start.isPending || (!name.trim() && !title) || (type === "cycle" && !ids.length)}
+            onClick={() => start.mutate(submitted ?? { name: name.trim() || title, type, notes: note.trim() || undefined,
+              productIds: type === "cycle" ? ids : undefined })}>
+            {t(start.isPending ? "common.loading" : submitted ? "common.retry" : "count.start")}
+          </Button>
         </DialogFooter>
       </div>
     </DialogContent>

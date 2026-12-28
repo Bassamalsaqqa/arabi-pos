@@ -52,7 +52,7 @@ export function EntriesDialog({ type, from, to, zone, close }: DateRange & {
                 {entry.method ? t(`expenses.method.${entry.method}`) : t("figures.unknown")}
                 {entry.reference && <> · <bdi>{entry.reference}</bdi></>}
               </span>
-              <bdi className="text-sm text-muted-foreground">{formatDateTime(entry.postedAt, locale, zone)}</bdi>
+              {zone && <bdi className="text-sm text-muted-foreground">{formatDateTime(entry.postedAt, locale, zone)}</bdi>}
             </>} />)}
         </ul>}
       {total !== null && <p className="flex flex-wrap justify-between gap-x-2 font-semibold" role="status">
