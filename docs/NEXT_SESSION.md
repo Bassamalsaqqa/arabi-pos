@@ -22,7 +22,11 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 ## [PR #1](https://github.com/Bassamalsaqqa/arabi-pos/pull/1) · verification in progress
 
-At 320×568 in Arabic and English, switch to the scanner immediately after Recount. [Eight scans](../e2e/stock-counts.spec.ts) must still show eight after saving and reloading. When [switching count rows](../e2e/merchant-inventory.spec.ts), verify that the next digit goes to the chosen item and a zero survives reload.
+Local MySQL passed 547 regular tests and all 73 concurrency tests after the [second delivery fixture](../backend/tests/Feature/MysqlConcurrentCheckoutTest.php) confirmed the supplier quote. The stale edit still failed, with stock at 14 and two movements.
+
+In Arabic and English, delayed focus after Recount sent input to the wrong field. After earlier timeouts and browser crashes under load, the final local run passed 8/8 without retries. [Eight scans](../e2e/stock-counts.spec.ts) survived reload, and [switching rows](../e2e/merchant-inventory.spec.ts) preserved the selected item’s zero.
+
+[Keypad buttons](../e2e/keypad.spec.ts) now keep their size while pressed. WebKit accepted a previously missed edge press. All 16 Arabic and English cases passed on the first attempt in Chromium and WebKit at 800×600 with reduced motion and 568×320 with normal motion. The earlier hosted failure where keypad output disappeared did not recur locally. Its cause remains unknown.
 
 Since `b119970`, the till confirms F9 additions on short screens and rejects a 201st row without losing the ticket. On-account amounts stay distinct from cash. Delayed checkout and supervisor decisions require the initiating login. Reconcile uncertain cash before releasing a ticket. A refused retry leaves an unconfirmed refund or void pending.
 
@@ -36,7 +40,7 @@ Before these changes, Pint passed locally and all 179 API methods returned at le
 
 Before the later search and rendering changes, `f379962` versus `ecba89b` used 100 warm samples each at 1, 30 and 200 lines. Whole-barcode p95 was 55.8, 63.2 and 109.4 ms. Eight digits plus Enter missed 100 ms at every size (108.4, 151.8 and 222.7 ms). Eight Arabic inputs missed 150 ms at 200 lines (156.8 ms). Median cash entry plus submit on the same ticket slowed by 75.7, 73.7 and 46.5 ms. Sequential timings include driver dispatch and application work.
 
-The `0df0198` retest reconciled all 312 sales across 1, 30 and 200 lines. Payments and drawer totals matched at ₪72,072.00, with 24,024 units accounted for and no duplicate submissions. System load invalidated the POS, checkout and receipt lookup timings and the report baseline. An application-wide 80% speed improvement remains unproven.
+The `0df0198` retest reconciled all 312 sales across 1, 30 and 200 lines. Payments and drawer totals matched at ₪72,072.00, with 24,024 units accounted for and no duplicate submissions. System load invalidated the local timings. The [hosted retest](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52360881307) also produced no reliable timings. An application-wide 80% speed improvement remains unproven.
 
 For large tickets, repeat the [incremental search, barcode and cash checks](../src/test/pos-grid-cash.test.tsx) in the production browser build at 1, 30 and 200 lines. Measure from the first input through the visible result, including Enter for scans. Check focus, [queued choices](../e2e/slow-options.spec.ts), combined stock across discounted rows and recovery of each cash edit. During a delayed lookup, enter another code and reduce stock on a second till. Verify the first response preserves newer input and the queued scan uses the refreshed balance. Reassign a queued code and require a fresh scan. Change a price while the cashier chooses between two matches and require confirmation of the new price before adding the item. With more than 48 matching products, page through all results, narrow to a late match and check that the first page and scroll position reset. After switching searches or categories, verify that only the new list can trigger automatic paging. Component tests count work. Repeat the paired browser run after changing search, shortcut handling or ticket rendering. Include the scanner wait through confirmed keyboard cash and compare cash plus submit on each ticket before calculating percentiles.
 
