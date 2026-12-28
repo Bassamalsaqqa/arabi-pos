@@ -91,10 +91,10 @@ class PurchaseOrderController extends Controller
             $total = 0;
             foreach ($data['items'] as $index => $input) {
                 $product = $products->get($input['productId']);
-                PurchaseAmounts::checkSupplierCost((bool) $product->cost_basis_units, ($input['supplierCostEntered'] ?? false) === true);
                 $quantity = StockQuantity::units($input['quantity']);
                 StockQuantity::check("items.$index.quantity", $product->unit, $quantity);
                 $price = Money::cents($input['unitCost']);
+                PurchaseAmounts::checkDraftCost($product, $price, ($input['supplierCostEntered'] ?? false) === true);
                 $total = PurchaseAmounts::bounded($total + PurchaseAmounts::gross($price, $quantity));
                 $order->items()->create([
                     'product_id' => $product->id, 'product_name' => $product->name, 'product_name_ar' => $product->name_ar,
@@ -146,7 +146,7 @@ class PurchaseOrderController extends Controller
                 $products = $this->products($store, $order->items->pluck('product_id')->all());
                 foreach ($order->items as $item) {
                     $product = $products->get($item->product_id);
-                    PurchaseAmounts::checkSupplierCost((bool) $product->cost_basis_units, in_array($item->id, $data['reviewedItemIds'] ?? [], true));
+                    PurchaseAmounts::checkDraftCost($product, Money::cents($item->estimated_unit_cost), in_array($item->id, $data['reviewedItemIds'] ?? [], true));
                 }
             }
             if ($next === 'cancelled') {

@@ -1,6 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
 import { base, bearer, shop, visit } from "./shop";
+
+function purchaseClient(request: APIRequestContext, headers: Record<string, string>) {
+  const post = async (path: string, data: object) => {
+    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).data;
+  };
+  const get = async (path: string) => (await (await request.get(base + path, { headers })).json()).data;
+  return { post, get };
+}
 
 for (const ar of [false, true]) {
   const locale = ar ? "ar" : "en";
@@ -11,15 +21,10 @@ for (const ar of [false, true]) {
   test(`repeat delivery after ${net} per 1000 · ${locale}`, async ({ page, request }) => {
     await page.setViewportSize(ar ? { width: 320, height: 568 } : { width: 1280, height: 720 });
     const { headers, session } = await shop(request, "blank");
-    const post = async (path: string, data: object) => {
-      const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
-      expect(response.ok(), await response.text()).toBeTruthy();
-      return (await response.json()).data;
-    };
-    const get = async (path: string) => (await (await request.get(base + path, { headers })).json()).data;
+    const { post, get } = purchaseClient(request, headers);
     const { id: supplierId } = await post("/suppliers", { name: "Nablus" });
     const product = await post("/products", { name: "Coffee", nameAr: "قهوة", barcode: "002001", price: 2,
-      unit: "piece", trackStock: true, stockQty: 0, lowStockThreshold: 2000 });
+      unit: "piece", trackStock: true, stockQty: 0, cost: rounded, lowStockThreshold: 2000 });
     const order = async (unitCost: number) => {
       const draft = await post("/purchase-orders", { supplierId, items: [{ productId: product.id, quantity: 1000, unitCost }] });
       const path = "/purchase-orders/" + draft.id;
@@ -116,16 +121,12 @@ for (const ar of [false, true]) {
   });
 }
 
-test("a newer discount blocks an open free estimate until the supplier confirms zero", async ({ page, request }) => {
+test("a newer discount blocks an open estimate until the supplier confirms zero", async ({ page, request }) => {
   const { headers, session } = await shop(request, "blank");
-  const post = async (path: string, data: object) => {
-    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
-    expect(response.ok(), await response.text()).toBeTruthy();
-    return (await response.json()).data;
-  };
+  const { post } = purchaseClient(request, headers);
   const { id: supplierId } = await post("/suppliers", { name: "Nablus" });
   const common = { unit: "piece", price: 2, trackStock: true, stockQty: 0, lowStockThreshold: 1 };
-  const free = await post("/products", { ...common, name: "Free", cost: 0, barcode: "005501" });
+  const free = await post("/products", { ...common, name: "Free", cost: 0.01, barcode: "005501" });
   await post("/products", { ...common, name: "Missing" });
   await visit(page, session.token, "/purchase-orders");
   const main = page.getByRole("main");
@@ -134,7 +135,7 @@ test("a newer discount blocks an open free estimate until the supplier confirms 
   await button("New purchase").click();
   await main.getByRole("combobox").selectOption({ label: "Nablus" });
   await main.getByRole("button", { name: /Add low stock/ }).click();
-  await expect(cost).toHaveValue("0.00");
+  await expect(cost).toHaveValue("0.01");
   const unknown = main.getByRole("textbox", { name: /Unit cost.*Missing/ });
   await expect(unknown).toHaveValue("");
   await expect(button("Save draft")).toBeDisabled();
@@ -143,7 +144,7 @@ test("a newer discount blocks an open free estimate until the supplier confirms 
   await button("Mark as sent").click();
   await button("Receive delivery").click();
   await button("Fill outstanding quantities").click();
-  await expect(cost).toHaveValue("0.00");
+  await expect(cost).toHaveValue("0.01");
   await main.getByRole("checkbox").check();
   await main.getByLabel("Invoice number").fill("Mixed-1");
   await main.getByLabel("Note", { exact: true }).fill("Keep me");
@@ -179,11 +180,7 @@ for (const ar of [false, true]) {
   test(`review stale purchase before ${ar ? "sending · ar" : "saving · en"}`, async ({ page, request }) => {
     const { session, login } = await shop(request, "blank");
     const peer = bearer((await login()).token);
-    const post = async (path: string, data: object) => {
-      const response = await request.post(base + path, { headers: { ...peer, "Idempotency-Key": crypto.randomUUID() }, data });
-      expect(response.ok(), await response.text()).toBeTruthy();
-      return (await response.json()).data;
-    };
+    const { post } = purchaseClient(request, peer);
     const { id: supplierId } = await post("/suppliers", { name: "Nablus" });
     const { id: productId } = await post("/products", { name: "Coffee", nameAr: "قهوة", barcode: "002001", price: 2,
       unit: "piece", trackStock: true, cost: 0, stockQty: 0, lowStockThreshold: 1 });
@@ -228,12 +225,7 @@ for (const ar of [false, true]) {
 
 test("partial purchase keeps a superseded zero blank through an exact delivery and a mixed bill", async ({ request, page }) => {
   const { headers, session } = await shop(request, "blank");
-  const post = async (path: string, data: object) => {
-    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
-    expect(response.ok(), await response.text()).toBeTruthy();
-    return (await response.json()).data;
-  };
-  const get = async (path: string) => (await (await request.get(base + path, { headers })).json()).data;
+  const { post, get } = purchaseClient(request, headers);
   const { id: supplierId } = await post("/suppliers", { name: "Nablus" });
   const common = { price: 2, unit: "piece", trackStock: true, stockQty: 0 };
   const { id: productId } = await post("/products", { ...common, name: "Coffee", barcode: "002001", cost: 0 });
@@ -294,4 +286,126 @@ test("partial purchase keeps a superseded zero blank through an exact delivery a
     payments: [{ method: "cash", amount: 2000, tenderedAmount: 2000 }] });
   expect((await get("/reports/daily")).estimatedProfit).toBe(1984);
   expect((await lookup()).stockQty).toBe(2000);
+});
+
+test("another order clearing the basis never turns a stale estimate or draft into free stock", async ({ page, request }) => {
+  const { headers, session } = await shop(request, "blank");
+  const { post, get } = purchaseClient(request, headers);
+  const { id: supplierId } = await post("/suppliers", { name: "Nablus" });
+  const { id: productId } = await post("/products", { name: "Coffee", barcode: "002001", price: 2,
+    unit: "piece", trackStock: true, stockQty: 0, cost: 0 });
+  const create = async (unitCost: number, send = true) => {
+    const draft = await post("/purchase-orders", { supplierId, items: [{ productId, quantity: 1000, unitCost }] });
+    const path = "/purchase-orders/" + draft.id;
+    if (send) await post(path + "/send", {});
+    return { path, url: "/purchase-orders?purchase=" + draft.id, itemId: draft.items[0].id };
+  };
+  const a = await create(0);
+  const b = await create(0);
+  const saved = await create(0, false);
+  const previous = await create(0.01);
+  const line = { acceptedQuantity: 1000, unitCost: 0.01, damagedQuantity: 0, rejectedQuantity: 0, backorderedQuantity: 0 };
+  await post(previous.path + "/receipts", { discountAmount: 6, items: [{ ...line, itemId: previous.itemId }] });
+  const lookup = () => get("/products/find-by-code?code=002001");
+  expect((await lookup()).costBasis).toEqual({ amount: 4, quantity: 1000 });
+  await post(a.path + "/receipts", { items: [{ ...line, itemId: a.itemId }] });
+  const current = await lookup();
+  expect(current).toMatchObject({ stockQty: 2000, cost: 0.01 });
+  expect(current).not.toHaveProperty("costBasis");
+
+  await visit(page, session.token, saved.url);
+  const main = page.getByRole("main");
+  const button = (name: string) => main.getByRole("button", { name, exact: true });
+  const cost = main.getByRole("textbox", { name: /Unit cost.*Coffee/ });
+  await button("Mark as sent").click();
+  await expect(main.getByRole("alert")).toContainText("Order not sent");
+  await expect(cost).toHaveValue("");
+  await expect(button("Save draft")).toBeDisabled();
+  expect((await get(saved.path)).status).toBe("draft");
+  await page.goto(b.url);
+  await button("Receive delivery").click();
+  await button("Fill outstanding quantities").click();
+  await expect(cost).toHaveValue("");
+  await expect(cost).toHaveAccessibleDescription(/Enter 0 if free/);
+  const confirm = button("Confirm delivery");
+  await expect(confirm).toBeDisabled();
+  await cost.fill("0");
+  const posted = page.waitForResponse(r => r.url().endsWith(b.path + "/receipts") && r.request().method() === "POST");
+  await confirm.click();
+  const response = await posted;
+  expect(response.status()).toBe(201);
+  expect(response.request().postDataJSON().items[0]).toMatchObject({ unitCost: 0, supplierCostEntered: true });
+  expect((await get(b.path)).receipts).toMatchObject([{ netAmount: 0, bill: null }]);
+  expect(await lookup()).toMatchObject({ stockQty: 3000, cost: 0 });
+  expect((await get(previous.path)).receipts[0].netAmount).toBe(4);
+});
+
+test("rejected duplicate invoice replay cannot turn a blank backorder into a free delivery", async ({ page, request }) => {
+  const { headers, session } = await shop(request, "blank");
+  const { post, get } = purchaseClient(request, headers);
+  const { id: supplierId } = await post("/suppliers", { name: "Nablus" });
+  const common = { unit: "piece", price: 2, trackStock: true, stockQty: 0 };
+  const coffee = await post("/products", { ...common, name: "Coffee", barcode: "002001", cost: 0.01 });
+  const tea = await post("/products", { ...common, name: "Tea", cost: 20 });
+  const draft = await post("/purchase-orders", { supplierId, items: [
+    { productId: coffee.id, quantity: 1001, unitCost: 0.01 }, { productId: tea.id, quantity: 1, unitCost: 20 },
+  ] });
+  const path = "/purchase-orders/" + draft.id;
+  await post(path + "/send", {});
+  const previous = await post("/purchase-orders", { supplierId, items: [{ productId: coffee.id, quantity: 1000, unitCost: 0.01 }] });
+  const first = "/purchase-orders/" + previous.id;
+  await post(first + "/send", {});
+  await post(first + "/receipts", { createBill: true, supplierInvoiceNumber: "Used", discountAmount: 6,
+    items: [{ itemId: previous.items[0].id, acceptedQuantity: 1000, unitCost: 0.01,
+      rejectedQuantity: 0, damagedQuantity: 0, backorderedQuantity: 0 }] });
+  await visit(page, session.token, "/purchase-orders?purchase=" + draft.id);
+  const main = page.getByRole("main");
+  const button = (name: string) => main.getByRole("button", { name, exact: true });
+  const cost = main.getByRole("textbox", { name: /Unit cost.*Coffee/ });
+  const confirm = button("Confirm delivery");
+  await button("Receive delivery").click();
+  await expect(cost).toHaveValue("");
+  await main.getByRole("listitem").filter({ hasText: "Coffee" }).locator("summary").click();
+  await main.getByRole("textbox", { name: /Backordered.*Coffee/ }).fill("1");
+  await main.getByRole("textbox", { name: /Accepted.*Tea/ }).fill("1");
+  await main.getByRole("checkbox").check();
+  const invoice = main.getByLabel("Invoice number");
+  await invoice.fill("Used");
+  const attempts: { key: string; data: string }[] = [];
+  const endpoint = path + "/receipts";
+  await page.route("**" + endpoint, async route => {
+    const req = route.request();
+    attempts.push({ key: req.headers()["idempotency-key"], data: req.postData()! });
+    if (attempts.length > 1) return route.continue();
+    expect(req.postDataJSON().items).toContainEqual(expect.objectContaining({ acceptedQuantity: 0, backorderedQuantity: 1, unitCost: 0 }));
+    const rejected = await route.fetch();
+    expect(rejected.status()).toBe(422);
+    expect((await rejected.json()).error.fields).toHaveProperty("supplierInvoiceNumber");
+    await route.abort("failed");
+  });
+  await confirm.click();
+  await expect(main.getByRole("alert")).toBeVisible();
+  await page.reload();
+  await expect(invoice).toBeDisabled();
+  await button("Try again").click();
+  await expect(main.getByRole("alert")).toContainText("already has a bill");
+  await expect(cost).toBeEnabled();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toEqual(attempts[0]);
+  expect((await get(path)).receipts).toHaveLength(0);
+  const lookup = () => get("/products/find-by-code?code=002001");
+  expect(await lookup()).toMatchObject({ stockQty: 1000, costBasis: { amount: 4, quantity: 1000 } });
+  await invoice.fill("Corrected");
+  await button("Fill outstanding quantities").click();
+  await expect(main.getByRole("textbox", { name: /Accepted.*Coffee/ })).toHaveValue("1000");
+  await expect(cost).toHaveValue("");
+  await expect(confirm).toBeDisabled();
+  await cost.fill("0.01");
+  const posted = page.waitForResponse(r => r.url().endsWith(endpoint) && r.request().method() === "POST");
+  await confirm.click();
+  expect((await posted).status()).toBe(201);
+  expect(attempts[2].key).not.toBe(attempts[0].key);
+  expect((await get(path)).receipts).toMatchObject([{ netAmount: 30, supplierInvoiceNumber: "Corrected", bill: { totalAmount: 30 } }]);
+  expect(await lookup()).toMatchObject({ stockQty: 2000, cost: 0.01 });
+  expect((await get(first)).receipts[0].bill.totalAmount).toBe(4);
 });

@@ -46,8 +46,11 @@ final class PurchaseReceiving
             $price = Money::cents($input['unitCost']);
             // A different delivery can change the cost basis without changing this order's revision.
             // Check under the product lock, after the original posting has been looked up for replay.
-            if ($counts['accepted'] && $price === Money::cents($item->estimated_unit_cost)) {
-                PurchaseAmounts::checkSupplierCost($item->product->cost_basis_units || isset($changed[$item->id]), ($input['supplierCostEntered'] ?? false) === true);
+            if ($counts['accepted']) {
+                $unsafeEstimate = $price === Money::cents($item->estimated_unit_cost)
+                    && ($item->product->cost_basis_units || isset($changed[$item->id]));
+                // Zero also represents an unpriced backorder. Only an explicit quote can accept free stock.
+                PurchaseAmounts::checkSupplierCost($price === 0 || $unsafeEstimate, ($input['supplierCostEntered'] ?? false) === true);
             }
             $gross = PurchaseAmounts::gross($price, $counts['accepted']);
             $total = PurchaseAmounts::bounded($total + $gross);

@@ -17,6 +17,7 @@ import { useCountDrafts } from "@/features/stock-counts/useCountDrafts";
 import { scanUnit, setCount } from "@/features/stock-counts/counts";
 import { draftSlot } from "@/features/stock-counts/draftStorage";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import { ordersApi, type CreateRefundInput } from "@/services/api/orders";
 import { orders, products, stockMovements } from "@/services/api/mockData";
 import type { InventoryTransfer, Order, Product, PurchaseOrder, RefundQuote, StockCount } from "@/types";
@@ -28,7 +29,7 @@ vi.mock("@/services/api", () => ({ api: {
   orders: { refundedByItem: vi.fn(async () => ({})), quoteRefund: vi.fn() },
   staffAccess: { listPinUsers: async () => [] },
   supplierBills: { listSuppliers: async () => [{ id: "v", name: "Farm" }] },
-  purchaseOrders: { update: vi.fn(), receive: vi.fn(), createReturn: vi.fn() },
+  purchaseOrders: { update: vi.fn(), receive: vi.fn(), pendingReceipt: () => null, createReturn: vi.fn() },
   inventoryTransfers: { update: vi.fn(), receive: vi.fn(), resolve: vi.fn() },
   products: { list: async () => [product], adjustStock: vi.fn(), pendingAdjustment: vi.fn() },
   stockCounts: { updateItem: vi.fn() },
@@ -417,6 +418,25 @@ it("displays an unconfirmed delivery in grams but replays the original request a
   expect(document.body).toHaveTextContent("Damaged 25 g");
   fireEvent.click(button("Try again"));
   await waitFor(() => expect(api.purchaseOrders.receive).toHaveBeenCalledWith("po", body, "original"));
+});
+
+it("does not restore a backorder placeholder as a quote after a rejected retry", async () => {
+  const body = { expectedRevision: 2, billTotal: 0,
+    items: [{ itemId: "i", acceptedQuantity: 0, damagedQuantity: 0, rejectedQuantity: 0, backorderedQuantity: 0.025, unitCost: 0 }] };
+  vi.spyOn(api.products, "list").mockResolvedValueOnce([{ ...product, cost: 0, costBasis: { amount: 4, quantity: 1000 } }]);
+  vi.mocked(api.purchaseOrders.receive).mockRejectedValueOnce(new ApiError(422, "validation_failed", "Duplicate", { supplierInvoiceNumber: ["Duplicate"] }));
+  mount(<ReceivePurchase order={purchase} {...props} initial={{ key: "original", body }} />);
+  fireEvent.click(button("Try again"));
+  await waitFor(() => expect(field(/Unit cost.*kg/)).toBeEnabled());
+  expect(api.purchaseOrders.receive).toHaveBeenCalledWith("po", body, "original");
+  fireEvent.click(button("Fill outstanding quantities"));
+  expect(field(/Unit cost.*kg/)).toHaveValue("");
+  expect(button("Confirm delivery")).toBeDisabled();
+  fill(field(/Unit cost.*kg/), "0");
+  fireEvent.click(button("Confirm delivery"));
+  await waitFor(() => expect(api.purchaseOrders.receive).toHaveBeenLastCalledWith("po", expect.objectContaining({
+    items: [expect.objectContaining({ acceptedQuantity: 0.125, unitCost: 0, supplierCostEntered: true })],
+  }), undefined));
 });
 
 it("updates both the typed piece count and its displayed value on the next scan", () => {

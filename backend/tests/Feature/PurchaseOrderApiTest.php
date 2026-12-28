@@ -247,7 +247,12 @@ class PurchaseOrderApiTest extends TestCase
     public function test_zero_cost_unbilled_and_fractional_returns_keep_their_source(): void
     {
         [, $product, $path, $line] = $this->purchase(0.3, 'kg');
-        $receipt = $this->receive($path, $line, 0.3, 0);
+        $input = ['items' => [['itemId' => $line, 'acceptedQuantity' => 0.3, 'unitCost' => 0,
+            'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0]]];
+        $this->withHeader('Idempotency-Key', 'placeholder')->postJson("$path/receipts", $input)
+            ->assertUnprocessable()->assertJsonValidationErrors('supplierCost', 'error.fields');
+        $input['items'][0]['supplierCostEntered'] = true;
+        $receipt = $this->withHeader('Idempotency-Key', 'free')->postJson("$path/receipts", $input)->assertCreated()->json('data.receipts.0');
         foreach ([0.1, 0.2] as $i => $quantity) {
             $this->withHeader('Idempotency-Key', "ret-$i")->postJson("$path/returns", $this->returnItems($line, $receipt['items'][0]['id'] ?? null, $quantity))
                 ->assertCreated()->assertJsonPath("data.returns.$i.items.0.unitCost", 0)->assertJsonPath("data.returns.$i.items.0.amount", 0);
@@ -441,16 +446,25 @@ class PurchaseOrderApiTest extends TestCase
 
     public function test_a_new_batch_blocks_an_open_estimate_but_not_an_exact_replay_or_deliberately_free_delivery(): void
     {
-        [, $product, $path, $line, $draft] = $this->purchase(1000);
+        [$store, $product, $path, $line, $draft] = $this->purchase(1000);
+        $product->update(['cost' => 0]);
         $draft['items'][0]['unitCost'] = 0;
         $other = $this->withHeader('Idempotency-Key', 'repeat')->postJson('/api/v1/purchase-orders', $draft)->assertCreated()->json('data');
         $repeat = '/api/v1/purchase-orders/'.$other['id'];
         $this->postJson("$repeat/send")->assertOk();
-        $row = ['itemId' => $other['items'][0]['id'], 'acceptedQuantity' => 1, 'unitCost' => 0,
-            'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0];
+        $row = ['itemId' => $other['items'][0]['id'], 'acceptedQuantity' => 1,
+            'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0, 'unitCost' => 0];
         $payload = ['items' => [$row], 'expectedRevision' => 2];
         $post = fn (string $key, array $input) => $this->withHeader('Idempotency-Key', $key)->postJson("$repeat/receipts", $input);
-        $post('first', $payload)->assertCreated();
+        $post('implicit', $payload)->assertUnprocessable()->assertJsonValidationErrors('supplierCost', 'error.fields');
+        $free = $payload;
+        $free['items'][0]['supplierCostEntered'] = true;
+        $post('first', $free)->assertCreated();
+        // Model a pre-confirmation receipt so the original markerless request must replay unchanged.
+        $order = $store->purchaseOrders()->findOrFail($other['id']);
+        $request = Request::create("$repeat/receipts", 'POST', $payload);
+        $request->setUserResolver(fn () => User::findOrFail($order->created_by_user_id));
+        $order->receipts()->sole()->update(['request_hash' => Posting::hash($request, 'purchase_order.received/'.$order->id, $payload)]);
 
         $this->receive($path, $line, 1000, 0.01, 'Batch', 6);
         $post('first', $payload)->assertOk();
@@ -472,9 +486,44 @@ class PurchaseOrderApiTest extends TestCase
         $this->getJson($path)->assertJsonPath('data.receipts.0.netAmount', 4);
     }
 
+    public function test_an_exact_receipt_on_another_order_cannot_authorize_free_stock_or_a_stale_zero_draft(): void
+    {
+        [, $product, $path, $line, $draft] = $this->purchase(1000);
+        $product->update(['cost' => 0]);
+        $draft['items'][0]['unitCost'] = 0;
+        $url = '/api/v1/purchase-orders';
+        foreach (['a', 'b', 'saved'] as $key) {
+            $order = $this->withHeader('Idempotency-Key', $key)->postJson($url, $draft)->assertCreated()->json('data');
+            $paths[$key] = "$url/".$order['id'];
+            $lines[$key] = $order['items'][0]['id'];
+            if ($key !== 'saved') {
+                $this->postJson($paths[$key].'/send')->assertOk();
+            }
+        }
+        $this->receive($path, $line, 1000, 0.01, 'Previous', 6);
+        $this->receive($paths['a'], $lines['a'], 1000, 0.01);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 2000, 'cost' => 0.01, 'cost_basis_units' => null]);
+        $input = ['expectedRevision' => 2, 'items' => [['itemId' => $lines['b'], 'acceptedQuantity' => 1000, 'unitCost' => 0,
+            'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0]]];
+        $post = fn (string $key, array $body) => $this->withHeader('Idempotency-Key', $key)->postJson($paths['b'].'/receipts', $body);
+        $post('stale', $input)->assertUnprocessable()->assertJsonValidationErrors('supplierCost', 'error.fields');
+        $this->postJson($paths['saved'].'/send')->assertUnprocessable()->assertJsonValidationErrors('supplierCost', 'error.fields');
+        $this->withHeader('Idempotency-Key', 'edit')->patchJson($paths['saved'], $draft + ['expectedRevision' => 1])
+            ->assertUnprocessable()->assertJsonValidationErrors('supplierCost', 'error.fields');
+        $this->getJson($paths['saved'])->assertJsonPath('data.status', 'draft')->assertJsonPath('data.revision', 1);
+        $this->getJson($paths['b'])->assertJsonCount(0, 'data.receipts');
+        $this->assertEquals(2000, $product->fresh()->stock_qty);
+        $input['items'][0]['supplierCostEntered'] = true;
+        $post('free', $input)->assertCreated()->assertJsonPath('data.receipts.0.netAmount', 0);
+        $post('free', $input)->assertOk();
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 3000, 'cost' => 0]);
+        $this->assertDatabaseCount('supplier_bills', 1);
+    }
+
     public function test_partial_receipts_cannot_restore_a_superseded_zero_estimate(): void
     {
         [, $product, $path, $line, $draft] = $this->purchase(1000);
+        $product->update(['cost' => 0]);
         $draft['items'][0]['quantity'] = 2000;
         $draft['items'][0]['unitCost'] = 0;
         $order = $this->withHeader('Idempotency-Key', 'partial')->postJson('/api/v1/purchase-orders', $draft)->assertCreated()->json('data');
@@ -539,6 +588,7 @@ class PurchaseOrderApiTest extends TestCase
     ): void {
         $this->freezeTime();
         [, $product, $path, $line, $draft] = $this->purchase(1000);
+        $product->update(['cost' => $estimate]);
         $draft['items'][0]['unitCost'] = $estimate;
         if ($bill) {
             // Equal accepted gross amounts split the discount in half.

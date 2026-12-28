@@ -18,7 +18,7 @@ import { api } from "@/services/api";
 import type { Product, ProductUnit, PurchaseOrder } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { measuredUnit, quantityDraft, readMoney, type QuantityDraft } from "@/utils/numbers";
-import { lineAmount, qtyUnits } from "@/utils/purchases";
+import { draftNeedsQuote, lineAmount, qtyUnits } from "@/utils/purchases";
 import { countOf, productName, purchaseError } from "./purchase";
 import { SupplierCostHint } from "./SupplierCostHint";
 import { usePurchaseCatalog } from "./usePurchaseCatalog";
@@ -101,6 +101,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review }: {
       {!lines.length ? <p className="text-sm text-muted-foreground">{t("purchase.addHint")}</p> :
         <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">{lines.map((line, index) => {
           const product = byId.get(line.productId);
+          const review = product && draftNeedsQuote(product, line.estimate);
           const item = locked?.items[index] ?? changes[index];
           const source = product ?? order?.items.find(i => i.productId === line.productId);
           const name = source && ("productName" in source ? productName(source, locale) : catalogName(source, locale));
@@ -113,7 +114,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review }: {
               <div className="min-w-0 [overflow-wrap:anywhere]">
                 <bdi className="block font-semibold">{name}</bdi>
                 <span className="text-sm text-muted-foreground">{t(`products.unit.${unit}`)} <bdi>{stockCodes(source)}</bdi></span>
-                {product?.costBasis && <SupplierCostHint product={product} id={"basis-" + line.productId} />}
+                {review && <SupplierCostHint product={product} id={"basis-" + line.productId} />}
               </div>
               <Button size="icon" variant="ghost" className="shrink-0" aria-label={t("stock.remove") + " " + label} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
             </div>
@@ -121,7 +122,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review }: {
               <QuantityInput unit={unit} value={line.quantity} onValueChange={quantity => update(line, { quantity })}
                 label={t("common.quantity")} nameDetail={label} aria-invalid={invalid} />
               <label className="grid min-w-0 gap-1 font-medium">{costLabel}
-                <AmountInput value={locked?.costs[index] ?? costs[index]} required aria-describedby={product?.costBasis ? "basis-" + line.productId : undefined}
+                <AmountInput value={locked?.costs[index] ?? costs[index]} required aria-describedby={review ? "basis-" + line.productId : undefined}
                   onValueChange={unitCost => update(line, { unitCost })} aria-label={costLabel + " " + label} />
               </label>
             </div>

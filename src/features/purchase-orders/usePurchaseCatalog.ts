@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/services/api";
+import { draftNeedsQuote } from "@/utils/purchases";
 
 export function usePurchaseCatalog(enabled = true) {
   const catalog = useQuery({
@@ -12,7 +13,7 @@ export function usePurchaseCatalog(enabled = true) {
   function costText(productId: string, entered?: string, estimate?: number) {
     if (entered !== undefined) return entered;
     const product = byId.get(productId);
-    return !product || product.costBasis ? "" : estimate?.toFixed(2) ?? "";
+    return !product || draftNeedsQuote(product, estimate) ? "" : estimate?.toFixed(2) ?? "";
   }
   return { catalog, products: catalog.data ?? [], byId, costText };
 }

@@ -9,6 +9,10 @@ export function costPreview({ cost, costBasis }: Pick<Product, "cost" | "costBas
   return cost == null ? null : minor(cost);
 }
 
+export function draftNeedsQuote(product: Product, estimate?: number) {
+  return !!product.costBasis || (estimate === 0 && product.cost !== 0);
+}
+
 // An exact receipt can clear the product basis without making the original estimate reliable again.
 export function changedEstimates(order: PurchaseOrder) {
   const estimates = new Map(order.items.map(item => [item.id, item.estimatedUnitCost]));

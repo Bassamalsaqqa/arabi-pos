@@ -2,11 +2,18 @@
 
 namespace App\Support;
 
+use App\Models\Product;
 use App\Models\PurchaseReceiptItem;
 use Illuminate\Validation\ValidationException;
 
 final class PurchaseAmounts
 {
+    public static function checkDraftCost(Product $product, int $price, bool $entered): void
+    {
+        // A saved zero estimate may outlive the fractional catalog basis it came from.
+        self::checkSupplierCost($product->cost_basis_units || ($price === 0 && $product->cost !== 0.0), $entered);
+    }
+
     public static function checkSupplierCost(bool $reviewRequired, bool $entered): void
     {
         if ($reviewRequired && ! $entered) {

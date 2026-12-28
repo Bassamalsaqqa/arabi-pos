@@ -263,3 +263,29 @@ it("checks each draft line again at save and send and binds review to the saved 
   expect(await purchases.send(draft.id, saved.revision)).toMatchObject({ status: "sent", revision: 3 });
   expect(products[0].costBasis).toEqual({ amount: 4, quantity: 1000 });
 });
+
+it("never infers a free delivery from another order, a stale draft, or a zero placeholder", async () => {
+  products[0].cost = 0;
+  const input = { supplierId: "supplier", items: [{ productId: "a", quantity: 1000, unitCost: 0 }] };
+  const a = await purchases.create(input);
+  const b = await purchases.create(input);
+  const saved = await purchases.create(input);
+  await purchases.send(a.id, 1);
+  await purchases.send(b.id, 1);
+  products[0].costBasis = { amount: 4, quantity: 1000 };
+  await purchases.receive(a.id, { expectedRevision: 2, items: [row(a.items[0].id, 1000, 0.01)] });
+  expect(products[0]).toMatchObject({ cost: 0.01, stockQty: 1000, costBasis: undefined });
+  const error = { fields: { supplierCost: expect.any(Array) } };
+  const stale = row(b.items[0].id, 1000, 0);
+  await expect(async () => purchases.receive(b.id, { expectedRevision: 2, items: [stale] })).rejects.toMatchObject(error);
+  await expect(async () => purchases.send(saved.id, 1)).rejects.toMatchObject(error);
+  await expect(async () => purchases.update(saved.id, { ...input, expectedRevision: 1 })).rejects.toMatchObject(error);
+  expect(stockMovements).toHaveLength(1);
+  const free = await purchases.receive(b.id, { expectedRevision: 2, items: [{ ...stale, supplierCostEntered: true }] });
+  expect(free.receipts[0].netAmount).toBe(0);
+  expect(products[0]).toMatchObject({ cost: 0, stockQty: 2000 });
+  const other = await sent();
+  const zero = row(other.items[0].id, 1, 0);
+  await expect(async () => purchases.receive(other.id, { expectedRevision: 2, items: [zero] })).rejects.toMatchObject(error);
+  expect(stockMovements).toHaveLength(2);
+});
