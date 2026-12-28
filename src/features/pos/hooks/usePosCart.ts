@@ -3,7 +3,7 @@ import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
-import { acceptedKey, completed, completionKey, hasTender, loadDraft, pendingCheckout, pendingHold, saveDraft, type TicketDraft } from "@/services/ticketStorage";
+import { acceptedKey, completed, completionKey, draftKey, hasTender, loadDraft, pendingCheckout, pendingHold, pendingKey, saveDraft, type TicketDraft } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
   accountIssue, accountLimits, addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
@@ -44,9 +44,17 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const [draft, setDraft] = useState(initial.draft);
   const paidVersion = useRef(hasTender(initial.draft) ? initial.draft.commandId : undefined);
   const [stale, setStale] = useState(false);
-  const [storageFailed, setStorageFailed] = useState(initial.invalid);
+  const [restoreFailed, setRestoreFailed] = useState(initial.invalid);
+  const [storageFailed, setStorageFailed] = useState(restoreFailed);
   const [previous, setPrevious] = useState<TicketDraft>();
   const saved = useRef<TicketDraft>();
+  // A repaired journal can become readable on a same-tab retry, without a storage event.
+  const recoveryKey = useRef<string>();
+  useLayoutEffect(() => {
+    if (!restoreFailed) return;
+    try { recoveryKey.current = pendingCheckout(scope)?.idempotencyKey; }
+    catch { recoveryKey.current = undefined; }
+  });
   const otherPayment = useSyncExternalStore(watchTender, () => {
     try { return !canTakeTender(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope); }
     catch { return true; }
@@ -95,16 +103,17 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   }, [scope, draft.commandId]);
 
   useLayoutEffect(() => {
-    if (initial.invalid || stale || saved.current === draft) return;
+    if (restoreFailed || stale || saved.current === draft) return;
     try {
       saveDraft(scope, draft, paidVersion.current);
       saved.current = draft;
       paidVersion.current = hasTender(draft) ? draft.commandId : undefined;
       setStorageFailed(false);
     } catch { setStorageFailed(true); }
-  }, [scope, draft, payments.length, initial.invalid, stale]);
+  }, [scope, draft, payments.length, restoreFailed, stale]);
 
   const canEdit = () => {
+    if (restoreFailed) return false;
     try {
       return draft.pendingRemoval === undefined && !stale && !completed(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope) && (!paidVersion.current || canTakeTender(scope, draft.commandId));
     } catch {
@@ -126,6 +135,16 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     });
   };
   const reset = () => {
+    if (restoreFailed) {
+      // Clear is also available for unpaid tickets. Only a matching completion
+      // that left no unresolved draft can release the failed restore.
+      try {
+        if (!recoveryKey.current || localStorage.getItem(completionKey(scope)) !== recoveryKey.current
+          || localStorage.getItem(pendingKey(scope)) !== null || localStorage.getItem(acceptedKey(scope)) !== null
+          || sessionStorage.getItem(draftKey(scope)) !== null) return;
+      } catch { return; }
+      setRestoreFailed(false);
+    }
     setDraft(emptyTicket());
     setPrevious(undefined);
   };
