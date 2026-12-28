@@ -303,12 +303,11 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     lock.current = true;
     setBusy(true);
     try {
-      const execute = async () => {
+      const admit = () => {
         if (!cart) {
           if (!pending || !unposted || restricted || !stillCurrent(pending)) return;
           checked.current = "";
-          await send(pending, approvalToken, decision);
-          return;
+          return () => send(pending, approvalToken, decision);
         }
         const current = readState();
         if (current.corrupt || current.pending) {
@@ -326,9 +325,9 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
           setState(readState());
           return;
         }
-        await send(command, approvalToken, decision);
+        return () => send(command, approvalToken, decision);
       };
-      await withCheckoutLock(scope, execute);
+      await withCheckoutLock(scope, admit);
     } catch {
       setState(readState());
       toast.error(t("pos.storageFailed"));

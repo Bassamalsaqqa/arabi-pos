@@ -16,6 +16,8 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 ## Local candidate awaiting verification and release
 
+On tills without Web Locks, checkout and cash handback now require IndexedDB for cross-tab coordination. If storage fails, preserve the original tab and browser data. Restore browser storage access, reload the same ticket and check the original receipt before taking or returning any cash. Verify [the fallback cases](../e2e/tender-lock.spec.ts) against the disposable API.
+
 Release the API and POS together after the [release gates](PRODUCTION_CHECKLIST.md). The [discounted cost migration](../backend/database/migrations/2026_12_28_090000_preserve_discounted_cost_basis.php) adds nullable cost totals and quantities to products, stock movements, order items and transfer items. Historical unit costs stay intact. Verify a matching backup and restore before cutover. The migration refuses rollback once exact costs exist. Preserve subsequent transactions and reconcile them before any downgrade.
 
 Changing an existing product’s cost requires [the reviewed cost](API_CONTRACT.md#other-writes). Older tabs can still save unrelated edits and echo an unchanged cost. Reload the POS before replacing or clearing a cost.
