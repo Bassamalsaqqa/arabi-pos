@@ -124,11 +124,37 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
   const { stats } = await prepare(request, page);
   const cash = page.locator("#cash-received");
   await cash.focus();
+  await expect(cash).toBeFocused();
+  const keys = await page.evaluateHandle(() => {
+    const events: { time: number; cash: boolean }[] = [];
+    window.addEventListener("keydown", e => events.push({ time: e.timeStamp, cash: e.target === document.querySelector("#cash-received") }), true);
+    return events;
+  });
   await page.keyboard.type("007");
   await page.keyboard.press("Enter");
+  const timing = await keys.evaluate(events => events.map(({ time, cash }, i) => ({ cash, gap: i && time - events[i - 1].time })));
+  await test.info().attach("007 key intervals", { body: JSON.stringify(timing), contentType: "application/json" });
+  expect(timing.map(event => event.cash)).toEqual([true, true, true, true]);
+  const saved = () => page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find(name => name.endsWith(".counter.draft"))!;
+    const draft = JSON.parse(sessionStorage.getItem(key)!);
+    return {
+      cash: draft.cashText, previous: draft.priorCashText, payments: draft.payments,
+      quantities: draft.lines.map((line: { quantity: number }) => line.quantity),
+      journal: Object.keys(localStorage).some(k => k.endsWith(".accepted") || k.endsWith(".pending") || k.includes(".cash-return.")),
+    };
+  });
+  const empty = { cash: "", previous: undefined, payments: [], quantities: [1], journal: false };
+  expect(await saved(), JSON.stringify(timing)).toEqual(empty);
   await expect(cash).toHaveValue("");
   await expect(page.locator(".pos-action-primary")).toBeDisabled();
   await expect(page.getByText("Scan in product search. No payment was recorded.")).toBeVisible();
+  await page.reload();
+  await expect(cash).toBeEnabled();
+  await expect(cash).toHaveValue("");
+  await expect(page.locator(".pos-action-primary")).toBeDisabled();
+  expect(await saved()).toEqual(empty);
+  await cash.focus();
 
   await page.keyboard.type("07");
   await page.keyboard.press("Tab");
@@ -146,6 +172,11 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
   await page.keyboard.type("10");
   await page.keyboard.press("Tab");
   await expect(page.locator(".till-products [data-barcode]")).toHaveValue("10");
+  const tender = await saved();
+  expect(tender).toEqual({ ...empty, cash: "10.00", journal: true });
+  await page.reload();
+  await expect(cash).toBeEnabled();
+  expect(await saved()).toEqual(tender);
   await expect(cash).toHaveValue("10.00");
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 });
@@ -171,6 +202,12 @@ for (const locale of ["ar", "en"] as const) {
 
     await expect(warning).toBeVisible();
     await expect(warning).toBeInViewport({ ratio: 1 });
+    const actions = page.locator(".till-actions > button");
+    await expect(actions).toHaveCount(4);
+    expect(await actions.evaluateAll(buttons => buttons.every(button => {
+      const { width, height } = button.getBoundingClientRect();
+      return width >= 44 && height >= (button.matches(".pos-action-primary") ? 48 : 44);
+    }))).toBe(true);
     // A retrying click could wait out the warning. Hit-test while the pointer is still over Note.
     expect(await note.evaluate(button => {
       const box = button.getBoundingClientRect();

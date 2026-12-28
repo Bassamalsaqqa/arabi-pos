@@ -63,6 +63,8 @@
 .till-ticket:has(> [data-scan-feedback]:not(:empty)) {
   grid-template-rows: auto minmax(44px, 1fr) auto auto;
 }
+/* Stay inside the scrollport when its fractional width rounds down in WebKit. */
+.till-ticket > [data-scan-feedback] > [role=alert] { margin-inline: 1px; }
 .till-head {
   min-width: 0;
   display: flex;
