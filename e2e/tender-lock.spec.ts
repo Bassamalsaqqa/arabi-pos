@@ -158,7 +158,8 @@ async function withholdCheckoutReply(page: Page) {
     window.fetch = async (...args) => {
       const request = new Request(...args);
       if (request.method !== "POST" || new URL(request.url).pathname !== "/api/v1/orders") return send(...args);
-      await Promise.allSettled([send(...args)]);
+      // Read the entire network response for Playwright, but never deliver it to the till.
+      await Promise.allSettled([send(...args).then(response => response.arrayBuffer())]);
       return new Promise<Response>(() => {});
     };
   });

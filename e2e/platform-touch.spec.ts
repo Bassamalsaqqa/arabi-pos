@@ -8,14 +8,14 @@ test.use({ hasTouch: true });
 for (const locale of ["ar", "en"] as const) {
   test(`one action resets search and billing filters on a narrow screen · ${locale}`, async ({ page, request }) => {
     await page.setViewportSize({ width: 320, height: 720 });
-    await platform(page, request, "/subscriptions?plan=plan-pro&view=active", locale);
+    await platform(page, request, "/subscriptions?plan=plan_pro&view=active", locale);
     for (const subscriptions of [true, false]) {
       if (!subscriptions) await page.goto("/admin/invoices?status=paid");
       const main = page.getByRole("main");
       const search = main.getByRole("searchbox");
       const filters = main.getByRole("combobox");
       await expect(filters.last()).toHaveValue(subscriptions ? "active" : "paid");
-      if (subscriptions) await expect(filters.first()).toHaveValue("plan-pro");
+      if (subscriptions) await expect(filters.first()).toHaveValue("plan_pro");
       await search.fill("missing-" + crypto.randomUUID());
       const clear = main.getByRole("button", { name: locale === "ar" ? "مسح الفلاتر" : "Clear filters" });
       await expect(clear).toBeVisible();
