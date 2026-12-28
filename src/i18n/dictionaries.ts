@@ -1169,7 +1169,7 @@ const ar = {
   "pos.reprint": "إعادة طباعة الإيصال",
   "pos.viewOrders": "كل الطلبات",
   "pos.searchPlaceholder": "امسح الباركود أو ابحث عن منتج",
-  "pos.searchHint": "بحث أو مسح باركود",
+  "pos.searchHint": "بحث أو باركود",
   "pos.scan.open": "فتح ماسح الباركود",
   "pos.scan.title": "مسح الباركود",
   "pos.scan.hint": "استخدم قارئ الباركود أو أدخل الرمز يدوياً.",

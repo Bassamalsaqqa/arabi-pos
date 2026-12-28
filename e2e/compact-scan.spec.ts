@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { ensureReadableThemeText, themeContrastRatio } from "../src/utils/theme";
+import { expectSearchHint } from "./search-hint";
 import { prepare } from "./till";
 
 for (const locale of ["ar", "en"] as const) {
@@ -16,6 +17,9 @@ for (const locale of ["ar", "en"] as const) {
       await page.setViewportSize({ width, height: 390 });
       await page.keyboard.press("F2");
       await expect(search).toBeFocused();
+      await expect(toolbar.locator(".lucide-search")).toBeVisible();
+      await expect(scan).toBeVisible();
+      await expectSearchHint(search, locale === "ar" ? "امسح الباركود أو ابحث عن منتج" : "Scan or search products");
       await search.fill(product.barcode);
       await expect(search).toHaveValue(product.barcode);
       await expect(clear).toBeVisible();
