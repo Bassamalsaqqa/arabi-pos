@@ -384,7 +384,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseHas('products', ['id' => $product->id, 'cost' => 0.33, 'cost_basis_cents' => 100, 'cost_basis_units' => 3000]);
 
         $receive = $this->branchPost("$path/receipts", $receiver, 'second', [
-            'expectedRevision' => 3, 'discountAmount' => 5.99, 'items' => [['acceptedQuantity' => 9] + $line],
+            'expectedRevision' => 3, 'discountAmount' => 5.99, 'items' => [['acceptedQuantity' => 9, 'supplierCostEntered' => true] + $line],
         ]);
         $url = "/api/v1/products/{$product->id}";
         $edit = ['price' => 9, 'cost' => 2.50];
