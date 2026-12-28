@@ -219,6 +219,9 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           </>}
         </div>
         {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
+        {cashReturn.retryRead && <Button variant="outline" className="min-h-11" onClick={cashReturn.retryRead}>
+          {t("common.retry")}
+        </Button>}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
         {((hasCash && cart.remainingDue > 0) || !!cart.cashText || !!cart.priorCashText || !!cart.failedCash || checkEntry) && <>
           <div className="till-cash">

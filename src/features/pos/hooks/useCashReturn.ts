@@ -30,23 +30,31 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
       const saved = localStorage.getItem(key);
       if (saved === null) return "clear";
       // Two-field journals predate claim IDs. They still require confirmation.
-      const record: unknown = JSON.parse(saved);
+      let record: unknown;
+      try { record = JSON.parse(saved); } catch { return "failed"; }
       if (!Array.isArray(record) || record[0] !== deviceId() || record[1] !== cashText) return "failed";
       if (record.length !== 2 && (record.length !== 3 || typeof record[2] !== "string" || !record[2].trim())) return "failed";
       // Subscribe to the whole claim. Two storage events can coalesce into one read.
       return saved;
-    } catch { return "failed"; }
+    } catch { return "unreadable"; }
   };
   const status = useSyncExternalStore(subscribe, read);
-  const claim = status === "clear" || status === "failed" ? undefined : status;
+  const retry = cart.failedCash;
   const deciding = useRef(false);
+  const [saving, setSaving] = useState<{ key: string; claim: string }>();
+  const inFlight = saving?.key === key ? saving.claim : undefined;
+  // Keep the same dialog reachable across read errors. This remembered claim
+  // identifies the decision only. save() checks the live marker under the lock.
+  const claim = status === "unreadable" ? retry?.claim ?? inFlight
+    : status === "clear" || status === "failed" ? undefined : status;
   const [failure, setFailure] = useState<string>();
   const { ownsOffer, awaitingOwner, withOffer, show, probeFailed, retryProbe } = useCashOffer(key, claim);
-  const failed = status === "failed" || failure === key || probeFailed;
+  const invalid = status === "failed" || failure === key || probeFailed;
+  const failed = invalid || status === "unreadable";
 
   // The amount panel itself instructs a handback, before the dialog opens.
   useLayoutEffect(() => {
-    if (!required || status !== "clear" || failed) return;
+    if (!required || status !== "clear" || failed || inFlight) return;
     let active = true;
     void withOffer(cashText, publish => withCheckoutLock(scope, () => {
       if (!active || localStorage.getItem(pendingKey(scope)) !== null) return;
@@ -59,25 +67,28 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
       publish();
     })).catch(() => { if (active) setFailure(key); });
     return () => { active = false; };
-  }, [cashText, commandId, failed, key, required, scope, status, withOffer]);
+  }, [cashText, commandId, failed, inFlight, key, required, scope, status, withOffer]);
 
   const pending = claim !== undefined;
-  const retry = cart.failedCash;
   const claimChanged = !!retry && status !== "failed" && retry.claim !== claim;
   const failedCorrection = !claimChanged && !paidCash && retry && retry.kind !== "entry" ? retry.cashText : undefined;
-  const canRetry = !!retry && !unavailable && !awaitingOwner && !failed && !cart.stale && !cart.otherPayment && retry.claim === claim;
-  const canCorrectEntry = !paidCash && !failed && !pending && (failedCorrection !== undefined
-    ? canRetry : !waiting && (!!priorCashText || (!!cashText && needsCorrection)));
-  const action = claimChanged ? "wait"
+  // A customer or catalogue refresh cannot undo cash already handed back.
+  // Only the matching local acknowledgement can proceed during verification.
+  const returned = paidCash && retry?.kind === "return" && retry.cashText === "";
+  const canRetry = !!retry && (!unavailable || returned) && !inFlight && !awaitingOwner && !invalid
+    && !cart.stale && !cart.otherPayment && retry.claim === claim;
+  const canCorrectEntry = !paidCash && !pending && (failedCorrection !== undefined
+    ? canRetry : !failed && !waiting && (!!priorCashText || (!!cashText && needsCorrection)));
+  const action = claimChanged || (inFlight && inFlight !== claim) ? "wait"
     : !paidCash && !pending && !failed ? "normal"
     : cart.stale || cart.otherPayment ? "wait"
     : pending && !paidCash ? "check"
-    : pending && (!ownsOffer || !!retry) ? "confirm"
+    : pending && (!ownsOffer || !!retry || !!inFlight) ? "confirm"
     : waiting || failed || (required && !pending) ? "wait"
     : required ? "return"
     : pending ? "confirm" : "normal";
 
-  const canDecide = !awaitingOwner && (action === "check" || action === "confirm") && (!retry || canRetry);
+  const canDecide = !inFlight && !awaitingOwner && (action === "check" || action === "confirm") && (!retry || canRetry);
   const canKeep = canDecide && paidCash && !unavailable && (!retry || retry.kind === "held");
   const canReturn = canDecide && (!retry || retry.kind === "return");
   const decide = async (choice: "held" | "clear", correctedAmount = "") => {
@@ -85,6 +96,7 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
     const decision = cart.prepareCashReturn(claim, choice, correctedAmount);
     if (!decision) return;
     deciding.current = true;
+    setSaving({ key, claim });
     try {
       const admit = (publish?: () => void) => withCheckoutLock(scope, () => {
         if (!decision.save()) return;
@@ -101,10 +113,16 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
       if (choice === "held" && needsCorrection) await withOffer(cashText, admit);
       else await admit();
     } catch { decision.fail(); }
-    finally { deciding.current = false; }
+    finally {
+      deciding.current = false;
+      setSaving(undefined);
+    }
   };
+  const blocked = required || pending || failed || !!retry || !!inFlight;
   return {
-    action, claim, claimChanged, canCorrectEntry, failedCorrection, canRetry, disabledMethod, failed, blocked: required || pending || failed || !!retry,
+    action, claim, claimChanged, canCorrectEntry, failedCorrection, canRetry, disabledMethod, failed, blocked,
+    retryRead: status === "unreadable" && !retry && !inFlight
+      ? () => { window.dispatchEvent(new Event("pos:payment-access")); } : undefined,
     retryEntry: () => {
       if (canRetry) cart.retryCashEdit();
     },
@@ -113,9 +131,9 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
       if (action === "check") void decide("clear", amount);
       else if (canCorrectEntry) cart.resolveCash(amount);
     },
-    show, awaitingOwner, probeFailed, retryProbe, canEnter: !retry && !failed && !required && status === "clear",
+    show, awaitingOwner, probeFailed, retryProbe, canEnter: !blocked,
     decide, canKeep, canReturn,
     // Recheck before an edit or submit, even before a peer's storage event arrives.
-    canProceed: () => !retry && !failed && !required && read() === "clear",
+    canProceed: () => !blocked && read() === "clear",
   };
 }

@@ -10,7 +10,7 @@ The API and menu remain on `v2026.12.21` (`14c579d`), with **56 migrations appli
 
 ## Protect an interrupted shift
 
-If the cash return dialog cannot check whether another tab is still handling the money, restore browser storage and choose **حاول مرة أخرى / Try again**. This checks the other tab again without returning money. If saving **أعدتُ النقد / Cash returned** failed, keep this tab open and select the same response again. Do not hand the customer cash again.
+If the cash return dialog cannot check whether another tab is still handling the money, restore browser storage and choose **حاول مرة أخرى / Try again**. This checks the other tab again without returning money. If saving **أعدتُ النقد / Cash returned** failed, keep this tab open and select the same response again once storage is available. You can save this response even if customer verification failed. Do not hand the customer cash again. Retry customer verification after the dialog closes.
 
 Keep the original tab, device and browser storage. Match the ticket, receipt, drawer and terminal. After renewal, retry only the original sale or collection with its saved key, even with supervisor approval. Never take or return money twice. Release a hold only after proving it is unpaid.
 

@@ -834,6 +834,40 @@ it("does not invalidate the committed return if obsolete marker removal fails", 
   expect(openHandback().result.current.action).toBe("normal");
 });
 
+it("keeps a paid owner and peer neutral during delayed admission after customer revalidation", async () => {
+  saveDraft(counter, draft);
+  let needsReturn = true;
+  const owner = openHandback(() => needsReturn);
+  await waitFor(() => expect(owner.result.current.action).toBe("return"));
+  const peer = openHandback();
+  const original = owner.result.current.claim;
+  needsReturn = false;
+  owner.rerender();
+  expect(owner.result.current.action).toBe("confirm");
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const request = vi.fn((_name: string, enter: () => Promise<void>) => gate.then(enter));
+  vi.stubGlobal("navigator", { locks: { request } });
+  let decision!: Promise<void>;
+  act(() => { decision = owner.result.current.decide("clear"); });
+  expect(request).toHaveBeenCalledTimes(1);
+  needsReturn = true;
+  owner.rerender();
+  expect.soft(owner.result.current.action).toBe("confirm");
+  expect.soft(owner.result.current.canReturn).toBe(false);
+  expect.soft(owner.result.current.canKeep).toBe(false);
+  expect(peer.result.current.awaitingOwner).toBe(true);
+  await act(async () => { await peer.result.current.decide("held"); });
+  expect(peer.result.current.claim).toBe(original);
+  expect(loadDraft(counter)?.cashText).toBe("10");
+  await act(async () => { release(); await decision; });
+  expect(loadDraft(counter)?.cashText).toBe("");
+  expect(owner.result.current.action).toBe("normal");
+  expect(peer.result.current.action).not.toBe("return");
+  expect(localStorage.getItem(cashReturnKey(counter, draft.commandId))).toBeNull();
+});
+
 it("keeps the owner confirmation usable after revalidation and a failed return", async () => {
   saveDraft(counter, draft);
   let needsReturn = true;
@@ -1022,6 +1056,35 @@ it.each(["held", "clear"] as const)("rejects a stale legacy confirmation (%s) af
   await act(async () => { await recovered.result.current.decide("clear"); });
   expect(localStorage.getItem(key)).toBeNull();
   expect(loadDraft(counter)?.cashText).toBe("");
+});
+
+it("checks a remembered return against the live claim when marker reads recover", async () => {
+  saveDraft(counter, draft);
+  const key = cashReturnKey(counter, draft.commandId);
+  const owner = openHandback();
+  await waitFor(() => expect(owner.result.current.action).toBe("return"));
+  act(() => owner.result.current.show());
+  const original = owner.result.current.claim;
+  const get = Storage.prototype.getItem;
+  const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, name) {
+    if (name === key) throw new Error("blocked");
+    return get.call(this, name);
+  });
+  try {
+    await act(async () => { await owner.result.current.decide("clear"); });
+    expect(owner.result.current.failed).toBe(true);
+    expect(owner.result.current.claim).toBe(original);
+    expect(owner.result.current.canReturn).toBe(true);
+    expect(owner.result.current.canKeep).toBe(false);
+  } finally { blocked.mockRestore(); }
+  // No focus, storage or access event before the cashier presses the same button.
+  const replacement = JSON.stringify([deviceId(), draft.cashText, "peer"]);
+  localStorage.setItem(key, replacement);
+  await act(async () => { await owner.result.current.decide("clear"); });
+  expect(owner.result.current.claimChanged).toBe(true);
+  expect(owner.result.current.canRetry).toBe(false);
+  expect(localStorage.getItem(key)).toBe(replacement);
+  expect(loadDraft(counter)?.cashText).toBe("10");
 });
 
 it("will not retry a failed handback against a new claim for the same ticket and amount", async () => {
