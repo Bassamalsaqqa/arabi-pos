@@ -44,6 +44,10 @@ Log each locale privately with build, role, browser/OS, device, viewport, periph
 
 ## Automated evidence only
 
+Local checks through `60c24ef` passed 685 distinct real-API browser cases in 18 isolated groups (634 Chromium and 51 WebKit). The 475 original cases include two renamed Arabic and English measured-sale tests that now verify entry and partial returns in grams. The remaining 210 are additions. Each passing group ran with one worker and zero retries. Earlier failed attempts and traces were retained. The five groups rerun on `60c24ef` covered 213 cases.
+
+Supplemental browser input checks in both languages preserved ₪10 received and ₪7 change after scanning into the cash field. The warning stayed visible, Note remained reachable and F2 returned focus to search. When a pause left two plausible cash amounts, checkout required an explicit choice. Eight deliberate reviewed sales each produced one order, one stock movement and one drawer entry. Physical scanner and printer checks remain open.
+
 All 475 real-API browser cases passed on `84b64f1` without retries. Coverage includes a rejected ₪3 sale after ₪10 received, reopening a cash return, splitting a ₪20 return between ₪8 cash and ₪12 debt, interrupted checkouts, admin deadlines and menu revalidation.
 
 Browser checks cannot certify print output, assistive technology or operator success.
