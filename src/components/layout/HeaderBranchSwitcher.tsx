@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
 import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 
@@ -26,17 +27,15 @@ export function HeaderBranchSwitcher() {
     ? (locale === "ar" && selectedStore.nameAr ? selectedStore.nameAr : selectedStore.name)
     : t("branch.select");
 
-  // Single-branch tenants: render a plain compact chip (no menu).
+  const identity = <>
+    <Building2 aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+    <bdi className="max-w-40 truncate font-semibold">{branchName}</bdi>
+  </>;
+
   if (stores.length <= 1) {
     return (
-      <div
-        className="inline-flex items-center gap-2 h-11 ps-1.5 pe-3 rounded-full border border-border bg-muted/40 text-foreground text-xs min-w-0"
-        title={`${tenantName} · ${branchName}`}
-      >
-        <span className="h-6 w-6 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
-          <Building2 className="h-3.5 w-3.5" />
-        </span>
-        <span className="font-semibold truncate max-w-[160px]">{branchName}</span>
+      <div className="inline-flex h-11 min-w-0 items-center gap-2 px-2" title={`${tenantName} · ${branchName}`}>
+        {identity}
       </div>
     );
   }
@@ -58,36 +57,26 @@ export function HeaderBranchSwitcher() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          title={t("branch.switch")} disabled={switching}
-          className="inline-flex items-center gap-2 h-11 ps-1.5 pe-2 rounded-full border border-border bg-muted/40 text-foreground hover:bg-muted hover:text-foreground transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="h-6 w-6 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
-            <Building2 className="h-3.5 w-3.5" />
-          </span>
-          <span className="text-xs font-semibold truncate max-w-[160px]">{branchName}</span>
-          <ChevronsUpDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-        </button>
+        <Button type="button" variant="ghost" className="min-w-0 px-2" disabled={switching}
+          title={t("branch.switch")} aria-label={`${branchName} · ${t("branch.switch")}`}>
+          {identity}
+          <ChevronsUpDown aria-hidden className="text-muted-foreground" />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuLabel className="flex items-center gap-2">
-          <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
-          <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground truncate">{tenantName}</div>
-            <div className="text-sm font-semibold truncate">{t("branch.switch")}</div>
-          </div>
+        <DropdownMenuLabel className="grid grid-cols-1 gap-1 [overflow-wrap:anywhere]">
+          <span className="text-base">{t("branch.switch")}</span>
+          <bdi className="font-normal text-muted-foreground">{tenantName}</bdi>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {stores.map((s) => {
           const name = locale === "ar" && s.nameAr ? s.nameAr : s.name;
           const active = s.id === selectedStore?.id;
           return (
-            <DropdownMenuItem key={s.id} onClick={() => handlePick(s.id)} className="relative ps-8 pe-2">
-              <span className="absolute start-2 top-1/2 -translate-y-1/2 flex h-4 w-4 items-center justify-center">
-                {active && <Check className="h-4 w-4 text-primary" />}
-              </span>
-              <span className="flex-1 truncate text-start">{name}</span>
+            <DropdownMenuItem key={s.id} onClick={() => handlePick(s.id)} aria-current={active || undefined}
+              className="ps-8 pe-2 aria-[current=true]:font-bold">
+              {active && <Check aria-hidden className="absolute start-2 size-4" />}
+              <bdi className="min-w-0">{name}</bdi>
             </DropdownMenuItem>
           );
         })}

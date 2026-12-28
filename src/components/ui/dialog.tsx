@@ -43,7 +43,7 @@ const DialogContent = React.forwardRef<
       ref={ref}
       aria-describedby={undefined}
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-[calc(100%-1rem)] max-w-lg max-h-[calc(100dvh-1rem)] min-w-0 grid-cols-1 overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 border border-border/70 bg-card text-card-foreground p-4 sm:p-6 shadow-[var(--shadow-lg)] origin-center rounded-2xl",
+        "fixed left-[50%] top-[50%] z-50 grid w-[calc(100%-1rem)] max-w-lg max-h-[calc(100dvh-1rem)] min-w-0 grid-cols-1 overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 border border-border/70 bg-card text-card-foreground p-4 sm:p-6 rounded-xl",
         className,
       )}
       {...props}
@@ -51,7 +51,7 @@ const DialogContent = React.forwardRef<
       {children}
       <DialogPrimitive.Close
         data-popup-close=""
-        className="absolute end-1 top-1 inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground opacity-80 ring-offset-background transition-[opacity,background-color,color] hover:opacity-100 hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none"
+        className="absolute end-1 top-1 inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none"
       >
         <X className="size-5" />
         <CloseLabel />
@@ -84,7 +84,7 @@ const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn("text-lg font-semibold leading-none tracking-tight", className)}
+    className={cn("text-lg font-semibold leading-snug", className)}
     {...props}
   />
 ));

@@ -5,25 +5,23 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium ring-offset-background transition-[background,box-shadow,transform,color,border-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex max-w-full items-center justify-center gap-2 rounded-md text-base font-semibold transition-colors disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "bg-primary text-primary-foreground shadow-[var(--shadow-xs)] hover:ring-2 hover:ring-primary/25 hover:shadow-[var(--shadow-sm)]",
-        destructive:
-          "bg-destructive text-destructive-foreground shadow-[var(--shadow-xs)] hover:ring-2 hover:ring-destructive/25 hover:shadow-[var(--shadow-sm)]",
-        outline:
-          "border border-input bg-background hover:bg-accent/10 hover:text-foreground hover:border-[hsl(var(--border-strong))]",
+        default: "bg-primary text-primary-foreground hover:shadow-sm active:shadow-none",
+        destructive: "bg-destructive text-destructive-foreground hover:shadow-sm active:shadow-none",
+        outline: "border border-input bg-card text-card-foreground hover:border-muted-foreground hover:bg-muted",
         secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost: "hover:bg-muted hover:text-foreground",
+        choice: "font-medium hover:text-primary aria-pressed:bg-card aria-pressed:font-bold aria-pressed:text-primary",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
         default: "min-h-11 px-4 py-2",
-        sm: "min-h-11 rounded-md px-3",
-        lg: "min-h-12 rounded-lg px-6",
-        icon: "h-11 w-11",
+        sm: "min-h-11 px-3 py-1.5 text-sm",
+        lg: "min-h-12 px-6 py-2",
+        icon: "size-11 shrink-0",
       },
     },
     defaultVariants: {

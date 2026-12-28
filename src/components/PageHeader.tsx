@@ -8,25 +8,25 @@ interface PageHeaderProps {
   divider?: boolean;
 }
 
-export function PageHeader({ title, subtitle, actions, divider = true }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, actions, divider = false }: PageHeaderProps) {
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 mb-5",
+        "page-heading mb-4 flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3 sm:mb-6",
         divider && "pb-4 border-b border-border/70",
       )}
     >
-      <div className="min-w-0">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{title}</h1>
-        {subtitle ? <p className="text-sm text-muted-foreground mt-1">{subtitle}</p> : null}
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <h1 className="text-2xl font-bold leading-snug sm:text-[1.75rem]">{title}</h1>
+        {subtitle ? <p className="mt-1 max-w-prose text-base text-muted-foreground">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }
 
-export function PageContainer({ children }: { children: ReactNode }) {
-  return <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full min-w-0">{children}</div>;
+export function PageContainer({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("mx-auto w-full min-w-0 max-w-[1600px] p-4 sm:p-6 lg:p-8", className)}>{children}</div>;
 }
 
 interface StatTileProps {
@@ -52,8 +52,8 @@ export function StatTile({ label, value, hint, icon, tone = "default" }: StatTil
         <div className="text-sm text-muted-foreground font-medium">{label}</div>
         {icon ? <div className={`h-9 w-9 rounded-xl flex items-center justify-center ${toneCls[tone]}`}>{icon}</div> : null}
       </div>
-      <div className="text-2xl sm:text-3xl font-bold num">{value}</div>
-      {hint ? <div className="text-xs text-muted-foreground">{hint}</div> : null}
+      <div className="num text-2xl font-bold [overflow-wrap:anywhere] sm:text-3xl">{value}</div>
+      {hint ? <div className="text-sm text-muted-foreground">{hint}</div> : null}
     </div>
   );
 }
@@ -70,22 +70,18 @@ export function EmptyState({
   icon?: ReactNode;
 }) {
   return (
-    <div className="surface-panel px-4 py-8 text-center sm:p-10">
-      {icon ? (
-        <div className="mx-auto h-12 w-12 rounded-2xl surface-soft flex items-center justify-center mb-3 text-muted-foreground">
-          {icon}
-        </div>
-      ) : null}
-      <div className="text-base font-semibold">{title}</div>
-      {hint ? <div className="text-sm text-muted-foreground mt-1">{hint}</div> : null}
-      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
+    <div className="grid min-w-0 grid-cols-1 justify-items-center gap-2 px-4 py-8 text-center [overflow-wrap:anywhere] sm:py-10">
+      {icon ? <div aria-hidden className="text-muted-foreground">{icon}</div> : null}
+      <div className="text-lg font-semibold">{title}</div>
+      {hint ? <div className="max-w-prose text-muted-foreground">{hint}</div> : null}
+      {action ? <div className="mt-2 flex max-w-full flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
   );
 }
 
 export function FilterBar({ children, label }: { children: ReactNode; label?: string }) {
   return (
-    <div className="surface-panel p-3 mb-4 flex flex-col lg:flex-row gap-2 lg:items-center">
+    <div className="mb-4 flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
       {label ? <span className="section-label hidden lg:inline-flex me-2">{label}</span> : null}
       {children}
     </div>

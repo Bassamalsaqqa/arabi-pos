@@ -12,7 +12,7 @@ export interface SummaryValue {
 
 export function AccountSummary({ items, className }: { items: SummaryValue[]; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap gap-px overflow-hidden rounded-2xl border bg-border [container-type:inline-size]", className)}>
+    <div className={cn("flex flex-wrap gap-px overflow-hidden rounded-xl border bg-border [container-type:inline-size]", className)}>
       {items.map(item => {
         const layout = cn(
           "flex min-w-0 grow basis-full flex-wrap items-baseline sm:basis-56 gap-x-3 gap-y-0.5 px-3 py-2.5 text-start [overflow-wrap:anywhere] sm:flex-col sm:flex-nowrap sm:items-stretch sm:gap-1.5 sm:p-4",
