@@ -114,7 +114,7 @@ for (const locale of ["ar", "en"] as const) {
   });
 }
 
-async function duplicateBeforeCard(page: Page, request: APIRequestContext) {
+async function duplicateBasket(page: Page, request: APIRequestContext) {
   const { create, open, headers, drawer } = await prepare(page, request);
   const product = await create("Sesame", { price: 7 });
   await open("/pos");
@@ -133,6 +133,21 @@ async function duplicateBeforeCard(page: Page, request: APIRequestContext) {
   expect(original).toBeTruthy();
   expect(await draft(duplicate)).toBe(original);
 
+  const audit = async (orderIds: string[], expectedCash: number) => {
+    const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
+    expect.soft((await stats.json()).data).toMatchObject({ orders: orderIds.length, totalSales: 7 * orderIds.length, expectedCash });
+    const history = await request.get(base + "/products/" + product.id + "/stock-movements", { headers });
+    const movements: StockMovement[] = (await history.json()).data;
+    expect(movements.filter(m => m.reason === "sale").reverse()).toMatchObject(orderIds.map((referenceId, index) => ({
+      referenceId, delta: -1, balanceAfter: 2 - index,
+    })));
+  };
+  return { duplicate, original, headers, audit };
+}
+
+async function duplicateBeforeCard(page: Page, request: APIRequestContext) {
+  const basket = await duplicateBasket(page, request);
+  const { duplicate, original } = basket;
   await page.getByRole("button", { name: "Other methods" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Card", exact: true }).click();
@@ -145,7 +160,7 @@ async function duplicateBeforeCard(page: Page, request: APIRequestContext) {
   });
   const card = { method: "card", amount: 2, terminalReference: "CARD-TWO" };
   expect(await journal()).toMatchObject({ commandId: original, payments: [card] });
-  return { duplicate, original, journal, card, headers, drawer, product };
+  return { ...basket, journal, card };
 }
 
 test("a duplicate of the unpaid ticket restores the later card payment before accepting the balance", async ({ page, request }) => {
@@ -163,7 +178,7 @@ test("a duplicate of the unpaid ticket restores the later card payment before ac
 });
 
 test("a duplicate cannot sell the original basket again after recording a card changes the command", async ({ page, request }) => {
-  const { duplicate, original, journal, card, headers, drawer, product } = await duplicateBeforeCard(page, request);
+  const { duplicate, original, journal, card, audit } = await duplicateBeforeCard(page, request);
   await page.getByRole("button", { name: /Record payment/ }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   const applied = (await journal()).commandId;
@@ -188,15 +203,6 @@ test("a duplicate cannot sell the original basket again after recording a card c
       expect.soft((await response).ok()).toBeFalsy();
     }
   }
-  const audit = async (orderIds: string[], expectedCash: number) => {
-    const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
-    expect.soft((await stats.json()).data).toMatchObject({ orders: orderIds.length, totalSales: 7 * orderIds.length, expectedCash });
-    const history = await request.get(base + "/products/" + product.id + "/stock-movements", { headers });
-    const movements: StockMovement[] = (await history.json()).data;
-    expect(movements.filter(m => m.reason === "sale").reverse()).toMatchObject(orderIds.map((referenceId, index) => ({
-      referenceId, delta: -1, balanceAfter: 2 - index,
-    })));
-  };
   await audit([order.id], 5);
   await expect(lines).toHaveCount(0);
   await duplicate.reload();
@@ -212,6 +218,97 @@ test("a duplicate cannot sell the original basket again after recording a card c
   expect(next).toMatchObject({ total: 7, payments: [{ method: "cash", amount: 7 }] });
   await expect(duplicate.locator("[data-receipt]")).toContainText("7.00");
   await audit([order.id, next.id], 12);
+});
+
+test("an older duplicate recovers a lost hold only through the saved ticket", async ({ page, request }) => {
+  const { duplicate, headers, audit } = await duplicateBasket(page, request);
+  await page.getByRole("button", { name: /note/i }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("textarea").fill("Counter pickup");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  const keys = new Set<string>();
+  await page.route("**/api/v1/held-orders", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    keys.add(route.request().headers()["idempotency-key"]);
+    expect((await route.fetch()).status()).toBe(201);
+    return route.abort("failed");
+  });
+  await page.getByRole("button", { name: "Hold", exact: true }).click();
+  await expect(dialog).toContainText("Confirm held ticket");
+  await page.close();
+  const retry = duplicate.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/held-orders"));
+  await duplicate.goto("/pos");
+  const replay = await retry;
+  expect(replay.ok()).toBeTruthy();
+  expect(keys.has(replay.request().headers()["idempotency-key"])).toBe(true);
+  const heldId = (await replay.json()).data.id;
+  const resume = duplicate.getByRole("button", { name: /Resume.*1/ });
+  await expect(resume).toBeEnabled();
+  await duplicate.reload();
+  await expect(resume).toBeEnabled();
+  await expect(duplicate.locator(".till-lines article")).toHaveCount(0);
+  await audit([], 0);
+  await resume.click();
+  await duplicate.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
+  await expect(duplicate.getByTestId("ticket-lines")).toContainText("Counter pickup");
+  const issued = duplicate.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/orders"));
+  const { data: sale } = await takeCash(duplicate, 7);
+  expect((await issued).postDataJSON().heldOrderId).toBe(heldId);
+  await audit([sale.id], 7);
+  const active = await request.get(base + "/held-orders", { headers });
+  expect((await active.json()).data).toEqual([]);
+});
+
+async function restoreLegacySplit(page: Page, request: APIRequestContext) {
+  const basket = await duplicateBeforeCard(page, request);
+  await page.getByRole("button", { name: /Record payment/ }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  expect(await basket.journal()).toMatchObject({ previousCommandId: basket.original, payments: [basket.card] });
+  await page.goto("about:blank");
+  // Reproduce the two records written before ticketId existed. Keep the original commands and tender.
+  await basket.duplicate.evaluate(() => {
+    for (const [store, suffix] of [[sessionStorage, ".draft"], [localStorage, ".accepted"]] as const) {
+      const key = Object.keys(store).find(k => k.endsWith(".counter" + suffix))!;
+      const record = JSON.parse(store.getItem(key)!);
+      localStorage.removeItem(key.slice(0, -suffix.length) + ".open." + record.ticketId);
+      delete record.ticketId;
+      store.setItem(key, JSON.stringify(record));
+    }
+  });
+  await page.goto("/pos");
+  await expect(page.getByTestId("ticket-lines")).toContainText("2.00");
+  await expect(page.locator(".till-amounts > div > bdi").first()).toContainText("5.00");
+  return basket;
+}
+
+test("upgrading a split payment retires its inherited unpaid predecessor", async ({ page, request }) => {
+  const { duplicate, card, audit } = await restoreLegacySplit(page, request);
+  const { data: order } = await takeCash(page, 5);
+  expect(order).toMatchObject({ total: 7, payments: [card, { method: "cash", amount: 5 }] });
+  await expect(page.locator("[data-receipt]")).toContainText("CARD-TWO");
+  await duplicate.goto("/pos");
+  await expect(duplicate.getByRole("button", { name: /^Sesame/ })).toBeVisible();
+  await expect(duplicate.locator(".till-lines article")).toHaveCount(0);
+  await audit([order.id], 5);
+});
+
+test("restoring a legacy card keeps the terminal lock through reversal", async ({ page, request }) => {
+  const { audit } = await restoreLegacySplit(page, request);
+  await page.getByRole("button", { name: "Other methods" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Remove.*Card/ }).click();
+  const warning = page.getByRole("alertdialog");
+  await expect(warning).toContainText("CARD-TWO");
+  await warning.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(warning).toBeHidden();
+  await expect(dialog.getByRole("button", { name: /Remove.*Card/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
+  await page.reload();
+  await expect(page.locator(".till-amounts")).toContainText("7.00");
+  await audit([], 0);
+  const { data: order } = await takeCash(page, 7);
+  expect(order.payments).toMatchObject([{ method: "cash", amount: 7 }]);
+  await audit([order.id], 7);
 });
 
 async function takeCash(page: Page, cash: number) {
