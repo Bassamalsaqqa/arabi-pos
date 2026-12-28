@@ -9,11 +9,12 @@ vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({}) }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({}) }));
 vi.mock("@/services/api", () => ({ api: {
   store: {
+    getRoleCapabilities: async () => [],
     listUsers: async () => Array.from({ length: 7 }, (_, index) => ({
       id: String(index), name: "Rana " + index, username: "rana" + index, role: "cashier", active: true,
     })),
   },
-  staffAccess: {},
+  staffAccess: { listRegisters: async () => [] },
 } }));
 
 afterEach(() => {
