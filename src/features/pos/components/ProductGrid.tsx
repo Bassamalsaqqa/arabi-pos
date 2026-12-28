@@ -212,12 +212,17 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   }, [limit]);
   useEffect(() => {
     if (!next.current || !hasMore || !window.IntersectionObserver) return;
+    // Disconnecting cannot cancel an intersection already queued for the previous results.
+    let active = true;
     const observer = new IntersectionObserver(entries => {
-      if (entries[0]?.isIntersecting) showMore();
+      if (active && entries[0]?.isIntersecting) showMore();
     }, { root: pane.current, rootMargin: "240px" });
     observer.observe(next.current);
-    return () => observer.disconnect();
-  }, [hasMore, showMore]);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [hasMore, showMore, view, search, categoryId, layout]);
 
   const chooseProduct = useCallback((product: Product) => {
     const key = scopedPreferenceKey(RECENT_KEY);

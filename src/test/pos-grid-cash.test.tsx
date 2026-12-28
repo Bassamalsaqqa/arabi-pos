@@ -2330,6 +2330,38 @@ it.each([
   expect(remove).toBeEnabled();
 });
 
+it.each(["search", "category"])("ignores a queued pagination callback after switching %s", async change => {
+  let intersect!: () => void;
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      intersect = () => callback([{ isIntersecting: true }]);
+    }
+    observe() {}
+    disconnect() {}
+  });
+  vi.spyOn(api.categories, "list").mockResolvedValue([
+    { id: "drinks", storeId: "shop", name: "Drinks", active: true, sortOrder: 1 },
+  ]);
+  vi.spyOn(api.products, "list").mockResolvedValue(products.map((p, i) =>
+    i < 96 ? p : { ...p, categoryId: "drinks" }));
+  const { container } = openTill("en");
+  const category = (await screen.findByText("Drinks")).closest("button")!;
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  expect(grid.childElementCount).toBe(48);
+  const stale = intersect;
+  if (change === "search") {
+    fireEvent.change(screen.getByLabelText(dictionaries.en["pos.searchPlaceholder"]), { target: { value: "Item 1" } });
+  } else {
+    category.scrollIntoView = vi.fn();
+    fireEvent.click(category);
+  }
+  expect(grid.firstElementChild).toHaveTextContent(change === "search" ? "Item 1" : "Item 96");
+  act(stale);
+  expect(grid.childElementCount).toBe(48);
+  act(intersect);
+  expect(grid.childElementCount).toBe(96);
+});
+
 it("checks only one page plus the next match during broad searches and keeps all results reachable", async () => {
   const build = vi.spyOn(review, "buildCatalog");
   const { container } = openTill("ar");
