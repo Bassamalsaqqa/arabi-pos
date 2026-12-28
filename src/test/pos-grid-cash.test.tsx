@@ -545,9 +545,71 @@ it.each([
 });
 
 it.each([
-  ["1000", 1, "F8"], ["1000", 1, "Tab"], ["12000", 2, "Enter"], ["10000", 1, "F8"],
-] as const)("continues manual numpad %s after a pause at digit %i before %s through reopen", async (amount, pause, end) => {
+  ["000", "Tab", 2, 2, false, 5], ["1234", "F8", 2, 2, false, 5], ["1234", "Enter", 1, 2, true, 5],
+  ["007", "Tab", 2, 2, false, 5], ["000003", "Enter", 2, 2, false, 5], ["007", "F8", 2, 2, false, 5],
+  ["007", "Tab", 0, 2, false, 5], ["000003", "Enter", 0, 2, true, 5], ["007", "F8", 0, 2, true, 5],
+  ["007", "Enter", 1, 1, true, 5], ["007", "Tab", 1, 2, false, 5], ["007", "F8", 0, 1, false, 5],
+  ["07", "Tab", 2, 2, false, 5], ["07", "Enter", 1, 2, true, 5], ["007", "Tab", 2, 2, true, 73],
+  ["007", "F8", 1, 2, false, 73], ["000003", "Enter", 0, 0, true, 120],
+] as const)("guards numpad scan %s before %s over confirmed 10 at %i..%i (split %s, gap %i) through reopen", async (digits, end, start, stop, split, gap) => {
+  const payments = split ? [{ method: "cash" as const, amount: 1, tenderedAmount: 1, changeAmount: 0 }] : [];
+  saveDraft(scope, {
+    commandId: "sale", ticketId: "ticket", cashSessionId: "shift", paymentMethod: "cash", payments,
+    cashText: "10", cashReceived: 0, changeDue: 0, lines: pricing.addProductLine([], products[0]),
+  }, undefined, true);
+  const scanner = renderHook(useScannerGuard);
+  const { container } = openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const key = typeScan(field, "", {}, "Numpad");
+  field.setSelectionRange(start, stop);
+  for (const [index, digit] of [...digits].entries()) key(digit, index === 1 ? gap : 5);
+  expect(key(end)).toBe(false);
+  if (end !== "F8") expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
+  const check = (root: HTMLElement) => {
+    const draft = loadDraft(scope)!;
+    expect(draft.payments).toEqual(payments);
+    expect(draft.cashText).toBe(end === "F8" ? "" : "10");
+    expect(readDraft(localStorage.getItem(acceptedKey(scope)))?.cashText).toBe(draft.cashText);
+    if (end !== "F8") expect(screen.getByTestId("change-due")).toHaveTextContent(split ? "4.00" : "3.00");
+    expect(draft.priorCashText).toBe(end === "F8" ? "10" : undefined);
+    expect(draft.unconfirmedCashText).toBe(end === "F8" ? "10".slice(0, start) + digits + "10".slice(stop) : undefined);
+    expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toHaveValue(draft.cashText);
+    expect(root.querySelector<HTMLButtonElement>(".pos-action-primary")?.disabled).toBe(end === "F8");
+    expect(api.orders.checkout).not.toHaveBeenCalled();
+  };
+  check(container);
+  cleanup();
+  const reopened = openTill("en");
+  await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
+  check(reopened.container);
+});
+
+it.each(["Enter", "pointer", "idle"] as const)("ends numpad continuation when 10 is confirmed by %s", async end => {
   restoreCash();
+  renderHook(useScannerGuard);
+  openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const key = typeScan(field, "10", {}, "Numpad");
+  if (end === "pointer") fireEvent.pointerDown(field);
+  else if (end === "Enter") key("Enter");
+  await waitFor(() => expect(loadDraft(scope)?.cashText).toBe("10"));
+  for (const digit of "000") key(digit);
+  expect(key("Tab")).toBe(false);
+  expect(loadDraft(scope)?.cashText).toBe("10");
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["1000", 1, "F8", false], ["1000", 1, "Tab", false], ["12000", 2, "Enter", false], ["10000", 1, "F8", false],
+  ["1000", 1, "F8", true], ["1000", 2, "Tab", true],
+] as const)("continues manual numpad %s after a pause at digit %i before %s (split %s) through reopen", async (amount, pause, end, split) => {
+  const payments = split ? [{ method: "cash" as const, amount: 1, tenderedAmount: 1, changeAmount: 0 }] : [];
+  saveDraft(scope, {
+    commandId: "sale", ticketId: "ticket", cashSessionId: "shift", paymentMethod: "cash", payments,
+    cashText: "10.00", cashReceived: 0, changeDue: 0, lines: pricing.addProductLine([], products[0]),
+  }, undefined, true);
   renderHook(useScannerGuard);
   openTill("en");
   const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
@@ -559,12 +621,13 @@ it.each([
   expect(loadDraft(scope)?.unconfirmedCashText).toBeUndefined();
   if (end === "F8") {
     await waitFor(() => expect(api.orders.checkout).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.orders.checkout).mock.calls[0][0].payments).toMatchObject([{ method: "cash", tenderedAmount: Number(amount) }]);
+    expect(vi.mocked(api.orders.checkout).mock.calls[0][0].payments).toMatchObject([...payments, { method: "cash", tenderedAmount: Number(amount) }]);
   } else expect(api.orders.checkout).not.toHaveBeenCalled();
   cleanup();
   openTill("en");
   await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
   expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toHaveValue(amount);
+  expect(loadDraft(scope)?.payments).toEqual(payments);
 });
 
 it.each(["paste", "refocus", "idle"])("accepts a new manual edit by %s after an interrupted scan", async action => {
@@ -631,14 +694,15 @@ it.each(["F5", "Ctrl+R", "pointer", "F8", "idle", "failed write", "F8 over previ
 );
 
 it.each([
-  ["100", "Digit", "pointer"], ["1.05", "Digit", "F5"], ["1000", "Numpad", "F8"],
-] as const)("accepts manual %s on %s input before %s", async (amount, code, action) => {
+  ["100", "Digit", "pointer", 0], ["1.05", "Digit", "F5", 0], ["1000", "Numpad", "F8", 0],
+  ["100", "Digit", "F8", 1], ["10.00", "Digit", "F8", 3],
+] as const)("accepts manual %s on %s input before %s with a pause at %i", async (amount, code, action, pause) => {
   restoreCash();
   renderHook(useScannerGuard);
   openTill("en");
   const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
   await waitFor(() => expect(field).toBeEnabled());
-  const key = typeScan(field, amount, {}, code);
+  const key = typeScan(field, amount, pause ? { [pause]: 70 } : {}, code);
   if (action === "F8") vi.mocked(api.orders.checkout).mockRejectedValueOnce(new Error("offline"));
   if (action === "pointer") fireEvent.pointerDown(document.body);
   else key(action);

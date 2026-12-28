@@ -55,8 +55,6 @@ function looksLikeScan(field: Field, { keys, numpad, original }: Burst, value = 
     const full = moneyText(value);
     // Allow the fractional tail of a paused entry such as 1. followed by 05.
     if (/^0\d$/.test(digits)) return full === digits;
-    // A pause can leave just the zeros of a numpad amount in this burst.
-    // Use the full amount only for an append, never a replacement.
     const amount = numpad && full === moneyText(original) + digits ? full : digits;
     // AmountInput also handles measured quantities. Leave scale validation to the field.
     if (!/^0\d/.test(amount) && (numpad || amount.includes(".")) && readQuantity(amount, true) !== null) return false;
@@ -89,18 +87,27 @@ export function useScannerGuard() {
       first: KeyboardEvent; prefixed: boolean; notReady?: boolean; target: EventTarget | null; time: number;
       suspended?: boolean; disabledBlur?: boolean; interruptedText?: string; wholeOnly?: boolean;
     } | undefined;
-    let whole: { first: KeyboardEvent; target: Field; original: string; keys: string; start: number; quickKeys: number } | undefined;
+    let typedAmount: { field: Field; text: string; numpad: boolean } | undefined;
+    let whole: {
+      first: KeyboardEvent; target: Field; original: string; keys: string; start: number; quickKeys: number;
+      before: string; after: string;
+    } | undefined;
     let timer: number;
     const reset = () => {
       capture = undefined;
       whole = undefined;
       window.clearTimeout(timer);
     };
-    // A zero-prefixed code must account for the entire field. For long
-    // codes a busy till can stall if at least half the keys arrived rapidly.
+    // Match the inserted code together with any untouched text on both sides.
+    const matches = (value?: string) => whole && (value ?? moneyText(whole.target.value)) === whole.before + whole.keys + whole.after;
+    // A cashier can finish "1." with "05". Replacing existing cents is a new edit.
+    const fractionalTail = () => whole && whole.keys.length <= 2 && whole.before.endsWith(".")
+      && whole.before === moneyText(whole.original);
     const rapidWholeCode = (target: EventTarget | null, raw?: string, end?: number) => {
-      if (!whole || !capture || whole.target !== target || (raw ?? moneyText(whole.target.value)) !== whole.keys) return;
+      if (!whole || !capture || whole.target !== target || !matches(raw)) return;
+      if (fractionalTail()) return;
       const { keys, quickKeys, start, original } = whole;
+      // A busy till can stall if at least half of a long code arrived rapidly.
       if (keys.length >= 6) return quickKeys * 2 >= keys.length ? whole : undefined;
       if (!/^0\d+$/.test(keys)) return;
       // Allow a delayed suffix after fast digits. When replacing a selection,
@@ -117,6 +124,8 @@ export function useScannerGuard() {
       const burst = capture;
       const entry = burst && rollbacks.get(burst.first);
       if (!entry || !burst || !input(burst.target) || !burst.target.isConnected) return reset();
+      // A durable entry has now settled, even if only the idle timer fired.
+      typedAmount = undefined;
       if (burst.suspended) return interrupt ? true : reset();
       const raw = burst.interruptedText ?? entry.lockedText();
       const code = rapidWholeCode(burst.target, raw, end);
@@ -127,7 +136,7 @@ export function useScannerGuard() {
       if (interrupt && suspect) {
         burst.suspended = true;
         burst.interruptedText = raw ?? burst.target.value;
-      } else if (interrupt && whole && /^0+$/.test(whole.keys)) {
+      } else if (interrupt && whole && !fractionalTail() && /^0+$/.test(whole.keys)) {
         // A leading zero alone is ambiguous. Let the existing timer settle it.
         return true;
       } else reset();
@@ -136,9 +145,11 @@ export function useScannerGuard() {
       return suspect;
     };
     const cancelBurst = () => {
+      typedAmount = undefined;
       if (!capture?.prefixed) finishTyping();
     };
     const interruptBurst = () => {
+      typedAmount = undefined;
       if (!capture?.prefixed) return finishTyping(undefined, true);
     };
     const onBlur = (event: FocusEvent) => {
@@ -153,6 +164,7 @@ export function useScannerGuard() {
       else interruptBurst();
     };
     const onKey = (event: KeyboardEvent) => {
+      if (event.key.length !== 1) typedAmount = undefined;
       if (event.isComposing) return cancelBurst();
       if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return interruptBurst();
       let target = event.target;
@@ -244,17 +256,28 @@ export function useScannerGuard() {
         else finishTyping();
         return;
       }
-      // A stalled key or suffix can split a scan. Keep the pre-scan draft only
-      // while zero-prefixed keystrokes account for the entire decimal field.
+      // Only continue an amount typed here from blank or a full selection.
+      // The source, prior digits and caret must still match after a pause.
       const amount = !capture?.prefixed && input(target) && target.inputMode === "decimal" ? target : undefined;
       const character = amount ? toWesternDigits(event.key) : "";
+      const fresh = !capture || capture.target !== target || time - capture.time > burstGapMs;
+      const replace = amount && (!amount.value || (amount.selectionStart === 0 && amount.selectionEnd === amount.value.length));
+      const numpad = event.code.startsWith("Numpad");
+      const continuing = !!amount && typedAmount?.field === amount && typedAmount.numpad === numpad
+        && typedAmount.text === moneyText(amount.value)
+        && amount.selectionStart === amount.value.length && amount.selectionEnd === amount.value.length;
+      const text = moneyText((continuing ? amount.value : "") + character);
+      typedAmount = amount && interrupted === undefined && (replace || continuing) && /^[1-9]\d*(?:\.\d*)?$/.test(text)
+        ? { field: amount, text, numpad } : undefined;
       if (amount && interrupted === undefined) tracked.add(event);
       if (whole && whole.target === amount && time - whole.start <= wholeCodeMs &&
-        (interrupted !== undefined || /^\d$/.test(character)) && (interrupted ?? moneyText(whole.target.value)) === whole.keys) {
+        (interrupted !== undefined || /^\d$/.test(character)) && matches(interrupted)) {
         if (capture && time - capture.time <= burstGapMs) whole.quickKeys++;
         whole.keys += character;
-      } else if (amount && character === "0" && (!amount.value || (amount.selectionStart === 0 && amount.selectionEnd === amount.value.length))) {
-        whole = { first: event, target: amount, original: amount.value, keys: character, start: time, quickKeys: 0 };
+      } else if (amount && character === "0" && (replace || (fresh && !continuing)) && interrupted === undefined) {
+        const before = moneyText(amount.value.slice(0, amount.selectionStart ?? 0));
+        const after = moneyText(amount.value.slice(amount.selectionEnd ?? amount.value.length));
+        whole = { first: event, target: amount, original: amount.value, keys: character, start: time, quickKeys: 0, before, after };
       } else whole = undefined;
       if (capture?.prefixed) consume();
       else if (capture && interrupted !== undefined) {
@@ -263,10 +286,13 @@ export function useScannerGuard() {
         // After a pause only the full zero-prefixed code can identify the
         // failed edit as a scan. A new burst on the body cannot undo it.
         if (time - capture.time > burstGapMs) capture.wholeOnly = true;
-      } else if (!capture || capture.target !== target || time - capture.time > burstGapMs) {
-        capture = { first: event, prefixed: false, target, original: input(target) ? target.value : "", keys: "", numpad: true, time };
+      } else if (!capture || fresh) {
+        capture = {
+          first: event, prefixed: false, target, original: input(target) ? target.value : "", keys: "", time,
+          numpad: !!replace || continuing,
+        };
       }
-      capture.numpad &&= event.code.startsWith("Numpad");
+      capture.numpad &&= numpad;
       capture.keys += event.key;
       capture.time = time;
       window.clearTimeout(timer);

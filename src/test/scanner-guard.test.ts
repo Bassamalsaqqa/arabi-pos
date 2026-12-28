@@ -111,3 +111,14 @@ it.each([70, 120, 550])("accepts a numpad continuation across a %i ms pause", pa
   expect(field).toHaveValue("1000");
   expect(result.current.warning).toBeUndefined();
 });
+
+it.each(["Digit", "Numpad"])("protects selected cents from a rapid 07 on %s", code => {
+  const { result } = renderHook(useScannerGuard);
+  field.value = "10.00";
+  field.setSelectionRange(3, 5);
+  press("0", 5, code);
+  press("7", 5, code);
+  expect(press("Tab", 73)).toBe(false);
+  expect(field).toHaveValue("10.00");
+  expect(result.current.warning?.key).toBe("pos.scan.wrongField");
+});
