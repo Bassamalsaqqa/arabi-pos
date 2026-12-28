@@ -145,7 +145,7 @@ async function duplicateBeforeCard(page: Page, request: APIRequestContext) {
   });
   const card = { method: "card", amount: 2, terminalReference: "CARD-TWO" };
   expect(await journal()).toMatchObject({ commandId: original, payments: [card] });
-  return { duplicate, draft, original, journal, card, headers, drawer, product };
+  return { duplicate, original, journal, card, headers, drawer, product };
 }
 
 test("a duplicate of the unpaid ticket restores the later card payment before accepting the balance", async ({ page, request }) => {
@@ -167,10 +167,10 @@ test("a duplicate of the unpaid ticket restores the later card payment before ac
 });
 
 test("a duplicate cannot sell the original basket again after recording a card changes the command", async ({ page, request }) => {
-  const { duplicate, draft, original, journal, card, headers, drawer, product } = await duplicateBeforeCard(page, request);
+  const { duplicate, original, journal, card, headers, drawer, product } = await duplicateBeforeCard(page, request);
   await page.getByRole("button", { name: /Record payment/ }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
-  const applied = await draft(page);
+  const applied = (await journal()).commandId;
   expect(applied).toBeTruthy();
   expect(applied).not.toBe(original);
   expect(await journal()).toMatchObject({ commandId: applied, payments: [card] });
