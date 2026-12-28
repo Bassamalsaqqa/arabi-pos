@@ -117,7 +117,7 @@ for (const locale of ["ar", "en"] as const) {
       await expect(cash).toHaveValue("");
     }
     await expect(page.locator(".till-amounts")).toContainText("12.00");
-    for (const [width, height, scale] of [[568, 320, 100], [360, 390, 100], [320, 568, 125], [360, 390, 125]]) {
+    for (const [width, height, scale] of [[568, 320, 100], [360, 390, 100], [320, 568, 125], [320, 390, 125], [360, 390, 125]]) {
       await page.setViewportSize({ width, height });
       await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, scale);
       await expect(status).toBeInViewport({ ratio: 1 });
@@ -146,6 +146,21 @@ for (const locale of ["ar", "en"] as const) {
     await expectTenderInView(page);
     await page.locator(".pos-action-primary").click();
     await expect(page.locator("[data-receipt]")).toContainText("12.00");
+  });
+
+  test(`${locale} enlarged narrow Pay keeps the amount and actions visible before and after cash selection`, async ({ request, page }) => {
+    const { session } = await counter(request);
+    await visit(page, session.token, "/pos", locale);
+    await page.getByRole("button", { name: /^(Water 0|مياه 0) / }).click();
+    await page.setViewportSize({ width: 320, height: 390 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+    await page.getByTestId("show-pay").click();
+    await expect(page.getByTestId("ticket-add")).toBeInViewport({ ratio: 1 });
+    await expectTenderInView(page);
+    await page.locator(".cash-chip").nth(1).click();
+    await expect(page.getByTestId("change-due")).toContainText("7.00");
+    await expect(page.locator(".pos-action-primary")).toBeEnabled();
+    await expectTenderInView(page);
   });
 
   test(`${locale} short till keeps products usable and opens Pay before F8 can submit`, async ({ request, page }) => {

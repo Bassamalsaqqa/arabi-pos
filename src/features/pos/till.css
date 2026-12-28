@@ -263,7 +263,7 @@
 /* At large text sizes a separate row for Complete can push the other actions
    off a short phone. Share one row in proportion to each translated label. */
 @container till (max-height: min(18rem, 384px)) {
-  @container ticket (17rem <= width < 33rem) {
+  @container ticket (15rem <= width < 33rem) {
     .till-payment { padding-inline: 4px; }
     .till-amounts { grid-template-columns: auto auto; }
     .till-amounts, .till-amounts > div > bdi { line-height: 1.15; }
@@ -271,6 +271,13 @@
     .till-actions > button { flex: auto; min-width: max(44px, 2.9em); }
     .till-actions .pos-action-secondary svg { display: none; }
     .till-actions > button, .cash-chip { padding: 0 1px; line-height: 1.15; }
+  }
+  /* Give each action its longest word. Wider fonts can move a whole
+     button to the next row without pushing the cash field off screen. */
+  @container ticket (15rem <= width < 17rem) {
+    /* Leave room for fractional scroll rounding below a wrapped row. */
+    .till-actions { flex-wrap: wrap; min-width: 0; gap: 3px; padding-block-end: 1px; }
+    .till-actions > button { flex: 1 1 min-content; min-width: 44px; padding-inline: 0; overflow-wrap: break-word; }
   }
 }
 
@@ -340,7 +347,7 @@
   .till-switch { display: flex; flex: none; margin-top: 0; padding-block: 0; }
   .till-workspace[data-pane=pay] { padding-block-end: 0; }
   .till-switch button { flex: none; }
-  .till-switch button:nth-child(2) { flex: 1; min-width: 0; }
+  .till-switch button:nth-child(2) { flex: 1; min-width: 0; line-height: 1.15; }
   .till-switch .till-pay { min-width: max(48px, 3rem); }
   .till-workspace .till-products {
     display: grid;
