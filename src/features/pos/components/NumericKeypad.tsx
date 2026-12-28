@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/I18nProvider";
+import { readMoney } from "@/utils/numbers";
 
 interface NumericKeypadProps {
   value: string;
@@ -28,9 +29,12 @@ export function NumericKeypad({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
-  const pressDigit = (digit: string) => onChange(value === "0" ? digit : value + digit);
+  const append = (next: string) => {
+    if (readMoney(next) !== null) onChange(next);
+  };
+  const pressDigit = (digit: string) => append(value === "0" ? digit : value + digit);
   const pressDecimal = () => {
-    if (allowDecimal && !value.includes(".")) onChange((value || "0") + ".");
+    if (allowDecimal) append((value || "0") + ".");
   };
 
   return (

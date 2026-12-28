@@ -200,7 +200,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const needsCorrection = !!discountIssue || changes.length > 0 || checkout.reviewPrice;
   const customerUnverified = !!cart.customerId && (!cart.customer.isSuccess || cart.customer.fetchStatus !== "idle");
   const waitingForVerification = !catalogVerified || claims.current.fetchStatus !== "idle" || (!claims.valid && !claims.ended)
-    || (cart.paidCash && (customerUnverified || shift.fetchStatus !== "idle" || registers.fetchStatus !== "idle"));
+    || ((cart.paidCash || !!cart.priorCashText) && (customerUnverified || shift.fetchStatus !== "idle" || registers.fetchStatus !== "idle"));
   const reviewRequired = waitingForVerification || needsCorrection;
   const temporarilyBlocked = busy || scans > 0 || cart.otherPayment || cart.storageFailed || waitingForVerification || network.status === "offline";
   const validTicket = cart.total > 0 && cart.lines.length <= 200;

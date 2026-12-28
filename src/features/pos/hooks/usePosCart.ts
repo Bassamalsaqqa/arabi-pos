@@ -52,6 +52,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const [stale, setStale] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(initial.invalid);
   const [storageFailed, setStorageFailed] = useState(restoreFailed);
+  const [failedEdit, setFailedEdit] = useState<{ commandId: string; text: string }>();
   const [previous, setPrevious] = useState<TicketDraft>();
   const saved = useRef<TicketDraft>();
   // A repaired journal can become readable on a same-tab retry, without a storage event.
@@ -68,7 +69,8 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   useLayoutEffect(() => {
     if (otherPayment) void checkClosedTerminal(scope).catch(() => setStorageFailed(true));
   }, [scope, otherPayment]);
-  const { lines, orderDiscount, payments, cashText } = draft;
+  const { lines, orderDiscount, payments, cashText, priorCashText } = draft;
+  const unsavedCash = failedEdit?.commandId === draft.commandId ? failedEdit.text : undefined;
   // A customer chosen for one part follows that part. Only an explicit ticket
   // assignment (including a resumed hold) survives removing the last such part.
   const paymentCustomer = payments.find(p => p.customerId)?.customerId;
@@ -83,7 +85,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const changeDue = cashChangeDue(remainingDue, cashReceived);
   const paidCash = cashReceived > 0;
   // A legacy handback still locks edits even when its amount is unusable.
-  const locked = payments.length > 0 || (!paidCash && initial.paidVersion === draft.commandId);
+  const locked = payments.length > 0 || !!priorCashText || (!paidCash && initial.paidVersion === draft.commandId);
   const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
   const snapshot: PosCartSnapshot = { ...draft, customerId, paymentMethod: "cash", cashReceived, changeDue };
   const policy = { enabled, ...accountLimits(customer.data) };
@@ -91,7 +93,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const issue = customerId && (!customer.isSuccess || customer.data?.id !== customerId)
     ? "customer" : accountIssue(payments, customerId, policy);
   const accountBlocked = checkingAccount || !!issue;
-  const canComplete = draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && !accountBlocked
+  const canComplete = !priorCashText && draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && !accountBlocked
     && (!cashText || remainingDue > 0) && canCompleteCart(snapshot, !!sessionId, policy);
 
   useLayoutEffect(() => {
@@ -205,7 +207,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const addSplitPayment = (payment: PendingPayment, checkpoint = false, selected?: Customer | null) => {
     const recordingCard = payment.method === "card" && payment.terminalConfirmed && !checkpoint;
     if (accountBlocked && !recordingCard) return false;
-    if (!canEdit() || !enabled.includes(payment.method) || paidCash || payment.amount <= 0 || payment.amount > remainingDue
+    if (!canEdit() || !enabled.includes(payment.method) || paidCash || priorCashText || payment.amount <= 0 || payment.amount > remainingDue
       || !Number.isFinite(payment.amount) || cents(payment.amount) / 100 !== payment.amount
       || (payment.method === "card" && !payment.terminalConfirmed)
       || (payments.length >= 9 && payment.amount < remainingDue) || payments.length >= 10) return false;
@@ -217,7 +219,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     return persistPayment({ payments: next, cashText: "" }, checkpoint);
   };
   const beginRemoval = (index: number) => {
-    if (!canEdit() || !payments[index]) return false;
+    if (!canEdit() || priorCashText || !payments[index]) return false;
     return persistPayment({ pendingRemoval: index });
   };
   const finishRemoval = (reversed: boolean) => {
@@ -230,11 +232,24 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     setPrevious(undefined);
     setDraft({ ...emptyTicket(), ...next, cashSessionId: sessionId });
   };
+  // A failed edit must leave the previous accepted amount and its locks intact.
+  const writeCash = (cashText: string, priorCashText?: string) => {
+    const result = persistPayment({ cashText, priorCashText });
+    if (result === "storage") {
+      setStorageFailed(true);
+      if (priorCashText) setFailedEdit({ commandId: draft.commandId, text: cashText });
+    }
+    return result === true;
+  };
 
   return {
     scope, ticketId: draft.ticketId, otherPayment, lines, orderDiscount, customerId, payments, paidSoFar, remainingDue, subtotal, total, cashReceived,
-    changeDue, canComplete, stale, snapshot, enabled, customer, locked, paidCash, cashText, sessionChanged,
+    changeDue, canComplete, stale, snapshot, enabled, customer, locked, paidCash, cashText, priorCashText, sessionChanged,
     accountBlocked, checkingAccount, accountIssue: issue,
+    unsavedCash,
+    retryCashEdit: () => {
+      if (unsavedCash !== undefined && canEdit()) writeCash(unsavedCash, priorCashText ?? cashText);
+    },
     note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
     setNote: (note: string) => mutate(() => ({ note })),
     addProduct: (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, code?: string, choseProduct = false) => editLines(current => addProductLine(current, product, modifiers, quantity, code, choseProduct)),
@@ -252,9 +267,11 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       if ((accountBlocked && value !== "") || !canEdit()) return;
       // Publish this key before React compares the new draft with the other tabs.
       // A transient mismatch disables the field and drops the remaining keystrokes.
-      const cashText = typeof value === "string" ? moneyText(value) : value.toFixed(2);
-      if (persistPayment({ cashText }) === "storage") setStorageFailed(true);
+      const next = typeof value === "string" ? moneyText(value) : value.toFixed(2);
+      writeCash(next, readMoney(next) ? undefined : priorCashText ?? (paidCash ? cashText : undefined));
     },
+    // Explicit reconciliation can record money already held even when new cash is disabled.
+    resolveCash: (amount: string) => canEdit() && (amount === "" || !!readMoney(amount)) && writeCash(amount),
     setCustomerId: (id?: string) => {
       if (!paymentCustomer && !paidCash && !locked) mutate(() => ({ customerId: id }));
     },

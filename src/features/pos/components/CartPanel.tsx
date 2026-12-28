@@ -16,6 +16,7 @@ import type { useCashReturn } from "../hooks/useCashReturn";
 import type { CartLine } from "../types";
 import type { Product } from "@/types";
 import { availableQuantity } from "../utils/catalog";
+import { CashCorrection } from "./CashCorrection";
 import { NumericKeypad } from "./NumericKeypad";
 import { DiscountDialog } from "./DiscountDialog";
 import { CustomerCode, TicketAccountWarning } from "./CustomerPicker";
@@ -96,7 +97,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
         <Button variant="ghost" className="h-11 min-w-11 px-2" disabled={busy} onClick={onResume} aria-keyshortcuts="F4">
           <ArrowUpFromLine />{t("pos.resumeHeld")} <bdi>{heldCount ?? "—"}</bdi>
         </Button>
-        <Button variant="ghost" size="icon" className="size-11" disabled={!count || busy || cashReturn.blocked} aria-label={t("common.note")}
+        <Button variant="ghost" size="icon" className="size-11" disabled={!count || busy || cashReturn.blocked || cart.unsavedCash !== undefined} aria-label={t("common.note")}
           onClick={() => { setDraft(cart.note); setDialog("note"); }}>
           <StickyNote className={cart.note ? "text-primary" : ""} />
         </Button>
@@ -174,7 +175,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           </div>
           {!locked && <Button variant="ghost" className="min-h-11" onClick={() => cart.setCustomerId()}>{t("pos.detachCustomer")}</Button>}
         </div>}
-        {cart.locked && <div className="flex flex-wrap gap-x-3 gap-y-1 px-3 py-2 text-sm">
+        {!!cart.payments.length && <div className="flex flex-wrap gap-x-3 gap-y-1 px-3 py-2 text-sm">
           {cart.payments.map((p, i) => <span key={i}>{t(`receipt.method.${p.method}`)} <bdi>{money(p.amount)}</bdi></span>)}
           <span className="font-medium">{t("common.total")} <bdi>{money(cart.total)}</bdi></span>
         </div>}
@@ -183,7 +184,12 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
       <div data-scan-feedback="" />
       <div className="till-payment">
         <div className="till-amounts" aria-live="polite">
-          {cart.paidCash && !takePayment ? (
+          {cart.priorCashText || cart.unsavedCash !== undefined ? (
+            <div className="col-span-full">
+              <span>{locale === "ar" ? "المبلغ السابق قبل التعديل" : "Previous entry"}</span>
+              <bdi className="num">{money(readMoney(cart.priorCashText ?? cart.cashText)!)}</bdi>
+            </div>
+          ) : cart.paidCash && !takePayment ? (
             <div className="col-span-full">
               <span>{t(cashAction === "return" ? "pos.returnFullCash" : "pos.cashTender")}</span>
               <bdi className="num">{validCash ? money(cart.cashReceived) : "—"}</bdi>
@@ -201,22 +207,23 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
         </div>
         {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
-        {((hasCash && cart.remainingDue > 0) || !!cart.cashText) && <>
+        {((hasCash && cart.remainingDue > 0) || !!cart.cashText || !!cart.priorCashText || checkEntry) && <>
           <div className="till-cash">
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
               <Banknote className="size-5" />{t("pos.cashTender")}
             </label>
-            <AmountInput id="cash-received" className="h-12 text-xl font-semibold" value={cart.cashText} placeholder="0.00"
+            <AmountInput id="cash-received" className="h-12 text-xl font-semibold" value={cart.unsavedCash ?? cart.cashText} placeholder="0.00"
               disabled={!takeCash} onValueChange={setCash} onFocus={event => event.target.select()}
               onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
             <NumericKeypad disabled={!takeCash} value={cart.cashText} onChange={setCash} triggerClassName="size-11" />
           </div>
+          {cart.unsavedCash !== undefined && <Button variant="outline" className="min-h-11" disabled={busy || cart.otherPayment}
+            onClick={() => { if (cashReturn.canProceed()) cart.retryCashEdit(); }}>{t("common.retry")}</Button>}
           {cashAction === "return" &&
             <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
-          {cashReturn.canClearEntry ?
-            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => {
-              if (cashReturn.canProceed()) cart.setCashReceived("");
-            }}>{locale === "ar" ? "امسح الرقم" : "Clear entry"}</Button>
+          {cashReturn.canCorrectEntry || (checkEntry && !busy) ?
+            <CashCorrection key={cart.commandId} legacy={checkEntry} storageFailed={cart.storageFailed || cashReturn.failed}
+              onResolve={cashReturn.correctEntry} />
           : !disabledMethod && cart.remainingDue > 0 && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
               <button key={amount} type="button" className="cash-chip" disabled={!takeCash}
@@ -233,8 +240,8 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           <button type="button" className="pos-action-secondary" disabled={!canHold} onClick={onHold}>
             <CirclePause />{t("pos.holdCart")}
           </button>
-          <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.paidCash || cashReturn.blocked || (!cart.locked && (!acceptTender || !cart.enabled.length))}
-            onClick={() => setDialog("payment")}><Wallet />{t(cart.pendingRemoval === undefined ? "pos.otherMethods" : "pos.reviewPart")}{cart.locked && <bdi>({cart.payments.length})</bdi>}</button>
+          <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.paidCash || !!cart.priorCashText || cashReturn.blocked || (!cart.locked && (!acceptTender || !cart.enabled.length))}
+            onClick={() => setDialog("payment")}><Wallet />{t(cart.pendingRemoval === undefined ? "pos.otherMethods" : "pos.reviewPart")}{!!cart.payments.length && <bdi>({cart.payments.length})</bdi>}</button>
           <button type="button" className="pos-action-secondary" disabled={!canClear} onClick={() => setDialog("clear")}>
             <Trash2 />{t(claimEnded ? "pos.claim.clear" : cart.heldLabel ? "pos.returnHeld" : "pos.clearCart")}
           </button>
@@ -288,29 +295,25 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           </form>
         </DialogContent>
       </Dialog>}
-      <AlertDialog open={(cashAction === "confirm" || checkEntry) && !busy}>
+      <AlertDialog open={cashAction === "confirm" && !busy}>
         <AlertDialogContent onEscapeKeyDown={event => event.preventDefault()} onOpenAutoFocus={event => {
           event.preventDefault();
           returnTitle.current?.focus();
         }}>
           <AlertDialogHeader>
-            <AlertDialogTitle ref={returnTitle} tabIndex={-1}>{checkEntry
-              ? (locale === "ar" ? "تأكّد من النقد" : "Check the cash")
-              : (locale === "ar" ? "هل أعدت النقد للزبون؟" : "Did you return the cash?")}</AlertDialogTitle>
+            <AlertDialogTitle ref={returnTitle} tabIndex={-1}>
+              {locale === "ar" ? "هل أعدت النقد للزبون؟" : "Did you return the cash?"}</AlertDialogTitle>
             {(cart.storageFailed || cashReturn.failed) && <p role="alert" className="text-destructive">{t("pos.storageFailed")}</p>}
-            {checkEntry ? <AlertDialogDescription>
-              {locale === "ar" ? "المبلغ غير صحيح. تأكّد مع الزبون قبل مسح الرقم. لا تدفع أي مبلغ."
-                : "The amount is invalid. Check with the customer before clearing it. Don’t pay out any cash."}
-            </AlertDialogDescription> : <AlertDialogDescription>{t("pos.cashTender")} <bdi className="num font-semibold">{money(cart.cashReceived)}</bdi>
+            <AlertDialogDescription>{t("pos.cashTender")} <bdi className="num font-semibold">{money(cart.cashReceived)}</bdi>
               <span className="block">{locale === "ar" ? "تأكّد من المبلغ ولا ترجعه مرّتين." : "Check the amount. Don’t return it twice."}</span>
-            </AlertDialogDescription>}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2">
-            {!checkEntry && <Button className="h-auto min-h-11 whitespace-normal" variant="outline" disabled={busy} onClick={() => cashReturn.decide("held")}>
+            <Button className="h-auto min-h-11 whitespace-normal" variant="outline" disabled={busy} onClick={() => cashReturn.decide("held")}>
               {locale === "ar" ? "النقد لسه معي" : "I still have the cash"}
-            </Button>}
+            </Button>
             <Button className="h-auto min-h-11 whitespace-normal" disabled={busy} onClick={() => cashReturn.decide("clear")}>
-              {checkEntry ? (locale === "ar" ? "تأكّدت، امسح الرقم" : "I checked. Clear entry") : t("pos.returnedTender")}
+              {t("pos.returnedTender")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

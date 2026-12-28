@@ -31,6 +31,10 @@ describe("register checkout journal", () => {
     { payments: [{ method: "card", amount: 1, terminalReference: {} }] },
     { terminal: { terminalConfirmed: true, terminalReference: [] } },
     { cashText: {} },
+    { priorCashText: {} },
+    { priorCashText: "0.00" },
+    { priorCashText: "1.001" },
+    { priorCashText: "10.00", cashText: "12.00" },
     { pendingRemoval: 0 },
   ])("rejects an unsafe tab draft without clearing it %j", fields => {
     const saved = JSON.stringify({ ...draft, cashText: "", ...fields });

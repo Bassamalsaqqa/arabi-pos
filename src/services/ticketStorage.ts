@@ -12,6 +12,8 @@ import { createClientId } from "@/utils/runtime";
 export type PendingCheckout = Omit<CreateOrderInput, "approvalToken" | "idempotencyKey"> & { idempotencyKey: string };
 export interface TicketDraft extends PosCartSnapshot {
   cashText: string;
+  /** Last positive entry while the edited value is unusable. Never a payout amount. */
+  priorCashText?: string;
   commandId: string;
   previousCommandId?: string;
   pendingRemoval?: number;
@@ -107,7 +109,7 @@ export function sameTicket(own: TicketDraft, accepted: TicketDraft | null) {
 }
 
 export function hasTender(draft: TicketDraft) {
-  return !!(draft.payments.length || draft.terminal?.terminalConfirmed || (readMoney(draft.cashText) ?? 0) > 0);
+  return !!(draft.payments.length || draft.terminal?.terminalConfirmed || draft.priorCashText || (readMoney(draft.cashText) ?? 0) > 0);
 }
 
 export function needsTenderJournal(scope: string, draft: TicketDraft) {
@@ -193,6 +195,8 @@ export function readDraft(raw: string | null): TicketDraft | null {
   if (raw === null) return null;
   const draft: TicketDraft = JSON.parse(raw);
   if (typeof draft?.commandId !== "string" || !draft.commandId || typeof draft.cashText !== "string"
+    || (draft.priorCashText !== undefined && (typeof draft.priorCashText !== "string"
+      || !readMoney(draft.priorCashText) || readMoney(draft.cashText)))
     || (draft.ticketId !== undefined && (typeof draft.ticketId !== "string" || !draft.ticketId))
     || ![draft.previousCommandId, draft.cashSessionId, draft.customerId, draft.note, draft.heldOrderId,
       draft.heldClaimKey, draft.heldClaimId, draft.heldLabel].every(optionalText)
@@ -240,6 +244,8 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   }
   if (draft.lines.length && previousAccepted && previousAccepted !== accepted?.commandId) throw new Error("Payment changed in another tab");
   if (owns && ((accepted.ticketId && accepted.ticketId !== draft.ticketId)
+    || (accepted.priorCashText && accepted.priorCashText !== draft.priorCashText
+      && (previousAccepted !== accepted.commandId || draft.previousCommandId !== accepted.commandId))
     || (accepted.payments.length && (!draft.lines.length || !retainsPayments(accepted, draft, previousAccepted))))) {
     throw new Error("Payment changed in another tab");
   }
@@ -283,7 +289,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
 // Split tenders are recorded in order. The final cash amount and change are
 // derived on the till, so use the typed cash instead of cached display totals.
 function matchesRecordedSale(draft: TicketDraft, command: CreateOrderInput) {
-  if (draft.pendingRemoval !== undefined || (draft.cashSessionId != null && draft.cashSessionId !== command.cashSessionId)) return false;
+  if (draft.priorCashText || draft.pendingRemoval !== undefined || (draft.cashSessionId != null && draft.cashSessionId !== command.cashSessionId)) return false;
   const customer = draft.customerId ?? draft.payments.find(part => part.customerId)?.customerId;
   if (customer !== (command.customerId ?? undefined)) return false;
   const total = cartTotal(draft.lines, draft.orderDiscount);

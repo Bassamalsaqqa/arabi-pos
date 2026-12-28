@@ -77,7 +77,7 @@ test.describe("touch tender", () => {
         for (const [label, value] of [
           ["9", "9"], [ar ? "مسح" : "Clear", "0"], ["1", "1"], ["2", "12"],
           [ar ? "حذف" : "Backspace", "1"], ["0", "10"], [decimal, "10."],
-          [decimal, "10."], ["0", "10.0"], ["0", "10.00"],
+          [decimal, "10."], ["0", "10.0"], ["0", "10.00"], ["9", "10.00"],
         ]) {
           await tap(page, key(label));
           await expect(output).toHaveText(value);

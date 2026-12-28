@@ -70,6 +70,7 @@ for (const locale of ["ar", "en"] as const) {
 
     // Cash locks ticket edits and the fixture has only one unit. Scan it back onto the empty ticket.
     await cash.clear();
+    await page.getByRole("button", { name: ar ? "ما استلمت نقد" : "No cash taken" }).click();
     await page.getByRole("button", { name: ar ? /^حذف Still water/ : /^Delete Still water/ }).click();
     const lines = page.getByTestId("ticket-lines");
     await expect(lines).not.toContainText("Still water");

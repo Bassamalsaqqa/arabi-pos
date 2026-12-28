@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { base, visit } from "./shop";
 import { prepare } from "./till";
 
 const cashRecords = (page: Page) => page.evaluate(() => Object.keys(localStorage)
@@ -43,7 +44,7 @@ for (const locale of ["ar", "en"] as const) {
         await expect(page.locator(".pos-canvas")).not.toContainText(handback);
         await expect(page.getByRole("alertdialog")).toHaveCount(0);
         expect(await cashRecords(page)).toEqual([]);
-        await page.getByRole("button", { name: ar ? "امسح الرقم" : "Clear entry", exact: true }).click();
+        await page.getByRole("button", { name: ar ? "ما استلمت نقد" : "No cash taken", exact: true }).click();
         if (correction === "stock correction") await expect(cash).toHaveValue("");
         else {
           await expect(cash).toHaveCount(0);
@@ -54,6 +55,85 @@ for (const locale of ["ar", "en"] as const) {
         expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
       });
     }
+  }
+
+  for (const correction of ["price changed", "cash disabled"]) {
+    test(`uncertain cash survives closure and a failed decision · ${correction} · ${locale}`, async ({ request, page, context }) => {
+      const { session, product, headers, stats } = await prepare(request, page);
+      if (ar) await page.getByRole("button", { name: "العربية", exact: true }).click();
+      const cash = page.locator("#cash-received");
+      await cash.fill(ar ? "١٠٫٠٠" : "10.00");
+      await expect(page.getByTestId("change-due")).toContainText("7.00");
+      for (const [entry, expected] of [["0", "0"], ["٠٫٠٠", "0.00"], [".", "."], ["", ""], [ar ? "۱۰٫۰۰۹" : "10.009", "10.009"]]) {
+        await cash.fill(entry);
+        await expect(cash).toHaveValue(expected);
+        await expect(page.locator(".pos-action-primary")).toBeDisabled();
+        await expect(page.locator(".pos-canvas")).not.toContainText(handback);
+        const records = await cashRecords(page);
+        expect(records).toHaveLength(1);
+        expect(JSON.parse(records[0][1]!)).toMatchObject({ cashText: expected, priorCashText: "10.00" });
+      }
+      const before = await cashRecords(page);
+      await page.close();
+      if (correction === "price changed") {
+        const response = await request.patch(base + "/products/" + product.id, { headers, data: { price: 4 } });
+        expect(response.ok(), await response.text()).toBeTruthy();
+      } else {
+        const settings = (await (await request.get(base + "/store/settings", { headers })).json()).data;
+        settings.payments.cashEnabled = false;
+        expect((await request.patch(base + "/store/settings", { headers, data: { settings } })).ok()).toBeTruthy();
+      }
+      const reopened = await context.newPage();
+      await visit(reopened, session.token, "/pos", locale);
+      const none = reopened.getByRole("button", { name: ar ? "ما استلمت نقد" : "No cash taken" });
+      const correct = reopened.getByRole("button", { name: ar ? "صحّح المبلغ" : "Correct amount" });
+      await expect(reopened.locator("#cash-received")).toHaveValue("10.009");
+      await expect(reopened.locator("#cash-received")).toBeDisabled();
+      await expect(correct).toBeEnabled();
+      await reopened.keyboard.press("F8");
+      await expect(reopened.locator(".pos-canvas")).not.toContainText(handback);
+      expect(await cashRecords(reopened)).toEqual(before);
+      if (process.env.POS_EVIDENCE_DIR) await reopened.screenshot({
+        path: process.env.POS_EVIDENCE_DIR + `/uncertain-cash-${locale}-${correction.replace(" ", "-")}.png`,
+      });
+      await reopened.evaluate(() => {
+        const save = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key.endsWith(".draft")) throw new DOMException("Full", "QuotaExceededError");
+          save.call(this, key, value);
+        };
+      });
+      await none.click();
+      await expect(reopened.locator(".pos-canvas")).toContainText(ar ? "تعذّر حفظ الفاتورة" : "Couldn’t save the ticket");
+      expect(await cashRecords(reopened)).toEqual(before);
+      await reopened.reload();
+      await expect(correct).toBeEnabled();
+      if (correction === "price changed") {
+        await none.click();
+        await expect(reopened.getByRole("button", { name: ar ? "اعتماد الأسعار الحالية" : "Accept current prices" })).toBeEnabled();
+      } else {
+        await correct.click();
+        const dialog = reopened.getByRole("alertdialog");
+        const confirm = dialog.getByRole("button", { name: ar ? "أكّد المبلغ" : "Confirm amount" });
+        await dialog.locator("#corrected-cash").fill("10.009");
+        await expect(confirm).toBeDisabled();
+        await dialog.locator("#corrected-cash").fill(ar ? "١٠٫٠٠" : "10.00");
+        await reopened.keyboard.press("F8");
+        await expect(reopened.locator("body")).not.toContainText(handback);
+        expect(await cashRecords(reopened)).toEqual(before);
+        await confirm.click();
+        await expect(reopened.locator(".till-amounts")).toContainText(ar ? "أعد المبلغ كاملًا" : "Return the full amount");
+        await expect(reopened.locator(".till-amounts")).toContainText("10.00");
+        await reopened.reload();
+        await expect(dialog).toContainText("10.00");
+        await dialog.getByRole("button", { name: ar ? "أعدتُ النقد" : "Cash returned" }).click();
+        await expect(dialog).toBeHidden();
+      }
+      expect(await cashRecords(reopened)).toEqual([]);
+      await expect(reopened.locator(".till-lines article")).toHaveCount(1);
+      expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+      await reopened.close();
+    });
   }
 
   for (const legacyCash of ["0.00", ""]) {
@@ -83,7 +163,7 @@ for (const locale of ["ar", "en"] as const) {
       await expect(page.locator("body")).not.toContainText(handback);
       await expect(page.locator(".pos-action-primary")).toBeDisabled();
       expect(await cashRecords(page)).toEqual(records);
-      await dialog.getByRole("button", { name: ar ? "تأكّدت، امسح الرقم" : "I checked. Clear entry" }).click();
+      await dialog.getByRole("button", { name: ar ? "ما استلمت نقد" : "No cash taken" }).click();
       await expect(dialog).toBeHidden();
       await expect(cash).toHaveValue("");
       expect(await cashRecords(page)).toEqual([]);

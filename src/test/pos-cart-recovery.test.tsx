@@ -511,3 +511,38 @@ it("keeps a repaired tender locked until receipt recovery, then saves and comple
   expect(localStorage.getItem(pendingKey(scope))).toBeNull();
   expect(loadDraft(scope)).toBeNull();
 });
+
+it("keeps the split and original checkout key when an uncertain edit is corrected in another tab", () => {
+  const till = openTicket();
+  act(() => till.result.current.cart.addProduct(draft.lines[0].product));
+  act(() => { expect(till.result.current.cart.addSplitPayment(card)).toBe(true); });
+  act(() => till.result.current.cart.setCashReceived("10.00"));
+  const id = till.result.current.cart.ticketId;
+  act(() => till.result.current.cart.setCashReceived("10.009"));
+  const { cart, handback, hold } = till.result.current;
+  act(() => {
+    expect(cart.beginRemoval(0)).toBe(false);
+    expect(cart.addSplitPayment(card)).toBe(false);
+    hold.submit();
+  });
+  expect(localStorage.getItem(holdKey(counter))).toBeNull();
+  const peer = openTicket();
+  act(() => peer.result.current.handback.correctEntry("۱۰٫۰۰"));
+  const corrected = peer.result.current.cart;
+  expect(corrected.canComplete).toBe(true);
+  expect(corrected.payments).toEqual([card]);
+  expect(corrected.changeDue).toBe(2);
+  const command = startCheckout(counter, buildPosOrderInput(corrected.snapshot, "cashier", "drawer", corrected.commandId), id);
+  expect(command.idempotencyKey).toBe(deviceId() + "." + id);
+  const original = localStorage.getItem(acceptedKey(counter));
+  // Simulate delayed storage events while the peer awaits the receipt.
+  act(() => {
+    handback.correctEntry("");
+    handback.correctEntry("20.00");
+    cart.setCashReceived("0");
+  });
+  expect(localStorage.getItem(acceptedKey(counter))).toBe(original);
+  expect(pendingCheckout(counter)).toEqual(command);
+  finishCheckout(counter, command.idempotencyKey, true);
+  expect(unsettledTicket(counter)).toBe(false);
+});
