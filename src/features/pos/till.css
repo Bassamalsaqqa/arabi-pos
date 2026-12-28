@@ -228,10 +228,12 @@
   .till-actions { gap: 4px; }
 }
 
-/* Short portrait Pay has no ticket lines to shrink. Let each label sit beside its amount. */
+/* Short portrait Pay has no ticket lines to shrink. Size label lines from their
+   own text, not the larger till font. With a scan warning, share the amount row. */
 @container till (max-height: 384px) {
   @container ticket (width < 33rem) {
-    [data-scan-feedback]:not(:empty) + .till-payment { gap: 2px; padding-block: 0; }
+    .till-payment { gap: 2px; padding-block: 0; }
+    .till-amounts > div > span { display: block; }
     [data-scan-feedback]:not(:empty) + .till-payment .till-amounts > div {
       display: flex;
       align-items: center;
