@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -39,7 +40,9 @@ class ControlledDiscountApiTest extends TestCase
 
     public function test_line_and_order_discounts_are_recalculated_allocated_and_reported(): void
     {
-        [$store, , $token, $product] = $this->fixture('owner');
+        $saleTime = CarbonImmutable::parse('2026-12-28T23:10:59Z');
+        $this->travelTo($saleTime);
+        [, , $token, $product] = $this->fixture('owner');
         $session = $this->openSession($token);
         $payload = $this->payload($session, $product);
         $payload['items'][0]['discount'] = [
@@ -52,6 +55,8 @@ class ControlledDiscountApiTest extends TestCase
 
         $order = $this->withToken($token)->withHeader('Idempotency-Key', 'controlled-1')
             ->postJson('/api/v1/orders', $payload)->assertCreated()
+            ->assertJsonPath('data.createdAt', $saleTime->toISOString())
+            ->assertJsonPath('data.seller.timezone', 'Asia/Hebron')
             ->assertJsonPath('data.subtotal', 20)
             ->assertJsonPath('data.discount', 6.5)
             ->assertJsonPath('data.total', 13.5)
@@ -66,8 +71,17 @@ class ControlledDiscountApiTest extends TestCase
             'order_discount_share' => 4.5, 'discount_share' => 6.5,
             'discount_reason_code' => 'damaged',
         ]);
-        $this->withToken($token)->getJson('/api/v1/reports/daily?date='.now()->format('Y-m-d'))
-            ->assertOk()->assertJsonFragment(['reasonCode' => 'damaged', 'amount' => 2, 'count' => 1])
+
+        $receiptDay = $saleTime->setTimezone($order['seller']['timezone'])->toDateString();
+        $this->assertSame('2026-12-29', $receiptDay);
+        $this->withToken($token)->getJson('/api/v1/reports/daily?date=2026-12-28')
+            ->assertOk()->assertJsonPath('data.date', '2026-12-28')
+            ->assertJsonPath('data.totalOrders', 0)->assertJsonPath('data.discountBreakdown', []);
+        $this->withToken($token)->getJson('/api/v1/reports/daily?date='.$receiptDay)
+            ->assertOk()->assertJsonPath('data.date', $receiptDay)
+            ->assertJsonPath('data.totalOrders', 1)->assertJsonPath('data.totalDiscount', 6.5)
+            ->assertJsonCount(2, 'data.discountBreakdown')
+            ->assertJsonFragment(['reasonCode' => 'damaged', 'amount' => 2, 'count' => 1])
             ->assertJsonFragment(['reasonCode' => 'promotion', 'amount' => 4.5, 'count' => 1]);
     }
 
