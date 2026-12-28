@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
 import { Barcode, Clock3, LayoutGrid, Rows3, ScanLine, Search, Star } from "lucide-react";
+import { searchKey } from "@/utils/searchKey";
 import { formatQuantity } from "@/utils/numbers";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -15,8 +16,8 @@ interface ProductGridProps {
   catalogReady: boolean;
   products: Product[];
   categoryId?: string | null;
-  search: string;
-  onSearchChange: (value: string) => void;
+  searchIndex: ReadonlyMap<string, string>;
+  setSearchRef: RefObject<(value: string) => void>;
   unavailable?: boolean;
   onProductClick: (product: Product) => void;
   /** Called when the cashier presses Enter or submits the manual barcode dialog. */
@@ -122,8 +123,16 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
   );
 });
 
-export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products, categoryId, search, onSearchChange, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
+export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categoryId, searchIndex, setSearchRef, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
+  // Only scans and shortcuts need to replace the query from outside the grid.
+  const [search, setSearch] = useState("");
+  useImperativeHandle(setSearchRef, () => setSearch, []);
+  const products = useMemo(() => {
+    const term = searchKey(search);
+    if (term) return catalog.filter(p => searchIndex.get(p.id)?.includes(term));
+    return categoryId ? catalog.filter(p => p.categoryId === categoryId) : catalog;
+  }, [catalog, searchIndex, categoryId, search]);
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [view, setView] = useState<"all" | "favorites" | "recent">("all");
   const [recent, setRecent] = useState(() => ({ ids: loadRecent(), key: "" }));
@@ -208,7 +217,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
       <div className="till-search flex flex-wrap items-center gap-2">
         <div className="relative flex-1 basis-60">
           <ScanLine className="pointer-events-none absolute start-3 top-3.5 size-5 text-primary" />
-          <Input data-barcode="" ref={searchInputRef} value={search} onChange={e => onSearchChange(e.target.value)}
+          <Input data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
             onKeyDown={event => {
               if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;
               const code = event.currentTarget.value.trim();
@@ -237,7 +246,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
         {catalogReady && !orderedProducts.length && <div className="flex flex-col items-center gap-3 rounded-xl border bg-card p-8 text-center">
           <Search className="size-6 text-muted-foreground" />
           <p>{t(search.trim() || categoryId || view !== "all" ? "catalog.none" : "pos.emptyProducts")}</p>
-          {(view !== "all" || search) && <Button variant="outline" onClick={() => { setView("all"); onSearchChange(""); }}>{t("common.all")}</Button>}
+          {(view !== "all" || search) && <Button variant="outline" onClick={() => { setView("all"); setSearch(""); }}>{t("common.all")}</Button>}
         </div>}
         <div className={cn("grid gap-2 pb-2", !list && "till-grid")}>
           {orderedProducts.slice(0, limit).map(product => (
@@ -248,7 +257,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
         {hasMore && <Button ref={next} className="w-full" variant="outline" onClick={() => setLimit(limit + 48)}>{locale === "ar" ? "عرض المزيد" : "Show more"}</Button>}
       </div>
       {scanOpen && <BarcodeScanDialog open onClose={() => setScanOpen(false)}
-        onSubmit={code => onScanCode ? onScanCode(code) : onSearchChange(code)} />}
+        onSubmit={code => onScanCode ? onScanCode(code) : setSearch(code)} />}
     </section>
   );
 });

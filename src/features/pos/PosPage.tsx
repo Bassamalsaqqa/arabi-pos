@@ -20,7 +20,6 @@ import { scanEvent, ScanFeedbackContext } from "@/hooks/useScannerGuard";
 import { measuredUnit, toWesternDigits } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { catalogName, stockLabel } from "@/utils/catalog";
-import { searchKey } from "@/utils/searchKey";
 import type { Order, Product } from "@/types";
 import { CartPanel } from "./components/CartPanel";
 import { CategoryRail } from "./components/CategoryRail";
@@ -53,6 +52,10 @@ export default function PosPage() {
 
 const emptyProducts: Product[] = [];
 
+function needsOptions(product: Product) {
+  return product.modifierGroupIds.length > 0 || measuredUnit(product.unit);
+}
+
 function Till({ scope, storeId, userId, openedId, onOpened }: {
   scope: string;
   storeId: string;
@@ -84,7 +87,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const ready = !!session && registers.isSuccess && !needsRegister && !!store && !shift.isError;
   const heldCount = useQuery({ queryKey: ["held-orders", "count"], queryFn: api.heldOrders.count, staleTime: 0 });
   const [activeCategoryId, setCategory] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const setSearch = useRef<(value: string) => void>(null);
   const [editing, setEditing] = useState<TicketChange>();
   const [barcodeChoice, setBarcodeChoice] = useState<{ code: string; items: Product[] }>();
   const acceptBarcode = useRef<(item?: Product) => void>();
@@ -169,11 +172,6 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     },
   });
 
-  const filteredProducts = useMemo(() => {
-    const term = searchKey(search);
-    if (term) return products.filter(p => catalog.search.get(p.id)?.includes(term));
-    return activeCategoryId ? products.filter(p => p.categoryId === activeCategoryId) : products;
-  }, [products, catalog, activeCategoryId, search]);
   const reconcileClaim = needsRegister && claims.ended && !!cart.snapshot.heldOrderId;
   const busy = restricted || (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
   const discountIssue = invalidDiscount(cart.lines, cart.orderDiscount);
@@ -182,7 +180,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     && cart.lines.some(line => catalog.byId.get(line.product.id)?.modifierGroupIds.length);
   // Missing or refreshing catalogue data cannot establish that a saved item is unavailable.
   const catalogVerified = productQuery.isSuccess && productQuery.fetchStatus === "idle" && !waitingForOptions;
-  const changes = !catalogVerified ? [] : cart.lines.flatMap<TicketChange>(line => {
+  const changes = useMemo(() => !catalogVerified ? [] : cart.lines.flatMap<TicketChange>(line => {
     const product = catalog.byId.get(line.product.id);
     const staleScan = line.scannedCodes?.some(code => {
       const matches = catalog.codes.get(code);
@@ -197,7 +195,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       ? [{ line, next, rescan, unavailable: problem === "unavailable",
         optionsChanged: !updated && problem !== "unavailable",
         available: !rescan && product.active && product.trackStock ? (product.soldOut ? 0 : product.stockQty ?? undefined) : undefined }] : [];
-  });
+  }), [catalogVerified, cart.lines, catalog, modifiers.data]);
   const needsCorrection = !!discountIssue || changes.length > 0 || checkout.reviewPrice;
   const customerUnverified = !!cart.customerId && (!cart.customer.isSuccess || cart.customer.fetchStatus !== "idle");
   const waitingForVerification = !catalogVerified || claims.current.fetchStatus !== "idle" || (!claims.valid && !claims.ended)
@@ -230,7 +228,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
     if (!lineAvailable(product, cart.lines, measuredUnit(product.unit) ? 0.001 : 1)) { toast.error(t("pos.stock.out")); return; }
-    if (product.modifierGroupIds.length || measuredUnit(product.unit)) {
+    if (needsOptions(product)) {
       // Reserve this turn even while the groups load. Only confirmation adds the item.
       let resolve!: () => void;
       const done = new Promise<void>(finish => { resolve = finish; });
@@ -241,7 +239,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     cart.addProduct(product, [], 1, code, choseProduct);
   };
   const warn = useContext(ScanFeedbackContext);
-  const scanQueue = useRef(Promise.resolve());
+  const scanQueue = useRef<Promise<void>>();
   const scanSession = ready && !busy && !cart.sessionChanged ? session?.id : undefined;
   const scanGeneration = useRef(0);
   // A lookup or queued scan must not outlive an interruption or a change of shift.
@@ -270,16 +268,25 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       warn("pos.scan.notReady");
       return false;
     };
-    setScans(n => n + 1);
     const matches = catalog.codes.get(code.toLowerCase());
-    setSearch("");
-    scanQueue.current = scanQueue.current.then(async () => {
+    setSearch.current?.("");
+    // Commit each plain scan before the next barcode checks combined stock.
+    // With no lookup or choice pending there is no wait to lock the till for.
+    const addScan = (item: Product, chosen: boolean) => needsOptions(item)
+      ? choose.current(item, code, chosen)
+      : flushSync(() => choose.current(item, code, chosen));
+    if (!scanQueue.current && !options.current && matches?.length === 1 && !needsOptions(matches[0])) {
+      addScan(matches[0], false);
+      return;
+    }
+    setScans(n => n + 1);
+    const pending = (scanQueue.current ?? Promise.resolve()).then(async () => {
       if (options.current) await options.current.done;
       if (!stillCurrent()) return;
       const candidates = matches ?? (await api.products.matches(code)).filter(p => p.active && p.storeId === storeId);
       if (!stillCurrent()) return;
       if (!candidates.length) {
-        setSearch(code);
+        setSearch.current?.(code);
         toast.error(t("pos.scan.notFound"));
         return;
       }
@@ -289,9 +296,13 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         setBarcodeChoice({ code, items: candidates });
       });
       if (options.current) await options.current.done;
-      if (item && stillCurrent()) await choose.current(item, code, candidates.length > 1);
+      if (item && stillCurrent()) await addScan(item, candidates.length > 1);
     }).catch(() => { if (stillCurrent()) toast.error(t("common.loadError")); })
-      .finally(() => { if (active.current) setScans(n => n - 1); });
+      .finally(() => {
+        if (scanQueue.current === pending) scanQueue.current = undefined;
+        if (active.current) setScans(n => n - 1);
+      });
+    scanQueue.current = pending;
   };
   const scan = useRef(handleScanCode);
   // Keep grid callbacks stable while clicks and queued scans use the latest committed ticket and locks.
@@ -331,7 +342,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     input.focus({ preventScroll: true });
   };
   usePosShortcuts({
-    focusSearch: focusSearchFromShortcut, openHeldOrders: openHeld, clearSearch: () => setSearch(""),
+    focusSearch: focusSearchFromShortcut, openHeldOrders: openHeld, clearSearch: () => setSearch.current?.(""),
     openPaymentFromSearch: separatePayment && activePane === "products" ? openPayment : undefined,
     completeSale: () => {
       if (payButton.current?.offsetWidth && activePane !== "pay") openPayment();
@@ -444,7 +455,8 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         </div>
         <div className={ready ? "contents" : "hidden"}>
           <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
-          <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={chooseProduct}
+          <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={products}
+            searchIndex={catalog.search} setSearchRef={setSearch} onProductClick={chooseProduct}
             onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
         </div>
         <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}

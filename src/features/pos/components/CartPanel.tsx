@@ -1,5 +1,5 @@
 import type { CardApproval } from "../hooks/useDiscountApproval";
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Pencil, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AmountInput } from "@/components/AmountInput";
@@ -39,6 +39,74 @@ interface CartPanelProps {
   onClear: () => void;
   onComplete: () => void;
 }
+
+function describeLine(line: CartLine, { locale, t }: Pick<ReturnType<typeof useI18n>, "locale" | "t">) {
+  const modifiers = line.modifiers.map(m => catalogName(m, locale)).join(" · ");
+  const name = [stockLabel(catalogName(line.product, locale), line.product), modifiers].filter(Boolean).join(" · ");
+  const reason = line.discount && t(`discount.reason.${line.discount.reasonCode}`);
+  return { name: reason ? name + " · " + reason : name, modifiers, reason };
+}
+
+type LineAction = (line: CartLine, action: "remove" | "increase" | "decrease" | "quantity" | "discount", button?: HTMLButtonElement) => void;
+
+const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine; onAction: LineAction }) {
+  const { t, locale } = useI18n();
+  const money = useMoney();
+  const { name, modifiers, reason } = describeLine(line, { locale, t });
+  const measured = measuredUnit(line.product.unit);
+  const editLabel = measured ? t(line.product.unit === "kg" ? "measure.editWeight" : "measure.editVolume") : t("pos.qtySet");
+  const discountValue = line.discount?.type === "fixed" ? line.discount.value : lineDiscountAmount(line);
+  const code = line.product.sku || line.product.barcode;
+  const remove = () => onAction(line, "remove");
+  return (
+    <article className="till-line">
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <div className="flex flex-wrap items-baseline gap-x-2 font-semibold">
+            <bdi>{catalogName(line.product, locale)}</bdi>
+            {code && <bdi className="text-sm font-medium text-muted-foreground">{code}</bdi>}
+          </div>
+          {modifiers && <div className="text-sm text-muted-foreground">{modifiers}</div>}
+        </div>
+        <div className="shrink-0 text-end">
+          <bdi className="num font-bold">{money(lineNetTotal(line))}</bdi>
+          {measured && <div className="text-sm text-muted-foreground">
+            <bdi>{money(lineUnitPrice(line))}</bdi> / {t(line.product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}
+          </div>}
+        </div>
+      </div>
+      {reason && <div className="flex flex-wrap gap-x-2 font-medium [overflow-wrap:anywhere]">
+        <span>{t("common.discount")} {line.discount?.type === "percentage" && <bdi dir="ltr">{line.discount.value}%</bdi>} · {reason}</span>
+        <span>{t("common.quantity")} <bdi>{formatQuantity(line.quantity, line.product.unit, locale)}</bdi></span>
+        {line.discount?.reasonCode === "other" && <bdi>{line.discount.reasonNote}</bdi>}
+      </div>}
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        <div className={measured ? "min-w-0 flex-1" : "inline-flex items-center rounded-lg border"}>
+          {!measured && <Button size="icon" variant="ghost" className="size-11"
+            aria-label={(locale === "ar" ? "إنقاص الكمية " : "Decrease quantity ") + name}
+            onClick={() => line.quantity <= 1 ? remove() : onAction(line, "decrease")}><Minus /></Button>}
+          <Button type="button" variant={measured ? "outline" : "ghost"}
+            className={measured ? "min-h-12 w-full flex-wrap gap-1 whitespace-normal px-2 text-base" : "min-w-11 px-2 text-base font-bold"}
+            aria-label={editLabel + " " + name + " · " + formatQuantity(line.quantity, line.product.unit, locale)}
+            onClick={event => onAction(line, "quantity", event.currentTarget)}>
+            <bdi className={measured ? "num text-xl font-bold [overflow-wrap:anywhere]" : "num"}>{formatQuantity(line.quantity, line.product.unit, locale)}</bdi>
+            {measured && <span className="inline-flex min-w-0 items-center gap-1 text-primary [overflow-wrap:anywhere]"><Pencil aria-hidden />{editLabel}</span>}
+          </Button>
+          {!measured && <Button size="icon" variant="ghost" className="size-11"
+            aria-label={(locale === "ar" ? "زيادة الكمية " : "Increase quantity ") + name}
+            onClick={() => onAction(line, "increase")}><Plus /></Button>}
+        </div>
+        {!measured && <span className="num flex-1 text-sm text-muted-foreground">{money(lineUnitPrice(line))}</span>}
+        <Button variant="ghost" className="min-h-11 min-w-11 px-1"
+          aria-label={t("pos.discount") + " " + name + (line.discount ? " · " + money(discountValue) : "")} onClick={() => onAction(line, "discount")}>
+          {line.discount ? <bdi className="num">{money(discountValue)}</bdi> : <BadgePercent />}
+        </Button>
+        <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive"
+          aria-label={t("common.delete") + " " + name} onClick={remove}>{measured ? <Trash2 /> : <X />}</Button>
+      </div>
+    </article>
+  );
+});
 
 export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
@@ -83,13 +151,29 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const canClear = !locked && count > 0;
   const canHold = count > 0 && !reviewRequired && !locked && !cart.heldLabel;
   const key = target?.key;
-  const describeLine = (line: CartLine) => {
-    const modifiers = line.modifiers.map(m => catalogName(m, locale)).join(" · ");
-    const name = [stockLabel(catalogName(line.product, locale), line.product), modifiers].filter(Boolean).join(" · ");
-    const reason = line.discount && t(`discount.reason.${line.discount.reasonCode}`);
-    return { name: reason ? name + " · " + reason : name, modifiers, reason };
-  };
-  const targetName = target && (dialog === "quantity" || dialog === "discount") ? describeLine(target).name : "";
+  const targetName = target && (dialog === "quantity" || dialog === "discount") ? describeLine(target, { locale, t }).name : "";
+
+  // The fieldset locks all row controls together. Reused rows must still act on
+  // the latest committed ticket, including a new lock or the last item on a hold.
+  const currentTicket = useRef({ cart, locked });
+  useLayoutEffect(() => { currentTicket.current = { cart, locked }; });
+  const onLineAction = useCallback<LineAction>((line, action, button) => {
+    const { cart, locked } = currentTicket.current;
+    if (locked) return;
+    if (action === "remove") {
+      if (cart.lines.length === 1 && cart.heldLabel) setDialog("clear");
+      else cart.removeLine(line.key);
+    } else if (action === "increase" || action === "decrease") {
+      cart.updateQuantity(line.key, action === "increase" ? 1 : -1);
+    } else {
+      if (action === "quantity") {
+        quantityButton.current = button;
+        setAmount(quantityDraft(line.product.unit, line.quantity));
+      }
+      setTarget(line);
+      setDialog(action);
+    }
+  }, []);
 
   useLayoutEffect(() => {
     if (list.current && count > prior.current) list.current.scrollTop = list.current.scrollHeight;
@@ -119,67 +203,9 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           <ReceiptText aria-hidden className="size-7" />
           <span>{t("pos.emptyCart")}</span>
         </div>}
-        {cart.lines.map(line => {
-          const { name, modifiers, reason } = describeLine(line);
-          const measured = measuredUnit(line.product.unit);
-          const editLabel = measured ? t(line.product.unit === "kg" ? "measure.editWeight" : "measure.editVolume") : t("pos.qtySet");
-          const discountValue = line.discount?.type === "fixed" ? line.discount.value : lineDiscountAmount(line);
-          const code = line.product.sku || line.product.barcode;
-          const remove = () => count === 1 && cart.heldLabel ? setDialog("clear") : cart.removeLine(line.key);
-          return (
-            <article key={line.key} className="till-line">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <div className="flex flex-wrap items-baseline gap-x-2 font-semibold">
-                    <bdi>{catalogName(line.product, locale)}</bdi>
-                    {code && <bdi className="text-sm font-medium text-muted-foreground">{code}</bdi>}
-                  </div>
-                  {modifiers && <div className="text-sm text-muted-foreground">{modifiers}</div>}
-                </div>
-                <div className="shrink-0 text-end">
-                  <bdi className="num font-bold">{money(lineNetTotal(line))}</bdi>
-                  {measured && <div className="text-sm text-muted-foreground">
-                    <bdi>{money(lineUnitPrice(line))}</bdi> / {t(line.product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}
-                  </div>}
-                </div>
-              </div>
-              {reason && <div className="flex flex-wrap gap-x-2 font-medium [overflow-wrap:anywhere]">
-                <span>{t("common.discount")} {line.discount?.type === "percentage" && <bdi dir="ltr">{line.discount.value}%</bdi>} · {reason}</span>
-                <span>{t("common.quantity")} <bdi>{formatQuantity(line.quantity, line.product.unit, locale)}</bdi></span>
-                {line.discount?.reasonCode === "other" && <bdi>{line.discount.reasonNote}</bdi>}
-              </div>}
-              <div className="mt-1 flex flex-wrap items-center gap-1">
-                <div className={measured ? "min-w-0 flex-1" : "inline-flex items-center rounded-lg border"}>
-                  {!measured && <Button size="icon" variant="ghost" className="size-11" disabled={locked}
-                    aria-label={(locale === "ar" ? "إنقاص الكمية " : "Decrease quantity ") + name}
-                    onClick={() => line.quantity <= 1 ? remove() : cart.updateQuantity(line.key, -1)}><Minus /></Button>}
-                  <Button type="button" variant={measured ? "outline" : "ghost"}
-                    className={measured ? "min-h-12 w-full flex-wrap gap-1 whitespace-normal px-2 text-base" : "min-w-11 px-2 text-base font-bold"} disabled={locked}
-                    aria-label={editLabel + " " + name + " · " + formatQuantity(line.quantity, line.product.unit, locale)}
-                    onClick={event => {
-                      quantityButton.current = event.currentTarget;
-                      setTarget(line);
-                      setAmount(quantityDraft(line.product.unit, line.quantity));
-                      setDialog("quantity");
-                    }}>
-                    <bdi className={measured ? "num text-xl font-bold [overflow-wrap:anywhere]" : "num"}>{formatQuantity(line.quantity, line.product.unit, locale)}</bdi>
-                    {measured && <span className="inline-flex min-w-0 items-center gap-1 text-primary [overflow-wrap:anywhere]"><Pencil aria-hidden />{editLabel}</span>}
-                  </Button>
-                  {!measured && <Button size="icon" variant="ghost" className="size-11" disabled={locked}
-                    aria-label={(locale === "ar" ? "زيادة الكمية " : "Increase quantity ") + name}
-                    onClick={() => cart.updateQuantity(line.key, 1)}><Plus /></Button>}
-                </div>
-                {!measured && <span className="num flex-1 text-sm text-muted-foreground">{money(lineUnitPrice(line))}</span>}
-                <Button variant="ghost" className="min-h-11 min-w-11 px-1" disabled={locked}
-                  aria-label={t("pos.discount") + " " + name + (line.discount ? " · " + money(discountValue) : "")} onClick={() => { setTarget(line); setDialog("discount"); }}>
-                  {line.discount ? <bdi className="num">{money(discountValue)}</bdi> : <BadgePercent />}
-                </Button>
-                <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive" disabled={locked}
-                  aria-label={t("common.delete") + " " + name} onClick={remove}>{measured ? <Trash2 /> : <X />}</Button>
-              </div>
-            </article>
-          );
-        })}
+        {!!count && <fieldset disabled={locked} className="min-w-0" aria-label={t("pos.cart")}>
+          {cart.lines.map(line => <TicketLine key={line.key} line={line} onAction={onLineAction} />)}
+        </fieldset>}
         {cart.undo && <Button disabled={busy} variant="outline" className="sticky bottom-1 mx-auto flex min-h-11" onClick={cart.undo}><Undo2 />{t("pos.undoRemove")}</Button>}
         {cart.note && <p className="px-3 py-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{cart.note}</p>}
         {cart.customerId && <div className="sticky bottom-0 flex items-center gap-2 border-t bg-background px-3 py-1 text-sm">

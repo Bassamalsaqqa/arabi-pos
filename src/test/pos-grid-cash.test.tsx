@@ -1,20 +1,21 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, createEvent, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import * as network from "@/app/NetworkStatusProvider";
 import { TopBarSlotProvider } from "@/app/TopBarSlot";
-import { useScannerGuard } from "@/hooks/useScannerGuard";
-import { addProductLine } from "@/features/pos/utils/cart";
 import PosPage from "@/features/pos/PosPage";
 import * as i18n from "@/i18n/I18nProvider";
+import { scanEvent, useScannerGuard } from "@/hooks/useScannerGuard";
 import { dictionaries } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
 import { acceptedKey, cashReturnKey, deviceId, loadDraft, readDraft, saveDraft, terminalKey, tenderTab, ticketScope, unsettledTicket } from "@/services/ticketStorage";
 import type { Product } from "@/types";
 import * as catalog from "@/utils/catalog";
+import * as pricing from "@/features/pos/utils/cart";
+import * as review from "@/features/pos/utils/catalog";
 
 const products: Product[] = Array.from({ length: 192 }, (_, i) => ({
   id: String(i), storeId: "shop", categoryId: "food", name: "Item " + i, nameAr: "صنف " + i,
@@ -24,7 +25,7 @@ const products: Product[] = Array.from({ length: 192 }, (_, i) => ({
 }));
 
 vi.mock("@/services/api", () => ({ api: {
-  products: { list: async () => products },
+  products: { list: async () => products, matches: vi.fn() },
   categories: { list: async () => [] },
   customerDebts: { listCustomers: vi.fn() },
   orders: { checkout: vi.fn() },
@@ -47,6 +48,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 afterEach(() => {
   cleanup();
   cashEnabled = true;
+  vi.mocked(api.products.matches).mockReset();
   vi.mocked(api.customerDebts.listCustomers).mockReset();
   vi.mocked(api.orders.checkout).mockClear();
   vi.restoreAllMocks();
@@ -205,7 +207,7 @@ it.each([
   saveDraft(scope, {
     commandId: "sale", ticketId: "ticket", cashSessionId: "shift", paymentMethod: "cash", payments,
     cashText, priorCashText, cashReceived: 0, changeDue: 0,
-    lines: addProductLine([], product),
+    lines: pricing.addProductLine([], product),
   }, undefined, true);
   const scanner = renderHook(useScannerGuard);
   const { container } = openTill("en");
@@ -1291,4 +1293,94 @@ it.each([
   expect(unsettledTicket(scope)).toBe(false);
   expect(loadDraft(scope)).toMatchObject({ cashText: "", lines: original?.lines });
   expect(remove).toBeEnabled();
+});
+
+it("keeps unchanged ticket rows idle through incremental search, a scan and cash entry", async () => {
+  const labels = dictionaries.ar;
+  const lines = products.slice(0, 30).map(product => pricing.addProductLine([], product)[0]);
+  saveDraft(scope, { commandId: "basket", cashSessionId: "shift", paymentMethod: "cash",
+    payments: [], cashText: "", cashReceived: 0, changeDue: 0, lines });
+  const { container } = openTill("ar");
+  const search = screen.getByLabelText(labels["pos.searchPlaceholder"]);
+  const cash = screen.getByLabelText(labels["pos.cashTender"]);
+  const first = screen.getByTestId("ticket-lines").querySelector("article")!;
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  await waitFor(() => expect(cash).toBeEnabled(), { container: cash });
+  search.focus();
+  const rows = vi.spyOn(pricing, "lineNetTotal");
+  const reviews = vi.spyOn(review, "reviewModifiers");
+  const reads = vi.spyOn(Storage.prototype, "getItem");
+  const work = () => {
+    const result = { rows: rows.mock.calls.length, reviews: reviews.mock.calls.length,
+      tenderReads: reads.mock.calls.filter(([key]) => key === acceptedKey(scope)).length };
+    rows.mockClear();
+    reviews.mockClear();
+    reads.mockClear();
+    return result;
+  };
+  for (const text of ["ص", "صن", "صنف", "صنف ١", "صنف ١٩", "صنف ١٩١"]) {
+    fireEvent.change(search, { target: { value: text } });
+  }
+  expect(grid.childElementCount).toBe(1);
+  expect(grid).toHaveTextContent("صنف 191");
+  for (const text of ["١", "١٠", "١٠٠", "١٠٠٠"]) fireEvent.change(search, { target: { value: text } });
+  expect.soft(work()).toEqual({ rows: 0, reviews: 0, tenderReads: 0 });
+  const changes = new MutationObserver(() => {});
+  changes.observe(screen.getByTestId("ticket-lines"), { attributes: true, subtree: true, attributeFilter: ["disabled"] });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect.soft(changes.takeRecords()).toHaveLength(0);
+  changes.disconnect();
+  await waitFor(() => expect(first).toHaveTextContent("14.00"), { container: first });
+  expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
+  expect(loadDraft(scope)?.lines[0]).toMatchObject({ quantity: 2, scannedCodes: ["1000"] });
+  expect.soft(work()).toMatchObject({ rows: 1, reviews: lines.length });
+  for (const text of ["4", "40", "400", "4000", "40000"]) {
+    fireEvent.change(cash, { target: { value: text } });
+    expect(readDraft(localStorage.getItem(acceptedKey(scope)))?.cashText).toBe(text);
+    expect(first.querySelector("button")).toBeDisabled();
+  }
+  expect(screen.getByTestId("change-due")).toHaveTextContent("4,200.00");
+  expect.soft(work()).toMatchObject({ rows: 0, reviews: 0 });
+});
+
+it("keeps a local scan behind an unresolved lookup and checks combined stock before adding more", async () => {
+  const item = { ...products[0], stockQty: 3 };
+  const discount = { type: "percentage", value: 50, reasonCode: "damaged" } as const;
+  saveDraft(scope, { commandId: "split", cashSessionId: "shift", paymentMethod: "cash",
+    payments: [], cashText: "", cashReceived: 0, changeDue: 0,
+    lines: [{ ...pricing.addProductLine([], item)[0], discount }] });
+  const other = products[1];
+  vi.spyOn(api.products, "list").mockResolvedValueOnce([item]).mockResolvedValue([item, other]);
+  let finish!: (products: Product[]) => void;
+  vi.mocked(api.products.matches).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { container, client } = openTill("en");
+  const search = screen.getByLabelText(dictionaries.en["pos.searchPlaceholder"]);
+  const scan = (product: Product) => window.dispatchEvent(new CustomEvent(scanEvent, { detail: product.barcode }));
+  const ticket = screen.getByTestId("ticket-lines");
+  await waitFor(() => expect(container.querySelector(".till-grid button")).toBeEnabled());
+  act(() => { scan(other); scan(item); });
+  await waitFor(() => expect(api.products.matches).toHaveBeenCalledWith(other.barcode));
+  expect(ticket.querySelectorAll("article")).toHaveLength(1);
+  const step = within(ticket).getByLabelText(/^Increase quantity/);
+  expect(step).toBeDisabled();
+  fireEvent.click(step);
+  expect(loadDraft(scope)?.lines[0].quantity).toBe(1);
+  expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeDisabled();
+  await act(async () => { finish([other]); });
+  await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
+  expect(loadDraft(scope)?.lines.map(line => line.product.id)).toEqual([item.id, other.id, item.id]);
+  vi.mocked(toast.error).mockClear();
+  act(() => { scan(item); scan(item); });
+  expect(loadDraft(scope)?.lines.map(line => line.quantity)).toEqual([1, 1, 2]);
+  expect(toast.error).toHaveBeenCalledWith(dictionaries.en["pos.stock.out"]);
+  expect(search).toHaveValue("");
+
+  // Both rows fit separately. Recheck them together when another till sells a unit.
+  client.setQueryData(["products", "pos", "shop"], [{ ...item, stockQty: 2 }, other]);
+  await screen.findByText(dictionaries.en["pos.adjustBeforePayment"]);
+  expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeDisabled();
+  fireEvent.click(within(ticket).getAllByLabelText(/^Decrease quantity/)[2]);
+  expect(loadDraft(scope)?.lines.map(line => line.quantity)).toEqual([1, 1, 1]);
+  expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled();
 });
