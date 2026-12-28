@@ -98,3 +98,16 @@ export async function withFixture(backend, inherited, run) {
     rmdirSync(directory);
   }
 }
+
+// PHP's development server also prints request paths, warning text and traces.
+// Admit only complete, bounded metadata records from our test formatter.
+export function serverDiagnostics(write) {
+  const seen = new Set();
+  return line => {
+    if (seen.size >= 12 || line.length > 400 || seen.has(line)) return;
+    if (!/^E2E_RUNTIME memory_limit=-?\d+ opcache=[01] jit=[01]$/.test(line) &&
+        !/^E2E_EXCEPTION (?:GET|POST|PATCH|PUT|DELETE|unknown) (?:api\/v1\/[\w{}/-]+|unknown) [\w\\]+ (?:[A-Z0-9]{5}\/\d+|-) (?:backend\/app\/[\w/]+\.php:\d+|-)$/.test(line)) return;
+    seen.add(line);
+    write(line);
+  };
+}

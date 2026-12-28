@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { randomInt } from "node:crypto";
 import { createInterface } from "node:readline";
 import { stripVTControlCharacters } from "node:util";
-import { origins, withFixture } from "./e2e-fixture.mjs";
+import { origins, serverDiagnostics, withFixture } from "./e2e-fixture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const backend = resolve(root, "backend");
@@ -53,14 +53,19 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
     }
   }
 
-  function start(command, args, cwd, env, server = false) {
+  function start(role, command, args, cwd, env, server = false) {
     signal.throwIfAborted();
     const stream = command === "php" ? "stderr" : "stdout";
-    const stdio = ["inherit", "inherit", "inherit"];
+    const stdio = ["inherit", role === "api" ? "ignore" : "inherit", "inherit"];
     if (server) stdio[stream === "stdout" ? 1 : 2] = "pipe";
     const child = spawn(command, args, { cwd, env, stdio });
     const done = new Promise(resolveExit => {
-      child.on("error", error => console.error(`E2E ${command} failed: ${error.code}`));
+      child.on("error", error => console.error(`E2E ${role} failed: ${error.code}`));
+      child.once("exit", (code, termination) => {
+        if (!signal.aborted && (server || code !== 0)) {
+          console.error(`E2E unexpected exit role=${role} code=${code} signal=${termination}`);
+        }
+      });
       child.once("close", code => {
         children.delete(child);
         if (server) stop();
@@ -74,8 +79,10 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
     return new Promise((ready, reject) => {
       const timeout = setTimeout(() => reject(new Error("E2E server did not announce its port.")), 30_000);
       const lines = createInterface({ input: child[stream] });
+      const diagnostic = serverDiagnostics(console.error);
       lines.on("line", line => {
-        process[stream].write(line + "\n");
+        if (role === "api") diagnostic(line);
+        else process[stream].write(line + "\n");
         const match = /(?:Development Server \(|Local:\s+)http:\/\/127\.0\.0\.1:(\d+)[)/]/.exec(stripVTControlCharacters(line));
         if (match) {
           clearTimeout(timeout);
@@ -94,27 +101,27 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
   try {
     // An exclusively created, empty database never needs a destructive reset.
     for (const command of ["migrate", "app:seed-dev"]) {
-      const status = await start("php", ["artisan", command, "--no-interaction"], backend, phpEnv());
+      const status = await start(command, "php", ["artisan", command, "--no-interaction"], backend, phpEnv());
       if (status !== 0) return status;
     }
     if (built) {
-      const status = await start(process.execPath, [vite, "build"], root, frontendEnv);
+      const status = await start("pos-build", process.execPath, [vite, "build"], root, frontendEnv);
       if (status !== 0) return status;
     }
     const menuConfig = ["--config", "menu/vite.config.ts"];
-    const menuStatus = await start(process.execPath, [vite, "build", ...menuConfig], root, frontendEnv);
+    const menuStatus = await start("menu-build", process.execPath, [vite, "build", ...menuConfig], root, frontendEnv);
     if (menuStatus !== 0) return menuStatus;
-    const apiPort = await start("php", ["-S", "127.0.0.1:0", "../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"],
-      resolve(backend, "public"), phpEnv(), true);
+    const apiPort = await start("api", "php", ["-d", "display_errors=0", "-S", "127.0.0.1:0", resolve(root, "scripts/e2e-server.php")],
+      resolve(backend, "public"), { ...phpEnv(), LOG_CHANNEL: "stderr", LOG_LEVEL: "error", LOG_STDERR_FORMATTER: "E2eExceptionFormatter" }, true);
     frontendEnv.VITE_DEV_API_PROXY = "http://127.0.0.1:" + apiPort;
     // Vite preview supports port zero. Dev mode maps zero to the fixed
     // default, so choose a high port and fail if another process holds it.
-    const serve = options => start(process.execPath,
+    const serve = (role, options) => start(role, process.execPath,
       [vite, ...options, "--host", "127.0.0.1", "--port", options.length ? "0" : String(randomInt(32768, 61000)),
         "--strictPort"], root, frontendEnv, true);
     const [posPort, menuPort] = await Promise.all([
-      serve(built ? ["preview", "--config", "scripts/vite.e2e-preview.config.mjs"] : []),
-      serve(["preview", ...menuConfig]),
+      serve("pos", built ? ["preview", "--config", "scripts/vite.e2e-preview.config.mjs"] : []),
+      serve("menu", ["preview", ...menuConfig]),
     ]);
     playwrightEnv.E2E_PORTS = [apiPort, posPort, menuPort].join(",");
     const { api, pos, menu } = origins(playwrightEnv);
@@ -123,7 +130,7 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
       waitFor(pos + "/login", 120, signal),
       waitFor(menu, 120, signal),
     ]);
-    const status = await start(process.execPath, [cli, "test", ...process.argv.slice(2)], root, playwrightEnv);
+    const status = await start("playwright", process.execPath, [cli, "test", ...process.argv.slice(2)], root, playwrightEnv);
     return signal.aborted ? 1 : status;
   } finally {
     stop();
