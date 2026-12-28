@@ -5,6 +5,33 @@ import { shop } from "./shop";
 
 test.use({ hasTouch: true });
 
+for (const locale of ["ar", "en"] as const) {
+  test(`one action resets search and billing filters on a narrow screen · ${locale}`, async ({ page, request }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await platform(page, request, "/subscriptions?plan=plan-pro&view=active", locale);
+    for (const subscriptions of [true, false]) {
+      if (!subscriptions) await page.goto("/admin/invoices?status=paid");
+      const main = page.getByRole("main");
+      const search = main.getByRole("searchbox");
+      const filters = main.getByRole("combobox");
+      await expect(filters.last()).toHaveValue(subscriptions ? "active" : "paid");
+      if (subscriptions) await expect(filters.first()).toHaveValue("plan-pro");
+      await search.fill("missing-" + crypto.randomUUID());
+      const clear = main.getByRole("button", { name: locale === "ar" ? "مسح الفلاتر" : "Clear filters" });
+      await expect(clear).toBeVisible();
+      await capture(page, `reset-${subscriptions ? "terms" : "invoices"}-${locale}`);
+      if (subscriptions) await clear.tap();
+      else await clear.press("Enter");
+      await expect(clear).toHaveCount(0);
+      await expect(search).toHaveValue("");
+      await expect(filters.last()).toHaveValue("all");
+      if (subscriptions) await expect(filters.first()).toHaveValue("");
+      await expect(page).toHaveURL(new URL(subscriptions ? "/admin/subscriptions" : "/admin/invoices", page.url()).href);
+      await expect(main.locator('[role="status"] > span[tabindex="-1"]')).toBeFocused();
+    }
+  });
+}
+
 test("four-field setup keeps custom sign-in private and recovers a hidden code conflict", async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   const { get } = await platform(page, request, "/tenants?new=1", "ar");
