@@ -105,6 +105,48 @@ test.describe("touch tender", () => {
 
   for (const [width, height, scale] of [[360, 390, 125], [568, 320, 100]] as const) {
     for (const locale of ["ar", "en"] as const) {
+      test(`${locale} compact cash correction separates the amount due from the prior entry · ${width}×${height} at ${scale}%`, async ({ page, request, browserName }) => {
+        const { stats } = await prepare(request, page);
+        const ar = locale === "ar";
+        if (ar) await tap(page, page.getByRole("button", { name: "العربية", exact: true }));
+        await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+        await page.setViewportSize({ width, height });
+        await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, scale);
+        await expect(page.locator(".till-workspace")).toHaveAttribute("data-separate", "true");
+        await tap(page, page.getByTestId("show-pay"));
+        const cash = page.locator("#cash-received");
+        await cash.fill("10.00");
+        await expect(page.getByTestId("change-due")).toContainText("7.00");
+        await cash.fill("");
+        const amounts = page.locator(".till-amounts");
+        const due = ar ? "المطلوب" : "Amount due";
+        const previous = ar ? "المبلغ السابق" : "Previous entry";
+        await expect(amounts.locator("span")).toHaveText([due, previous]);
+        await expect(amounts.locator("bdi")).toContainText(["3.00", "10.00"]);
+        await expect(amounts).toBeInViewport({ ratio: 1 });
+        await expect(page.getByTestId("change-due")).toHaveCount(0);
+        await expect(page.locator(".pos-action-primary")).toBeDisabled();
+        const none = page.getByRole("button", { name: ar ? "ما استلمت نقد" : "No cash taken", exact: true });
+        if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
+          path: process.env.POS_EVIDENCE_DIR + `/correction-${browserName}-${locale}-${width}.png`,
+        });
+        await none.evaluate(button => {
+          const panel = button.closest(".till-ticket")!;
+          const bottom = button.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom;
+          if (bottom > 0) panel.scrollBy(0, Math.ceil(bottom));
+        });
+        await tap(page, none);
+        const dialog = page.getByRole("alertdialog");
+        await expect(dialog).toContainText(due);
+        await expect(dialog.locator("bdi")).toContainText(["3.00", "10.00"]);
+        const cancel = dialog.getByRole("button", { name: ar ? "إلغاء" : "Cancel" });
+        await expect(cancel).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(none).toBeFocused();
+        await expect(amounts.locator("bdi")).toContainText(["3.00", "10.00"]);
+        expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+      });
+
       test(`${locale} price review stays reachable below a shift warning · ${width}×${height} at ${scale}%`, async ({ page, request }) => {
         const { drawer, headers, post, product, stats } = await prepare(request, page);
         await post("/cash-sessions/" + drawer.id + "/close", { review: (await stats()).review, closingAmount: 0 });
