@@ -170,7 +170,7 @@ function Workspace({ children }: { children: ReactNode }) {
   };
   const feedback = warning && (
     <div key={warning.id} role="alert" aria-atomic="true" className="shrink-0 border-s-4 border-destructive bg-muted px-2 text-center text-sm font-semibold text-foreground">
-      <span>{t(warning.key)}</span>{warning.cashCorrection && <> {t("pos.scan.correctCash")}</>}
+      <span className="block">{t(warning.key)}</span>{warning.cashCorrection && t("pos.scan.correctCash")}
     </div>
   );
   return (
