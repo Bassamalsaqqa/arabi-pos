@@ -409,3 +409,63 @@ test("rejected duplicate invoice replay cannot turn a blank backorder into a fre
   expect(await lookup()).toMatchObject({ stockQty: 2000, cost: 0.01 });
   expect((await get(first)).receipts[0].bill.totalAmount).toBe(4);
 });
+
+test("a rejected legacy zero stays blank instead of repricing a mixed delivery", async ({ page, request }) => {
+  const { headers, session } = await shop(request, "blank");
+  const { post, get } = purchaseClient(request, headers);
+  const { id: supplierId } = await post("/suppliers", { name: "Nablus" });
+  const common = { unit: "piece", price: 25, trackStock: true, stockQty: 0 };
+  const coffee = await post("/products", { ...common, name: "Coffee", cost: 10 });
+  const tea = await post("/products", { ...common, name: "Tea", cost: 20 });
+  const draft = await post("/purchase-orders", { supplierId, items: [
+    { productId: coffee.id, quantity: 1, unitCost: 10 }, { productId: tea.id, quantity: 1, unitCost: 20 },
+  ] });
+  const path = "/purchase-orders/" + draft.id;
+  const order = await post(path + "/send", {});
+  await visit(page, session.token, "/purchase-orders?purchase=" + draft.id);
+  const main = page.getByRole("main");
+  const button = (name: string) => main.getByRole("button", { name, exact: true });
+  await expect(button("Receive delivery")).toBeVisible();
+
+  // The old client lost the response before posting. Its saved zero has no entry marker.
+  const key = crypto.randomUUID();
+  const body = { expectedRevision: order.revision, createBill: true, supplierInvoiceNumber: "Legacy", billTotal: 20,
+    items: order.items.map((item: { id: string; productId: string }) => ({ itemId: item.id, acceptedQuantity: 1,
+      damagedQuantity: 0, rejectedQuantity: 0, backorderedQuantity: 0, unitCost: item.productId === coffee.id ? 0 : 20 })) };
+  const scope = [session.tenant.id, session.selectedStore.id, session.user.id, session.register?.id ?? "shared"].join(":");
+  const endpoint = path + "/receipts";
+  const slot = "pos.unconfirmed." + scope + "." + endpoint.slice(1);
+  await page.evaluate(({ slot, value }) => localStorage.setItem(slot, value), { slot, value: JSON.stringify({ key, body }) });
+  await page.reload();
+  const cost = main.getByRole("textbox", { name: /Unit cost.*Coffee/ });
+  await expect(cost).toHaveValue("0.00");
+  await expect(cost).toBeDisabled();
+  const submit = async (label: string) => {
+    const response = page.waitForResponse(r => r.url().endsWith(endpoint) && r.request().method() === "POST");
+    await button(label).click();
+    return response;
+  };
+  const replay = await submit("Try again");
+  expect(replay.request().headers()["idempotency-key"]).toBe(key);
+  expect(replay.request().postData()).toBe(JSON.stringify(body));
+  expect(replay.status()).toBe(422);
+  expect((await replay.json()).error.fields).toHaveProperty("supplierCost");
+  await expect(cost).toBeEnabled();
+  await expect(cost).toHaveValue("");
+  await expect(cost).toHaveAccessibleDescription(/Enter 0 if free/);
+  await expect(main.getByRole("textbox", { name: /Unit cost.*Tea/ })).toHaveValue("20.00");
+  await expect(button("Confirm delivery")).toBeDisabled();
+  await button("Fill outstanding quantities").click();
+  await expect(button("Confirm delivery")).toBeDisabled();
+  expect((await get(path)).receipts).toHaveLength(0);
+  await cost.fill("0");
+  await expect(main.getByText("Remaining", { exact: true }).locator("..").locator("bdi")).toContainText("20.00");
+  const corrected = await submit("Confirm delivery");
+  expect(corrected.status()).toBe(201);
+  expect(corrected.request().headers()["idempotency-key"]).not.toBe(key);
+  expect(corrected.request().postDataJSON()).toMatchObject({ billTotal: 20, items: expect.arrayContaining([
+    expect.objectContaining({ unitCost: 0, supplierCostEntered: true }),
+  ]) });
+  expect((await get(path)).receipts).toMatchObject([{ netAmount: 20, bill: { totalAmount: 20 }, supplierInvoiceNumber: "Legacy" }]);
+  for (const product of [coffee, tea]) expect((await get("/products/" + product.id + "/stock-balance")).stockQty).toBe(1);
+});

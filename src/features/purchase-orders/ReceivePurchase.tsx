@@ -22,6 +22,15 @@ import { usePurchaseSave } from "./usePurchaseSave";
 const other = ["damaged", "rejected", "backordered"] as const;
 type Draft = { item: PurchaseOrderItem; accepted: QuantityDraft; unitCost?: string; damaged: QuantityDraft; rejected: QuantityDraft; backordered: QuantityDraft };
 
+function recoveredCost(item: PurchaseOrderItem, row?: PurchaseReceiptInput["items"][number]) {
+  if (!row) return;
+  if (row.supplierCostEntered) return row.unitCost.toFixed(2);
+  if (!row.acceptedQuantity) return;
+  // A legacy zero needs fresh entry. Returning undefined here would reapply the order estimate.
+  if (row.unitCost === 0) return "";
+  if (row.unitCost !== item.estimatedUnitCost) return row.unitCost.toFixed(2);
+}
+
 function calculate(row: Draft, costText: string): PurchaseReceiptInput["items"][number] | null {
   const { unit, id } = row.item;
   const [accepted, damaged, rejected, backordered] = [row.accepted, row.damaged, row.rejected, row.backordered].map(q => countOf(q, unit));
@@ -44,11 +53,9 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
     const row = original?.items.find(line => line.itemId === item.id);
     if (!row && outstanding(item) <= 0) return [];
     const entry = (n?: number) => quantityDraft(item.unit, n || undefined);
-    // Keep the saved body intact for replay. After rejection only a real quote belongs in the editor.
-    const entered = row && (row.supplierCostEntered || (row.acceptedQuantity > 0 && row.unitCost > 0 && row.unitCost !== item.estimatedUnitCost));
     return [{ item, accepted: entry(row?.acceptedQuantity), damaged: entry(row?.damagedQuantity),
       rejected: entry(row?.rejectedQuantity), backordered: entry(row?.backorderedQuantity),
-      unitCost: entered ? row.unitCost.toFixed(2) : undefined }];
+      unitCost: recoveredCost(item, row) }];
   }));
   const [invoice, setInvoice] = useState(original?.supplierInvoiceNumber ?? "");
   const [discount, setDiscount] = useState(original?.discountAmount?.toFixed(2) ?? "");
@@ -91,7 +98,7 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
         const saved = save.saved?.body.items.find(line => line.itemId === item.id);
         if (save.saved && !saved) return null;
         const product = saved ? undefined : byId.get(item.productId);
-        const review = !!product && (!!product.costBasis || needsQuote(item));
+        const review = !!product && (!!product.costBasis || needsQuote(item) || row.unitCost === "");
         const invalid = !save.retryOnly && catalog.isSuccess && !calculated[i];
         const needsCost = invalid && !!countOf(row.accepted, item.unit) && readMoney(costs[i]) === null;
         const name = productName(item, locale);
