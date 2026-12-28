@@ -436,7 +436,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         <button type="button" ref={payButton} className="till-pay" data-testid="show-pay"
           aria-pressed={activePane === "pay"} onClick={openPayment}>{locale === "ar" ? "الدفع" : "Pay"}</button>
       </div>
-      <TicketFeedback cart={cart} paying={activePane === "pay" && separatePayment} />
+      <TicketFeedback cart={cart} />
       {scans > 0 && <div className="sr-only" role="status">{t("pos.scan.lookup")}</div>}
       {shift.isError || registers.isError || productQuery.isError || categoryQuery.isError || modifiers.isError ? (
         <div role="alert" className="flex flex-wrap items-center justify-center gap-2 p-2">

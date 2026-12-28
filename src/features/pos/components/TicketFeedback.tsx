@@ -1,5 +1,4 @@
 import { useI18n } from "@/i18n/I18nProvider";
-import { cn } from "@/lib/utils";
 import { catalogName } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import type { PosCart } from "../hooks/usePosCart";
@@ -18,7 +17,7 @@ function ItemName({ item }: { item: Item }) {
   </>;
 }
 
-export function TicketFeedback({ cart, paying }: { cart: PosCart; paying: boolean }) {
+export function TicketFeedback({ cart }: { cart: PosCart }) {
   const { t, locale } = useI18n();
   const { addition, rejected, lines } = cart;
   const ar = locale === "ar";
@@ -34,8 +33,7 @@ export function TicketFeedback({ cart, paying }: { cart: PosCart; paying: boolea
     </div>}
     <div className="order-last shrink-0">
       <div role="status" aria-live="polite" aria-atomic="true" data-testid="ticket-add"
-        className={cn("flex items-center justify-center bg-primary-soft font-semibold",
-          paying ? "gap-1.5 px-1 text-sm leading-tight" : "gap-2 px-2 text-base leading-7")}>
+        className="till-addition flex items-center justify-center gap-2 bg-primary-soft px-2 text-base font-semibold leading-7">
         {addition?.quantity !== undefined && <>
           <span className="shrink-0">{ar ? "أُضيف" : "Added"}</span>
           <ItemName item={addition} />

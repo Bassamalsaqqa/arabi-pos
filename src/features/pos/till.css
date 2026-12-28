@@ -174,8 +174,11 @@
   .till-payment { padding-inline: 8px; }
   .till-line { padding-inline: 8px; }
 }
+@container ticket (max-width: 20rem) {
+  .till-head button:not([aria-label]) svg { display: none; }
+}
 @container ticket (max-width: 18rem) {
-  .till-cash label svg, .till-head button:not([aria-label]) svg { display: none; }
+  .till-cash label svg { display: none; }
   .till-cash #cash-received { padding-inline: 4px; }
 }
 @container till (max-width: 885px) or (max-height: 465px) {
@@ -214,11 +217,14 @@
   .till-ticket { width: min(100%, 680px); justify-self: center; }
 }
 @container till (max-height: 620px) {
+  /* Keep the same compact confirmation across panes so a scan leaves room
+     for all three search controls and a ticket with wrapped payment labels. */
+  .till-addition { gap: .375rem; padding-inline: .25rem; font-size: .875rem; line-height: 1.25; }
   .till-workspace { padding-block: 4px; }
   .till-head { padding-block: 3px; }
   .till-switch { padding: 2px; margin-top: 2px; }
   .till-line { padding-block: 6px; }
-  .till-payment { padding-block: 6px; gap: 5px; }
+  .till-payment { padding-block: 2px; gap: 3px; }
   .till-actions .pos-action-primary { min-height: 48px; }
   .till-actions .pos-action-secondary, .cash-chip { min-height: 44px; }
   .till-amounts > div > bdi { font-size: 1.5rem; }
@@ -249,7 +255,7 @@
   .till-workspace[data-pane=pay] { padding-block: 2px; }
   .till-workspace[data-pane=pay] .till-ticket { grid-template-rows: auto auto; align-content: safe center; }
   .till-workspace[data-pane=pay] :is(.till-head, .till-lines) { display: none; }
-  .till-payment { border-top: 0; gap: 3px; padding-block: 2px; }
+  .till-payment { border-top: 0; }
   .till-amounts { line-height: 1.3; }
   .till-actions { gap: 4px; }
 }
