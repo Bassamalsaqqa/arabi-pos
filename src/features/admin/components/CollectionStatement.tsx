@@ -123,7 +123,7 @@ export function CollectionStatement() {
         {text("statementChanged")}<Button disabled={query.isFetching} onClick={() => void refresh()}>{text("refresh")}</Button>
       </div> : <>
         <section aria-label={text("statementNet")} className="surface-panel">
-          <header className="space-y-1 rounded-t-2xl bg-primary-soft p-4 sm:px-6">
+          <header className="space-y-1 rounded-t-xl bg-primary-soft p-4 sm:px-6">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 font-semibold">
               <h2>{text("statementNet")}</h2>
               <bdi data-testid="statement-net" className="num text-xl font-bold">{amount(first.collected, first.currency)}</bdi>

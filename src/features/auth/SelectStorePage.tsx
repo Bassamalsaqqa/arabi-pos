@@ -52,7 +52,7 @@ export default function SelectStorePage() {
     </div> : <div className="divide-y">
       {stores.map(branch => {
         const active = branch.id === selectedStore?.id;
-        return <button key={branch.id} type="button" className="flex min-h-16 w-full items-center gap-4 py-4 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        return <button key={branch.id} type="button" className="flex min-h-16 w-full items-center gap-4 py-4 text-start hover:bg-muted"
           onClick={() => pick(branch.id)} disabled={!!pending} aria-current={active ? "true" : undefined}>
           <span className="min-w-0 flex-1 break-words">
             <span className="block text-lg font-semibold"><bdi>{catalogName(branch, locale)}</bdi></span>

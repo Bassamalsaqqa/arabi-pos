@@ -20,9 +20,9 @@ export function MenuHours({ draft, patch }: { draft: StoreOnlineMenu; patch: Pat
         return <fieldset key={day} className="min-w-0 border-t py-4">
           <legend className="sr-only">{name}</legend>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong className="text-sm">{name}</strong>
-            {!slots.length && <span className="text-sm text-muted-foreground">{t("menu.noHours")}</span>}
-            <Button size="sm" variant="outline" disabled={slots.length >= 4}
+            <strong className="text-base">{name}</strong>
+            {!slots.length && <span className="text-base text-muted-foreground">{t("menu.noHours")}</span>}
+            <Button variant="outline" className="max-w-full whitespace-normal text-base" disabled={slots.length >= 4}
               aria-label={t("menu.addSlot") + " · " + name}
               onClick={() => set([...slots, { open: "09:00", close: "22:00" }])}>
               <Plus />{t("menu.addSlot")}
@@ -32,7 +32,7 @@ export function MenuHours({ draft, patch }: { draft: StoreOnlineMenu; patch: Pat
             className="mt-4 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-x-4 gap-y-2 min-[480px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
             {(["open", "close"] as const).map(key => {
               const label = t(key === "open" ? "menu.opens" : "menu.closes");
-              return <label key={key} className="col-start-1 grid min-w-0 gap-1 text-sm min-[480px]:col-auto">
+              return <label key={key} className="col-start-1 grid min-w-0 gap-1 text-base min-[480px]:col-auto">
                 <span>{label}</span>
                 <Input dir="ltr" aria-label={`${name} · ${label} ${index + 1}`} type="time" value={slot[key]}
                   className="h-11 min-w-0 px-1 tabular-nums sm:px-3"

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Pencil, Plus, Search } from "lucide-react";
+import { Check, Pencil, Plus, Search, X } from "lucide-react";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
@@ -27,6 +27,7 @@ export default function UsersPage() {
   const [section, setSection] = useState<(typeof sections)[number]>("people");
   const [lastSaved, setLastSaved] = useState<string>();
   const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [member, setMember] = useState<User | "new">();
   const [device, setDevice] = useState<Register | "new">();
   const people = useQuery({ queryKey: ["users"], queryFn: api.store.listUsers, enabled: section === "people" });
@@ -58,9 +59,15 @@ export default function UsersPage() {
     {current.isPending || current.isError ? <QueryState query={current} /> : <>
       {section === "people" && <section aria-label={t("team.people")}>
         {(search || (people.data?.length ?? 0) > 6) && <div className="relative mb-4 max-w-md">
-          <Search className="pointer-events-none absolute start-3 top-3 hidden size-5 text-muted-foreground sm:block" />
-          <Input type="search" className="placeholder:text-sm sm:ps-10" aria-label={t("team.search")} placeholder={t("team.search")}
+          <Search aria-hidden className="pointer-events-none absolute start-3 top-3 hidden size-5 text-muted-foreground sm:block" />
+          <Input ref={searchInput} type="search" autoComplete="off" aria-label={t("team.search")} placeholder={t("team.search")}
+            className="placeholder:text-sm sm:ps-10 [&::-webkit-search-cancel-button]:hidden [&:not(:placeholder-shown)]:pe-12"
             value={search} onChange={e => setSearch(e.target.value)} />
+          {search && <Button type="button" variant="ghost" size="icon" className="absolute end-0 top-0"
+            aria-label={locale === "ar" ? "مسح البحث" : "Clear search"}
+            onClick={() => { setSearch(""); searchInput.current?.focus(); }}>
+            <X aria-hidden />
+          </Button>}
         </div>}
         <ul className="surface-panel divide-y">
           {filtered.map(person => <li key={person.id}>

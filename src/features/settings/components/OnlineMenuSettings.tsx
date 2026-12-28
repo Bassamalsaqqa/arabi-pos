@@ -159,20 +159,20 @@ function Editor({ initial, onDirty, storeId }: TrackChanges & { initial: StoreOn
     <div className="sticky bottom-0 z-10 max-h-[42dvh] space-y-2 overflow-auto bg-background pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] [@media(max-height:30rem)]:static">
       {error && <p className="text-sm font-medium text-destructive" role="alert">{t(error)}</p>}
       {publishHint && <p className="text-sm text-muted-foreground">{t(publishHint)}</p>}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:text-base">
         {stale ? <Button disabled={busy} variant="outline" onClick={() => reload.mutate()}>{t("settings.reload")}</Button> : <>
-          {dirty && <Button className="me-auto" variant="ghost" size="sm" disabled={busy}
+          {dirty && <Button className="me-auto" variant="ghost" disabled={busy}
             onClick={() => { setDraft(saved); save.reset(); }}>{t("settings.revert")}</Button>}
           {saved.enabled ? <>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirm("pause")}><Pause />{t("menu.pause")}</Button>
-            <Button size="sm" disabled={!dirty || busy || !!publishIssue} onClick={() => save.mutate("update")}>
+            <Button variant="outline" disabled={busy} onClick={() => setConfirm("pause")}><Pause />{t("menu.pause")}</Button>
+            <Button disabled={!dirty || busy || !!publishIssue} onClick={() => save.mutate("update")}>
               <Check />{t(busy ? "common.loading" : "menu.update")}
             </Button>
           </> : <>
-            <Button size="sm" variant="outline" disabled={!dirty || busy || !!draftIssue} onClick={() => save.mutate("save")}>
+            <Button variant="outline" disabled={!dirty || busy || !!draftIssue} onClick={() => save.mutate("save")}>
               {t(busy && save.variables === "save" ? "common.loading" : "menu.save")}
             </Button>
-            <Button size="sm" disabled={busy || !!publishIssue} onClick={() => setConfirm("publish")}>
+            <Button disabled={busy || !!publishIssue} onClick={() => setConfirm("publish")}>
               <Send />{t(busy && save.variables === "publish" ? "common.loading" : "menu.publish")}
             </Button>
           </>}
