@@ -187,6 +187,7 @@ export const platformText = {
   "termsStatus": ["حالة الاشتراك", "Subscription status"],
   "periodFrom": ["بداية الخدمة", "Service start"],
   "periodUntil": ["نهاية الخدمة", "Service end"],
+  "trialOrServiceEnd": ["نهاية التجربة أو الخدمة", "Trial or service end"],
   "validTo": ["ينتهي في", "Expires"],
   "noConfirmedEnd": ["موعد الانتهاء غير مؤكّد", "Expiry unconfirmed"],
   "retiredRenewal": ["هذه الخطة متوقفة. جدّد الاشتراك بخطة متاحة لتبدأ الخدمة الجديدة اليوم عند التأكيد.", "This plan is retired. Renew on an available plan to start the new service period today on confirmation."],

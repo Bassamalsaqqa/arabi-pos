@@ -43,9 +43,25 @@ afterEach(() => {
 });
 
 it.each([
-  ["en", "Service end", "Oldest invoice due date", "Grace ends", "Trial ends"],
-  ["ar", "نهاية الخدمة", "أقدم تاريخ استحقاق لفاتورة", "نهاية المهلة", "نهاية التجربة"],
-] as const)("distinguishes service dates from invoice due dates in %s", async (locale, service, invoice, grace, trial) => {
+  ["en", "Trial or service end", "Service end"],
+  ["ar", "نهاية التجربة أو الخدمة", "نهاية الخدمة"],
+] as const)("keeps locked trial and paid deadlines distinct from confirmed renewals in %s", async (locale, period, service) => {
+  const base = { ...company, deadline: "2027-01-27T22:00:00Z", overdue: 0 };
+  const attention: FollowUp[] = [
+    { ...base, tenantId: "locked", access: "restricted", reasons: ["account_locked"] },
+    { ...base, tenantId: "renewal", access: "warning", reasons: ["renewal"] },
+  ];
+  data.overview.mockResolvedValue({ attention, asOf: "2026-12-28", periodStart: "2026-12-01" });
+  const [locked, renewal] = await mount("overview", locale).findAllByRole("listitem");
+  const date = formatDate("2027-01-28", locale);
+  expect(locked).toHaveTextContent(period + " " + date);
+  expect(renewal).toHaveTextContent(service + " " + date);
+});
+
+it.each([
+  ["en", "Trial or service end", "Oldest invoice due date", "Grace ends", "Trial ends"],
+  ["ar", "نهاية التجربة أو الخدمة", "أقدم تاريخ استحقاق لفاتورة", "نهاية المهلة", "نهاية التجربة"],
+] as const)("distinguishes service dates from invoice due dates in %s", async (locale, period, invoice, grace, trial) => {
   const end = "2027-01-27T22:00:00Z";
   const base = { ...company, deadline: end, overdue: 0 };
   const attention: FollowUp[] = [
@@ -60,15 +76,16 @@ it.each([
   const main = mount("overview", locale);
   const [due, bill, extension, ending, review, missing] = await main.findAllByRole("listitem");
   const date = formatDate("2027-01-28", locale);
-  expect(due).toHaveTextContent(service + " " + date);
+  expect(due).toHaveTextContent(period + " " + date);
   expect(bill).toHaveTextContent(invoice + " " + formatDate("2026-12-01", locale));
   expect(bill).toHaveTextContent("125.00");
   expect(bill).not.toHaveTextContent(date);
   expect(extension).toHaveTextContent(grace + " " + date);
   expect(ending).toHaveTextContent(trial + " " + date);
-  expect(review).toHaveTextContent(service + " " + date);
+  expect(review).toHaveTextContent(period + " " + date);
   expect(within(review).getByRole("link")).toHaveAttribute("href", "/admin/tenants?tenant=review&tab=invoices");
-  expect(missing).not.toHaveTextContent(service);
+  expect(missing).not.toHaveTextContent(period);
+  expect(missing).not.toHaveTextContent(locale === "ar" ? "نهاية الخدمة" : "Service end");
 });
 
 it.each([

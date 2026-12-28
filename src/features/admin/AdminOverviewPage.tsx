@@ -38,7 +38,8 @@ function followUpDateLabel(row: FollowUp) {
   if (row.oldestDue) return "oldestInvoiceDue";
   if (row.access === "grace") return "graceUntil";
   if (row.reasons.includes("trial_ending") || row.reasons.includes("trial_expired")) return "trialEnd";
-  return "periodUntil";
+  if (row.reasons.includes("renewal") || row.reasons.includes("expired")) return "periodUntil";
+  return "trialOrServiceEnd";
 }
 
 function Attention({ rows }: { rows: FollowUp[] }) {
