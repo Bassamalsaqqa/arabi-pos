@@ -23,6 +23,8 @@ export const branchTickets = (storeId: string) => ["pos.v2", runtimeConfig.apiMo
 export const ticketScope = (storeId: string, userId: string, registerId?: string) =>
   branchTickets(storeId) + [userId, registerId || "counter"].join(".");
 export const pendingKey = (scope: string) => scope + ".pending";
+// A cash return follows its command even when a register is assigned during recovery.
+export const cashReturnKey = (cashierScope: string, commandId: string) => cashierScope + ".cash-return." + commandId;
 export const holdKey = (scope: string) => scope + ".hold";
 export const draftKey = (scope: string) => scope + ".draft";
 export const assignmentKey = (scope: string) => scope + ".assign";

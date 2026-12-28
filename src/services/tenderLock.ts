@@ -1,5 +1,11 @@
 import { acceptedCommand, branchTickets, completed, assignmentKey, pendingKey, holdKey, otherTerminal, reviewKey, terminalKey as signal, tenderTab as tab } from "./ticketStorage";
 
+// A cash handback and a new sale both claim the same recorded tender.
+export async function withCheckoutLock(scope: string, enter: () => void | Promise<void>) {
+  if (navigator.locks) return navigator.locks.request(pendingKey(scope), enter);
+  return enter();
+}
+
 // The storage signal disables controls in other tabs. Web Locks serialize admission and
 // let the next tab distinguish a crashed terminal dialog from an active one.
 export function canTakeTender(scope: string, command: string) {

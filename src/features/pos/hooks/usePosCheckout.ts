@@ -9,7 +9,8 @@ import { runtimeConfig } from "@/config/env";
 import { api } from "@/services/api";
 import { orderBody } from "@/services/approvalOperation";
 import type { PaymentReview, SaleReviewStatus } from "@/types/ownerSettlement";
-import { acceptedCommand, acceptedKey, clearReviewedCash, finishCheckout, reviewedCash, pendingCheckout, pendingKey, startCheckout, type PendingCheckout } from "@/services/ticketStorage";
+import { withCheckoutLock } from "@/services/tenderLock";
+import { acceptedCommand, acceptedKey, cashReturnKey, clearReviewedCash, finishCheckout, reviewedCash, pendingCheckout, pendingKey, startCheckout, ticketScope, type PendingCheckout } from "@/services/ticketStorage";
 import type { CheckoutStock, Order, PinUser, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { matchesAcceptedSale, saleSupervisors } from "../utils/supervisorRecovery";
@@ -315,6 +316,8 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
           return;
         }
         if ((cart.payments.length || cart.cashReceived > 0) && acceptedCommand(scope) !== cart.commandId) throw new Error("Recorded payment changed");
+        // A peer can begin returning cash without changing the accepted command.
+        if (!storeId || (cart.commandId && localStorage.getItem(cashReturnKey(ticketScope(storeId, userId), cart.commandId)) !== null)) return;
         const command = startCheckout(scope, {
           ...buildPosOrderInput(cart, userId, sessionId!, cart.commandId), expectedRegisterId: registerId ?? null,
         });
@@ -325,8 +328,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         }
         await send(command, approvalToken, decision);
       };
-      if (navigator.locks) await navigator.locks.request(pendingKey(scope), execute);
-      else await execute();
+      await withCheckoutLock(scope, execute);
     } catch {
       setState(readState());
       toast.error(t("pos.storageFailed"));

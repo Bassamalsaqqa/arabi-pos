@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { canTakeTender } from "@/services/tenderLock";
-import { acceptedCommand, deviceId } from "@/services/ticketStorage";
+import { canTakeTender, withCheckoutLock } from "@/services/tenderLock";
+import { acceptedCommand, cashReturnKey, deviceId, pendingKey } from "@/services/ticketStorage";
 import type { PosCart } from "./usePosCart";
 
 function subscribe(notify: () => void) {
@@ -23,8 +23,7 @@ export function useCashReturn(cashierScope: string, cart: PosCart, waiting: bool
   const disabledMethod = cart.payments.find(p => !enabled.includes(p.method))?.method ??
     (paidCash && !enabled.includes("cash") ? "cash" : undefined);
   const required = paidCash && !waiting && (needsReturn || !!disabledMethod);
-  // The command follows the ticket even if a register is assigned during recovery.
-  const key = cashierScope + ".cash-return." + commandId;
+  const key = cashReturnKey(cashierScope, commandId);
   const read = () => {
     if (!paidCash) return "clear";
     try {
@@ -41,13 +40,21 @@ export function useCashReturn(cashierScope: string, cart: PosCart, waiting: bool
   // The amount panel itself instructs a handback, before the dialog opens.
   useLayoutEffect(() => {
     if (!required || status !== "clear" || failed) return;
-    try {
+    let active = true;
+    void withCheckoutLock(scope, () => {
+      if (!active || localStorage.getItem(pendingKey(scope)) !== null) return;
       requireCurrentTicket(scope, commandId);
+      // Another tab may already have offered the handback while we waited.
+      if (localStorage.getItem(key) !== null) {
+        window.dispatchEvent(new Event("pos:payment-access"));
+        return;
+      }
       const value = record(cashText);
       localStorage.setItem(key, value);
       if (localStorage.getItem(key) !== value) throw new Error("Cash return not saved");
       setOffer(key);
-    } catch { setFailure(key); }
+    }).catch(() => { if (active) setFailure(key); });
+    return () => { active = false; };
   }, [cashText, commandId, failed, key, required, scope, status]);
 
   const decide = (choice: "held" | "returned") => {
