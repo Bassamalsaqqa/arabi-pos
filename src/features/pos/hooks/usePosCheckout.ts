@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { useStore } from "@/app/StoreProvider";
 import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
+import { authTokens } from "@/services/authTokens";
+import { documentScope } from "@/services/preferences";
 import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
 import { api } from "@/services/api";
@@ -15,6 +17,11 @@ import type { CheckoutStock, Order, PinUser, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { saleSupervisors, verifiedSaleItems } from "../utils/supervisorRecovery";
 import { buildPosOrderInput } from "../utils/checkout";
+
+function merchantLogin() {
+  try { return authTokens.get("merchant"); }
+  catch { return null; }
+}
 
 function saleOperation(command: PendingCheckout) {
   return { path: "orders", idempotencyKey: command.idempotencyKey, body: orderBody(command) };
@@ -46,6 +53,18 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const { register, restricted, refreshSession, user, selectedStore } = useAuth();
   const storeId = selectedStore?.id;
   const registerId = register?.id;
+  // A queued lock can outlive the keyed till. Bind work to this login even if
+  // the same cashier signs back into the same branch and register.
+  const login = useRef<(till: string) => boolean>();
+  useLayoutEffect(() => {
+    if (!storeId || user?.id !== userId || ticketScope(storeId, userId, registerId) !== scope) return;
+    const owner = documentScope();
+    const token = runtimeConfig.apiMode === "remote" ? merchantLogin() : null;
+    login.current = till => till === scope && owner === documentScope()
+      && (runtimeConfig.apiMode === "mock" || (!!token && token === merchantLogin()));
+    return () => { login.current = undefined; };
+  }, [scope, userId, user?.id, storeId, registerId]);
+  const currentSession = useCallback(() => login.current?.(scope) === true, [scope]);
   const { refresh } = useStore();
   const { t } = useI18n();
   const readState = useCallback(() => {
@@ -121,10 +140,12 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }, [scope, readState, t]);
 
   const finish = useCallback(async (command: PendingCheckout, order: Order, stock?: CheckoutStock[]) => {
-    const claim = () => finishCheckout(scope, command.idempotencyKey, true, command);
-    const { clear, original } = navigator.locks
+    const claim = () => currentSession() ? finishCheckout(scope, command.idempotencyKey, true, command) : null;
+    const result = navigator.locks
       ? await navigator.locks.request(pendingKey(scope) + ".receipt", claim)
       : claim();
+    if (!result || !currentSession()) return;
+    const { clear, original } = result;
     setState(original ? { pending: null, corrupt: false } : readState());
     setRecovery(undefined);
     setReviewPrice(false);
@@ -134,6 +155,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     // A supervisor settlement also hands us a receipt without live quantities.
     if (!original || !stock) {
       const current = await api.orders.recoverCheckout(command.idempotencyKey, command.cashSessionId, command).catch(() => null);
+      if (!currentSession()) return;
       stock = current?.data?.id === order.id ? current.stock : undefined;
     }
     const balances = new Map<string, CheckoutStock>(stock?.map(row => [row.productId, row]));
@@ -147,6 +169,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         if (query.state.data === undefined) await query.promise?.catch(() => undefined);
         else await qc.cancelQueries(filter);
       }
+      if (!currentSession()) return;
       qc.setQueryData<Product[]>(queryKey, products => products?.map(product => {
         const row = balances.get(product.id);
         if (!row || product.storeId !== order.storeId || (product.stockVersion ?? 0) > row.stockVersion) return product;
@@ -160,7 +183,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       void qc.invalidateQueries({ queryKey: [key], refetchType: "none" });
     }
     if (order.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
-  }, [scope, qc, readState]);
+  }, [scope, qc, readState, currentSession]);
 
   const settle = useCallback(async (saved: PendingCheckout, posted: Order, stock?: CheckoutStock[]) => {
     const expectedRegister = saved.expectedRegisterId === undefined ? registerId ?? null : saved.expectedRegisterId;
@@ -173,6 +196,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }, [finish, storeId, registerId]);
 
   const send = async (command: PendingCheckout, approvalToken?: string, decision?: PaymentReview) => {
+    if (!currentSession()) return;
     const recovering = !!pending && runtimeConfig.apiMode === "remote";
     try {
       if (decision) {
@@ -184,10 +208,9 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       const input = { ...command, approvalToken };
       if (recovering && !storeId) throw new Error("Check the original store");
       const { data, stock } = recovering ? await api.orders.checkout(input, storeId) : await api.orders.checkout(input);
-      if (recovering) await settle(command, data, stock);
-      else await finish(command, data, stock);
+      await settle(command, data, stock);
     } catch (error) {
-      if (reviewed(command, error)) return;
+      if (!currentSession() || reviewed(command, error)) return;
       const { fields, status } = error as { status?: number; fields?: Record<string, string[]> };
       // A rejected decision or missing grant cannot undo receipt of money. Check the original
       // key again, including after a lost reply, before showing any further action.
@@ -257,7 +280,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }, [readState]);
 
   const lookup = useCallback(async (command: PendingCheckout) => {
-    if (lock.current) return;
+    if (lock.current || !currentSession()) return;
     lock.current = true;
     setBusy(true);
     setRecovery(undefined);
@@ -265,6 +288,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     checked.current = key;
     try {
       const { data, stock } = await api.orders.recoverCheckout(command.idempotencyKey, command.cashSessionId, command);
+      if (!currentSession()) return;
       if (data !== null) {
         await settle(command, data, stock);
         return;
@@ -292,12 +316,12 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       }
       if (stillCurrent(command)) setRecovery({ key, status, supervisors, items });
     } catch (error) {
-      if (!reviewed(command, error)) toast.error(t("pos.lookupFailed"));
+      if (currentSession() && !reviewed(command, error)) toast.error(t("pos.lookupFailed"));
     } finally {
       setBusy(false);
       lock.current = false;
     }
-  }, [settle, reviewed, stillCurrent, t, mode, user?.role, user?.id, userId, storeId, scope, registerId]);
+  }, [settle, reviewed, stillCurrent, currentSession, t, mode, user?.role, user?.id, userId, storeId, scope, registerId]);
 
   async function verifySupervisor(person: PinUser) {
     if (!pending || !storeId || verifying.current !== pending) throw new Error("Sale changed");
@@ -348,6 +372,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     setBusy(true);
     try {
       const admit = () => {
+        if (!currentSession()) return;
         if (!cart) {
           if (!pending || !unposted || restricted || !stillCurrent(pending)) return;
           if (approvalToken && (!discountApproval || verifying.current !== pending || !storeId
@@ -375,6 +400,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       };
       await withCheckoutLock(scope, admit, cart ? "claim" : "retry");
     } catch (error) {
+      if (!currentSession()) return;
       setState(readState());
       toast.error(t(error instanceof TenderBusy ? "pos.finishOtherTab" : "pos.storageFailed"));
     } finally {

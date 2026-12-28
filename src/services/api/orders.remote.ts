@@ -1,6 +1,7 @@
 import type { CardReturnClaim } from "@/types/cardReturns";
 import { orderBody, refundBody } from "@/services/approvalOperation";
 import type { CheckoutStock, Order, ReceiptFilters, ReceiptPage, RecordReceiptReprintInput, RefundQuote } from "@/types";
+import { authTokens } from "@/services/authTokens";
 import { apiRequest } from "@/services/http";
 import { postSaved } from "@/services/documentPost";
 import type { ReportCsvExport } from "./reports";
@@ -38,7 +39,9 @@ function checkoutResult(key: string, cashSessionId: string) {
 // original command checked against the stored request, even after drawer close.
 async function recoverCheckout(key: string, cashSessionId: string, command: CreateOrderInput) {
   if (command.idempotencyKey !== key || command.cashSessionId !== cashSessionId) throw new Error("Checkout changed");
+  const login = authTokens.get("merchant");
   const result = await checkoutResult(key, cashSessionId);
+  if (login !== authTokens.get("merchant")) throw new Error("Checkout session changed");
   if (result.data === null) return result;
   const proof = await apiRequest<{ matchedOrderId: string }>("orders/checkout-result", {
     method: "POST", auth: "merchant", cache: "no-store",

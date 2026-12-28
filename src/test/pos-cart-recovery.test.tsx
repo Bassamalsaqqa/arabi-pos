@@ -1,10 +1,11 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { useCashReturn } from "@/features/pos/hooks/useCashReturn";
 import { useHoldTicket } from "@/features/pos/hooks/useHoldTicket";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
+import { authTokens } from "@/services/authTokens";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
 import { toast } from "sonner";
 import { ApiError } from "@/services/http";
@@ -24,6 +25,8 @@ vi.mock("@/services/api", () => ({ api: { orders, heldOrders } }));
 vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ user: { id: "cashier", role: "cashier" }, selectedStore: { id: "shop" }, ...auth }) }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({}) }));
 vi.mock("@/i18n/I18nProvider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+
+beforeEach(() => authTokens.set("merchant", "cashier-login"));
 
 afterEach(() => {
   cleanup();
@@ -506,6 +509,7 @@ it.each(["debt", "store_credit"] as const)("requires server rejection before rel
 
 it("keeps the split tender through loss, a durable rejection, correction, register transfer and duplicate reload", async () => {
   const { duplicate, unpaid } = advanceSplit();
+  authTokens.set("merchant", "cashier-login");
   const till = openTicket();
   act(() => till.result.current.cart.setCashReceived(5));
   const cart = till.result.current.cart;

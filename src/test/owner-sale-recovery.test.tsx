@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { authTokens } from "@/services/authTokens";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
 import { RecoveryDialog } from "@/features/pos/components/RecoveryDialog";
@@ -53,6 +54,7 @@ function openTill(approvalRequired = true) {
 }
 
 beforeEach(() => {
+  authTokens.set("merchant", "cashier-login");
   vi.stubGlobal("React", React);
   vi.resetAllMocks();
   auth.restricted = false;

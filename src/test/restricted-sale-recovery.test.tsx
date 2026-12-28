@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DeviceReview } from "@/features/cash-sessions/components/DeviceReview";
 import { RecoveryDialog } from "@/features/pos/components/RecoveryDialog";
+import { authTokens } from "@/services/authTokens";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { deviceTickets } from "@/services/deviceTickets";
@@ -46,6 +47,7 @@ function open(content = <Recovery />) {
 }
 
 beforeEach(() => {
+  authTokens.set("merchant", "cashier-login");
   vi.stubGlobal("React", React);
   vi.resetAllMocks();
   network.status = "online";
