@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from "react";
-import { Eye, EyeOff } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -13,6 +12,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { InvalidCredentialsError, TenantSuspendedError } from "@/services/session";
+import { LoginPassword } from "./LoginPassword";
 import { AccessLayout } from "./AccessLayout";
 
 function loginError(error: unknown): TranslationKey {
@@ -70,29 +70,19 @@ export default function LoginPage() {
     <form onSubmit={submit} aria-busy={pending} onChange={() => setError(undefined)}>
       <fieldset className="space-y-3 sm:space-y-4" disabled={pending}>
         <div className="grid gap-1.5">
-          <Label htmlFor="companyCode">{t("login.companyCode")}</Label>
+          <Label htmlFor="companyCode" className="text-base">{t("login.companyCode")}</Label>
           <Input id="companyCode" name="companyCode" required dir="ltr" maxLength={80}
             autoComplete="organization" autoCapitalize="none" spellCheck={false} autoFocus={!setup && !remembered}
-            value={companyCode} onChange={event => setCompanyCode(event.target.value)} className="h-12 text-base" />
+            value={companyCode} onChange={event => setCompanyCode(event.target.value)} className="h-12 md:text-base" />
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor="username">{t("login.username")}</Label>
+          <Label htmlFor="username" className="text-base">{t("login.username")}</Label>
           <Input id="username" name="username" required dir="auto" maxLength={80}
             autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!defaultOwner && !!(setup ?? remembered)}
-            value={username} onChange={event => setUsername(event.target.value)} className="h-12 text-base" />
+            value={username} onChange={event => setUsername(event.target.value)} className="h-12 md:text-base" />
         </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="password">{t("login.password")}</Label>
-          <div className="relative">
-            <Input id="password" name="password" required maxLength={255} type={visible ? "text" : "password"}
-              autoComplete="current-password" autoFocus={defaultOwner} value={password} onChange={event => setPassword(event.target.value)}
-              className="h-12 pe-12 text-base" />
-            <Button type="button" variant="ghost" size="icon" className="absolute end-0.5 top-0.5"
-              aria-label={t(visible ? "login.hide" : "login.show")} aria-pressed={visible} onClick={() => show(v => !v)}>
-              {visible ? <EyeOff /> : <Eye />}
-            </Button>
-          </div>
-        </div>
+        <LoginPassword visible={visible} toggle={() => show(v => !v)} className="h-12"
+          autoFocus={defaultOwner} value={password} onChange={event => setPassword(event.target.value)} />
       </fieldset>
       <Label className="my-1 flex min-h-11 cursor-pointer items-center gap-2.5">
         <Checkbox className="size-5" checked={remember} onCheckedChange={v => setRemember(v === true)} disabled={pending} />

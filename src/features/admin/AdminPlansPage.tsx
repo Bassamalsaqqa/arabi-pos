@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Pencil, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -7,9 +7,10 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import type { PlanDefinition } from "@/types";
 import { AdminShell } from "./AdminShell";
-import { Pair } from "./components/Fields";
+import { Back, Pair } from "./components/Fields";
 import { PlanEditor } from "./components/PlanEditor";
 import { companiesQuery, plansQuery } from "./queries";
+import { SetupDraftContext } from "./setupDraft";
 import { usePlatform } from "./usePlatform";
 
 function PlanCompanies({ plan, count }: { plan: PlanDefinition; count?: number }) {
@@ -26,12 +27,14 @@ function PlanCompanies({ plan, count }: { plan: PlanDefinition; count?: number }
 
 export default function AdminPlansPage() {
   const { text, t, name, amount } = usePlatform();
+  const returning = useContext(SetupDraftContext)?.draft;
   const plans = useQuery(plansQuery);
   const companies = useQuery(companiesQuery);
   const [edit, setEdit] = useState<PlanDefinition>();
   const [saved, setSaved] = useState(false);
   const affected = (plan: PlanDefinition) => companies.data?.filter(c => c.plan === plan.code);
   return <AdminShell>
+    {returning && !edit && <Back to="/admin/tenants?new=1">{text("returnToSetup")}</Back>}
     <PageHeader title={t("admin.nav.plans")} subtitle={text("advisory")} />
     {saved && <p role="status" className="mb-4 text-sm font-medium text-primary">{text("planSaved")}</p>}
     {(!plans.data || plans.isError) && <QueryState query={plans} />}

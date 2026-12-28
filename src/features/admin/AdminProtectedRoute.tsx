@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { SessionQueries } from "@/app/SessionQueries";
 import { QueryState } from "@/components/QueryState";
 import { api } from "@/services/api";
 import { authTokens } from "@/services/authTokens";
 import type { AdminUser } from "@/types/platform";
+import { SetupDraftContext, type SetupDraft } from "./setupDraft";
+
+// Keep a password-free snapshot only for the visit to Plans, within the signed-in identity.
+function SetupDraftProvider({ children }: { children: ReactNode }) {
+  const [draft, keep] = useState<SetupDraft>();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (pathname !== "/admin/plans") keep(undefined);
+  }, [pathname]);
+  return <SetupDraftContext.Provider value={{ draft, keep }}>{children}</SetupDraftContext.Provider>;
+}
 
 export default function AdminProtectedRoute({ children }: { children: ReactNode }) {
   const [admin, setAdmin] = useState<AdminUser | null>();
@@ -41,6 +52,6 @@ export default function AdminProtectedRoute({ children }: { children: ReactNode 
   </main>;
   return <SessionQueries key={admin.id}>
     {failed && <QueryState query={{ isError: true, refetch: refresh }} />}
-    {children}
+    <SetupDraftProvider>{children}</SetupDraftProvider>
   </SessionQueries>;
 }

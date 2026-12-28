@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useContext, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Check, CheckCircle2, ChevronDown, Copy, ExternalLink } from "lucide-react";
@@ -14,12 +14,15 @@ import { planRate } from "@/utils/billing";
 import { createClientId } from "@/utils/runtime";
 import { toWesternDigits } from "@/utils/numbers";
 import { plansQuery, policyQuery, useAdminWrite } from "../queries";
+import { SetupDraftContext, type SetupDraft } from "../setupDraft";
 import { failedField, usePlatform } from "../usePlatform";
 import { BranchFields } from "./BranchFields";
 import { Back, Choice, Field, Pair, Password, SaveError } from "./Fields";
 
 export function Setup() {
   const { text } = usePlatform();
+  const flow = useContext(SetupDraftContext);
+  const [draft] = useState(flow?.draft);
   const policy = useQuery(policyQuery);
   const plans = useQuery(plansQuery);
   const [created, setCreated] = useState<CompanySetup>();
@@ -30,32 +33,35 @@ export function Setup() {
     {(!policy.data || policy.isError) && <QueryState query={policy} />}
     {policy.data && (!plans.data || plans.isError) && <QueryState query={plans} />}
     {plans.data && policy.data &&
-      <SetupForm unavailable={policy.isError || plans.isError} plans={plans.data} policy={policy.data} done={setCreated} reload={async () => {
+      <SetupForm draft={draft} unavailable={policy.isError || plans.isError} plans={plans.data} policy={policy.data} done={setCreated} reload={async () => {
         await Promise.all([policy.refetch(), plans.refetch()]);
       }} />}
   </>;
 }
 
-function SetupForm({ plans, policy, done, reload, unavailable }: {
-  unavailable: boolean;
+function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
+  draft?: SetupDraft; unavailable: boolean;
   plans: PlanDefinition[]; policy: PlatformPolicy; done: (result: CompanySetup) => void; reload: () => Promise<void>;
 }) {
   const { text, t, name, amount } = usePlatform();
-  const [suffix] = useState(() => createClientId().slice(0, 6));
-  const [form, setForm] = useState({
-    name: "", nameAr: "", ownerName: "", ownerEmail: "", ownerUsername: "owner", ownerPassword: "", city: "",
+  const flow = useContext(SetupDraftContext);
+  const [suffix] = useState(() => draft?.suffix ?? createClientId().slice(0, 6));
+  const [form, setForm] = useState(draft?.form ?? {
+    name: "", nameAr: "", ownerName: "", ownerEmail: "", ownerUsername: "owner", city: "",
   });
-  const [branch, setBranch] = useState<BranchInput>({ name: "", preset: "blank" });
-  const [custom, setCustom] = useState<string>();
-  const [code, setCode] = useState<TenantPlan>("trial");
-  const [trial, setTrial] = useState(true);
-  const [interval, setCadence] = useState<BillingInterval>("monthly");
+  const [ownerPassword, setOwnerPassword] = useState("");
+  const [branch, setBranch] = useState<BranchInput>(draft?.branch ?? { name: "", preset: "blank" });
+  const [custom, setCustom] = useState(draft?.custom);
+  const [code, setCode] = useState<TenantPlan>();
+  const [trial, setTrial] = useState(draft?.trial ?? true);
+  const [interval, setCadence] = useState<BillingInterval>(draft?.interval ?? "monthly");
   const slug = toWesternDigits(form.name.trim()).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "");
   const companyCode = custom ?? ((slug || "shop") + "-" + suffix);
-  const plan = plans.find(p => p.code === code && p.active);
+  const eligible = plans.filter(p => planRate(p, interval) != null);
+  const plan = eligible.find(p => code ? p.code === code : p.code === "trial" && planRate(p, interval) === 0);
   const rate = planRate(plan, interval);
   const payload: CompanyInput = {
-    ...branch, ...form, companyCode, plan: code, planRevision: plan?.revision, rate, billingInterval: interval, status: trial ? "trial" : "active",
+    ...branch, ...form, ownerPassword, companyCode, plan: plan?.code ?? "trial", planRevision: plan?.revision, rate, billingInterval: interval, status: trial ? "trial" : "active",
     branchName: branch.name.trim() || form.name.trim(), branchNameAr: branch.name.trim() ? undefined : form.nameAr.trim(),
     expectedTrialDurationDays: trial ? policy.trialDurationDays : undefined,
   };
@@ -73,7 +79,7 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
     if (rate == null && options.current) options.current.open = true;
   }, [field, rate]);
   const valid = interrupted || (!unavailable && form.name.trim() && form.ownerName.trim() && loginValid
-    && emailValid && form.ownerPassword.trim().length >= policy.minimumPasswordLength
+    && emailValid && ownerPassword.trim().length >= policy.minimumPasswordLength
     && rate != null && !stale);
   const bind = (key: keyof typeof form) => ({
     value: form[key], "aria-invalid": field === key,
@@ -94,7 +100,7 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
         <Field id="ownerEmail" required label={t("admin.ownerEmail")} type="email" dir="ltr" maxLength={190} {...bind("ownerEmail")}
           aria-invalid={field === "ownerEmail" || (!!form.ownerEmail && !emailValid)}
           hint={form.ownerEmail && !emailValid ? text("checkEmail") : undefined} />
-        <Password minimum={policy.minimumPasswordLength} value={form.ownerPassword} update={ownerPassword => setForm({ ...form, ownerPassword })} />
+        <Password minimum={policy.minimumPasswordLength} value={ownerPassword} update={setOwnerPassword} />
       </div>
       <details ref={login} data-testid="setup-login" className="group px-4 sm:px-5">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm">
@@ -124,9 +130,9 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
             <option value="trial">{trialLabel}</option>
             <option value="active">{text("active")}</option>
           </Choice>
-          <Choice id="startPlan" label={text("plan")} value={plan?.code ?? ""} onChange={select}>
-            {!plan && <option value="" disabled>{text("choosePlan")}</option>}
-            {plans.filter(p => p.active).map(p => <option key={p.id} value={p.code}>{name(p)}</option>)}
+          <Choice id="startPlan" label={text("plan")} required disabled={!eligible.length} value={plan?.code ?? ""} onChange={select}>
+            {!plan && <option value="" disabled>{text(eligible.length ? "selectPlan" : "emptyPlans")}</option>}
+            {eligible.map(p => <option key={p.id} value={p.code}>{name(p)}</option>)}
           </Choice>
           <Choice id="interval" label={text("interval")} value={interval} onChange={e => setCadence(e.target.value as BillingInterval)}>
             <option value="monthly">{text("monthly")}</option><option value="yearly">{text("yearly")}</option>
@@ -150,7 +156,7 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
         <Pair label={t("admin.owner")}>{form.ownerName}</Pair>
         {!interrupted && <Pair label={text("startAs")}>{trial ? trialLabel : text("active")}</Pair>}
       </dl>
-      {!interrupted && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-soft p-3">
+      {!interrupted && plan && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-soft p-3">
         <div className="grid gap-0.5">
           <strong><bdi>{name(plan)}</bdi></strong>
           <span className="text-sm">{text("rate")} · {text(interval)}</span>
@@ -160,7 +166,17 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
       {branch.preset && branch.preset !== "blank" && <p className="text-sm font-medium">{text("presetNote")}</p>}
       <p className="text-sm text-muted-foreground">{text(interrupted ? "recoverSetup" : trial ? "trialNote" : "termsNote")}</p>
       {!loginValid && <p role="alert" className="text-sm text-destructive">{text("checkLogin")}</p>}
-      {rate == null && !interrupted && <p role="alert" className="text-sm text-destructive">{text("choosePlan")}</p>}
+      {!plan && !interrupted && !unavailable && !save.isPending && <div className="space-y-2">
+        <p role="alert" className="text-sm font-medium">{text(eligible.length ? "choosePlan" : "noPricedPlans")}</p>
+        {eligible.length ? <Button type="button" variant="outline" className="w-full" aria-controls="startPlan" onClick={() => {
+          if (options.current) options.current.open = true;
+          options.current?.querySelector<HTMLSelectElement>("#startPlan")?.focus();
+        }}>{text("selectPlan")}</Button> : <Button asChild variant="outline" className="w-full">
+          <Link to="/admin/plans" onClick={() => flow?.keep({ form, branch, suffix, custom, trial, interval })}>
+            {text("managePlans")}
+          </Link>
+        </Button>}
+      </div>}
       <SaveError error={save.error} reload={stale ? async () => { await reload(); save.reset(); } : undefined} />
       <Button size="lg" className="w-full" type="submit" data-testid="create-company" disabled={!valid || save.isPending}>
         {save.isPending ? t("common.loading") : interrupted ? t("common.retry") : text("create")}

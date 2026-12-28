@@ -36,20 +36,22 @@ export function InvoiceEntry({ row, tenant, operation, linkBank, close, reload }
   const imported = operation === "reverse-payment" && row.termsVersion == null && row.revision === 1
     && row.events[0]?.kind === "payment" && !row.events[0].reference;
   const prior = operation === "pay" && !row.priorPayment?.requiresBankEvidence ? row.priorPayment : null;
-  const bank = linkBank && row.priorPayment?.requiresBankEvidence ? row.priorPayment : null;
+  const bank = operation === "pay" && linkBank && row.priorPayment?.requiresBankEvidence ? row.priorPayment : null;
   const receipt = bank ?? (restore ? prior : null);
+  const effectiveMethod = receipt?.method ?? method;
+  const effectiveDate = receipt?.date ?? date;
   const [title, description] = bank ? ["linkBank", "bankEvidenceHint"] as const
     : row.collectionReview ? ["removeLegacy", "legacyImpact"] as const : actions[operation];
   const save = useAdminWrite(() => {
     const revision = row.revision;
     const payment = {
       revision, amount: row.amount, paymentReference: receipt?.reference ?? reference.trim(),
-      paymentMethod: receipt?.method ?? method as PlatformMethod,
+      paymentMethod: effectiveMethod as PlatformMethod,
     };
     const change: InvoiceChange = operation === "pay"
-      ? { operation, ...payment, paidAt: receipt?.date ?? date, reversalId: receipt?.reversalId,
+      ? { operation, ...payment, paidAt: effectiveDate, reversalId: receipt?.reversalId,
         ...(bank && { bankEvidenceVerified: true as const, currency: "ILS" as const }) }
-      : operation === "refund" ? { operation, ...payment, refundedAt: date, confirmed: true, reason: reason.trim() }
+      : operation === "refund" ? { operation, ...payment, refundedAt: effectiveDate, confirmed: true, reason: reason.trim() }
         : { operation, revision, reason: reason.trim() };
     return api.platform.changeInvoice(row.id, change);
   }, close);
@@ -92,10 +94,9 @@ export function InvoiceEntry({ row, tenant, operation, linkBank, close, reload }
         <div>{day(prior.date)} · {text(prior.method)} · <bdi>{prior.reference}</bdi></div>
         {restore && <p className="mt-1 text-muted-foreground">{text("priorPaymentHint")}</p>}
       </div>}
-      {bank && <div className="space-y-1 rounded-lg bg-muted p-3 text-sm">
-        <p>{text("oldInvoice")} · <bdi dir="ltr">{bank.originalNumber}</bdi></p>
-        <p>{text(bank.method)} · <time dateTime={bank.date}><bdi>{day(bank.date)}</bdi></time></p>
-      </div>}
+      {bank && <p className="rounded-lg bg-muted p-3 text-sm">
+        {text("oldInvoice")} · <bdi dir="ltr">{bank.originalNumber}</bdi>
+      </p>}
       {transfer && !receipt && <fieldset id="entryMethod" className="min-w-0">
         <legend className="mb-1.5 text-sm font-medium">{text(isRefund ? "refundMethod" : "method")}</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-[auto_auto_auto_auto]">
@@ -124,10 +125,13 @@ export function InvoiceEntry({ row, tenant, operation, linkBank, close, reload }
       <input id="entryConfirmed" required type="checkbox" disabled={locked || !validPayment || !reasonReady} className="size-6 shrink-0 accent-primary"
         checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
       <span className="grid min-w-0 gap-1">
-        <span>{text(bank ? "confirmBankEvidence" : isRefund ? "returnedAll" : "receivedAll")}</span>
+        <span>{text(bank ? "confirmBankEvidence" : receipt ? "confirmReapply" : isRefund ? "returnedAll" : "receivedAll")}</span>
         <strong className="flex flex-wrap gap-x-3 text-base">
-          <bdi className="num">{total}</bdi><bdi>{name(tenant)}</bdi>
+          <bdi className="num">{total}</bdi>
+          {effectiveMethod && <bdi>{text(effectiveMethod)}</bdi>}
+          {validDay(effectiveDate) && <time dateTime={effectiveDate}><bdi>{day(effectiveDate)}</bdi></time>}
         </strong>
+        <strong><bdi>{name(tenant)}</bdi></strong>
         <span className="flex flex-wrap gap-x-3">
           <bdi dir="ltr">{tenant.companyCode}</bdi><bdi dir="ltr">{row.invoiceNumber}</bdi>
         </span>
