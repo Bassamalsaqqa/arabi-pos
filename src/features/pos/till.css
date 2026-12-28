@@ -289,6 +289,12 @@
 /* On short phones put the three view controls beside search and results.
    Preserve both barcode and clear targets without squeezing the query. */
 @container till (max-height: 384px) and (width < 26rem) {
+  /* At enlarged text sizes WebKit can size the grid to a one-character
+     ticket column during rotation. Only the middle label should wrap. */
+  .till-switch { display: flex; flex: none; }
+  .till-switch button { flex: none; }
+  .till-switch button:nth-child(2) { flex: 1; min-width: 0; }
+  .till-switch .till-pay { min-width: max(48px, 3rem); }
   .till-workspace .till-products {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 44px;
