@@ -6,11 +6,12 @@ import { useCashReturn } from "@/features/pos/hooks/useCashReturn";
 import { useHoldTicket } from "@/features/pos/hooks/useHoldTicket";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
+import { ApiError } from "@/services/http";
 import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
   acceptedKey, cashReturnKey, completionKey, deviceId, draftKey, finishAssignment, finishCheckout, holdKey, loadDraft, pendingCheckout, pendingKey,
-  prepareAssignment, saveDraft, startCheckout, terminalKey, tenderTab, ticketScope, unsettledTicket, type TicketDraft,
+  prepareAssignment, retireCheckout, saveDraft, startCheckout, terminalKey, tenderTab, ticketScope, unsettledTicket, type TicketDraft,
 } from "@/services/ticketStorage";
 
 const auth = vi.hoisted(() => ({ register: undefined as { id: string } | undefined }));
@@ -405,6 +406,75 @@ it("keeps the same sale key through a rejected attempt, a new cash entry and reg
   expect(() => saveDraft(counter, { ...unpaid, cashText: "7" })).toThrow();
 });
 
+it("keeps the split tender through loss, a durable rejection, correction, register transfer and duplicate reload", async () => {
+  const { duplicate, unpaid } = advanceSplit();
+  const till = openTicket();
+  act(() => till.result.current.cart.setCashReceived(5));
+  const cart = till.result.current.cart;
+  const original = startCheckout(counter, buildPosOrderInput(cart.snapshot, "cashier", "drawer", cart.commandId), cart.ticketId);
+  const key = original.idempotencyKey;
+  const proof = [key, "shop", "cashier", "", "drawer"];
+  const accepted = localStorage.getItem(acceptedKey(counter));
+  const pending = localStorage.getItem(pendingKey(counter));
+  const rejected = (identity: string[]) => new ApiError(422, "checkout_rejected", "Stock", { delta: ["Stock"], rejectedCheckout: identity });
+  orders.recoverCheckout.mockResolvedValue({ data: null });
+  orders.checkout.mockRejectedValueOnce(new ApiError(422, "validation_failed", "Stock", { delta: ["Stock"] }))
+    .mockRejectedValueOnce(rejected(["other", ...proof.slice(1)]))
+    .mockRejectedValueOnce(rejected([key, "shop", "other", "", "drawer"]))
+    .mockRejectedValueOnce(rejected(proof));
+  const client = new QueryClient();
+  const checkout = renderHook(() => usePosCheckout(counter, "cashier", "drawer", vi.fn(), vi.fn(), false),
+    { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect(checkout.result.current.unposted).toBe(true));
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    act(() => checkout.result.current.retry());
+    await waitFor(() => expect(orders.checkout).toHaveBeenCalledTimes(attempt));
+    await waitFor(() => expect(checkout.result.current.unposted).toBe(true));
+    expect(localStorage.getItem(pendingKey(counter))).toBe(pending);
+    expect(localStorage.getItem(acceptedKey(counter))).toBe(accepted);
+    expect(deviceTickets("shop")[0].identity.key).toBe(key);
+  }
+
+  act(() => checkout.result.current.retry());
+  await waitFor(() => expect(checkout.result.current.pending).toBeNull());
+  expect(localStorage.getItem(acceptedKey(counter))).toBe(accepted);
+  const replacement = deviceTickets("shop")[0].identity.key;
+  expect(replacement).not.toBe(key);
+  act(() => till.result.current.cart.setCashReceived(10));
+  const after = till.result.current.cart;
+  prepareAssignment("shop", "cashier", "till", after.commandId);
+  finishAssignment("shop", "cashier", "till");
+  const register = ticketScope("shop", "cashier", "till");
+  const current = openTicket(register).result.current.cart;
+  expect(current.payments).toEqual([card]);
+  expect(current.changeDue).toBe(5);
+  const corrected = startCheckout(register, buildPosOrderInput(current.snapshot, "cashier", "drawer", current.commandId));
+  expect(corrected.idempotencyKey).toBe(replacement);
+  expect(() => retireCheckout(register, original)).toThrow();
+  finishCheckout(register, key, false);
+  expect(pendingCheckout(register)?.idempotencyKey).toBe(replacement);
+  finishCheckout(register, replacement, true);
+  expect(unsettledTicket(register)).toBe(false);
+  vi.stubGlobal("sessionStorage", duplicate);
+  expect(loadDraft(counter)).toBeNull();
+  expect(() => saveDraft(counter, { ...unpaid, cashText: "7" })).toThrow();
+});
+
+it("recovers the same decision if the tab disappears during replacement key storage", () => {
+  saveDraft(counter, draft);
+  const original = startCheckout(counter, buildPosOrderInput(draft, "cashier", "drawer", draft.commandId));
+  const pending = localStorage.getItem(pendingKey(counter))!;
+  retireCheckout(counter, pendingCheckout(counter)!);
+  // Simulate a crash before the pending key could be removed.
+  localStorage.setItem(pendingKey(counter), pending);
+  expect(pendingCheckout(counter)?.idempotencyKey).toBe(original.idempotencyKey);
+  expect(deviceTickets("shop")[0].identity.key).toBe(original.idempotencyKey);
+  retireCheckout(counter, pendingCheckout(counter)!);
+  const next = startCheckout(counter, buildPosOrderInput(draft, "cashier", "drawer", draft.commandId));
+  expect(next.idempotencyKey).not.toBe(original.idempotencyKey);
+  expect(pendingCheckout(counter)?.idempotencyKey).toBe(next.idempotencyKey);
+});
+
 it("gives an independent sale a new key even with identical items and tenders", () => {
   const first = advanceSplit().finish();
   const second = advanceSplit().finish();
@@ -465,7 +535,7 @@ it("keeps a repaired tender locked until receipt recovery, then saves and comple
   const original = localStorage.getItem(acceptedKey(scope))!;
   const broken = JSON.stringify({ ...draft, lines: [{ ...draft.lines[0], modifiers: [null] }] });
   localStorage.setItem(acceptedKey(scope), broken);
-  const receipt = { id: "order", storeId: "shop", cashSessionId: "drawer", cashierId: "cashier", receiptNumber: "R1", items: command.items };
+  const receipt = { id: "order", storeId: "shop", cashSessionId: "drawer", cashierId: "cashier", receiptNumber: "R1", items: command.items, payments: command.payments };
   orders.recoverCheckout.mockResolvedValueOnce({ data: { ...receipt, cashSessionId: "other" } })
     .mockResolvedValueOnce({ data: receipt, stock: [] });
   const client = new QueryClient();

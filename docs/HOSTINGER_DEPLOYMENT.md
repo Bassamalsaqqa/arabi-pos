@@ -25,6 +25,8 @@ For stale tabs, carry forward missing immutable hashed files from each site’s 
 
 For compatible static-only changes, take a [pre-release backup](DISASTER_RECOVERY.md), swap only affected roots and run [public acceptance](#public-acceptance) without Laravel downtime. For API or schema changes, staff a maintenance window.
 
+For [saved checkout recovery](API_CONTRACT.md#retries-and-interrupted-trade), pause trade and drain old writers first. Install Laravel before the POS, then reload every till before resuming trade. Old tabs can misinterpret an ordinary rejection. New tills keep a retry pending if the API lacks rejection proof. No migration is needed for this change. Preserve `business_audit_logs` entries for `checkout.rejected` and the existing unique `one_resolution_per_ticket` index on `(store_id, reconciled_ticket)` indefinitely, including on restore.
+
 1. Pause writers. Before refreshing any till, follow [shift recovery](NEXT_SESSION.md#protect-an-interrupted-shift). Older tabs hold baskets and keys in memory. Match sales, returns, supplier payments and holds on another device. Finish approvals. Save verified unpaid lines once, including resumed baskets. Leave unresolved tabs open and stop on uncertainty.
 2. Run `php artisan down --retry=60` in the active backend. Confirm API maintenance on both origins even if shells load. Drain writes. Privately snapshot the revision, migration names, branch access, currency, timezone, open registers and drawers, holds, receipt sequences, cash, balances, stock and business totals. Keep sessions open.
 3. Review local and remote pruning. Run staged `backup-encrypted.sh` with its complete toolset against the **old** backend. Verify the encrypted database, `.env` and `storage/app` off-host. Prove [offline restore](DISASTER_RECOVERY.md#prove-recovery-in-isolation) from the original archive with a separately held key, isolated empty database and fresh disposable configuration. Use UTC in every isolated MariaDB import and comparison session so `TIMESTAMP` values match the host. Match the independent hash and old SHA. Preserve the archive outside pruning plus matching backend, full storage, tools and both sites. Stop if recovery fails.
@@ -52,6 +54,8 @@ For compatible static-only changes, take a [pre-release backup](DISASTER_RECOVER
 ## Recovery
 
 Stop writers. Preserve failed trees, logs and database state.
+
+After a checkout rejection, any rollback must retain the store-wide rejection check in `CheckoutService` and the matching client recovery logic. Older code can admit a delayed original or clear a pending tender prematurely. If a compatible rollback is unavailable, keep writes paused and repair forward.
 
 - **Static only.** Restore prior web roots and repeat public acceptance.
 - **Backend before migration.** Put both APIs in maintenance. Restore the matching release with current data.

@@ -35,7 +35,8 @@ const draft: TicketDraft = {
 };
 const review = { reviewId: "temporary-decision", reference: "91475639" };
 const manager = { id: "manager", role: "manager", username: "layla", name: "Layla" };
-const receipt = { id: "order", storeId: "shop", cashSessionId: "drawer", cashierId: "cashier", receiptNumber: "R-000001", items: [{ productId: "p" }] };
+const receipt = { id: "order", storeId: "shop", cashSessionId: "drawer", cashierId: "cashier", receiptNumber: "R-000001",
+  items: [{ productId: "p" }], payments: [{ method: "cash", amount: 8, tenderedAmount: 10, changeAmount: 2 }] };
 const rejected = (key: string) => new ApiError(422, "validation", "Rejected", { [key]: ["Denied"] });
 const journal = () => [acceptedKey(scope), pendingKey(scope)].map(key => localStorage.getItem(key));
 
@@ -343,6 +344,18 @@ it("keeps evidence and offers drawer review when approval expires between lookup
   expect(calls.completed).not.toHaveBeenCalled();
 });
 
+it("does not clear a conflicting tender when the same drawer and cashier have a receipt under the key", async () => {
+  const saved = journal();
+  calls.checkout.mockRejectedValue(rejected("idempotencyKey"));
+  openTill(false);
+  const retry = await screen.findByText("pos.pendingRetry");
+  calls.recoverCheckout.mockResolvedValue({ data: { ...receipt, payments: [{ method: "card", amount: 8 }] } });
+  fireEvent.click(retry);
+  await waitFor(() => expect(calls.recoverCheckout).toHaveBeenCalledTimes(2));
+  expect(calls.completed).not.toHaveBeenCalled();
+  expect(journal()).toEqual(saved);
+});
+
 it("keeps an accepted tender and its pending key when an ordinary retry lacks a discount grant", async () => {
   const saved = journal();
   calls.listPinUsers.mockResolvedValue([manager]);
@@ -379,7 +392,7 @@ it("leaves an ordinary allowed discount on the same-key retry path without probi
   openTill(false);
   fireEvent.click(await screen.findByText("pos.pendingRetry"));
   await waitFor(() => expect(calls.completed).toHaveBeenCalledWith(receipt, true));
-  expect(calls.checkout).toHaveBeenCalledWith({ ...original, approvalToken: undefined });
+  expect(calls.checkout).toHaveBeenCalledWith({ ...original, approvalToken: undefined }, "shop");
   expect(calls.resumeSaleReview).not.toHaveBeenCalled();
   expect(calls.settleReviewed).not.toHaveBeenCalled();
   expect(journal()).toEqual([null, null]);
@@ -449,17 +462,18 @@ it("shows a confirmed card reference and recovers the original receipt after a l
   localStorage.clear();
   saveDraft(scope, card);
   const original = startCheckout(scope, { ...buildPosOrderInput(card, "cashier", "drawer", card.commandId), expectedRegisterId: null });
+  const cardReceipt = { ...receipt, payments: card.payments };
   calls.resumeSaleReview.mockResolvedValue({ state: "unavailable" });
   calls.listPinUsers.mockResolvedValue([manager]);
   calls.settle.mockImplementation(async () => {
-    calls.recoverCheckout.mockResolvedValue({ data: receipt });
+    calls.recoverCheckout.mockResolvedValue({ data: cardReceipt });
     throw new ApiError(0, "unknown", "Reply lost");
   });
   openTill();
   const record = await confirmWithManager();
   expect(screen.getByRole("dialog")).toHaveTextContent("terminal-83");
   fireEvent.click(record);
-  await waitFor(() => expect(calls.completed).toHaveBeenCalledWith(receipt, true));
+  await waitFor(() => expect(calls.completed).toHaveBeenCalledWith(cardReceipt, true));
   expect(calls.settle).toHaveBeenCalledTimes(1);
   expect(calls.settle.mock.calls[0][0].operation).toEqual({
     path: "orders", idempotencyKey: original.idempotencyKey, body: orderBody(original),

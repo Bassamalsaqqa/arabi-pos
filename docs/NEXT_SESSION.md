@@ -18,6 +18,8 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 ## Local candidate awaiting verification and release
 
+For a lost sale, keep all payments pending until the original receipt, a supervisor resolution or a [matching server rejection](API_CONTRACT.md#retries-and-interrupted-trade) arrives. After a confirmed rejection, verify each tender before correcting it. The till assigns the corrected sale a fresh key. Follow the [coordinated checkout cutover](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and verify the delayed-original case in the MySQL concurrency group and browser before release.
+
 Checkout and cash handback require IndexedDB in every tab, including those with Web Locks. If another tab is sending the sale, let it finish. If that tab closed, check the saved sale before retrying it with the original key. If storage fails, preserve the original tab and browser data. Restore browser storage access, reload the same ticket and check the original receipt before taking or returning any cash. Verify [the fallback cases](../e2e/tender-lock.spec.ts) against the disposable API.
 
 Release the API and POS together after the [release gates](PRODUCTION_CHECKLIST.md). The [discounted cost migration](../backend/database/migrations/2026_12_28_090000_preserve_discounted_cost_basis.php) adds nullable cost totals and quantities to products, stock movements, order items and transfer items. Historical unit costs stay intact. Verify a matching backup and restore before cutover. The migration refuses rollback once exact costs exist. Preserve subsequent transactions and reconcile them before any downgrade.

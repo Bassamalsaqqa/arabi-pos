@@ -15,6 +15,7 @@ use App\Support\PosPayload;
 use App\Support\ReceiptSearch;
 use App\Support\RefundQuote;
 use App\Support\RegisterContext;
+use App\Support\RejectedCheckout;
 use App\Support\TicketInput;
 use App\Support\TicketRecovery;
 use Illuminate\Http\JsonResponse;
@@ -84,6 +85,8 @@ class OrderController extends Controller
     ): JsonResponse {
         abort_unless($request->user()->tokenCan('pos.sell'), 403);
         $idempotencyKey = TicketInput::key($request);
+        $recovery = $request->header('X-Checkout-Recovery');
+        abort_if($recovery !== null && $recovery !== $store->id.'/'.$request->user()->id, 403);
         $data = $request->validate([
             ...TicketInput::rules($request),
             'cashSessionId' => ['required', 'string'],
@@ -96,10 +99,18 @@ class OrderController extends Controller
             'payments.*.amount' => ['required', 'numeric', Money::AMOUNT, 'gt:0'], 'payments.*.tenderedAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'],
             'payments.*.changeAmount' => ['sometimes', 'numeric', Money::AMOUNT, 'min:0'], 'payments.*.customerId' => ['sometimes', 'string'],
         ]);
-        [$order, $created, $stock] = $checkout->complete(
-            $store, $request->user(), $data, $idempotencyKey,
-            fn (int $total, int $discount) => $request->attributes->get('settlement') ?? $approvals->authorize($request, $store, 'pos.discount', true, [$total, $discount])?->approved_by_user_id,
-        );
+        try {
+            [$order, $created, $stock] = $checkout->complete(
+                $store, $request->user(), $data, $idempotencyKey,
+                fn (int $total, int $discount) => $request->attributes->get('settlement') ?? $approvals->authorize($request, $store, 'pos.discount', true, [$total, $discount])?->approved_by_user_id,
+            );
+        } catch (ValidationException $error) {
+            if ($recovery === null) {
+                throw $error;
+            }
+
+            return RejectedCheckout::resolve($request, $store, $idempotencyKey, $data, $error);
+        }
 
         return $this->checkoutResponse($request, $store, $order, $stock, $created ? 201 : 200);
     }

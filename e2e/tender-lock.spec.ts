@@ -179,3 +179,47 @@ test("closing the sending tab releases fallback admission for the original saved
   expect(await journal(peer)).toEqual([]);
   expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
 });
+
+test("an upstream original cannot post after a rejected retry and cash handback", async ({ page, context, request }) => {
+  const { session, product, headers, post, stats } = await prepare(request, page);
+  await page.locator("#cash-received").fill("10.00");
+  // Capture the entire original upstream. Losing the tab cannot recall a forwarded POST.
+  await page.route("**/api/v1/orders", route => route.abort("failed"), { times: 1 });
+  const sending = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/v1/orders"));
+  await page.locator(".pos-action-primary").click();
+  const original = await sending;
+  const key = original.headers()["idempotency-key"];
+  const data = original.postDataJSON();
+  expect(key).toBeTruthy();
+  expect(original.headers()["x-checkout-recovery"]).toBeUndefined();
+  await page.close();
+  await post(`/products/${product.id}/stock-movements`, { delta: -1, reason: "damage" });
+  const fresh = await context.newPage();
+  await visit(fresh, session.token, "/pos");
+  const retry = fresh.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
+  await fresh.getByRole("button", { name: "Retry the same sale" }).click();
+  const rejection = await retry;
+  expect(rejection.status()).toBe(422);
+  expect((await rejection.json()).error.code).toBe("checkout_rejected");
+  await expect(fresh.locator(".till-amounts")).toContainText("Return the full amount");
+  await fresh.getByRole("button", { name: "Return cash and clear the amount" }).click();
+  await fresh.getByRole("alertdialog").getByRole("button", { name: "Cash returned" }).click();
+  await expect(fresh.locator("#cash-received")).toHaveValue("");
+  await post(`/products/${product.id}/stock-movements`, { delta: 2, reason: "restock" });
+  const deliver = () => request.post(original.url(), { headers: { ...headers, "Idempotency-Key": key }, data });
+  for (const delayed of await Promise.all([deliver(), deliver()])) {
+    expect(delayed.status()).toBe(422);
+    expect((await delayed.json()).error.fields.idempotencyKey).toBeTruthy();
+  }
+  expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+
+  await fresh.reload();
+  await expect(fresh.locator(".till-lines article")).toHaveCount(1);
+  await fresh.locator("#cash-received").fill("10.00");
+  const corrected = fresh.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/v1/orders"));
+  await fresh.locator(".pos-action-primary").click();
+  expect((await corrected).headers()["idempotency-key"]).not.toBe(key);
+  await expect(fresh.locator("[data-receipt]")).toContainText("7.00");
+  expect(await journal(fresh)).toEqual([]);
+  expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
+});

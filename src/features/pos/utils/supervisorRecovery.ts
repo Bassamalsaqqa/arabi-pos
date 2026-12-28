@@ -10,9 +10,9 @@ import { buildPosOrderInput } from "./checkout";
 // Rebuild only to compare. The original pending command is the only one we may send.
 export function matchesAcceptedSale(scope: string, command: PendingCheckout, storeId: string, userId: string, registerId?: string) {
   const draft = readDraft(localStorage.getItem(acceptedKey(scope)));
-  if (!draft || draft.pendingRemoval !== undefined || completed(scope, saleId(draft))
+  if (!draft || draft.pendingRemoval !== undefined || completed(scope, saleId(scope, draft))
     || scope !== ticketScope(storeId, userId, registerId) || draft.cashSessionId !== command.cashSessionId
-    || command.idempotencyKey !== deviceId() + "." + saleId(draft)
+    || command.idempotencyKey !== deviceId() + "." + saleId(scope, draft)
     || draft.lines.some(line => line.product.storeId !== storeId)
     || JSON.stringify(pendingCheckout(scope)) !== JSON.stringify(command)) return false;
 

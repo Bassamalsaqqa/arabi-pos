@@ -14,13 +14,17 @@ function queryString(params: ReceiptFilters & { page?: boolean; cursor?: string;
   return query.size ? "?" + query : "";
 }
 
-function checkout(input: CreateOrderInput) {
+function checkout(input: CreateOrderInput, recoveryStore?: string) {
   if (!input.idempotencyKey) throw new Error("Checkout idempotency key is required");
   const { idempotencyKey, approvalToken } = input;
   return apiRequest<{ data: Order; stock?: CheckoutStock[] }>("orders", {
     method: "POST", auth: "merchant", keepEnvelope: true,
     body: orderBody(input),
-    headers: { "Idempotency-Key": idempotencyKey, "X-Checkout-Stock": "1", ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
+    headers: {
+      "Idempotency-Key": idempotencyKey, "X-Checkout-Stock": "1",
+      ...(recoveryStore ? { "X-Checkout-Recovery": recoveryStore + "/" + input.cashierId } : {}),
+      ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}),
+    },
   });
 }
 

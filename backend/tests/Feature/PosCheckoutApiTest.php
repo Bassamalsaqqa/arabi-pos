@@ -10,6 +10,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Tests\TestCase;
@@ -114,6 +115,113 @@ class PosCheckoutApiTest extends TestCase
         $this->withoutHeader('X-Checkout-Stock')->postJson('/api/v1/orders', $body)->assertOk()->assertJsonMissingPath('stock');
         $this->assertDatabaseCount('stock_movements', 3);
         $this->assertDatabaseCount('orders', 2);
+    }
+
+    public function test_rejected_retry_blocks_a_delayed_original_even_after_restock(): void
+    {
+        [$store, $user, $token, $product] = $this->fixture();
+        $session = $this->openSession($token);
+        $body = $this->orderPayload($session['id'], $product, 'cash');
+        $this->withHeader('Idempotency-Key', 'delayed');
+        // The first request is still upstream of Laravel when its browser disappears.
+        $original = fn () => $this->postJson('/api/v1/orders', $body);
+        $product->update(['stock_qty' => 0]);
+        $this->getJson('/api/v1/orders/checkout-result?cashSessionId='.$session['id'])->assertOk()->assertJsonPath('data', null);
+        $headers = ['X-Checkout-Recovery' => $store->id.'/'.$user->id];
+        $retry = $this->postJson('/api/v1/orders', $body, $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('delta', 'error.fields');
+        $product->update(['stock_qty' => 6]);
+        $original()->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $retry->assertJsonPath('error.code', 'checkout_rejected')->assertJsonPath('error.fields.rejectedCheckout',
+            ['delayed', $store->id, $user->id, '', $session['id']]);
+        // Lost rejection reply. Recover only this actor's original payload.
+        $this->postJson('/api/v1/orders', $body, $headers)->assertUnprocessable()->assertExactJson($retry->json());
+        $changed = ['note' => 'Corrected'] + $body;
+        $this->postJson('/api/v1/orders', $changed, $headers)->assertUnprocessable()
+            ->assertJsonValidationErrors('idempotencyKey', 'error.fields')->assertJsonMissingPath('error.fields.rejectedCheckout');
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertSame(1, DB::table('business_audit_logs')->where('action', 'checkout.rejected')->count());
+
+        $this->withHeader('Idempotency-Key', 'corrected')->postJson('/api/v1/orders', $changed)
+            ->assertCreated()->assertJsonPath('data.receiptNumber', 'R-000001');
+        $this->postJson('/api/v1/orders', $changed, $headers)->assertOk()->assertJsonPath('data.receiptNumber', 'R-000001');
+        $this->withHeader('Idempotency-Key', 'independent')->postJson('/api/v1/orders', $body)->assertCreated();
+        $this->withHeader('Idempotency-Key', 'delayed');
+        $original()->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 2);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertEquals(2, $product->fresh()->stock_qty);
+        $this->getJson('/api/v1/cash-sessions/'.$session['id'].'/stats')->assertOk()
+            ->assertJsonPath('data.totalSales', 40)->assertJsonPath('data.expectedCash', 140);
+    }
+
+    public function test_rejection_excludes_other_operators_without_disclosing_or_reopening_the_ticket(): void
+    {
+        [$store, $user, $token, $product] = $this->fixture();
+        $drawer = $this->openSession($token)['id'];
+        $body = $this->orderPayload($drawer, $product, 'cash');
+        $product->update(['stock_qty' => 0]);
+        $this->withHeader('Idempotency-Key', 'shared');
+        $recover = ['X-Checkout-Recovery' => $store->id.'/'.$user->id];
+        $this->postJson('/api/v1/orders', $body, $recover)->assertJsonPath('error.code', 'checkout_rejected');
+        $product->update(['stock_qty' => 10]);
+        $this->withHeader('Idempotency-Key', 'posted')->postJson('/api/v1/orders', $body)->assertCreated();
+        $other = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Second', 'username' => 'second', 'password' => 'password123', 'active' => true]);
+        $other->stores()->attach($store->id, ['role' => 'cashier']);
+        Auth::forgetGuards();
+        $this->withToken($other->createToken('second', ['pos.sell', 'store:'.$store->id])->plainTextToken);
+        $this->getJson('/api/v1/orders/checkout-result?cashSessionId='.$drawer)->assertForbidden();
+        $this->withHeader('Idempotency-Key', 'shared')->postJson('/api/v1/orders', $body, $recover)->assertForbidden();
+        $this->postJson('/api/v1/orders', $body, ['X-Checkout-Recovery' => $store->id.'/'.$other->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields')
+            ->assertJsonMissingPath('error.fields.rejectedCheckout');
+        $this->postJson('/api/v1/orders', $body)->assertUnprocessable();
+        $this->withHeader('Idempotency-Key', 'next')->postJson('/api/v1/orders', $body)->assertCreated();
+        $this->assertDatabaseCount('orders', 2);
+    }
+
+    public function test_only_authorized_recovery_can_retire_a_key_and_only_in_that_store(): void
+    {
+        [$store, $user, $token, $product] = $this->fixture();
+        $body = $this->orderPayload($this->openSession($token)['id'], $product, 'cash');
+        $product->update(['stock_qty' => 0]);
+        $headers = ['X-Checkout-Recovery' => $store->id.'/'.$user->id, 'Idempotency-Key' => 'same-key'];
+        Auth::forgetGuards();
+        $limited = $user->createToken('limited', ['inventory.read', 'store:'.$store->id])->plainTextToken;
+        $this->withToken($limited)->postJson('/api/v1/orders', $body, $headers)->assertForbidden();
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'checkout.rejected']);
+        Auth::forgetGuards();
+        $this->withToken($token)->postJson('/api/v1/orders', $body, $headers)->assertJsonPath('error.code', 'checkout_rejected');
+        $branch = Store::create(['tenant_id' => $store->tenant_id, 'name' => 'Branch', 'currency' => 'ILS']);
+        $user->stores()->attach($branch->id, ['role' => 'owner']);
+        $copy = $product->replicate()->fill(['store_id' => $branch->id, 'category_id' => null, 'stock_qty' => 5]);
+        $copy->save();
+        Auth::forgetGuards();
+        $branchToken = $user->createToken('branch', ['pos.sell', 'store:'.$branch->id])->plainTextToken;
+        $next = $this->orderPayload($this->openSession($branchToken)['id'], $copy, 'cash');
+        $this->postJson('/api/v1/orders', $next, $headers)->assertForbidden();
+        $this->postJson('/api/v1/orders', $next, ['Idempotency-Key' => 'same-key'])->assertCreated()
+            ->assertJsonPath('data.storeId', $branch->id);
+    }
+
+    public function test_fixable_first_attempt_and_missing_approval_do_not_retire_the_key(): void
+    {
+        [$store, $user, $token, $product] = $this->fixture();
+        $body = $this->orderPayload($this->openSession($token)['id'], $product, 'cash');
+        $product->update(['stock_qty' => 0]);
+        $this->withHeader('Idempotency-Key', 'fixable')->postJson('/api/v1/orders', $body)->assertUnprocessable();
+        $product->update(['stock_qty' => 10]);
+        $this->postJson('/api/v1/orders', $body)->assertCreated();
+        $user->stores()->updateExistingPivot($store->id, ['role' => 'cashier']);
+        Auth::forgetGuards();
+        $this->withToken($user->createToken('cashier', ['pos.sell', 'store:'.$store->id])->plainTextToken);
+        $this->withHeader('Idempotency-Key', 'discount');
+        $discount = ['orderDiscount' => ['type' => 'fixed', 'value' => 4, 'reasonCode' => 'promotion']] + $body;
+        $this->postJson('/api/v1/orders', $discount, ['X-Checkout-Recovery' => $store->id.'/'.$user->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('approval', 'error.fields');
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'checkout.rejected']);
     }
 
     public function test_duplicate_basket_key_replays_split_payment_but_rejects_a_second_cash_sale(): void

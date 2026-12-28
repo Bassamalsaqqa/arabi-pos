@@ -16,7 +16,7 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   const pending = pendingCheckout(scope, cashierId, registerId);
   const draft = readDraft(original[1]);
   const hold = pendingHold(scope);
-  const command = draft ? saleId(draft) : hold?.idempotencyKey;
+  const command = draft ? saleId(scope, draft) : hold?.idempotencyKey;
   const sessionId = pending?.cashSessionId ?? draft?.cashSessionId;
   if ((!hold && !sessionId) || (hold && (draft || pending))
     || (pending && command && !pending.idempotencyKey.endsWith("." + command))) throw new Error("Inconsistent device ticket");

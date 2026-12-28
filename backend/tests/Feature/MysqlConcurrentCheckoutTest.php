@@ -192,6 +192,43 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product->id, 'delta' => -1, 'reason' => 'sale']);
     }
 
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_recovery_and_delayed_checkout_share_the_store_lock(bool $originalFirst): void
+    {
+        [$store, $user, $session, $product] = $this->fixture();
+        $token = $user->createToken('till', ['pos.sell', 'store:'.$store->id])->plainTextToken;
+        $body = [
+            'cashSessionId' => $session->id,
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+        ];
+        $path = '/api/v1/orders';
+        $identity = $store->id.'/'.$user->id;
+        $this->withToken($token)->withHeader('Idempotency-Key', 'in-flight');
+        if ($originalFirst) {
+            $this->afterCompetingBranchPost(
+                fn () => $this->postJson($path, $body, ['X-Checkout-Recovery' => $identity]),
+                $this->branchPost($path, $token, 'in-flight', $body), 201,
+            )->assertOk()->assertJsonPath('data.id', $store->orders()->sole()->id);
+            $this->assertDatabaseMissing('business_audit_logs', ['action' => 'checkout.rejected']);
+            $this->assertDatabaseCount('payments', 1);
+
+            return;
+        }
+
+        $product->update(['stock_qty' => 0]);
+        $retry = $this->branchPost($path, $token, 'in-flight', $body, recovery: $identity);
+        $this->afterCompetingBranchPost(fn () => $this->postJson($path, $body), $retry, 422)
+            ->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $product->update(['stock_qty' => 2]);
+        $this->assertSame([422, 422], Concurrency::driver('process')->run([$retry, $retry]));
+        $this->assertSame(1, BusinessAuditLog::where('action', 'checkout.rejected')->count());
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
     public function test_two_independent_tills_cannot_sell_the_last_unit(): void
     {
         [$store, $user, $session, $product] = $this->fixture();
@@ -1929,11 +1966,12 @@ class MysqlConcurrentCheckoutTest extends TestCase
         return [$source, $destination, $user, $product, $to, $transfer, $item];
     }
 
-    private function branchPost(string $path, string $token, string $key, array $body, string $method = 'POST'): Closure
+    private function branchPost(string $path, string $token, string $key, array $body, string $method = 'POST', ?string $recovery = null): Closure
     {
-        return static function () use ($path, $token, $key, $body, $method): int {
+        return static function () use ($path, $token, $key, $body, $method, $recovery): int {
             $request = Request::create($path, $method, [], [], [], [
                 'HTTP_AUTHORIZATION' => 'Bearer '.$token, 'HTTP_ACCEPT' => 'application/json',
+                ...($recovery ? ['HTTP_X_CHECKOUT_RECOVERY' => $recovery] : []),
                 'HTTP_IDEMPOTENCY_KEY' => $key, 'CONTENT_TYPE' => 'application/json',
             ], json_encode($body, JSON_THROW_ON_ERROR));
 

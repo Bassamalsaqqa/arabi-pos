@@ -65,6 +65,21 @@ final class TicketRecovery
         return $payments->every(fn ($part) => Money::cents($events[$part->id] ?? 0) === -Money::cents($part->amount));
     }
 
+    /** Read both decisions under the store lock, including for legacy and supervisor submissions. */
+    public static function ensureSaleOpen(Store $store, string $cashier, string $command): void
+    {
+        $review = self::key('sale', $cashier, $command);
+        $rejection = RejectedCheckout::key($command);
+        $decisions = BusinessAuditLog::where('store_id', $store->id)
+            ->whereIn('reconciled_ticket', [$review, $rejection])->get()->keyBy('reconciled_ticket');
+        if ($decisions->get($review)?->metadata['result'] === 'unposted') {
+            throw ValidationException::withMessages(['reconciled' => ['A supervisor already settled this ticket.']]);
+        }
+        if ($decisions->has($rejection)) {
+            throw ValidationException::withMessages(['idempotencyKey' => ['This checkout was rejected.']]);
+        }
+    }
+
     public static function ensureOpen(Store $store, string $kind, string $cashier, string $command): void
     {
         if (self::resolution($store, $kind, $cashier, $command)?->metadata['result'] === 'unposted') {

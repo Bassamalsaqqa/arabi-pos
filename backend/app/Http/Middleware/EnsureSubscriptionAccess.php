@@ -10,6 +10,7 @@ use App\Models\Store;
 use App\Models\Tenant;
 use App\Support\BranchAction;
 use App\Support\InterruptedPayment;
+use App\Support\RejectedCheckout;
 use App\Support\SubscriptionAccess;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -71,7 +72,7 @@ final class EnsureSubscriptionAccess
     private function dispatch(Request $request, Closure $next): Response
     {
         $response = $next($request);
-        if (! $response->isSuccessful()) {
+        if (! $response->isSuccessful() && ! ($response instanceof RejectedCheckout)) {
             // Laravel's router can render a lock timeout as a response before this transaction sees it.
             // Re-throw so the whole write rolls back and a retry can start from a clean snapshot.
             throw $response->exception ?? new HttpResponseException($response);

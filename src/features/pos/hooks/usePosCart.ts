@@ -103,7 +103,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       if (event.key !== completionKey(scope) && event.key !== acceptedKey(scope)
         && (!draft.ticketId || event.key !== openTicketKey(scope, draft.ticketId))) return;
       try {
-        if ((event.key === completionKey(scope) && (event.newValue?.endsWith("." + saleId(draft)) || event.newValue === "hold." + draft.commandId))
+        if ((event.key === completionKey(scope) && (event.newValue?.endsWith("." + saleId(scope, draft)) || event.newValue === "hold." + draft.commandId))
           || (draft.lines.length && ticketClosed(scope, draft.ticketId))) {
           paidVersion.current = undefined;
           setDraft(emptyTicket());

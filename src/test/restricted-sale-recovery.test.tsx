@@ -126,7 +126,7 @@ it.each(["request", "record"])("checks the exact sale before the owner review %s
 
 it.each(["manager", "owner"])("allows the unchanged restricted sale to be verified by the %s with its original key", async approver => {
   const command = pendingCheckout(scope)!;
-  const receipt = { id: "order", receiptNumber: "R-01", storeId: "shop", cashierId: "cashier", cashSessionId: "drawer", items: command.items };
+  const receipt = { id: "order", receiptNumber: "R-01", storeId: "shop", cashierId: "cashier", cashSessionId: "drawer", items: command.items, payments: command.payments };
   const operation = expect.objectContaining({ path: "orders", idempotencyKey: command.idempotencyKey });
   if (approver === "manager") {
     calls.settle.mockResolvedValue(receipt);

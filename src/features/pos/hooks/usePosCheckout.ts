@@ -10,7 +10,7 @@ import { api } from "@/services/api";
 import { orderBody } from "@/services/approvalOperation";
 import type { PaymentReview, SaleReviewStatus } from "@/types/ownerSettlement";
 import { TenderBusy, withCheckoutLock } from "@/services/tenderLock";
-import { acceptedCommand, acceptedKey, cashReturnKey, clearReviewedCash, finishCheckout, reviewedCash, pendingCheckout, pendingKey, startCheckout, ticketScope, type PendingCheckout } from "@/services/ticketStorage";
+import { acceptedCommand, acceptedKey, cashReturnKey, clearReviewedCash, finishCheckout, pendingCheckout, pendingKey, retireCheckout, reviewedCash, startCheckout, ticketScope, type PendingCheckout } from "@/services/ticketStorage";
 import type { CheckoutStock, Order, PinUser, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { matchesAcceptedSale, saleSupervisors } from "../utils/supervisorRecovery";
@@ -22,6 +22,16 @@ function saleOperation(command: PendingCheckout) {
 
 function receivedMoney(command: PendingCheckout) {
   return command.payments.some(part => part.method === "cash" || (part.method === "card" && part.terminalConfirmed));
+}
+
+// A lookup by key alone must never clear a different tender after a conflict.
+// Receipt rows may be returned out of order. Compare each part, including duplicates.
+function matchesTender(saved: PendingCheckout, posted: Order) {
+  const parts = (payments: PendingCheckout["payments"]) => payments.map(part => JSON.stringify([
+    part.method, part.amount, part.tenderedAmount, part.changeAmount ?? 0, part.terminalReference?.trim() || null,
+  ])).sort();
+  return Array.isArray(posted.payments) && (saved.customerId ?? null) === (posted.customerId ?? null)
+    && JSON.stringify(parts(saved.payments)) === JSON.stringify(parts(posted.payments));
 }
 
 export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined,
@@ -87,7 +97,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const reviewed = useCallback((command: PendingCheckout, error: unknown) => {
     if (!(error instanceof ApiError && error.status === 422 && error.fields?.reconciled)) return false;
     const current = readState();
-    if (current.pending?.idempotencyKey !== command.idempotencyKey) {
+    if (JSON.stringify(current.pending) !== JSON.stringify(command)) {
       setState(current);
       return true;
     }
@@ -100,11 +110,11 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }, [scope, readState, t]);
 
   const finish = useCallback(async (command: PendingCheckout, order: Order, stock?: CheckoutStock[]) => {
-    const claim = () => finishCheckout(scope, command.idempotencyKey, true);
+    const claim = () => finishCheckout(scope, command.idempotencyKey, true, command);
     const { clear, original } = navigator.locks
       ? await navigator.locks.request(pendingKey(scope) + ".receipt", claim)
       : claim();
-    setState({ pending: null, corrupt: false });
+    setState(original ? { pending: null, corrupt: false } : readState());
     setRecovery(undefined);
     setReviewPrice(false);
     if (original) completed.current(order, clear);
@@ -139,12 +149,12 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       void qc.invalidateQueries({ queryKey: [key], refetchType: "none" });
     }
     if (order.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
-  }, [scope, qc]);
+  }, [scope, qc, readState]);
 
   const settle = useCallback(async (saved: PendingCheckout, posted: Order, stock?: CheckoutStock[]) => {
     const expectedRegister = saved.expectedRegisterId === undefined ? registerId ?? null : saved.expectedRegisterId;
     if (!posted?.id || !posted.receiptNumber || !posted.items?.length || posted.storeId !== storeId
-      || saved.cashSessionId !== posted.cashSessionId
+      || saved.cashSessionId !== posted.cashSessionId || !matchesTender(saved, posted)
       || saved.cashierId !== posted.cashierId || (runtimeConfig.apiMode === "remote" && expectedRegister !== (posted.registerId ?? null))) {
       throw new Error("Check the original ticket");
     }
@@ -152,6 +162,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }, [finish, storeId, registerId]);
 
   const send = async (command: PendingCheckout, approvalToken?: string, decision?: PaymentReview) => {
+    const recovering = !!pending && receivedMoney(command) && runtimeConfig.apiMode === "remote";
     try {
       if (decision) {
         const posted = await api.staffAccess.settleReviewed(saleOperation(command), decision);
@@ -159,8 +170,11 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         await settle(command, posted);
         return;
       }
-      const { data, stock } = await api.orders.checkout({ ...command, approvalToken });
-      await finish(command, data, stock);
+      const input = { ...command, approvalToken };
+      if (recovering && !storeId) throw new Error("Check the original store");
+      const { data, stock } = recovering ? await api.orders.checkout(input, storeId) : await api.orders.checkout(input);
+      if (recovering) await settle(command, data, stock);
+      else await finish(command, data, stock);
     } catch (error) {
       if (reviewed(command, error)) return;
       const { fields, status } = error as { status?: number; fields?: Record<string, string[]> };
@@ -174,9 +188,22 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         return;
       }
       if (runtimeConfig.apiMode === "mock" || (error instanceof ApiError && status === 422 && fields && !fields.idempotencyKey)) {
-        // A validation response is a definite rejection. An interrupted response is not.
-        finishCheckout(scope, command.idempotencyKey, false);
-        setState({ pending: null, corrupt: false });
+        if (!stillCurrent(command)) return;
+        if (recovering) {
+          // A bare 422 (including from an older API) cannot rule out a delayed original.
+          const identity = [command.idempotencyKey, storeId, userId, registerId ?? "", command.cashSessionId];
+          if (!(error instanceof ApiError) || error.code !== "checkout_rejected"
+            || JSON.stringify(fields?.rejectedCheckout) !== JSON.stringify(identity)) {
+            setRecovery(undefined);
+            setState(readState());
+            toast.error(t("pos.lookupFailed"));
+            return;
+          }
+          retireCheckout(scope, command);
+        } else {
+          finishCheckout(scope, command.idempotencyKey, false);
+        }
+        setState(readState());
         const stale = Object.keys(fields ?? {}).some(k => k.startsWith("items.") || k === "delta");
         setReviewPrice(stale && !fields?.delta);
         if (fields?.delta) {
