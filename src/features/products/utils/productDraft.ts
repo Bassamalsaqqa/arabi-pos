@@ -11,6 +11,8 @@ export function productDraft(product: Product | undefined, locale: StoreLocale) 
     ...nameDraft(product, locale), categoryId: product?.categoryId ?? "",
     description: product?.description ?? "", descriptionAr: product?.descriptionAr ?? "",
     price: product?.price?.toFixed(2) ?? "", cost: product?.cost?.toFixed(2) ?? "",
+    // Blank awaits a decision. Only an explicit "Cost unknown" choice clears the cost.
+    newUnitCost: "" as string | null,
     barcode: product?.barcode ?? "", sku: product?.sku ?? "", imageUrl: product?.imageUrl ?? "",
     modifierGroupIds: product?.modifierGroupIds ?? [],
     soldOut: product?.soldOut ?? false, active: product?.active ?? true,
@@ -30,14 +32,15 @@ export function changeProductUnit(draft: Draft, unit: ProductUnit): Draft {
   const needsEntry = (key: keyof Draft["reenter"]) => draft[key].text
     ? readQuantityDraft(draft[key]) !== 0 : draft.reenter[key];
   return {
-    ...draft, unit, opening: quantityDraft(unit), threshold: quantityDraft(unit),
+    ...draft, unit, newUnitCost: "", opening: quantityDraft(unit), threshold: quantityDraft(unit),
     reenter: { opening: needsEntry("opening"), threshold: needsEntry("threshold") },
   };
 }
 
-export function readProduct(draft: Draft, locale: StoreLocale): ProductData | null {
+export function readProduct(draft: Draft, locale: StoreLocale, replaceBasis = false): ProductData | null {
   const price = readMoney(draft.price);
-  const cost = draft.cost ? readMoney(draft.cost) : undefined;
+  const costText = replaceBasis ? draft.newUnitCost : draft.cost || null;
+  const cost = costText === null ? undefined : readMoney(costText);
   const quantity = (value: QuantityDraft, required: boolean) =>
     draft.trackStock && (value.text || required) ? readQuantityDraft(value) : 0;
   const stockQty = quantity(draft.opening, draft.reenter.opening);
@@ -61,6 +64,10 @@ export function productChanges(before: ProductData, after: ProductData): Partial
     .filter(key => key !== "stockQty" && after[key] !== before[key])
     .map(key => [key, after[key]]));
   // The stored threshold may be hidden while tracking is off. Never carry it into another unit.
-  if (before.unit !== after.unit) changes.lowStockThreshold = after.lowStockThreshold;
+  if (before.unit !== after.unit) {
+    changes.lowStockThreshold = after.lowStockThreshold;
+    // The same rounded cents in a new unit still replace the old purchase ratio.
+    if (before.costBasis) changes.cost = after.cost;
+  }
   return changes;
 }

@@ -56,6 +56,51 @@ describe.each(["en", "ar"])("single product cost in %s", locale => {
   const review = () => screen.getByRole("button", { name: ar ? "عرض التكلفة الحالية" : "Show current cost" });
   beforeEach(() => { localStorage.setItem("pos.locale", locale); });
 
+  const saleUnit = () => screen.getByLabelText(ar ? "وحدة البيع" : "Sale unit");
+  const imported = () => {
+    Object.assign(products[0], { unit: "kg", trackStock: false, stockQty: 0, cost: 0.67, costBasis: { amount: 1, quantity: 1.5 } });
+    return open();
+  };
+
+  it.each([0.67, 0, undefined])("requires deliberate entry of %s for each new unit, including the same rounded cents", async replacement => {
+    const { update, onChanged } = imported();
+    enter(saleUnit(), "box");
+    expect(cost()).toHaveValue("");
+    expect(save()).toBeDisabled();
+    expect(cost()).toHaveAccessibleDescription(ar ? /الوحدة الجديدة/ : /new unit/i);
+    enter(cost(), "2");
+    enter(saleUnit(), "piece");
+    expect(cost()).toHaveValue("");
+    expect(save()).toBeDisabled();
+    if (replacement === undefined) fireEvent.click(screen.getByLabelText(ar ? "التكلفة غير معروفة" : "Cost unknown"));
+    else enter(cost(), ar && replacement ? "٠٫٦٧" : String(replacement));
+    fireEvent.click(save());
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(update.mock.calls).toStrictEqual([["tea", { unit: "piece", lowStockThreshold: 0, cost: replacement,
+      expectedCost: { amountCents: 100, quantityUnits: 1500 } }]]);
+  });
+
+  it.each([false, true])("switches back to the original unit without replacing its cost (refreshed %s)", async refresh => {
+    const { update, onChanged } = imported();
+    enter(price(), "9");
+    enter(saleUnit(), "piece");
+    enter(cost(), "12");
+    if (refresh) {
+      for (const [amount, rounded] of [[1.01, 0.34], [1.04, 0.35]]) {
+        Object.assign(products[0], { cost: rounded, costBasis: { amount, quantity: 3 } });
+        fireEvent.click(save());
+        fireEvent.click(await screen.findByRole("button", { name: ar ? "عرض التكلفة الحالية" : "Show current cost" }));
+        expect(await screen.findByRole("status")).toHaveTextContent(String(amount));
+        expect(cost()).toHaveValue("12");
+      }
+    }
+    enter(saleUnit(), "kg");
+    expect(cost()).toHaveValue(refresh ? "0.35" : "0.67");
+    fireEvent.click(save());
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(update).toHaveBeenLastCalledWith("tea", { price: 9 });
+  });
+
   it("holds the opening basis across rerenders and requires fresh review after each shipment", async () => {
     const { update, onChanged, rerender } = open();
     expect(document.documentElement.dir).toBe(ar ? "rtl" : "ltr");

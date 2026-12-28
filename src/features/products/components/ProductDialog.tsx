@@ -58,13 +58,21 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
       if (!latest || !("cost" in latest)) throw new Error("Cost unavailable");
       return { ...latest, costBasis: latest.costBasis && { ...latest.costBasis } };
     },
-    onSuccess: () => resetError(),
+    onSuccess: (latest, previousCost: string) => {
+      // Switching back must not write the previous unit's outdated, rounded cost.
+      if (replaceBasis || (latest.costBasis && draft.unit !== initial.unit)) setDraft(old => old.cost === previousCost
+        ? { ...old, cost: latest.cost?.toFixed(2) ?? "" } : old);
+      resetError();
+    },
   });
   // Only an explicit review changes the cost baseline. Keep every other original field and draft.
   const reviewed = refresh.data ?? opened;
+  const exactCost = reviewed?.costBasis ?? opened?.costBasis ?? copyFrom?.costBasis;
+  const replaceBasis = !!exactCost && draft.unit !== initial.unit;
   const before = readProduct(initial, locale);
-  const data = readProduct(draft, locale);
-  const patch = reviewed && data && before ? productChanges({ ...before, cost: reviewed.cost ?? undefined }, data) : {};
+  const data = readProduct(draft, locale, replaceBasis);
+  const patch = reviewed && data && before
+    ? productChanges({ ...before, cost: reviewed.cost ?? undefined, costBasis: exactCost }, data) : {};
   const sameName = copyFrom && data && !data.barcode && !data.sku &&
     (["ar", "en"] as const).some(lang => catalogName(copyFrom, lang).trim().toLowerCase() === catalogName(data, lang).trim().toLowerCase());
   const disabled = !data || !!sameName || (reviewed && !Object.keys(patch).length) || invalidPhoto;
@@ -87,9 +95,24 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
         <option value={c.id} key={c.id} disabled={!c.active}>{catalogName(c, locale)}{!c.active && " · " + t("common.inactive")}</option>)}
     </NativeSelect>
   </label>;
-  const cost = <div className={field}><label htmlFor="product-cost">{t("common.cost")}</label>
-    <AmountInput id="product-cost" value={draft.cost} onValueChange={v => change("cost", v)} placeholder="0.00" />
-    {reviewed?.costBasis && data?.cost === reviewed.cost && <span className="text-sm text-muted-foreground">
+  const costKey = replaceBasis ? "newUnitCost" : "cost";
+  const cost = <div className={field}><label htmlFor="product-cost">{t("common.cost")}
+    {replaceBasis && " / " + t(`products.unit.${draft.unit}`)}</label>
+    <AmountInput id="product-cost" value={draft[costKey] ?? ""} onValueChange={v => change(costKey, v)}
+      placeholder={replaceBasis ? undefined : "0.00"} disabled={draft[costKey] === null}
+      aria-describedby={replaceBasis ? "product-cost-review" : undefined} aria-invalid={replaceBasis && draft.newUnitCost === ""} />
+    {replaceBasis && <>
+      <span id="product-cost-review">
+        {locale === "ar" ? "أدخل تكلفة الوحدة الجديدة أو حدّد أنها غير معروفة." : "Enter the cost for the new unit or mark it unknown."}
+      </span>
+      {!refresh.data && <span className="text-muted-foreground">
+        {t("catalog.currentCost")} · <PurchaseCost product={{ unit: initial.unit, costBasis: exactCost }} />
+      </span>}
+      <label className={toggle}>{locale === "ar" ? "التكلفة غير معروفة" : "Cost unknown"}
+        <Switch checked={draft.newUnitCost === null} onCheckedChange={v => change("newUnitCost", v ? null : "")} />
+      </label>
+    </>}
+    {!replaceBasis && reviewed?.costBasis && data?.cost === reviewed.cost && <span className="text-sm text-muted-foreground">
       {t("purchase.net")} <PurchaseCost product={reviewed} />
     </span>}</div>;
   const unit = <label className={field}>{locale === "ar" ? "وحدة البيع" : "Sale unit"}
@@ -148,6 +171,7 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
                 {quantity("threshold")}
               </div>
             </div>}
+            {!draft.trackStock && exactCost && <div className={grid + " pb-3"}>{unit}{cost}</div>}
           </div>
           <details>
             <summary className={disclosure}>{t("catalog.other")}</summary>
@@ -155,7 +179,7 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
               <label className={field}>{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
                 <Input dir="auto" maxLength={160} {...bind("secondary")} /></label>
               <label className={field}>{t("products.sku")}<Input dir="ltr" maxLength={80} {...bind("sku")} /></label>
-              {!draft.trackStock && <>{unit}{cost}</>}
+              {!draft.trackStock && !exactCost && <>{unit}{cost}</>}
               <label className={field}>{t("products.type")}
                 <NativeSelect value={draft.productType} onChange={event => change("productType", event.target.value as ProductType)}>
                   {types.map(key => <option key={key} value={key}>{t(`products.type.${key}`)}</option>)}
@@ -192,7 +216,7 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
       </div>
       <div className="space-y-2">
         {error && <p role="alert" className="text-sm text-destructive">{stale && refresh.isError ? t("catalog.costUnavailable") : error}</p>}
-        {stale && <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+        {stale && <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate(reviewed?.cost?.toFixed(2) ?? "")}>
           {t(refresh.isPending ? "common.loading" : "catalog.reviewCost")}
         </Button>}
         {!stale && refresh.data && <div role="status" className="space-y-1 text-sm [overflow-wrap:anywhere]">
@@ -200,9 +224,9 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
             refresh.data.cost == null ? t("transfer.unknownCost") : <Money value={refresh.data.cost} />}</p>
           {"cost" in patch && <>
             <p>{t("catalog.draftCost")} · {patch.cost == null ? t("transfer.unknownCost") : <Money value={patch.cost} />}</p>
-            <Button variant="outline" disabled={pending} onClick={() => change("cost", refresh.data.cost?.toFixed(2) ?? "")}>
+            {!replaceBasis && <Button variant="outline" disabled={pending} onClick={() => change("cost", refresh.data.cost?.toFixed(2) ?? "")}>
               {t("catalog.keepCost")}
-            </Button>
+            </Button>}
           </>}
         </div>}
         <DialogFooter className="flex-row [&>button]:w-auto">
