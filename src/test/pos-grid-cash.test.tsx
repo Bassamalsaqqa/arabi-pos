@@ -1456,3 +1456,114 @@ it("rechecks the chosen barcode match if stock runs out with the choice open", a
   expect(loadDraft(scope)).toBeNull();
   expect(api.products.matches).not.toHaveBeenCalled();
 });
+
+function scanCode(code: string) {
+  fireEvent(window, new CustomEvent(scanEvent, { detail: code }));
+}
+
+it.each(["reassigned", "ambiguous", "different unit", "different options"])(
+  "requires a fresh scan when a queued barcode changes (%s) and keeps the next scan", async change => {
+    const [item, replacement, next] = products;
+    vi.spyOn(api.products, "list").mockResolvedValue([item, next]);
+    const finish = delayScanLookup();
+    const { container, client } = openTill("en");
+    const grid = container.querySelector<HTMLElement>(".till-grid")!;
+    await waitFor(() => expect(grid.querySelector("button")).toBeEnabled());
+    scanCode("007");
+    await waitFor(() => expect(api.products.matches).toHaveBeenCalledWith("007"));
+    scanCode("1000");
+    scanCode("1002");
+    const moved = { ...replacement, barcode: item.barcode };
+    const updated = change === "reassigned" ? [moved] : change === "ambiguous" ? [item, moved]
+      : change === "different unit" ? [{ ...item, unit: "box" }] : [{ ...item, modifierGroupIds: ["size"] }];
+    client.setQueryData(["products", "pos", "shop"], [...updated, { ...next, stockQty: 1 }]);
+    await waitFor(() => expect(grid).toHaveTextContent("Low stock · 1"));
+    vi.mocked(toast.error).mockClear();
+    await act(async () => { finish([]); });
+    expect(loadDraft(scope)?.lines.map(line => line.product.id)).toEqual([next.id]);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/1000.*scan again/i));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.products.matches).toHaveBeenCalledTimes(1);
+    if (change === "reassigned") {
+      scanCode("1000");
+      expect(loadDraft(scope)?.lines.map(line => line.product.id)).toEqual([next.id, replacement.id]);
+    }
+  },
+);
+
+it.each(["en", "ar"] as const)("requires the refreshed price on an ambiguous scan before advancing the queue · %s", async locale => {
+  const [item, other, next] = products;
+  const sibling = { ...other, sku: item.barcode };
+  vi.spyOn(api.products, "list").mockResolvedValue([item, sibling, next]);
+  const { container, client } = openTill(locale);
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  await waitFor(() => expect(grid.querySelector("button")).toBeEnabled());
+  scanCode("1000");
+  const offered = await screen.findByRole("dialog");
+  const row = within(offered).getByText(locale === "ar" ? item.nameAr! : item.name).closest("button")!;
+  expect(row).toHaveTextContent("7.00");
+  scanCode("1002");
+  client.setQueryData(["products", "pos", "shop"], [{ ...item, price: 9, stockQty: 1 }, sibling, next]);
+  await waitFor(() => expect(grid).toHaveTextContent("9.00"));
+  await act(async () => { fireEvent.click(row); });
+  expect(loadDraft(scope)).toBeNull();
+  const confirm = await screen.findByRole("dialog");
+  expect(confirm).toHaveTextContent("9.00");
+  await act(async () => { fireEvent.click(within(confirm).getByText(/9\.00/)); });
+  expect(loadDraft(scope)?.lines).toMatchObject([
+    { product: { id: item.id, price: 9 }, chosenCodes: ["1000"], quantity: 1 },
+    { product: { id: next.id }, scannedCodes: ["1002"] },
+  ]);
+  expect(api.products.matches).not.toHaveBeenCalled();
+});
+
+it("checks stock again after a queued single match needs a new price confirmed", async () => {
+  const [item, next] = products;
+  vi.spyOn(api.products, "list").mockResolvedValue([item, next]);
+  const finish = delayScanLookup();
+  const { container, client } = openTill("en");
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  await waitFor(() => expect(grid.querySelector("button")).toBeEnabled());
+  scanCode("007");
+  await waitFor(() => expect(api.products.matches).toHaveBeenCalledWith("007"));
+  scanCode("1000");
+  scanCode("1001");
+  client.setQueryData(["products", "pos", "shop"], [{ ...item, price: 9 }, next]);
+  await waitFor(() => expect(grid).toHaveTextContent("9.00"));
+  await act(async () => { finish([]); });
+  const confirm = await screen.findByRole("dialog");
+  expect(confirm).toHaveTextContent(dictionaries.en["pos.scan.priceChanged"]);
+  expect(loadDraft(scope)).toBeNull();
+  client.setQueryData(["products", "pos", "shop"], [{ ...item, price: 9, stockQty: 0 }, next]);
+  await waitFor(() => expect(within(grid).getByText(item.name).closest("button")).toBeDisabled());
+  vi.mocked(toast.error).mockClear();
+  await act(async () => { fireEvent.click(within(confirm).getByText(/9\.00/)); });
+  expect(toast.error).toHaveBeenCalledWith(dictionaries.en["pos.stock.out"]);
+  expect(loadDraft(scope)?.lines.map(line => line.product.id)).toEqual([next.id]);
+});
+
+it("keeps the weight through a price change and rechecks the barcode on confirmation", async () => {
+  const item = { ...products[0], unit: "kg" as const };
+  const next = products[1];
+  vi.spyOn(api.products, "list").mockResolvedValue([item, next]);
+  const { container, client } = openTill("en");
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  await waitFor(() => expect(grid.querySelector("button")).toBeEnabled());
+  scanCode("1000");
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByRole("textbox"), { target: { value: "500" } });
+  scanCode("1001");
+  client.setQueryData(["products", "pos", "shop"], [{ ...item, price: 9 }, next]);
+  await waitFor(() => expect(grid).toHaveTextContent("9.00"));
+  fireEvent.click(dialog.getByText(/3\.50/));
+  expect(loadDraft(scope)).toBeNull();
+  expect(dialog.getByRole("textbox")).toHaveValue("500");
+  expect(dialog.getByText(/4\.50/)).toBeVisible();
+  client.setQueryData(["products", "pos", "shop"], [{ ...products[2], barcode: "1000" }, next]);
+  await waitFor(() => expect(grid).toHaveTextContent(products[2].name));
+  vi.mocked(toast.error).mockClear();
+  fireEvent.click(dialog.getByText(/4\.50/));
+  await waitFor(() => expect(loadDraft(scope)?.lines.map(line => line.product.id)).toEqual([next.id]));
+  expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/1000.*scan again/i));
+  expect(screen.getByLabelText(dictionaries.en["pos.searchPlaceholder"])).toHaveFocus();
+});

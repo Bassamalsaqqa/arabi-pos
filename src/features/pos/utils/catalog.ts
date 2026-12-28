@@ -23,6 +23,26 @@ export function buildCatalog(products: Product[]) {
   return { codes, byId, search };
 }
 
+export interface BarcodeScan {
+  code: string;
+  items: Product[];
+  source: ReturnType<typeof buildCatalog>;
+}
+
+// Preserve the owners and variants seen at scan time, regardless of catalogue
+// order. Stock and price are checked separately against the latest products.
+export function currentScanItems(scan: BarcodeScan, catalog: BarcodeScan["source"]) {
+  if (scan.source === catalog) return scan.items;
+  const current = catalog.codes.get(scan.code.toLowerCase());
+  if (current?.length !== scan.items.length) return;
+  const unchanged = scan.items.every(item => current.some(next =>
+    item.id === next.id && item.storeId === next.storeId && item.unit === next.unit &&
+    item.name === next.name && item.nameAr === next.nameAr && item.sku === next.sku && item.barcode === next.barcode &&
+    item.modifierGroupIds.length === next.modifierGroupIds.length &&
+    item.modifierGroupIds.every(id => next.modifierGroupIds.includes(id))));
+  return unchanged ? current : undefined;
+}
+
 export function availableQuantity(product: Product, lines: CartLine[], replacingKey?: string) {
   if (!product.trackStock) return undefined;
   const units = lines.reduce((sum, line) => line.key !== replacingKey && line.product.id === product.id

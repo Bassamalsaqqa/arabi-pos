@@ -37,7 +37,7 @@ import { usePosShortcuts } from "./hooks/usePosShortcuts";
 import { useDiscountApproval } from "./hooks/useDiscountApproval";
 import { invalidDiscount } from "./utils/cart";
 import { TicketChanges, type TicketChange } from "./components/TicketChanges";
-import { availableQuantity, buildCatalog, lineAvailable, reviewLine, reviewModifiers } from "./utils/catalog";
+import { availableQuantity, buildCatalog, currentScanItems, lineAvailable, reviewLine, reviewModifiers, type BarcodeScan } from "./utils/catalog";
 import "./till.css";
 
 export default function PosPage() {
@@ -212,7 +212,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const canComplete = cart.canComplete && !blocked;
 
   // The scanner can read another label while a required choice is on screen.
-  const options = useRef<{ done: Promise<void>; resolve: () => void; code?: string; choseProduct?: boolean }>();
+  const options = useRef<{ done: Promise<void>; resolve: () => void; scan?: BarcodeScan }>();
   const closeOptions = useCallback(() => {
     const pending = options.current;
     setEditing(undefined);
@@ -224,7 +224,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       searchInputRef.current?.focus({ preventScroll: true });
     });
   }, []);
-  const onProductClick = (product: Product, code?: string, choseProduct = false) => {
+  const onProductClick = (product: Product, scan?: BarcodeScan) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
     if (!lineAvailable(product, cart.lines, measuredUnit(product.unit) ? 0.001 : 1)) { toast.error(t("pos.stock.out")); return; }
@@ -232,11 +232,11 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       // Reserve this turn even while the groups load. Only confirmation adds the item.
       let resolve!: () => void;
       const done = new Promise<void>(finish => { resolve = finish; });
-      options.current = { done, resolve, code, choseProduct };
+      options.current = { done, resolve, scan };
       setModifierProduct(product);
       return done;
     }
-    cart.addProduct(product, [], 1, code, choseProduct);
+    cart.addProduct(product, [], 1, scan?.code, scan && scan.items.length > 1);
   };
   const warn = useContext(ScanFeedbackContext);
   const scanQueue = useRef<Promise<void>>();
@@ -274,49 +274,53 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     const restoreSearch = clearSearch.current?.();
     // Commit each plain scan before the next barcode checks combined stock.
     // With no lookup or choice pending there is no wait to lock the till for.
-    const addScan = (item: Product, chosen: boolean) => needsOptions(item)
-      ? choose.current(item, code, chosen)
-      : flushSync(() => choose.current(item, code, chosen));
+    const addScan = (item: Product, scan: BarcodeScan) => needsOptions(item)
+      ? choose.current(item, scan)
+      : flushSync(() => choose.current(item, scan));
     if (!scanQueue.current && !options.current && matches?.length === 1 && !needsOptions(matches[0])) {
-      addScan(matches[0], false);
+      addScan(matches[0], { code, items: matches, source: catalog });
       return;
     }
     setScans(n => n + 1);
     const pending = (scanQueue.current ?? Promise.resolve()).then(async () => {
       if (options.current) await options.current.done;
       if (!stillCurrent()) return;
-      // A previous scan can hold the queue across a catalogue refresh. A
-      // removed local code must not fall back to its old product.
-      let candidates = committedCatalog.current.codes.get(key);
-      if (!candidates && !matches) {
-        const remote = (await api.products.matches(code)).filter(p => p.active && p.storeId === storeId);
-        if (!stillCurrent()) return;
-        candidates = committedCatalog.current.codes.get(key) ?? remote;
-        if (remote.length) void productQuery.refetch();
-      }
-      if (!candidates?.length) {
+      // Keep a known barcode bound to the products that owned it when scanned.
+      const source = matches ? catalog : committedCatalog.current;
+      const local = source.codes.get(key);
+      const items = local ?? (await api.products.matches(code)).filter(p => p.active && p.storeId === storeId);
+      if (!stillCurrent()) return;
+      if (!items.length) {
         restoreSearch?.(code);
         toast.error(t("pos.scan.notFound"));
         return;
       }
-      const offeredCatalog = committedCatalog.current;
-      const chosen = candidates.length > 1;
-      const item = !chosen ? candidates[0] : await new Promise<Product | undefined>(resolve => {
-        acceptBarcode.current = resolve;
-        setBarcodeChoice({ code, items: candidates });
-      });
-      if (options.current) await options.current.done;
-      if (!item || !stillCurrent()) return;
-      // A choice can also outlive a refresh. Keep the selected identity and
-      // use its current stock, or reject a removed or newly ambiguous match.
-      const latest = committedCatalog.current === offeredCatalog ? candidates : committedCatalog.current.codes.get(key);
-      const current = latest?.find(p => p.id === item.id);
-      if (!current || (!chosen && latest?.length !== 1)) {
-        restoreSearch?.(code);
-        warn("pos.scan.notReady");
-        return;
+      if (!local) void productQuery.refetch();
+      const scan = { code, source, items };
+      let selected = items.length === 1 ? items[0] : undefined;
+      // Keep this turn until the cashier accepts a still-current price or cancels.
+      while (stillCurrent()) {
+        // A tile can open its options while the barcode lookup is in flight.
+        if (options.current) {
+          await options.current.done;
+          continue;
+        }
+        const latest = currentScanItems(scan, committedCatalog.current);
+        if (!latest) {
+          toast.error(t("pos.scan.changed", { code }));
+          return;
+        }
+        const current = latest.find(p => p.id === selected?.id);
+        if (current && current.price === selected?.price) {
+          await addScan(current, scan);
+          return;
+        }
+        selected = await new Promise<Product | undefined>(resolve => {
+          acceptBarcode.current = resolve;
+          setBarcodeChoice({ code, items: current ? [current] : latest });
+        });
+        if (!selected) return;
       }
-      await addScan(current, chosen);
     }).catch(() => { if (stillCurrent()) toast.error(t("common.loadError")); })
       .finally(() => {
         if (scanQueue.current === pending) scanQueue.current = undefined;
@@ -492,7 +496,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       {barcodeChoice && <Dialog open onOpenChange={open => { if (!open) selectBarcode(); }}>
         <DialogContent data-modifier-options="">
           <DialogHeader>
-            <DialogTitle>{t("pos.scan.multiple")}</DialogTitle>
+            <DialogTitle>{t(barcodeChoice.items.length === 1 ? "pos.scan.priceChanged" : "pos.scan.multiple")}</DialogTitle>
             <DialogDescription><bdi>{barcodeChoice.code}</bdi></DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
@@ -519,9 +523,18 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
             // A new row key keeps later scans from merging into a line with different choices.
             const corrected = { ...editing.next, key: createClientId(), modifiers: choices };
             cart.acceptPrices(cart.lines.map(line => line === editing.line ? corrected : line));
-          } else if (!lineAvailable(catalog.byId.get(modifierProduct.id) ?? modifierProduct, cart.lines, quantity)) {
-            toast.error(t("pos.stock.out"));
-          } else cart.addProduct(modifierProduct, choices, quantity, options.current?.code, options.current?.choseProduct);
+          } else {
+            const scan = options.current?.scan;
+            const current = scan ? currentScanItems(scan, catalog)?.find(p => p.id === modifierProduct.id)
+              : catalog.byId.get(modifierProduct.id) ?? modifierProduct;
+            if (!current && scan) toast.error(t("pos.scan.changed", { code: scan.code }));
+            else if (!lineAvailable(current, cart.lines, quantity)) toast.error(t("pos.stock.out"));
+            else if (scan && current && current.price !== modifierProduct.price) {
+              setModifierProduct(current);
+              toast.error(t("pos.scan.priceChanged"));
+              return;
+            } else cart.addProduct(modifierProduct, choices, quantity, scan?.code, scan && scan.items.length > 1);
+          }
           closeOptions();
         }} />}
       {claims.open && <HeldCartsDialog claims={claims} />}
