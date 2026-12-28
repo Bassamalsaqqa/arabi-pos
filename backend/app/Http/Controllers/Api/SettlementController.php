@@ -54,6 +54,12 @@ final class SettlementController extends Controller
         $prior = BusinessAuditLog::where('store_id', $store->id)->where('idempotency_key', $key)->lockForUpdate()->first();
         if ($prior) {
             Posting::assertRetry($prior->request_hash, $hash);
+        } elseif (! $remote && $path === 'orders') {
+            // A new PIN can replace expired approval, never the sale frozen before renewal.
+            $original = InterruptedPayment::original($store, $operation['idempotencyKey']);
+            if ($original) {
+                Posting::assertRetry($original->request_hash, $hash);
+            }
         }
         if ($remote) {
             if ($prior) {
@@ -78,7 +84,7 @@ final class SettlementController extends Controller
 
         // The ordinary retry won after renewal. Its controller verified the exact receipt.
         // Leave the approval to expire so a lost reply can be retried without claiming the sale or collection.
-        if ($remote && ! $prior && $response->getStatusCode() === 200) {
+        if (($remote || $path === 'orders') && ! $prior && $response->getStatusCode() === 200) {
             return $response;
         }
 

@@ -6,7 +6,7 @@ Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMA
 
 Keep the original tab, device and browser storage. Match the ticket, receipt, drawer and terminal before retrying the unchanged request with its saved key. Never take or return money twice. Release a hold only after proving it is unpaid.
 
-If no PIN supervisor is available after cutoff, have the owner check the cashier’s reference in **الصندوق / Drawer** on another signed-in device. Match cash, card, credit, debt, discounts and change. Keep the drawer open during payment review. After renewal, verify the original receipt before closing.
+If no PIN supervisor is available after cutoff, have the owner check the cashier’s reference in **الصندوق / Drawer** on another signed-in device. Match cash, card, credit, debt, discounts and change. Keep the drawer open during payment review. After renewal, look up the original receipt. If approval expired and the sale is missing, choose **التحقّق مع المشرف / Verify with a supervisor** on the original till. Confirm the saved amounts and discounts before entering a supervisor PIN. If no PIN is available, check the drawer with the owner and contact support.
 
 ## Verify the candidate
 
@@ -14,7 +14,7 @@ Run the [local checks](LOCAL_DEVELOPMENT.md#checks) on a clean commit, including
 
 Exercise these cases on disposable data against the [posting rules](DOMAIN_WORKFLOWS.md).
 
-- **Recovery.** Confirm a pending payment review blocks drawer close. Race two cash voids and verify one payout, one stock restoration and one review. Cancel an interrupted card reservation only after proving zero payout. Verify the original till cannot proceed.
+- **Recovery.** Confirm a pending payment review blocks drawer close even after PIN setup. Race two cash voids and verify one payout, one stock restoration and one review. Cancel an interrupted card reservation only after proving zero payout. Verify the original till cannot proceed.
 - **Branches.** Lose the creation reply, then edit the branch as owner. As the original administrator, reopen Branches in the same browser and retry the saved request. Verify the owner’s edits survive and neither the branch nor opening stock is duplicated.
 - **Access.** Extend after expiry and exclude the service gap from billing. Check a billing pause separately from a sales pause. A sales pause must stop sales and the menu while allowing settlement. Account unlock must preserve the pause. Reconfirm plan retirement if the affected shops change.
 - **Collections.** Check both sides of month-end in `Asia/Hebron`. Count a verified bank correction once on the original payment date and actual refunds on their own dates. Exclude undated payments.

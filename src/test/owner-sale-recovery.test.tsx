@@ -12,11 +12,12 @@ import { acceptedKey, pendingCheckout, pendingKey, saveDraft, startCheckout, tic
 
 const calls = vi.hoisted(() => ({
   recoverCheckout: vi.fn(), checkout: vi.fn(), resumeSaleReview: vi.fn(), settleReviewed: vi.fn(),
+  listRegisters: vi.fn(), listPinUsers: vi.fn(), settle: vi.fn(), current: vi.fn(), requestPaymentReview: vi.fn(),
   completed: vi.fn(), refresh: vi.fn(), reconciled: vi.fn(),
 }));
 vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote" } }));
-vi.mock("@/services/api", () => ({ api: { orders: calls, staffAccess: calls } }));
-vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ user: { id: "cashier", role: "cashier" }, restricted: false }) }));
+vi.mock("@/services/api", () => ({ api: { orders: calls, staffAccess: calls, cashSessions: calls } }));
+vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ user: { id: "cashier", role: "cashier" }, selectedStore: { id: "shop" }, restricted: false }) }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({ refresh: calls.refresh }) }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online", retry: async () => undefined }) }));
 vi.mock("@/hooks/useMoney", () => ({ useMoney: () => (value: number) => value.toFixed(2) }));
@@ -31,6 +32,7 @@ const draft: TicketDraft = {
   } }],
 };
 const review = { reviewId: "temporary-decision", reference: "91475639" };
+const manager = { id: "manager", role: "manager", username: "layla", name: "Layla" };
 const receipt = { id: "order", storeId: "shop", cashSessionId: "drawer", cashierId: "cashier", receiptNumber: "R-000001", items: [{ productId: "p" }] };
 const rejected = (key: string) => new ApiError(422, "validation", "Rejected", { [key]: ["Denied"] });
 const journal = () => [acceptedKey(scope), pendingKey(scope)].map(key => localStorage.getItem(key));
@@ -49,6 +51,9 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   vi.resetAllMocks();
   calls.recoverCheckout.mockResolvedValue({ data: null });
+  calls.current.mockResolvedValue({ id: "drawer", storeId: "shop", status: "open" });
+  calls.listRegisters.mockResolvedValue([]);
+  calls.listPinUsers.mockResolvedValue([]);
   calls.resumeSaleReview.mockResolvedValue({ state: "approved", review });
   calls.refresh.mockResolvedValue(undefined);
   saveDraft(scope, draft);
@@ -91,6 +96,8 @@ it("keeps evidence and offers drawer review when approval expires between lookup
   fireEvent.click(await screen.findByTestId("record-reviewed-payment"));
   await screen.findByText("access.reviewUnavailable");
   expect(screen.getByText("access.drawer")).toBeEnabled();
+  expect(screen.getByText("access.noSupervisorPin")).toBeVisible();
+  expect(screen.queryByText("access.verifyWithManager")).toBeNull();
   expect(screen.queryByTestId("request-owner-review")).toBeNull();
   expect(screen.queryByTestId("record-reviewed-payment")).toBeNull();
   first.unmount();
@@ -103,11 +110,14 @@ it("keeps evidence and offers drawer review when approval expires between lookup
 
 it("keeps an accepted tender and its pending key when an ordinary retry lacks a discount grant", async () => {
   const saved = journal();
+  calls.listPinUsers.mockResolvedValue([manager]);
   calls.resumeSaleReview.mockResolvedValue({ state: "none" });
   calls.checkout.mockRejectedValue(rejected("approval"));
   openTill();
   fireEvent.click(await screen.findByText("pos.pendingRetry"));
   await screen.findByText("access.reviewUnavailable");
+  expect(screen.queryByText("access.verifyWithManager")).toBeNull();
+  expect(calls.listPinUsers).not.toHaveBeenCalled();
   expect(journal()).toEqual(saved);
   expect(calls.checkout).toHaveBeenCalledTimes(1);
   expect(calls.settleReviewed).not.toHaveBeenCalled();
@@ -153,3 +163,177 @@ it("checks the original receipt after a lost settlement response and never repos
   expect(calls.checkout).not.toHaveBeenCalled();
   expect(journal()).toEqual([null, null]);
 });
+
+async function confirmWithManager() {
+  fireEvent.click(await screen.findByText("access.verifyWithManager"));
+  await screen.findByText(manager.name);
+  const record = screen.getByTestId("approve-verified");
+  expect(record).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("access.reason"), { target: { value: "  Matched the payment  " } });
+  fireEvent.change(screen.getByLabelText("staff.pin"), { target: { value: "٤٢٣١" } });
+  expect(record).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(record).toBeEnabled();
+  expect(calls.settle).not.toHaveBeenCalled();
+  return record;
+}
+
+it("offers a newly available manager only for the original unposted sale and requires fresh verification", async () => {
+  // As saved by usePosCart, the typed text is durable while change is derived on render.
+  saveDraft(scope, { ...draft, cashReceived: 0, changeDue: 0 });
+  const original = pendingCheckout(scope)!;
+  const operation = { path: "orders", idempotencyKey: original.idempotencyKey, body: orderBody(original) };
+  const saved = journal();
+  calls.resumeSaleReview.mockResolvedValue({ state: "unavailable" });
+  calls.listPinUsers.mockResolvedValueOnce([{ ...manager, role: "cashier" }]).mockResolvedValue([manager]);
+  calls.settle.mockResolvedValue(receipt);
+  openTill();
+  await screen.findByText("access.noSupervisorPin");
+  expect(screen.queryByText("access.verifyWithManager")).toBeNull();
+  fireEvent.click(screen.getByText("pos.checkResult"));
+  const record = await confirmWithManager();
+  const summary = screen.getByRole("dialog");
+  for (const value of ["2.00", "8.00", "10.00", "20%", "discount.reason.promotion"]) expect(summary).toHaveTextContent(value);
+  expect(journal()).toEqual(saved);
+  fireEvent.click(record);
+  await waitFor(() => expect(calls.completed).toHaveBeenCalledWith(receipt, true));
+  expect(calls.resumeSaleReview).toHaveBeenLastCalledWith(operation);
+  expect(calls.listPinUsers).toHaveBeenCalledTimes(3);
+  expect(calls.settle).toHaveBeenCalledTimes(1);
+  expect(calls.settle).toHaveBeenCalledWith({
+    operation, approverUserId: manager.id, pin: "4231", reason: "Matched the payment", verified: true,
+  });
+  expect(calls.checkout).not.toHaveBeenCalled();
+  expect(calls.settleReviewed).not.toHaveBeenCalled();
+  expect(calls.requestPaymentReview).not.toHaveBeenCalled();
+  expect(journal()).toEqual([null, null]);
+  expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(/4231|Matched the payment|temporary-decision/);
+});
+
+it("shows a confirmed card reference and recovers the original receipt after a lost PIN settlement reply", async () => {
+  const card: TicketDraft = { ...draft, cashText: "", cashReceived: 0, changeDue: 0,
+    payments: [{ method: "card", amount: 8, terminalConfirmed: true, terminalReference: "terminal-83" }] };
+  localStorage.clear();
+  saveDraft(scope, card);
+  const original = startCheckout(scope, { ...buildPosOrderInput(card, "cashier", "drawer", card.commandId), expectedRegisterId: null });
+  calls.resumeSaleReview.mockResolvedValue({ state: "unavailable" });
+  calls.listPinUsers.mockResolvedValue([manager]);
+  calls.settle.mockImplementation(async () => {
+    calls.recoverCheckout.mockResolvedValue({ data: receipt });
+    throw new ApiError(0, "unknown", "Reply lost");
+  });
+  openTill();
+  const record = await confirmWithManager();
+  expect(screen.getByRole("dialog")).toHaveTextContent("terminal-83");
+  fireEvent.click(record);
+  await waitFor(() => expect(calls.completed).toHaveBeenCalledWith(receipt, true));
+  expect(calls.settle).toHaveBeenCalledTimes(1);
+  expect(calls.settle.mock.calls[0][0].operation).toEqual({
+    path: "orders", idempotencyKey: original.idempotencyKey, body: orderBody(original),
+  });
+  expect(calls.checkout).not.toHaveBeenCalled();
+  expect(journal()).toEqual([null, null]);
+});
+
+it("checks for an ordinary winner again on Record before submitting supervisor credentials", async () => {
+  calls.resumeSaleReview.mockResolvedValue({ state: "unavailable" });
+  calls.listPinUsers.mockResolvedValue([manager]);
+  openTill();
+  const record = await confirmWithManager();
+  calls.recoverCheckout.mockResolvedValue({ data: receipt });
+  fireEvent.click(record);
+  await waitFor(() => expect(calls.completed).toHaveBeenCalledWith(receipt, true));
+  expect(calls.settle).not.toHaveBeenCalled();
+  expect(journal()).toEqual([null, null]);
+});
+
+it.each(["drawer", "register", "device", "tender", "unconfirmed card", "missing accepted payment"])(
+  "does not offer supervisor recording after a mismatch in the %s", async change => {
+    const command = pendingCheckout(scope)!;
+    if (change === "drawer") command.cashSessionId = "next-drawer";
+    if (change === "register") command.expectedRegisterId = "other";
+    if (change === "device") command.idempotencyKey = "another-device.original";
+    if (change === "tender") Object.assign(command.payments[0], { tenderedAmount: 11, changeAmount: 3 });
+    if (change === "missing accepted payment") localStorage.removeItem(acceptedKey(scope));
+    if (change === "unconfirmed card") {
+      command.payments = [{ method: "cash", amount: 3, tenderedAmount: 3, changeAmount: 0 },
+        { method: "card", amount: 5, terminalConfirmed: false }];
+      localStorage.setItem(acceptedKey(scope), JSON.stringify({ ...draft, payments: command.payments, cashText: "" }));
+    }
+    localStorage.setItem(pendingKey(scope), JSON.stringify(command));
+    const saved = journal();
+    calls.resumeSaleReview.mockResolvedValue({ state: "unavailable" });
+    calls.listPinUsers.mockResolvedValue([manager]);
+    openTill();
+    await screen.findByText("access.reviewUnavailable");
+    expect(screen.queryByText("access.verifyWithManager")).toBeNull();
+    expect(screen.queryByText("pos.pendingRetry")).toBeNull();
+    expect(calls.settle).not.toHaveBeenCalled();
+    expect(journal()).toEqual(saved);
+  },
+);
+
+it.each(["different supervisor", "changed identity", "closed drawer", "different branch", "new register", "changed pending sale", "changed cash", "lost match", "live review"])(
+  "drops the confirmation without posting when a final check finds a %s", async change => {
+    calls.resumeSaleReview.mockResolvedValue({ state: "unavailable" });
+    calls.listPinUsers.mockResolvedValue([manager]);
+    openTill();
+    const record = await confirmWithManager();
+    if (change === "different supervisor") calls.listPinUsers.mockResolvedValue([{ ...manager, id: "replacement" }]);
+    if (change === "changed identity") calls.listPinUsers.mockResolvedValue([{ ...manager, username: "changed" }]);
+    if (change === "closed drawer") calls.current.mockResolvedValue(null);
+    if (change === "different branch") calls.current.mockResolvedValue({ id: "drawer", status: "open", storeId: "other" });
+    if (change === "new register") calls.listRegisters.mockResolvedValue([{ id: "new", active: true, storeId: "shop" }]);
+    if (change === "lost match") calls.resumeSaleReview.mockResolvedValue({ state: "none" });
+    if (change === "live review") calls.resumeSaleReview.mockResolvedValue({ state: "approved", review });
+    if (change === "changed pending sale") localStorage.setItem(pendingKey(scope), JSON.stringify({ ...pendingCheckout(scope), note: "changed" }));
+    if (change === "changed cash") localStorage.setItem(acceptedKey(scope), JSON.stringify({ ...draft, cashText: "12" }));
+    const saved = journal();
+    fireEvent.click(record);
+    await screen.findByText("pos.checkResult");
+    expect(screen.queryByLabelText("staff.pin")).toBeNull();
+    expect(screen.queryByText("pos.pendingRetry")).toBeNull();
+    expect(calls.settle).not.toHaveBeenCalled();
+    expect(calls.settleReviewed).not.toHaveBeenCalled();
+    expect(calls.checkout).not.toHaveBeenCalled();
+    expect(journal()).toEqual(saved);
+  },
+);
+
+it("keeps the tender after a wrong PIN and requires the supervisor to confirm again", async () => {
+  const saved = journal();
+  calls.resumeSaleReview.mockResolvedValue({ state: "unavailable" });
+  calls.listPinUsers.mockResolvedValue([{ ...manager, role: "owner" }]);
+  calls.settle.mockRejectedValueOnce(rejected("pin")).mockResolvedValue(receipt);
+  openTill();
+  const record = await confirmWithManager();
+  fireEvent.click(record);
+  await screen.findByText("staff.wrongPin");
+  expect(screen.getByLabelText("staff.pin")).toHaveValue("");
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(journal()).toEqual(saved);
+  fireEvent.change(screen.getByLabelText("staff.pin"), { target: { value: "5678" } });
+  expect(record).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(record);
+  await waitFor(() => expect(calls.completed).toHaveBeenCalledWith(receipt, true));
+  expect(calls.settle).toHaveBeenCalledTimes(2);
+  expect(calls.settle.mock.calls[1][0]).toEqual({ ...calls.settle.mock.calls[0][0], pin: "5678" });
+});
+
+it.each(["branch", "register", "cashier", "drawer", "unknown result"])(
+  "retains both records when the final receipt check returns a different %s", async change => {
+    const saved = journal();
+    calls.resumeSaleReview.mockResolvedValue({ state: "unavailable" });
+    calls.listPinUsers.mockResolvedValue([manager]);
+    openTill();
+    const record = await confirmWithManager();
+    const field = { branch: "storeId", register: "registerId", cashier: "cashierId", drawer: "cashSessionId" }[change];
+    calls.recoverCheckout.mockResolvedValue(field ? { data: { ...receipt, [field]: "different" } } : {});
+    fireEvent.click(record);
+    await screen.findByText("pos.checkResult");
+    expect(calls.settle).not.toHaveBeenCalled();
+    expect(calls.completed).not.toHaveBeenCalled();
+    expect(journal()).toEqual(saved);
+  },
+);

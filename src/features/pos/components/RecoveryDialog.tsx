@@ -10,6 +10,8 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { catalogName, stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
+import type { DiscountInput } from "@/types";
+import { cents, discountAmount, paymentTotal } from "../utils/cart";
 import type { usePosCheckout } from "../hooks/usePosCheckout";
 
 export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePosCheckout> }) {
@@ -18,25 +20,37 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
   const network = useNetworkStatus();
   const { restricted } = useAuth();
   const navigate = useNavigate();
-  const [verify, setVerify] = useState(false);
-  const { pending, corrupt, busy, unposted, ownerReview } = checkout;
+  const { pending, corrupt, busy, unposted, ownerReview, supervisors } = checkout;
+  const [verify, setVerify] = useState<typeof pending>(null);
+  const recovery = supervisors?.length ? { supervisors, verify: checkout.verifySupervisor } : undefined;
   const resumed = !restricted && ownerReview?.state !== "none" ? ownerReview : undefined;
   if (!pending && !corrupt) return null;
-  if (verify && pending) {
-    const lines = pending.items.map(item => stockLabel(catalogName(item, locale), item) + " × " + formatQuantity(item.quantity, item.unit, locale));
+  if (pending && verify === pending && (restricted || recovery)) {
+    const discount = (label: "access.itemDiscount" | "access.ticketDiscount", d: DiscountInput, base: number) => [
+      t(label), money(discountAmount(base, d)), d.type === "percentage" && d.value + "%",
+      t(`discount.reason.${d.reasonCode}`), d.reasonNote,
+    ].filter(Boolean).join(" · ");
+    const lines = pending.items.flatMap(item => [
+      stockLabel(catalogName(item, locale), item) + " × " + formatQuantity(item.quantity, item.unit, locale),
+      ...item.modifiers.map(option => catalogName(option, locale) + " · " + money(option.priceDelta)),
+      item.discount && discount("access.itemDiscount", item.discount, item.lineTotal ?? 0),
+    ]);
+    const base = pending.items.reduce((sum, item) => sum + cents(item.lineTotal ?? 0)
+      - cents(discountAmount(item.lineTotal ?? 0, item.discount)), 0) / 100;
     const amounts = pending.payments.map(part => [
-      t(`receipt.method.${part.method}`), money(part.amount), part.terminalReference,
+      t(part.method === "cash" ? "access.cashApplied" : `receipt.method.${part.method}`), money(part.amount), part.terminalReference,
       part.tenderedAmount == null ? "" : t("access.returned") + " " + money(part.tenderedAmount),
       part.changeAmount == null ? "" : t("access.change") + " " + money(part.changeAmount),
     ].filter(Boolean).join(" · "));
-    return <ManagerApprovalDialog action="settle" operation={{
+    return <ManagerApprovalDialog action="settle" recovery={recovery} operation={{
       path: "orders", idempotencyKey: pending.idempotencyKey, body: orderBody(pending),
-    }} summary={[t("access.saved"), ...amounts, ...lines].join("\n")}
-      onClose={() => { setVerify(false); checkout.check(); }}
+    }} summary={[t("access.saved"), t("receipt.total") + " · " + money(paymentTotal(pending.payments)), ...amounts,
+      ...lines, pending.orderDiscount && discount("access.ticketDiscount", pending.orderDiscount, base)].filter(Boolean).join("\n")}
+      onClose={() => { setVerify(null); checkout.check(); }}
       onSettled={async document => {
         if (!("receiptNumber" in document)) throw new Error("Expected the saved receipt");
         await checkout.settle(pending, document);
-        setVerify(false);
+        setVerify(null);
       }} />;
   }
   return (
@@ -70,7 +84,11 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
             <p>{t("access.reference")} · <bdi dir="ltr" data-testid="payment-reference" className="num text-xl font-bold tracking-wider">{resumed.review.reference}</bdi></p>
             <p>{t("access.checkApproval")}</p>
           </div> : resumed?.state === "approved" ? <p role="status">{t("access.saleApproved")}</p>
-            : resumed?.state === "unavailable" ? <p role="alert">{t("access.reviewUnavailable")}</p>
+            : resumed?.state === "unavailable" ? <div role="alert" className="space-y-2">
+              <p>{t("access.reviewUnavailable")}</p>
+              {supervisors?.length === 0 && <p>{t("access.noSupervisorPin")}</p>}
+              {!recovery && <p>{t("access.reviewNext")}</p>}
+            </div>
             : unposted && <p role="status">{t(restricted ? "access.saved" : "pos.notFoundYet")}</p>}
           {restricted && <p className="text-sm text-muted-foreground">{t("access.contact")}</p>}
           <DialogFooter className="sm:flex-wrap">
@@ -78,12 +96,14 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
               onClick={async () => { await network.retry(); checkout.check(); }}>
               {t(busy ? "common.loading" : "pos.checkResult")}
             </Button>
-            {(restricted || resumed?.state === "unavailable") && <Button variant={restricted ? "outline" : "default"} disabled={busy}
+            {(restricted || resumed?.state === "unavailable") && <Button variant={restricted || recovery ? "outline" : "default"} disabled={busy}
               onClick={() => navigate("/cash-sessions")}>{t("access.drawer")}</Button>}
+            {recovery && <Button className="h-auto min-h-11 whitespace-normal" disabled={busy || network.status === "offline"}
+              onClick={() => setVerify(pending)}>{t("access.verifyWithManager")}</Button>}
             {resumed?.state === "approved" && <Button data-testid="record-reviewed-payment" className="h-auto min-h-11 whitespace-normal"
               disabled={busy || network.status === "offline"} onClick={checkout.recordReviewed}>{t("access.record")}</Button>}
             {unposted && !resumed && (restricted ? <Button disabled={busy || network.status === "offline"} className="h-auto min-h-11 whitespace-normal"
-              onClick={() => setVerify(true)}>{t("access.settle")}</Button>
+              onClick={() => setVerify(pending)}>{t("access.settle")}</Button>
               : <Button disabled={busy || network.status === "offline"} onClick={checkout.retry}>{t("pos.pendingRetry")}</Button>)}
           </DialogFooter>
         </>}

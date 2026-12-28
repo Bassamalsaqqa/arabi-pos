@@ -199,6 +199,59 @@ final class OwnerSettlementSaleTest extends TestCase
         $this->assertUnposted();
     }
 
+    private function supervisorPayment(array $decision): array
+    {
+        $this->approve($decision);
+        $this->resumeTrading();
+        $this->travel(121)->seconds();
+        $manager = $this->store->tenant->users()->create(['name' => 'Layla', 'username' => 'lead', 'password' => 'example-test', 'active' => true]);
+        $this->store->users()->attach($manager, ['role' => 'manager', 'pin' => bcrypt('4231')]);
+        $operation = $decision['operation'];
+        $this->postJson(self::SETTLE.'/resume', compact('operation'))->assertOk()->assertExactJson(['data' => ['state' => 'unavailable']]);
+        $this->postJson(self::SETTLE, $decision)->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+
+        return ['operation' => $operation, 'approverUserId' => $manager->id, 'pin' => '4231', 'verified' => true, 'reason' => 'Counted the cash'];
+    }
+
+    public function test_renewed_cashier_needs_fresh_supervisor_verification_of_the_exact_interrupted_sale(): void
+    {
+        $payment = $this->supervisorPayment($this->discountedSale());
+        $this->postJson(self::SETTLE, ['verified' => false] + $payment)->assertUnprocessable()->assertJsonValidationErrors('verified', 'error.fields');
+        $this->postJson(self::SETTLE, ['pin' => '9999'] + $payment)->assertUnprocessable()->assertJsonValidationErrors('pin', 'error.fields');
+        $changed = $payment;
+        $changed['operation']['body']['orderDiscount']['reasonCode'] = 'loyalty';
+        $this->postJson(self::SETTLE, $changed)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->assertUnposted();
+        $id = $this->postJson(self::SETTLE, $payment)->assertCreated()
+            ->assertJsonPath('data.discountApprovedByUserId', $payment['approverUserId'])->assertJsonPath('data.total', 8)->json('data.id');
+        $this->travel(61)->seconds(); // Retry outside the settlement throttle window.
+        $this->postJson(self::SETTLE, $payment)->assertOk()->assertJsonPath('data.id', $id);
+        $audit = BusinessAuditLog::where('action', 'settlement.recorded')->sole();
+        $this->assertSame($id, $audit->target_id);
+        $this->assertSame($payment['approverUserId'], $audit->metadata['approvedByUserId']);
+        $this->assertSame($payment['reason'], $audit->metadata['reason']);
+        $this->assertArrayNotHasKey('reviewHash', $audit->metadata);
+        $this->assertDatabaseCount('approval_grants', 0);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+    }
+
+    public function test_ordinary_sale_wins_before_pin_settlement_without_a_false_supervisor_audit(): void
+    {
+        [$decision] = $this->review();
+        $payment = $this->supervisorPayment($decision);
+        $id = $this->postJson('/api/v1/orders', $this->body, ['Idempotency-Key' => $payment['operation']['idempotencyKey']])
+            ->assertCreated()->json('data.id');
+        $this->postJson(self::SETTLE, $payment)->assertOk()->assertJsonPath('data.id', $id);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('customer_debt_movements', 1);
+        $this->assertDatabaseCount('customer_store_credit_movements', 1);
+    }
+
     public function test_resume_cannot_refresh_an_unconfirmed_reference(): void
     {
         $decision = $this->discountedSale();

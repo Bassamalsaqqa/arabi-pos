@@ -5,14 +5,14 @@ import { postDocument } from "@/services/documentPost";
 import { apiRequest } from "@/services/http";
 
 export const remoteStaffAccessApi = {
-  listRegisters: () => apiRequest<Register[]>("registers", { auth: "merchant" }),
+  listRegisters: () => apiRequest<Register[]>("registers", { auth: "merchant", cache: "no-store" }),
   createRegister: (input: { name: string; code: string }) =>
     postDocument<Register>("registers", input),
   updateRegister: (id: string, patch: Partial<Pick<Register, "name" | "code" | "active">>) =>
     postDocument<Register>("registers/" + id, patch, undefined, "PATCH"),
   selectRegister: (registerId: string, claim?: { heldOrderId: string; heldClaimKey?: string }) =>
     apiRequest<Register>("registers/select", { method: "POST", body: { registerId, ...claim }, auth: "merchant" }),
-  listPinUsers: () => apiRequest<PinUser[]>("staff/pin-users", { auth: "merchant" }),
+  listPinUsers: () => apiRequest<PinUser[]>("staff/pin-users", { auth: "merchant", cache: "no-store" }),
   switchUser: async (userId: string, pin: string) => {
     const previous = authTokens.get("merchant");
     const session = await apiRequest<AuthSession & { token: string }>("staff/switch", {

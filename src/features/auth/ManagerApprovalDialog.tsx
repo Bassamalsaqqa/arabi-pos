@@ -13,7 +13,7 @@ import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
-import type { ApprovalAction, ApprovalGrant, ApprovalOperation, CustomerDebt, Order, SettlementOperation } from "@/types";
+import type { ApprovalAction, ApprovalGrant, ApprovalOperation, CustomerDebt, Order, PinUser, SettlementOperation } from "@/types";
 import { toWesternDigits } from "@/utils/numbers";
 import { RequestOwnerReview } from "./RequestOwnerReview";
 
@@ -29,6 +29,7 @@ type ApprovalProps = {
   action: "settle";
   operation: SettlementOperation;
   inspection?: string;
+  recovery?: { supervisors: PinUser[]; verify: (person: PinUser) => Promise<boolean> };
   funds?: "cash" | "transfer" | "reversal";
   returnedCashCents?: number;
   onSettled: (document: Order | CustomerDebt) => void | Promise<void>;
@@ -39,6 +40,7 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
   const { user, restricted } = useAuth();
   const [interrupted] = useState(restricted);
   const settlement = action === "settle";
+  const recovery = settlement ? props.recovery : undefined;
   const confirmation = !settlement ? "access.attest"
     : props.returnedCashCents ? "tender.payoutMatch"
     : props.funds === "transfer" ? "tender.bankMatch"
@@ -54,19 +56,23 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const staff = useQuery({ queryKey: ["staff", "pin-users"], queryFn: api.staffAccess.listPinUsers, staleTime: 0 });
-  const approvers = staff.data?.filter(item => item.role === "owner" || item.role === "manager") ?? [];
-  const ownAccount = settlement && user?.role === "owner" && !approvers.some(p => p.id === user.id);
+  const staff = useQuery({ queryKey: ["staff", "pin-users"], queryFn: api.staffAccess.listPinUsers, enabled: !recovery, staleTime: 0 });
+  const approvers = recovery?.supervisors ?? staff.data?.filter(item => item.role === "owner" || item.role === "manager") ?? [];
+  const ownAccount = settlement && !recovery && user?.role === "owner" && !approvers.some(p => p.id === user.id);
   const password = ownAccount && (!approvers.length || owner);
   const id = password ? user.id : approvers.length === 1 ? approvers[0].id : approvers.find(person => person.id === selected)?.id;
   const valid = (password ? !!pin : /^[0-9]{4,6}$/.test(pin)) && (!settlement || (!!reason.trim() && checked));
   const submit = async () => {
-    if (!id || !valid || pending || !staff.isSuccess) return;
+    if (!id || !valid || pending || (!recovery && !staff.isSuccess)) return;
     setPending(true);
     setError("");
     try {
       if (network.status === "offline") await network.retry();
       if (props.action === "settle") {
+        if (recovery) {
+          const person = recovery.supervisors.find(item => item.id === id);
+          if (!person || !await recovery.verify(person)) return;
+        }
         const document = await api.staffAccess.settle({
           returnedCashCents: props.returnedCashCents,
           approverUserId: id, ...(password ? { password: pin } : { pin }), operation: props.operation, verified: true, reason: reason.trim(),
@@ -77,6 +83,13 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
         props.onApproved(grant);
       }
     } catch (cause) {
+      if (recovery) {
+        setChecked(false);
+        if (!(cause instanceof ApiError && (cause.fields?.pin || cause.status === 429))) {
+          onClose(); // Check the original receipt again, including after an uncertain reply.
+          return;
+        }
+      }
       if (props.action === "settle" && cause instanceof ApiError && cause.fields?.competingVoid) {
         onClose(); // The drawer will inspect the saved request again before offering any action.
         return;
@@ -93,7 +106,7 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
       setPending(false);
     }
   };
-  if (props.action === "settle" && interrupted && user?.role === "cashier" && staff.isSuccess && !approvers.length
+  if (props.action === "settle" && !recovery && interrupted && user?.role === "cashier" && staff.isSuccess && !approvers.length
     && (props.operation.path === "orders" || (props.funds === "cash" && props.operation.path.endsWith("/payments")))) {
     return <RequestOwnerReview key={props.operation.idempotencyKey} {...props} />;
   }
@@ -103,14 +116,14 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
         <DialogTitle className="flex items-center gap-2"><ShieldCheck className="size-5" />{t("approval.title")}</DialogTitle>
         <DialogDescription className="max-h-[34dvh] overflow-y-auto whitespace-pre-line break-words text-base font-semibold text-foreground">{summary}</DialogDescription>
       </DialogHeader>
-      {!staff.isSuccess ? <QueryState query={staff} /> : !approvers.length && !password ? <div className="grid gap-3">
+      {!recovery && !staff.isSuccess ? <QueryState query={staff} /> : !approvers.length && !password ? <div className="grid gap-3">
         <p role="status">{t("approval.none")}</p>
         <Button variant="outline" onClick={() => void staff.refetch()}>{t("common.retry")}</Button>
       </div> : <>
         {password ? <p>{t("access.ownerProof")}</p> : approvers.length === 1 ? <p>{t("approval.manager")} · <bdi className="font-semibold">{approvers[0].name}</bdi> · <bdi>{approvers[0].username}</bdi></p>
           : <div className="space-y-2">
             <Label htmlFor="manager-choice">{t("approval.manager")}</Label>
-            <Select value={selected} disabled={pending} onValueChange={value => { select(value); setPin(""); setError(""); }}>
+            <Select value={selected} disabled={pending} onValueChange={value => { select(value); setPin(""); setError(""); if (recovery) setChecked(false); }}>
               <SelectTrigger id="manager-choice"><SelectValue placeholder={t("approval.selectManager")} /></SelectTrigger>
               <SelectContent>
                 {approvers.map(item => <SelectItem key={item.id} value={item.id}><bdi>{item.name}</bdi> · <bdi>{item.username}</bdi></SelectItem>)}

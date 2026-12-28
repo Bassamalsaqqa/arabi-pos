@@ -124,7 +124,8 @@ final class OwnerSettlement
     public static function pending(Store $store, string $drawer): bool
     {
         $entries = self::entries($store, $drawer);
-        if (! $entries || ! InterruptedPayment::needsOwner($store)) {
+        // PIN setup invalidates owner credentials, but cannot resolve money already received.
+        if (! $entries) {
             return false;
         }
         $resolved = BusinessAuditLog::where('store_id', $store->id)->whereIn('reconciled_ticket', array_column($entries, 'ticket'))

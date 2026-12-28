@@ -48,11 +48,13 @@ async function discountedSale(page: Page, ar: boolean, reason: string) {
 }
 
 for (const locale of ["ar", "en"] as const) {
-  for (const kind of ["cash with store credit and debt", "above-limit discount and change", "above-limit discount after renewal and reload"] as const) {
+  for (const kind of ["cash with store credit and debt", "above-limit discount and change", "above-limit discount after renewal and reload",
+    "discount with a fresh supervisor PIN after renewal"] as const) {
     test(`owner reviews the original ${kind} on a second device after cutoff · ${locale}`, async ({ page, request, browser, baseURL }) => {
       const ar = locale === "ar";
       const mixed = kind === "cash with store credit and debt";
-      const renewed = kind === "above-limit discount after renewal and reload";
+      const supervisor = kind === "discount with a fresh supervisor PIN after renewal";
+      const renewed = supervisor || kind === "above-limit discount after renewal and reload";
       const { headers, owner, session, adminHeaders } = await shop(request, "blank");
       const post = async (path: string, data: object) => {
         const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
@@ -181,8 +183,15 @@ for (const locale of ["ar", "en"] as const) {
         if (mixed) expect((await read("/customers/" + customerId)).customer).toMatchObject({ totalDebt: 0, storeCreditBalance: 3 });
 
         const writes: string[] = [];
+        let approverId = session.user.id;
+        const checked = ar ? "طابقت النقد والباقي" : "Matched cash and change";
         if (renewed) {
           await changeTrading(request, session.tenant.id, adminHeaders, "resume");
+          if (supervisor) {
+            // A configured supervisor supersedes the short-lived password decision.
+            approverId = (await post("/users", { name: "Layla", username: "lead", role: "manager", password: "test-supervisor-54321", pin: "4231" })).id;
+            await page.setViewportSize({ width: 375, height: 812 });
+          }
           page.on("request", req => {
             if (req.method() === "POST" && /\/(orders|staff\/(approvals|settlements(\/review)?))$/.test(req.url())) {
               writes.push(new URL(req.url()).pathname);
@@ -196,10 +205,27 @@ for (const locale of ["ar", "en"] as const) {
           await page.reload();
           const found = await resumed;
           expect(found.request().postDataJSON()).toEqual({ operation });
-          expect((await found.json()).data).toEqual({ state: "approved", review: reviewIdentity });
+          expect((await found.json()).data).toEqual(supervisor ? { state: "unavailable" } : { state: "approved", review: reviewIdentity });
           const recovery = page.getByRole("dialog");
-          await expect(recovery.getByTestId("record-reviewed-payment")).toBeEnabled();
-          await expect(recovery).toContainText(ar ? "وافق المالك" : "The owner approved");
+          if (supervisor) {
+            const verify = recovery.getByRole("button", { name: ar ? "التحقّق مع المشرف" : "Verify with a supervisor" });
+            await expect(verify).toBeEnabled();
+            await expect(recovery.getByTestId("record-reviewed-payment")).toHaveCount(0);
+            await expect(recovery.getByTestId("payment-reference")).toHaveCount(0);
+            await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+            await verify.press("Enter");
+            for (const value of ["Layla", "2.50", "20%", "4.00", reason, ar ? "عرض ترويجي" : "Promotion"]) {
+              await expect(recovery).toContainText(value);
+            }
+            expect(await recovery.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+            await recovery.locator("#settlement-reason").fill(checked);
+            await recovery.locator("#approval-pin").fill(ar ? "٤٢٣١" : "4231");
+            await expect(recovery.getByTestId("approve-verified")).toBeDisabled();
+            await recovery.getByRole("checkbox").check();
+          } else {
+            await expect(recovery.getByTestId("record-reviewed-payment")).toBeEnabled();
+            await expect(recovery).toContainText(ar ? "وافق المالك" : "The owner approved");
+          }
           for (const value of ["16.00", "25.00", "9.00"]) await expect(recovery).toContainText(value);
           await expect(recovery.getByTestId("request-owner-review")).toHaveCount(0);
           await expect(recovery.getByRole("button", { name: ar ? "إعادة إرسال البيع نفسه" : "Retry the same sale" })).toHaveCount(0);
@@ -212,9 +238,11 @@ for (const locale of ["ar", "en"] as const) {
           expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
         }
         const posted = page.waitForResponse(r => r.url().endsWith("/staff/settlements"));
-        await page.getByTestId("record-reviewed-payment").click();
+        await page.getByTestId(supervisor ? "approve-verified" : "record-reviewed-payment").click();
         const response = await posted;
-        expect(response.request().postDataJSON()).toEqual({ operation, review: reviewIdentity });
+        expect(response.request().postDataJSON()).toEqual(supervisor
+          ? { operation, approverUserId: approverId, pin: "4231", verified: true, reason: checked }
+          : { operation, review: reviewIdentity });
         if (renewed) expect(writes).toEqual(["/api/v1/staff/settlements"]);
         expect(response.status()).toBe(201);
         const receipt = (await response.json()).data;
@@ -229,7 +257,7 @@ for (const locale of ["ar", "en"] as const) {
           expect(book.storeCreditMovements).toContainEqual(expect.objectContaining({ orderId: receipt.id, amount: 3, balanceAfter: 0 }));
           expect(await stats()).toMatchObject({ orders: 2, expectedCash: 6, creditRedeemed: 3, debtAdded: 4 });
         } else {
-          expect(receipt).toMatchObject({ discountApprovedByUserId: session.user.id, subtotal: 22.5, discount: 6.5,
+          expect(receipt).toMatchObject({ discountApprovedByUserId: approverId, subtotal: 22.5, discount: 6.5,
             items: [{ productId: coffee.id, quantity: 2, discount: { reasonNote: reason }, orderDiscountShare: 4 }],
             payments: [{ method: "cash", amount: 16, tenderedAmount: 25, changeAmount: 9 }] });
           expect(await stats()).toMatchObject({ orders: 1, expectedCash: 16, discounts: 6.5 });

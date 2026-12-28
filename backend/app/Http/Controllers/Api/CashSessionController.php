@@ -12,6 +12,7 @@ use App\Models\Store;
 use App\Support\ApprovalService;
 use App\Support\CashDrawerLedger;
 use App\Support\DrawerSummary;
+use App\Support\InterruptedPayment;
 use App\Support\Money;
 use App\Support\OwnerSettlement;
 use App\Support\PosPayload;
@@ -88,7 +89,7 @@ class CashSessionController extends Controller
 
             $stats = DrawerSummary::for($store, $session);
             if ($session->status === 'open' && $store->pivot->role === 'owner' && $store->pivot->pin === null
-                && OwnerSettlement::pending($store, $session->id)) {
+                && OwnerSettlement::pending($store, $session->id) && InterruptedPayment::needsOwner($store)) {
                 $stats['ownerReviewPending'] = true;
             }
 

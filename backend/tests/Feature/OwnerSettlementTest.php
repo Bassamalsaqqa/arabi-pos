@@ -355,6 +355,42 @@ final class OwnerSettlementTest extends TestCase
         $this->assertDatabaseCount('cash_drawer_events', 2);
     }
 
+    #[TestWith([false, false])]
+    #[TestWith([true, false])]
+    #[TestWith([false, true])]
+    #[TestWith([true, true])]
+    public function test_pin_setup_after_renewal_keeps_the_drawer_hold_until_resolution_or_expiry(bool $collection, bool $expires): void
+    {
+        $this->freezeTime();
+        $operation = $this->block($collection);
+        $decision = $this->approved($operation);
+        $this->sub->update(['status' => 'trialing', 'billing_status' => 'ok']);
+        $this->store->users()->updateExistingPivot($this->owner->id, ['pin' => Hash::make('4231')]);
+        $this->postJson(self::SETTLE, $decision)->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+
+        $this->asToken($this->ownerToken);
+        $this->postJson(self::API.'registers/select', ['registerId' => $operation['body']['expectedRegisterId']])->assertOk();
+        $drawer = self::API."cash-sessions/{$this->id}";
+        $count = ['review' => $this->drawerReview($this->id), 'closingAmount' => 0];
+        $this->travel(119)->seconds();
+        $this->postJson($drawer.'/close', $count)->assertUnprocessable()->assertJsonValidationErrors('paymentReview', 'error.fields');
+        $this->assertDatabaseHas('cash_sessions', ['id' => $this->id, 'status' => 'open', 'closing_snapshot' => null]);
+        if ($expires) {
+            $this->travel(2)->seconds();
+        } else {
+            $this->asToken($this->cashierToken);
+            $this->postJson(self::SETTLE, ['operation' => $operation, 'approverUserId' => $this->owner->id,
+                'verified' => true, 'pin' => '4231', 'reason' => 'Recounted cash'])->assertCreated();
+            $this->asToken($this->ownerToken);
+            $this->postJson($drawer.'/close', $count)->assertUnprocessable()->assertJsonValidationErrors('review', 'error.fields');
+            $count = ['review' => $this->drawerReview($this->id), 'closingAmount' => 10];
+        }
+        $this->postJson($drawer.'/close', $count)->assertOk()->assertJsonPath('data.difference', 0);
+        $this->assertDatabaseCount('cash_drawer_events', $expires ? 1 : 2);
+        $this->assertDatabaseCount('orders', ! $expires && ! $collection ? 1 : 0);
+        $this->assertDatabaseCount('customer_debt_movements', ! $expires && $collection ? 1 : 0);
+    }
+
     public function test_resolving_one_of_two_payments_does_not_release_the_other_review(): void
     {
         $operation = $this->block();
