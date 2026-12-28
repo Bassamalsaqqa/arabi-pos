@@ -115,7 +115,7 @@ test("changed options preserve counted cash and prevent F8 from posting", async 
   await blocked(page);
   await expect(cash(page)).toHaveValue("10");
   await clear.click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "I still have the cash" }).click();
   await expect(cash(page)).toHaveValue("10");
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
   expect(attempts).toEqual([]);

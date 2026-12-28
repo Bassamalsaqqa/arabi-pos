@@ -320,7 +320,7 @@ for (const scenario of ["cash", "part", "reload"] as const) {
     const correct = page.getByRole("button", { name: "Return cash and clear the amount" });
     await correct.click();
     await expect(confirm).toContainText("10.00");
-    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await confirm.getByRole("button", { name: "I still have the cash" }).click();
     await expect(cash).toHaveValue("10.00");
     await correct.click();
     await confirm.getByRole("button", { name: "Cash returned" }).click();

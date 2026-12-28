@@ -91,8 +91,18 @@ for (const locale of ["en", "ar"] as const) {
     const confirm = page.getByRole("alertdialog");
     await expect(confirm).toContainText("10.00");
     await page.keyboard.press("Escape");
+    await expect(confirm).toBeVisible();
+    await expect(cash).toHaveValue("10.00");
+    await confirm.getByRole("button", { name: ar ? "النقد لسه معي" : "I still have the cash" }).click();
+    await expect(confirm).toBeHidden();
     await expect(cash).toHaveValue("10.00");
     await clear.click();
+    await page.reload();
+    await expect(confirm).toContainText("10.00");
+    await expect(page.locator(".pos-action-primary")).toBeDisabled();
+    if (process.env.POS_EVIDENCE_DIR) {
+      await page.screenshot({ path: `${process.env.POS_EVIDENCE_DIR}/cash-reload-${locale}.png`, animations: "disabled" });
+    }
     await confirm.getByRole("button", { name: ar ? "أعدتُ النقد" : "Cash returned" }).click();
     await expect(cash).toHaveValue("");
     await expect(clear).toHaveCount(0);
