@@ -22,6 +22,7 @@ export default function StockCountsPage() {
   const [adding, setAdding] = useState(false);
   const client = useQueryClient();
   const adjust = abilities.includes("*") || abilities.includes("inventory.adjust");
+  const pending = adjust && api.stockCounts.pendingCreate();
   const root = ["stock-counts", selectedStore?.id];
   const history = useInfiniteQuery({
     queryKey: [...root, "summary"], queryFn: ({ pageParam }) => api.stockCounts.page(pageParam),
@@ -50,7 +51,7 @@ export default function StockCountsPage() {
   </PageContainer>;
   return <PageContainer>
     <PageHeader title={t("nav.stockCounts")} divider={false} actions={adjust &&
-      <Button size="lg" onClick={() => setAdding(true)}><Plus />{t("count.new")}</Button>} />
+      <Button size="lg" onClick={() => setAdding(true)}>{!pending && <Plus />}{t(pending ? "count.recover" : "count.new")}</Button>} />
     {(history.isPending || history.isError) && <QueryState query={history} />}
     {rows?.length === 0 ? <EmptyState title={t(adjust ? "count.empty" : "count.none")} icon={<ClipboardList />} /> :
       <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
@@ -65,6 +66,6 @@ export default function StockCountsPage() {
         </li>)}
       </ul>}
     {history.hasNextPage && <Button variant="outline" className="mt-4 w-full" onClick={() => void history.fetchNextPage()} disabled={history.isFetching}>{t("figures.showMore")}</Button>}
-    {adding && <NewCountDialog onSaved={saved} onClose={() => setAdding(false)} />}
+    {adding && <NewCountDialog key={register?.id} onSaved={saved} onClose={() => setAdding(false)} />}
   </PageContainer>;
 }

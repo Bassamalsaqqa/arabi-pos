@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "@/app/StoreProvider";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
@@ -10,37 +10,54 @@ import { searchKey } from "@/utils/searchKey";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
-import type { CountInput, StockCount } from "@/types";
+import type { CountStartDraft, StockCount } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { countError } from "./counts";
 
 export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) => void; onClose: () => void }) {
   const { store } = useStore();
+  const client = useQueryClient();
   const { locale, t } = useI18n();
-  const [type, setType] = useState<StockCount["type"]>("full");
-  const [name, setName] = useState("");
-  const [note, setNote] = useState("");
+  const [attempt, setAttempt] = useState(api.stockCounts.pendingCreate);
+  const saved = attempt === "unavailable" ? null : attempt;
+  const draft = saved?.body;
+  const [type, setType] = useState<StockCount["type"]>(draft?.type ?? "full");
+  const [name, setName] = useState(draft?.automaticTitle ? "" : draft?.name ?? "");
+  const [note, setNote] = useState(draft?.notes ?? "");
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(30);
-  const [ids, setIds] = useState<string[]>([]);
+  const [ids, setIds] = useState<string[]>(draft?.productIds ?? []);
   const { day } = useBusinessDay();
   const query = useQuery({ queryKey: ["products", "stock-counts", store?.id], queryFn: () => api.products.list({ active: "active", till: true }), enabled: type === "cycle" });
   const needle = searchKey(search);
   const matching = query.data?.filter(p => p.trackStock && (!needle || searchKey([p.name, p.nameAr, p.sku, p.barcode].join(" ")).includes(needle))) ?? [];
-  const start = useMutation({ mutationFn: (input: CountInput) => api.stockCounts.create(input), onSuccess: onSaved });
-  const error = start.error;
-  const rejected = error instanceof ApiError
-    ? error.status >= 400 && error.status < 500 && error.status !== 408 && error.code !== "NON_JSON_RESPONSE"
-    : error?.message === "Count in progress" || error?.message === "Check products";
-  // Keep the exact submitted document until the server confirms or rejects it.
-  const submitted = start.isPending || (start.isError && !rejected) ? start.variables : undefined;
+  const start = useMutation({
+    mutationFn: (input: CountStartDraft) => saved ? api.stockCounts.create(saved.body, saved.key) : api.stockCounts.create(input),
+    onSuccess: onSaved,
+    onError: (error, input) => {
+      const current = api.stockCounts.pendingCreate();
+      // Another tab can confirm or replace this attempt while the dialog is open.
+      const rejected = error instanceof ApiError && error.status === 422 && error.code === "validation_failed"
+        && !error.fields?.idempotencyKey && (error.fields?.overlap || error.fields?.productIds);
+      const replaced = current && current !== "unavailable" && (JSON.stringify(current.body) !== JSON.stringify(input)
+        || (saved && saved.key !== current.key));
+      if (replaced || (saved && !current && !rejected)) {
+        void client.invalidateQueries({ queryKey: ["stock-counts"] });
+        return onClose();
+      }
+      setAttempt(current);
+    },
+  });
+  const submitted = start.isPending ? start.variables : draft;
   const title = submitted?.name ?? (day && t(`count.${type}`) + " · " + day);
+  const message = attempt === "unavailable" ? "ledger.entryUnavailable" : saved ? "count.unconfirmed"
+    : start.error ? countError(start.error) : null;
   return <Dialog open onOpenChange={open => { if (!open && !start.isPending) onClose(); }}>
     <DialogContent className="max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
-      <DialogHeader><DialogTitle>{t("count.new")}</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>{t(attempt ? "count.recover" : "count.new")}</DialogTitle></DialogHeader>
       <div className="scroll-soft min-h-0 overflow-y-auto p-1">
-        <fieldset disabled={!!submitted} className="grid min-w-0 gap-3 text-sm font-medium sm:grid-cols-2">
+        <fieldset disabled={start.isPending || !!attempt} className="grid min-w-0 gap-3 text-sm font-medium sm:grid-cols-2">
           <label className="grid gap-1">{t("products.type")}
             <NativeSelect value={type} onChange={event => setType(event.target.value as StockCount["type"])}>
               <option value="full">{t("count.full")}</option><option value="cycle">{t("count.cycle")}</option>
@@ -63,12 +80,12 @@ export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) 
         </fieldset>
       </div>
       <div className="space-y-2">
-        {start.error && <p role="alert" className="text-sm text-destructive">{t(countError(start.error))}</p>}
+        {message && <p role="alert" className="text-sm text-destructive">{t(message)}</p>}
         <DialogFooter>
-          <Button variant="outline" disabled={start.isPending} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={start.isPending || (!name.trim() && !title) || (type === "cycle" && !ids.length)}
+          <Button variant="outline" disabled={start.isPending} onClick={onClose}>{t(attempt ? "common.close" : "common.cancel")}</Button>
+          <Button disabled={start.isPending || attempt === "unavailable" || (!name.trim() && !title) || (type === "cycle" && !ids.length)}
             onClick={() => start.mutate(submitted ?? { name: name.trim() || title, type, notes: note.trim() || undefined,
-              productIds: type === "cycle" ? ids : undefined })}>
+              productIds: type === "cycle" ? ids : undefined, automaticTitle: !name.trim() })}>
             {t(start.isPending ? "common.loading" : submitted ? "common.retry" : "count.start")}
           </Button>
         </DialogFooter>

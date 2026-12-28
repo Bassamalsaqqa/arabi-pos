@@ -1,4 +1,4 @@
-import type { CountInput, CountObservation, CountObservationLine, CountObservationResult, Product, StockCount, StockCountItem } from "@/types";
+import type { CountStartDraft, CountObservation, CountObservationLine, CountObservationResult, Product, StockCount, StockCountItem } from "@/types";
 import { ApiError } from "@/services/http";
 import { countSession, observationLines } from "@/services/countObservations";
 import { documentScope } from "@/services/preferences";
@@ -99,7 +99,9 @@ export const stockCountsApi = {
     return ok({ rows, nextCursor: all.length > start + 25 ? rows[24].id : null });
   },
   get: (id: string) => ok(show(countById(id))),
-  create: (data: CountInput) => {
+  pendingCreate: () => null,
+  create: (data: CountStartDraft, retryKey?: string) => {
+    if (retryKey !== undefined) throw new Error("Document changed");
     const sid = getCurrentStoreId();
     const selected = products.filter(p => p.storeId === sid && p.active && p.trackStock &&
       (data.type === "full" || data.productIds?.includes(p.id)));

@@ -510,6 +510,11 @@ export interface CountInput {
   productIds?: string[];
 }
 
+/** Local recovery metadata. The API receives only CountInput. */
+export interface CountStartDraft extends CountInput {
+  automaticTitle?: boolean;
+}
+
 export interface CountObservation {
   scannedCodes?: string[];
   countedQuantity: number;

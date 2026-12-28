@@ -1,8 +1,10 @@
 import type {
-  CountInput, CountObservation, CountObservationLine, CountObservationResult, PageResult, StockCount, StockCountItem, StockCountSummary,
+  CountStartDraft, CountObservation, CountObservationLine, CountObservationResult, PageResult, StockCount, StockCountItem, StockCountSummary,
 } from "@/types";
 import { ApiError, apiRequest } from "@/services/http";
 import { postDocument, reserveDocument } from "@/services/documentPost";
+import { pendingDocument } from "@/services/pendingDocument";
+import { documentOwner } from "@/services/preferences";
 import { countSession, observationLines } from "@/services/countObservations";
 import { fitsUnit } from "@/utils/numbers";
 
@@ -64,11 +66,35 @@ async function patchItems(id: string, entries: CountObservationLine[], single: b
   return result;
 }
 
+const creation = pendingDocument<CountStartDraft, StockCount>({
+  path: () => "stock-counts",
+  requireExactRetry: true,
+  valid: body => !!documentOwner() && Object.keys(body).every(k => ["name", "type", "notes", "productIds", "automaticTitle"].includes(k))
+    && typeof body.name === "string" && !!body.name.trim() && body.name.length <= 160
+    && (body.notes === undefined || (typeof body.notes === "string" && body.notes.length <= 1000))
+    && (body.automaticTitle === undefined || typeof body.automaticTitle === "boolean")
+    && (body.type === "full" ? body.productIds === undefined : body.type === "cycle" && Array.isArray(body.productIds)
+      && body.productIds.length > 0 && body.productIds.every(id => typeof id === "string" && !!id.trim())
+      && new Set(body.productIds).size === body.productIds.length),
+  requestBody: ({ automaticTitle, ...input }) => input,
+  confirmed: (count, body, store) => {
+    if (!count.id || count.storeId !== store || count.name !== body.name || count.type !== body.type
+      || (count.notes ?? undefined) !== body.notes || !Array.isArray(count.items)
+      || !count.items.length || count.totalLines !== count.items.length) return false;
+    if (!body.productIds) return true;
+    const ids = new Set(count.items.map(item => item.productId));
+    return count.items.length === body.productIds.length && body.productIds.every(id => ids.has(id));
+  },
+  rejected: error => !!(error.fields?.overlap || error.fields?.productIds),
+});
+
 export const remoteStockCountsApi = {
   page: (cursor?: string) => apiRequest<PageResult<StockCountSummary>>("stock-counts?summary=1" +
     (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), { auth: "merchant" }),
   get: (id: string) => apiRequest<StockCount>("stock-counts/" + id, { auth: "merchant" }),
-  create: (input: CountInput) => postDocument<StockCount>("stock-counts", input),
+  pendingCreate: () => creation.read(documentOwner()?.storeId ?? ""),
+  create: (input: CountStartDraft, retryKey?: string) =>
+    creation.post(documentOwner()?.storeId ?? "", input, retryKey, countSession()),
   updateItem: async (id: string, itemId: string, input: CountObservation, beforeSend?: BeforeSend) =>
     (await patchItems(id, [{ itemId, input }], true, beforeSend)).items[0],
   updateItems: (id: string, lines: CountObservationLine[], beforeSend?: BeforeSend) => patchItems(id, lines, false, beforeSend),

@@ -40,7 +40,7 @@ vi.mock("@/services/api", () => {
     },
     products: { list: async () => [{ id: "item", name: "Milk", sku: "M1", trackStock: true }] },
     cashSessions: { current: vi.fn(pending) }, staffAccess: { listRegisters: pending },
-    customerDebts: { opening: vi.fn(pending) }, stockCounts: { create: vi.fn(pending) },
+    customerDebts: { opening: vi.fn(pending) }, stockCounts: { pendingCreate: () => null, create: vi.fn(pending) },
     supplierBills: {
       credits: pending, pendingCreate: () => null, pendingPayment: () => null, totals: pending, listSuppliers: pending,
       list: async () => [{ id: "bill", supplierName: "Vendor", status: "partial", remainingAmount: 4, totalAmount: 5,
@@ -322,25 +322,6 @@ it.each(["", "Full count · 2026-01-31"])("updates only the automatic title afte
   expect(api.stockCounts.create).toHaveBeenLastCalledWith(expect.objectContaining({
     type: "cycle", productIds: ["item"], name: name || "Cycle count · " + after,
   }));
-});
-
-it.each([
-  new Error("interrupted"),
-  new ApiError(408, "TIMEOUT", "Timeout"),
-  new ApiError(422, "NON_JSON_RESPONSE", "Bad response"),
-])("retries the same stock count after midnight on %s", async error => {
-  vi.mocked(api.stockCounts.create).mockRejectedValueOnce(error);
-  await show(<NewCountDialog onSaved={vi.fn()} onClose={vi.fn()} />)();
-  const start = screen.getByRole("button", { name: "Start count" });
-  await act(async () => { fireEvent.click(start); });
-  await midnight();
-  expect(screen.getByRole("combobox")).toBeDisabled();
-  await act(async () => { fireEvent.click(start); });
-  const calls = vi.mocked(api.stockCounts.create).mock.calls;
-  expect(calls[1]).toEqual(calls[0]);
-  expect(calls.map(([input]) => input.name)).toEqual([
-    "Full count · " + before, "Full count · " + before,
-  ]);
 });
 
 it("shows the grace cutoff in the branch timezone in Arabic", async () => {

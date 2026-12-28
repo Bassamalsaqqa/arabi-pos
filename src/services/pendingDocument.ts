@@ -12,6 +12,8 @@ const slotFor = (path: string) => "pos.unconfirmed." + documentScope() + "." + p
 export function pendingDocument<B extends object, R>(options: {
   path: (id: string) => string;
   valid: (body: B) => boolean;
+  /** Exclude local draft metadata from the reservation and the request. */
+  requestBody?: (body: B) => object;
   confirmed: (result: R, body: B, id: string, key: string) => boolean;
   requireExactRetry?: boolean;
   /** Even an initial reservation can be a pre-upgrade retry. Only release on a recognized domain rejection. */
@@ -27,22 +29,24 @@ export function pendingDocument<B extends object, R>(options: {
     } catch { return "unavailable"; }
   }
 
-  async function post(id: string, data: B, retryKey?: string) {
+  async function post(id: string, data: B, retryKey?: string, sameLogin = () => true) {
     const path = options.path(id);
     const slot = slotFor(path);
+    const current = () => slot === slotFor(path) && sameLogin();
     const send = async () => {
       if (!remoteWritesAllowed()) throw new ApiError(0, "API_UNAVAILABLE", "Offline");
       const saved = read(id);
-      if (saved === "unavailable" || saved?.key !== retryKey || slot !== slotFor(path)) throw new Error("Document changed");
+      if (saved === "unavailable" || saved?.key !== retryKey || !current()) throw new Error("Document changed");
       if (saved && options.requireExactRetry && JSON.stringify(data) !== JSON.stringify(saved.body)) throw new Error("Document changed");
       const body = saved?.body ?? data;
       if (!options.valid(body)) throw new Error("Invalid document");
       // Adopt a previous tab-local reservation on upgrade. Subsequent retries use the
       // shared record, even if the originating tab has since closed.
-      const attempt = saved ?? await reserveDocument(path, body);
+      const request = options.requestBody?.(body) ?? body;
+      const attempt = saved ?? await reserveDocument(path, request);
       const raw = JSON.stringify({ key: attempt.key, body });
       if (!saved) {
-        if (slot !== slotFor(path) || read(id)) throw new Error("Document changed");
+        if (!current() || read(id)) throw new Error("Document changed");
         localStorage.setItem(slot, raw);
         if ("finish" in attempt) attempt.finish();
       }
@@ -51,8 +55,8 @@ export function pendingDocument<B extends object, R>(options: {
         if (localStorage.getItem(slot) === raw) localStorage.removeItem(slot);
       };
       try {
-        const result = await postSaved<R>(path, body, attempt.key);
-        if (!result || (options.requireExactRetry && slot !== slotFor(path)) || !options.confirmed(result, body, id, attempt.key)) {
+        const result = await postSaved<R>(path, request, attempt.key);
+        if (!result || (options.requireExactRetry && !current()) || !options.confirmed(result, body, id, attempt.key)) {
           throw new Error("Unconfirmed document");
         }
         finish();
@@ -60,8 +64,10 @@ export function pendingDocument<B extends object, R>(options: {
       } catch (error) {
         // A later access error cannot disprove an earlier committed write.
         if (error instanceof ApiError && !error.fields?.idempotencyKey && error.code !== "NON_JSON_RESPONSE"
-          && (!options.requireExactRetry || slot === slotFor(path))) {
-          const initialRejection = !options.requireRejectionProof && !saved && [400, 401, 403, 404, 409, 422, 429].includes(error.status);
+          && (!options.requireExactRetry || current())) {
+          const adopted = options.requireExactRetry && "reused" in attempt && attempt.reused;
+          const initialRejection = !options.requireRejectionProof && !saved && !adopted
+            && [400, 401, 403, 404, 409, 422, 429].includes(error.status);
           const validation = error.code === "validation_failed" && (error.status === 422 || (options.requireRejectionProof && error.status === 409));
           if (initialRejection || (validation && options.rejected(error))) finish();
         }

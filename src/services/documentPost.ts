@@ -11,10 +11,11 @@ export async function reserveDocument(path: string, body: object, method: "POST"
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fingerprint));
   if (scope !== documentScope()) throw new Error("Session changed");
   const slot = "pos.post." + Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
-  const key = sessionStorage.getItem(slot) ?? createClientId();
+  const previous = sessionStorage.getItem(slot);
+  const key = previous ?? createClientId();
   sessionStorage.setItem(slot, key);
   return {
-    key,
+    key, reused: previous !== null,
     finish: () => { if (sessionStorage.getItem(slot) === key) sessionStorage.removeItem(slot); },
   };
 }
