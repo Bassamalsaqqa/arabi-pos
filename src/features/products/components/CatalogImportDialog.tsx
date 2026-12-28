@@ -94,7 +94,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
   };
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" aria-busy={pending}>
+    <DialogContent className="max-w-2xl [@media(min-height:32rem)]:grid-rows-[auto_minmax(8rem,1fr)_auto]" aria-busy={pending}>
       <DialogHeader>
         <DialogTitle>{t(batch ? "products.import.preview" : "products.import")}</DialogTitle>
         <DialogDescription className="[overflow-wrap:anywhere]">
@@ -104,7 +104,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
           </> : ar ? "حتى 1000 منتج في الملف. استخدم فئات موجودة في هذا الفرع." : "Up to 1,000 products per file. Use categories from this branch."}
         </DialogDescription>
       </DialogHeader>
-      <div className="scroll-soft min-h-0 space-y-3 overflow-y-auto p-1">
+      <div className="scroll-soft min-w-0 space-y-3 p-1 [@media(min-height:32rem)]:overflow-y-auto">
         {batch ? <PreviewRows preview={batch.preview} categories={categories} /> : <>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-1 text-sm [overflow-wrap:anywhere]">

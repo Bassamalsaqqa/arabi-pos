@@ -161,6 +161,42 @@ for (const locale of ["ar", "en"] as const) {
 test.describe("Touch category navigation", () => {
   test.use({ hasTouch: true });
 
+  test("one short category stays still when All categories wraps", async ({ page, request }) => {
+    const { session, headers } = await shop(request, "blank");
+    const post = async (path: string, data: object) => {
+      const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+      expect(response.ok(), await response.text()).toBeTruthy();
+      return (await response.json()).data;
+    };
+    await post("/cash-sessions", { openingFloat: 0 });
+    const category = await post("/categories", { name: "II" });
+    await post("/products", { name: "Tea", categoryId: category.id, unit: "piece", price: 3, active: true, trackStock: true, stockQty: 1 });
+    await page.setViewportSize({ width: 360, height: 740 });
+    await visit(page, session.token, "/pos", "en");
+    await page.evaluate(() => { document.documentElement.style.fontSize = "180%"; });
+    const rail = page.getByRole("group", { name: dictionaries.en["nav.categories"] });
+    const short = rail.getByRole("button", { name: /^II/ });
+    await expect(short).toBeVisible();
+    await page.evaluate(async () => { await document.fonts.ready; });
+    for (const width of [330, 320, 310, 360]) {
+      await page.setViewportSize({ width, height: 740 });
+      // A single frame can catch the strip between removing and restoring its arrows.
+      const widths = await rail.locator(".till-category-strip").evaluate(async strip => {
+        const frames = [];
+        for (let frame = 0; frame < 10; frame++) {
+          await new Promise(requestAnimationFrame);
+          if (frame >= 2) frames.push(strip.clientWidth);
+        }
+        return frames;
+      });
+      expect(new Set(widths).size, `${width}px: ${widths.join(", ")}`).toBe(1);
+      await expect(short).toBeInViewport({ ratio: 1 });
+      await expectWholeWords(rail.getByRole("button", { name: /^All categories/ }), "All categories");
+    }
+    await short.tap();
+    await expect(short).toHaveAttribute("aria-pressed", "true");
+  });
+
   for (const locale of ["ar", "en"] as const) {
     test(`The first category stays visible until the cashier browses · ${locale}`, async ({ page, request, browserName }) => {
       const { session, headers } = await shop(request);

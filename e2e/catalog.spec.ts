@@ -484,6 +484,40 @@ test("ambiguous legacy identifiers require a choice before the next scan, with n
   await expect(page.locator("#cash-received")).toHaveValue("20.00");
 });
 
+test.describe("Short screen CSV import", () => {
+  test.use({ hasTouch: true, viewport: { width: 568, height: 320 } });
+
+  for (const locale of ["ar", "en"] as const) {
+    test("choose a file by touch and review it at 150% text · " + locale, async ({ page, request }) => {
+      const ar = locale === "ar";
+      const { open } = await prepare(page, request, locale);
+      await open("/products");
+      await page.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
+      await page.getByRole("button", { name: ar ? "استيراد CSV" : "Import CSV" }).tap();
+      const dialog = page.getByRole("dialog");
+      const choose = dialog.getByText(ar ? "اختر ملفًا" : "Choose file", { exact: true });
+      await expect(dialog.locator('input[type="file"]')).toBeFocused();
+      await choose.scrollIntoViewIfNeeded();
+      await expect(choose).toBeInViewport({ ratio: 1 });
+      const [picker] = await Promise.all([page.waitForEvent("filechooser"), choose.tap()]);
+      await picker.setFiles({ name: "items.csv", mimeType: "text/csv", buffer: Buffer.from("Name,Category,Price\nMint,Olives,1.05") });
+      await expect(dialog.getByRole("status")).toHaveText("items.csv");
+      const example = page.waitForEvent("download");
+      await dialog.getByRole("button", { name: ar ? "تنزيل نموذج" : "Download example" }).tap();
+      expect((await example).suggestedFilename()).toBe("products-example.csv");
+      await expect(dialog.getByRole("combobox", { name: "Price" })).toHaveValue("price");
+      await dialog.getByRole("button", { name: ar ? "معاينة" : "Preview", exact: true }).tap();
+      const apply = dialog.getByRole("button", { name: ar ? "تنفيذ الاستيراد" : "Apply import" });
+      await expect(apply).toBeEnabled();
+      await apply.scrollIntoViewIfNeeded();
+      await expect(apply).toBeInViewport({ ratio: 1 });
+      await dialog.getByRole("button", { name: ar ? "تعديل الأعمدة" : "Edit columns" }).tap();
+      await dialog.getByRole("button", { name: ar ? "إلغاء" : "Cancel" }).tap();
+      await expect(dialog).toBeHidden();
+    });
+  }
+});
+
 for (const locale of ["ar", "en"] as const) {
   test("import maps fields, identifies a bad row and reopens a saved batch after a lost response · " + locale, async ({ page, request }) => {
     const ar = locale === "ar";

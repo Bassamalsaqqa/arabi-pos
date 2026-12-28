@@ -35,10 +35,11 @@
   grid-template-areas: "categories ticket" "products ticket";
 }
 .till-categories {
+  --category-gap: 4px;
   grid-area: categories;
   min-width: 0;
   display: flex;
-  gap: 4px;
+  gap: var(--category-gap);
   overflow-x: auto;
   padding: 4px;
 }
@@ -286,13 +287,21 @@
   }
 }
 
-/* On narrow phones the arrows still need 44px each. Let All categories
-   wrap within the visible strip when the product count needs more room. */
+/* Size All categories against the panel with room for both arrows. Measuring
+   against the strip instead makes wrapping toggle the arrows on every resize. */
 @container till (width < 20rem) {
-  .till-categories > button { width: 44px; }
-  .till-category-strip { container-type: inline-size; }
+  .till-categories {
+    container-type: inline-size;
+    --category-arrow: 44px;
+    --arrow-space: calc(2 * (var(--category-arrow) + var(--category-gap)));
+  }
+  .till-categories > button { width: var(--category-arrow); }
+  /* WebKit rounds down the scrollport height at fractional text sizes.
+     Borrow one pixel of the panel padding to keep the button edge visible. */
+  .till-category-strip { padding-block-end: 1px; margin-block-end: -1px; }
   .till-category-strip button { padding-inline: .375rem; gap: .25rem; font-size: 1rem; }
-  .till-category-strip button:first-child { max-width: 100cqi; }
+  .till-category-strip button:first-child { max-width: calc(100cqi - var(--arrow-space)); }
+  .till-category-strip button:only-child { max-width: 100cqi; }
   .till-category-strip button:first-child .till-category-label { white-space: normal; }
   .till-category-strip svg { display: none; }
 }
@@ -353,5 +362,5 @@
     grid-template-columns: minmax(0, 24%) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
-  .till-categories { flex-direction: column; overflow: auto; }
+  .till-categories { flex-direction: column; overflow: auto; --arrow-space: 0px; }
 }
