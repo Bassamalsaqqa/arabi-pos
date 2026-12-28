@@ -68,10 +68,10 @@ function looksLikeScan(field: Field, { keys, numpad, original }: Burst, value = 
  * by Enter or Tab in other fields, including controls in a portalled dialog.
  */
 export function useScannerGuard() {
-  const [warning, setWarning] = useState<{ key: ScanWarning; host: Element | null; id: number }>();
-  const warn = useCallback((key: ScanWarning) => {
+  const [warning, setWarning] = useState<{ key: ScanWarning; host: Element | null; id: number; cashCorrection: boolean }>();
+  const warn = useCallback((key: ScanWarning, cashCorrection = false) => {
     const host = feedbackHost();
-    setWarning(previous => ({ key, host, id: (previous?.id ?? 0) + 1 }));
+    setWarning(previous => ({ key, host, id: (previous?.id ?? 0) + 1, cashCorrection }));
   }, []);
   useEffect(() => {
     if (!warning) return;
@@ -99,7 +99,8 @@ export function useScannerGuard() {
       window.clearTimeout(timer);
     };
     // Match the inserted code together with any untouched text on both sides.
-    const matches = (value?: string) => whole && (value ?? moneyText(whole.target.value)) === whole.before + whole.keys + whole.after;
+    const insertedText = () => whole && whole.before + whole.keys + whole.after;
+    const matches = (value?: string) => whole && (value ?? moneyText(whole.target.value)) === insertedText();
     // A cashier can finish "1." with "05". Replacing existing cents is a new edit.
     const fractionalTail = () => whole && whole.keys.length <= 2 && whole.before.endsWith(".")
       && whole.before === moneyText(whole.original);
@@ -244,7 +245,10 @@ export function useScannerGuard() {
           setWarning(undefined);
           window.dispatchEvent(new CustomEvent(scanEvent, { detail: burst.keys }));
         } else {
-          warn("pos.scan.wrongField");
+          // A paused amount and a scan appended to settled cash look identical.
+          // Keep the previous tender and point to a deliberate input method.
+          const cashCorrection = !!code?.before && !code.after && rollbacks.has(code.first) && !code.target.disabled;
+          warn("pos.scan.wrongField", cashCorrection);
         }
         return;
       }
@@ -282,7 +286,9 @@ export function useScannerGuard() {
       if (capture?.prefixed) consume();
       else if (capture && interrupted !== undefined) {
         consume();
-        capture.interruptedText = interrupted + character;
+        // The field stopped accepting input. Continue at the original caret,
+        // ahead of any untouched digits to the right of the selection.
+        capture.interruptedText = insertedText() ?? interrupted + character;
         // After a pause only the full zero-prefixed code can identify the
         // failed edit as a scan. A new burst on the body cannot undo it.
         if (time - capture.time > burstGapMs) capture.wholeOnly = true;

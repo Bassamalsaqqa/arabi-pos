@@ -47,7 +47,7 @@ export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, st
         setDecision("edit");
       }}>{correct}</Button>}
       <p role="status" className="col-span-full font-medium leading-snug">{check}</p>
-      {inlineEntry && <p>{ar ? "أدخل المبلغ الصحيح فوق." : "Enter the correct amount above."}</p>}
+      {inlineEntry && <p>{t("pos.scan.correctCash")}</p>}
     </div>}
     <AlertDialog open={legacy || !!decision || retry} onOpenChange={open => {
       if (open || retry) return;

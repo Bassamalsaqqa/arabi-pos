@@ -585,6 +585,50 @@ it.each([
   check(reopened.container);
 });
 
+it.each([
+  ["07", "Tab", 1, 1, false, 5], ["07", "Enter", 0, 0, true, 5],
+  ["007", "Tab", 1, 1, true, 73], ["000003", "Enter", 1, 1, false, 73],
+  ["007", "Enter", 0, 1, false, 73], ["000003", "Tab", 0, 1, true, 73],
+  ["007", "Tab", 2, 2, false, 73], ["000003", "Enter", 0, 2, true, 73],
+] as const)("keeps 10 after interrupted insertion of %s and %s at %i..%i (split %s, gap %i), Retry and reopen", async (digits, suffix, start, stop, split, gap) => {
+  const payments = split ? [{ method: "cash" as const, amount: 1, tenderedAmount: 1, changeAmount: 0 }] : [];
+  saveDraft(scope, {
+    commandId: "sale", ticketId: "ticket", cashSessionId: "shift", paymentMethod: "cash", payments,
+    cashText: "10", cashReceived: 0, changeDue: 0, lines: pricing.addProductLine([], products[0]),
+  }, undefined, true);
+  const scanner = renderHook(useScannerGuard);
+  const { container } = openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const key = typeScan(field, "", {}, "Numpad");
+  field.setSelectionRange(start, stop);
+  failCashWrite(".accepted", "10".slice(0, start) + "0" + "10".slice(stop));
+  key("0");
+  expect(field).toBeDisabled();
+  for (const [index, digit] of [...digits.slice(1)].entries()) key(digit, index ? 5 : gap);
+  expect(key(suffix)).toBe(false);
+  expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
+  expect(field).toHaveValue("10.00");
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(screen.getByText(dictionaries.en["pos.keepCashOpen"])).toBeVisible();
+  fireEvent.click(screen.getByText(dictionaries.en["common.retry"]));
+  const check = () => {
+    expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toHaveValue("10");
+    expect(screen.getByTestId("change-due")).toHaveTextContent(split ? "4.00" : "3.00");
+    const restored = loadDraft(scope)!;
+    expect(restored).toMatchObject({ cashText: "10", payments });
+    expect(restored.priorCashText).toBeUndefined();
+    expect(restored.unconfirmedCashText).toBeUndefined();
+    expect(readDraft(localStorage.getItem(acceptedKey(scope)))?.cashText).toBe("10");
+    expect(api.orders.checkout).not.toHaveBeenCalled();
+  };
+  check();
+  cleanup();
+  openTill("en");
+  await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
+  check();
+});
+
 it.each(["Enter", "pointer", "idle"] as const)("ends numpad continuation when 10 is confirmed by %s", async end => {
   restoreCash();
   renderHook(useScannerGuard);
@@ -628,6 +672,88 @@ it.each([
   await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
   expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toHaveValue(amount);
   expect(loadDraft(scope)?.payments).toEqual(payments);
+});
+
+it.each([
+  [70, "Tab", false, "en"], [70, "F8", false, "en"],
+  [120, "Tab", false, "en"], [120, "F8", false, "ar"],
+  [550, "Tab", false, "ar"], [550, "F8", false, "en"],
+  [120, "Tab", true, "en"], [550, "F8", true, "en"],
+] as const)("checks numpad 1 then 000 after %i ms on the till before %s (already confirmed %s, %s)", async (pause, end, confirmed, locale) => {
+  const labels = dictionaries[locale];
+  saveDraft(scope, {
+    commandId: "sale", ticketId: "ticket", cashSessionId: "shift", paymentMethod: "cash", payments: [],
+    cashText: confirmed ? "1" : "", cashReceived: 0, changeDue: 0, lines: pricing.addProductLine([], products[0]),
+  }, undefined, true);
+  const scanner = renderHook(useScannerGuard);
+  const { container } = openTill(locale);
+  const field = screen.getByLabelText<HTMLInputElement>(labels["pos.cashTender"]);
+  await waitFor(() => expect(field).toBeEnabled());
+  const continuous = !confirmed && pause === 70;
+  if (continuous && end === "F8") vi.mocked(api.orders.checkout).mockRejectedValueOnce(new Error("offline"));
+  // Advance the actual guard timers as well as the synthetic keyboard clock.
+  vi.useFakeTimers();
+  try {
+    const key = typeScan(field, confirmed ? "" : "1", {}, "Numpad");
+    if (confirmed) field.setSelectionRange(1, 1);
+    act(() => { vi.advanceTimersByTime(pause); });
+    expect(loadDraft(scope)?.cashText).toBe(continuous ? "" : "1");
+    key("0", pause);
+    for (const gap of [35, 35]) {
+      act(() => { vi.advanceTimersByTime(gap); });
+      key("0", gap);
+    }
+    expect(loadDraft(scope)).toMatchObject({ cashText: "", unconfirmedCashText: "1000" });
+    act(() => { vi.advanceTimersByTime(5); });
+    const allowed = key(end);
+    if (!continuous) expect(allowed).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+  } finally {
+    vi.useRealTimers();
+  }
+  if (continuous) {
+    expect(loadDraft(scope)?.cashText).toBe("1000");
+    if (end === "F8") {
+      await waitFor(() => expect(api.orders.checkout).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(api.orders.checkout).mock.calls[0][0].payments).toMatchObject([{ method: "cash", tenderedAmount: 1000, changeAmount: 993 }]);
+    } else expect(api.orders.checkout).not.toHaveBeenCalled();
+    return;
+  }
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(field).toHaveFocus();
+  if (end === "Tab") {
+    expect(loadDraft(scope)?.cashText).toBe("1");
+    expect(loadDraft(scope)?.unconfirmedCashText).toBeUndefined();
+    expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
+    expect(scanner.result.current.warning?.cashCorrection).toBe(true);
+  } else {
+    expect(loadDraft(scope)).toMatchObject({ cashText: "", priorCashText: "1", unconfirmedCashText: "1000" });
+    expect(container.querySelector(".till-amounts")).toHaveTextContent("1.00");
+    expect(screen.getByText(labels["pos.scan.correctCash"])).toBeVisible();
+  }
+  if (confirmed) {
+    cleanup();
+    const reopened = openTill(locale);
+    await waitFor(() => expect(screen.getByLabelText(labels["pos.cashTender"])).toBeEnabled());
+    expect(screen.getByLabelText(labels["pos.cashTender"])).toHaveValue(end === "Tab" ? "1" : "");
+    expect(reopened.container.querySelector(".pos-action-primary")).toBeDisabled();
+    if (end === "F8") expect(screen.getByText(labels["pos.scan.correctCash"])).toBeVisible();
+  }
+  fireEvent.click(screen.getByLabelText(labels["pos.keypad.open"]));
+  const keypad = within(screen.getByRole("dialog"));
+  const append = end === "Tab" && !confirmed;
+  if (!append && end === "Tab") fireEvent.click(keypad.getByText(labels["pos.keypad.clear"]));
+  for (const digit of append ? "000" : "1000") fireEvent.click(keypad.getByLabelText(digit));
+  fireEvent.click(keypad.getByText(labels["pos.keypad.done"]));
+  expect(loadDraft(scope)?.cashText).toBe("1000");
+  expect(loadDraft(scope)?.unconfirmedCashText).toBeUndefined();
+  expect(loadDraft(scope)?.priorCashText).toBeUndefined();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+  cleanup();
+  openTill(locale);
+  await waitFor(() => expect(screen.getByLabelText(labels["pos.cashTender"])).toHaveValue("1000"));
+  expect(screen.getByTestId("change-due")).toHaveTextContent("993.00");
 });
 
 it.each(["paste", "refocus", "idle"])("accepts a new manual edit by %s after an interrupted scan", async action => {
