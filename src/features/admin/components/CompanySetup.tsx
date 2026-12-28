@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Check, CheckCircle2, ChevronDown, Copy, ExternalLink } from "lucide-react";
@@ -63,8 +63,17 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
   const field = failedField(save.error);
   const stale = !!field && ["plan", "planRevision", "rate", "expectedTrialDurationDays", "ownerPassword"].includes(field);
   const interrupted = save.interrupted;
-  const valid = interrupted || (!unavailable && form.name.trim() && form.ownerName.trim() && form.ownerUsername.trim() && /^[a-z0-9_-]{1,80}$/.test(companyCode)
-    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.ownerEmail.trim()) && form.ownerPassword.trim().length >= policy.minimumPasswordLength
+  const login = useRef<HTMLDetailsElement>(null);
+  const options = useRef<HTMLDetailsElement>(null);
+  const codeValid = /^[a-z0-9_-]{1,80}$/.test(companyCode);
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.ownerEmail.trim());
+  const loginValid = codeValid && !!form.ownerUsername.trim();
+  useEffect(() => {
+    if (field === "companyCode" && login.current) login.current.open = true;
+    if (rate == null && options.current) options.current.open = true;
+  }, [field, rate]);
+  const valid = interrupted || (!unavailable && form.name.trim() && form.ownerName.trim() && loginValid
+    && emailValid && form.ownerPassword.trim().length >= policy.minimumPasswordLength
     && rate != null && !stale);
   const bind = (key: keyof typeof form) => ({
     value: form[key], "aria-invalid": field === key,
@@ -72,7 +81,7 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
   });
   const select = (event: ChangeEvent<HTMLSelectElement>) => setCode(event.target.value as TenantPlan);
   const trialLabel = text("trial") + " · " + policy.trialDurationDays + " " + text("days");
-  return <form className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(17rem,1fr)]"
+  return <form className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)]"
     onChange={() => { if (save.isError && !stale && !interrupted) save.reset(); }}
     onSubmit={event => {
       event.preventDefault();
@@ -81,20 +90,32 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
     <fieldset className="min-w-0 divide-y rounded-xl border bg-card" disabled={save.isPending || interrupted}>
       <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
         <Field id="companyName" label={text("shopName")} autoComplete="organization" required maxLength={160} {...bind("name")} />
-        <Field id="companyCode" label={t("login.companyCode")} hint={text("codeHint")} required maxLength={80}
-          dir="ltr" autoCapitalize="none" spellCheck={false} aria-invalid={field === "companyCode" || !/^[a-z0-9_-]{1,80}$/.test(companyCode)}
-          value={companyCode} onChange={e => setCustom(toWesternDigits(e.target.value).toLowerCase().trim())} />
+        <Field id="ownerName" required label={t("admin.ownerName")} maxLength={120} {...bind("ownerName")} />
+        <Field id="ownerEmail" required label={t("admin.ownerEmail")} type="email" dir="ltr" maxLength={190} {...bind("ownerEmail")}
+          aria-invalid={field === "ownerEmail" || (!!form.ownerEmail && !emailValid)}
+          hint={form.ownerEmail && !emailValid ? text("checkEmail") : undefined} />
+        <Password minimum={policy.minimumPasswordLength} value={form.ownerPassword} update={ownerPassword => setForm({ ...form, ownerPassword })} />
       </div>
-      <section className="space-y-3 p-4 sm:p-5">
-        <h2 className="font-semibold">{text("ownerLogin")}</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field id="ownerName" required label={t("admin.ownerName")} maxLength={120} {...bind("ownerName")} />
-          <Field id="ownerEmail" required label={t("admin.ownerEmail")} type="email" dir="ltr" maxLength={190} {...bind("ownerEmail")} />
-          <Field id="ownerUsername" required label={t("login.username")} autoCapitalize="none" spellCheck={false} maxLength={80} {...bind("ownerUsername")} />
-          <Password minimum={policy.minimumPasswordLength} value={form.ownerPassword} update={ownerPassword => setForm({ ...form, ownerPassword })} />
+      <details ref={login} data-testid="setup-login" className="group px-4 sm:px-5">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm">
+          <span className="grid min-w-0 gap-1">
+            <strong>{text("ownerLogin")}</strong>
+            <span className="flex flex-wrap gap-x-4 gap-y-1 group-open:hidden">
+              <span>{t("login.companyCode")} <bdi dir="ltr">{companyCode}</bdi></span>
+              <span>{t("login.username")} <bdi>{form.ownerUsername}</bdi></span>
+            </span>
+          </span>
+          <ChevronDown aria-hidden className="size-5 shrink-0 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="grid gap-4 pb-4 sm:grid-cols-2">
+          <Field id="companyCode" label={t("login.companyCode")} hint={text("codeHint")} required maxLength={80}
+            dir="ltr" autoCapitalize="none" spellCheck={false} aria-invalid={field === "companyCode" || !codeValid}
+            value={companyCode} onChange={e => setCustom(toWesternDigits(e.target.value).toLowerCase().trim())} />
+          <Field id="ownerUsername" required label={t("login.username")} autoCapitalize="none" spellCheck={false} maxLength={80}
+            {...bind("ownerUsername")} aria-invalid={!form.ownerUsername.trim()} />
         </div>
-      </section>
-      <details className="group px-4 sm:px-5">
+      </details>
+      <details ref={options} data-testid="setup-options" className="group px-4 sm:px-5">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
           {text("setupOptions")}<ChevronDown className="size-4 transition-transform group-open:rotate-180" />
         </summary>
@@ -124,12 +145,21 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
       <dl className="border-y py-2">
         <Pair label={text("shopName")}>{name(form)}</Pair>
         <Pair label={t("login.companyCode")}>{companyCode}</Pair>
-        <Pair label={text("branchName")}>{branch.name.trim() || name(form)}</Pair>
+        {branch.name.trim() && <Pair label={text("branchName")}>{branch.name.trim()}</Pair>}
+        {branch.preset && branch.preset !== "blank" && <Pair label={text("preset")}>{text(branch.preset)}</Pair>}
         <Pair label={t("admin.owner")}>{form.ownerName}</Pair>
-        {!interrupted && <Pair label={text("plan")}>{name(plan)} · {amount(rate)} / {text(interval)}</Pair>}
         {!interrupted && <Pair label={text("startAs")}>{trial ? trialLabel : text("active")}</Pair>}
       </dl>
+      {!interrupted && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-soft p-3">
+        <div className="grid gap-0.5">
+          <strong><bdi>{name(plan)}</bdi></strong>
+          <span className="text-sm">{text("rate")} · {text(interval)}</span>
+        </div>
+        <bdi className="num text-xl font-bold">{amount(rate)}</bdi>
+      </div>}
+      {branch.preset && branch.preset !== "blank" && <p className="text-sm font-medium">{text("presetNote")}</p>}
       <p className="text-sm text-muted-foreground">{text(interrupted ? "recoverSetup" : trial ? "trialNote" : "termsNote")}</p>
+      {!loginValid && <p role="alert" className="text-sm text-destructive">{text("checkLogin")}</p>}
       {rate == null && !interrupted && <p role="alert" className="text-sm text-destructive">{text("choosePlan")}</p>}
       <SaveError error={save.error} reload={stale ? async () => { await reload(); save.reset(); } : undefined} />
       <Button size="lg" className="w-full" type="submit" data-testid="create-company" disabled={!valid || save.isPending}>
@@ -141,15 +171,18 @@ function SetupForm({ plans, policy, done, reload, unavailable }: {
 
 function Handoff({ result: { tenant, owner } }: { result: CompanySetup }) {
   const { t, name, text } = usePlatform();
-  const url = "/login?setup=" + encodeURIComponent(tenant.companyCode ?? "");
+  // Only opt into the public default. Custom usernames and passwords stay out of links.
+  const url = "/login?setup=" + encodeURIComponent(tenant.companyCode ?? "") + (owner.username === "owner" ? "&owner=1" : "");
   const link = new URL(url, location.origin).href;
   const [copy, setCopy] = useState<"done" | "manual">();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   return <div className="mx-auto max-w-lg space-y-4">
     <Back />
     <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-7">
       <div className="flex items-center gap-3">
         <CheckCircle2 aria-hidden className="size-7 shrink-0 text-primary" />
-        <h1 className="text-xl font-bold">{text("ready")}</h1>
+        <h1 ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">{text("ready")}</h1>
       </div>
       <dl className="border-y py-2">
         <Pair label={text("shopName")}>{name(tenant)}</Pair>
@@ -158,7 +191,7 @@ function Handoff({ result: { tenant, owner } }: { result: CompanySetup }) {
       </dl>
       <p className="text-sm">{text("handoff")}</p>
       <div className="grid gap-2">
-        <Button asChild size="lg">
+        <Button asChild size="lg" className="whitespace-normal">
           <Link to={url} data-testid="owner-link" target={runtimeConfig.apiMode === "remote" ? "_blank" : undefined} rel="noopener noreferrer">
             {text("firstProduct")}<ExternalLink />
           </Link>

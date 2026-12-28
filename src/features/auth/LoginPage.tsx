@@ -30,14 +30,16 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const destination = location.state?.from;
-  const code = new URLSearchParams(location.search).get("setup") ?? "";
+  const params = new URLSearchParams(location.search);
+  const code = params.get("setup") ?? "";
   const setup = /^[a-z0-9_-]{1,80}$/.test(code) ? code : undefined;
   const previous = /^\/(?!\/|admin|login)/.test(destination?.pathname) ? destination.pathname + (destination.search ?? "") : "/pos";
   const mock = runtimeConfig.apiMode === "mock";
   const [remembered] = useState(() => api.auth.rememberedCompanyCode());
   const [companyCode, setCompanyCode] = useState(setup ?? remembered ?? (mock ? "demo-cafe" : ""));
-  const [username, setUsername] = useState(mock ? "owner" : "");
-  const [password, setPassword] = useState(mock ? "owner123" : "");
+  const defaultOwner = !!setup && params.get("owner") === "1";
+  const [username, setUsername] = useState(defaultOwner || (mock && !setup) ? "owner" : "");
+  const [password, setPassword] = useState(mock && !setup ? "owner123" : "");
   const [visible, show] = useState(false);
   const [remember, setRemember] = useState(!setup && !!remembered);
   const [pending, setPending] = useState(false);
@@ -76,14 +78,14 @@ export default function LoginPage() {
         <div className="grid gap-1.5">
           <Label htmlFor="username">{t("login.username")}</Label>
           <Input id="username" name="username" required dir="auto" maxLength={80}
-            autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!!(setup ?? remembered)}
+            autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!defaultOwner && !!(setup ?? remembered)}
             value={username} onChange={event => setUsername(event.target.value)} className="h-12 text-base" />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="password">{t("login.password")}</Label>
           <div className="relative">
             <Input id="password" name="password" required maxLength={255} type={visible ? "text" : "password"}
-              autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)}
+              autoComplete="current-password" autoFocus={defaultOwner} value={password} onChange={event => setPassword(event.target.value)}
               className="h-12 pe-12 text-base" />
             <Button type="button" variant="ghost" size="icon" className="absolute end-0.5 top-0.5"
               aria-label={t(visible ? "login.hide" : "login.show")} aria-pressed={visible} onClick={() => show(v => !v)}>

@@ -96,7 +96,7 @@ test("an annual bill shows its snapshot and supports payment, correction and act
   const attempts = await lostReply(page, "invoices/*/pay");
   await page.getByTestId("bill-pay").click();
   await expect(page.getByTestId("entry-form")).toContainText("بالكامل");
-  await page.locator("#entryMethod").selectOption("bank");
+  await page.locator('#entryMethod input[value="bank"]').check();
   await page.locator("#entryDate").fill(previous.asOf);
   await expect(confirm(page)).toBeDisabled();
   await page.locator("#entryReference").fill("bank-54632");
@@ -115,12 +115,12 @@ test("an annual bill shows its snapshot and supports payment, correction and act
   await expect(page.getByTestId("bill-pay")).toBeVisible();
   expect((await get("/overview")).collected).toBeCloseTo(previous.collected);
   await page.getByTestId("bill-pay").click();
-  await page.locator("#entryMethod").selectOption("cash");
+  await page.locator('#entryMethod input[value="cash"]').check();
   await page.locator("#entryReference").fill("receipt-15");
   await page.locator("#entryConfirmed").check();
   await confirm(page).click();
   await page.getByTestId("bill-refund").click();
-  await page.locator("#entryMethod").selectOption("cash");
+  await page.locator('#entryMethod input[value="cash"]').check();
   await page.locator("#entryReference").fill("return-15");
   await page.locator("#entryReason").fill("إعادة المبلغ بعد إلغاء الطلب");
   await expect(confirm(page)).toBeDisabled();
@@ -182,7 +182,7 @@ test("a paid invoice in another tab cannot be collected or voided twice", async 
   await page.goto("/admin/invoices?invoice=" + inv.id);
   await page.getByTestId("bill-pay").click({ timeout: 3400 });
   await page.locator("#entryReference").fill("bank-400");
-  await page.locator("#entryMethod").selectOption("bank");
+  await page.locator('#entryMethod input[value="bank"]').check();
   await page.locator("#entryConfirmed").check();
   await change("/invoices/" + inv.id + "/pay", { revision: inv.revision, amount: sub.rate, paymentReference: "bank-400",
     paymentMethod: "bank", paidAt: date });
@@ -256,6 +256,9 @@ test("a corrected invoice can reapply a verified receipt only after explicit con
     correctionReason: "Update terms on file", replacesRevision: reversal.revision });
   await page.goto("/admin/invoices?invoice=" + next.id);
   await page.getByTestId("bill-pay").click();
+  await expect(page.locator("#entryConfirmed")).toBeDisabled();
+  await page.locator('#entryMethod input[value="cash"]').check();
+  await page.locator("#entryReference").fill("a-different-payment");
   await page.locator("#entryConfirmed").check();
   await page.locator("#restorePayment").check();
   await expect(page.locator("#entryConfirmed")).not.toBeChecked();

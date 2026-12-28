@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/PageHeader";
@@ -57,6 +57,12 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
     return "?" + next;
   };
   const [entry, setEntry] = useState<Entry>();
+  const status = useRef<HTMLSpanElement>(null);
+  const started = useRef(false);
+  useEffect(() => {
+    if (entry) started.current = true;
+    else if (started.current) status.current?.focus();
+  }, [entry]);
   const close = (bill?: Bill) => {
     if (bill) client.setQueryData(invoiceQuery(bill.id).queryKey, bill);
     setEntry(undefined);
@@ -77,7 +83,9 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
   return <div data-testid="bill-details">
     {view === "collections" ? <Back to={"?" + origin}>{text("statement")}</Back>
       : <Back to={tenant && fromCompany ? companyBack : "/admin/invoices"}>{tenant && fromCompany ? name(tenant) : text("invoices")}</Back>}
-    <PageHeader title={row.invoiceNumber} actions={!entry && <InvoiceStatus row={row} />} divider={false} />
+    <PageHeader title={row.invoiceNumber} actions={!entry && <span ref={status} tabIndex={-1} className="outline-none">
+      <InvoiceStatus row={row} />
+    </span>} divider={false} />
     {error && <QueryState query={{ isError: true, refetch: reload }} />}
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(18rem,1fr)]">
       {entry ? <InvoiceEntry {...entry} close={close} reload={async () => { if ((await reload()).isSuccess) close(); }} /> :
