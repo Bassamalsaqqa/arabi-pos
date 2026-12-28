@@ -35,6 +35,24 @@ describe("register checkout journal", () => {
     expect(loadDraft(scope)).toEqual(stored);
   });
 
+  it("keeps both paused cash amounts outside payment and checkout until a choice is made", () => {
+    const ticket = { ...draft, cashText: "", cashReceived: 0, changeDue: 0,
+      priorCashText: "1", unconfirmedCashText: "1000", cashChoice: true as const };
+    saveDraft(scope, ticket);
+    expect(loadDraft(scope)).toMatchObject({ cashChoice: true, cashText: "", priorCashText: "1", unconfirmedCashText: "1000" });
+    expect(deviceTickets("store")[0].tenders()).toEqual([]);
+    expect(() => startCheckout(scope, input)).toThrow("Reconcile");
+    expect(localStorage.getItem(pendingKey(scope))).toBeNull();
+  });
+
+  it.each([{ priorCashText: "2" }, { unconfirmedCashText: "1007" }, { cashReceived: 1 }, { changeDue: 999 }])(
+    "rejects inconsistent paused cash choices %j", patch => {
+      localStorage.setItem(acceptedKey(scope), JSON.stringify({ ...draft, cashText: "", cashReceived: 0, changeDue: 0,
+        priorCashText: "1", unconfirmedCashText: "1000", cashChoice: true, ...patch }));
+      expect(() => loadDraft(scope)).toThrow("Invalid saved draft");
+    },
+  );
+
   it("rejects conflicting confirmed and unconfirmed keyboard cash", () => {
     localStorage.setItem(acceptedKey(scope), JSON.stringify({ ...draft, unconfirmedCashText: "000003" }));
     expect(() => loadDraft(scope)).toThrow("Invalid saved draft");

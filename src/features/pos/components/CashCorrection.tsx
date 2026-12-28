@@ -13,6 +13,7 @@ interface CashCorrectionProps {
   legacy: boolean;
   inlineEntry: boolean;
   previous?: string;
+  choice?: { previous: string; candidate: string; formatted: string };
   remainingDue: string;
   storageFailed: boolean;
   failedAmount?: string;
@@ -20,7 +21,7 @@ interface CashCorrectionProps {
   onResolve: (amount: string) => void;
 }
 
-export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, storageFailed, failedAmount, canRetry, onResolve }: CashCorrectionProps) {
+export function CashCorrection({ legacy, inlineEntry, previous, choice, remainingDue, storageFailed, failedAmount, canRetry, onResolve }: CashCorrectionProps) {
   const { locale, t } = useI18n();
   const ar = locale === "ar";
   const [decision, setDecision] = useState<"edit" | "clear">();
@@ -40,13 +41,26 @@ export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, st
     setDecision("clear");
   }}>{noCash}</Button>;
   return <>
-    {!legacy && !retry && <div className={inlineEntry ? "till-cash-correction" : "till-cash-correction grid-cols-2"}>
+    {!legacy && !retry && <div className={inlineEntry && !choice ? "till-cash-correction" : "till-cash-correction grid-cols-2"}>
+      {choice && <div className="col-span-full grid grid-cols-2 gap-2" role="group" aria-labelledby="cash-choice">
+        <p id="cash-choice" role="status" className="col-span-full font-semibold">
+          {ar ? "كم استلمت نقدًا؟" : "How much cash did you receive?"}
+        </p>
+        <Button type="button" variant="outline" className="h-auto min-h-12 flex-wrap whitespace-normal px-1"
+          onClick={() => onResolve(choice.candidate)}>
+          {ar ? "استخدم" : "Use"} <bdi className="num [overflow-wrap:anywhere]">{choice.formatted}</bdi>
+        </Button>
+        <Button type="button" variant="outline" className="h-auto min-h-12 flex-wrap whitespace-normal px-1"
+          onClick={() => onResolve(choice.previous)}>
+          {ar ? "احتفظ بـ" : "Keep"} <bdi className="num [overflow-wrap:anywhere]">{previous}</bdi>
+        </Button>
+      </div>}
       {none}
       {!inlineEntry && <Button className="h-auto min-h-11 whitespace-normal" onClick={event => {
         trigger.current = event.currentTarget;
         setDecision("edit");
       }}>{correct}</Button>}
-      <p role="status" className="col-span-full font-medium leading-snug">{check}</p>
+      {!choice && <p role="status" className="col-span-full font-medium leading-snug">{check}</p>}
       {inlineEntry && <p>{t("pos.scan.correctCash")}</p>}
     </div>}
     <AlertDialog open={legacy || !!decision || retry} onOpenChange={open => {

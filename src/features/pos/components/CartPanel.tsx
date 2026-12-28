@@ -272,6 +272,9 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           </> : !busy && (cashReturn.canCorrectEntry || checkEntry || cashReturn.failedCorrection !== undefined) ?
             <CashCorrection key={cashReturn.claim ?? cart.commandId} legacy={checkEntry} failedAmount={cashReturn.failedCorrection} canRetry={cashReturn.canRetry}
               inlineEntry={takeCash} previous={previousAmount} remainingDue={remainingDue}
+              choice={takeCash && cashReturn.canEnter && cart.cashChoice && cart.priorCashText ? {
+                previous: cart.priorCashText, candidate: cart.cashChoice, formatted: money(Number(cart.cashChoice)),
+              } : undefined}
               storageFailed={cart.storageFailed || cashReturn.failed} onResolve={cashReturn.correctEntry} />
           : !disabledMethod && cart.remainingDue > 0 && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>

@@ -5,8 +5,8 @@ import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { canTakeTender, checkClosedTerminal, hasReview } from "@/services/tenderLock";
 import {
-  acceptedKey, cashReturnMarker, completed, completionKey, draftKey, loadDraft, matchesDevice, needsTenderJournal, openTicketKey, pendingCheckout,
-  pendingHold, pendingKey, readDraft, saleId, sameTicket, saveDraft, ticketClosed, ticketIdentity, type TicketDraft,
+  acceptedKey, cashReturnMarker, completed, completionKey, currentCashChoice, draftKey, loadDraft, matchesDevice, needsTenderJournal, openTicketKey, pendingCheckout,
+  pendingHold, pendingKey, readDraft, saleId, sameTicket, saveDraft, ticketClosed, ticketIdentity, validCashChoice, type TicketDraft,
 } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
@@ -22,6 +22,7 @@ type CashWrite = {
   priorCashText?: string;
   scanRollback?: boolean;
   unconfirmedCashText?: string;
+  cashChoice?: true;
 };
 
 function watchTender(notify: () => void) {
@@ -186,6 +187,10 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
         return false;
       }
       if (peerRecordedPayment(!!attempt?.claim)) return false;
+      if (draft.cashChoice && !currentCashChoice(scope, draft)) {
+        setStale(true);
+        return false;
+      }
       if (lines.length && ticketClosed(scope, draft.ticketId)) {
         setStale(true);
         return false;
@@ -259,21 +264,37 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const keyPending = useRef(false);
   const interruptedEntry = failedCash?.kind === "entry" && !failedCash.scanRollback ? failedCash.cashText
     : !failedCash ? typingCashText ?? cashText : undefined;
-  const rememberKey = useScanRollback(draft, (original, end) => {
+  const idleCash = useRef<TicketDraft>();
+  const rememberKey = useScanRollback(draft, (original, end, candidate) => {
     keyPending.current = false;
     // Cash keystrokes replace the command, but never the ticket, lines or split.
-    if ((failedCash && interruptedEntry === undefined) || ticketIdentity(original) !== ticketIdentity(draft)
-      || original.lines !== lines || original.payments !== payments) return;
+    if (ticketIdentity(original) !== ticketIdentity(draft) || original.lines !== lines || original.payments !== payments) return;
     setTypingCash(false);
-    if (end === "manual" && typingCashText !== undefined && !accountBlocked) {
-      prepareCash({ kind: "entry", cashText: typingCashText, priorCashText: readMoney(typingCashText) ? undefined : priorCashText })?.save();
+    if (candidate && idleCash.current === original && (failedCash?.kind === "entry"
+      || (draft.priorCashText === original.cashText && draft.unconfirmedCashText === candidate))) {
+      // Never fall back to a payable prefix. Offer a choice only for the
+      // matching numpad zeros, not arbitrary scanned digits.
+      idleCash.current = undefined;
+      const review: CashWrite = { kind: "entry", scanRollback: true, cashText: "", priorCashText: original.cashText,
+        unconfirmedCashText: candidate, cashChoice: validCashChoice(original.cashText, candidate) || undefined };
+      if (failedCash || accountBlocked || !prepareCash(review)?.save()) failedWrite(review);
+      return "review";
+    }
+    if (failedCash && interruptedEntry === undefined) return;
+    if ((end === "manual" || end === "idle") && typingCashText !== undefined && !accountBlocked) {
+      const savedEntry = prepareCash({ kind: "entry", cashText: typingCashText, priorCashText: readMoney(typingCashText) ? undefined : priorCashText })?.save();
+      if (savedEntry && end === "idle" && /^[1-9]\d*$/.test(typingCashText) && readMoney(typingCashText)
+        && !original.cashText && !original.priorCashText && !original.unconfirmedCashText) {
+        idleCash.current = saved.current;
+        return "fresh";
+      }
     }
     // An interrupted burst stays unconfirmed. If a key failed to save,
     // Retry must also stop pointing at the suspected barcode.
     if (end !== "scan" && !(end === "possibleScan" && failedCash)) return;
     const rollback: CashWrite = {
       kind: "entry", scanRollback: true, cashText: original.cashText,
-      priorCashText: original.priorCashText, unconfirmedCashText: original.unconfirmedCashText,
+      priorCashText: original.priorCashText, unconfirmedCashText: original.unconfirmedCashText, cashChoice: original.cashChoice,
     };
     // Retain only the pre-scan decision if admission or storage is unavailable.
     if (failedCash || accountBlocked || !prepareCash(rollback)?.save()) failedWrite(rollback);
@@ -320,9 +341,10 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       // A crash or another tab can read this write before the scanner suffix.
       // Keep the raw edit and any real previous tender outside payable cash.
       const result = attempt.kind === "held" || persistPayment(typing
-        ? { cashText: "", cashReceived: 0, changeDue: 0, unconfirmedCashText: cashText,
+        ? { cashText: "", cashReceived: 0, changeDue: 0, unconfirmedCashText: cashText, cashChoice: undefined,
           priorCashText: draft.priorCashText ?? (paidCash ? draft.cashText : undefined) }
-        : { cashText, priorCashText, unconfirmedCashText: attempt.unconfirmedCashText });
+        : { cashText, priorCashText, unconfirmedCashText: attempt.unconfirmedCashText, cashChoice: attempt.cashChoice,
+          ...(attempt.unconfirmedCashText !== undefined && { cashReceived: 0, changeDue: 0 }) });
       if (result === true) setTypingCash(typing);
       if (result === "storage") fail();
       if (result === true && failedCash) setFailedEdit(undefined);
@@ -336,6 +358,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     changeDue, canComplete, stale, snapshot, enabled, customer, locked, paidCash, cashText, priorCashText, sessionChanged,
     accountBlocked, checkingAccount, accountIssue: issue,
     failedCash, unconfirmedCash, typingCashText,
+    cashChoice: draft.cashChoice ? draft.unconfirmedCashText : undefined,
     retryCashEdit: () => {
       if (failedCash?.kind === "entry") prepareCash(failedCash)?.save();
     },

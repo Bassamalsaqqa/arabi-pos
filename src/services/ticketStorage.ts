@@ -14,6 +14,8 @@ export interface TicketDraft extends PosCartSnapshot {
   cashText: string;
   /** Physical keys awaiting scanner classification. Never an accepted amount. */
   unconfirmedCashText?: string;
+  /** Only an uninterrupted numpad edit of fresh cash can offer both amounts. */
+  cashChoice?: true;
   /** Older accepted drafts have only the device ID stored by the browser. */
   acceptedDeviceId?: string;
   /** Last positive entry while the edited value is unusable. Never a payout amount. */
@@ -322,11 +324,18 @@ function validDraftLine(line: CartLine) {
     && validModifiers(line.modifiers) && validDiscount(line.discount);
 }
 
+export function validCashChoice(previous?: string, candidate?: string) {
+  return !!previous && !!candidate && /^[1-9]\d*$/.test(previous) && candidate.startsWith(previous)
+    && /^0{2,}$/.test(candidate.slice(previous.length)) && readMoney(candidate) !== null;
+}
+
 export function readDraft(raw: string | null): TicketDraft | null {
   if (raw === null) return null;
   const draft: TicketDraft = JSON.parse(raw);
   if (typeof draft?.commandId !== "string" || !draft.commandId || typeof draft.cashText !== "string"
     || (draft.unconfirmedCashText !== undefined && (typeof draft.unconfirmedCashText !== "string" || draft.cashText !== ""))
+    || (draft.cashChoice !== undefined && (draft.cashChoice !== true || draft.cashReceived !== 0 || draft.changeDue !== 0
+      || !validCashChoice(draft.priorCashText, draft.unconfirmedCashText)))
     || (draft.acceptedDeviceId !== undefined && (typeof draft.acceptedDeviceId !== "string" || !draft.acceptedDeviceId))
     || (draft.priorCashText !== undefined && (typeof draft.priorCashText !== "string"
       || !readMoney(draft.priorCashText) || readMoney(draft.cashText)))
@@ -375,6 +384,25 @@ function retainsPayments(accepted: TicketDraft, draft: TicketDraft, previousAcce
     && hashKey(draft.payments) === hashKey(recorded.filter((_, index) => index !== accepted.pendingRemoval));
 }
 
+function journalLines(draft: TicketDraft) {
+  return draft.lines.map(({ product, ...line }) => ({
+    ...line, product: {
+      id: product.id, storeId: product.storeId, categoryId: product.categoryId,
+      name: product.name, nameAr: product.nameAr, sku: product.sku, barcode: product.barcode, active: product.active, unit: product.unit,
+      price: product.price, modifierGroupIds: product.modifierGroupIds,
+    },
+  }));
+}
+
+// The checkout lock or storage event may still be queued. Compare the entire
+// recorded basket and split, including changes that kept the command ID.
+export function currentCashChoice(scope: string, draft: TicketDraft) {
+  const live = readDraft(localStorage.getItem(acceptedKey(scope)));
+  return !!live?.cashChoice && hashKey([live]) === hashKey([{
+    ...draft, lines: journalLines(draft), acceptedDeviceId: draft.acceptedDeviceId ?? live.acceptedDeviceId,
+  }]);
+}
+
 export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: string, opening = false) {
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   const recordedDevice = accepted ? requireAcceptedDevice(scope, accepted) : undefined;
@@ -407,13 +435,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   if (!opening && ticketClosed(scope, ticketIdentity(draft))) throw new Error("Ticket already closed");
   if (completed(scope, draft.commandId) || (draft.previousCommandId && completed(scope, draft.previousCommandId))) throw new Error("Checkout already completed");
   if (accepted && (protectedTender || sameTicket(draft, accepted)) && !owns) throw new Error("A recorded tender changed in another tab");
-  const lines = draft.lines.map(({ product, ...line }) => ({
-    ...line, product: {
-      id: product.id, storeId: product.storeId, categoryId: product.categoryId,
-      name: product.name, nameAr: product.nameAr, sku: product.sku, barcode: product.barcode, active: product.active, unit: product.unit,
-      price: product.price, modifierGroupIds: product.modifierGroupIds,
-    },
-  }));
+  const lines = journalLines(draft);
   const acceptedDeviceId = protectedTender ? recordedDevice ?? deviceId() : undefined;
   const raw = JSON.stringify({ ...draft, lines, acceptedDeviceId });
   if (owns) retirePredecessor(scope, accepted);
