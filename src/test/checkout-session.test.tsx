@@ -4,12 +4,15 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
+import { toast } from "sonner";
 import { authTokens } from "@/services/authTokens";
-import { acceptedKey, completionKey, draftKey, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
+import { acceptedKey, completionKey, draftKey, pendingCheckout, pendingKey, reviewKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
 
+const requireSessionCheck = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn() } }));
 vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote", apiBaseUrl: "/api" } }));
 vi.mock("@/services/api", async () => ({ api: { orders: (await import("@/services/api/orders.remote")).remoteOrdersApi } }));
-vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ user: { id: "A", role: "cashier" }, selectedStore: { id: "shop" } }) }));
+vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ requireSessionCheck, user: { id: "A", role: "cashier" }, selectedStore: { id: "shop" } }) }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({}) }));
 vi.mock("@/i18n/I18nProvider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
@@ -45,6 +48,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   sessionStorage.clear();
+  vi.restoreAllMocks();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -168,5 +172,50 @@ it("does not claim a valid receipt after the login changes inside the receipt lo
   await waitFor(() => expect(till.result.current.busy).toBe(false));
   expect(journal()).toEqual(saved);
   expect(completed).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps reviewed cash and suppresses stale reconciliation when the login changes without unmount", async () => {
+  const { idempotencyKey } = startCheckout(scope, command);
+  localStorage.removeItem(pendingKey(scope));
+  localStorage.setItem(reviewKey(scope), idempotencyKey);
+  const saved = { ...localStorage };
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  request.mockImplementationOnce(async () => {
+    await paused;
+    return Response.json({ error: { fields: { reconciled: ["Confirmed"] } } }, { status: 422 });
+  });
+  openTill();
+  expect(request).toHaveBeenCalledTimes(1);
+  authTokens.set("merchant", "login-B");
+  await act(async () => { release(); await paused; });
+  window.dispatchEvent(new Event("online"));
+  expect(request).toHaveBeenCalledTimes(1);
+  expect({ ...localStorage }).toEqual(saved);
+  expect(completed).not.toHaveBeenCalled();
+  expect(toast.info).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it("requires session recovery after an unreadable login and never adopts another token on the same till", async () => {
+  const saved = journal();
+  vi.spyOn(authTokens, "get").mockImplementationOnce(() => { throw new Error("Storage unavailable"); });
+  const till = openTill();
+  expect(requireSessionCheck).toHaveBeenCalledOnce();
+  authTokens.set("merchant", "login-B");
+  till.rerender();
+  act(() => till.result.current.submit(draft));
+  await waitFor(() => expect(till.result.current.busy).toBe(false));
+  expect(journal()).toEqual(saved);
+  expect(request).not.toHaveBeenCalled();
+  till.unmount();
+
+  authTokens.set("merchant", "login-A");
+  const recovered = openTill();
+  request.mockResolvedValueOnce(Response.json({ data: receipt, stock: [] }));
+  act(() => recovered.result.current.submit(draft));
+  recovered.rerender();
+  await waitFor(() => expect(completed).toHaveBeenCalledExactlyOnceWith(receipt, true));
   expect(request).toHaveBeenCalledTimes(1);
 });

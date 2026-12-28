@@ -33,11 +33,12 @@ export function verifiedSaleItems(scope: string, command: PendingCheckout, store
   }
 }
 
-export async function saleSupervisors(command: PendingCheckout, storeId: string) {
+export async function saleSupervisors(command: PendingCheckout, storeId: string, current: () => boolean) {
+  if (!current()) return;
   const [drawer, registers, staff] = await Promise.all([
     api.cashSessions.current(), api.staffAccess.listRegisters(), api.staffAccess.listPinUsers(),
   ]);
-  if (drawer?.id !== command.cashSessionId || drawer.storeId !== storeId || drawer.status !== "open") return;
+  if (!current() || drawer?.id !== command.cashSessionId || drawer.storeId !== storeId || drawer.status !== "open") return;
   if (registers.length ? !registers.some(r => r.active && r.storeId === storeId && r.id === command.expectedRegisterId)
     : command.expectedRegisterId !== null) return;
   return staff.filter(person => person.role === "manager" || person.role === "owner");

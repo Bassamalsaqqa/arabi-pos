@@ -50,7 +50,7 @@ function matchesReceipt(saved: PendingCheckout, posted: Order) {
 export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined,
   onCompleted: (order: Order, clear: boolean) => void, onSettled: () => void, approvalRequired: boolean) {
   const qc = useQueryClient();
-  const { register, restricted, refreshSession, user, selectedStore } = useAuth();
+  const { register, restricted, refreshSession, requireSessionCheck, user, selectedStore } = useAuth();
   const storeId = selectedStore?.id;
   const registerId = register?.id;
   // A queued lock can outlive the keyed till. Bind work to this login even if
@@ -60,10 +60,16 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     if (!storeId || user?.id !== userId || ticketScope(storeId, userId, registerId) !== scope) return;
     const owner = documentScope();
     const token = runtimeConfig.apiMode === "remote" ? merchantLogin() : null;
+    // Never adopt the next readable token. Remount only after the session
+    // recovery screen has rechecked the cashier with the API.
+    if (runtimeConfig.apiMode === "remote" && !token) {
+      requireSessionCheck();
+      return;
+    }
     login.current = till => till === scope && owner === documentScope()
       && (runtimeConfig.apiMode === "mock" || (!!token && token === merchantLogin()));
     return () => { login.current = undefined; };
-  }, [scope, userId, user?.id, storeId, registerId]);
+  }, [scope, userId, user?.id, storeId, registerId, requireSessionCheck]);
   const currentSession = useCallback(() => login.current?.(scope) === true, [scope]);
   const { refresh } = useStore();
   const { t } = useI18n();
@@ -101,29 +107,31 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   settled.current = onSettled;
   useEffect(() => {
     let active = true;
+    const current = () => active && currentSession();
     const verify = async () => {
+      if (!current()) return;
       const review = reviewedCash(scope);
       if (!review) return;
       try {
         await api.orders.checkoutResult(review.key, review.cashSessionId);
       } catch (cause) {
-        if (!active) return;
+        if (!current()) return;
         if (cause instanceof ApiError && cause.status === 422 && cause.fields?.reconciled) {
           if (clearReviewedCash(scope, review.key, review.lock)) settled.current();
-          toast.info(t("pos.reconciled"));
+          if (current()) toast.info(t("pos.reconciled"));
           return;
         }
         throw cause;
       }
-      if (active) toast.error(t("drawer.resolveLocal"));
+      if (current()) toast.error(t("drawer.resolveLocal"));
     };
     const check = () => void verify().catch(error => {
-      if (active) toast.error(t(error instanceof CashReviewConflict ? "drawer.reviewClaimChanged" : "pos.lookupFailed"));
+      if (current()) toast.error(t(error instanceof CashReviewConflict ? "drawer.reviewClaimChanged" : "pos.lookupFailed"));
     });
     check();
     window.addEventListener("online", check);
     return () => { active = false; window.removeEventListener("online", check); };
-  }, [scope, t]);
+  }, [scope, t, currentSession]);
   const reviewed = useCallback((command: PendingCheckout, error: unknown) => {
     if (!(error instanceof ApiError && error.status === 422 && error.fields?.reconciled)) return false;
     const current = readState();
@@ -244,12 +252,14 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         if (fields?.delta) {
           // Keep payment blocked until the competing sale's stock is visible.
           await qc.invalidateQueries({ queryKey: ["products", "pos"] });
+          if (!currentSession()) return;
         } else if (stale) {
           void qc.invalidateQueries({ queryKey: ["products"] });
           void qc.invalidateQueries({ queryKey: ["modifierGroups"] });
         }
         if (fields?.approval || Object.keys(fields ?? {}).some(key => /^payments\.\d+\.method$/.test(key))) {
           await refresh().catch(() => undefined);
+          if (!currentSession()) return;
         }
         if (fields?.register) {
           void qc.invalidateQueries({ queryKey: ["registers"] });
@@ -299,13 +309,14 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       const denied = missingGrant.current === command.idempotencyKey;
       if (mode !== "paused" && user?.role === "cashier" && receivedMoney(command) && (mode === "review" || denied)) {
         status = await api.staffAccess.resumeSaleReview(saleOperation(command));
+        if (!currentSession()) return;
         if (status.state === "unavailable" && storeId && user.id === userId) {
           missingGrant.current = command.idempotencyKey;
           // Only a server-matched interruption qualifies. An ordinary missing grant does not.
           try {
             items = verifiedSaleItems(scope, command, storeId, userId, registerId);
-            if (items) supervisors = await saleSupervisors(command, storeId);
-          } catch { toast.error(t("pos.lookupFailed")); }
+            if (items) supervisors = await saleSupervisors(command, storeId, currentSession);
+          } catch { if (currentSession()) toast.error(t("pos.lookupFailed")); }
         }
         if (denied && status.state === "none") status = { state: "unavailable" };
       }
@@ -314,7 +325,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       if (denied && mode !== "paused" && accountOnly(command) && storeId) {
         items = verifiedSaleItems(scope, command, storeId, userId, registerId);
       }
-      if (stillCurrent(command)) setRecovery({ key, status, supervisors, items });
+      if (currentSession() && stillCurrent(command)) setRecovery({ key, status, supervisors, items });
     } catch (error) {
       if (currentSession() && !reviewed(command, error)) toast.error(t("pos.lookupFailed"));
     } finally {
@@ -323,18 +334,21 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     }
   }, [settle, reviewed, stillCurrent, currentSession, t, mode, user?.role, user?.id, userId, storeId, scope, registerId]);
 
+  const isSaleCurrent = () => currentSession() && !!pending && verifying.current === pending && stillCurrent(pending);
+
   async function verifySupervisor(person: PinUser) {
-    if (!pending || !storeId || verifying.current !== pending) throw new Error("Sale changed");
+    if (!pending || !storeId || !isSaleCurrent()) throw new Error("Sale changed");
     const { data, stock } = await api.orders.recoverCheckout(pending.idempotencyKey, pending.cashSessionId, pending);
+    if (!isSaleCurrent()) throw new Error("Sale changed");
     if (data !== null) {
       await settle(pending, data, stock);
       return false;
     }
     const status = await api.staffAccess.resumeSaleReview(saleOperation(pending));
-    const current = status.state === "unavailable" && await saleSupervisors(pending, storeId);
+    const current = status.state === "unavailable" && await saleSupervisors(pending, storeId, isSaleCurrent);
     if (!current || !current.some(item => item.id === person.id && item.role === person.role
       && item.name === person.name && item.username === person.username)
-      || verifying.current !== pending || !verifiedSaleItems(scope, pending, storeId, userId, registerId)) {
+      || !isSaleCurrent() || !verifiedSaleItems(scope, pending, storeId, userId, registerId)) {
       throw new Error("Check the original payment");
     }
     return true;
@@ -415,7 +429,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     dismissReview: () => setReviewPrice(false),
     submit: (cart: PosCartSnapshot, token?: string) => void run(cart, token),
     check: () => pending && stillCurrent(pending) && void lookup(pending),
-    isSaleCurrent: () => !!pending && verifying.current === pending && stillCurrent(pending),
+    isSaleCurrent,
     retryRead: () => corrupt && refreshSavedSale(),
     retry: () => { if (ownerReview?.state === "none") void run(); },
     recordReviewed: () => { if (ownerReview?.state === "approved") void run(undefined, undefined, ownerReview.review); },

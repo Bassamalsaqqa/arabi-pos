@@ -1,6 +1,6 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { authTokens } from "@/services/authTokens";
@@ -35,7 +35,7 @@ const draft: TicketDraft = {
   } }],
 };
 const review = { reviewId: "temporary-decision", reference: "91475639" };
-const manager = { id: "manager", role: "manager", username: "layla", name: "Layla" };
+const manager = { id: "manager", role: "manager" as const, username: "layla", name: "Layla" };
 const receipt = { id: "order", storeId: "shop", cashSessionId: "drawer", cashierId: "cashier", receiptNumber: "R-000001",
   items: [{ productId: "p", quantity: 1 }], payments: [{ method: "cash", amount: 8, tenderedAmount: 10, changeAmount: 2 }] };
 const rejected = (key: string) => new ApiError(422, "validation", "Rejected", { [key]: ["Denied"] });
@@ -673,3 +673,34 @@ it.each(["branch", "register", "cashier", "drawer", "unknown result"])(
     expect(journal()).toEqual(saved);
   },
 );
+
+it.each(["resume", "staff", "confirm", "recheck", "decision"])("discards supervisor checks across a login change at %s", async stage => {
+  const saved = journal();
+  const unavailable = { state: "unavailable" };
+  const switchLogin = () => authTokens.set("merchant", "fresh-login");
+  calls.resumeSaleReview.mockResolvedValue(unavailable);
+  calls.listPinUsers.mockResolvedValue([manager]);
+  if (stage === "resume") calls.resumeSaleReview.mockImplementationOnce(async () => { switchLogin(); return unavailable; });
+  if (stage === "staff") calls.listPinUsers.mockImplementationOnce(async () => { switchLogin(); return [manager]; });
+  const client = new QueryClient();
+  const { result } = renderHook(() => usePosCheckout(scope, "cashier", "drawer", calls.completed, calls.reconciled, true),
+    { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect(result.current.busy).toBe(false));
+  if (stage === "resume" || stage === "staff") {
+    expect(result.current.supervisors).toBeUndefined();
+  } else {
+    expect(result.current.isSaleCurrent()).toBe(true);
+    if (stage === "confirm") switchLogin();
+    if (stage === "recheck") calls.recoverCheckout.mockImplementationOnce(async () => { switchLogin(); return { data: null }; });
+    if (stage === "decision") calls.resumeSaleReview.mockImplementationOnce(async () => { switchLogin(); return unavailable; });
+    await expect(result.current.verifySupervisor(manager)).rejects.toThrow();
+  }
+  expect(result.current.isSaleCurrent()).toBe(false);
+  expect(calls.recoverCheckout).toHaveBeenCalledTimes(["recheck", "decision"].includes(stage) ? 2 : 1);
+  expect(calls.resumeSaleReview).toHaveBeenCalledTimes(stage === "decision" ? 2 : 1);
+  for (const method of [calls.current, calls.listRegisters, calls.listPinUsers]) {
+    expect(method).toHaveBeenCalledTimes(stage === "resume" ? 0 : 1);
+  }
+  expect(calls.settle).not.toHaveBeenCalled();
+  expect(journal()).toEqual(saved);
+});
