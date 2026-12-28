@@ -108,6 +108,10 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
   );
 });
 
+const TicketRows = memo(function TicketRows({ lines, onAction }: { lines: CartLine[]; onAction: LineAction }) {
+  return lines.map(line => <TicketLine key={line.key} line={line} onAction={onAction} />);
+});
+
 export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
@@ -205,7 +209,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           <span>{t("pos.emptyCart")}</span>
         </div>}
         {!!count && <fieldset disabled={locked} className="min-w-0" aria-label={t("pos.cart")}>
-          {cart.lines.map(line => <TicketLine key={line.key} line={line} onAction={onLineAction} />)}
+          <TicketRows lines={cart.lines} onAction={onLineAction} />
         </fieldset>}
         {cart.undo && <Button disabled={busy} variant="outline" className="sticky bottom-1 mx-auto flex min-h-11" onClick={cart.undo}><Undo2 />{t("pos.undoRemove")}</Button>}
         {cart.note && <p className="px-3 py-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{cart.note}</p>}

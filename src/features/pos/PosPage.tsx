@@ -74,10 +74,11 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const productQuery = useQuery({ queryKey: ["products", "pos", storeId], queryFn: () => api.products.list({ active: "active", till: true }) });
   const products = productQuery.data ?? emptyProducts;
   const catalog = useMemo(() => buildCatalog(products), [products]);
+  const hasModifiers = useMemo(() => products.some(p => p.modifierGroupIds.length > 0), [products]);
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
   const modifiers = useQuery({
     queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list(),
-    enabled: !!modifierProduct?.modifierGroupIds.length || products.some(p => p.modifierGroupIds.length > 0),
+    enabled: !!modifierProduct?.modifierGroupIds.length || hasModifiers,
   });
   const shift = useQuery({ queryKey: ["session", "current"], queryFn: () => api.cashSessions.current(), staleTime: 0, retry: 1 });
   const session = shift.data;

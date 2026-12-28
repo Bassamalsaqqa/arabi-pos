@@ -2370,7 +2370,7 @@ it("keeps unchanged ticket rows idle through incremental search, a scan and cash
   const lines = products.slice(0, 30).map(product => pricing.addProductLine([], product)[0]);
   saveDraft(scope, { commandId: "basket", cashSessionId: "shift", paymentMethod: "cash",
     payments: [], cashText: "", cashReceived: 0, changeDue: 0, lines });
-  const { container } = openTill("ar");
+  const { container, client } = openTill("ar");
   const search = screen.getByLabelText(labels["pos.searchPlaceholder"]);
   const cash = screen.getByLabelText(labels["pos.cashTender"]);
   const first = screen.getByTestId("ticket-lines").querySelector("article")!;
@@ -2379,6 +2379,8 @@ it("keeps unchanged ticket rows idle through incremental search, a scan and cash
   search.focus();
   const rows = vi.spyOn(pricing, "lineNetTotal");
   const reviews = vi.spyOn(review, "reviewModifiers");
+  const catalogChecks = vi.spyOn(products, "some");
+  const modifiers = vi.spyOn(api.modifiers, "list");
   const reads = vi.spyOn(Storage.prototype, "getItem");
   const work = () => {
     const result = { rows: rows.mock.calls.length, reviews: reviews.mock.calls.length,
@@ -2412,6 +2414,11 @@ it("keeps unchanged ticket rows idle through incremental search, a scan and cash
   }
   expect(screen.getByTestId("change-due")).toHaveTextContent("4,200.00");
   expect.soft(work()).toMatchObject({ rows: 0, reviews: 0 });
+  expect(catalogChecks).not.toHaveBeenCalled();
+  expect(modifiers).not.toHaveBeenCalled();
+  client.setQueryData(["products", "pos", "shop"], products.map(p =>
+    p.id === "191" ? { ...p, modifierGroupIds: ["extras"] } : p));
+  await waitFor(() => expect(modifiers).toHaveBeenCalledOnce());
 });
 
 function delayScanLookup() {
