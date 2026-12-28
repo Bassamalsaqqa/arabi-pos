@@ -69,7 +69,11 @@ export function NumericKeypad({
           Scale Clear and Done with the text size instead of the font's glyph widths. */}
       <DialogContent className="max-w-sm gap-2 p-3 sm:p-3 [@media(max-height:440px)]:grid-cols-[minmax(0,1fr)_4.5rem] [@media(max-height:440px)]:p-2">
         <div className="col-span-full flex min-h-10 flex-wrap items-center justify-between gap-x-2 pe-12">
-          <DialogTitle className={error ? "sr-only" : "flex-1 text-base leading-tight"}>{t("pos.keypad.title")}</DialogTitle>
+          {/* Even the reduced-motion duration can leave the restored title one
+              character wide for a frame, moving the keys under a second tap. */}
+          <DialogTitle className={cn("transition-none", error ? "sr-only" : "flex-1 text-base leading-tight")}>
+            {t("pos.keypad.title")}
+          </DialogTitle>
           {error && <p role="alert" className="flex-1 text-sm font-semibold leading-tight text-destructive">
             {error}
             <span className="block">

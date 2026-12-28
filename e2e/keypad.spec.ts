@@ -255,6 +255,19 @@ test.describe("touch tender", () => {
         await expect(output).toHaveText("0");
         await checkKeys(dialog);
         const zero = await key("0").boundingBox();
+        // A tap can land in the first layout after the duplicate-point warning
+        // clears, before a later boundingBox() sees the settled title.
+        const restored = await key("0").evaluateHandle(button => {
+          const output = button.closest('[role="dialog"]')!.querySelector("output")!;
+          const positions: number[] = [];
+          const observer = new MutationObserver(() => {
+            if (output.textContent !== "10.0") return;
+            positions.push(button.getBoundingClientRect().y);
+            observer.disconnect();
+          });
+          observer.observe(output, { childList: true, characterData: true, subtree: true });
+          return positions;
+        });
         const decimal = ar ? "فاصلة عشرية" : "Decimal point";
         for (const [label, value] of [
           ["9", "9"], [ar ? "مسح" : "Clear", "0"], ["1", "1"], ["2", "12"],
@@ -264,6 +277,8 @@ test.describe("touch tender", () => {
           await tap(page, key(label));
           await expect(output).toHaveText(value);
         }
+        expect(await restored.jsonValue()).toEqual([zero!.y]);
+        await restored.dispose();
         await expect(dialog.getByRole("alert")).toContainText(ar ? "منزلتين" : "2 decimals");
         await checkKeys(dialog);
         expect(await key("0").boundingBox()).toEqual(zero);
