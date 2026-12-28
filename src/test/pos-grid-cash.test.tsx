@@ -181,8 +181,7 @@ it.each([["en", "0.00"], ["ar", "١٠٫٠٠١"]] as const)(
 function typeScan(field: HTMLInputElement, digits: string, pauseAfter = -1) {
   React.act(() => { field.focus(); field.select(); });
   let time = 0;
-  function key(key: string, gap = 5) {
-    const target = field.disabled ? document.body : field;
+  function key(key: string, gap = 5, target = field.disabled ? document.body : field) {
     const event = createEvent.keyDown(target, { key, code: key.length === 1 ? "Digit" + key : key });
     Object.defineProperty(event, "timeStamp", { value: time += gap });
     return fireEvent(target, event);
@@ -243,8 +242,23 @@ it.each([
   }
 });
 
+function failCashWrite(failKey: string, failText: string) {
+  const set = Storage.prototype.setItem;
+  const failure = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, raw) {
+    if (key.endsWith(failKey) && JSON.parse(raw).cashText === failText) {
+      failure.mockRestore();
+      throw new Error("full");
+    }
+    set.call(this, key, raw);
+  });
+}
+
 it.each([
   ["000003", 6, false, "", undefined, "Enter"],
+  ["000003A", 6, false, "", undefined, "Enter"],
+  ["000003-1", 6, false, "", undefined, "Enter"],
+  ["000003/A+7", 6, false, "", undefined, "Tab"],
+  ["000003-1", 1, true, "", "10.00", "Tab"],
   ["000003", "suffix", false, "", undefined, "Enter"],
   ["000003", 3, false, "", undefined, "Tab"],
   ["000003", 1, true, "", "10.00", "Tab"],
@@ -264,16 +278,7 @@ it.each([
   const { container } = openTill("en");
   const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
   await waitFor(() => expect(field).toBeEnabled());
-  const set = Storage.prototype.setItem;
-  const failText = failAt === "suffix" ? "" : digits.slice(0, failAt);
-  const failKey = split || failAt === 6 ? ".accepted" : ".draft";
-  const failure = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, raw) {
-    if (key.endsWith(failKey) && JSON.parse(raw).cashText === failText) {
-      failure.mockRestore();
-      throw new Error("full");
-    }
-    set.call(this, key, raw);
-  });
+  failCashWrite(split || failAt === 6 ? ".accepted" : ".draft", failAt === "suffix" ? "" : digits.slice(0, failAt));
   const key = typeScan(field, digits, split && digits.startsWith("0") ? 2 : -1);
   expect(field.disabled).toBe(failAt !== "suffix");
   const before = loadDraft(scope);
@@ -302,7 +307,62 @@ it.each([
   expect(loadDraft(scope)?.priorCashText).toBe(priorCashText);
 });
 
-it.each(["short", "paste", "focus", "timeout", "slow"] as const)("keeps the failed manual cash entry on %s interruption", async reason => {
+it.each(["failed write", "refresh pending", "refresh finished"])("keeps a rejected scan out of cash during customer revalidation (%s)", async mode => {
+  const failed = mode === "failed write";
+  const product = { ...products[0], price: 3 };
+  vi.spyOn(api.products, "list").mockResolvedValue([product]);
+  saveDraft(scope, {
+    commandId: "sale", ticketId: "ticket", cashSessionId: "shift", customerId: customer.id,
+    paymentMethod: "cash", payments: [], cashText: "", cashReceived: 0, changeDue: 0,
+    lines: pricing.addProductLine([], product),
+  }, undefined, true);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([customer]).mockImplementationOnce(async () => {
+    await gate;
+    return [customer];
+  });
+  const scanner = renderHook(useScannerGuard);
+  const { container, client } = openTill("en");
+  const field = screen.getByLabelText<HTMLInputElement>(dictionaries.en["pos.cashTender"]);
+  const complete = container.querySelector(".pos-action-primary")!;
+  await waitFor(() => expect(field).toBeEnabled());
+  if (failed) failCashWrite(".accepted", "000003");
+  const key = typeScan(field, "000003");
+  expect(field.disabled).toBe(failed);
+  const before = loadDraft(scope);
+  void client.invalidateQueries({ queryKey: ["customers", "ticket"] });
+  await screen.findByText(dictionaries.en["common.loading"]);
+  expect(field).toBeDisabled();
+  if (!failed) fireEvent.focusOut(field, { relatedTarget: null });
+  expect(complete).toBeDisabled();
+  if (mode === "refresh finished") {
+    release();
+    await waitFor(() => expect(field).toBeEnabled());
+  }
+  // Once the disabled field loses focus, subsequent keys go to the body
+  // even if the lookup returns before the scanner sends Enter.
+  expect(key("Enter", 5, document.body)).toBe(false);
+  expect(scanner.result.current.warning?.key).toBe("pos.scan.wrongField");
+  expect(field).toHaveValue("");
+  expect(complete).toBeDisabled();
+  if (mode !== "refresh finished") {
+    expect(loadDraft(scope)).toEqual(before);
+    const retry = screen.getByText(dictionaries.en["common.retry"]);
+    expect(retry).toBeDisabled();
+    release();
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(complete).toBeDisabled();
+    fireEvent.click(retry);
+  }
+  expect(loadDraft(scope)).toMatchObject({ cashText: "", customerId: customer.id });
+  expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
+  expect(field).toBeEnabled();
+  expect(complete).toBeDisabled();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each(["short", "paste", "focus", "timeout", "slow", "backspace"] as const)("keeps the failed manual cash entry on %s interruption", async reason => {
   restoreCash();
   vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
   const scanner = renderHook(useScannerGuard);
@@ -313,6 +373,7 @@ it.each(["short", "paste", "focus", "timeout", "slow"] as const)("keeps the fail
   const amount = reason === "slow" ? "0" : "8";
   const key = typeScan(field, amount);
   expect(field).toBeDisabled();
+  if (reason === "backspace") key("Backspace");
   if (reason === "paste") fireEvent.paste(document.body);
   if (reason === "focus") {
     const search = container.querySelector<HTMLInputElement>("[data-barcode]")!;

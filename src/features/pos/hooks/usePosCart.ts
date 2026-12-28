@@ -249,16 +249,18 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       return "storage" as const;
     }
   };
+  const interruptedEntry = failedCash?.kind === "entry" && !failedCash.scanRollback ? failedCash.cashText
+    : !failedCash && accountBlocked ? draft.cashText : undefined;
   const rememberCashEntry = useScanRollback(draft, original => {
     // Cash keystrokes replace the command, but never the ticket, lines or split.
-    if (accountBlocked || ticketIdentity(original) !== ticketIdentity(draft)
+    if ((failedCash && interruptedEntry === undefined) || ticketIdentity(original) !== ticketIdentity(draft)
       || original.lines !== lines || original.payments !== payments) return;
     const rollback: CashWrite = { kind: "entry", cashText: original.cashText, priorCashText: original.priorCashText, scanRollback: true };
-    // If a digit failed, only replace the pending edit. Retry still has to
-    // check ownership and save the original entry before unlocking the till.
-    if (failedCash?.kind === "entry") failedWrite(rollback);
-    else if (!failedCash) prepareCash(rollback)?.save();
-  }, failedCash?.kind === "entry" && !failedCash.scanRollback ? failedCash.cashText : undefined);
+    // Reject the scan even if verification just locked the field. Keep only
+    // the original entry for Retry, which rechecks ownership before saving.
+    if (failedCash || accountBlocked) failedWrite(rollback);
+    else prepareCash(rollback)?.save();
+  }, interruptedEntry);
   const addSplitPayment = (payment: PendingPayment, checkpoint = false, selected?: Customer | null) => {
     const recordingCard = payment.method === "card" && payment.terminalConfirmed && !checkpoint;
     if (accountBlocked && !recordingCard) return false;

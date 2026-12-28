@@ -22,14 +22,14 @@ function feedbackHost() {
 // Controlled fields with durable side effects need more than the old DOM text.
 // Only the first key of a rejected burst can restore its snapshot, using the
 // current handler so the original ticket's stale permissions are never reused.
-const rollbacks = new WeakMap<KeyboardEvent, { restore: () => void; failedText: () => string | undefined }>();
-export function useScanRollback<T>(snapshot: T, restore: (original: T) => void, failedText?: string) {
-  const current = useRef({ restore, failedText });
-  useLayoutEffect(() => { current.current = { restore, failedText }; });
+const rollbacks = new WeakMap<KeyboardEvent, { restore: () => void; lockedText: () => string | undefined }>();
+export function useScanRollback<T>(snapshot: T, restore: (original: T) => void, lockedText?: string) {
+  const current = useRef({ restore, lockedText });
+  useLayoutEffect(() => { current.current = { restore, lockedText }; });
   return (key: KeyboardEvent) => {
     if (key.key.length === 1) rollbacks.set(key, {
       restore: () => current.current.restore(snapshot),
-      failedText: () => current.current.failedText,
+      lockedText: () => current.current.lockedText,
     });
   };
 }
@@ -77,9 +77,9 @@ export function useScannerGuard() {
     let capture: {
       first: KeyboardEvent; prefixed: boolean; notReady?: boolean; target: EventTarget | null;
       original: string; keys: string; numpad: boolean; time: number;
-      interruptedText?: string; wholeOnly?: boolean;
+      disabledBlur?: boolean; interruptedText?: string; wholeOnly?: boolean;
     } | undefined;
-    let whole: { first: KeyboardEvent; target: Field; original: string; digits: string; start: number; quickKeys: number } | undefined;
+    let whole: { first: KeyboardEvent; target: Field; original: string; keys: string; start: number; quickKeys: number } | undefined;
     let timer: number;
     const reset = () => {
       capture = undefined;
@@ -90,10 +90,13 @@ export function useScannerGuard() {
       if (!capture?.prefixed) reset();
     };
     const onBlur = (event: FocusEvent) => {
-      // Disabling cash during a failed write moves keyboard input to the body.
-      // Preserve just this burst until we can check the committed failure.
+      // A failed write or customer refresh can move keyboard input to the body.
+      // Wait for React to commit the lock before checking the next key.
       if (capture && event.target === capture.target && input(event.target) && event.target.disabled
-        && !event.relatedTarget && rollbacks.has(capture.first)) return;
+        && !event.relatedTarget && rollbacks.has(capture.first)) {
+        capture.disabledBlur = true;
+        return;
+      }
       cancelBurst();
     };
     const onKey = (event: KeyboardEvent) => {
@@ -122,14 +125,15 @@ export function useScannerGuard() {
       const suffix = event.key === "Enter" || event.key === "Tab";
       let interrupted: string | undefined;
       const field = capture?.target ?? null;
-      if (capture && input(field) && field.disabled && field.isConnected && (target === document.body || target === field)
-        && (suffix || /^\d$/.test(toWesternDigits(event.key)))) {
-        const failed = rollbacks.get(capture.first)?.failedText();
-        if (failed !== undefined && (time - capture.time <= burstGapMs || (whole && time - whole.start <= wholeCodeMs))) {
-          // Locked amounts can be formatted. Count subsequent digits only for
+      if (capture && input(field) && field.isConnected && (field.disabled || capture.disabledBlur)
+        && (target === document.body || target === field) && (suffix || event.key.length === 1)) {
+        // A lookup can finish before Enter without returning keyboard focus.
+        const raw = field.disabled ? rollbacks.get(capture.first)?.lockedText() : field.value;
+        if (raw !== undefined && (time - capture.time <= burstGapMs || (whole && time - whole.start <= wholeCodeMs))) {
+          // Locked amounts can be formatted. Count subsequent characters only for
           // scan detection, without typing them into this or any other field.
           target = field;
-          interrupted = capture.interruptedText ?? failed;
+          interrupted = capture.interruptedText ?? raw;
         }
       }
       if (suffix) {
@@ -140,10 +144,10 @@ export function useScannerGuard() {
         if (!burst.prefixed) {
           if (burst.target !== target || !burst.keys) return;
           // A busy till can pause between digits or before the suffix. Require
-          // at least half the digits in a long, zero-prefixed code to be rapid.
-          if (code && code.target === target && code.digits.length >= 6 &&
-            time - code.start <= wholeCodeMs && code.quickKeys * 2 >= code.digits.length &&
-            moneyText(interrupted ?? code.target.value) === code.digits) {
+          // at least half the keys in a long, zero-prefixed code to be rapid.
+          if (code && code.target === target && code.keys.length >= 6 &&
+            time - code.start <= wholeCodeMs && code.quickKeys * 2 >= code.keys.length &&
+            (interrupted ?? moneyText(code.target.value)) === code.keys) {
             burst.first = code.first;
             burst.original = code.original;
           } else if (burst.wholeOnly || time - burst.time > burstGapMs ||
@@ -186,18 +190,18 @@ export function useScannerGuard() {
       // A stalled key or suffix can split a scan. Keep the pre-scan draft only
       // while zero-prefixed keystrokes account for the entire decimal field.
       const amount = !capture?.prefixed && input(target) && target.inputMode === "decimal" ? target : undefined;
-      const digit = amount ? toWesternDigits(event.key) : "";
+      const character = amount ? toWesternDigits(event.key) : "";
       if (whole && whole.target === amount && time - whole.start <= wholeCodeMs &&
-        /^\d$/.test(digit) && moneyText(interrupted ?? whole.target.value) === whole.digits) {
+        (interrupted !== undefined || /^\d$/.test(character)) && (interrupted ?? moneyText(whole.target.value)) === whole.keys) {
         if (capture && time - capture.time <= burstGapMs) whole.quickKeys++;
-        whole.digits += digit;
-      } else if (amount && digit === "0" && (!amount.value || (amount.selectionStart === 0 && amount.selectionEnd === amount.value.length))) {
-        whole = { first: event, target: amount, original: amount.value, digits: digit, start: time, quickKeys: 0 };
+        whole.keys += character;
+      } else if (amount && character === "0" && (!amount.value || (amount.selectionStart === 0 && amount.selectionEnd === amount.value.length))) {
+        whole = { first: event, target: amount, original: amount.value, keys: character, start: time, quickKeys: 0 };
       } else whole = undefined;
       if (capture?.prefixed) consume();
       else if (capture && interrupted !== undefined) {
         consume();
-        capture.interruptedText = interrupted + digit;
+        capture.interruptedText = interrupted + character;
         // After a pause only the full zero-prefixed code can identify the
         // failed edit as a scan. A new burst on the body cannot undo it.
         if (time - capture.time > burstGapMs) capture.wholeOnly = true;
