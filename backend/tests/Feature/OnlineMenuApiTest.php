@@ -55,6 +55,29 @@ class OnlineMenuApiTest extends TestCase
         $this->assertNotEmpty($response->headers->get('ETag'));
     }
 
+    public function test_public_menu_revalidates_weak_and_multiple_etags_only_while_published(): void
+    {
+        [$store, $token] = $this->merchant();
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', $this->menuPayload())->assertOk();
+        $this->flushHeaders();
+
+        $path = '/api/v1/public/menu/test-store';
+        $menu = $this->getJson($path)->assertOk()->assertHeader('Cache-Control', 'no-cache, public');
+        $etag = $menu->headers->get('ETag');
+        $this->assertMatchesRegularExpression('/^"[a-f0-9]{64}"$/', $etag);
+
+        foreach ([$etag, 'W/'.$etag, '"stale", W/'.$etag] as $validator) {
+            $this->getJson($path, ['If-None-Match' => $validator])->assertNoContent(304)
+                ->assertHeader('ETag', $etag)->assertHeader('Cache-Control', 'no-cache, public');
+        }
+
+        $this->getJson($path, ['If-None-Match' => 'W/"stale"'])->assertOk()
+            ->assertHeader('ETag', $etag)->assertContent($menu->getContent());
+
+        $store->onlineMenu->update(['enabled' => false]);
+        $this->getJson($path, ['If-None-Match' => 'W/'.$etag])->assertNotFound();
+    }
+
     public function test_menu_offers_pos_thumbnails_only_for_bundled_product_photos(): void
     {
         config(['app.url' => 'https://pos.test/']);

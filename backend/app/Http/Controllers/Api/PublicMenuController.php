@@ -15,12 +15,12 @@ class PublicMenuController extends Controller
     public function show(Request $request, string $slug): JsonResponse
     {
         $payload = $this->catalog($this->published($slug));
-        $etag = '"'.hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR)).'"';
-        $response = $request->header('If-None-Match') === $etag
-            ? response()->json(null, 304)
-            : response()->json(['data' => $payload]);
+        $response = response()->json(['data' => $payload])
+            ->setEtag(hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR)))
+            ->header('Cache-Control', 'public, no-cache');
+        $response->isNotModified($request);
 
-        return $response->header('ETag', $etag)->header('Cache-Control', 'public, no-cache');
+        return $response;
     }
 
     /** A fresh, read-only check before composing a request. Never reserve or post stock. */
