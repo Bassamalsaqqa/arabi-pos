@@ -21,10 +21,10 @@ afterEach(() => {
 });
 
 // Advance both the reset timer and the event clock. jsdom doesn't insert text on keydown.
-function press(key: string, gap = 5) {
+function press(key: string, gap = 5, code = "Digit") {
   time += gap;
   vi.advanceTimersByTime(gap);
-  const event = createEvent.keyDown(field, { key, code: key.length === 1 ? "Digit" + key : key });
+  const event = createEvent.keyDown(field, { key, code: key.length === 1 ? code + key : key });
   Object.defineProperty(event, "timeStamp", { value: time });
   const allowed = fireEvent(field, event);
   if (allowed && key.length === 1) {
@@ -100,4 +100,14 @@ it("keeps a fractional tail typed after a pause", () => {
   press("5");
   expect(press("Tab")).toBe(true);
   expect(field).toHaveValue("0.05");
+});
+
+it.each([70, 120, 550])("accepts a numpad continuation across a %i ms pause", pause => {
+  const { result } = renderHook(useScannerGuard);
+  field.value = "10.00";
+  field.select();
+  for (const [i, digit] of [..."1000"].entries()) press(digit, i === 1 ? pause : 35, "Numpad");
+  expect(press("Tab")).toBe(true);
+  expect(field).toHaveValue("1000");
+  expect(result.current.warning).toBeUndefined();
 });

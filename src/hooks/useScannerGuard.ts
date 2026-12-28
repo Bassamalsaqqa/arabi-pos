@@ -43,15 +43,21 @@ type Field = HTMLInputElement | HTMLTextAreaElement;
 const input = (target: EventTarget | null): target is Field =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
+type Burst = { keys: string; numpad: boolean; original: string };
+
 // Only for fast, unprefixed bursts. A wedge can also type a perfectly ordinary amount or PIN.
-function looksLikeScan(field: Field, keys: string, numpad: boolean, value = field.value) {
+function looksLikeScan(field: Field, { keys, numpad, original }: Burst, value = field.value) {
   const normalized = toWesternDigits(keys);
   if (field.type === "password" && field.inputMode === "numeric" &&
     /^\d{4,6}$/.test(normalized) && toWesternDigits(field.value) === normalized) return false;
   if (field.inputMode === "decimal") {
-    const amount = moneyText(keys);
+    const digits = moneyText(keys);
+    const full = moneyText(value);
     // Allow the fractional tail of a paused entry such as 1. followed by 05.
-    if (/^0\d$/.test(amount)) return moneyText(value) === amount;
+    if (/^0\d$/.test(digits)) return full === digits;
+    // A pause can leave just the zeros of a numpad amount in this burst.
+    // Use the full amount only for an append, never a replacement.
+    const amount = numpad && full === moneyText(original) + digits ? full : digits;
     // AmountInput also handles measured quantities. Leave scale validation to the field.
     if (!/^0\d/.test(amount) && (numpad || amount.includes(".")) && readQuantity(amount, true) !== null) return false;
   }
@@ -79,10 +85,9 @@ export function useScannerGuard() {
     if (warning && input(event.target) && event.target.hasAttribute("data-barcode")) setWarning(undefined);
   };
   useEffect(() => {
-    let capture: {
-      first: KeyboardEvent; prefixed: boolean; notReady?: boolean; target: EventTarget | null;
-      original: string; keys: string; numpad: boolean; time: number;
-      disabledBlur?: boolean; interruptedText?: string; wholeOnly?: boolean;
+    let capture: Burst & {
+      first: KeyboardEvent; prefixed: boolean; notReady?: boolean; target: EventTarget | null; time: number;
+      suspended?: boolean; disabledBlur?: boolean; interruptedText?: string; wholeOnly?: boolean;
     } | undefined;
     let whole: { first: KeyboardEvent; target: Field; original: string; keys: string; start: number; quickKeys: number } | undefined;
     let timer: number;
@@ -108,21 +113,33 @@ export function useScannerGuard() {
     };
     // Apply the same scan checks before an interruption, reload or shortcut
     // can turn the current keyboard input into payable cash.
-    const finishTyping = (end?: number) => {
+    const finishTyping = (end?: number, interrupt = false) => {
       const burst = capture;
       const entry = burst && rollbacks.get(burst.first);
       if (!entry || !burst || !input(burst.target) || !burst.target.isConnected) return reset();
+      if (burst.suspended) return interrupt ? true : reset();
       const raw = burst.interruptedText ?? entry.lockedText();
       const code = rapidWholeCode(burst.target, raw, end);
-      const suspect = !!code || (!burst.wholeOnly && looksLikeScan(burst.target, burst.keys, burst.numpad, raw));
+      const suspect = !!code || (!burst.wholeOnly && looksLikeScan(burst.target, burst, raw));
       const locked = burst.disabledBlur || burst.target.disabled;
-      reset();
+      // A shortcut can land between scanner digits. Keep the original
+      // snapshot and count the rest of the burst without entering more cash.
+      if (interrupt && suspect) {
+        burst.suspended = true;
+        burst.interruptedText = raw ?? burst.target.value;
+      } else if (interrupt && whole && /^0+$/.test(whole.keys)) {
+        // A leading zero alone is ambiguous. Let the existing timer settle it.
+        return true;
+      } else reset();
       const original = code && rollbacks.get(code.first);
       (original ?? entry).finish(suspect ? "possibleScan" : locked ? "interrupted" : "manual");
       return suspect;
     };
     const cancelBurst = () => {
       if (!capture?.prefixed) finishTyping();
+    };
+    const interruptBurst = () => {
+      if (!capture?.prefixed) return finishTyping(undefined, true);
     };
     const onBlur = (event: FocusEvent) => {
       // A failed write or customer refresh can move keyboard input to the body.
@@ -132,10 +149,12 @@ export function useScannerGuard() {
         capture.disabledBlur = true;
         return;
       }
-      cancelBurst();
+      if (event.relatedTarget) cancelBurst();
+      else interruptBurst();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return cancelBurst();
+      if (event.isComposing) return cancelBurst();
+      if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return interruptBurst();
       let target = event.target;
       const time = event.timeStamp;
       const consume = () => {
@@ -160,15 +179,15 @@ export function useScannerGuard() {
       const suffix = event.key === "Enter" || event.key === "Tab";
       let interrupted: string | undefined;
       const field = capture?.target ?? null;
-      if (capture && input(field) && field.isConnected && (field.disabled || capture.disabledBlur)
+      if (capture && input(field) && field.isConnected && (field.disabled || capture.disabledBlur || capture.suspended)
         && (target === document.body || target === field) && (suffix || event.key.length === 1)) {
         // A lookup can finish before Enter without returning keyboard focus.
-        const raw = field.disabled ? rollbacks.get(capture.first)?.lockedText() : field.value;
+        const raw = capture.interruptedText ?? (field.disabled ? rollbacks.get(capture.first)?.lockedText() : field.value);
         if (raw !== undefined && (time - capture.time <= burstGapMs || (whole && time - whole.start <= wholeCodeMs))) {
           // Locked amounts can be formatted. Count subsequent characters only for
           // scan detection, without typing them into this or any other field.
           target = field;
-          interrupted = capture.interruptedText ?? raw;
+          interrupted = raw;
         }
       }
       if (suffix) {
@@ -181,7 +200,7 @@ export function useScannerGuard() {
             burst.first = code.first;
             burst.original = code.original;
           } else if (burst.wholeOnly || time - burst.time > burstGapMs ||
-            (input(target) && !looksLikeScan(target, burst.keys, burst.numpad, interrupted))) return finishTyping(time);
+            (input(target) && !looksLikeScan(target, burst, interrupted))) return finishTyping(time);
         }
         reset();
         consume();
@@ -220,8 +239,9 @@ export function useScannerGuard() {
       if (event.key.length !== 1) {
         // Let the existing sale shortcut see a just-confirmed manual entry.
         if (event.key === "F8" && capture && rollbacks.has(capture.first)) {
-          if (flushSync(finishTyping)) consume();
-        } else finishTyping();
+          if (flushSync(interruptBurst)) consume();
+        } else if (!capture?.prefixed && event.key.startsWith("F")) interruptBurst();
+        else finishTyping();
         return;
       }
       // A stalled key or suffix can split a scan. Keep the pre-scan draft only
@@ -255,14 +275,14 @@ export function useScannerGuard() {
     window.addEventListener("pagehide", cancelBurst);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("paste", cancelBurst, true);
-    window.addEventListener("pointerdown", cancelBurst, true);
+    window.addEventListener("pointerdown", interruptBurst, true);
     window.addEventListener("focusout", onBlur, true);
     window.addEventListener("focusin", cancelBurst, true);
     return () => {
       window.removeEventListener("pagehide", cancelBurst);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("paste", cancelBurst, true);
-      window.removeEventListener("pointerdown", cancelBurst, true);
+      window.removeEventListener("pointerdown", interruptBurst, true);
       window.removeEventListener("focusout", onBlur, true);
       window.removeEventListener("focusin", cancelBurst, true);
       reset();
