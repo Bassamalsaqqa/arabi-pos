@@ -614,6 +614,7 @@ class MysqlConcurrentCheckoutTest extends TestCase
                 Concurrency::driver('process')->run([$task]);
             }
         });
+        $store = $user->stores()->findOrFail($store->id);
         $read = fn () => app(CashSessionController::class)->stats(Request::create('/'), $store, $session->id)->getData(true)['data'];
         $before = $read();
         $this->assertTrue($posted);
