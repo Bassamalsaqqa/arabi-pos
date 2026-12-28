@@ -80,6 +80,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const session = shift.data;
   const registers = useQuery({ queryKey: ["registers"], queryFn: api.staffAccess.listRegisters, staleTime: 0 });
   const needsRegister = !!session && !!registers.data?.length && !registers.data.some(device => device.active && device.id === register?.id);
+  const loading = !store || shift.isPending || registers.isPending || productQuery.isPending;
   const ready = !!session && registers.isSuccess && !needsRegister && !!store && !shift.isError;
   const heldCount = useQuery({ queryKey: ["held-orders", "count"], queryFn: api.heldOrders.count, staleTime: 0 });
   const [activeCategoryId, setCategory] = useState<string | null>(null);
@@ -370,6 +371,14 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     <div ref={canvas} className="pos-canvas" data-scan-ready={!!scanSession}>
       <PosTopBarActions open={!!session} />
       <RecoveryDialog checkout={checkout} />
+      <div className="till-switch" role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
+        <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch}>{t("nav.products")}</button>
+        <button type="button" ref={ticketButton} aria-pressed={activePane === "ticket"} onClick={() => setPane("ticket")} data-testid="show-ticket">
+          {locale === "ar" ? "الفاتورة" : "Ticket"} ({cart.lines.length}) · <bdi>{money(cart.total)}</bdi>
+        </button>
+        <button type="button" ref={payButton} className="till-pay" data-testid="show-pay"
+          aria-pressed={activePane === "pay"} onClick={openPayment}>{locale === "ar" ? "الدفع" : "Pay"}</button>
+      </div>
       {scans > 0 && <div className="sr-only" role="status">{t("pos.scan.lookup")}</div>}
       {shift.isError || registers.isError || productQuery.isError || categoryQuery.isError || modifiers.isError ? (
         <div role="alert" className="flex flex-wrap items-center justify-center gap-2 p-2">
@@ -378,7 +387,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
             for (const query of [shift, registers, productQuery, categoryQuery, modifiers]) if (query.isError) void query.refetch();
           }}>{t("common.retry")}</Button>
         </div>
-      ) : (!store || shift.isPending || registers.isPending || productQuery.isPending) && <p className="p-2 text-center" role="status">{t("common.loading")}</p>}
+      ) : loading && <p className="p-2 text-center" role="status">{t("common.loading")}</p>}
       {hold.unresolved && <Dialog open>
         <DialogContent className="[&>[data-popup-close]]:hidden">
           <DialogHeader>
@@ -420,15 +429,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           cart.acceptPrices(cart.lines.map(l => changes.find(c => c.line.key === l.key)?.next ?? l));
           checkout.dismissReview();
         }} />}
-      <div className="till-switch" role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
-        <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch}>{t("nav.products")}</button>
-        <button type="button" ref={ticketButton} aria-pressed={activePane === "ticket"} onClick={() => setPane("ticket")} data-testid="show-ticket">
-          {locale === "ar" ? "الفاتورة" : "Ticket"} ({cart.lines.length}) · <bdi>{money(cart.total)}</bdi>
-        </button>
-        <button type="button" ref={payButton} className="till-pay" data-testid="show-pay"
-          aria-pressed={activePane === "pay"} onClick={openPayment}>{locale === "ar" ? "الدفع" : "Pay"}</button>
-      </div>
-      <div className="till-workspace" data-pane={activePane} data-separate={separatePayment}
+      <div className="till-workspace" data-loading={loading} data-pane={activePane} data-separate={separatePayment}
         onFocusCapture={event => {
           // Remember which part of a combined ticket to keep when the keyboard opens.
           if (!event.currentTarget.contains(event.target)) return;

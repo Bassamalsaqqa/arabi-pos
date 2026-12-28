@@ -30,14 +30,32 @@ async function checkKeys(dialog: Locator) {
   expect(issues).toEqual([]);
 }
 
+async function checkActions(page: Page) {
+  const actions = page.locator(".till-actions > button");
+  await expect(actions).toHaveCount(4);
+  for (const button of await actions.all()) await expect(button).toBeInViewport({ ratio: 1 });
+  const issues = await actions.evaluateAll(buttons => buttons.flatMap(button => {
+    const box = button.getBoundingClientRect();
+    const height = button.matches(".pos-action-primary") ? 48 : 44;
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return box.width < 44 || box.height < height || !button.contains(hit) ||
+      button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1
+      ? [button.textContent] : [];
+  }));
+  expect(issues).toEqual([]);
+}
+
 test.describe("touch tender", () => {
   test.use({ hasTouch: true, isMobile: true });
 
-  for (const locale of ["ar", "en"] as const) {
-    test(`${locale} Pay stays under the finger as the restored till finishes loading`, async ({ page, request }) => {
+  const restores = [
+    [568, 320, 100, false], [360, 390, 125, true], [320, 568, 125, true], [740, 460, 125, true],
+  ] as const;
+  for (const [width, height, scale, earlyTap] of restores) for (const locale of ["ar", "en"] as const) {
+    test(`${locale} Pay stays under the finger as the restored till finishes loading · ${width}×${height} at ${scale}%`, async ({ page, request }) => {
       const { stats } = await prepare(request, page);
       await page.evaluate(lang => localStorage.setItem("pos.locale", lang), locale);
-      await page.setViewportSize({ width: 568, height: 320 });
+      await page.setViewportSize({ width, height });
       const store = pause();
       await page.route("**/api/v1/store", async route => {
         await store.gate;
@@ -49,22 +67,38 @@ test.describe("touch tender", () => {
       let before;
       try {
         await page.reload();
+        await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, scale);
         await expect(till).toHaveAttribute("data-scan-ready", "false");
         await expect(page.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
-        await expect(loading.first()).toBeVisible();
+        await expect(page.locator(".till-switch ~ p[role=status]").first()).toBeVisible();
+        await expect(page.locator(".till-workspace")).toHaveAttribute("data-separate", "true");
         await expect(pay).toBeInViewport({ ratio: 1 });
         before = await pay.boundingBox();
+        if (earlyTap) {
+          await tap(page, pay);
+          await expect(pay).toHaveAttribute("aria-pressed", "true");
+          await expect(loading.first()).toBeInViewport({ ratio: 1 });
+          await expect(page.locator(".till-payment")).toBeHidden();
+        }
       } finally {
         store.release();
       }
       if (!before) throw new Error("Pay has no touch target");
       await expect(till).toHaveAttribute("data-scan-ready", "true");
       await expect(loading).toHaveCount(0);
-      await expect(pay).toHaveAttribute("aria-pressed", "false");
+      await expect(pay).toHaveAttribute("aria-pressed", String(earlyTap));
       expect(await pay.boundingBox()).toEqual(before);
-      await page.touchscreen.tap(before.x + before.width / 2, before.y + before.height / 2);
+      if (!earlyTap) await page.touchscreen.tap(before.x + before.width / 2, before.y + before.height / 2);
       await expect(pay).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator("#cash-received")).toBeEnabled();
+      await expect(page.locator(".pos-action-secondary:enabled")).toHaveCount(3);
+      await checkActions(page);
+      const methods = locale === "ar" ? "طرق أخرى" : "Other methods";
+      await tap(page, page.getByRole("button", { name: methods, exact: true }));
+      const dialog = page.getByRole("dialog", { name: methods });
+      await expect(dialog).toBeVisible();
+      await tap(page, dialog.locator("[data-popup-close]"));
+      await expect(dialog).toBeHidden();
       expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
     });
   }
@@ -154,6 +188,7 @@ test.describe("touch tender", () => {
         const change = page.getByTestId("change-due");
         await expect(change).toContainText("7.00");
         await expect(change).toBeInViewport({ ratio: 1 });
+        if (width <= 360) await checkActions(page);
         expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
         expect(submissions, "Done must not submit the sale").toBe(0);
         const posted = page.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
