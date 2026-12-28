@@ -103,9 +103,10 @@ test.describe("touch tender", () => {
         });
         await tap(page, key(ar ? "تم" : "Done"));
         await expect(dialog).toBeHidden();
-        expect(await probe.evaluate(p => p.hitsCheckout())).toBe(true);
-        expect(await probe.evaluate(p => p.firstFrame)).toBe(true);
+        const immediate = await probe.evaluate(p => p.hitsCheckout());
+        const firstFrame = await probe.evaluate(p => p.firstFrame);
         await probe.dispose();
+        expect({ firstFrame, immediate }).toEqual({ firstFrame: true, immediate: true });
         await expect(page.locator("#cash-received")).toHaveValue("10.00");
         const change = page.getByTestId("change-due");
         await expect(change).toContainText("7.00");
