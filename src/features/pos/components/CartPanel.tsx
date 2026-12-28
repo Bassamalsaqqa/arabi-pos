@@ -21,7 +21,8 @@ import { PaymentDialog } from "./PaymentDialog";
 interface CartPanelProps {
   storeReady: boolean;
   cart: PosCart;
-  cashAction: "normal" | "wait" | "return";
+  cashAction: "normal" | "wait" | "return" | "confirm";
+  onCashReturnChange: (open: boolean) => void;
   busy: boolean;
   acceptTender: boolean;
   reviewRequired: boolean;
@@ -34,10 +35,10 @@ interface CartPanelProps {
   onComplete: () => void;
 }
 
-export function CartPanel({ storeReady, cart, cashAction, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ storeReady, cart, cashAction, onCashReturnChange, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const [dialog, setDialog] = useState<"clear" | "cash" | "payment" | "note" | "quantity" | "discount">();
+  const [dialog, setDialog] = useState<"clear" | "payment" | "note" | "quantity" | "discount">();
   const [target, setTarget] = useState<CartLine>();
   const [draft, setDraft] = useState("");
   const list = useRef<HTMLDivElement>(null);
@@ -52,7 +53,7 @@ export function CartPanel({ storeReady, cart, cashAction, busy, acceptTender, re
   const disabledMethod = cart.payments.find(p => !cart.enabled.includes(p.method))?.method ??
     (!hasCash && cart.paidCash ? "cash" : undefined);
   const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
-  const canReturnCash = cart.paidCash && !takePayment && cashAction !== "wait";
+  const canReturnCash = cashAction === "return" || (cashAction === "normal" && cart.paidCash && !!disabledMethod);
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
   const canClear = !locked && count > 0;
@@ -182,7 +183,7 @@ export function CartPanel({ storeReady, cart, cashAction, busy, acceptTender, re
             <NumericKeypad disabled={!takePayment} value={cart.cashText} onChange={cart.setCashReceived} triggerClassName="size-11" />
           </div>
           {canReturnCash &&
-            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => setDialog("cash")}>{t("pos.clearTender")}</Button>}
+            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => onCashReturnChange(true)}>{t("pos.clearTender")}</Button>}
           {!disabledMethod && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
               <button key={amount} type="button" className="cash-chip" disabled={!takePayment}
@@ -236,15 +237,16 @@ export function CartPanel({ storeReady, cart, cashAction, busy, acceptTender, re
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-      <AlertDialog open={dialog === "cash" && canReturnCash} onOpenChange={open => { if (!open) close(); }}>
+      <AlertDialog open={cashAction === "confirm"} onOpenChange={onCashReturnChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("pos.clearTender")}</AlertDialogTitle>
+            {cart.storageFailed && <p role="alert" className="text-destructive">{t("pos.storageFailed")}</p>}
             <AlertDialogDescription>{t("pos.cashInHand")} <bdi className="num font-semibold">{validCash ? money(cart.cashReceived) : cart.cashText}</bdi></AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busy || !cart.paidCash} onClick={() => cart.setCashReceived("")}>{t("pos.returnedTender")}</AlertDialogAction>
+            <Button disabled={busy || cart.otherPayment || !cart.paidCash} onClick={() => cart.setCashReceived("")}>{t("pos.returnedTender")}</Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

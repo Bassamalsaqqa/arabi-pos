@@ -4,12 +4,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+import * as network from "@/app/NetworkStatusProvider";
 import { TopBarSlotProvider } from "@/app/TopBarSlot";
 import PosPage from "@/features/pos/PosPage";
 import * as i18n from "@/i18n/I18nProvider";
 import { dictionaries } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
-import { acceptedKey, readDraft, saveDraft, ticketScope } from "@/services/ticketStorage";
+import { acceptedKey, loadDraft, readDraft, saveDraft, ticketScope } from "@/services/ticketStorage";
 import type { Product } from "@/types";
 import * as catalog from "@/utils/catalog";
 
@@ -23,6 +24,8 @@ const products: Product[] = Array.from({ length: 192 }, (_, i) => ({
 vi.mock("@/services/api", () => ({ api: {
   products: { list: async () => products },
   categories: { list: async () => [] },
+  customerDebts: { listCustomers: vi.fn() },
+  orders: { checkout: vi.fn() },
   cashSessions: { current: async () => ({ id: "shift" }) },
   staffAccess: { listRegisters: async () => [] },
   heldOrders: { count: async () => 0, getById: vi.fn() },
@@ -40,18 +43,20 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
 afterEach(() => {
   cleanup();
+  vi.mocked(api.customerDebts.listCustomers).mockReset();
+  vi.mocked(api.orders.checkout).mockClear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
   sessionStorage.clear();
 });
 
-function openTill(locale: "en" | "ar", cached?: Product[]) {
+function openTill(locale: "en" | "ar", seed?: (client: QueryClient) => void) {
   vi.stubGlobal("React", React);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   localStorage.setItem("pos.locale", locale);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  if (cached) client.setQueryData(["products", "pos", "shop"], cached);
+  seed?.(client);
   const { container } = render(<MemoryRouter><QueryClientProvider client={client}><i18n.I18nProvider>
     <TopBarSlotProvider><PosPage /></TopBarSlotProvider>
   </i18n.I18nProvider></QueryClientProvider></MemoryRouter>);
@@ -60,9 +65,12 @@ function openTill(locale: "en" | "ar", cached?: Product[]) {
 }
 
 const scope = ticketScope("shop", "owner");
-function restoreCash(held = false) {
+const customer = {
+  id: "customer", storeId: "shop", name: "Maya", totalDebt: 0, storeCreditBalance: 0, active: true, paymentTermsDays: 0,
+};
+function restoreCash(held = false, customerId?: string) {
   saveDraft(scope, {
-    commandId: "sale", cashSessionId: "shift", paymentMethod: "cash", payments: [],
+    commandId: "sale", cashSessionId: "shift", customerId, paymentMethod: "cash", payments: [],
     cashText: "10.00", cashReceived: 0, changeDue: 0,
     lines: [{ key: "line", product: products[0], quantity: 1, modifiers: [] }],
     ...(held && { heldOrderId: "hold", heldClaimId: "claim", heldClaimKey: "key" }),
@@ -85,12 +93,22 @@ async function expectNeutralCash(container: HTMLElement, locale: "en" | "ar") {
   expect(readDraft(localStorage.getItem(acceptedKey(scope)))?.cashText).toBe("10.00");
 }
 
-it.each(["products", "cached products", "options", "held claim"])(
+it.each(["products", "cached products", "options", "held claim", "customer", "cached customer", "cached shift", "cached registers"])(
   "keeps counted cash neutral on reload until the till verifies %s", async dependency => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const held = dependency === "held claim";
-    restoreCash(held);
+    const attached = dependency.endsWith("customer");
+    restoreCash(held, attached ? customer.id : undefined);
+    if (dependency === "cached shift") {
+      const current = api.cashSessions.current;
+      vi.spyOn(api.cashSessions, "current").mockImplementation(() => gate.then(current));
+    }
+    if (dependency === "cached registers") vi.spyOn(api.staffAccess, "listRegisters").mockImplementation(() => gate.then(() => []));
+    if (attached) vi.mocked(api.customerDebts.listCustomers).mockImplementationOnce(async () => {
+      await gate;
+      return [customer];
+    });
     const product = dependency === "options" ? { ...products[0], modifierGroupIds: ["extras"] } : products[0];
     vi.spyOn(api.products, "list").mockImplementation(async () => {
       if (dependency === "products" || dependency === "cached products") await gate;
@@ -104,14 +122,25 @@ it.each(["products", "cached products", "options", "held claim"])(
       await gate;
       return { claim: { id: "claim", operator: "owner", claimedAt: "2026-12-28" } };
     });
-    const cached = dependency === "cached products" ? [{ ...product, stockQty: 0 }] : undefined;
-    const { container } = openTill("en", cached);
+    const { container } = openTill("en", client => {
+      if (dependency === "cached products") client.setQueryData(["products", "pos", "shop"], [{ ...product, stockQty: 0 }]);
+      if (dependency === "cached customer") client.setQueryData(["customers", "ticket", "shop", customer.id], null);
+      if (dependency === "cached shift") client.setQueryData(["session", "current"], { id: "shift" });
+      if (dependency === "cached registers") client.setQueryData(["registers"], []);
+    });
     await expectNeutralCash(container, "en");
     release();
     expect(await screen.findByTestId("change-due")).toHaveTextContent("3.00");
     expect(container.querySelector(".pos-action-primary")).toBeEnabled();
   },
 );
+
+it("does not offer to return counted cash just because the till is offline", async () => {
+  restoreCash();
+  vi.spyOn(network, "useNetworkStatus").mockReturnValue({ status: "offline", retry: vi.fn() });
+  const { container } = openTill("en");
+  await expectNeutralCash(container, "en");
+});
 
 it("keeps cash neutral after a catalogue error and returns the full tender only after retry confirms sold-out stock", async () => {
   restoreCash();
@@ -126,6 +155,65 @@ it("keeps cash neutral after a catalogue error and returns the full tender only 
   expect(screen.getByText(dictionaries.ar["pos.clearTender"])).toBeEnabled();
   expect(screen.queryByTestId("change-due")).toBeNull();
   expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+});
+
+it("waits for a successful customer lookup after an error before offering a cash return", async () => {
+  restoreCash(false, customer.id);
+  vi.mocked(api.customerDebts.listCustomers).mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValueOnce([]);
+  const { container } = openTill("ar");
+  const retry = await screen.findByText(dictionaries.ar["common.retry"]);
+  await expectNeutralCash(container, "ar");
+  fireEvent.click(retry);
+  expect(await screen.findByText(dictionaries.ar["pos.clearTender"])).toBeEnabled();
+  expect(container.querySelector(".till-amounts")).toHaveTextContent(dictionaries.ar["pos.returnFullCash"]);
+  expect(screen.queryByTestId("change-due")).toBeNull();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+});
+
+it.each(["confirm", "retry save", "cancel"])("keeps a cash return open across customer revalidation until explicit %s", async action => {
+  restoreCash(false, customer.id);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([]).mockImplementationOnce(async () => {
+    await gate;
+    return [customer];
+  });
+  const { container, client } = openTill("en");
+  const complete = container.querySelector(".pos-action-primary")!;
+  fireEvent.click(await screen.findByText(dictionaries.en["pos.clearTender"]));
+  const dialog = await screen.findByRole("alertdialog");
+  void client.invalidateQueries({ queryKey: ["customers", "ticket"] });
+  await screen.findByText(dictionaries.en["common.loading"]);
+  expect(dialog).toBeVisible();
+  release();
+  await screen.findByText(customer.name);
+  expect(dialog).toBeVisible();
+  expect(dialog).toHaveTextContent("10.00");
+  expect(screen.queryByTestId("change-due")).toBeNull();
+  expect(complete).toBeDisabled();
+  fireEvent.keyDown(window, { key: "F8" });
+  fireEvent.click(complete);
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+  expect(readDraft(localStorage.getItem(acceptedKey(scope)))?.cashText).toBe("10.00");
+  const decision = within(dialog).getByText(dictionaries.en[action === "cancel" ? "common.cancel" : "pos.returnedTender"]);
+  if (action === "retry save") {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+    fireEvent.click(decision);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(dictionaries.en["pos.storageFailed"]);
+    expect(loadDraft(scope)?.cashText).toBe("10.00");
+    expect(complete).toBeDisabled();
+  }
+  fireEvent.click(decision);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  if (action !== "cancel") {
+    expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
+    expect(loadDraft(scope)?.cashText).toBe("");
+    expect(complete).toBeDisabled();
+  } else {
+    expect(loadDraft(scope)?.cashText).toBe("10.00");
+    expect(screen.getByTestId("change-due")).toHaveTextContent("3.00");
+    expect(complete).toBeEnabled();
+  }
 });
 
 it("renders only new or changed Arabic tiles and keeps all 192 idle during cash entry", async () => {

@@ -94,6 +94,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   };
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const [scans, setScans] = useState(0);
+  const [cashReturnId, setCashReturnId] = useState<string>();
   const [pane, setPane] = useState<"products" | "ticket" | "pay">("products");
   const [separatePayment, setSeparatePayment] = useState(false);
   const activePane = pane === "pay" && !separatePayment ? "ticket" : pane;
@@ -197,16 +198,21 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         available: !rescan && product.active && product.trackStock ? (product.soldOut ? 0 : product.stockQty ?? undefined) : undefined }] : [];
   });
   const needsCorrection = !!discountIssue || changes.length > 0 || checkout.reviewPrice;
-  const waitingForVerification = !catalogVerified || claims.current.fetchStatus !== "idle" || (!claims.valid && !claims.ended);
+  const customerUnverified = !!cart.customerId && (!cart.customer.isSuccess || cart.customer.fetchStatus !== "idle");
+  const waitingForVerification = !catalogVerified || claims.current.fetchStatus !== "idle" || (!claims.valid && !claims.ended)
+    || (cart.paidCash && (customerUnverified || shift.fetchStatus !== "idle" || registers.fetchStatus !== "idle"));
   const reviewRequired = waitingForVerification || needsCorrection;
-  // Stock can change while a sale is still awaiting confirmation, including after a reload.
+  const temporarilyBlocked = busy || scans > 0 || cart.otherPayment || cart.storageFailed || waitingForVerification || network.status === "offline";
+  const validTicket = cart.total > 0 && cart.lines.length <= 200;
+  // Once the cashier may have handed back cash, a refresh cannot decide what happened to it.
+  const returningCash = cart.paidCash && cashReturnId === cart.commandId;
   const cashAction = !cart.paidCash ? "normal"
-    : busy || scans > 0 || cart.otherPayment || cart.storageFailed || waitingForVerification ? "wait"
-    : needsCorrection ? "return" : "normal";
+    : returningCash ? "confirm"
+    : temporarilyBlocked ? "wait"
+    : needsCorrection || claims.ended || cart.sessionChanged || !validTicket || cart.accountIssue ? "return" : "normal";
   const canEditOptions = !busy && !cart.otherPayment && claims.valid && !cart.locked && !cart.paidCash && scans === 0
     && catalogVerified;
-  const blocked = busy || cart.otherPayment || !claims.valid || scans > 0 || reviewRequired
-    || cart.sessionChanged || cart.storageFailed || network.status === "offline";
+  const blocked = temporarilyBlocked || !claims.valid || needsCorrection || cart.sessionChanged || returningCash;
   const canComplete = cart.canComplete && !blocked;
 
   // The scanner can read another label while a required choice is on screen.
@@ -345,7 +351,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       {moneyReceived && !checkout.pending && <div role="status" className="space-y-2 border-s-2 border-primary ps-4">
         <strong>{t("access.reviewTender")} · <bdi>{money(cart.total)}</bdi></strong>
         <p>{t("access.contact")}</p>
-        {cart.canComplete && !needsRegister && <Button variant="outline" disabled={checkout.busy || !claims.valid || cart.otherPayment}
+        {cart.canComplete && !returningCash && !needsRegister && <Button variant="outline" disabled={checkout.busy || !claims.valid || cart.otherPayment}
           onClick={() => checkout.submit(cart.snapshot)}>{t("access.reviewTender")}</Button>}
       </div>}
       {!moneyReceived && !!cart.lines.length && <p className="text-muted-foreground">{t("access.unpaid")}</p>}
@@ -441,7 +447,9 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={chooseProduct}
             onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
         </div>
-        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashAction={cashAction} reviewRequired={reviewRequired} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
+        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashAction={cashAction}
+          onCashReturnChange={open => setCashReturnId(open ? cart.commandId : undefined)}
+          reviewRequired={reviewRequired} acceptTender={!blocked && validTicket} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
             if (approval.required) approval.request("hold");
@@ -489,7 +497,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       {approval.review && <ManagerApprovalDialog action="pos.discount" summary={approval.review.summary} operation={approval.review.operation}
         onClose={approval.close} onApproved={grant => {
           approval.close();
-          if (reviewRequired) return;
+          if (reviewRequired || returningCash) return;
           if (approval.review?.kind === "terminal") approval.approveCard(grant);
           else if (approval.review?.kind === "hold") hold.submit(grant.token);
           else if (cart.canComplete && claims.valid && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
