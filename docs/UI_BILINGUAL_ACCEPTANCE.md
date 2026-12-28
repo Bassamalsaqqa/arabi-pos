@@ -4,7 +4,7 @@
 
 ## Watch people work
 
-Recruit two owners and three counter staff, including someone 60+ with little technical experience. Ask about their last return, outage, discrepancy, part payment and price import. Everyone tries 1–2, then use matching roles.
+Recruit two owners and three counter staff, including someone aged 65+ with little technical experience. Run a separate session with the platform operator. Ask about their last return, outage, discrepancy, part payment and price import. Everyone tries 1–2, then use matching roles.
 
 1. **بيع تلات شغلات. وحدة انحسبت مرّتين، شيل الزيادة. قديش بترجّعلي؟** Try touch, then scanner. Separately sell one item at ₪3.00, take ₪10.00, expect ₪7.00 change.
 2. **هاي فاتورة الأسبوع الماضي. رجّعلي القطعتين، وحدة سليمة ووحدة تالفة.** Verify the discounted refund by payment method and only one unit back for sale.
@@ -13,7 +13,7 @@ Recruit two owners and three counter staff, including someone 60+ with little te
 5. **قديش بعنا وقبضنا؟ مين عليه دَين؟ شو قرب يخلص؟** Compare phone and till for the same branch, period and current balances.
 6. Platform operator alone creates a test shop, checks plan and renewal, previews an invoice and changes access mid-sale. Verify safe settlement.
 
-Record completion, help, seconds, taps, errors and money/stock differences separately from suggestions. Report actual counts and retests. Require zero money or stock errors and all five completing sale and return unaided after fixes.
+Record the first attempt and each retest separately. Log completion, help, seconds, taps, errors and money or stock differences. Keep suggestions separate. Require zero money or stock errors and all five completing sale and return unaided after fixes.
 
 ## Devices · P means pending in both languages
 

@@ -26,7 +26,7 @@ Repeat that race with a CSV cost of 2.00. The first preview should show 1.00 for
 
 ### Human and hardware checks still pending
 
-Run the [Arabic and English acceptance tasks](UI_BILINGUAL_ACCEPTANCE.md) with two owners and three counter staff, including a participant aged 60+ with little technical experience. Use a disposable shop and test payments. Verify the Windows touch till, keyboard, screen reader, scanner with F9 and Enter, 58 and 80 mm printouts, drawer and payment terminal. Check the actual tablet and Android and iOS phones. Record assistance, mistakes and reconciliation differences. Complete the [owner and recovery checks](PRODUCTION_CHECKLIST.md#before-client-data) before a supervised pilot.
+Run the [Arabic and English acceptance tasks](UI_BILINGUAL_ACCEPTANCE.md) with two owners and three counter staff, including a participant aged 65+ with little technical experience. Test the platform operator separately. Log first attempts and retests separately. Use a disposable shop and test payments. Verify the Windows touch till, keyboard, screen reader, scanner with F9 and Enter, 58 and 80 mm printouts, drawer and payment terminal. Check the actual tablet and Android and iOS phones. Record assistance, mistakes and reconciliation differences. Complete the [owner and recovery checks](PRODUCTION_CHECKLIST.md#before-client-data) before a supervised pilot.
 
 ## Verify the candidate
 
