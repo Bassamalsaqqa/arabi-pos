@@ -146,6 +146,13 @@ for (const locale of ["ar", "en"] as const) {
     await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
     await expectSearchHint(search, platformText.billSelect[language]);
     await capture(page, "hint-follow-up-" + locale + "-320-125");
+    await findTarget(tenant.companyCode);
+    await expect(target).toContainText(platformText.periodUntil[language]);
+    await expect(target).not.toContainText(platformText.oldestInvoiceDue[language]);
+    for (const width of [320, 640]) {
+      await page.setViewportSize({ width, height: 740 });
+      expect(await target.evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true);
+    }
     await page.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
     await page.setViewportSize(initialSize);
     await findTarget(tenant.name.toLowerCase());

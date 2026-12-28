@@ -3,11 +3,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { I18nProvider } from "@/i18n/I18nProvider";
+import { formatDate, I18nProvider } from "@/i18n/I18nProvider";
 import AdminDashboardPage from "@/features/admin/AdminDashboardPage";
+import AdminOverviewPage from "@/features/admin/AdminOverviewPage";
 import AdminPlansPage from "@/features/admin/AdminPlansPage";
+import type { FollowUp } from "@/types/platform";
 
-const data = vi.hoisted(() => ({ listTenants: vi.fn(), listPlans: vi.fn() }));
+const data = vi.hoisted(() => ({ listTenants: vi.fn(), listPlans: vi.fn(), overview: vi.fn() }));
 vi.mock("@/services/api", () => ({ api: { admin: data, platform: data } }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
 vi.mock("@/app/ColorModeProvider", () => ({ useColorMode: () => ({ resolved: "light" }) }));
@@ -15,12 +17,13 @@ vi.mock("@/app/ColorModeProvider", () => ({ useColorMode: () => ({ resolved: "li
 const company = { id: "shop", name: "Cedar", nameAr: "الأرز", companyCode: "cedar", plan: "pro", status: "active" };
 const pro = { id: "plan_pro", code: "pro", name: "Pro", nameAr: "احترافية", active: true, capabilities: { onlineMenu: true } };
 
-function mount(path: "tenants" | "plans", locale: "en" | "ar") {
+function mount(path: "tenants" | "plans" | "overview", locale: "en" | "ar") {
   localStorage.setItem("pos.locale", locale);
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
-  render(<MemoryRouter initialEntries={["/admin/" + path]}>
+  const Page = { tenants: AdminDashboardPage, plans: AdminPlansPage, overview: AdminOverviewPage }[path];
+  render(<MemoryRouter initialEntries={[path === "overview" ? "/admin" : "/admin/" + path]}>
     <I18nProvider><QueryClientProvider client={client}>
-      {path === "tenants" ? <AdminDashboardPage /> : <AdminPlansPage />}
+      <Page />
     </QueryClientProvider></I18nProvider>
   </MemoryRouter>);
   return within(screen.getByRole("main"));
@@ -37,6 +40,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetAllMocks();
   localStorage.removeItem("pos.locale");
+});
+
+it.each([
+  ["en", "Service end", "Oldest invoice due date", "Grace ends", "Trial ends"],
+  ["ar", "نهاية الخدمة", "أقدم تاريخ استحقاق لفاتورة", "نهاية المهلة", "نهاية التجربة"],
+] as const)("distinguishes service dates from invoice due dates in %s", async (locale, service, invoice, grace, trial) => {
+  const end = "2027-01-27T22:00:00Z";
+  const base = { ...company, deadline: end, overdue: 0 };
+  const attention: FollowUp[] = [
+    { ...base, tenantId: "due", access: "warning", reasons: ["due"] },
+    { ...base, tenantId: "bill", access: "grace", reasons: ["overdue", "grace"], oldestDue: "2026-12-01", overdue: 125 },
+    { ...base, tenantId: "grace", access: "grace", reasons: ["grace"] },
+    { ...base, tenantId: "trial", access: "warning", reasons: ["trial_ending"] },
+    { ...base, tenantId: "review", access: "review", reasons: ["invoice_review", "legacy_terms"] },
+    { ...base, tenantId: "missing", access: "review", reasons: ["legacy_terms"], deadline: null },
+  ];
+  data.overview.mockResolvedValue({ attention, asOf: "2026-12-28", periodStart: "2026-12-01" });
+  const main = mount("overview", locale);
+  const [due, bill, extension, ending, review, missing] = await main.findAllByRole("listitem");
+  const date = formatDate("2027-01-28", locale);
+  expect(due).toHaveTextContent(service + " " + date);
+  expect(bill).toHaveTextContent(invoice + " " + formatDate("2026-12-01", locale));
+  expect(bill).toHaveTextContent("125.00");
+  expect(bill).not.toHaveTextContent(date);
+  expect(extension).toHaveTextContent(grace + " " + date);
+  expect(ending).toHaveTextContent(trial + " " + date);
+  expect(review).toHaveTextContent(service + " " + date);
+  expect(within(review).getByRole("link")).toHaveAttribute("href", "/admin/tenants?tenant=review&tab=invoices");
+  expect(missing).not.toHaveTextContent(service);
 });
 
 it.each([

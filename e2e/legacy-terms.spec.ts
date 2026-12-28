@@ -224,7 +224,7 @@ for (const locale of ["ar", "en"] as const) {
     for (let shown = 6; shown <= index; shown += 25) await follow.getByRole("button", { name: ar ? "عرض المزيد" : "Show more" }).click();
     const alert = follow.getByRole("link").filter({ hasText: companyCode });
     await expect(alert).toContainText(ar ? "شروط تحتاج تأكيدًا" : "Confirm terms");
-    await expect(alert).not.toContainText(/آخر موعد|Deadline|2020/);
+    await expect(alert).not.toContainText(/آخر موعد|Deadline|نهاية الخدمة|Service end|2020/);
     const totals = admin.getByTestId("billing-totals");
     await totals.getByRole("link", { name: ar ? /اشتراكات بلا شروط مؤكدة/ : /Unconfirmed subscriptions/ }).click();
     await admin.locator("#subscriptionSearch").fill(companyCode);

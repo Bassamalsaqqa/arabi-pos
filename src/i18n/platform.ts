@@ -47,7 +47,7 @@ export const platformText = {
   "firstCompanyHint": ["أدخل اسم المتجر وبيانات دخول المالك لإنشاء الشركة وفرعها الأول.", "Enter the shop name and owner sign-in details to set up the company and its first branch."],
   "clearFilters": ["مسح الفلاتر", "Clear filters"],
   "emptyPlans": ["لا توجد خطط لعرضها", "No plans to display"],
-  "followDate": ["آخر موعد", "Deadline"],
+  "oldestInvoiceDue": ["أقدم تاريخ استحقاق لفاتورة", "Oldest invoice due date"],
   "refresh": ["تحديث", "Refresh"],
   "menu": ["القائمة", "Menu"],
   "recent": ["نظرة عامة", "Overview"],

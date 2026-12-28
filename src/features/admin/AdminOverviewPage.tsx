@@ -34,6 +34,13 @@ export default function AdminOverviewPage() {
   </AdminShell>;
 }
 
+function followUpDateLabel(row: FollowUp) {
+  if (row.oldestDue) return "oldestInvoiceDue";
+  if (row.access === "grace") return "graceUntil";
+  if (row.reasons.includes("trial_ending") || row.reasons.includes("trial_expired")) return "trialEnd";
+  return "periodUntil";
+}
+
 function Attention({ rows }: { rows: FollowUp[] }) {
   const { text, name, amount, day } = usePlatform();
   const input = useRef<HTMLInputElement>(null);
@@ -70,10 +77,10 @@ function Attention({ rows }: { rows: FollowUp[] }) {
       {matches.slice(0, limit).map(row => {
         const invoice = !!row.oldestDue || row.reasons.includes("invoice_review");
         const tab = invoice ? "invoices" : row.reasons.includes("account_locked") ? "access" : "subscription";
-        const due = row.oldestDue || row.deadline;
+        const date = row.oldestDue || row.deadline;
         return <li key={row.tenantId}>
           <Link to={`/admin/tenants?tenant=${row.tenantId}&tab=${tab}`}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 hover:bg-muted/70 sm:grid-cols-[minmax(11rem,1fr)_minmax(9rem,1.2fr)_auto_auto] sm:px-5">
+            className="grid grid-cols-[minmax(0,1fr)_fit-content(45%)] items-center gap-x-3 gap-y-1.5 px-4 py-3 hover:bg-muted/70 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(8rem,1.25fr)_auto] sm:px-5">
             <span className="grid min-w-0 gap-0.5">
               <bdi className="font-semibold">{name(row)}</bdi>
               <span className="text-sm text-muted-foreground"><bdi dir="ltr">{row.companyCode}</bdi></span>
@@ -84,9 +91,9 @@ function Attention({ rows }: { rows: FollowUp[] }) {
                 {text(reason === "overdue" ? "helpDue" : reason)}
               </span>)}
             </span>
-            <span className="col-span-2 flex flex-wrap justify-between gap-x-3 text-sm text-muted-foreground sm:col-auto sm:grid sm:min-w-28 sm:text-end">
+            <span className="col-span-2 flex flex-wrap justify-between gap-x-3 text-sm text-muted-foreground sm:col-auto sm:grid sm:text-end">
               {row.overdue > 0 && <bdi className="num font-bold text-foreground">{amount(row.overdue)}</bdi>}
-              {due && <span>{text("followDate")} <bdi>{day(due)}</bdi></span>}
+              {date && <span>{text(followUpDateLabel(row))} <bdi className="whitespace-nowrap">{day(date)}</bdi></span>}
             </span>
             <ChevronRight aria-hidden className="hidden size-4 text-muted-foreground rtl:rotate-180 sm:block" />
           </Link>
