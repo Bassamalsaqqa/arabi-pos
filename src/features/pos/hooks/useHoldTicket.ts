@@ -25,14 +25,18 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
   const attempted = useRef(false);
   const lock = useRef(false);
 
+  function complete(commandId: string) {
+    const retired = finishHold(scope, commandId);
+    if (cart.commandId === commandId || (retired && cart.ticketId === retired)) cart.clearCart();
+    setState(restore(scope));
+  }
+
   const { mutate, isPending } = useMutation({
     networkMode: "always",
     mutationFn: async ({ input, token }: { input: CreateHeldOrderInput; token?: string }) =>
       api.heldOrders.create({ ...input, approvalToken: token }),
     onSuccess: (order, { input }) => {
-      finishHold(scope, input.idempotencyKey);
-      if (cart.commandId === input.idempotencyKey) cart.clearCart();
-      setState(restore(scope));
+      complete(input.idempotencyKey);
       focus();
       void qc.invalidateQueries({ queryKey: ["held-orders"] });
       toast.success(t(order.status === "active" ? "pos.cartHeld" : "pos.held.unavailable"));
@@ -46,9 +50,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
       }
       if (runtimeConfig.apiMode === "mock" || (error instanceof ApiError && error.status === 422 && error.fields && !error.fields.idempotencyKey)) {
         if (error instanceof ApiError && error.fields?.reconciled) {
-          finishHold(scope, input.idempotencyKey);
-          if (cart.commandId === input.idempotencyKey) cart.clearCart();
-          setState(restore(scope));
+          complete(input.idempotencyKey);
           toast.info(t("pos.reconciled"));
           return;
         }
@@ -100,7 +102,7 @@ export function useHoldTicket(scope: string, cart: PosCart, focus: () => void) {
       if (!saved && (completed(scope, cart.commandId) || ticketClosed(scope, cart.ticketId) || acceptedCommand(scope)
         || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length)) return;
       const input = saved ?? draft();
-      if (!saved) localStorage.setItem(holdKey(scope), JSON.stringify(input));
+      if (!saved) localStorage.setItem(holdKey(scope), JSON.stringify({ ...input, ticketId: cart.ticketId }));
       attempted.current = true;
       lock.current = true;
       mutate({ input, token });

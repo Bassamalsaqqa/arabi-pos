@@ -40,10 +40,12 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval }: { car
   const [retryRemoval, setRetryRemoval] = useState(false);
   const [failed, setFailed] = useState<false | "storage" | "payment">(false);
   const [access, setAccess] = useState<boolean>();
-  const [initial] = useState(cart.commandId);
-  useEffect(() => openTender(cart.scope, initial, acquired => {
-    setAccess(acquired && !ticketClosed(cart.scope, cart.ticketId));
-  }), [cart.scope, cart.ticketId, initial]);
+  // A reversal rotates the command and may assign a legacy basket its first ID.
+  // Keep the same terminal lock until this dialog closes.
+  const [initial] = useState({ commandId: cart.commandId, ticketId: cart.ticketId });
+  useEffect(() => openTender(cart.scope, initial.commandId, acquired => {
+    setAccess(acquired && !ticketClosed(cart.scope, initial.ticketId));
+  }), [cart.scope, initial]);
   const amount = readMoney(draft) ?? 0;
   const customerMethod = method === "debt" || method === "store_credit";
   const exceeds = customerMethod && selected && accountIssue(

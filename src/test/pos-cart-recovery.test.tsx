@@ -1,7 +1,7 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { useCashReturn } from "@/features/pos/hooks/useCashReturn";
 import { useHoldTicket } from "@/features/pos/hooks/useHoldTicket";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
@@ -9,14 +9,15 @@ import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
 import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
-  acceptedKey, cashReturnKey, completionKey, deviceId, draftKey, finishAssignment, finishCheckout, holdKey, loadDraft, pendingKey,
+  acceptedKey, cashReturnKey, completionKey, deviceId, draftKey, finishAssignment, finishCheckout, holdKey, loadDraft, pendingCheckout, pendingKey,
   prepareAssignment, saveDraft, startCheckout, terminalKey, tenderTab, ticketScope, unsettledTicket, type TicketDraft,
 } from "@/services/ticketStorage";
 
 const auth = vi.hoisted(() => ({ register: undefined as { id: string } | undefined }));
 const orders = vi.hoisted(() => ({ recoverCheckout: vi.fn(), checkout: vi.fn() }));
+const heldOrders = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote" } }));
-vi.mock("@/services/api", () => ({ api: { orders, heldOrders: { create: vi.fn(() => new Promise(() => {})) } } }));
+vi.mock("@/services/api", () => ({ api: { orders, heldOrders } }));
 vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ user: { id: "cashier", role: "cashier" }, selectedStore: { id: "shop" }, ...auth }) }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({}) }));
 vi.mock("@/i18n/I18nProvider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -149,21 +150,119 @@ it("marks an unpaid duplicate stale when another tab checkpoints its command", (
 });
 
 // Browser tabs share localStorage but duplicate sessionStorage only at creation.
+const { JSDOM } = await vi.importActual<{
+  JSDOM: new (html: string, options: { url: string }) => { window: Window };
+}>("jsdom");
+
 function tabStorage(copy?: Storage): Storage {
-  const data = new Map<string, string>();
+  const { window } = new JSDOM("", { url: location.href });
+  onTestFinished(() => window.close());
+  const session = window.sessionStorage;
   if (copy) for (let i = 0; i < copy.length; i++) {
     const key = copy.key(i)!;
-    data.set(key, copy.getItem(key)!);
+    session.setItem(key, copy.getItem(key)!);
   }
-  return {
-    get length() { return data.size; },
-    key: index => [...data.keys()][index] ?? null,
-    getItem: key => data.get(key) ?? null,
-    setItem: (key, value) => { data.set(key, value); },
-    removeItem: key => { data.delete(key); },
-    clear: () => data.clear(),
-  };
+  return session;
 }
+
+it.each(["duplicate", "independent", "review"])("retires the edited basket after lost hold response recovery via %s", async recovery => {
+  const source = tabStorage();
+  vi.stubGlobal("sessionStorage", source);
+  const original = openTicket();
+  act(() => original.result.current.cart.addProduct(draft.lines[0].product));
+  const duplicate = tabStorage(source);
+  const away = tabStorage(source);
+  act(() => original.result.current.cart.setNote("collect later"));
+  const command = original.result.current.cart.commandId;
+  heldOrders.create.mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce({ status: "active" });
+  act(() => original.result.current.hold.submit("single-use"));
+  await waitFor(() => expect(original.result.current.hold.unresolved).toBe(true));
+  original.unmount();
+  if (recovery === "review") {
+    vi.stubGlobal("sessionStorage", tabStorage());
+    deviceTickets("shop")[0].finish("resolved");
+  } else {
+    const peer = recovery === "duplicate" ? duplicate : tabStorage();
+    if (recovery === "independent") peer.setItem(draftKey(counter), JSON.stringify({ ...draft, cashText: "", cashReceived: 0 }));
+    vi.stubGlobal("sessionStorage", peer);
+    const recovered = openTicket();
+    await waitFor(() => expect(localStorage.getItem(holdKey(counter))).toBeNull());
+    const [submitted, replay] = heldOrders.create.mock.calls.map(call => call[0]);
+    expect(replay).toEqual({ ...submitted, idempotencyKey: command, note: "collect later", approvalToken: undefined });
+    expect(replay).not.toHaveProperty("ticketId");
+    if (recovery === "independent") expect(recovered.result.current.cart.commandId).toBe(draft.commandId);
+    else expect(recovered.result.current.cart.lines).toHaveLength(0);
+    recovered.unmount();
+  }
+  localStorage.setItem(completionKey(counter), "device.another");
+  for (const session of [source, duplicate, away]) {
+    vi.stubGlobal("sessionStorage", session);
+    expect(loadDraft(counter)).toBeNull();
+  }
+});
+
+// Before ticketId, applying a checkpoint rotated the command once. Only the
+// recorded predecessor connects the unpaid tab to this accepted card.
+function preUpgradeSplit() {
+  const unpaid = { ...draft, commandId: "unpaid", cashText: "", cashReceived: 0,
+    lines: [{ ...draft.lines[0], product: { ...draft.lines[0].product, price: 7 } }] };
+  const duplicate = tabStorage();
+  duplicate.setItem(draftKey(counter), JSON.stringify(unpaid));
+  const applied = { ...unpaid, commandId: "applied", previousCommandId: unpaid.commandId, payments: [card] };
+  localStorage.setItem(acceptedKey(counter), JSON.stringify(applied));
+  vi.stubGlobal("sessionStorage", tabStorage());
+  return { duplicate, applied, unpaid };
+}
+
+it.each(["cash", "register", "retry"])("retires the proven pre-upgrade predecessor through %s without grouping identical sales", path => {
+  const { duplicate, unpaid, applied } = preUpgradeSplit();
+  let scope = counter;
+  if (path === "register") {
+    prepareAssignment("shop", "cashier", "till", applied.commandId);
+    finishAssignment("shop", "cashier", "till");
+    scope = ticketScope("shop", "cashier", "till");
+  }
+  if (path === "retry") {
+    const accepted = { ...applied, cashText: "5", cashReceived: 5 };
+    const key = deviceId() + "." + applied.commandId;
+    const pending = buildPosOrderInput(accepted, "cashier", "drawer", key);
+    localStorage.setItem(acceptedKey(scope), JSON.stringify(accepted));
+    localStorage.setItem(pendingKey(scope), JSON.stringify(pending));
+    const recovery = openTicket(scope);
+    expect(pendingCheckout(scope)?.idempotencyKey).toBe(key);
+    expect(localStorage.getItem(pendingKey(scope))).toBe(JSON.stringify(pending));
+    finishCheckout(scope, key, true);
+    recovery.unmount();
+  } else {
+    const recovery = openTicket(scope);
+    act(() => recovery.result.current.cart.setCashReceived(5));
+    const sale = recovery.result.current.cart;
+    expect(sale.canComplete).toBe(true);
+    const posted = startCheckout(scope, buildPosOrderInput(sale.snapshot, "cashier", "drawer", sale.commandId), sale.ticketId);
+    expect(posted.payments.map(p => [p.method, p.amount])).toEqual([["card", 2], ["cash", 5]]);
+    finishCheckout(scope, posted.idempotencyKey, true);
+    recovery.unmount();
+  }
+  localStorage.setItem(completionKey(counter), "device.another");
+  vi.stubGlobal("sessionStorage", duplicate);
+  expect(loadDraft(counter)).toBeNull();
+  const stale = { ...unpaid, cashText: "7", cashReceived: 7 };
+  expect(() => startCheckout(counter, buildPosOrderInput(stale, "cashier", "drawer", stale.commandId))).toThrow();
+  expect(() => saveDraft(counter, stale)).toThrow();
+  sessionStorage.setItem(draftKey(counter), JSON.stringify({ ...unpaid, commandId: "independent" }));
+  const other = openTicket();
+  act(() => other.result.current.cart.setCashReceived(7));
+  expect(other.result.current.cart.canComplete).toBe(true);
+});
+
+it("restores the accepted card when the pre-upgrade duplicate opens first", () => {
+  const { duplicate } = preUpgradeSplit();
+  vi.stubGlobal("sessionStorage", duplicate);
+  const recovery = openTicket();
+  expect(recovery.result.current.cart.payments).toEqual([card]);
+  expect(recovery.result.current.cart.remainingDue).toBe(5);
+  expect(sessionStorage.getItem(draftKey(counter))).toBeNull();
+});
 
 function advanceSplit() {
   const source = tabStorage();

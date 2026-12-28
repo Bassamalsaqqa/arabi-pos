@@ -10,7 +10,7 @@ import PosPage from "@/features/pos/PosPage";
 import * as i18n from "@/i18n/I18nProvider";
 import { dictionaries } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
-import { acceptedKey, cashReturnKey, deviceId, loadDraft, readDraft, saveDraft, ticketScope, unsettledTicket } from "@/services/ticketStorage";
+import { acceptedKey, cashReturnKey, deviceId, loadDraft, readDraft, saveDraft, terminalKey, tenderTab, ticketScope, unsettledTicket } from "@/services/ticketStorage";
 import type { Product } from "@/types";
 import * as catalog from "@/utils/catalog";
 
@@ -76,6 +76,33 @@ function restoreCash(held = false, customerId?: string) {
     ...(held && { heldOrderId: "hold", heldClaimId: "claim", heldClaimKey: "key" }),
   });
 }
+
+it.each(["en", "ar"] as const)("keeps the %s terminal lock through a restored legacy payment reversal", async locale => {
+  const labels = dictionaries[locale];
+  const request = vi.fn((_name: string, _options: unknown, enter: (lock: object) => Promise<void>) => enter({}));
+  if (locale === "en") vi.stubGlobal("navigator", { locks: { request } });
+  restoreCash();
+  const payment = { method: "card" as const, amount: 2, terminalConfirmed: true, terminalReference: "CARD-TWO" };
+  saveDraft(scope, { ...loadDraft(scope)!, previousCommandId: "unpaid", cashText: "", payments: [payment] });
+  openTill(locale);
+  const methods = await screen.findByText(labels["pos.otherMethods"]);
+  await waitFor(() => expect(methods).toBeEnabled());
+  fireEvent.click(methods);
+  const remove = labels["pos.split.remove"];
+  const button = await screen.findByRole("button", { name: new RegExp(remove + " " + labels["receipt.method.card"]) });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(loadDraft(scope)?.pendingRemoval).toBe(0);
+  expect(localStorage.getItem(terminalKey(scope))).toBe(tenderTab);
+  const warning = screen.getByRole("alertdialog");
+  expect(warning).toHaveTextContent(payment.terminalReference);
+  fireEvent.click(within(warning).getByRole("button", { name: remove }));
+  expect(loadDraft(scope)?.payments).toEqual([]);
+  if (locale === "en") expect(request.mock.calls.filter(([key]) => key === terminalKey(scope))).toHaveLength(1);
+  expect(localStorage.getItem(terminalKey(scope))).toBe(tenderTab);
+  cleanup();
+  await waitFor(() => expect(localStorage.getItem(terminalKey(scope))).toBeNull());
+});
 
 function expectNoCashReturn(locale: "en" | "ar") {
   const labels = dictionaries[locale];

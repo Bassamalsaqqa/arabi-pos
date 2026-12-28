@@ -39,12 +39,18 @@ export function otherTerminal(scope: string) {
   return !!owner && owner !== tenderTab;
 }
 
-export function pendingHold(scope: string): CreateHeldOrderInput | null {
+function readHold(scope: string) {
   const raw = localStorage.getItem(holdKey(scope));
   if (!raw) return null;
-  const input: CreateHeldOrderInput = JSON.parse(raw);
-  if (!input?.idempotencyKey || !input.items?.length || !input.paymentMethod || input.approvalToken) throw new Error("Invalid pending hold");
-  return input;
+  const { ticketId, ...input }: CreateHeldOrderInput & { ticketId?: string } = JSON.parse(raw);
+  if (!input.idempotencyKey || !input.items?.length || !input.paymentMethod || input.approvalToken
+    || (ticketId !== undefined && (typeof ticketId !== "string" || !ticketId))) throw new Error("Invalid pending hold");
+  return { input, ticketId };
+}
+
+export function pendingHold(scope: string): CreateHeldOrderInput | null {
+  // The basket ID belongs to this device, never to the server's retry payload.
+  return readHold(scope)?.input ?? null;
 }
 
 export function acceptedCommand(scope: string) {
@@ -66,10 +72,26 @@ export function ticketClosed(scope: string, id?: string) {
   return id.startsWith("legacy.") ? state === "closed" : state !== "open";
 }
 
-export const ticketIdentity = (draft: TicketDraft) => draft.ticketId ?? "legacy." + draft.commandId;
+type Basket = Pick<TicketDraft, "ticketId" | "commandId" | "previousCommandId">;
+export const ticketIdentity = (draft: Basket) => draft.ticketId ?? "legacy." + draft.commandId;
 
-export function closeTicket(scope: string, draft: TicketDraft | null) {
+// An old accepted payment can still name the unpaid command a duplicate
+// inherited. Retire that copy before replacing the evidence of this edit.
+// Its successor keeps the original checkout key for retries.
+function predecessor(draft: Basket) {
+  if (!draft.ticketId && draft.previousCommandId && draft.previousCommandId !== draft.commandId) {
+    return "legacy." + draft.previousCommandId;
+  }
+}
+
+function retirePredecessor(scope: string, draft: Basket) {
+  const id = predecessor(draft);
+  if (id) localStorage.setItem(openTicketKey(scope, id), "closed");
+}
+
+export function closeTicket(scope: string, draft: Basket | null) {
   if (!draft) return;
+  retirePredecessor(scope, draft);
   const id = ticketIdentity(draft);
   const key = openTicketKey(scope, id);
   if (id.startsWith("legacy.")) localStorage.setItem(key, "closed");
@@ -79,8 +101,9 @@ export function closeTicket(scope: string, draft: TicketDraft | null) {
 // Pending sales from older clients retain their original command-based key.
 export const saleId = (draft: TicketDraft) => ticketIdentity(draft).replace(/^legacy\./, "");
 
-export function sameTicket(a: TicketDraft, b: TicketDraft | null) {
-  return !!b && (a.commandId === b.commandId || ticketIdentity(a) === ticketIdentity(b));
+export function sameTicket(own: TicketDraft, accepted: TicketDraft | null) {
+  return !!accepted && (own.commandId === accepted.commandId || ticketIdentity(own) === ticketIdentity(accepted)
+    || ticketIdentity(own) === predecessor(accepted));
 }
 
 export function hasTender(draft: TicketDraft) {
@@ -105,16 +128,21 @@ export function completed(scope: string, commandId: string) {
 
 export function finishHold(scope: string, commandId: string) {
   const own = readDraft(sessionStorage.getItem(draftKey(scope)));
-  const owns = own?.commandId === commandId;
-  if (pendingHold(scope)?.idempotencyKey === commandId) {
+  const hold = readHold(scope);
+  let ticketId: string | undefined;
+  if (hold?.input.idempotencyKey === commandId) {
+    ticketId = hold.ticketId;
+    if (ticketId) closeTicket(scope, { commandId, ticketId });
     localStorage.setItem(recoveredHold(scope, commandId), "1");
     localStorage.setItem(completionKey(scope), "hold." + commandId);
     localStorage.removeItem(holdKey(scope));
   }
+  const owns = own && (ticketId ? ticketIdentity(own) === ticketId : own.commandId === commandId);
   if (owns && completed(scope, commandId)) {
-    closeTicket(scope, own);
+    if (!ticketId) closeTicket(scope, own);
     sessionStorage.removeItem(draftKey(scope));
   }
+  return ticketId;
 }
 
 const deviceKey = "pos.v2.device";
@@ -222,7 +250,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
     sessionStorage.removeItem(draftKey(scope));
     return;
   }
-  if (!opening && ticketClosed(scope, draft.ticketId)) throw new Error("Ticket already closed");
+  if (!opening && ticketClosed(scope, ticketIdentity(draft))) throw new Error("Ticket already closed");
   if (completed(scope, draft.commandId) || (draft.previousCommandId && completed(scope, draft.previousCommandId))) throw new Error("Checkout already completed");
   if (accepted && (protectedTender || sameTicket(draft, accepted)) && !owns) throw new Error("A recorded tender changed in another tab");
   const lines = draft.lines.map(({ product, ...line }) => ({
@@ -233,6 +261,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
     },
   }));
   const raw = JSON.stringify({ ...draft, lines });
+  if (owns) retirePredecessor(scope, accepted);
   if (opening && draft.ticketId) {
     deviceId();
     localStorage.setItem(openTicketKey(scope, draft.ticketId), "open");
@@ -321,7 +350,8 @@ export function startCheckout(scope: string, input: CreateOrderInput, ticketId?:
   }
   if (input.idempotencyKey && completed(scope, input.idempotencyKey)) throw new Error("Checkout already completed");
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
-  if ((ticketId && ticketId !== accepted?.ticketId) || ticketClosed(scope, accepted?.ticketId)) {
+  const identity = accepted?.ticketId ?? (input.idempotencyKey && "legacy." + input.idempotencyKey);
+  if ((ticketId && ticketId !== accepted?.ticketId) || ticketClosed(scope, identity)) {
     throw new Error("Ticket already closed");
   }
   if (accepted?.pendingRemoval !== undefined) throw new Error("Payment reversal needs review");
