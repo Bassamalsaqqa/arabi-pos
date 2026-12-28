@@ -8,9 +8,17 @@ Hostinger serves the POS, menu and API from [v2026.12.28.1](https://github.com/B
 
 Maintenance ran from 21:09:40 to 21:12:32 UTC (172 seconds). Both sites reopened with **57 migrations applied and none pending**. See [release and restore evidence](PRODUCTION_CHECKLIST.md#release-evidence--2026-12-28) and the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data).
 
-**Menu cache fix awaiting deployment.** A browser sometimes received cached crawler metadata for the same store. No cross-store content was observed. Both variants now vary by `User-Agent` and disallow shared caching. Browsers must revalidate. Previews use `no-store` and take the store slug only from the path.
+## Pending v2026.12.28.2
 
-The [HTTP check](../scripts/check-menu-cache.mjs) failed on the released rules and passed on local Apache with two synthetic stores in both request orders. Deploy only the menu root’s `.htaccess` and `social.php`. Recheck the same URLs without cache busters on the live CDN using a published test fixture.
+[Hosted CI on `d8ccff4`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52391630820/job/162057389002) passed 745 browser cases. Four receipt tests timed out before printing. The simulated legacy store used UTC while the API already had the next day in Hebron. **Today** excluded the sale. The [receipt tests](../e2e/receipt-legibility.spec.ts) now select **All dates** and keep the original timezone, print and layout assertions.
+
+Dashboard, receipt history and report defaults wait for store settings and follow the branch calendar across midnight and resume. Explicit dates stay selected. Opening debt dates, overdue bills and count defaults also follow the branch day. See the [calendar regressions](../src/test/business-day.test.tsx).
+
+On `e1d7426`, both production builds, lint, typecheck, 54 focused Vitest cases and 61 Node tests passed. Local Chromium passed 14 cases without retries, including all four Arabic and English 58 and 80 mm receipt cases while Hebron and UTC were on different dates. Eight additional bilingual probes passed without retries after setting UTC through the API. They covered delayed store settings, midnight and month rollover, report entries and opening debt dates on resume.
+
+A browser sometimes received cached crawler metadata for the same store. No cross-store content was observed. Both variants now vary by `User-Agent` and disallow shared caching. Browsers must revalidate. Previews use `no-store` and take the store slug only from the path. The [HTTP check](../scripts/check-menu-cache.mjs) failed on the released rules and passed on local Apache with two synthetic stores in both request orders.
+
+**Upgrading from .1** requires the POS frontend and the menu root’s `.htaccess` and `social.php`. Upload new POS assets before switching `index.html` and retain older assets for open tabs. Leave Laravel, both API entry points and the database unchanged. Follow the [Hostinger checks](HOSTINGER_DEPLOYMENT.md#public-acceptance), including the same menu URLs without cache busters on the live CDN using a published test fixture.
 
 ## Protect an interrupted shift
 
