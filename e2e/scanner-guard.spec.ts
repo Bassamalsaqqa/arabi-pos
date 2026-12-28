@@ -147,7 +147,7 @@ async function observeCashKeys(page: Page) {
     window.addEventListener("keydown", e => events.push({ time: e.timeStamp, code: e.code, cash: e.target === document.querySelector("#cash-received") }), true);
     Object.defineProperty(window, "scanIntervals", { value: (count: number) => {
       const burst = events.slice(-count);
-      return burst.map(({ time, code, cash }, i) => ({ cash, code, gap: i && time - burst[i - 1].time }));
+      return burst.map(({ time, code, cash }, i) => ({ cash, code, time, gap: i && time - burst[i - 1].time }));
     } });
   });
 }
@@ -227,13 +227,16 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
 async function numpad(page: Page, digits: string, suffix?: string, pause: number | readonly number[] = 0) {
   const keypad = await page.context().newCDPSession(page);
   try {
-    let due = performance.now();
     for (const [index, digit] of [...digits].entries()) {
-      // Schedule real keydowns from the first digit. Sleeping after keyup adds
-      // browser round trips to each gap and can push 70 ms past the idle timer.
+      // Anchor each gap to the preceding browser keydown. A slow first CDP
+      // dispatch must not shorten the next pause or shift the rest of the burst.
       if (pause && index) {
-        due += typeof pause === "number" ? (index === 1 ? pause : 35) : pause[index - 1];
-        await new Promise(resolve => setTimeout(resolve, Math.max(0, due - performance.now())));
+        const gap = typeof pause === "number" ? (index === 1 ? pause : 35) : pause[index - 1];
+        await page.evaluate(async interval => {
+          const [previous] = Reflect.get(window, "scanIntervals")(1);
+          const remaining = previous.time + interval - performance.now();
+          if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+        }, gap);
       }
       const key = { key: digit, code: "Numpad" + digit, isKeypad: true, windowsVirtualKeyCode: 96 + Number(digit) };
       await keypad.send("Input.dispatchKeyEvent", { ...key, type: "keyDown", text: digit });
