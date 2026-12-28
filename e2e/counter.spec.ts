@@ -50,7 +50,10 @@ async function expectTenderInView(page: Page) {
     const clipped = view && (box.top < view.offsetTop - 1 || box.bottom > view.offsetTop + view.height + 1);
     const tooSmall = node.matches("button,input") &&
       (box.width < 44 || box.height < (node.matches(".pos-action-primary") ? 48 : 44));
-    return clipped || tooSmall || !node.contains(hit) ? [node.outerHTML.slice(0, 120)] : [];
+    return clipped || tooSmall || !node.contains(hit) ? [{
+      node: node.outerHTML.slice(0, 120), hit: hit?.outerHTML.slice(0, 120), box: box.toJSON(), clipped, tooSmall,
+      viewport: view && { offsetTop: view.offsetTop, height: view.height },
+    }] : [];
   }));
   expect(problems).toEqual([]);
   expect(await page.locator(".till-ticket").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
