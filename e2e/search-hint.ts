@@ -14,8 +14,13 @@ export async function expectSearchHint(input: Locator, label: string) {
     context.font = hint.fontWeight + " " + hint.fontSize + " " + hint.fontFamily;
     // Leave a conservative allowance for Chromium’s native search clear button.
     const clear = field.type === "search" ? parseFloat(style.fontSize) * 1.1 : 0;
-    const available = field.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd) - clear;
+    // Some Chromium versions already exclude input padding from clientWidth.
+    // Start from the border box so each inset is deducted exactly once.
+    const available = field.getBoundingClientRect().width
+      - parseFloat(style.borderInlineStartWidth) - parseFloat(style.borderInlineEndWidth)
+      - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd) - clear;
     return { hint: field.placeholder, width: context.measureText(field.placeholder).width, available };
   });
   expect(metrics.width, metrics.hint).toBeLessThanOrEqual(metrics.available + 1);
+  return metrics;
 }
