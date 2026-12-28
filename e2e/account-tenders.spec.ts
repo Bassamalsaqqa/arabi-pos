@@ -191,6 +191,81 @@ test("a cashier can intentionally link a customer to cash after distinguishing i
 });
 
 for (const locale of ["ar", "en"] as const) {
+  for (const method of ["debt", "store_credit", "cash", "card"] as const) {
+    test("removal follows the saved method through reload and a failed save · " + method + " · " + locale, async ({ page, request }) => {
+      const ar = locale === "ar";
+      const { account, stats } = await ticket(request, page, method === "store_credit" ? 4 : 0, locale, true);
+      const before = await stats();
+      const customerBefore = await account();
+      const onAccount = method === "debt" || method === "store_credit";
+      if (onAccount) {
+        await choose(page, method);
+        await apply(page, "4", method);
+      } else {
+        await other(page).click();
+        await dialog(page).getByRole("button", { name: method === "cash" ? /^(Cash|نقداً)$/ : /^(Card|بطاقة)$/ }).click();
+        await page.locator("#split-amount").fill("4");
+        if (method === "card") await dialog(page).getByRole("checkbox").check();
+        await record(page).click();
+      }
+      await other(page).click();
+      const remove = ar ? "إزالة" : "Remove";
+      const part = dialog(page).getByRole("button", { name: new RegExp("^" + remove + " .*4\\.00") });
+      const warning = page.getByRole("alertdialog");
+      const guidance = {
+        debt: ar ? ["ما بيتغيّر دَين الزبون", "تخلّي المبلغ عالحساب", "ما انضاف المبلغ لدَين الزبون"]
+          : ["The customer’s debt won’t change", "Keep this amount on account", "hasn’t been added to the customer’s debt"],
+        store_credit: ar ? ["ما بيتغيّر رصيد الزبون", "تستخدم رصيد المتجر", "ما انخصم المبلغ من رصيد الزبون"]
+          : ["The customer’s store credit won’t change", "Keep using store credit", "hasn’t been deducted from the customer’s store credit"],
+        cash: ar ? ["أعد هذا المبلغ نقدًا", "لا تُعد المبلغ مرة ثانية", "لا تُعد النقد مرة ثانية"]
+          : ["Return this cash", "Do not return it twice", "Do not return the cash again"],
+        card: ar ? ["ألغِ عملية البطاقة", "لا تُكرّر الإلغاء", "لا تُكرّر إلغاء عملية البطاقة"]
+          : ["Reverse the card payment", "Do not repeat a reversal", "Do not reverse it again"],
+      }[method];
+      const check = async (index: number) => {
+        await expect(warning).toContainText("4.00");
+        await expect(warning).toContainText(guidance[index]);
+        if (onAccount) {
+          await expect(warning).not.toContainText(/cash|terminal|revers|return|refund|payment|نقد|بطاقة|أعد المبلغ|أُعيد|إلغاء العملية|الدفعة/i);
+          await capture(page, "remove-" + method + "-" + ["initial", "interrupted", "retry"][index] + "-" + locale);
+        }
+      };
+      await part.click();
+      await check(0);
+      await page.reload();
+      await page.getByTestId("show-ticket").click();
+      await expect(page.locator(".pos-action-primary")).toBeDisabled();
+      await page.getByRole("button", { name: onAccount ? /Review removal|راجع إزالة المبلغ/ : /Review this payment|راجع الدفعة/ }).click();
+      await check(1);
+      await warning.getByRole("button", { name: onAccount ? /Keep on ticket|خلّيه عالفاتورة/ : /Payment still valid|الدفعة ما زالت صحيحة/ }).click();
+      await part.click();
+      await expect(warning).toContainText(guidance[0]);
+      await page.evaluate(() => {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+          if (key.endsWith(".draft")) {
+            Storage.prototype.setItem = write;
+            throw new DOMException("Storage full", "QuotaExceededError");
+          }
+          return write.call(this, key, value);
+        };
+      });
+      await warning.getByRole("button", { name: remove, exact: true }).click();
+      await check(2);
+      await expect(warning.getByRole("button")).toHaveCount(1);
+      await warning.getByRole("button", { name: ar ? "إعادة الحفظ" : "Retry saving" }).click();
+      await expect(warning).toHaveCount(0);
+      await expect(part).toHaveCount(0);
+      await page.reload();
+      await page.getByTestId("show-ticket").click();
+      await expect(page.locator(".till-amounts")).toContainText("10.00");
+      await expect(other(page)).toBeEnabled();
+      expect(await stats()).toMatchObject({ orders: before.orders, expectedCash: before.expectedCash });
+      expect(await account()).toMatchObject({ customer: customerBefore.customer, movements: customerBefore.movements,
+        storeCreditMovements: customerBefore.storeCreditMovements });
+    });
+  }
+
   test("on-account amount needs a verified customer and takes no cash · " + locale, async ({ page, request }) => {
     const ar = locale === "ar";
     const { first, stats, account } = await ticket(request, page, 0, locale, true);

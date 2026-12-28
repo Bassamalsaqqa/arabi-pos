@@ -136,6 +136,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const canSaveQuantity = quantity && !locked && !tooMuch && (preview == null || Number.isFinite(preview));
   const outstanding = cashRemaining(cart.remainingDue, cart.cashReceived);
   const hasCash = cart.enabled.includes("cash");
+  const removing = cart.pendingRemoval === undefined ? undefined : cart.payments[cart.pendingRemoval]?.method;
   const { disabledMethod, action: cashAction } = cashReturn;
   const retryHandback = cashReturn.retryRead ?? (cashReturn.probeFailed ? cashReturn.retryProbe : undefined);
   const unsavedCash = cart.failedCash?.kind === "entry" ? cart.failedCash.cashText : undefined;
@@ -297,7 +298,9 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             <CirclePause />{t("pos.holdCart")}
           </button>
           <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.unconfirmedCash || cart.paidCash || !!cart.priorCashText || cashReturn.blocked || (!cart.locked && (!acceptTender || !cart.enabled.length))}
-            onClick={() => setDialog("payment")}><Wallet />{t(cart.pendingRemoval === undefined ? "pos.otherMethods" : "pos.reviewPart")}{!!cart.payments.length && <bdi>({cart.payments.length})</bdi>}</button>
+            onClick={() => setDialog("payment")}><Wallet />
+            {t(!removing ? "pos.otherMethods" : removing === "debt" || removing === "store_credit" ? "pos.reviewAmount" : "pos.reviewPart")}
+            {!!cart.payments.length && <bdi className="whitespace-nowrap">({cart.payments.length})</bdi>}</button>
           <button type="button" className="pos-action-secondary" disabled={!canClear} onClick={() => setDialog("clear")}>
             <Trash2 />{t(claimEnded ? "pos.claim.clear" : cart.heldLabel ? "pos.returnHeld" : "pos.clearCart")}
           </button>

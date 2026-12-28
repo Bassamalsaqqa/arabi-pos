@@ -21,6 +21,32 @@ async function billing(request: APIRequestContext, tenant: string) {
 }
 
 for (const locale of ["ar", "en"] as const) {
+  test("a pause during on-account removal keeps a ticket for review without reporting cash · " + locale, async ({ page, request }) => {
+    const { session, post, stats } = await prepare(request, page);
+    await post("/customers", { name: "Aya", phone: "0590000111", creditLimit: 4, paymentTermsDays: 14 });
+    const change = await billing(request, session.tenant.id);
+    const other = page.getByRole("button", { name: "Other methods" });
+    const dialog = page.getByRole("dialog");
+    await other.click();
+    await dialog.getByRole("button", { name: "On account", exact: true }).click();
+    await dialog.getByRole("button", { name: /0590000111/ }).click();
+    await dialog.getByRole("button", { name: "Add to account" }).click();
+    await expect(dialog).toHaveCount(0);
+    await other.click();
+    await dialog.getByRole("button", { name: /^Remove / }).click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    await change("pause");
+    await visit(page, session.token, "/pos", locale);
+    const review = page.getByRole("status").filter({ hasText: "3.00" });
+    await expect(review).toContainText(locale === "ar" ? "مراجعة الفاتورة" : "Review ticket");
+    await expect(review).not.toContainText(/received money|returned|مبلغ مستلم|لردّ المبلغ/);
+    await change("resume");
+    await page.reload();
+    await expect(page.getByRole("button", { name: /Review removal|راجع إزالة المبلغ/ })).toBeEnabled();
+    await expect(page.locator(".pos-action-primary")).toBeDisabled();
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+
   test("subscription warning, pause and renewal retain receipt history and close actions · " + locale, async ({ page, request }) => {
     const { session, stats } = await prepare(request, page);
     const change = await billing(request, session.tenant.id);

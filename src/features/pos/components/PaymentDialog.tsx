@@ -42,7 +42,8 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRe
   const [draft, setDraft] = useState(cart.remainingDue.toFixed(2));
   const remove = cart.pendingRemoval;
   const removing = remove !== undefined ? cart.payments[remove] : undefined;
-  const [interrupted] = useState(remove !== undefined);
+  const removingAccount = removing?.method === "debt" || removing?.method === "store_credit";
+  const [interrupted, setInterrupted] = useState(remove !== undefined);
   const [retryRemoval, setRetryRemoval] = useState(false);
   const [failed, setFailed] = useState<false | "storage" | "payment">(false);
   const [access, setAccess] = useState<boolean>();
@@ -88,6 +89,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRe
     }
     if (reversed) setSelectedId(undefined);
     if (reversed) setDraft(((cents(cart.remainingDue) + cents(removing.amount)) / 100).toFixed(2));
+    setInterrupted(false);
     setRetryRemoval(false);
     setFailed(false);
     setTerminal(unconfirmed);
@@ -177,18 +179,20 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRe
         <AlertDialog open={!!removing && exclusive}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>{t("pos.discardPart")}</AlertDialogTitle>
+              <AlertDialogTitle>{t(removingAccount ? "pos.discardAccount" : "pos.discardPart")}</AlertDialogTitle>
               <AlertDialogDescription className="break-words">
-                {removing && <bdi className="mb-2 block font-semibold text-foreground">
-                  {t(`receipt.method.${removing.method}`)} · {money(removing.amount)} {removing.terminalReference}
-                </bdi>}
-                {retryRemoval ? <span className="text-destructive" role="alert">{t("pos.removeRetry")}</span>
-                  : t(interrupted ? "pos.removeCheck" : "pos.discardWarning")}
+                {removing && <>
+                  <bdi className="mb-2 block font-semibold text-foreground">
+                    {t(`receipt.method.${removing.method}`)} · {money(removing.amount)} {removing.terminalReference}
+                  </bdi>
+                  {retryRemoval ? <span className="text-destructive" role="alert">{t(`pos.removeRetry.${removing.method}`)}</span>
+                    : t(interrupted ? `pos.removeCheck.${removing.method}` : `pos.discardWarning.${removing.method}`)}
+                </>}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               {!retryRemoval && <AlertDialogCancel onClick={() => endRemoval(false)}>
-                {t(interrupted ? "pos.removeKeep" : "common.cancel")}
+                {t(!interrupted ? "common.cancel" : removingAccount ? "pos.keepAmount" : "pos.removeKeep")}
               </AlertDialogCancel>}
               <AlertDialogAction onClick={() => endRemoval(true)}>{t(retryRemoval ? "pos.retrySave" : "pos.split.remove")}</AlertDialogAction>
             </AlertDialogFooter>

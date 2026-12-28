@@ -388,22 +388,25 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   });
 
   if (restricted) {
-    const moneyReceived = cart.paidCash || cart.locked;
+    const hasTender = cart.paidCash || cart.locked;
+    const accountOnly = !cart.paidCash && !cart.priorCashText && cart.payments.length > 0
+      && cart.payments.every(p => p.method === "debt" || p.method === "store_credit");
+    const reviewLabel = t(accountOnly ? "pos.reviewTicket" : "access.reviewTender");
     return <section className="mx-auto flex max-w-xl flex-col gap-5 p-5 pt-8 sm:pt-16">
       <PauseCircle className="size-9 text-muted-foreground" aria-hidden />
       <h1 className="text-2xl font-bold">{t("access.paused")}</h1>
       <p className="leading-relaxed">{t("access.stopped")}</p>
-      {moneyReceived && !checkout.pending && <div role="status" className="space-y-2 border-s-2 border-primary ps-4">
-        <strong>{t("access.reviewTender")} · <bdi>{money(cart.total)}</bdi></strong>
-        <p>{t("access.contact")}</p>
+      {hasTender && !checkout.pending && <div role="status" className="space-y-2 border-s-2 border-primary ps-4">
+        <strong>{reviewLabel} · <bdi>{money(cart.total)}</bdi></strong>
+        <p>{t(accountOnly ? "access.reviewAccount" : "access.contact")}</p>
         {cart.canComplete && !cashReturn.blocked && !needsRegister && <Button variant="outline" disabled={checkout.busy || !claims.valid || cart.otherPayment}
-          onClick={() => { if (cashReturn.canProceed()) checkout.submit(cart.snapshot); }}>{t("access.reviewTender")}</Button>}
+          onClick={() => { if (cashReturn.canProceed()) checkout.submit(cart.snapshot); }}>{reviewLabel}</Button>}
       </div>}
-      {!moneyReceived && !!cart.lines.length && <p className="text-muted-foreground">{t("access.unpaid")}</p>}
+      {!hasTender && !!cart.lines.length && <p className="text-muted-foreground">{t("access.unpaid")}</p>}
       <div className="grid gap-2">
         <Button asChild size="lg" className="h-auto min-h-12 whitespace-normal"><Link to="/cash-sessions"><Wallet />{t("access.records")}</Link></Button>
         <Button asChild variant="outline" size="lg"><Link to="/orders" data-testid="paused-receipts"><ReceiptText />{t("nav.receipts")}</Link></Button>
-        {cart.snapshot.heldOrderId && !moneyReceived && <Button variant="outline" disabled={claims.pending || (!claims.valid && !claims.ended)}
+        {cart.snapshot.heldOrderId && !hasTender && <Button variant="outline" disabled={claims.pending || (!claims.valid && !claims.ended)}
           className="h-auto min-h-11 whitespace-normal" onClick={claims.clear}>{t("access.release")}</Button>}
         {!!heldCount.data && <Button variant="outline" onClick={() => claims.setOpen(true)}>{t("pos.heldCarts")} · {heldCount.data}</Button>}
         {hold.unresolved && <Button variant="outline" disabled={hold.isPending} onClick={() => hold.submit()}>{t("pos.pendingHold")} · {t("common.retry")}</Button>}
