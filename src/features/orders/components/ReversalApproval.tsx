@@ -50,12 +50,13 @@ async function unchanged(command: Reversal, order: Order) {
       part.method === order.payments[i].method && part.amount === order.payments[i].amount);
 }
 
-export function ReversalApproval({ command, order, direct, onReserve, reservationKey, released, busy, error, invalidGrant, retry, onClose, onChanged, onSubmit, onCheckpoint }: {
+export function ReversalApproval({ command, order, direct, onReserve, currentSession, reservationKey, released, busy, error, invalidGrant, retry, onClose, onChanged, onSubmit, onCheckpoint }: {
   command: Reversal;
   order: Order;
   busy: boolean;
   error: string;
   invalidGrant?: string;
+  currentSession: () => boolean;
   reservationKey: string;
   released: boolean;
   direct?: CardReturnClaim;
@@ -72,11 +73,14 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const check = useMutation({
     networkMode: "always", gcTime: 0,
     mutationFn: async (approved: ApprovalGrant) => {
-      if (network.status === "offline") await network.retry();
       try {
-        if (!await unchanged(command, order)) return null;
+        if (network.status === "offline") await network.retry();
+        if (!currentSession()) return null;
+        const valid = await unchanged(command, order);
+        if (!currentSession() || !valid) return null;
         return await onReserve(approved.token);
       } catch (cause) {
+        if (!currentSession()) return null;
         if (cause instanceof ApiError && cause.fields?.restock) throw cause;
         if (cause instanceof ApiError && [403, 404, 409, 422].includes(cause.status)) return null;
         throw cause;
@@ -91,7 +95,7 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const claim = direct ?? check.data;
   const expiredGrant = !!grant && (expired || grant.token === invalidGrant);
   const guard = useCardReturnGuard(claim, command, reservationKey, grant?.token,
-    released || checkpointFailed || busy || renew || expiredGrant);
+    released || checkpointFailed || busy || renew || expiredGrant, currentSession);
   const destinations = claim ? returnDestinations(claim) : null;
   const proof = claim ? evidence(claim, terminals) : undefined;
   const updateTerminal = (index: number, value: TerminalState) => {
@@ -128,6 +132,7 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const verify = (approved: ApprovalGrant) => check.mutate(approved);
   if (!direct && (!grant || renew)) return <ManagerApprovalDialog action={command.action} operation={operation} summary={summary}
     onClose={() => renew ? setRenew(false) : onClose()} onApproved={approved => {
+      if (!currentSession()) return;
       setGrant(approved);
       setRenew(false);
       setExpired(false);
@@ -145,6 +150,7 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const started = terminals.some(part => part?.terminalConfirmed || part?.terminalReference);
   const close = () => changed ? onChanged() : onClose(!!claim);
   const save = () => {
+    if (!currentSession()) return;
     if (card && (!proof?.terminalConfirmed || !guard.canProceed())) return;
     if (retry && !card) retry();
     else submit(grant);
@@ -190,8 +196,9 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
       <DialogFooter>
         <Button variant="outline" onClick={close} disabled={busy || check.isPending}>{t(changed ? "approval.viewReceipts" : "common.cancel")}</Button>
         {changed || checking || checkpointFailed || busy ? null : needsApproval
-          ? <Button onClick={() => setRenew(true)}>{t("approval.request")}</Button>
+          ? <Button onClick={() => { if (currentSession()) setRenew(true); }}>{t("approval.request")}</Button>
           : failed ? <Button onClick={async () => {
+            if (!currentSession()) return;
             if (claim) {
               if (network.status === "offline") await network.retry();
               else guard.retry();

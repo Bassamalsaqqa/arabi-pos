@@ -23,7 +23,10 @@ import { orders, products, stockMovements } from "@/services/api/mockData";
 import type { InventoryTransfer, Order, Product, PurchaseOrder, RefundQuote, StockCount } from "@/types";
 
 vi.mock("@/app/StoreProvider", () => ({ useCurrency: () => "ILS", useStore: () => ({}) }));
-vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ selectedStore: { id: "s" } }) }));
+vi.mock("@/app/AuthProvider", () => {
+  const requireSessionCheck = vi.fn();
+  return { useAuth: () => ({ selectedStore: { id: "s" }, requireSessionCheck }) };
+});
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
 vi.mock("@/services/api", () => ({ api: {
   orders: { refundedByItem: vi.fn(async () => ({})), quoteRefund: vi.fn() },
@@ -42,7 +45,7 @@ const mount = (children: React.ReactNode, client = new QueryClient()) => render(
   <QueryClientProvider client={client}><I18nProvider>{children}</I18nProvider></QueryClientProvider>);
 function mountApproval(order: Order, input: CreateRefundInput, quote: RefundQuote) {
   mount(<ReversalApproval command={{ action: "pos.refund", input, quote }} order={order} busy={false}
-    error="" reservationKey="return" released={false} onReserve={vi.fn()} onClose={vi.fn()} onChanged={vi.fn()}
+    error="" currentSession={() => true} reservationKey="return" released={false} onReserve={vi.fn()} onClose={vi.fn()} onChanged={vi.fn()}
     onCheckpoint={vi.fn()} onSubmit={vi.fn()} />);
 }
 const fill = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
