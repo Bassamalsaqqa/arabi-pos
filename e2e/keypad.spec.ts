@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page } from "@playwright/test";
 import { base } from "./shop";
 import { prepare } from "./till";
 
@@ -34,7 +34,7 @@ test.describe("touch tender", () => {
   test.use({ hasTouch: true, isMobile: true });
 
   const screens = [
-    [320, 568, 125], [568, 320, 100], [640, 360, 100],
+    [320, 568, 125], [360, 390, 125], [568, 320, 100], [640, 360, 100],
     [740, 360, 125], [800, 600, 100], [1024, 600, 125],
   ];
   const variants = [["ar", "no-preference"], ["en", "no-preference"], ["ar", "reduce"], ["en", "reduce"]] as const;
@@ -162,3 +162,91 @@ test("desktop keypad keeps keyboard focus and blocks F8 until dismissed", async 
   await expect(page.locator("[data-receipt]")).toContainText("7.00");
   expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
 });
+
+for (const [profile, chromium, webkit] of [
+  ["desktop", "Desktop Chrome", "Desktop Safari"],
+  ["phone", "Pixel 5", "iPhone 13"],
+  ["tablet", "Galaxy Tab S4", "iPad Mini"],
+] as const) {
+  test(`touch rotation on ${profile} keeps one ticket across Arabic, English and Arabic`, async ({ browser, browserName, request, baseURL }) => {
+    const device = devices[browserName === "webkit" ? webkit : chromium];
+    const context = await browser.newContext({ ...device, baseURL, hasTouch: true, isMobile: profile !== "desktop", reducedMotion: "reduce" });
+    try {
+      const page = await context.newPage();
+      const { stats, product } = await prepare(request, page);
+      expect(await page.evaluate(() => navigator.maxTouchPoints)).toBeGreaterThan(0);
+      const ticket = () => page.evaluate(() => {
+        for (const store of [sessionStorage, localStorage]) {
+          const key = Object.keys(store).find(k => /\.counter\.(draft|accepted)$/.test(k));
+          if (key) return JSON.parse(store.getItem(key)!).ticketId;
+        }
+      });
+      const original = await ticket();
+      expect(original).toBeTruthy();
+      const navigation = page.getByRole("button", { name: "More", exact: true });
+      const mobileMenu = await navigation.isVisible();
+      if (mobileMenu) await tap(page, navigation);
+      for (const [label, dir] of [["العربية", "rtl"], ["English", "ltr"], ["العربية", "rtl"]]) {
+        await tap(page, page.getByRole("button", { name: label, exact: true }));
+        await expect(page.locator("html")).toHaveAttribute("dir", dir);
+        expect(await ticket()).toBe(original);
+      }
+      if (mobileMenu) {
+        await tap(page, page.getByRole("dialog").getByRole("button", { name: "إغلاق", exact: true }));
+        await expect(page.getByRole("dialog")).toBeHidden();
+      }
+
+      const portrait = profile === "phone" ? { width: 360, height: 390 } : { width: 768, height: 1024 };
+      const landscape = profile === "phone" ? { width: 568, height: 320 } : { width: 1024, height: 600 };
+      await page.setViewportSize(portrait);
+      await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+      const show = profile === "phone" ? "show-pay" : "show-ticket";
+      await tap(page, page.getByTestId(show));
+      const cash = page.locator("#cash-received");
+      await tap(page, cash);
+      await expect(cash).toBeFocused();
+      const open = page.getByRole("button", { name: "فتح لوحة الأرقام", exact: true });
+      await tap(page, open);
+      const dialog = page.getByRole("dialog", { name: "لوحة الأرقام" });
+      await checkKeys(dialog);
+      const output = dialog.locator("output");
+      const points = await dialog.evaluate(el => ["1", "0"].map(label => {
+        const key = el.querySelector(`button[aria-label="${label}"]`)!;
+        const box = key.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }));
+      for (const { x, y } of points) await page.touchscreen.tap(x, y);
+      await expect(output).toHaveText("10");
+      await page.setViewportSize(landscape);
+      await checkKeys(dialog);
+      await expect(output).toHaveText("10");
+      await tap(page, dialog.locator("[data-popup-close]"));
+      await expect(dialog).toBeHidden();
+      await expect(cash).toHaveValue("10");
+      expect(await ticket()).toBe(original);
+      expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+
+      await page.reload();
+      if (profile === "phone") await tap(page, page.getByTestId("show-pay"));
+      await expect(cash).toHaveValue("10");
+      expect(await ticket()).toBe(original);
+      await tap(page, open);
+      await checkKeys(dialog);
+      await expect(output).toHaveText("10");
+      await tap(page, dialog.getByRole("button", { name: "تم", exact: true }));
+      await expect(dialog).toBeHidden();
+      await expect(page.getByTestId("change-due")).toContainText("7.00");
+      expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+      const posted = page.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
+      await tap(page, page.locator(".pos-action-primary"));
+      expect((await (await posted).json()).data).toMatchObject({
+        items: [{ productId: product.id, quantity: 1 }], total: 3,
+        payments: [{ method: "cash", amount: 3, tenderedAmount: 10, changeAmount: 7 }],
+      });
+      await expect(page.locator("[data-receipt]")).toContainText("7.00");
+      expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3, totalSales: 3 });
+    } finally {
+      await context.close();
+    }
+  });
+}

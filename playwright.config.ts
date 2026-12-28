@@ -14,7 +14,6 @@ export default defineConfig({
   reporter: process.env.CI ? "github" : "list",
   use: {
     baseURL: "http://127.0.0.1:4173",
-    launchOptions: { chromiumSandbox: true },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: process.env.E2E_VIDEO === "1" ? "retain-on-failure" : "off",
@@ -22,7 +21,11 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"], channel: process.env.CI ? undefined : "chrome" },
+      use: {
+        ...devices["Desktop Chrome"],
+        channel: process.env.CI ? undefined : "chrome",
+        launchOptions: { chromiumSandbox: true },
+      },
     },
     ...(process.env.E2E_WEBKIT === "1" ? [{
       name: "webkit",
