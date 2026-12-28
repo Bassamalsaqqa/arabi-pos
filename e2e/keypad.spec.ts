@@ -130,7 +130,19 @@ test.describe("touch tender", () => {
         if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
           path: process.env.POS_EVIDENCE_DIR + `/correction-${browserName}-${locale}-${width}.png`,
         });
-        await none.evaluate(button => {
+        if (browserName === "chromium" && width === 360) {
+          const panel = (await page.locator(".till-ticket").boundingBox())!;
+          const point = (fraction: number) => [{ x: panel.x + panel.width / 2, y: panel.y + panel.height * fraction }];
+          const touch = await page.context().newCDPSession(page);
+          try {
+            await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0.85) });
+            for (const position of [0.75, 0.65, 0.55, 0.45]) {
+              await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(position) });
+            }
+            await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          } finally { await touch.detach(); }
+          await expect.poll(() => page.locator(".till-ticket").evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+        } else await none.evaluate(button => {
           const panel = button.closest(".till-ticket")!;
           const box = button.getBoundingClientRect();
           const top = panel.getBoundingClientRect().top + panel.clientTop;
