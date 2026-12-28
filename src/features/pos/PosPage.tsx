@@ -175,11 +175,12 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const reconcileClaim = needsRegister && claims.ended && !!cart.snapshot.heldOrderId;
   const busy = restricted || (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
   const discountIssue = invalidDiscount(cart.lines, cart.orderDiscount);
-  const refreshingHold = !!cart.snapshot.heldOrderId && productQuery.isFetching;
-  const groupStatus = modifiers.isFetching || modifiers.isPending ? "loading" : modifiers.isError ? "error" : undefined;
+  const groupStatus = modifiers.fetchStatus !== "idle" || modifiers.isPending ? "loading" : modifiers.isError ? "error" : undefined;
   const waitingForOptions = !!groupStatus
     && cart.lines.some(line => catalog.byId.get(line.product.id)?.modifierGroupIds.length);
-  const changes = cart.lines.flatMap<TicketChange>(line => {
+  // Missing or refreshing catalogue data cannot establish that a saved item is unavailable.
+  const catalogVerified = productQuery.isSuccess && productQuery.fetchStatus === "idle" && !waitingForOptions;
+  const changes = !catalogVerified ? [] : cart.lines.flatMap<TicketChange>(line => {
     const product = catalog.byId.get(line.product.id);
     const staleScan = line.scannedCodes?.some(code => {
       const matches = catalog.codes.get(code);
@@ -188,7 +189,6 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     const rescan = !!staleScan || (!!line.product.unit && line.product.unit !== product?.unit);
     const problem = rescan ? "unavailable" : reviewLine(line, product, cart.lines);
     if (!product) return [{ line, next: line, unavailable: true, rescan }];
-    if (product.modifierGroupIds.length && waitingForOptions) return [];
     const updated = reviewModifiers(line, product, modifiers.data ?? []);
     const next = { ...line, product, modifiers: updated ?? line.modifiers };
     return problem || !updated || updated.some((m, i) => m.priceDelta !== line.modifiers[i].priceDelta)
@@ -197,13 +197,14 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         available: !rescan && product.active && product.trackStock ? (product.soldOut ? 0 : product.stockQty ?? undefined) : undefined }] : [];
   });
   const needsCorrection = !!discountIssue || changes.length > 0 || checkout.reviewPrice;
-  const reviewRequired = !productQuery.isSuccess || refreshingHold || waitingForOptions || needsCorrection;
+  const waitingForVerification = !catalogVerified || claims.current.fetchStatus !== "idle" || (!claims.valid && !claims.ended);
+  const reviewRequired = waitingForVerification || needsCorrection;
   // Stock can change while a sale is still awaiting confirmation, including after a reload.
   const cashAction = !cart.paidCash ? "normal"
-    : busy || scans > 0 || cart.otherPayment || cart.storageFailed ? "wait"
+    : busy || scans > 0 || cart.otherPayment || cart.storageFailed || waitingForVerification ? "wait"
     : needsCorrection ? "return" : "normal";
   const canEditOptions = !busy && !cart.otherPayment && claims.valid && !cart.locked && !cart.paidCash && scans === 0
-    && productQuery.isSuccess && !refreshingHold && !waitingForOptions;
+    && catalogVerified;
   const blocked = busy || cart.otherPayment || !claims.valid || scans > 0 || reviewRequired
     || cart.sessionChanged || cart.storageFailed || network.status === "offline";
   const canComplete = cart.canComplete && !blocked;
@@ -406,9 +407,9 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           ? discountIssue.discount.value + "%" : money(discountIssue.discount.value)}</bdi>
         {" · "}{t(cart.paidCash ? "pos.returnBeforeEdit" : cart.locked ? "pos.checkBeforeEdit" : "pos.correctDiscount")}
       </p>}
-      {(refreshingHold || (waitingForOptions && modifiers.isFetching)) &&
+      {((productQuery.isRefetching && cart.lines.length > 0) || (waitingForOptions && modifiers.isFetching)) &&
         <p role="status" className="p-2 text-center text-sm">{t("common.loading")}</p>}
-      {cashAction !== "wait" && productQuery.isSuccess && !refreshingHold && !waitingForOptions && (changes.length > 0 || checkout.reviewPrice) &&
+      {cashAction !== "wait" && catalogVerified && (changes.length > 0 || checkout.reviewPrice) &&
         <TicketChanges cart={cart} changes={changes} onChoose={!canEditOptions ? undefined : change => {
           setEditing(change);
           setModifierProduct(change.next.product);

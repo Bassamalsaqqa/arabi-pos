@@ -8,7 +8,8 @@ import { TopBarSlotProvider } from "@/app/TopBarSlot";
 import PosPage from "@/features/pos/PosPage";
 import * as i18n from "@/i18n/I18nProvider";
 import { dictionaries } from "@/i18n/dictionaries";
-import { acceptedKey, readDraft, ticketScope } from "@/services/ticketStorage";
+import { api } from "@/services/api";
+import { acceptedKey, readDraft, saveDraft, ticketScope } from "@/services/ticketStorage";
 import type { Product } from "@/types";
 import * as catalog from "@/utils/catalog";
 
@@ -24,7 +25,8 @@ vi.mock("@/services/api", () => ({ api: {
   categories: { list: async () => [] },
   cashSessions: { current: async () => ({ id: "shift" }) },
   staffAccess: { listRegisters: async () => [] },
-  heldOrders: { count: async () => 0 },
+  heldOrders: { count: async () => 0, getById: vi.fn() },
+  modifiers: { list: async () => [] },
 } }));
 vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({
   user: { id: "owner", role: "owner" }, selectedStore: { id: "shop" }, abilities: ["*"], restricted: false,
@@ -44,12 +46,90 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-it("renders only new or changed Arabic tiles and keeps all 192 idle during cash entry", async () => {
+function openTill(locale: "en" | "ar", cached?: Product[]) {
   vi.stubGlobal("React", React);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
-  localStorage.setItem("pos.locale", "ar");
+  localStorage.setItem("pos.locale", locale);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  const saved = () => readDraft(localStorage.getItem(acceptedKey(ticketScope("shop", "owner"))));
+  if (cached) client.setQueryData(["products", "pos", "shop"], cached);
+  const { container } = render(<MemoryRouter><QueryClientProvider client={client}><i18n.I18nProvider>
+    <TopBarSlotProvider><PosPage /></TopBarSlotProvider>
+  </i18n.I18nProvider></QueryClientProvider></MemoryRouter>);
+
+  return { container, client };
+}
+
+const scope = ticketScope("shop", "owner");
+function restoreCash(held = false) {
+  saveDraft(scope, {
+    commandId: "sale", cashSessionId: "shift", paymentMethod: "cash", payments: [],
+    cashText: "10.00", cashReceived: 0, changeDue: 0,
+    lines: [{ key: "line", product: products[0], quantity: 1, modifiers: [] }],
+    ...(held && { heldOrderId: "hold", heldClaimId: "claim", heldClaimKey: "key" }),
+  });
+}
+
+async function expectNeutralCash(container: HTMLElement, locale: "en" | "ar") {
+  // The initial drawer/register checks also hide cash actions. Wait until those have settled.
+  await waitFor(() => expect(container.querySelector(".pos-canvas")).toHaveAttribute("data-scan-ready", "true"));
+  const labels = dictionaries[locale];
+  const amounts = container.querySelector(".till-amounts");
+  expect(amounts).toHaveTextContent(labels["pos.cashTender"]);
+  expect(amounts).toHaveTextContent("10.00");
+  expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
+  expect(screen.queryByText(labels["pos.clearTender"])).toBeNull();
+  expect(screen.queryByText(labels["pos.returnBeforeEdit"])).toBeNull();
+  expect(screen.queryByTestId("change-due")).toBeNull();
+  expect(screen.getByLabelText(labels["pos.cashTender"])).toBeDisabled();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expect(readDraft(localStorage.getItem(acceptedKey(scope)))?.cashText).toBe("10.00");
+}
+
+it.each(["products", "cached products", "options", "held claim"])(
+  "keeps counted cash neutral on reload until the till verifies %s", async dependency => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const held = dependency === "held claim";
+    restoreCash(held);
+    const product = dependency === "options" ? { ...products[0], modifierGroupIds: ["extras"] } : products[0];
+    vi.spyOn(api.products, "list").mockImplementation(async () => {
+      if (dependency === "products" || dependency === "cached products") await gate;
+      return [product];
+    });
+    vi.spyOn(api.modifiers, "list").mockImplementation(async () => {
+      await gate;
+      return [{ id: "extras", storeId: "shop", name: "Extras", required: false, selectionType: "multiple", options: [] }];
+    });
+    if (held) vi.mocked(api.heldOrders.getById, { partial: true }).mockImplementationOnce(async () => {
+      await gate;
+      return { claim: { id: "claim", operator: "owner", claimedAt: "2026-12-28" } };
+    });
+    const cached = dependency === "cached products" ? [{ ...product, stockQty: 0 }] : undefined;
+    const { container } = openTill("en", cached);
+    await expectNeutralCash(container, "en");
+    release();
+    expect(await screen.findByTestId("change-due")).toHaveTextContent("3.00");
+    expect(container.querySelector(".pos-action-primary")).toBeEnabled();
+  },
+);
+
+it("keeps cash neutral after a catalogue error and returns the full tender only after retry confirms sold-out stock", async () => {
+  restoreCash();
+  vi.spyOn(api.products, "list").mockRejectedValueOnce(new Error("Unavailable"))
+    .mockResolvedValueOnce([{ ...products[0], stockQty: 0 }]);
+  const { container } = openTill("ar");
+  const retry = await screen.findByText(dictionaries.ar["common.retry"]);
+  await expectNeutralCash(container, "ar");
+  fireEvent.click(retry);
+  expect(await screen.findByText(dictionaries.ar["pos.returnFullCash"])).toBeVisible();
+  expect(container.querySelector(".till-amounts")).toHaveTextContent("10.00");
+  expect(screen.getByText(dictionaries.ar["pos.clearTender"])).toBeEnabled();
+  expect(screen.queryByTestId("change-due")).toBeNull();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+});
+
+it("renders only new or changed Arabic tiles and keeps all 192 idle during cash entry", async () => {
+  const saved = () => readDraft(localStorage.getItem(acceptedKey(scope)));
   const tiles = vi.spyOn(catalog, "catalogImage"); // Once per tile, including tiles without images.
   const money = vi.spyOn(i18n, "formatMoney");
   const tilePrices = (price = 1234) => money.mock.calls.filter(([amount]) => amount === price).length;
@@ -57,10 +137,7 @@ it("renders only new or changed Arabic tiles and keeps all 192 idle during cash 
     tiles.mockClear();
     money.mockClear();
   };
-  const { container } = render(<MemoryRouter><QueryClientProvider client={client}><i18n.I18nProvider>
-    <TopBarSlotProvider><PosPage /></TopBarSlotProvider>
-  </i18n.I18nProvider></QueryClientProvider></MemoryRouter>);
-
+  const { container, client } = openTill("ar");
   const grid = container.querySelector<HTMLElement>(".till-grid")!;
   const search = screen.getByLabelText(dictionaries.ar["pos.searchPlaceholder"]);
   const recent = screen.getByLabelText(dictionaries.ar["pos.recent"]);
