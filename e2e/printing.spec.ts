@@ -89,7 +89,8 @@ test("a blocked auto-print leaves the completed sale available for an explicit r
   });
   await page.getByRole("button", { name: /^Single origin coffee/ }).first().click();
   const quantity = page.getByRole("dialog");
-  await quantity.getByRole("textbox", { name: "Weight in kilograms" }).fill("1");
+  await quantity.getByRole("combobox", { name: "Unit · Weight", exact: true }).selectOption({ label: "kg" });
+  await quantity.getByRole("textbox", { name: "Weight · kg", exact: true }).fill("1");
   await quantity.getByRole("button", { name: /Add to ticket.*24\.00/ }).click();
   await page.locator("#cash-received").fill("24");
   await page.locator(".pos-action-primary").click();
