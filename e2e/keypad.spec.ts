@@ -118,6 +118,7 @@ test.describe("touch tender", () => {
           await tap(page, key(label));
           await expect(output).toHaveText(value);
         }
+        await expect(dialog.getByRole("alert")).toContainText(ar ? "منزلتين" : "2 decimals");
         await checkKeys(dialog);
         expect(await key("0").boundingBox()).toEqual(zero);
         if (process.env.POS_EVIDENCE_DIR) await page.screenshot({

@@ -67,6 +67,9 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const { disabledMethod, action: cashAction } = cashReturn;
   const unsavedCash = cart.failedCash?.kind === "entry" ? cart.failedCash.cashText : undefined;
   const checkEntry = cashAction === "check";
+  const previous = cart.priorCashText ? readMoney(cart.priorCashText)
+    : unsavedCash !== undefined && cart.paidCash ? cart.cashReceived : undefined;
+  const previousAmount = previous ? money(previous) : undefined;
   const returnTitle = useRef<HTMLHeadingElement>(null);
   const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
   const takeCash = takePayment && cart.remainingDue > 0;
@@ -194,10 +197,10 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
       <div data-scan-feedback="" />
       <div className="till-payment">
         <div className="till-amounts" aria-live="polite">
-          {cart.priorCashText || (unsavedCash !== undefined && cart.paidCash) ? (
+          {previousAmount ? (
             <div className="col-span-full">
               <span>{locale === "ar" ? "المبلغ السابق قبل التعديل" : "Previous entry"}</span>
-              <bdi className="num">{money(readMoney(cart.priorCashText ?? cart.cashText)!)}</bdi>
+              <bdi className="num">{previousAmount}</bdi>
             </div>
           ) : cart.paidCash && !takePayment ? (
             <div className="col-span-full">
@@ -227,16 +230,15 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
               onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
             <NumericKeypad disabled={!takeCash} value={cart.cashText} onChange={setCash} triggerClassName="size-11" />
           </div>
-          {unsavedCash !== undefined && <>
+          {cashAction === "return" &&
+            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
+          {unsavedCash !== undefined ? <>
             <p role="alert" className="text-destructive">{t("pos.keepCashOpen")}</p>
             <Button variant="outline" className="min-h-11" disabled={!cashReturn.canRetry}
               onClick={cashReturn.retryEntry}>{t("common.retry")}</Button>
-          </>}
-          {cashAction === "return" &&
-            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
-          {!busy && (cashReturn.canCorrectEntry || checkEntry || cashReturn.failedCorrection !== undefined) ?
+          </> : !busy && (cashReturn.canCorrectEntry || checkEntry || cashReturn.failedCorrection !== undefined) ?
             <CashCorrection key={cashReturn.claim ?? cart.commandId} legacy={checkEntry} failedAmount={cashReturn.failedCorrection} canRetry={cashReturn.canRetry}
-              storageFailed={cart.storageFailed || cashReturn.failed} onResolve={cashReturn.correctEntry} />
+              inlineEntry={takeCash} previous={previousAmount} storageFailed={cart.storageFailed || cashReturn.failed} onResolve={cashReturn.correctEntry} />
           : !disabledMethod && cart.remainingDue > 0 && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
               <button key={amount} type="button" className="cash-chip" disabled={!takeCash}

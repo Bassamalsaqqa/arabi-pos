@@ -614,11 +614,12 @@ it("renders only new or changed Arabic tiles and keeps all 192 idle during cash 
   expect(grid.lastElementChild).toHaveTextContent("صنف 0");
 });
 
-it("refuses a third keypad decimal without changing the accepted cash", async () => {
+it.each(["en", "ar"] as const)("refuses a third %s keypad decimal and explains how to edit", async locale => {
+  const labels = dictionaries[locale];
   restoreCash();
   vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
-  openTill("en");
-  const trigger = screen.getByLabelText("Open numeric keypad");
+  openTill(locale);
+  const trigger = screen.getByLabelText(labels["pos.keypad.open"]);
   await waitFor(() => expect(trigger).toBeEnabled());
   const accepted = localStorage.getItem(acceptedKey(scope));
   fireEvent.click(trigger);
@@ -626,9 +627,72 @@ it("refuses a third keypad decimal without changing the accepted cash", async ()
   fireEvent.click(keypad.getByLabelText("9"));
   expect(keypad.getByText("10.00", { selector: "output" })).toBeVisible();
   expect(localStorage.getItem(acceptedKey(scope))).toBe(accepted);
-  fireEvent.click(keypad.getByLabelText("Backspace"));
+  expect(keypad.getByRole("alert")).toHaveTextContent(locale === "ar" ? "منزلتين" : "2 decimals");
+  expect(keypad.getByRole("alert")).toHaveTextContent(labels["pos.keypad.backspace"]);
+  fireEvent.click(keypad.getByLabelText(labels["pos.keypad.backspace"]));
+  expect(keypad.queryByRole("alert")).toBeNull();
   fireEvent.click(keypad.getByLabelText("9"));
   expect(loadDraft(scope)?.cashText).toBe("10.09");
+});
+
+it.each(["en", "ar"] as const)("retries only the failed %s entry over an uncertain amount", async locale => {
+  const ar = locale === "ar";
+  const labels = dictionaries[locale];
+  restoreCash();
+  vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+  const { container } = openTill(locale);
+  const cash = screen.getByLabelText(labels["pos.cashTender"]);
+  await waitFor(() => expect(cash).toBeEnabled());
+  fireEvent.change(cash, { target: { value: "" } });
+  const journal = localStorage.getItem(acceptedKey(scope));
+  if (ar) fireEvent.click(screen.getByLabelText(labels["pos.keypad.open"]));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+  if (ar) fireEvent.click(within(screen.getByRole("dialog")).getByLabelText("9"));
+  else fireEvent.change(cash, { target: { value: "12.50" } });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(cash).toBeDisabled();
+  expect(cash).toHaveValue(ar ? "9" : "12.50");
+  expect(screen.getByText(labels["pos.keepCashOpen"])).toBeVisible();
+  expect(screen.queryByText(ar ? "صحّح المبلغ" : "Correct amount")).toBeNull();
+  expect(screen.queryByText(ar ? "ما استلمت نقد" : "No cash taken")).toBeNull();
+  expect(container.querySelector(".till-notes")).toBeNull();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expectNoCashReturn(locale);
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(journal);
+  fireEvent.click(screen.getByText(labels["common.retry"]));
+  expect(loadDraft(scope)?.cashText).toBe(ar ? "9" : "12.50");
+  expect(loadDraft(scope)?.priorCashText).toBeUndefined();
+  expect(screen.getByTestId("change-due")).toHaveTextContent(ar ? "2.00" : "5.50");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each(["en", "ar"] as const)("checks before discarding a prior %s tender with the main field editable", async locale => {
+  const ar = locale === "ar";
+  const labels = dictionaries[locale];
+  restoreCash();
+  vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+  const { container } = openTill(locale);
+  const cash = screen.getByLabelText(labels["pos.cashTender"]);
+  await waitFor(() => expect(cash).toBeEnabled());
+  fireEvent.change(cash, { target: { value: "0" } });
+  const journal = localStorage.getItem(acceptedKey(scope));
+  expect(cash).toBeEnabled();
+  expect(screen.queryByText(ar ? "صحّح المبلغ" : "Correct amount")).toBeNull();
+  const none = screen.getByText(ar ? "ما استلمت نقد" : "No cash taken");
+  fireEvent.click(none);
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(journal);
+  const dialog = screen.getByRole("alertdialog");
+  expect(dialog).toHaveTextContent("10.00");
+  expect(within(dialog).queryByRole("textbox")).toBeNull();
+  expect(within(dialog).getByText(labels["common.cancel"])).toHaveFocus();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => expect(none).toHaveFocus());
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(journal);
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expectNoCashReturn(locale);
+  fireEvent.click(none);
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByText(ar ? "أكّد عدم استلام نقد" : "Confirm no cash"));
+  expect(unsettledTicket(scope)).toBe(false);
 });
 
 it.each([["en", "10.009", "10.009"], ["ar", "١٠٫٠٠٩", "10.009"], ["ar", "۱۰٫۰۰۹", "10.009"],
@@ -657,6 +721,8 @@ it.each([["en", "10.009", "10.009"], ["ar", "١٠٫٠٠٩", "10.009"], ["ar", "�
     fireEvent.keyDown(window, { key: "F8" });
     expectNoCashReturn(locale);
     fireEvent.click(screen.getByText(locale === "ar" ? "ما استلمت نقد" : "No cash taken"));
+    expect(unsettledTicket(scope)).toBe(true);
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByText(locale === "ar" ? "أكّد عدم استلام نقد" : "Confirm no cash"));
     expect(loadDraft(scope)?.cashText).toBe("");
     expect(unsettledTicket(scope)).toBe(false);
     expect(screen.getByText(labels["pos.usePrices"])).toBeEnabled();
@@ -682,6 +748,18 @@ it.each(["en", "ar"] as const)("only offers the confirmed %s correction when cas
   const dialog = within(screen.getByRole("alertdialog"));
   const amount = dialog.getByRole("textbox");
   const confirm = dialog.getByText(ar ? "أكّد المبلغ" : "Confirm amount");
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("10.00");
+  expect(amount).toHaveValue("");
+  const trigger = dialog.getByLabelText(labels["pos.keypad.open"]);
+  fireEvent.click(trigger);
+  const keypad = screen.getByRole("dialog");
+  fireEvent.click(within(keypad).getByLabelText("0"));
+  fireEvent.keyDown(keypad, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(amount).toHaveValue("0");
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(amount).toHaveAccessibleDescription(ar ? /ما استلمت نقد/ : /No cash taken/);
+  expect(confirm).toBeDisabled();
   for (const value of ["", ".", "0", "10.009", "1", ar ? "۱۲٫۰۰" : "12.00"]) {
     fireEvent.change(amount, { target: { value } });
     if (["1", "12.00", "۱۲٫۰۰"].includes(value)) expect(confirm).toBeEnabled();
@@ -765,6 +843,7 @@ it.each([
     write.call(this, key, value);
   });
   fireEvent.click(screen.getByText(decision ? (ar ? "أكّد المبلغ" : "Confirm amount") : none));
+  if (prior && !decision) fireEvent.click(within(screen.getByRole("alertdialog")).getByText(ar ? "أكّد عدم استلام نقد" : "Confirm no cash"));
   expect.soft(remove).toBeDisabled();
   expect.soft(clear).toBeDisabled();
   const retry = screen.getByRole("alertdialog");

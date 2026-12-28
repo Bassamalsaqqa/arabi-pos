@@ -109,10 +109,18 @@ for (const locale of ["ar", "en"] as const) {
       if (process.env.POS_EVIDENCE_DIR) await reopened.screenshot({
         path: process.env.POS_EVIDENCE_DIR + `/uncertain-cash-${locale}-${correction.replace(" ", "-")}.png`,
       });
-      const retry = reopened.getByRole("alertdialog").getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again" });
+      const dialog = reopened.getByRole("alertdialog");
+      const retry = dialog.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again" });
+      await none.click();
+      await expect(dialog).toContainText("10.00");
+      await expect(dialog.getByRole("button", { name: ar ? "إلغاء" : "Cancel" })).toBeFocused();
+      await reopened.keyboard.press("Escape");
+      await expect(none).toBeFocused();
+      expect(await cashRecords(reopened)).toEqual(before);
+      await none.click();
+      await failNextWrite(reopened, ".draft");
+      await dialog.getByRole("button", { name: ar ? "أكّد عدم استلام نقد" : "Confirm no cash" }).click();
       if (correction === "price changed") {
-        await failNextWrite(reopened, ".draft");
-        await none.click();
         await expect(reopened.getByRole("alertdialog")).toContainText(ar ? "ما استلمت نقد" : "No cash taken");
         await expect(reopened.locator(".pos-canvas")).toContainText(ar ? "تعذّر حفظ الفاتورة" : "Couldn’t save the ticket");
         expect(await cashRecords(reopened)).toEqual(before);
@@ -120,17 +128,28 @@ for (const locale of ["ar", "en"] as const) {
         await expect(reopened.getByRole("button", { name: ar ? "اعتماد الأسعار الحالية" : "Accept current prices" })).toBeEnabled();
       } else {
         // A reload after an interrupted decision must restore the last durable evidence.
-        await failNextWrite(reopened, ".draft");
-        await none.click();
         await expect(retry).toBeEnabled();
         expect(await cashRecords(reopened)).toEqual(before);
         await reopened.reload();
         await correct.click();
-        const dialog = reopened.getByRole("alertdialog");
         const confirm = dialog.getByRole("button", { name: ar ? "أكّد المبلغ" : "Confirm amount" });
-        await dialog.locator("#corrected-cash").fill("10.009");
+        await expect(dialog).toContainText("10.00");
+        const amount = dialog.locator("#corrected-cash");
+        await expect(amount).toHaveValue("");
+        const trigger = dialog.getByRole("button", { name: ar ? "فتح لوحة الأرقام" : "Open numeric keypad" });
+        await trigger.click();
+        const keypad = reopened.getByRole("dialog", { name: ar ? "لوحة الأرقام" : "Numeric keypad" });
+        await keypad.getByRole("button", { name: "0", exact: true }).click();
+        await reopened.keyboard.press("Escape");
+        await expect(keypad).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await expect(amount).toHaveValue("0");
+        await expect(amount).toHaveAccessibleDescription(ar ? /ما استلمت نقد/ : /No cash taken/);
         await expect(confirm).toBeDisabled();
-        await dialog.locator("#corrected-cash").fill(ar ? "١٠٫٠٠" : "10.00");
+        expect(await cashRecords(reopened)).toEqual(before);
+        await amount.fill("10.009");
+        await expect(confirm).toBeDisabled();
+        await amount.fill(ar ? "١٠٫٠٠" : "10.00");
         await reopened.keyboard.press("F8");
         await expect(reopened.locator("body")).not.toContainText(handback);
         expect(await cashRecords(reopened)).toEqual(before);

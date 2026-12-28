@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Calculator, Delete } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -26,11 +26,25 @@ export function NumericKeypad({
   triggerClassName,
   disabled,
 }: NumericKeypadProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const ar = locale === "ar";
 
+  // A failed write can disable the keypad mid-entry. Retry must not reopen it.
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
+  const edit = (next: string) => {
+    setError("");
+    onChange(next);
+  };
   const append = (next: string) => {
-    if (readMoney(next) !== null) onChange(next);
+    if (readMoney(next) !== null) return edit(next);
+    if (next.endsWith(".") && value.includes(".")) setError(ar ? "فاصلة واحدة" : "One point");
+    else if (/\.\d{3,}$/.test(next)) setError(ar ? "منزلتين فقط" : "2 decimals");
+    else setError(ar ? "راجع الرقم" : "Check entry");
   };
   const pressDigit = (digit: string) => append(value === "0" ? digit : value + digit);
   const pressDecimal = () => {
@@ -38,7 +52,7 @@ export function NumericKeypad({
   };
 
   return (
-    <Dialog open={open && !disabled} onOpenChange={setOpen}>
+    <Dialog open={open && !disabled} onOpenChange={next => { setError(""); setOpen(next); }}>
       <DialogTrigger asChild>
         <Button
           type="button"
@@ -53,8 +67,15 @@ export function NumericKeypad({
       </DialogTrigger>
       <DialogContent className="max-w-sm gap-2 p-3 sm:p-3 [@media(max-height:440px)]:grid-cols-[minmax(0,1fr)_auto] [@media(max-height:440px)]:p-2">
         <div className="col-span-full flex min-h-10 flex-wrap items-center justify-between gap-x-2 pe-12">
-          <DialogTitle className="text-base">{t("pos.keypad.title")}</DialogTitle>
-          <output dir="ltr" className="num min-w-[6ch] text-end text-2xl font-bold [overflow-wrap:anywhere]">{value || "0"}</output>
+          <DialogTitle className={error ? "sr-only" : "flex-1 text-base leading-tight"}>{t("pos.keypad.title")}</DialogTitle>
+          {error && <p role="alert" className="flex-1 text-sm font-semibold leading-tight text-destructive">
+            {error}
+            <span className="block">
+              <span aria-hidden>⌫</span><span className="sr-only">{t("pos.keypad.backspace")}</span>{" "}
+              {ar ? "للتعديل" : "to edit"}
+            </span>
+          </p>}
+          <output dir="ltr" className="num min-w-[5ch] text-end text-2xl font-bold [overflow-wrap:anywhere]">{value || "0"}</output>
         </div>
 
         <div dir="ltr" className="grid grid-cols-3 gap-2 [@media(max-height:440px)]:gap-1">
@@ -69,13 +90,13 @@ export function NumericKeypad({
           <KeypadKey aria="0" onClick={() => pressDigit("0")}>
             <span className="num">0</span>
           </KeypadKey>
-          <KeypadKey aria={t("pos.keypad.backspace")} onClick={() => onChange(value.slice(0, -1))} variant="secondary">
+          <KeypadKey aria={t("pos.keypad.backspace")} onClick={() => edit(value.slice(0, -1))} variant="secondary">
             <Delete className="h-5 w-5" />
           </KeypadKey>
         </div>
 
         <div className="grid grid-cols-2 gap-2 [@media(max-height:440px)]:grid-cols-1">
-          <Button type="button" variant="outline" onClick={() => onChange("")} className="text-base">
+          <Button type="button" variant="outline" onClick={() => edit("")} className="text-base">
             {t("pos.keypad.clear")}
           </Button>
           <Button type="button" onClick={() => setOpen(false)} className="text-base">
