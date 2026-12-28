@@ -27,8 +27,9 @@ export function CustomerCode({ id }: { id: string }) {
   return <bdi dir="ltr" className="num shrink-0 text-sm font-semibold">#{id.slice(-6).toUpperCase()}</bdi>;
 }
 
-export function CustomerPicker({ customer, onChange, locked }: {
+export function CustomerPicker({ customer, onChange, locked, selectLabel }: {
   customer?: Customer | null;
+  selectLabel?: string;
   onChange: (customer?: Pick<Customer, "id">) => void;
   locked?: boolean;
 }) {
@@ -88,6 +89,7 @@ export function CustomerPicker({ customer, onChange, locked }: {
               {c.phone && <bdi dir="ltr" className="num block text-sm text-muted-foreground">{c.phone}</bdi>}
             </span>
             <CustomerCode id={c.id} />
+            {selectLabel && <span className="shrink-0 rounded-md bg-primary-soft px-2 py-1 text-sm font-semibold text-primary">{selectLabel}</span>}
           </button>)}
           {!query.data.rows.length && <p role="status" className="p-2 text-sm">{t(search ? "debts.noMatch" : "debts.emptyCustomers")}</p>}
         </div>}

@@ -33,14 +33,15 @@ export function Setup() {
     {(!policy.data || policy.isError) && <QueryState query={policy} />}
     {policy.data && (!plans.data || plans.isError) && <QueryState query={plans} />}
     {plans.data && policy.data &&
-      <SetupForm draft={draft} unavailable={policy.isError || plans.isError} plans={plans.data} policy={policy.data} done={setCreated} reload={async () => {
-        await Promise.all([policy.refetch(), plans.refetch()]);
-      }} />}
+      <SetupForm draft={draft} unavailable={policy.isError || plans.isError} checkingPlans={plans.isFetching}
+        plans={plans.data} policy={policy.data} done={setCreated} reload={async () => {
+          await Promise.all([policy.refetch(), plans.refetch()]);
+        }} />}
   </>;
 }
 
-function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
-  draft?: SetupDraft; unavailable: boolean;
+function SetupForm({ draft, plans, policy, done, reload, unavailable, checkingPlans }: {
+  draft?: SetupDraft; unavailable: boolean; checkingPlans: boolean;
   plans: PlanDefinition[]; policy: PlatformPolicy; done: (result: CompanySetup) => void; reload: () => Promise<void>;
 }) {
   const { text, t, name, amount } = usePlatform();
@@ -94,12 +95,24 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
     if (selected) setChoice({ code: selected.code, paid: planRate(selected, interval) !== 0 });
   };
   const trialLabel = text("trial") + " · " + policy.trialDurationDays + " " + text("days");
+  const needsPlan = !plan && !interrupted && !unavailable && !save.isPending && !checkingPlans;
   return <form className="platform-split"
     onChange={() => { if (save.isError && !stale && !interrupted) save.reset(); }}
     onSubmit={event => {
       event.preventDefault();
       if (valid && !save.isPending) save.mutate();
     }}>
+    {checkingPlans && !interrupted && <p role="status" className="col-span-full">{t("common.loading")}</p>}
+    {needsPlan && !eligible.length && <div className="col-span-full flex flex-wrap items-center gap-3 surface-panel p-4">
+      <p role="alert" className="grow basis-80 text-sm font-medium">{text(flow?.canManagePlans ? "noPricedPlans" : "askForPlan")}</p>
+      {flow?.canManagePlans ? <Button asChild variant="outline">
+        <Link to="/admin/plans" onClick={() => flow.keep({ form, branch, suffix, custom, trial, interval })}>
+          {text("managePlans")}
+        </Link>
+      </Button> : <Button type="button" variant="outline" onClick={reload}>
+        {text("refreshPlans")}
+      </Button>}
+    </div>}
     <fieldset className="min-w-0 divide-y surface-panel" disabled={save.isPending || interrupted}>
       <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-6">
         <Field id="companyName" label={text("shopName")} autoComplete="organization" required maxLength={160} {...bind("name")} />
@@ -134,7 +147,7 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
         </summary>
         <div className="grid gap-4 pb-4 sm:pb-6 sm:grid-cols-2">
           <Choice id="startAs" label={text("startAs")} value={trial ? "trial" : "active"} onChange={e => setTrial(e.target.value === "trial")}>
-            <option value="trial">{trialLabel}</option>
+            <option value="trial">{plan ? trialLabel : text("trial")}</option>
             <option value="active">{text("active")}</option>
           </Choice>
           <Choice id="startPlan" label={text("plan")} required disabled={!eligible.length} value={plan?.code ?? ""} onChange={select}>
@@ -161,7 +174,7 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
         {branch.name.trim() && <Pair label={text("branchName")}>{branch.name.trim()}</Pair>}
         {branch.preset && branch.preset !== "blank" && <Pair label={text("preset")}>{text(branch.preset)}</Pair>}
         <Pair label={t("admin.owner")}>{form.ownerName}</Pair>
-        {!interrupted && <Pair label={text("startAs")}>{trial ? trialLabel : text("active")}</Pair>}
+        {!interrupted && plan && <Pair label={text("startAs")}>{trial ? trialLabel : text("active")}</Pair>}
       </dl>
       {!interrupted && plan && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-soft p-3">
         <div className="grid gap-0.5">
@@ -171,20 +184,14 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
         <bdi className="num text-xl font-bold">{amount(rate)}</bdi>
       </div>}
       {branch.preset && branch.preset !== "blank" && <p className="text-sm font-medium">{text("presetNote")}</p>}
-      <p className="text-sm text-muted-foreground">{text(interrupted ? "recoverSetup" : trial ? "trialNote" : "termsNote")}</p>
+      {(interrupted || plan) && <p className="text-sm text-muted-foreground">{text(interrupted ? "recoverSetup" : trial ? "trialNote" : "termsNote")}</p>}
       {!loginValid && <p role="alert" className="text-sm text-destructive">{text("checkLogin")}</p>}
-      {!plan && !interrupted && !unavailable && !save.isPending && <div className="space-y-2">
-        <p role="alert" className="text-sm font-medium">{text(eligible.length ? "choosePlan" : flow?.canManagePlans ? "noPricedPlans" : "askForPlan")}</p>
-        {eligible.length ? <Button type="button" variant="outline" className="w-full" aria-controls="startPlan" onClick={() => {
+      {needsPlan && eligible.length > 0 && <div className="space-y-2">
+        <p role="alert" className="text-sm font-medium">{text("choosePlan")}</p>
+        <Button type="button" variant="outline" className="w-full" aria-controls="startPlan" onClick={() => {
           if (options.current) options.current.open = true;
           options.current?.querySelector<HTMLSelectElement>("#startPlan")?.focus();
-        }}>{text("selectPlan")}</Button> : flow?.canManagePlans ? <Button asChild variant="outline" className="w-full">
-          <Link to="/admin/plans" onClick={() => flow.keep({ form, branch, suffix, custom, trial, interval })}>
-            {text("managePlans")}
-          </Link>
-        </Button> : <Button type="button" variant="outline" className="w-full" onClick={reload}>
-          {text("refreshPlans")}
-        </Button>}
+        }}>{text("selectPlan")}</Button>
       </div>}
       <SaveError error={save.error} reload={stale ? async () => { await reload(); save.reset(); } : undefined} />
       <Button size="lg" className="w-full" type="submit" data-testid="create-company" disabled={!valid || save.isPending}>

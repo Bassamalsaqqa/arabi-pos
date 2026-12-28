@@ -140,13 +140,14 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRe
             {(customerMethod || linking || !!cart.customerId) && (accountId && !selected
               ? customer.isPending || customer.isFetching ? <p role="status">{t("common.loading")}</p>
                 : !cart.customerId && <Button variant="outline" onClick={() => setSelectedId(undefined)}>{t("pos.checkCredit")}</Button>
-              : <CustomerPicker customer={selected} locked={!!cart.customerId} onChange={c => setSelectedId(c?.id)} />)}
+              : <CustomerPicker customer={selected} locked={!!cart.customerId} onChange={c => setSelectedId(c?.id)}
+                  selectLabel={method === "debt" ? t("pos.chooseAccount") : undefined} />)}
             {!linking && <>
               <div className="space-y-1.5">
-                <Label htmlFor="split-amount">{t("pos.split.amount")}</Label>
+                <Label htmlFor="split-amount">{t(method === "debt" ? "pos.debtAmount" : "pos.split.amount")}</Label>
                 <AmountInput id="split-amount" className="h-12 text-xl font-bold" value={draft}
                   onFocus={e => e.target.select()} onValueChange={next => { setDraft(next); setTerminal(unconfirmed); setFailed(false); }} />
-                <p className="text-sm text-muted-foreground">{t("pos.partsExact")}</p>
+                <p className="text-sm text-muted-foreground">{t(method === "debt" ? "pos.debtHint" : "pos.partsExact")}</p>
               </div>
               {method === "card" && (eligible || confirmed) && !needsApproval && <TerminalConfirmation amount={money(amount)} value={terminal} onChange={next => {
                 if (next.terminalConfirmed && !eligible) {
@@ -171,7 +172,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRe
             close();
           }}>{t("pos.attachCustomer")}</Button> : cart.remainingDue > 0 && (needsApproval
             ? <Button disabled={!eligible} onClick={() => cardApproval.request(amount)}>{t("approval.request")}</Button>
-            : <Button disabled={!valid} onClick={() => savePayment()}>{t("pos.applyPart")} · <bdi>{money(amount)}</bdi></Button>)}
+            : <Button disabled={!valid} onClick={() => savePayment()}>{t(method === "debt" ? "pos.addToAccount" : "pos.applyPart")} · <bdi>{money(amount)}</bdi></Button>)}
         </DialogFooter>
         <AlertDialog open={!!removing && exclusive}>
           <AlertDialogContent>

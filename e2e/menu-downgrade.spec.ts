@@ -108,7 +108,17 @@ for (const locale of ["ar", "en"] as const) {
       const recheck = basket.getByRole("button", { name: ar ? "تحقّق من التوفر مجددًا" : "Check availability again" });
       await expect(send.or(copy)).toHaveCount(0);
       await expect(recheck).toBeEnabled();
+      const header = visitor.locator("header .open");
+      const unknown = ar ? "التوفر غير مؤكّد" : "Availability unconfirmed";
+      await expect(header).toContainText(unknown);
+      await expect(header).not.toContainText(ar ? "نستقبل الطلبات" : "Open for requests");
       await evidence(visitor, "blocked-" + locale);
+      await visitor.keyboard.press("Escape");
+      await expect(basket).toHaveCount(0);
+      await expect(header).toContainText(unknown);
+      await visitor.getByRole("button", { name: ar ? /مراجعة الطلب/ : /Review request/ }).click();
+      await expect(recheck).toBeEnabled();
+      await expect(send.or(copy)).toHaveCount(0);
       expect(handoffs).toEqual([]);
 
       // The editor also predates the change. A rejected pause must not unpublish the saved menu.
@@ -142,6 +152,7 @@ for (const locale of ["ar", "en"] as const) {
       const retry = check();
       await recheck.press("Enter");
       expect((await retry).status()).toBe(200);
+      await expect(header).toContainText(ar ? "نستقبل الطلبات" : "Open for requests");
       await expect(send).toBeEnabled();
       await expect(basket.getByRole("textbox")).toHaveCount(0);
       expect(handoffs).toEqual([]);

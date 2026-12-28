@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { BusinessDates } from "@/components/BusinessDates";
 import { isRangeValid, periodDates, type Period } from "@/utils/storeTime";
 import { CsvExport } from "@/components/CsvExport";
-import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { runtimeConfig } from "@/config/env";
@@ -61,6 +61,12 @@ export default function ReportsPage() {
         </>} />
       {valid && !report && <QueryState query={query} />}
       {report && <>
+        {empty && !query.isFetching && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-2">
+          <p role="status" className="flex-1 text-sm font-semibold">{t("figures.empty")}</p>
+          <Button variant="outline" size="sm" onClick={() => update({ period: preset === "month" ? "today" : "month" })}>
+            {t(preset === "month" ? "figures.showToday" : "figures.showMonth")}
+          </Button>
+        </div>}
         <div className="space-y-3">
           <ReportSummaryGrid summary={report.summary} period={range} zone={zone} live={!!report.current} />
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -70,9 +76,7 @@ export default function ReportsPage() {
           </div>
         </div>
         {report.current && <Balances current={report.current} />}
-        {empty ? <EmptyState title={t("figures.empty")} action={<Button variant="outline" onClick={() => update({ period: preset === "month" ? "today" : "month" })}>
-          {t(preset === "month" ? "common.today" : "dates.month")}
-        </Button>} /> : <>
+        {!empty && <>
           <TradingStatement report={report} />
           <ReportBreakdowns key={from + to} report={report} />
         </>}

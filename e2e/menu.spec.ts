@@ -224,12 +224,14 @@ test("a changed price, last unit, pause and network failure never send an outdat
   await page.route("**/public/menu/*/check", route => route.abort(), { times: 1 });
   await handoff.click();
   await expect(dialog.getByRole("alert")).toContainText("connection");
+  await expect(page.locator("header .open")).toContainText("Availability unconfirmed");
   const recheck = dialog.getByRole("button", { name: "Check availability again" });
   const copy = dialog.getByRole("button", { name: "Copy" });
   await expect(handoff.or(copy)).toHaveCount(0);
   await save({ availabilityOverride: "closed" });
   await recheck.press("Enter");
   await expect(dialog.getByRole("alert")).toContainText("closed");
+  await expect(page.locator("header .open")).toContainText("Closed now");
   await expect(handoff.or(copy)).toHaveCount(0);
   await save({ availabilityOverride: "open" });
   await post("/products/" + water.id + "/stock-movements", { delta: -1, reason: "damage" });

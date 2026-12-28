@@ -4,7 +4,7 @@ import { cents, lineLimit, serviceLabel, total, unitLabel, validLine, words, typ
 import { slug, subscribeMenu, type MenuProblem } from "./menuRequest";
 import { localizedName, safeTableCode, setMenuDocumentMetadata, type MenuLocale } from "./menuUtils";
 import { Picker } from "./Picker";
-import { RequestSheet } from "./RequestSheet";
+import { RequestSheet, type CheckFailure } from "./RequestSheet";
 import { ProductThumbnail } from "../../src/components/ProductThumbnail";
 import { searchKey } from "../../src/utils/searchKey";
 import { menuTheme } from "../../src/utils/menuTheme";
@@ -106,6 +106,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   const [lines, update] = useState(savedRequest);
   const [picker, select] = useState<Product>();
   const [review, show] = useState(false);
+  const [checkFailure, setCheckFailure] = useState<CheckFailure>();
   const [term, search] = useState("");
   const top = useRef<HTMLDivElement>(null);
   const selectedMode = useRef<HTMLButtonElement>(null);
@@ -139,6 +140,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   }, [lines, mode]);
 
   const refresh = (fresh: Menu, selected: Service) => {
+    setCheckFailure(undefined);
     const current = new Map(fresh.categories.flatMap(group => group.products.map(product => [product.key, product] as const)));
     const requested = new Set(lines.map(line => line.product.key));
     chooseMode(selected);
@@ -152,7 +154,11 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     <header className="mast">
       <div className="wrap">
         <div className="tools">
-          <span className="open"><span aria-hidden>{isOpen ? "●" : "○"}</span>{isOpen ? ar ? "نستقبل الطلبات" : "Open for requests" : ar ? "مغلق الآن" : "Closed now"}</span>
+          <span className="open">
+            <span aria-hidden>{isOpen && !checkFailure ? "●" : "○"}</span>
+            {checkFailure ? ar ? "التوفر غير مؤكّد" : "Availability unconfirmed"
+              : isOpen ? ar ? "نستقبل الطلبات" : "Open for requests" : ar ? "مغلق الآن" : "Closed now"}
+          </span>
           {actions}
         </div>
         <div className="identity">
@@ -230,6 +236,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     </button>}
     {picker && <Picker product={picker} subtotal={amount} language={language} close={() => select(undefined)}
       add={line => { update(previous => [...previous, line]); select(undefined); }} />}
-    {review && <RequestSheet language={language} menu={menu} mode={mode} table={table} lines={lines} update={update} refresh={refresh} close={() => show(false)} />}
+    {review && <RequestSheet language={language} menu={menu} mode={mode} table={table} lines={lines} update={update}
+      checkFailure={checkFailure} onCheckFailure={setCheckFailure} refresh={refresh} close={() => show(false)} />}
   </div>;
 }

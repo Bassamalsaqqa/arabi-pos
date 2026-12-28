@@ -19,7 +19,7 @@ async function mixedSale(page: Page, ar: boolean) {
     if (credit) await dialog.getByRole("button", { name: /0590000111/ }).click();
     await expect(dialog.getByText("Aya", { exact: true })).toBeVisible();
     await dialog.locator("#split-amount").fill(credit ? "3" : "4");
-    await dialog.getByRole("button", { name: /Record payment|تسجيل الدفعة/ }).click();
+    await dialog.getByRole("button", { name: credit ? /Record payment|تسجيل الدفعة/ : /Add to account|سجّل عالحساب/ }).click();
     await expect(dialog).toHaveCount(0);
   }
   await page.locator("#cash-received").fill(ar ? "٣٫٠٠" : "3.00");

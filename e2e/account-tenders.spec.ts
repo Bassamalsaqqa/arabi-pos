@@ -1,14 +1,16 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { base, shop, visit } from "./shop";
 import { capture } from "./platform";
+import { pause } from "./till";
 
 const other = (page: Page) => page.getByRole("button", { name: /Other methods|طرق أخرى/ });
 const dialog = (page: Page) => page.getByRole("dialog");
 const record = (page: Page) => dialog(page).getByRole("button", { name: /Record payment|تسجيل الدفعة/ });
+const addToAccount = (page: Page) => dialog(page).getByRole("button", { name: /Add to account|سجّل عالحساب/ });
 const person = { name: "Aya", phone: "0590000111", creditLimit: 4, paymentTermsDays: 14 };
 const customer = (page: Page) => dialog(page).getByRole("button", { name: /0590000111/ });
 
-async function ticket(request: APIRequestContext, page: Page, credit = 0, locale: "en" | "ar" = "en") {
+async function ticket(request: APIRequestContext, page: Page, credit = 0, locale: "en" | "ar" = "en", phone = locale === "ar") {
   const { headers, owner } = await shop(request, "blank");
   const post = async (url: string, data: object) => {
     const response = await request.post(base + url, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
@@ -45,10 +47,10 @@ async function ticket(request: APIRequestContext, page: Page, credit = 0, locale
   const employee = { username: "till", password: "staff-test-87654" };
   const cashier = await post("/users", { ...employee, name: "Noor", role: "cashier" });
   const login = await post("/auth/login", { ...employee, companyCode: owner.companyCode });
-  if (locale === "ar") await page.setViewportSize({ width: 360, height: 740 });
+  if (phone) await page.setViewportSize({ width: 360, height: 740 });
   await visit(page, login.token, "/pos", locale);
   await page.getByRole("button", { name: /^(Milk|لبن) / }).click();
-  if (locale === "ar") await page.getByTestId("show-ticket").click();
+  if (phone) await page.getByTestId("show-ticket").click();
   await expect(other(page)).toBeEnabled();
   const account = (id = first.id) => get("/customers/" + id);
   const stats = () => get("/cash-sessions/" + drawer.id + "/stats");
@@ -62,15 +64,15 @@ async function choose(page: Page, method: "debt" | "store_credit", pick = true) 
     name: method === "debt" ? /^(On account|آجل)$/ : /^(Store credit|رصيد المتجر)$/,
   }).click();
   if (pick) {
-    await expect(record(page)).toBeDisabled();
+    await expect(method === "debt" ? addToAccount(page) : record(page)).toBeDisabled();
     await customer(page).click();
   }
   await expect(dialog(page).getByText("Aya", { exact: true })).toBeVisible();
 }
 
-async function apply(page: Page, amount: string) {
+async function apply(page: Page, amount: string, method: "debt" | "store_credit" | "cash" = "debt") {
   await page.locator("#split-amount").fill(amount);
-  await record(page).click();
+  await (method === "debt" ? addToAccount(page) : record(page)).click();
   await expect(dialog(page)).toHaveCount(0);
 }
 
@@ -92,7 +94,7 @@ for (const decision of ["cancel", "switch method", "remove last part"] as const)
     }
     if (decision === "switch method") {
       await dialog(page).getByRole("button", { name: "Cash", exact: true }).click();
-      await apply(page, "10");
+      await apply(page, "10", "cash");
     } else {
       await page.keyboard.press("Escape");
       await page.locator("#cash-received").fill("10");
@@ -111,7 +113,7 @@ for (const method of ["debt", "store_credit"] as const) {
   test("a stale customer split blocks further cash and terminal confirmation · " + method, async ({ request, page }) => {
     const { headers, first, spend } = await ticket(request, page, method === "debt" ? 0 : 6);
     await choose(page, method);
-    await apply(page, method === "debt" ? "4" : "6");
+    await apply(page, method === "debt" ? "4" : "6", method);
     if (method === "debt") {
       const result = await request.patch(base + "/customers/" + first.id, { headers, data: { ...person, creditLimit: 3.99 } });
       expect(result.ok(), await result.text()).toBeTruthy();
@@ -189,16 +191,47 @@ test("a cashier can intentionally link a customer to cash after distinguishing i
 });
 
 for (const locale of ["ar", "en"] as const) {
+  test("on-account amount needs a verified customer and takes no cash · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { first, stats, account } = await ticket(request, page, 0, locale, true);
+    await other(page).click();
+    await dialog(page).getByRole("button", { name: ar ? "آجل" : "On account", exact: true }).click();
+    const amount = dialog(page).getByLabel(ar ? "المبلغ عالحساب" : "Amount to put on account");
+    const add = dialog(page).getByRole("button", { name: ar ? /سجّل عالحساب/ : /Add to account/ });
+    await expect(record(page)).toHaveCount(0);
+    await expect(dialog(page)).not.toContainText(ar ? "الجزء المدفوع" : "amount paid");
+    await amount.fill("4");
+    await expect(add).toBeDisabled();
+    await expect(customer(page)).toContainText(ar ? "اختر" : "Select");
+    await capture(page, "on-account-choose-" + locale);
+    const lookup = pause();
+    await page.route(url => url.pathname.endsWith("/customers") && url.searchParams.get("id") === first.id,
+      async route => { await lookup.gate; await route.continue(); }, { times: 1 });
+    await customer(page).press("Enter");
+    try {
+      await expect(dialog(page).getByRole("status")).toHaveText(ar ? "جارٍ التحميل…" : "Loading…");
+      await expect(add).toBeDisabled();
+      await capture(page, "on-account-loading-" + locale);
+    } finally { lookup.release(); }
+    await expect(dialog(page)).toContainText(person.phone);
+    await expect(add).toBeEnabled();
+    await capture(page, "on-account-verified-" + locale);
+    await add.click();
+    await expect(page.getByTestId("ticket-lines")).toContainText(person.phone);
+    expect((await account()).customer.totalDebt).toBe(0);
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+
   test("cashier recovers one cash, store credit and debt sale after losing the reply · " + locale, async ({ page, request }) => {
     const { account, cashier, first, stats } = await ticket(request, page, 3, locale);
     await choose(page, "store_credit");
     await page.locator("#split-amount").fill("٣٫٠١");
     await expect(record(page)).toBeDisabled();
     await expect(dialog(page).getByRole("alert")).toBeVisible();
-    await apply(page, "٣");
+    await apply(page, "٣", "store_credit");
     await choose(page, "debt", false);
     await page.locator("#split-amount").fill("4.01");
-    await expect(record(page)).toBeDisabled();
+    await expect(addToAccount(page)).toBeDisabled();
     expect((await account()).customer).toMatchObject({ totalDebt: 0, storeCreditBalance: 3 });
     await apply(page, "4");
     await expect(page.getByTestId("ticket-lines")).toContainText(person.phone);

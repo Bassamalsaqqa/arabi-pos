@@ -106,7 +106,7 @@ for (const locale of ["ar", "en"] as const) {
     await button(page, ar ? "آجل" : "On account").click();
     await dialog.getByRole("button", { name: /0590000123/ }).click();
     await expect(dialog.getByText(ar ? "المتاح للآجل" : "Credit available")).toContainText("7.25");
-    const record = dialog.getByRole("button", { name: ar ? /تسجيل الدفعة/ : /Record payment/ });
+    const record = dialog.getByRole("button", { name: ar ? /سجّل عالحساب/ : /Add to account/ });
     await dialog.locator("#split-amount").fill(ar ? "٧٫٢٦" : "7.26");
     await expect(dialog.getByRole("alert")).toContainText(ar ? "الرصيد المتاح" : "credit limit");
     await expect(record).toBeDisabled();

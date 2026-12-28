@@ -69,6 +69,36 @@ function enterShop() {
 
 for (const locale of ["ar", "en"] as const) {
   const ar = locale === "ar";
+  it("distinguishes a pending or failed plan lookup from an unpriced interval · " + locale, async () => {
+    let fail!: (error: Error) => void;
+    api.listPlans.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+      .mockResolvedValue([{ ...trial, active: true, monthlyPrice: null, yearlyPrice: 0 }]);
+    mount(locale);
+    await waitFor(() => expect(api.listPlans).toHaveBeenCalledOnce());
+    const main = within(screen.getByRole("main"));
+    const manage = { name: ar ? "إدارة الخطط" : "Manage plans" };
+    expect(main.getByRole("status")).toHaveTextContent(ar ? "جارٍ التحميل" : "Loading");
+    expect(main.queryByRole("link", manage)).toBeNull();
+    fail(new Error("offline"));
+    await main.findByRole("alert");
+    expect(main.queryByTestId("setup-summary")).toBeNull();
+    expect(main.queryByRole("link", manage)).toBeNull();
+    fireEvent.click(main.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again" }));
+    await main.findByRole("link", manage);
+    const summary = main.getByTestId("setup-summary");
+    const trialText = ar ? /تجربة/ : /Trial/;
+    expect(summary).not.toHaveTextContent(trialText);
+    expect(document.getElementById("startAs")).not.toHaveTextContent("14");
+    enterShop();
+    expect(main.getByTestId("create-company")).toBeDisabled();
+    fill("interval", "yearly");
+    expect(main.queryByRole("link", manage)).toBeNull();
+    expect(summary).toHaveTextContent(trialText);
+    expect(document.getElementById("startAs")).toHaveTextContent("14");
+    expect(main.getByTestId("create-company")).toBeEnabled();
+    expect(api.createTenant).not.toHaveBeenCalled();
+  });
+
   it("filters plans by interval and focuses the missing selection · " + locale, async () => {
     api.listPlans.mockResolvedValue([trial, plan, { ...plan, id: "basic", code: "basic", monthlyPrice: null },
       { ...plan, id: "other", code: "other", currency: "USD" }]);

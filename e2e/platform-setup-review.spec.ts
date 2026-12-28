@@ -58,6 +58,12 @@ for (const locale of ["ar", "en"] as const) {
     } }), { times: 1 });
     await page.goto("/admin/tenants?new=1");
     await expect(page.locator("#startPlan")).toBeDisabled();
+    const manage = page.getByRole("link", { name: ar ? "إدارة الخطط" : "Manage plans" });
+    const summary = page.getByTestId("setup-summary");
+    await expect(page.getByRole("main").getByRole("alert")).toBeInViewport({ ratio: 1 });
+    await expect(manage).toBeInViewport({ ratio: 1 });
+    await expect(summary).not.toContainText(ar ? "تجربة" : "Trial");
+    await capture(page, "setup-no-plans-" + locale);
     const password = "fixture-" + crypto.randomUUID();
     await page.locator("#companyName").fill("متجر القدس");
     await page.locator("#ownerName").fill("ليلى");
@@ -67,9 +73,6 @@ for (const locale of ["ar", "en"] as const) {
     await page.getByTestId("setup-login").locator("summary").tap();
     const code = await page.locator("#companyCode").inputValue();
     await expect(page.getByTestId("create-company")).toBeDisabled();
-    const manage = page.getByRole("link", { name: ar ? "إدارة الخطط" : "Manage plans" });
-    await manage.scrollIntoViewIfNeeded();
-    await capture(page, "setup-no-plans-" + locale);
     await manage.tap();
     await expect(page).toHaveURL(/\/admin\/plans$/);
     await expect(page.getByTestId("edit-plan_pro")).toBeEnabled();
@@ -82,6 +85,7 @@ for (const locale of ["ar", "en"] as const) {
     await expect(page.locator("#branchName")).toHaveValue("نابلس");
     await expect(page.locator("#ownerPassword")).toHaveValue("");
     await expect(page.locator("#startPlan")).toHaveValue("trial");
+    await expect(summary).toContainText(ar ? "تجربة" : "Trial");
     await expect(page.getByTestId("create-company")).toBeDisabled();
     await page.locator("#ownerPassword").fill(password);
     await expect(page.getByTestId("create-company")).toBeEnabled();
