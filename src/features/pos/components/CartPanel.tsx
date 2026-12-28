@@ -77,7 +77,8 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const describeLine = (line: CartLine) => {
     const modifiers = line.modifiers.map(m => catalogName(m, locale)).join(" · ");
     const name = [stockLabel(catalogName(line.product, locale), line.product), modifiers].filter(Boolean).join(" · ");
-    return { name: line.discount ? name + " · " + t(`discount.reason.${line.discount.reasonCode}`) : name, modifiers };
+    const reason = line.discount && t(`discount.reason.${line.discount.reasonCode}`);
+    return { name: reason ? name + " · " + reason : name, modifiers, reason };
   };
   const targetName = target && (dialog === "quantity" || dialog === "discount") ? describeLine(target).name : "";
 
@@ -110,7 +111,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           <span>{t("pos.emptyCart")}</span>
         </div>}
         {cart.lines.map(line => {
-          const { name, modifiers } = describeLine(line);
+          const { name, modifiers, reason } = describeLine(line);
           const measured = measuredUnit(line.product.unit);
           const discountValue = line.discount?.type === "fixed" ? line.discount.value : lineDiscountAmount(line);
           const code = line.product.sku || line.product.barcode;
@@ -127,6 +128,11 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
                 </div>
                 <bdi className="num shrink-0 font-bold">{money(lineNetTotal(line))}</bdi>
               </div>
+              {reason && <div className="flex flex-wrap gap-x-2 font-medium [overflow-wrap:anywhere]">
+                <span>{t("common.discount")} {line.discount?.type === "percentage" && <bdi dir="ltr">{line.discount.value}%</bdi>} · {reason}</span>
+                <span>{t("common.quantity")} <bdi>{formatQuantity(line.quantity, line.product.unit, locale)}</bdi></span>
+                {line.discount?.reasonCode === "other" && <bdi>{line.discount.reasonNote}</bdi>}
+              </div>}
               <div className="mt-1 flex flex-wrap items-center gap-1">
                 <div className="inline-flex items-center rounded-lg border">
                   {!measured && <Button size="icon" variant="ghost" className="size-11" disabled={locked}

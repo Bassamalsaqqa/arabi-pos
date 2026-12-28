@@ -15,6 +15,7 @@ import { api } from "@/services/api";
 import type { CreateRefundInput } from "@/services/api/orders";
 import type { Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
+import { cents } from "../utils/cart";
 import { receiptCustomer } from "../utils/receipt";
 import { fitsReturnQuantity, formatQuantity, readQuantity } from "@/utils/numbers";
 import { useTicketCustomer } from "../hooks/useTicketCustomer";
@@ -97,6 +98,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   });
   const current = input && input === settled && detail === reason.trim();
   const result = current && !quote.isFetching && quote.isSuccess ? quote.data : null;
+  const soldLabel = locale === "ar" ? "صافي البيع" : "Sold for";
   const destination = locale === "ar"
     ? { cash: "نقداً للزبون", card: "إلى البطاقة", debt: "تخفيض الدَّين", store_credit: "إلى رصيد المتجر" }
     : { cash: "Cash refund", card: "Card refund", debt: "Debt reduction", store_credit: "Store credit" };
@@ -124,23 +126,34 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
             : <div className="divide-y rounded-xl border">
               {rows.map(({ item, already, remaining, quantity, draft, invalid }) => {
                 const modifiers = item.modifiers.map(m => catalogName(m, locale)).join(" · ");
-                const name = [stockLabel(catalogName(item, locale), item), modifiers].filter(Boolean).join(" · ");
+                const discountReason = item.discount && t(`discount.reason.${item.discount.reasonCode}`);
+                const note = item.discount?.reasonCode === "other" ? item.discount.reasonNote : undefined;
+                const share = item.discountShare == null
+                  ? cents(item.lineDiscount ?? 0) + cents(item.orderDiscountShare ?? 0)
+                  : cents(item.discountShare);
+                const original = money((cents(item.lineTotal) - share) / 100);
+                const name = [stockLabel(catalogName(item, locale), item), modifiers, discountReason, note, soldLabel + " " + original].filter(Boolean).join(" · ");
                 const unit = item.unit && item.unit !== "piece" ? t(`products.unit.${item.unit}`) : "";
                 const line = result?.lines.find(l => l.orderItemId === item.id);
                 const set = (value: string) => setDrafts(old => ({ ...old, [item.id]: value }));
-                return <div key={item.id} className="space-y-2 p-3">
+                return <article key={item.id} className="space-y-2 p-3">
                   <div className="flex flex-wrap items-start justify-between gap-x-3">
-                    <div>
+                    <div className="min-w-0 [overflow-wrap:anywhere]">
                       <div className="font-semibold [overflow-wrap:anywhere]">{catalogName(item, locale)}</div>
                       {(item.sku || item.barcode) && <bdi className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{stockCodes(item)}</bdi>}
                       {modifiers && <div className="text-sm [overflow-wrap:anywhere]">{modifiers}</div>}
+                      <div className="flex flex-wrap gap-x-2 font-medium">
+                        <span>{soldLabel} <bdi className="num font-bold">{original}</bdi></span>
+                        <span>{t("common.quantity")} <bdi>{formatQuantity(item.quantity, item.unit, locale)}</bdi></span>
+                        {discountReason && <span>{t("common.discount")} · {discountReason}{note && <> · <bdi>{note}</bdi></>}</span>}
+                      </div>
                       <div className="text-sm text-muted-foreground">
                         {t("orders.refundDialog.remaining")} <bdi>{formatQuantity(remaining, item.unit, locale)}</bdi>
                         {already > 0 && <> · {t("orders.refundDialog.alreadyRefunded")} <bdi>{formatQuantity(already, item.unit, locale)}</bdi></>}
                         {!!line?.creditedCents && <> · {t("orders.previousCredit")} <bdi>{money(line.creditedCents / 100)}</bdi></>}
                       </div>
                     </div>
-                    {line && <strong className="num">{money(line.amountCents / 100)}</strong>}
+                    {line && <strong>{t("orders.return.mode.refund")} <bdi className="num">{money(line.amountCents / 100)}</bdi></strong>}
                   </div>
                   {remaining > 0 && <div className="flex flex-wrap items-start gap-2">
                     <label className="flex items-center gap-1.5 font-medium">
@@ -158,7 +171,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                     </Select>}
                   </div>}
                   {quantity != null && invalid && <p role="alert" className="text-sm text-destructive">{t(!fitsReturnQuantity(quantity, item) ? "pos.wholeUnits" : "orders.quantityExceeded")}</p>}
-                </div>;
+                </article>;
               })}
             </div>}
           <div className="grid gap-3 sm:grid-cols-2">
