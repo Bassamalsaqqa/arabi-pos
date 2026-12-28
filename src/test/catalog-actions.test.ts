@@ -21,7 +21,9 @@ describe("demo catalog", () => {
     const preview = await productsApi.previewImport(rows, "update");
     expect(preview.rows[0].data.price).toBe(1.05);
     await productsApi.update(p.id, { price: 4 });
-    await expect(productsApi.applyImport(rows, "update", preview.previewId!)).rejects.toThrow();
+    await expect(productsApi.applyImport(rows, "update", preview.previewId!)).rejects.toMatchObject({
+      status: 422, fields: { previewId: expect.any(Array) },
+    });
     const fresh = await productsApi.previewImport(rows, "update");
     const result = await productsApi.applyImport(rows, "update", fresh.previewId!);
     expect(result.products[0]).toMatchObject({ ...data, price: 1.05 });

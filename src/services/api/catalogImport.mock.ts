@@ -1,4 +1,5 @@
 import { editProduct } from "./costs.mock";
+import { ApiError } from "@/services/http";
 import type { Product, ProductType, ProductUnit } from "@/types";
 import { fitsUnit, readMoney, readQuantity, toWesternDigits } from "@/utils/numbers";
 import type { CatalogImportPreview, CatalogImportRow, ImportPolicy } from "./products";
@@ -86,7 +87,11 @@ export function previewCatalog(rows: CatalogImportRow[], policy: ImportPolicy): 
 
 export function applyCatalog(rows: CatalogImportRow[], policy: ImportPolicy, previewId: string) {
   const preview = previewCatalog(rows, policy);
-  if (preview.previewId !== previewId || preview.summary.invalid) throw new Error("Preview changed");
+  if (preview.previewId !== previewId) {
+    const message = "The catalog changed. Preview these rows again.";
+    throw new ApiError(422, "validation_failed", message, { previewId: [message] });
+  }
+  if (preview.summary.invalid) throw new Error("Invalid rows");
   const staged = preview.rows.map(({ data, productId }) => {
     const { openingQty = 0, ...fields } = data;
     const existing = products.find(p => p.id === productId && p.storeId === getCurrentStoreId());

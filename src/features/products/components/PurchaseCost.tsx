@@ -3,7 +3,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { Product } from "@/types";
 import { formatQuantity, measuredUnit } from "@/utils/numbers";
 
-export function PurchaseCost({ product }: { product: Product }) {
+export function PurchaseCost({ product }: { product: Pick<Product, "costBasis" | "unit"> }) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const { costBasis, unit } = product;

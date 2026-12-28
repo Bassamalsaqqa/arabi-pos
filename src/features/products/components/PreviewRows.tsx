@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -6,6 +6,7 @@ import type { Category } from "@/types";
 import type { CatalogImportPreview } from "@/services/api/products";
 import { formatQuantity } from "@/utils/numbers";
 import { catalogName } from "@/utils/catalog";
+import { PurchaseCost } from "./PurchaseCost";
 
 const messages: Record<string, [string, string]> = {
   name_required: ["اكتب اسماً حتى 160 حرفاً.", "Use a name up to 160 characters."],
@@ -59,11 +60,19 @@ export function PreviewRows({ preview, categories }: { preview: CatalogImportPre
             {category && catalogName(category, locale)} <bdi>{[data.sku, data.barcode].filter(Boolean).join(" · ")}</bdi>
           </p>
           <div className="flex flex-wrap gap-x-5 gap-y-1">
-            {(["price", "cost"] as const).map(key => data[key] == null ? null :
-              <span key={key}>{ar ? key === "price" ? "السعر" : "التكلفة" : key === "price" ? "Price" : "Cost"}{" "}
+            {(["price", "cost"] as const).map(key => {
+              if (data[key] == null) return null;
+              if (key === "cost" && previous?.costBasis) {
+                return <Fragment key={key}>
+                  <span>{t("catalog.currentCost")} · <PurchaseCost product={previous} /></span>
+                  {data.cost !== previous.cost && <span>{t("catalog.draftCost")} · <strong><bdi>{money(data[key])}</bdi></strong></span>}
+                </Fragment>;
+              }
+              return <span key={key}>{ar ? key === "price" ? "السعر" : "التكلفة" : key === "price" ? "Price" : "Cost"}{" "}
                 {previous?.[key] != null && data[key] !== previous[key] && <><del><bdi>{money(previous[key])}</bdi></del> </>}
                 <strong><bdi>{money(data[key])}</bdi></strong>
-              </span>)}
+              </span>;
+            })}
             {data.openingQty != null && <span>{ar ? "الافتتاحي" : "Opening"} <bdi>{formatQuantity(data.openingQty, data.unit, locale)}</bdi></span>}
           </div>
           {errors.map(code => <p key={code} className="text-destructive">{messages[code]?.[ar ? 0 : 1] ?? t("products.import.invalid")}</p>)}

@@ -20,6 +20,8 @@ The local candidate requires [the reviewed cost](API_CONTRACT.md#other-writes) f
 
 Focused SQLite and bilingual component tests cover two shipments that both display 0.33, draft recovery, stale retries and unknown versus zero cost. Before release, repeat with two real-API sessions on disposable MySQL. Open the editor at 1.00 for 3 units, receive 3.01 for 9 units in the second session, then save a different cost in the first. Confirm the draft survives, the current shipment is shown on review and only the next deliberate save can replace it.
 
+Repeat that race with a CSV cost of 2.00. The first preview should show 1.00 for 3 units. After rejection, confirm the file, column mapping and update choice survive. Preview again and verify 3.01 for 9 units alongside 2.00 before applying. This passed in demo mode in Arabic and English at 320 and 1440 CSS pixels. Real-API verification is pending.
+
 ## Verify the candidate
 
 For a POS-only update, compare the live shell and hashed assets with the new package. Verify the unchanged API and menu against their deployed manifests.
