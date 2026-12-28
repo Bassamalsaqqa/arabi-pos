@@ -553,6 +553,39 @@ class PurchaseOrderApiTest extends TestCase
         $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 23.01);
     }
 
+    public function test_catalog_import_rechecks_the_exact_cost_when_a_later_delivery_rounds_to_the_same_price(): void
+    {
+        [$store, $product, $path, $line] = $this->purchase(12);
+        $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $product->update(['category_id' => $category->id, 'sku' => 'COFFEE']);
+        $this->receive($path, $line, 3, 1, 'First', 2);
+        $url = '/api/v1/products/import';
+        $input = ['policy' => 'update', 'rows' => [
+            ['sku' => 'COFFEE', 'name' => 'Coffee', 'category' => 'Food', 'price' => '8.00', 'cost' => '2.00'],
+        ]];
+        $first = $this->withHeader('Idempotency-Key', 'import')->postJson("$url/preview", $input)->assertOk()
+            ->assertJsonPath('data.summary.update', 1)->assertJsonPath('data.rows.0.previous.cost', 0.33)->json('data');
+
+        $this->receive($path, $line, 9, 1, 'Second', 5.99);
+        $this->withHeader('Idempotency-Key', 'import')->postJson("$url/apply", $input + ['previewId' => $first['previewId']])
+            ->assertUnprocessable()->assertJsonValidationErrors('previewId', 'error.fields');
+        $this->assertDatabaseCount('catalog_import_batches', 0);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'cost' => 0.33, 'cost_basis_cents' => 301, 'cost_basis_units' => 9000]);
+
+        $this->assertSame(['amount' => 1, 'quantity' => 3], $first['rows'][0]['previous']['costBasis']);
+        $fresh = $this->postJson("$url/preview", $input)->assertOk()->assertJsonPath('data.rows.0.previous.cost', 0.33)
+            ->assertJsonPath('data.rows.0.previous.costBasis.amount', 3.01)->assertJsonPath('data.rows.0.previous.costBasis.quantity', 9)
+            ->json('data.previewId');
+        $this->assertNotSame($first['previewId'], $fresh);
+        $apply = $input + ['previewId' => $fresh];
+        $this->postJson("$url/apply", $apply)->assertOk()->assertJsonPath('data.products.0.cost', 2)
+            ->assertJsonMissingPath('data.products.0.costBasis')->assertJsonPath('data.products.0.stockQty', 12);
+        $this->postJson("$url/apply", $apply)->assertOk();
+        $this->assertDatabaseCount('catalog_import_batches', 1);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'cost' => 2, 'cost_basis_cents' => null, 'cost_basis_units' => null]);
+    }
+
     public function test_bulk_cost_uses_the_exact_receipt_basis_once_and_rejects_an_equally_rounded_stale_preview(): void
     {
         [, $product, $path, $line] = $this->purchase(12);

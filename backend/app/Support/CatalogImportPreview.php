@@ -22,7 +22,7 @@ final class CatalogImportPreview
         }
         $byCode = $withoutCode = [];
         $products = $store->products()->withTrashed()->get(['id', 'category_id', 'name', 'name_ar', 'sku', 'barcode', 'price', 'cost',
-            'active', 'sold_out', 'track_stock', 'low_stock_threshold', 'unit', 'product_type', 'deleted_at']);
+            'cost_basis_cents', 'cost_basis_units', 'active', 'sold_out', 'track_stock', 'low_stock_threshold', 'unit', 'product_type', 'deleted_at']);
         foreach ($products as $product) {
             foreach ([$product->sku, $product->barcode] as $code) {
                 if ($code !== null && $code !== '') {
@@ -162,7 +162,7 @@ final class CatalogImportPreview
     {
         return [
             'name' => $product->name, 'nameAr' => $product->name_ar, 'categoryId' => $product->category_id,
-            'price' => $product->price, 'cost' => $product->cost, 'sku' => $product->sku, 'barcode' => $product->barcode,
+            'price' => $product->price, ...CatalogPayload::cost($product), 'sku' => $product->sku, 'barcode' => $product->barcode,
             'active' => $product->active, 'soldOut' => $product->sold_out, 'unit' => $product->unit, 'productType' => $product->product_type,
             'trackStock' => $product->track_stock, 'lowStockThreshold' => $product->low_stock_threshold,
         ];
