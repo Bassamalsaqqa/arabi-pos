@@ -285,3 +285,140 @@ test("an upstream original cannot post after a rejected retry and cash handback"
   expect(await journal(fresh)).toEqual([]);
   expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
 });
+
+async function queueCheckout(page: Page, pending: string, native: boolean) {
+  if (native) {
+    const gate = await page.evaluateHandle(async key => {
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      await new Promise<void>(held => {
+        void navigator.locks.request(key, () => { held(); return gate; });
+      });
+      return async () => {
+        release();
+        // The queued checkout holds the same lock until admission and any POST finish.
+        await navigator.locks.request(key, () => {});
+      };
+    }, pending);
+    await page.locator(".pos-action-primary").click();
+    await page.waitForFunction(async key => (await navigator.locks.query()).pending?.some(lock => lock.name === key), pending);
+    return gate;
+  }
+
+  // Defer the real IndexedDB open event, then wait for the sender to close
+  // its connection. A storage timeout must not pass as a cancelled sale.
+  const gate = await page.evaluateHandle(key => {
+    const open = indexedDB.open.bind(indexedDB);
+    let resume!: () => void;
+    let close!: () => void;
+    const closed = new Promise<void>(resolve => { close = resolve; });
+    indexedDB.open = (...args) => {
+      const request = open(...args);
+      if (args[0] !== "pos.tender-admission." + key) return request;
+      indexedDB.open = open;
+      request.addEventListener("success", event => {
+        event.stopImmediatePropagation();
+        const db = request.result;
+        let entered = false;
+        const begin = db.transaction.bind(db);
+        db.transaction = (...args) => { entered = true; return begin(...args); };
+        const finish = db.close.bind(db);
+        db.close = () => { finish(); close(); };
+        resume = () => {
+          request.dispatchEvent(new Event("success"));
+          if (!entered) throw new Error("IndexedDB admission timed out before the cashier changed");
+        };
+        document.documentElement.dataset.queued = "true";
+      }, { once: true });
+      return request;
+    };
+    return async () => { resume(); await closed; };
+  }, pending);
+  await page.locator(".pos-action-primary").click();
+  await expect(page.locator("html")).toHaveAttribute("data-queued", "true");
+  return gate;
+}
+
+for (const mode of ["Web Locks", "IndexedDB"]) {
+  test(`queued checkout stays with the original cashier after sign-out · ${mode}`, async ({ page, request }) => {
+    if (mode === "IndexedDB") await withoutWebLocks(page);
+    const { owner, post, product, headers, stats, drawer } = await prepare(request, page);
+    await post(`/products/${product.id}/stock-movements`, { delta: 1, reason: "restock" });
+    const cashier = async (username: string) => {
+      const password = crypto.randomUUID();
+      const user = await post("/users", { name: username, username, password, role: "cashier" });
+      return { id: user.id, username, password };
+    };
+    const a = await cashier("sara");
+    const b = await cashier("rana");
+    const login = await request.post(base + "/auth/login", { data: {
+      companyCode: owner.companyCode, username: a.username, password: a.password,
+    } });
+    expect(login.ok()).toBeTruthy();
+    const session = (await login.json()).data;
+    await visit(page, session.token, "/pos");
+    const water = page.getByRole("button", { name: /^Still water/ });
+    const cash = page.locator("#cash-received");
+    const changeCashier = async (next: typeof a) => {
+      await page.getByRole("button", { name: /Sign out|Log out/ }).click();
+      await page.locator("#companyCode").fill(owner.companyCode);
+      await page.locator("#username").fill(next.username);
+      await page.locator("#password").fill(next.password);
+      await page.locator('button[type="submit"]').click();
+      await expect(water).toBeVisible();
+      await expect(page.getByRole("banner")).toContainText(next.username);
+    };
+    const posts: string[] = [];
+    page.on("request", r => {
+      if (r.method() === "POST" && r.url().endsWith("/api/v1/orders")) posts.push(r.headers()["idempotency-key"]);
+    });
+    await water.click();
+    await cash.fill("10.00");
+    const saved = await journal(page);
+    expect(saved).toHaveLength(1);
+    const scope = `pos.v2.remote.${session.selectedStore.id}.${a.id}.counter`;
+    expect(saved[0][0]).toBe(scope + ".accepted");
+    const ticket = JSON.parse(saved[0][1]!);
+    const key = ticket.acceptedDeviceId + "." + ticket.ticketId;
+    expect(await page.evaluate(() => !!navigator.locks)).toBe(mode === "Web Locks");
+    const gate = await queueCheckout(page, scope + ".pending", mode === "Web Locks");
+    try { await changeCashier(b); }
+    finally { await gate.evaluate(release => release()); }
+    expect(posts).toEqual([]);
+    expect(await journal(page)).toEqual(saved);
+    await expect(page.locator(".till-lines article")).toHaveCount(0);
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+
+    const sell = async (cashierId: string) => {
+      const response = page.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
+      await page.locator(".pos-action-primary").click();
+      const posted = await response;
+      expect(posted.status()).toBe(201);
+      const sale = (await posted.json()).data;
+      expect(sale).toMatchObject({ cashierId, cashSessionId: drawer.id, registerId: null, total: 3 });
+      await expect(page.locator("[data-receipt]")).toContainText(sale.receiptNumber);
+      return sale.id;
+    };
+    await water.click();
+    await cash.fill("3.00");
+    const second = await sell(b.id);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).not.toBe(key);
+    expect(await journal(page)).toEqual(saved);
+    await page.keyboard.press("Escape");
+    await changeCashier(a);
+    await expect(cash).toHaveValue("10.00");
+    await expect(page.getByTestId("change-due")).toContainText("7.00");
+    const first = await sell(a.id);
+    expect(posts).toEqual([posts[0], key]);
+    expect(await journal(page)).toEqual([]);
+    await page.reload();
+    await expect(water).toBeVisible();
+    await expect(page.locator(".till-lines article")).toHaveCount(0);
+    expect(await stats()).toMatchObject({ orders: 2, expectedCash: 6, totalSales: 6 });
+    const history = await request.get(base + "/products/" + product.id + "/stock-movements", { headers });
+    const movements: StockMovement[] = (await history.json()).data;
+    expect(movements.filter(row => row.reason === "sale").map(row => [row.referenceId, row.delta]).sort())
+      .toEqual([[first, -1], [second, -1]].sort());
+  });
+}
