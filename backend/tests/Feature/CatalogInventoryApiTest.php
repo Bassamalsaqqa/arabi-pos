@@ -518,6 +518,45 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertDatabaseHas('products', ['name' => 'Tea', 'cost' => 0, 'cost_basis_cents' => 399]);
     }
 
+    public function test_changing_an_imported_unit_requires_a_reviewed_cost_for_the_new_unit(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'import');
+        $row = ['category' => 'Food', 'price' => '1', 'unit' => 'kg', 'costAmount' => '1.00', 'costQuantity' => '1.5'];
+        $rows = [['name' => 'Tea'] + $row, ['name' => 'Coffee'] + $row, ['name' => 'Rice'] + $row];
+        $url = '/api/v1/products/import';
+        $previewId = $this->postJson("$url/preview", compact('rows'))->assertOk()->json('data.previewId');
+        $saved = $this->postJson("$url/apply", compact('rows', 'previewId'))->assertOk()->json('data.products');
+        $id = $saved[0]['id'];
+        $url = "/api/v1/products/$id";
+        $expectedCost = ['amountCents' => 100, 'quantityUnits' => 1500];
+        $this->patchJson($url, ['unit' => 'kg', 'cost' => 0.67])->assertOk()->assertJsonPath('data.costBasis.quantity', 1.5);
+        foreach ([[], compact('expectedCost'), ['cost' => 0.67], ['cost' => 0.67, 'expectedCost' => 67],
+            ['cost' => 0, 'expectedCost' => ['amountCents' => 200, 'quantityUnits' => 3000]]] as $patch) {
+            $this->patchJson($url, ['unit' => 'piece', 'price' => 5] + $patch)
+                ->assertUnprocessable()->assertJsonValidationErrors('expectedCost', 'error.fields');
+        }
+        $this->assertDatabaseHas('products', ['id' => $id, 'unit' => 'kg', 'price' => 1, 'cost_basis_cents' => 100, 'cost_basis_units' => 1500]);
+        foreach ([0.67, 0, null] as $i => $cost) {
+            $path = '/api/v1/products/'.$saved[$i]['id'];
+            $edit = ['unit' => 'piece'] + compact('cost', 'expectedCost');
+            $this->patchJson($path, $edit)->assertOk()->assertJsonPath('data.unit', 'piece')
+                ->assertJsonPath('data.cost', $cost)->assertJsonMissingPath('data.costBasis');
+            $this->patchJson($path, $edit)->assertOk();
+        }
+        $this->patchJson($url, ['unit' => 'box'])->assertOk()->assertJsonPath('data.cost', 0.67);
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])
+            ->assertCreated()->json('data.id');
+        $this->withHeader('Idempotency-Key', 'sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => [['productId' => $id, 'quantity' => 3]],
+            'payments' => [['method' => 'cash', 'amount' => 3, 'tenderedAmount' => 3]],
+        ])->assertCreated();
+        $this->assertDatabaseHas('order_items', ['product_id' => $id, 'unit_cost_snapshot' => 0.67, 'cost_basis_cents' => null, 'cost_basis_units' => null]);
+        $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.summary.grossMargin', 0.99);
+        $this->patchJson($url, ['unit' => 'piece', 'cost' => 0])->assertUnprocessable()->assertJsonValidationErrors('unit', 'error.fields');
+    }
+
     public function test_cashier_cannot_preview_or_apply_a_cost_pair(): void
     {
         [, , $token] = $this->merchant('cashier');

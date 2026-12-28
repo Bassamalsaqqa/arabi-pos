@@ -42,6 +42,34 @@ describe("demo catalog", () => {
     }
   });
 
+  it("requires a reviewed replacement when changing units and exports only the new cost", async () => {
+    const rows = parseCatalogCsv(`name,category,price,sku,unit,costAmount,costQuantity\nTea,${category.name},1,UNIT-1,kg,1.00,1.5`);
+    const preview = await productsApi.previewImport(rows, "create");
+    const { products: [tea] } = await productsApi.applyImport(rows, "create", preview.previewId!);
+    const expectedCost = { amountCents: 100, quantityUnits: 1500 };
+    const edit = { unit: "piece" as const, cost: 0.67, expectedCost };
+    for (const patch of [{}, { expectedCost }, { cost: 0.67 }, { cost: 0.67, expectedCost: 67 },
+      { cost: 0, expectedCost: { amountCents: 200, quantityUnits: 3000 } }]) {
+      await expect(async () => productsApi.update(tea.id, { unit: "piece", price: 5, ...patch }))
+        .rejects.toMatchObject({ status: 422, fields: { expectedCost: expect.any(Array) } });
+    }
+    expect(await productsApi.findByCode("UNIT-1")).toMatchObject({ unit: "kg", price: 1, costBasis: { amount: 1, quantity: 1.5 } });
+    const updated = await productsApi.update(tea.id, edit);
+    expect(await productsApi.update(tea.id, edit)).toEqual(updated);
+    const exported = parseCatalogCsv(productsToCsv([updated], [category]));
+    expect(exported[0]).toMatchObject({ unit: "piece", cost: "0.67", costAmount: "", costQuantity: "" });
+    expect((await productsApi.previewImport(exported, "update")).summary.update).toBe(1);
+    expect(await productsApi.update(tea.id, { unit: "box" })).toMatchObject({ unit: "box", cost: 0.67 });
+  });
+
+  it("checks history before reconciling a cost even when the stock balance is back to zero", async () => {
+    const product = await productsApi.create(data);
+    await productsApi.adjustStock(product.id, { reason: "damage", delta: -0.25 });
+    await expect(async () => productsApi.update(product.id, { unit: "piece", cost: 1 }))
+      .rejects.toMatchObject({ status: 422, fields: { unit: expect.any(Array) } });
+    expect(await productsApi.findByCode(data.sku)).toMatchObject({ stockQty: 0, unit: "kg", cost: 4 });
+  });
+
   it("requires deliberate updates and protects unmentioned fields and later edits", async () => {
     const p = await productsApi.create(data);
     const rows = [{ sku: data.sku, price: "١٫٠٥", name: data.name, category: category.name }];

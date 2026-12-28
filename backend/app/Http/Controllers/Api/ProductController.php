@@ -209,7 +209,8 @@ class ProductController extends Controller
             if (isset($data['stockQty']) && StockQuantity::units($data['stockQty']) !== StockQuantity::units($locked->stock_qty)) {
                 throw ValidationException::withMessages(['stockQty' => ['Adjust stock through a stock movement.']]);
             }
-            if (isset($data['unit']) && $data['unit'] !== $locked->unit &&
+            $unitChanged = isset($data['unit']) && $data['unit'] !== $locked->unit;
+            if ($unitChanged &&
                 ($locked->stock_qty != 0 || $locked->stockMovements()->exists() ||
                 DB::table('order_items')->join('orders', 'orders.id', '=', 'order_items.order_id')->where('orders.store_id', $store->id)->where('order_items.product_id', $locked->id)->exists())) {
                 throw ValidationException::withMessages(['unit' => ['A product with history must keep its unit.']]);
@@ -221,12 +222,14 @@ class ProductController extends Controller
                 $this->assertRelations($store, ['categoryId' => $data['categoryId'] ?? $locked->category_id]);
             }
             $current = CostBasis::snapshot($locked);
+            $replaceBasis = $unitChanged && $locked->cost_basis_units !== null;
+            $hasCost = array_key_exists('cost', $data);
             $locked->fill(CatalogPayload::attributes($data));
-            if (array_key_exists('cost', $data)) {
-                // A legacy form may echo the displayed cost but cannot change it without a preview.
-                $matches = $request->has('expectedCost')
+            if ($replaceBasis || $hasCost) {
+                // A legacy echo is safe only while the exact quantity still refers to the same unit.
+                $matches = $hasCost && ($request->has('expectedCost')
                     ? $current->matchesPreview($request->input('expectedCost'))
-                    : ! $locked->isDirty('cost');
+                    : ! $replaceBasis && ! $locked->isDirty('cost'));
                 if (! $matches) {
                     // An already applied PATCH is safe to retry only if it would write nothing.
                     if ($locked->isClean() && $locked->cost_basis_units === null &&
@@ -235,6 +238,10 @@ class ProductController extends Controller
                         return $locked->loadMissing('modifierGroups:id');
                     }
                     throw ValidationException::withMessages(['expectedCost' => ['Review the latest product cost.']]);
+                }
+                if ($replaceBasis) {
+                    // Even the same number of cents is a new price per new unit.
+                    $locked->cost_basis_cents = $locked->cost_basis_units = null;
                 }
             }
             $locked->save();
