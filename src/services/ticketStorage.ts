@@ -59,7 +59,12 @@ export function pendingHold(scope: string): CreateHeldOrderInput | null {
 
 export function acceptedCommand(scope: string) {
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
-  if (accepted) requireAcceptedDevice(accepted);
+  if (accepted) {
+    // Current tickets carry the device directly. Cash admission reads the live
+    // marker separately so a transient marker failure retains its exact retry.
+    if (accepted.acceptedDeviceId === undefined) requireAcceptedDevice(scope, accepted);
+    else requireDevice(accepted);
+  }
   return accepted?.commandId;
 }
 
@@ -111,7 +116,7 @@ export function closeTicket(scope: string, draft: Basket | null) {
 // Block old copies first. A replacement key must stay readable until the
 // accepted journal is gone, even if the tab closes after any storage write.
 export function closeAcceptedTicket(scope: string, draft: TicketDraft) {
-  requireAcceptedDevice(draft);
+  requireAcceptedDevice(scope, draft);
   const key = openTicketKey(scope, ticketIdentity(draft));
   const state = localStorage.getItem(key);
   if (state?.startsWith("retry.")) {
@@ -202,8 +207,8 @@ export function finishHold(scope: string, commandId: string) {
 }
 
 const deviceKey = "pos.v2.device";
-// Older accepted tickets have no embedded ID. They still require an existing device.
-function requireAcceptedDevice(draft: TicketDraft) {
+
+function requireDevice(draft: TicketDraft) {
   const device = localStorage.getItem(deviceKey);
   if (!device?.trim() || (draft.acceptedDeviceId !== undefined && draft.acceptedDeviceId !== device)) {
     throw new Error("Payment device changed");
@@ -211,19 +216,48 @@ function requireAcceptedDevice(draft: TicketDraft) {
   return device;
 }
 
-export function acceptedSaleKey(scope: string, draft: TicketDraft) {
-  return requireAcceptedDevice(draft) + "." + saleId(scope, draft);
+// A legacy accepted ticket may have its only device binding in a cash-return
+// marker. Register assignment preserves that marker under the cashier scope.
+function requireAcceptedDevice(scope: string, draft: TicketDraft) {
+  const device = requireDevice(draft);
+  if (draft.acceptedDeviceId === undefined) {
+    const suffix = "." + saleId(scope, draft);
+    const key = device + suffix;
+    const review = localStorage.getItem(reviewKey(scope));
+    const completion = localStorage.getItem(completionKey(scope));
+    const pending = localStorage.getItem(pendingKey(scope));
+    if ((review !== null && review !== key) || (completion?.endsWith(suffix) && completion !== key)
+      || (pending !== null && JSON.parse(pending)?.idempotencyKey !== key)) throw new Error("Payment device changed");
+  }
+  const marker = cashReturnMarker(scope, draft.commandId);
+  if (marker !== null) {
+    const record: unknown = JSON.parse(marker);
+    if (!Array.isArray(record) || record[0] !== device || record[1] !== draft.cashText
+      || (record.length !== 2 && (record.length !== 3 || typeof record[2] !== "string" || !record[2].trim()))) {
+      throw new Error("Cash return identity changed");
+    }
+  }
+  return device;
 }
 
-// A partial scan cannot establish that all payments have been resolved.
-export function* deviceStorageKeys() {
+export function acceptedSaleKey(scope: string, draft: TicketDraft) {
+  return requireAcceptedDevice(scope, draft) + "." + saleId(scope, draft);
+}
+
+// A replacement can move a journal behind the cursor without changing length.
+// Compare names only, independently of Storage.key() order and without opening payments.
+export function deviceStorageKeys() {
   const count = localStorage.length;
+  const names = Object.keys(localStorage);
+  const remaining = new Set(names);
   for (let i = 0; i < count; i++) {
     const key = localStorage.key(i);
-    if (key === null) throw new Error("Payment device unavailable");
-    yield key;
+    if (key === null || !remaining.delete(key)) throw new Error("Payment device unavailable");
   }
-  if (localStorage.length !== count) throw new Error("Payment device unavailable");
+  const after = Object.keys(localStorage);
+  if (names.length !== count || localStorage.length !== count || after.length !== count
+    || names.some((name, i) => name !== after[i])) throw new Error("Payment device unavailable");
+  return names;
 }
 
 export function deviceId() {
@@ -234,6 +268,7 @@ export function deviceId() {
   for (const key of deviceStorageKeys()) {
     if (key.endsWith(".accepted") && isTicketJournal(key)) throw new Error("Payment device unavailable");
   }
+  if (existing !== localStorage.getItem(deviceKey)) throw new Error("Payment device changed");
   const id = createClientId();
   localStorage.setItem(deviceKey, id);
   return id;
@@ -333,7 +368,7 @@ function retainsPayments(accepted: TicketDraft, draft: TicketDraft, previousAcce
 
 export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: string, opening = false) {
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
-  const recordedDevice = accepted ? requireAcceptedDevice(accepted) : undefined;
+  const recordedDevice = accepted ? requireAcceptedDevice(scope, accepted) : undefined;
   if (draft.acceptedDeviceId !== undefined && draft.acceptedDeviceId !== (recordedDevice ?? localStorage.getItem(deviceKey))) {
     throw new Error("Payment device changed");
   }
@@ -485,6 +520,7 @@ export function finishCheckout(scope: string, key: string, posted: boolean, expe
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   const match = (draft: TicketDraft | null) => !!draft && key.endsWith("." + saleId(scope, draft));
   const acceptedMatches = match(accepted);
+  if (accepted && acceptedMatches && acceptedSaleKey(scope, accepted) !== key) throw new Error("Payment device changed");
   const ownMatches = match(ownDraft) || (!!ownDraft && acceptedMatches && sameTicket(ownDraft, accepted));
   const original = posted && pending?.idempotencyKey === key && localStorage.getItem(completionKey(scope)) !== key;
   if (posted) {

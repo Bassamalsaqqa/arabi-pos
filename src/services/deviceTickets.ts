@@ -2,7 +2,7 @@ import { savedMovement } from "./drawerMovement";
 import { branchTenders, finishTender, readTender, type TenderPart } from "./savedTender";
 import type { TicketIdentity } from "@/types";
 import {
-  acceptedKey, acceptedSaleKey, assignmentKey, branchTickets, closeAcceptedTicket, completionKey, finishHold, holdKey, pendingCheckout, pendingHold,
+  acceptedKey, acceptedSaleKey, assignmentKey, branchTickets, cashReturnKey, closeAcceptedTicket, completionKey, finishHold, holdKey, pendingCheckout, pendingHold,
   deviceStorageKeys, isTicketJournal, pendingKey, readDraft, reviewedCash, reviewKey, ticketScope, terminalKey,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
@@ -30,6 +30,12 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   const original = keys.map(key => localStorage.getItem(key));
   const pending = pendingCheckout(scope, cashierId, registerId);
   const draft = readDraft(original[1]);
+  // A different return claim invalidates this review even for the same amount.
+  if (draft) {
+    const marker = cashReturnKey(ticketScope(storeId, cashierId), draft.commandId);
+    keys.push(marker);
+    original.push(localStorage.getItem(marker));
+  }
   const hold = pendingHold(scope);
   const key = pending?.idempotencyKey ?? hold?.idempotencyKey ?? (draft && acceptedSaleKey(scope, draft));
   const sessionId = pending?.cashSessionId ?? draft?.cashSessionId;

@@ -70,6 +70,100 @@ describe("register checkout journal", () => {
     expect(localStorage.getItem("pos.v2.device")).toBeNull();
   });
 
+  it.each(["replacement", "duplicate", "unknown"])("rejects an unstable device inventory (%s)", scenario => {
+    localStorage.setItem("unrelated", "one");
+    localStorage.setItem(acceptedKey(scope), JSON.stringify(draft));
+    const key = Storage.prototype.key;
+    const scan = vi.spyOn(Storage.prototype, "key").mockImplementation(function (this: Storage, i) {
+      if (scenario === "duplicate") return "unrelated";
+      if (scenario === "unknown") return "unrelated-" + i;
+      const name = key.call(this, i);
+      if (i === 0) {
+        localStorage.removeItem("unrelated");
+        localStorage.setItem("other", "two");
+      }
+      return name;
+    });
+    try {
+      expect(() => deviceId()).toThrow();
+      expect(localStorage.getItem("pos.v2.device")).toBeNull();
+    } finally { scan.mockRestore(); }
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(JSON.stringify(draft));
+  });
+
+  it.each(["wrong device", "wrong cash", "broken", "invalid claim"])(
+    "protects a legacy register journal with conflicting linked cash evidence (%s)", conflict => {
+      const key = cashReturnKey(ticketScope("store", "cashier"), draft.commandId);
+      const id = deviceId();
+      const saved = JSON.stringify(draft);
+      localStorage.setItem(acceptedKey(scope), saved);
+      const [before] = deviceTickets("store");
+      const marker = conflict === "broken" ? "{" : JSON.stringify([
+        conflict === "wrong device" ? "original" : id, conflict === "wrong cash" ? "4.00" : draft.cashText,
+        conflict === "invalid claim" ? " " : "claim",
+      ]);
+      localStorage.setItem(key, marker);
+      expect(() => deviceTickets("store")).toThrow();
+      expect(() => before.tenders()).toThrow();
+      expect(() => before.beginReview()).toThrow();
+      expect(() => before.finish("resolved")).toThrow();
+      expect(() => saveDraft(scope, draft, draft.commandId)).toThrow();
+      expect(() => startCheckout(scope, input)).toThrow();
+      expect(() => finishCheckout(scope, id + "." + draft.commandId, true)).toThrow();
+      expect(localStorage.getItem(key)).toBe(marker);
+      expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+      expect(localStorage.getItem(completionKey(scope))).toBeNull();
+      expect(localStorage.getItem(reviewKey(scope))).toBeNull();
+    },
+  );
+
+  it.each(["review", "completion", "checkout"])("preserves an older ticket when its linked %s belongs to the original device", kind => {
+    const key = kind === "review" ? reviewKey(scope) : completionKey(scope);
+    const device = deviceId();
+    const saved = JSON.stringify(draft);
+    localStorage.setItem(acceptedKey(scope), saved);
+    if (kind === "checkout") startCheckout(scope, input);
+    else localStorage.setItem(key, device + "." + draft.commandId);
+    localStorage.setItem("pos.v2.device", "replacement");
+    expect(() => deviceTickets("store")).toThrow();
+    expect(() => saveDraft(scope, draft, draft.commandId)).toThrow();
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+    localStorage.setItem("pos.v2.device", device);
+    expect(deviceTickets("store")[0].identity.key).toBe(device + "." + draft.commandId);
+  });
+
+  it("rechecks the exact linked cash claim before supervisor cleanup", () => {
+    const key = cashReturnKey(ticketScope("store", "cashier"), draft.commandId);
+    const id = deviceId();
+    const saved = JSON.stringify(draft);
+    localStorage.setItem(acceptedKey(scope), saved);
+    localStorage.setItem(key, JSON.stringify([id, draft.cashText]));
+    const [first] = deviceTickets("store");
+    const current = JSON.stringify([id, draft.cashText, "new-claim"]);
+    localStorage.setItem(key, current);
+    expect(() => first.tenders()).toThrow();
+    expect(() => first.finish("stale")).toThrow();
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+    expect(localStorage.getItem(key)).toBe(current);
+    const [confirmed] = deviceTickets("store");
+    confirmed.beginReview();
+    confirmed.finish("confirmed");
+    expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it("does not release a matching cash return for a different device's completion", () => {
+    const key = cashReturnKey(ticketScope("store", "cashier"), draft.commandId);
+    const marker = JSON.stringify([deviceId(), draft.cashText]);
+    const saved = JSON.stringify(draft);
+    localStorage.setItem(acceptedKey(scope), saved);
+    localStorage.setItem(key, marker);
+    expect(() => finishCheckout(scope, "replacement." + draft.commandId, true)).toThrow();
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+    expect(localStorage.getItem(key)).toBe(marker);
+    expect(localStorage.getItem(completionKey(scope))).toBeNull();
+  });
+
   it("initializes a fresh register without a scan of empty storage and reuses its ID without scanning", () => {
     const key = vi.spyOn(Storage.prototype, "key");
     try {

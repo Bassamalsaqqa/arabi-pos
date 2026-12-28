@@ -206,6 +206,48 @@ it.each(["duplicate", "independent", "review"])("retires the edited basket after
   }
 });
 
+it("preserves a legacy return across a cold restore with a replacement device and recovers in place", () => {
+  const device = deviceId();
+  const marker = cashReturnKey(counter, draft.commandId);
+  const claim = JSON.stringify([device, draft.cashText]);
+  const saved = JSON.stringify(draft);
+  localStorage.setItem(acceptedKey(counter), saved);
+  localStorage.setItem(marker, claim);
+  localStorage.setItem("pos.v2.device", "replacement");
+  const till = openTicket();
+  expect(localStorage.getItem(acceptedKey(counter))).toBe(saved);
+  expect(till.result.current.cart).toMatchObject({ otherPayment: false, storageFailed: true, canComplete: false });
+  expect(till.result.current.handback.action).toBe("wait");
+  expect(() => deviceTickets("shop")).toThrow();
+  expect(localStorage.getItem(marker)).toBe(claim);
+  localStorage.setItem("pos.v2.device", device);
+  act(() => { window.dispatchEvent(new Event("pos:payment-access")); });
+  expect(till.result.current.cart).toMatchObject({ otherPayment: false, storageFailed: false });
+  expect(till.result.current.handback.action).toBe("confirm");
+  expect(deviceTickets("shop")[0].identity.key).toBe(device + "." + draft.commandId);
+  expect(localStorage.getItem(marker)).toBe(claim);
+  expect(loadDraft(counter)?.acceptedDeviceId).toBe(device);
+});
+
+it.each(["missing", "replaced", "peer"])("distinguishes a peer from live device failure (%s)", change => {
+  saveDraft(counter, draft);
+  const device = deviceId();
+  const till = openTicket();
+  if (change === "peer") localStorage.setItem(terminalKey(counter), "peer");
+  else if (change === "missing") localStorage.removeItem("pos.v2.device");
+  else localStorage.setItem("pos.v2.device", "replacement");
+  act(() => { window.dispatchEvent(new StorageEvent("storage", {
+    key: change === "peer" ? terminalKey(counter) : "pos.v2.device",
+  })); });
+  expect(till.result.current.cart.otherPayment).toBe(change === "peer");
+  expect(till.result.current.cart.storageFailed).toBe(change !== "peer");
+  if (change !== "peer") expect(till.result.current.cart.canComplete).toBe(false);
+  localStorage.setItem("pos.v2.device", device);
+  localStorage.removeItem(terminalKey(counter));
+  act(() => { window.dispatchEvent(new Event("pos:payment-access")); });
+  expect(till.result.current.cart).toMatchObject({ otherPayment: false, storageFailed: false, canComplete: true });
+});
+
 it.each([false, true])("does not adopt a legacy accepted payment on cart restore without its device (return marker %s)", marked => {
   const device = deviceId();
   const original = JSON.stringify(draft);
@@ -218,6 +260,7 @@ it.each([false, true])("does not adopt a legacy accepted payment on cart restore
   const till = openTicket();
   expect(localStorage.getItem("pos.v2.device")).toBeNull();
   expect(till.result.current.cart.storageFailed).toBe(true);
+  expect(till.result.current.cart.otherPayment).toBe(false);
   expect(till.result.current.cart.canComplete).toBe(false);
   act(() => till.result.current.cart.setCashReceived(12));
   expect(localStorage.getItem(acceptedKey(counter))).toBe(original);

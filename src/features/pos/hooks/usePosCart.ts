@@ -143,13 +143,15 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   }, [scope, draft]);
 
   useLayoutEffect(() => {
-    if (restoreFailed || stale || saved.current === draft) return;
+    // Wait for a readable payment before autosaving a restored ticket. A failed
+    // read must not become a sticky write failure after the device is restored.
+    if (restoreFailed || stale || tenderReadFailed || saved.current === draft) return;
     try {
       paidVersion.current = saveDraft(scope, draft, paidVersion.current, saved.current?.lines.length === 0);
       saved.current = draft;
       setStorageFailed(false);
     } catch { setStorageFailed(true); }
-  }, [scope, draft, payments.length, restoreFailed, stale]);
+  }, [scope, draft, payments.length, restoreFailed, stale, tenderReadFailed]);
 
   // The storage event may still be queued when a duplicate tries to edit or clear.
   const peerRecordedPayment = (requireAccepted = false) => {
