@@ -12,7 +12,8 @@ import { orderBody } from "@/services/approvalOperation";
 import { ApiError } from "@/services/http";
 import { acceptedKey, draftKey, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
 
-const auth = vi.hoisted(() => ({ restricted: false, register: undefined as { id: string } | undefined }));
+const network = vi.hoisted(() => ({ status: "online", retry: vi.fn() }));
+const auth = vi.hoisted(() => ({ requireSessionCheck: vi.fn(), restricted: false, register: undefined as { id: string } | undefined }));
 const calls = vi.hoisted(() => ({
   recoverCheckout: vi.fn(), checkout: vi.fn(), resumeSaleReview: vi.fn(), settleReviewed: vi.fn(),
   listRegisters: vi.fn(), listPinUsers: vi.fn(), settle: vi.fn(), current: vi.fn(), requestPaymentReview: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote" } }));
 vi.mock("@/services/api", () => ({ api: { orders: calls, staffAccess: calls, cashSessions: calls } }));
 vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ user: { id: "cashier", role: "cashier" }, selectedStore: { id: "shop" }, ...auth }) }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({ refresh: calls.refresh }) }));
-vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online", retry: async () => undefined }) }));
+vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => network }));
 vi.mock("@/hooks/useMoney", () => ({ useMoney: () => (value: number) => value.toFixed(2) }));
 vi.mock("@/i18n/I18nProvider", () => ({ useI18n: () => ({ locale: "en", t: (key: string) => key }) }));
 
@@ -57,6 +58,7 @@ beforeEach(() => {
   authTokens.set("merchant", "cashier-login");
   vi.stubGlobal("React", React);
   vi.resetAllMocks();
+  network.status = "online";
   auth.restricted = false;
   auth.register = undefined;
   calls.recoverCheckout.mockResolvedValue({ data: null });
@@ -65,6 +67,7 @@ beforeEach(() => {
   calls.listPinUsers.mockResolvedValue([]);
   calls.resumeSaleReview.mockResolvedValue({ state: "approved", review });
   calls.refresh.mockResolvedValue(undefined);
+  localStorage.setItem("pos.v2.device", "sale-device");
   // The cart stores typed cash and calculates the received amount and change at checkout.
   saveDraft(scope, { ...draft, cashReceived: 0, changeDue: 0 });
   startCheckout(scope, { ...buildPosOrderInput(draft, "cashier", "drawer", draft.commandId), expectedRegisterId: null });
@@ -386,6 +389,8 @@ it("keeps an accepted tender and its pending key when an ordinary retry lacks a 
 
 async function requestAccountApproval(method: "debt" | "store_credit", format = "current") {
   localStorage.clear();
+  // Random device IDs can contain the synthetic PIN checked below.
+  localStorage.setItem("pos.v2.device", "account-device");
   const ticket = { ...draft, cashText: "", cashReceived: 0, changeDue: 0, customerId: "buyer",
     payments: [{ method, amount: 8, customerId: "buyer" }] };
   saveDraft(scope, ticket);
@@ -440,6 +445,7 @@ it("refuses to apply a discount grant after the saved checkout changes", async (
   const saved = journal();
   fireEvent.click(screen.getByText("approval.authorize"));
   await waitFor(() => expect(calls.recoverCheckout).toHaveBeenCalledTimes(3));
+  expect(calls.approve).not.toHaveBeenCalled();
   expect(calls.checkout).toHaveBeenCalledTimes(1);
   expect(calls.completed).not.toHaveBeenCalled();
   expect(journal()).toEqual(saved);
@@ -703,4 +709,17 @@ it.each(["resume", "staff", "confirm", "recheck", "decision"])("discards supervi
   }
   expect(calls.settle).not.toHaveBeenCalled();
   expect(journal()).toEqual(saved);
+});
+
+it("keeps the account ticket and withholds the supervisor PIN after a new login during reconnect", async () => {
+  await requestAccountApproval("debt");
+  const saved = journal();
+  network.status = "offline";
+  network.retry.mockImplementationOnce(async () => authTokens.set("merchant", "new-cashier-login"));
+  await act(async () => { fireEvent.click(screen.getByText("approval.authorize")); });
+  expect(network.retry).toHaveBeenCalledOnce();
+  expect(calls.approve).not.toHaveBeenCalled();
+  expect(calls.checkout).toHaveBeenCalledOnce();
+  expect(journal()).toEqual(saved);
+  expect(calls.completed).not.toHaveBeenCalled();
 });

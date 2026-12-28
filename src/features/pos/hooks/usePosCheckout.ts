@@ -4,8 +4,7 @@ import { toast } from "sonner";
 import { useStore } from "@/app/StoreProvider";
 import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
-import { authTokens } from "@/services/authTokens";
-import { documentScope } from "@/services/preferences";
+import { useMerchantSession } from "@/hooks/useMerchantSession";
 import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
 import { api } from "@/services/api";
@@ -17,11 +16,6 @@ import type { CheckoutStock, Order, PinUser, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { saleSupervisors, verifiedSaleItems } from "../utils/supervisorRecovery";
 import { buildPosOrderInput } from "../utils/checkout";
-
-function merchantLogin() {
-  try { return authTokens.get("merchant"); }
-  catch { return null; }
-}
 
 function saleOperation(command: PendingCheckout) {
   return { path: "orders", idempotencyKey: command.idempotencyKey, body: orderBody(command) };
@@ -50,27 +44,17 @@ function matchesReceipt(saved: PendingCheckout, posted: Order) {
 export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined,
   onCompleted: (order: Order, clear: boolean) => void, onSettled: () => void, approvalRequired: boolean) {
   const qc = useQueryClient();
-  const { register, restricted, refreshSession, requireSessionCheck, user, selectedStore } = useAuth();
+  const { register, restricted, refreshSession, user, selectedStore } = useAuth();
   const storeId = selectedStore?.id;
   const registerId = register?.id;
-  // A queued lock can outlive the keyed till. Bind work to this login even if
-  // the same cashier signs back into the same branch and register.
-  const login = useRef<(till: string) => boolean>();
+  const ownsSession = useMerchantSession();
+  const till = useRef<string>();
   useLayoutEffect(() => {
     if (!storeId || user?.id !== userId || ticketScope(storeId, userId, registerId) !== scope) return;
-    const owner = documentScope();
-    const token = runtimeConfig.apiMode === "remote" ? merchantLogin() : null;
-    // Never adopt the next readable token. Remount only after the session
-    // recovery screen has rechecked the cashier with the API.
-    if (runtimeConfig.apiMode === "remote" && !token) {
-      requireSessionCheck();
-      return;
-    }
-    login.current = till => till === scope && owner === documentScope()
-      && (runtimeConfig.apiMode === "mock" || (!!token && token === merchantLogin()));
-    return () => { login.current = undefined; };
-  }, [scope, userId, user?.id, storeId, registerId, requireSessionCheck]);
-  const currentSession = useCallback(() => login.current?.(scope) === true, [scope]);
+    till.current = scope;
+    return () => { till.current = undefined; };
+  }, [scope, userId, user?.id, storeId, registerId]);
+  const currentSession = useCallback(() => till.current === scope && ownsSession(), [scope, ownsSession]);
   const { refresh } = useStore();
   const { t } = useI18n();
   const readState = useCallback(() => {

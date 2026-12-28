@@ -1,6 +1,6 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DeviceReview } from "@/features/cash-sessions/components/DeviceReview";
@@ -14,12 +14,12 @@ import { acceptedKey, cashReturnKey, clearReviewedCash, deviceId, unresolvedCoun
 
 const calls = vi.hoisted(() => ({
   checkoutResult: vi.fn(), recoverCheckout: vi.fn(), listPinUsers: vi.fn(), settle: vi.fn(), requestPaymentReview: vi.fn(),
-  settleReviewed: vi.fn(), inspectTicket: vi.fn(), resolveTicket: vi.fn(), completed: vi.fn(),
+  settleReviewed: vi.fn(), inspectTicket: vi.fn(), resolveTicket: vi.fn(), recheck: vi.fn(), completed: vi.fn(),
 }));
 const network = vi.hoisted(() => ({ status: "online", retry: vi.fn() }));
 vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote" } }));
 vi.mock("@/services/api", () => ({ api: { orders: calls, staffAccess: calls, cashSessions: calls } }));
-vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ restricted: true, user: { id: "cashier", role: "cashier" }, selectedStore: { id: "shop" } }) }));
+vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ requireSessionCheck: calls.recheck, restricted: true, user: { id: "cashier", role: "cashier" }, selectedStore: { id: "shop" } }) }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({}) }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => network }));
 vi.mock("@/hooks/useMoney", () => ({ useMoney: () => (value: number) => value.toFixed(2) }));
@@ -503,3 +503,54 @@ it("resumes cleanup of an uncertain legacy return only after confirmed superviso
   expect(localStorage.getItem(marker)).toBeNull();
   expect(unresolvedCount("shop")).toBe(0);
 });
+
+it.each(["before inspection", "inspecting", "before save", "reconnecting", "resolving", "unmounted"])(
+  "binds device review to its initiating supervisor while %s", async step => {
+    localStorage.removeItem(pendingKey(scope));
+    const saved = journal();
+    const change = () => authTokens.set("merchant", "next-login");
+    const match = { status: "unposted", cashier: "Cashier", review: "inspection" };
+    calls.inspectTicket.mockImplementation(async () => {
+      if (step === "inspecting") change();
+      return match;
+    });
+    calls.resolveTicket.mockImplementation(async () => {
+      if (step === "resolving") change();
+      return { resolutionId: "decision" };
+    });
+    if (step === "before inspection") {
+      network.status = "offline";
+      network.retry.mockImplementationOnce(async () => change());
+    }
+    const show = () => open(<DeviceReview storeId="shop" onClose={vi.fn()} onDone={calls.completed} />);
+    show();
+    if (step === "before inspection" || step === "inspecting") {
+      await screen.findByText("common.loadError");
+      expect(calls.inspectTicket).toHaveBeenCalledTimes(step === "inspecting" ? 1 : 0);
+      expect(screen.queryByText("drawer.reviewLocal")).toBeNull();
+    } else {
+      const save = await checkSale();
+      if (step === "before save") change();
+      if (step === "reconnecting" || step === "unmounted") {
+        network.status = "offline";
+        network.retry.mockImplementationOnce(async () => step === "unmounted" ? cleanup() : change());
+      }
+      await act(async () => { fireEvent.click(save); });
+      if (step !== "unmounted") await screen.findByText("drawer.reviewRetry");
+    }
+    expect(calls.resolveTicket).toHaveBeenCalledTimes(step === "resolving" ? 1 : 0);
+    expect(localStorage.getItem(reviewKey(scope)) !== null).toBe(step === "resolving");
+    expect(localStorage.getItem(completionKey(scope))).toBeNull();
+    expect(journal()).toEqual(saved);
+    expect(calls.completed).not.toHaveBeenCalled();
+    if (step === "resolving") {
+      cleanup();
+      authTokens.set("merchant", "supervisor-signed-back-in");
+      calls.inspectTicket.mockResolvedValue({ ...match, resolutionId: "decision" });
+      show();
+      fireEvent.click(await screen.findByText("drawer.reviewSave"));
+      await waitFor(() => expect(calls.completed).toHaveBeenCalledOnce());
+      expect(journal()).toEqual([null, null]);
+      expect(calls.resolveTicket).toHaveBeenCalledOnce();
+    }
+  });

@@ -5,6 +5,7 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useMerchantSession } from "@/hooks/useMerchantSession";
 import { useAuth } from "@/app/AuthProvider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +21,7 @@ import { RequestOwnerReview } from "./RequestOwnerReview";
 type ApprovalProps = {
   summary: string;
   onClose: () => void;
+  isSaleCurrent?: () => boolean;
 } & ({
   action: ApprovalAction;
   operation: ApprovalOperation;
@@ -28,7 +30,6 @@ type ApprovalProps = {
 } | {
   action: "settle";
   operation: SettlementOperation;
-  isSaleCurrent?: () => boolean;
   inspection?: string;
   recovery?: { supervisors: PinUser[]; verify: (person: PinUser) => Promise<boolean> };
   funds?: "cash" | "transfer" | "reversal";
@@ -39,6 +40,7 @@ type ApprovalProps = {
 export function ManagerApprovalDialog(props: ApprovalProps) {
   const { action, summary, onClose } = props;
   const { user, restricted } = useAuth();
+  const currentSession = useMerchantSession();
   const [interrupted] = useState(restricted);
   const settlement = action === "settle";
   const recovery = settlement ? props.recovery : undefined;
@@ -65,27 +67,30 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
   const invalidPin = !password && !!pin && !/^[0-9]{1,6}$/.test(pin);
   const valid = (password ? !!pin : /^[0-9]{4,6}$/.test(pin)) && (!settlement || (!!reason.trim() && checked));
   const submit = async () => {
-    if (!id || !valid || pending || (!recovery && !staff.isSuccess)) return;
+    if (!id || !valid || pending || (!recovery && !staff.isSuccess) || !currentSession()) return;
     setPending(true);
     setError("");
     try {
       if (network.status === "offline") await network.retry();
+      if (!currentSession()) return;
       if (props.action === "settle") {
         if (recovery) {
           const person = recovery.supervisors.find(item => item.id === id);
-          if (!person || !await recovery.verify(person)) return;
+          if (!person || !await recovery.verify(person) || !currentSession()) return;
         }
         if (props.operation.path === "orders" && !props.isSaleCurrent?.()) return;
         const document = await api.staffAccess.settle({
           returnedCashCents: props.returnedCashCents,
           approverUserId: id, ...(password ? { password: pin } : { pin }), operation: props.operation, verified: true, reason: reason.trim(),
         });
-        await props.onSettled(document);
+        if (currentSession()) await props.onSettled(document);
       } else {
+        if (props.isSaleCurrent && !props.isSaleCurrent()) return;
         const grant = await api.staffAccess.approve(id, pin, props.action, props.operation);
-        props.onApproved(grant);
+        if (currentSession() && (!props.isSaleCurrent || props.isSaleCurrent())) props.onApproved(grant);
       }
     } catch (cause) {
+      if (!currentSession()) return;
       if (recovery) {
         setChecked(false);
         if (!(cause instanceof ApiError && (cause.fields?.pin || cause.status === 429))) {

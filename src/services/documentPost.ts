@@ -1,4 +1,5 @@
 import { createClientId } from "@/utils/runtime";
+import { authTokens } from "./authTokens";
 import { apiRequest } from "./http";
 import { documentScope } from "./preferences";
 
@@ -33,11 +34,18 @@ export function postDocument<T>(path: string, body: object, approvalToken?: stri
   if (active) return active as Promise<T>;
 
   const post = async () => {
+    // Reserving the retry key yields, even when the same user signs back in.
+    const login = authTokens.get("merchant");
+    const ensureSession = () => {
+      if (scope !== documentScope() || login !== authTokens.get("merchant")) throw new Error("Session changed");
+    };
     const { key, finish } = await reserveDocument(path, body, method);
+    ensureSession();
     const result = await apiRequest<T>(path, {
       method, auth: "merchant", body,
       headers: { "Idempotency-Key": key, ...(approvalToken ? { "X-Approval-Token": approvalToken } : {}) },
     });
+    ensureSession();
     finish();
     return result;
   };

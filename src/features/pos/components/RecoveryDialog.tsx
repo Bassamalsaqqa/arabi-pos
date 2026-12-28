@@ -53,7 +53,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
     const body = orderBody(pending);
     if (discountApproval) {
       const gross = items.reduce((sum, item) => sum + cents(item.lineTotal ?? 0), 0);
-      return <ManagerApprovalDialog action="pos.discount" summary={summary} onClose={close}
+      return <ManagerApprovalDialog action="pos.discount" summary={summary} onClose={close} isSaleCurrent={checkout.isSaleCurrent}
         operation={{ path: "orders", body, total, discount: (gross - cents(total)) / 100 }}
         onApproved={grant => { setVerify(null); checkout.approveDiscount(grant.token); }} />;
     }

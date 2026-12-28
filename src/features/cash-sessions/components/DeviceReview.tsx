@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from "@/components/ui/textarea";
 import { QueryState } from "@/components/QueryState";
 import { useI18n } from "@/i18n/I18nProvider";
+import { useMerchantSession } from "@/hooks/useMerchantSession";
 import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
@@ -23,14 +24,20 @@ export function DeviceReview({ storeId, onClose, onDone }: {
   const ar = locale === "ar";
   const money = useMoney();
   const network = useNetworkStatus();
+  const currentSession = useMerchantSession();
+  const inspection = useId();
+  const ensureSession = () => {
+    if (!currentSession()) throw new Error("Review session changed");
+  };
   const [index, setIndex] = useState(0);
   const [reason, setReason] = useState("");
   const [verified, setVerified] = useState(false);
   const [cashCheck, setCashCheck] = useState<{ ticket: DeviceTicket; outcome: "none" | "settled" }>();
   const check = useQuery({
-    queryKey: ["device-review", storeId, index], retry: false, staleTime: 0, gcTime: 0,
+    queryKey: ["device-review", storeId, inspection, index], retry: false, staleTime: 0, gcTime: 0,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: async () => {
+      ensureSession();
       const before = unresolvedCount(storeId);
       const list = deviceTickets(storeId);
       // Discovery may have finished the last confirmed review after a crash.
@@ -38,8 +45,10 @@ export function DeviceReview({ storeId, onClose, onDone }: {
       const ticket = list[index];
       if (!ticket) throw new Error("Device tickets changed");
       if (network.status === "offline") await network.retry();
+      ensureSession();
       ticket.ensureCurrent();
       const match = await api.cashSessions.inspectTicket(ticket.identity);
+      ensureSession();
       ticket.ensureCurrent();
       const tenders = match.status === "active" ? [] : ticket.tenders();
       return { ticket, match, tenders, count: list.length };
@@ -65,19 +74,24 @@ export function DeviceReview({ storeId, onClose, onDone }: {
   const save = useMutation({
     mutationFn: async () => {
       if (!review || review.match.status === "active" || review.match.returnClaimId || review.match.cardReturnId) throw new Error("No review available");
+      ensureSession();
       const { ticket, match, tenders } = review;
       if (ticket.uncertainCash && !outcome) throw new CashReviewConflict();
       if (network.status === "offline") await network.retry();
+      ensureSession();
       ticket.beginReview(!!outcome);
+      ensureSession();
       const id = match.resolutionId ?? (await api.cashSessions.resolveTicket({
         ...ticket.identity, status: review.match.status, review: review.match.review, verified: true, reason: audit + reason.trim(),
         ...(review.match.status === "voided_elsewhere" && { cashVerified: verified }),
         observed: tenders.map(p => ({ method: p.method, amount: p.tenderedAmount ?? p.amount })),
       })).resolutionId;
+      ensureSession();
       ticket.finish(id, !!outcome);
     },
-    onSuccess: onDone,
+    onSuccess: () => { if (currentSession()) onDone(); },
     onError: cause => {
+      if (!currentSession()) return;
       if ((cash || review?.ticket.identity.kind === "void") && cause instanceof ApiError && cause.fields?.status) {
         setVerified(false);
         setCashCheck(undefined);
