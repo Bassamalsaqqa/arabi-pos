@@ -22,13 +22,19 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 ## [PR #1](https://github.com/Bassamalsaqqa/arabi-pos/pull/1) · verification in progress
 
-Do not deploy the `4b2da25` package. The [Composer lockfile](../backend/composer.lock) update cleared five advisories. Both development and production installs passed on PHP 8.2.37. SQLite passed 547 tests and skipped the 73 MySQL-only cases. Rebuild from the reviewed revision and verify its backend `REVISION` before staging.
+**Hold deployment.** [GitHub CI on `7acc807`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52366766945) reported 738 browser passes, eight Chromium failures and one flaky case. Repeat hosted CI on the reviewed revision, then rebuild and verify the backend `REVISION`. The `4b2da25` and `7acc807` packages are superseded.
+
+- Four [catalog cases](../e2e/catalog.spec.ts) stopped before the stale edit or CSV checks. The second delivery now confirms the supplier quote. Quantities, discounts and accounting assertions are unchanged.
+- Four [compact till cases](../e2e/compact-scan.spec.ts) lost space for search or payment controls. Short screens now use compact scan feedback and tighter payment spacing. At 320×390 with 125% text, [Pay](../e2e/counter.spec.ts) can wrap whole buttons to keep the amount and Complete sale visible before and after selecting cash.
+- The Arabic [keypad](../e2e/keypad.spec.ts) showed `10.0` instead of `10.00` before passing on retry. Locally at 800×600 with reduced motion, clearing a decimal warning moved zero down 102.75 px in Arabic and 150 px in English. Disabling the title transition fixed both first-layout failures. The isolated fix passed 18 Chromium and WebKit cases and 360 rapid tap trials. The exact hosted cause remains unconfirmed.
+
+On `0824c7a`, both production builds, type checks, scoped lint and 328 focused unit tests passed. All 27 browser cases passed without retries against a disposable Laravel and SQLite fixture, including the eight failures and the flaky case above. Chromium and WebKit covered narrow Pay, F9 feedback and keypad entry with both motion settings in Arabic and English. Physical till checks remain open.
+
+The [Composer lockfile](../backend/composer.lock) update cleared five advisories. Both development and production installs passed on PHP 8.2.37. SQLite passed 547 tests and skipped the 73 MySQL-only cases.
 
 Before the dependency update, local MySQL passed 547 regular tests and all 73 concurrency tests after the [second delivery fixture](../backend/tests/Feature/MysqlConcurrentCheckoutTest.php) confirmed the supplier quote. The stale edit still failed, with stock at 14 and two movements.
 
 In Arabic and English, delayed focus after Recount sent input to the wrong field. After earlier timeouts and browser crashes under load, the final local run passed 8/8 without retries. [Eight scans](../e2e/stock-counts.spec.ts) survived reload, and [switching rows](../e2e/merchant-inventory.spec.ts) preserved the selected item’s zero.
-
-[Keypad buttons](../e2e/keypad.spec.ts) now keep their size while pressed. WebKit accepted a previously missed edge press. All 16 Arabic and English cases passed on the first attempt in Chromium and WebKit at 800×600 with reduced motion and 568×320 with normal motion. The earlier hosted failure where keypad output disappeared did not recur locally. Its cause remains unknown.
 
 Since `b119970`, the till confirms F9 additions on short screens and rejects a 201st row without losing the ticket. On-account amounts stay distinct from cash. Delayed checkout and supervisor decisions require the initiating login. Reconcile uncertain cash before releasing a ticket. A refused retry leaves an unconfirmed refund or void pending.
 
