@@ -1,4 +1,4 @@
-import type { OrderItem, Product, PurchaseReceiptItem } from "@/types";
+import type { Order, OrderItem, Product, PurchaseReceiptItem } from "@/types";
 import { prorate } from "@/features/pos/utils/refundPreview";
 import { minor, qtyUnits } from "@/utils/purchases";
 
@@ -13,7 +13,8 @@ export function receiptCost(row: PurchaseReceiptItem) {
 }
 
 export function matchesBasis(basis: NonNullable<Product["costBasis"]>, expected: unknown) {
-  return !!expected && typeof expected === "object" && "amountCents" in expected && "quantityUnits" in expected
+  return !!expected && typeof expected === "object" && Object.keys(expected).length === 2
+    && "amountCents" in expected && "quantityUnits" in expected
     && expected.amountCents === minor(basis.amount) && expected.quantityUnits === qtyUnits(basis.quantity);
 }
 
@@ -35,6 +36,11 @@ export function editProduct(product: Product, patch: Partial<Product>, replaceCo
 type DemoLine = OrderItem & Pick<Product, "costBasis">;
 export function snapshotBasis(source: Product | DemoLine) {
   return source.costBasis && { ...source.costBasis };
+}
+
+export function receiptOrder(order: Order): Order {
+  const items = order.items.map(({ unitCostSnapshot: _cost, costBasis: _basis, ...line }: DemoLine) => line);
+  return { ...order, items };
 }
 
 export function lineCost(item: DemoLine, units: number) {

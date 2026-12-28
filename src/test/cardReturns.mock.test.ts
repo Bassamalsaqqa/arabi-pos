@@ -121,7 +121,7 @@ it("checks legacy sale movements before offering a card payout and honors explic
   const cashierId = "u_ak_owner";
   localStorage.setItem(SESSION_KEYS.user, cashierId);
   const { ordersApi, cashSessionsApi } = await demo();
-  const { products, stockMovements } = await import("@/services/api/mockData");
+  const { orders, products, stockMovements } = await import("@/services/api/mockData");
   const session = await cashSessionsApi.open({ openingFloat: 0, openedByUserId: cashierId });
   products.push({ id: "weighed", storeId: "store_1", categoryId: "food", name: "Coffee", nameAr: "قهوة",
     active: true, price: 8, unit: "kg", trackStock: true, stockQty: 4, modifierGroupIds: [] });
@@ -130,7 +130,7 @@ it("checks legacy sale movements before offering a card payout and honors explic
     cashierId, cashSessionId: session.id, items: [{ productId: product.id, name: product.name, unitPrice: 8, quantity: .375, modifiers: [] }],
     payments: [{ method: "card", amount: 3, terminalConfirmed: true }],
   });
-  const [item] = sale.items;
+  const [item] = orders.find(o => o.id === sale.id)!.items;
   delete item.unit;
   delete item.stockTracked;
   const input: CreateRefundInput = {

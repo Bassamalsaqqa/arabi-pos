@@ -10,6 +10,7 @@ import { allocateCards, type MockQuote } from "./cardAllocation.mock";
 import { pendingReservations, releaseReservation, saveReservation, type Reservation } from "./cardRecovery.mock";
 import { returnPending } from "./collectionReturns.mock";
 import { returnStock } from "./stock.mock";
+import { receiptOrder } from "./costs.mock";
 import { mockQuote, outstandingDebt } from "./refunds.mock";
 import type { CreateRefundInput, VoidOrderInput } from "./orders";
 
@@ -223,8 +224,8 @@ export function cardReturnCommands(record: {
   }
 
   return {
-    refund: (input: CreateRefundInput) => ok(post(input)),
-    voidCompleted: (input: VoidOrderInput) => ok(post(input)),
+    refund: (input: CreateRefundInput) => ok(receiptOrder(post(input))),
+    voidCompleted: (input: VoidOrderInput) => ok(receiptOrder(post(input))),
     resolveCardReturn,
   };
 }

@@ -1,4 +1,4 @@
-import { snapshotBasis } from "./costs.mock";
+import { receiptOrder, snapshotBasis } from "./costs.mock";
 import { allocateCards, refundPayments } from "./cardAllocation.mock";
 import { cardReturnCommands, checkCardReturn, reserveCardReturn } from "./cardReturns.mock";
 import type { TerminalReturn } from "@/types/cardReturns";
@@ -88,9 +88,10 @@ const receiptKey = (key: string) => getCurrentStoreId() + "/" + key;
 const sales = {
   checkoutResult: (key: string, cashSessionId: string) => {
     const result = completed.get(receiptKey(key));
-    return ok(orders.find(o => o.storeId === getCurrentStoreId() && o.id === result?.id && o.cashSessionId === cashSessionId) ?? null);
+    const order = orders.find(o => o.storeId === getCurrentStoreId() && o.id === result?.id && o.cashSessionId === cashSessionId);
+    return ok(order ? receiptOrder(order) : null);
   },
-  list: (filters?: ReceiptFilters) => ok(matchingReceipts(filters).slice(0, filters?.limit).map(o => ({ ...o }))),
+  list: (filters?: ReceiptFilters) => ok(matchingReceipts(filters).slice(0, filters?.limit).map(receiptOrder)),
   page: (filters: ReceiptFilters, cursor?: string) => ok(receiptPage(filters, cursor)),
   csv: (filters: ReceiptFilters) => ok(mockCsv("receipts.csv", [
     ["receiptNumber", "postedAt", "status", "total", "matchedAmount"],
@@ -98,9 +99,14 @@ const sales = {
   ])),
   getById: (id: string, forVoid = false) => {
     const order = orders.find((o) => o.id === id && o.storeId === getCurrentStoreId());
-    if (forVoid && order && (order.status !== "completed" || order.refundOfOrderId || orders.some(x => x.storeId === order.storeId && x.exchangeOrderId === id))) return ok(null);
-    if (forVoid && order) returnStock(order);
-    return ok(order ? { ...order, ...(forVoid ? { cardDestinations: allocateCards(order) } : {}) } : null);
+    if (!order) return ok(null);
+    if (forVoid && (order.status !== "completed" || order.refundOfOrderId || orders.some(x => x.storeId === order.storeId && x.exchangeOrderId === id))) return ok(null);
+    const receipt = receiptOrder(order);
+    if (forVoid) {
+      returnStock(order);
+      receipt.cardDestinations = allocateCards(order);
+    }
+    return ok(receipt);
   },
   /** Returns refunded quantity per original order item id for the given order. */
   refundedByItem: (originalOrderId: string) => {
@@ -126,7 +132,7 @@ const sales = {
     if (previous) {
       const sale = orders.find(o => o.id === previous.id && o.storeId === getCurrentStoreId());
       if (!sale || payload !== previous.payload) throw new Error("This checkout key is in use");
-      return ok(sale);
+      return ok(receiptOrder(sale));
     }
     const held = heldOrders.find(h => h.storeId === getCurrentStoreId() && h.id === input.heldOrderId && h.status === "active");
     if (input.heldOrderId && !held) throw new Error("This held order is no longer available");
@@ -228,7 +234,7 @@ const sales = {
       });
     }
 
-    return ok(order);
+    return ok(receiptOrder(order));
   },
   reserveCardReturn,
   checkCardReturn,

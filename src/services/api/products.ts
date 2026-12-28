@@ -1,4 +1,5 @@
 import { adjustedPrice, editProduct, matchesBasis } from "./costs.mock";
+import { ApiError } from "@/services/http";
 import type { Product, StockMovement, StockMovementReason } from "@/types";
 import { matchesCode, previewCatalog, applyCatalog } from "./catalogImport.mock";
 import { recordStock, stockBalance } from "./stock.mock";
@@ -75,6 +76,11 @@ function validateProduct(data: Partial<Product>, original?: Product) {
   if (original?.stockQty && (data.trackStock === false || (data.unit && data.unit !== original.unit))) throw new Error("Verify stock");
   if (data.categoryId && !categories.some(c => c.active && c.storeId === getCurrentStoreId() && c.id === data.categoryId)) throw new Error("Choose a category");
   if ((data.price != null && readMoney(String(data.price)) === null) || (data.cost != null && readMoney(String(data.cost)) === null)) throw new Error("Check amounts");
+}
+
+function stalePreview(): never {
+  const message = "Review the latest product values.";
+  throw new ApiError(422, "validation_failed", message, { expectedValues: [message] });
 }
 
 function productView(till = false) {
@@ -170,16 +176,17 @@ export const productsApi = {
   applyImport: async (rows: CatalogImportRow[], policy: ImportPolicy, previewId: string) => ok(applyCatalog(rows, policy, previewId)),
   bulkUpdate: (input: ProductBulkUpdate) => {
     if (!input.productIds.length || new Set(input.productIds).size !== input.productIds.length) throw new Error("Check products");
+    if (input.expectedValues && Object.keys(input.expectedValues).length !== input.productIds.length) stalePreview();
     const staged = input.productIds.map(id => {
       const p = item(id);
       if (!p.active) throw new Error("Inactive product");
       const costEdit = input.operation === "set_cost" || input.operation === "adjust_cost_percent";
       if (costEdit && p.costBasis) {
-        if (!matchesBasis(p.costBasis, input.expectedValues?.[id])) throw new Error("Review the latest product values");
+        if (!matchesBasis(p.costBasis, input.expectedValues?.[id])) stalePreview();
       } else if (input.expectedValues) {
         const current = input.operation.includes("price") ? p.price : p.cost;
         const expected = input.operation === "set_sold_out" ? !!p.soldOut : current == null ? null : Math.round(current * 100);
-        if (input.expectedValues[id] !== expected) throw new Error("Review the latest product values");
+        if (input.expectedValues[id] !== expected) stalePreview();
       }
       if (input.operation === "set_sold_out") return { ...p, soldOut: input.value };
       const percent = input.operation.startsWith("adjust");

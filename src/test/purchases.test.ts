@@ -2,11 +2,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { purchaseOrdersApi as purchases } from "@/services/api/purchaseOrders";
 import { supplierBillsApi as bills } from "@/services/api/supplierBills";
 import { ordersApi } from "@/services/api/orders";
+import { ApiError } from "@/services/http";
+import { SESSION_KEYS } from "@/services/session";
 import { productsApi } from "@/services/api/products";
 import { reportsApi } from "@/services/api/reports";
 import { expenses, orders, products, purchaseOrders, stockMovements, supplierBills, supplierCredits, suppliers, STORE_ID } from "@/services/api/mockData";
 
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.removeItem(SESSION_KEYS.user);
+});
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2025-12-15T10:00:00Z"));
@@ -101,10 +106,36 @@ it("uses the discounted net across tickets and restocks at the original cost aft
   const report = await reportsApi.range(daily.date, daily.date);
   expect(report).toMatchObject({ summary: { grossMargin: 23 }, products: [{ margin: 23 }], categories: [{ margin: 23 }] });
   expect((await reportsApi.rangeCsv(daily.date, daily.date)).content).toContain('"estimatedProfit","23.00"');
-  await ordersApi.refund({ ...till, originalOrderId: sale.id, refundMethod: "cash", mode: "refund", reasonCode: "changed_mind",
+  const refund = await ordersApi.refund({ ...till, originalOrderId: sale.id, refundMethod: "cash", mode: "refund", reasonCode: "changed_mind",
     lines: [{ orderItemId: sale.items[0].id, quantity: 1, disposition: "restock" }] });
+  expect(refund.items[0]).not.toHaveProperty("costBasis");
+  expect(refund.items[0]).not.toHaveProperty("unitCostSnapshot");
   expect((await reportsApi.daily()).estimatedProfit).toBe(15.33);
   expect(products[0]).toMatchObject({ stockQty: 2, cost: 7 });
+});
+
+it("keeps exact costs in reports and off cashier receipts, including retries and voids", async () => {
+  const order = await sent();
+  await purchases.receive(order.id, { expectedRevision: order.revision, items: [row(order.items[0].id, 6, 0.01)], discountAmount: 0.05 });
+  localStorage.setItem(SESSION_KEYS.user, "u_ak_csh");
+  const input = { ...till, cashierId: "u_ak_csh", idempotencyKey: "private-cost",
+    items: [{ productId: "a", name: "Coffee", quantity: 3, unitPrice: 8, modifiers: [] }],
+    payments: [{ method: "cash" as const, amount: 24 }] };
+  const { data: sale } = await ordersApi.checkout(input);
+  const replay = await ordersApi.create(input);
+  const recovered = await ordersApi.recoverCheckout(input.idempotencyKey, input.cashSessionId);
+  const detail = await ordersApi.getById(sale.id, true);
+  const history = await ordersApi.list();
+  expect((await reportsApi.daily()).estimatedProfit).toBe(23.99);
+  const voidInput = { orderId: sale.id, reason: "Correction" };
+  const voided = await ordersApi.voidCompleted(voidInput);
+  const retried = await ordersApi.voidCompleted(voidInput);
+  for (const receipt of [sale, replay, recovered.data, detail, ...history, voided, retried]) {
+    expect(receipt?.items[0]).toMatchObject({ unitPrice: 8, quantity: 3, lineTotal: 24 });
+    expect(receipt?.items[0]).not.toHaveProperty("costBasis");
+    expect(receipt?.items[0]).not.toHaveProperty("unitCostSnapshot");
+  }
+  expect((await reportsApi.daily()).estimatedProfit).toBe(0);
 });
 
 it("keeps an undiscounted quote and divides discounted net by accepted weight", async () => {
@@ -162,4 +193,17 @@ it.each([
   await productsApi.bulkUpdate({ ...edit, expectedValues });
   expect(products[0].cost).toBe(expected);
   expect(products[0].costBasis).toBeUndefined();
+});
+
+it("flags stale ordinary and fractional bulk previews without applying earlier rows", async () => {
+  const edit = { productIds: ["b", "a"], operation: "set_cost" as const, value: 9, expectedValues: { a: 0, b: 300 } };
+  const order = await sent();
+  for (const discounted of [false, true]) {
+    if (discounted) await purchases.receive(order.id, { expectedRevision: order.revision,
+      items: [row(order.items[0].id, 6, 0.01)], discountAmount: 0.05 });
+    const result = Promise.resolve().then(() => productsApi.bulkUpdate(edit));
+    await expect(result).rejects.toBeInstanceOf(ApiError);
+    await expect(result).rejects.toMatchObject({ status: 422, code: "validation_failed", fields: { expectedValues: [expect.any(String)] } });
+    expect(products[1].cost).toBe(3);
+  }
 });

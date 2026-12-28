@@ -31,8 +31,8 @@ describe("Demo receipt parity", () => {
         expect(refund.items[0].nameAr).toBe("حليب");
         expect(() => ordersApi.refund({ ...input, quoteId: quote.quoteId })).toThrow();
       }
-      expect(order.refundedAmount).toBe(1);
-      expect(order.status).toBe("refunded");
+      expect(await ordersApi.getById(order.id)).toMatchObject({ refundedAmount: 1, status: "refunded" });
+      expect(order).toMatchObject({ refundedAmount: 0, status: "completed" });
       expect(products.find(p => p.id === "milk")?.stockQty).toBe(3);
     } finally {
       products.splice(products.findIndex(p => p.id === "milk"), 1);
