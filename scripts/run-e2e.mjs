@@ -111,7 +111,9 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
     const menuConfig = ["--config", "menu/vite.config.ts"];
     const menuStatus = await start("menu-build", process.execPath, [vite, "build", ...menuConfig], root, frontendEnv);
     if (menuStatus !== 0) return menuStatus;
-    const apiPort = await start("api", "php", ["-d", "display_errors=0", "-S", "127.0.0.1:0", resolve(root, "scripts/e2e-server.php")],
+    // Isolate JIT from the hosted PHP server crash while retaining OPcache.
+    const apiPort = await start("api", "php", ["-d", "display_errors=0", "-d", "opcache.jit=disable",
+      "-d", "opcache.jit_buffer_size=0", "-S", "127.0.0.1:0", resolve(root, "scripts/e2e-server.php")],
       resolve(backend, "public"), { ...phpEnv(), LOG_CHANNEL: "stderr", LOG_LEVEL: "error", LOG_STDERR_FORMATTER: "E2eExceptionFormatter" }, true);
     frontendEnv.VITE_DEV_API_PROXY = "http://127.0.0.1:" + apiPort;
     // Vite preview supports port zero. Dev mode maps zero to the fixed
