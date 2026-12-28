@@ -121,7 +121,7 @@ export function useScannerGuard() {
       if (event.key === "Shift") return;
       const suffix = event.key === "Enter" || event.key === "Tab";
       let interrupted: string | undefined;
-      const field = capture?.target;
+      const field = capture?.target ?? null;
       if (capture && input(field) && field.disabled && field.isConnected && (target === document.body || target === field)
         && (suffix || /^\d$/.test(toWesternDigits(event.key)))) {
         const failed = rollbacks.get(capture.first)?.failedText();
