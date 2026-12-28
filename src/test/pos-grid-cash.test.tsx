@@ -170,7 +170,117 @@ it("waits for a successful customer lookup after an error before offering a cash
   expect(container.querySelector(".pos-action-primary")).toBeDisabled();
 });
 
-it.each(["confirm", "retry save", "cancel"])("keeps a cash return open across customer revalidation until explicit %s", async action => {
+it("withholds handback instructions if the decision cannot be saved", async () => {
+  restoreCash(false, customer.id);
+  vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([]).mockResolvedValue([customer]);
+  const write = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (key.includes(".cash-return.")) throw new Error("full");
+    write.call(this, key, value);
+  });
+  const { container, client } = openTill("en");
+  await screen.findByText(dictionaries.en["pos.storageFailed"]);
+  await expectNeutralCash(container, "en");
+  void client.invalidateQueries({ queryKey: ["customers", "ticket"] });
+  await screen.findByText(customer.name);
+  await expectNeutralCash(container, "en");
+  fireEvent.keyDown(window, { key: "F8" });
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it("rechecks a peer’s cash return before the storage event reaches the till", async () => {
+  restoreCash(false, customer.id);
+  vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([]).mockResolvedValue([customer]);
+  openTill("en");
+  await screen.findByText(dictionaries.en["pos.returnFullCash"]);
+  cleanup();
+  const key = Object.keys(localStorage).find(name => name.includes(".cash-return."))!;
+  const marker = localStorage.getItem(key)!;
+  localStorage.removeItem(key);
+  const { container } = openTill("en");
+  const complete = container.querySelector(".pos-action-primary")!;
+  await waitFor(() => expect(complete).toBeEnabled());
+  localStorage.setItem(key, marker);
+  fireEvent.keyDown(window, { key: "F8" });
+  fireEvent.click(complete);
+  fireEvent.change(screen.getByLabelText(dictionaries.en["pos.cashTender"]), { target: { value: "12" } });
+  expect(loadDraft(scope)?.cashText).toBe("10.00");
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+  fireEvent(window, new StorageEvent("storage", { key, newValue: marker }));
+  expect(await screen.findByRole("alertdialog")).toHaveTextContent("10.00");
+  expect(complete).toBeDisabled();
+});
+
+it.each(["same ticket", "other device", "other ticket"])("saves the decision before showing the full amount and checks identity on reload (%s)", async scenario => {
+  restoreCash(false, customer.id);
+  vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([]).mockResolvedValue([customer]);
+  openTill("en");
+  await screen.findByText(dictionaries.en["pos.returnFullCash"]);
+  expect(screen.getByLabelText(dictionaries.en["common.note"])).toBeDisabled();
+  cleanup();
+  if (scenario === "other device") localStorage.setItem("pos.v2.device", "replacement");
+  if (scenario === "other ticket") {
+    const original = loadDraft(scope)!;
+    saveDraft(scope, { ...original, previousCommandId: original.commandId, commandId: "other" });
+  }
+  const { container } = openTill("en");
+  await screen.findByText(customer.name);
+  const complete = container.querySelector(".pos-action-primary")!;
+  if (scenario === "other ticket") {
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(complete).toBeEnabled();
+  } else if (scenario === "other device") {
+    expect(screen.getByText(dictionaries.en["pos.storageFailed"])).toBeVisible();
+    await expectNeutralCash(container, "en");
+  } else {
+    expect(complete).toBeDisabled();
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("10.00");
+  }
+});
+
+it.each(["en", "ar"] as const)("requires an explicit decision in %s after reload even when the customer is now valid", async locale => {
+  const labels = dictionaries[locale];
+  restoreCash(false, customer.id);
+  vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([]).mockResolvedValue([customer]);
+  openTill(locale);
+  fireEvent.click(await screen.findByText(labels["pos.clearTender"]));
+  await screen.findByRole("alertdialog");
+  cleanup();
+  sessionStorage.clear();
+  const { container } = openTill(locale);
+  await screen.findByText(customer.name);
+  const complete = container.querySelector(".pos-action-primary")!;
+  expect(complete).toBeDisabled();
+  const dialog = screen.getByRole("alertdialog");
+  expect(dialog).toHaveTextContent("10.00");
+  expect(dialog).not.toHaveTextContent(labels["pos.cashInHand"]);
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  fireEvent.keyDown(window, { key: "F8" });
+  fireEvent.click(complete);
+  expect(dialog).toBeVisible();
+  expect(screen.queryByTestId("change-due")).toBeNull();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+  expect(loadDraft(scope)?.cashText).toBe("10.00");
+  const kept = locale === "en";
+  const decision = within(dialog).getByRole("button", { name: kept ? /I still have the cash/ : labels["pos.returnedTender"] });
+  if (kept) {
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementationOnce(() => { throw new Error("blocked"); });
+    fireEvent.click(decision);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(labels["pos.storageFailed"]);
+    expect(complete).toBeDisabled();
+  }
+  fireEvent.click(decision);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(loadDraft(scope)?.cashText).toBe(kept ? "10.00" : "");
+  cleanup();
+  const next = openTill(locale);
+  await screen.findByText(customer.name);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await waitFor(() => expect(next.container.querySelector(".pos-action-primary")).toHaveProperty("disabled", !kept));
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each(["confirm", "retry save", "cash still held"])("keeps a cash return open across customer revalidation until explicit %s", async action => {
   restoreCash(false, customer.id);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -195,7 +305,7 @@ it.each(["confirm", "retry save", "cancel"])("keeps a cash return open across cu
   fireEvent.click(complete);
   expect(api.orders.checkout).not.toHaveBeenCalled();
   expect(readDraft(localStorage.getItem(acceptedKey(scope)))?.cashText).toBe("10.00");
-  const decision = within(dialog).getByText(dictionaries.en[action === "cancel" ? "common.cancel" : "pos.returnedTender"]);
+  const decision = within(dialog).getByText(action === "cash still held" ? "I still have the cash" : dictionaries.en["pos.returnedTender"]);
   if (action === "retry save") {
     vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
     fireEvent.click(decision);
@@ -205,7 +315,7 @@ it.each(["confirm", "retry save", "cancel"])("keeps a cash return open across cu
   }
   fireEvent.click(decision);
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  if (action !== "cancel") {
+  if (action !== "cash still held") {
     expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
     expect(loadDraft(scope)?.cashText).toBe("");
     expect(complete).toBeDisabled();

@@ -12,6 +12,7 @@ import { catalogName, stockLabel } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, readMoney, readQuantity } from "@/utils/numbers";
 import { cashRemaining, cashTenderOptions, cents, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice } from "../utils/cart";
 import type { PosCart } from "../hooks/usePosCart";
+import type { useCashReturn } from "../hooks/useCashReturn";
 import type { CartLine } from "../types";
 import { NumericKeypad } from "./NumericKeypad";
 import { DiscountDialog } from "./DiscountDialog";
@@ -21,8 +22,7 @@ import { PaymentDialog } from "./PaymentDialog";
 interface CartPanelProps {
   storeReady: boolean;
   cart: PosCart;
-  cashAction: "normal" | "wait" | "return" | "confirm";
-  onCashReturnChange: (open: boolean) => void;
+  cashReturn: ReturnType<typeof useCashReturn>;
   busy: boolean;
   acceptTender: boolean;
   reviewRequired: boolean;
@@ -35,7 +35,7 @@ interface CartPanelProps {
   onComplete: () => void;
 }
 
-export function CartPanel({ storeReady, cart, cashAction, onCashReturnChange, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ storeReady, cart, cashReturn, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "payment" | "note" | "quantity" | "discount">();
@@ -50,10 +50,12 @@ export function CartPanel({ storeReady, cart, cashAction, onCashReturnChange, bu
   const quantity = value && fitsUnit(value, target?.product.unit) ? value : null;
   const outstanding = cashRemaining(cart.remainingDue, cart.cashReceived);
   const hasCash = cart.enabled.includes("cash");
-  const disabledMethod = cart.payments.find(p => !cart.enabled.includes(p.method))?.method ??
-    (!hasCash && cart.paidCash ? "cash" : undefined);
+  const { disabledMethod, action: cashAction } = cashReturn;
+  const returnTitle = useRef<HTMLHeadingElement>(null);
   const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
-  const canReturnCash = cashAction === "return" || (cashAction === "normal" && cart.paidCash && !!disabledMethod);
+  const setCash = (value: string | number) => {
+    if (takePayment && cashReturn.canProceed()) cart.setCashReceived(value);
+  };
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
   const canClear = !locked && count > 0;
@@ -80,7 +82,7 @@ export function CartPanel({ storeReady, cart, cashAction, onCashReturnChange, bu
         <Button variant="ghost" className="h-11 min-w-11 px-2" disabled={busy} onClick={onResume} aria-keyshortcuts="F4">
           <ArrowUpFromLine />{t("pos.resumeHeld")} <bdi>{heldCount ?? "—"}</bdi>
         </Button>
-        <Button variant="ghost" size="icon" className="size-11" disabled={!count || busy} aria-label={t("common.note")}
+        <Button variant="ghost" size="icon" className="size-11" disabled={!count || busy || cashReturn.blocked} aria-label={t("common.note")}
           onClick={() => { setDraft(cart.note); setDialog("note"); }}>
           <StickyNote className={cart.note ? "text-primary" : ""} />
         </Button>
@@ -178,16 +180,16 @@ export function CartPanel({ storeReady, cart, cashAction, onCashReturnChange, bu
               <Banknote className="size-5" />{t("pos.cashTender")}
             </label>
             <AmountInput id="cash-received" className="h-12 text-xl font-semibold" value={cart.cashText} placeholder="0.00"
-              disabled={!takePayment} onValueChange={cart.setCashReceived} onFocus={event => event.target.select()}
+              disabled={!takePayment} onValueChange={setCash} onFocus={event => event.target.select()}
               onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
-            <NumericKeypad disabled={!takePayment} value={cart.cashText} onChange={cart.setCashReceived} triggerClassName="size-11" />
+            <NumericKeypad disabled={!takePayment} value={cart.cashText} onChange={setCash} triggerClassName="size-11" />
           </div>
-          {canReturnCash &&
-            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => onCashReturnChange(true)}>{t("pos.clearTender")}</Button>}
+          {cashAction === "return" &&
+            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
           {!disabledMethod && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
               <button key={amount} type="button" className="cash-chip" disabled={!takePayment}
-                aria-pressed={cart.cashReceived === amount} onClick={() => cart.setCashReceived(amount)}>
+                aria-pressed={cart.cashReceived === amount} onClick={() => setCash(amount)}>
                 {index === 0 ? (locale === "ar" ? "بالضبط" : "Exact amount") : <bdi className="num">{money(amount)}</bdi>}
               </button>)}
           </div>}
@@ -230,23 +232,30 @@ export function CartPanel({ storeReady, cart, cashAction, onCashReturnChange, bu
             <Button variant="outline" onClick={close}>{t("common.cancel")}</Button>
             {dialog === "quantity" && !!value && !quantity && <p role="alert">{t("pos.wholeUnits")}</p>}
             <Button disabled={dialog === "quantity" && !quantity} onClick={() => {
-              if (dialog === "note") cart.setNote(draft.trim());
+              if (dialog === "note" && cashReturn.canProceed()) cart.setNote(draft.trim());
               if (dialog === "quantity" && quantity && key) cart.setQuantity(key, quantity);
               close();
             }}>{t("common.save")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-      <AlertDialog open={cashAction === "confirm"} onOpenChange={onCashReturnChange}>
-        <AlertDialogContent>
+      <AlertDialog open={cashAction === "confirm" && !busy}>
+        <AlertDialogContent onEscapeKeyDown={event => event.preventDefault()} onOpenAutoFocus={event => {
+          event.preventDefault();
+          returnTitle.current?.focus();
+        }}>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t("pos.clearTender")}</AlertDialogTitle>
-            {cart.storageFailed && <p role="alert" className="text-destructive">{t("pos.storageFailed")}</p>}
-            <AlertDialogDescription>{t("pos.cashInHand")} <bdi className="num font-semibold">{validCash ? money(cart.cashReceived) : cart.cashText}</bdi></AlertDialogDescription>
+            <AlertDialogTitle ref={returnTitle} tabIndex={-1}>{locale === "ar" ? "هل أعدت النقد للزبون؟" : "Did you return the cash?"}</AlertDialogTitle>
+            {(cart.storageFailed || cashReturn.failed) && <p role="alert" className="text-destructive">{t("pos.storageFailed")}</p>}
+            <AlertDialogDescription>{t("pos.cashTender")} <bdi className="num font-semibold">{validCash ? money(cart.cashReceived) : cart.cashText}</bdi>
+              <span className="block">{locale === "ar" ? "تأكّد من المبلغ ولا ترجعه مرّتين." : "Check the amount. Don’t return it twice."}</span>
+            </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-            <Button disabled={busy || cart.otherPayment || !cart.paidCash} onClick={() => cart.setCashReceived("")}>{t("pos.returnedTender")}</Button>
+          <AlertDialogFooter className="gap-2">
+            <Button className="h-auto min-h-11 whitespace-normal" variant="outline" disabled={busy} onClick={() => cashReturn.decide("held")}>
+              {locale === "ar" ? "النقد لسه معي" : "I still have the cash"}
+            </Button>
+            <Button className="h-auto min-h-11 whitespace-normal" disabled={busy} onClick={() => cashReturn.decide("returned")}>{t("pos.returnedTender")}</Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

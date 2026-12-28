@@ -32,6 +32,7 @@ import { ProductGrid } from "./components/ProductGrid";
 import { ReceiptDialog } from "./components/ReceiptDialog";
 import { RecoveryDialog } from "./components/RecoveryDialog";
 import { usePosCart } from "./hooks/usePosCart";
+import { useCashReturn } from "./hooks/useCashReturn";
 import { usePosCheckout } from "./hooks/usePosCheckout";
 import { usePosShortcuts } from "./hooks/usePosShortcuts";
 import { useDiscountApproval } from "./hooks/useDiscountApproval";
@@ -94,7 +95,6 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   };
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const [scans, setScans] = useState(0);
-  const [cashReturnId, setCashReturnId] = useState<string>();
   const [pane, setPane] = useState<"products" | "ticket" | "pay">("products");
   const [separatePayment, setSeparatePayment] = useState(false);
   const activePane = pane === "pay" && !separatePayment ? "ticket" : pane;
@@ -204,15 +204,12 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const reviewRequired = waitingForVerification || needsCorrection;
   const temporarilyBlocked = busy || scans > 0 || cart.otherPayment || cart.storageFailed || waitingForVerification || network.status === "offline";
   const validTicket = cart.total > 0 && cart.lines.length <= 200;
-  // Once the cashier may have handed back cash, a refresh cannot decide what happened to it.
-  const returningCash = cart.paidCash && cashReturnId === cart.commandId;
-  const cashAction = !cart.paidCash ? "normal"
-    : returningCash ? "confirm"
-    : temporarilyBlocked ? "wait"
-    : needsCorrection || claims.ended || cart.sessionChanged || !validTicket || cart.accountIssue ? "return" : "normal";
+  const cashReturn = useCashReturn(ticketScope(storeId, userId), cart, temporarilyBlocked,
+    needsCorrection || claims.ended || cart.sessionChanged || !validTicket || !!cart.accountIssue);
+  const showCorrections = cashReturn.action === "normal" || cashReturn.action === "return";
   const canEditOptions = !busy && !cart.otherPayment && claims.valid && !cart.locked && !cart.paidCash && scans === 0
     && catalogVerified;
-  const blocked = temporarilyBlocked || !claims.valid || needsCorrection || cart.sessionChanged || returningCash;
+  const blocked = temporarilyBlocked || !claims.valid || needsCorrection || cart.sessionChanged || cashReturn.blocked;
   const canComplete = cart.canComplete && !blocked;
 
   // The scanner can read another label while a required choice is on screen.
@@ -309,7 +306,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     return () => window.removeEventListener(scanEvent, receive);
   }, [scanCode]);
   const requestComplete = () => {
-    if (!canComplete) return;
+    if (!canComplete || !cashReturn.canProceed()) return;
     const token = approval.takeToken();
     if (approval.required && !token) approval.request("checkout");
     else checkout.submit(cart.snapshot, token);
@@ -351,8 +348,8 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       {moneyReceived && !checkout.pending && <div role="status" className="space-y-2 border-s-2 border-primary ps-4">
         <strong>{t("access.reviewTender")} · <bdi>{money(cart.total)}</bdi></strong>
         <p>{t("access.contact")}</p>
-        {cart.canComplete && !returningCash && !needsRegister && <Button variant="outline" disabled={checkout.busy || !claims.valid || cart.otherPayment}
-          onClick={() => checkout.submit(cart.snapshot)}>{t("access.reviewTender")}</Button>}
+        {cart.canComplete && !cashReturn.blocked && !needsRegister && <Button variant="outline" disabled={checkout.busy || !claims.valid || cart.otherPayment}
+          onClick={() => { if (cashReturn.canProceed()) checkout.submit(cart.snapshot); }}>{t("access.reviewTender")}</Button>}
       </div>}
       {!moneyReceived && !!cart.lines.length && <p className="text-muted-foreground">{t("access.unpaid")}</p>}
       <div className="grid gap-2">
@@ -397,7 +394,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       {cart.stale && <div role="alert" className="flex items-center justify-center gap-3 p-2">
         {t("pos.otherTab")} <Button onClick={() => window.location.reload()}>{t("pos.reload")}</Button>
       </div>}
-      {(cart.storageFailed || hold.corrupt) && <p role="alert">{t("pos.storageFailed")}</p>}
+      {(cart.storageFailed || hold.corrupt || cashReturn.failed) && <p role="alert">{t("pos.storageFailed")}</p>}
       {cart.snapshot.heldOrderId && !claims.valid && !claims.current.isFetching && !checkout.busy &&
         <div role="alert" className="flex flex-wrap items-center justify-center gap-3 p-2">
           {t(claims.ended ? "pos.claim.ended" : !claims.exclusive ? "pos.claim.otherTab" : "pos.claim.retry")}
@@ -407,7 +404,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         {t("pos.sessionChanged")}
         <Button variant="outline" disabled={cart.locked || cart.paidCash} onClick={cart.acceptSession}>{t("pos.resumeShift")}</Button>
       </div>}
-      {discountIssue && cashAction !== "wait" && <p role="alert" className="break-words border-b bg-muted px-3 py-2 text-sm font-semibold">
+      {discountIssue && showCorrections && <p role="alert" className="break-words border-b bg-muted px-3 py-2 text-sm font-semibold">
         {discountIssue.line ? stockLabel(catalogName(discountIssue.line.product, locale), discountIssue.line.product) : t("pos.cart")}
         {" · "}{t("pos.discount")} <bdi>{discountIssue.discount.type === "percentage"
           ? discountIssue.discount.value + "%" : money(discountIssue.discount.value)}</bdi>
@@ -415,7 +412,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       </p>}
       {((productQuery.isRefetching && cart.lines.length > 0) || (waitingForOptions && modifiers.isFetching)) &&
         <p role="status" className="p-2 text-center text-sm">{t("common.loading")}</p>}
-      {cashAction !== "wait" && catalogVerified && (changes.length > 0 || checkout.reviewPrice) &&
+      {showCorrections && catalogVerified && (changes.length > 0 || checkout.reviewPrice) &&
         <TicketChanges cart={cart} changes={changes} onChoose={!canEditOptions ? undefined : change => {
           setEditing(change);
           setModifierProduct(change.next.product);
@@ -447,8 +444,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={chooseProduct}
             onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
         </div>
-        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashAction={cashAction}
-          onCashReturnChange={open => setCashReturnId(open ? cart.commandId : undefined)}
+        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn}
           reviewRequired={reviewRequired} acceptTender={!blocked && validTicket} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
@@ -497,7 +493,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       {approval.review && <ManagerApprovalDialog action="pos.discount" summary={approval.review.summary} operation={approval.review.operation}
         onClose={approval.close} onApproved={grant => {
           approval.close();
-          if (reviewRequired || returningCash) return;
+          if (reviewRequired || cashReturn.blocked || !cashReturn.canProceed()) return;
           if (approval.review?.kind === "terminal") approval.approveCard(grant);
           else if (approval.review?.kind === "hold") hold.submit(grant.token);
           else if (cart.canComplete && claims.valid && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
