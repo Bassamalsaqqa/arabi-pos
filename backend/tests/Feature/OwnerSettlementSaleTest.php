@@ -213,11 +213,38 @@ final class OwnerSettlementSaleTest extends TestCase
         return ['operation' => $operation, 'approverUserId' => $manager->id, 'pin' => '4231', 'verified' => true, 'reason' => 'Counted the cash'];
     }
 
+    public function test_ordinary_sale_after_renewal_cannot_double_the_frozen_quantity_and_cash(): void
+    {
+        $this->body['payments'] = [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10]];
+        [$decision] = $this->review();
+        $this->approve($decision);
+        $this->resumeTrading();
+        $headers = ['Idempotency-Key' => $decision['operation']['idempotencyKey']];
+        $changed = $this->body;
+        $changed['items'][0]['quantity'] = 2;
+        $changed['payments'] = [['method' => 'cash', 'amount' => 20, 'tenderedAmount' => 20]];
+        $this->postJson('/api/v1/orders', $changed, $headers)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->assertUnposted();
+        $receipt = $this->postJson('/api/v1/orders', $this->body, $headers)->assertCreated()->assertJsonPath('data.total', 10)->json();
+        $this->postJson('/api/v1/orders', $this->body, $headers)->assertOk()->assertExactJson($receipt);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertSame(3.0, (float) $this->product->fresh()->stock_qty);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseHas('cash_drawer_events', ['type' => 'sale', 'amount' => 10]);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+    }
+
     public function test_renewed_cashier_needs_fresh_supervisor_verification_of_the_exact_interrupted_sale(): void
     {
         $payment = $this->supervisorPayment($this->discountedSale());
         $this->postJson(self::SETTLE, ['verified' => false] + $payment)->assertUnprocessable()->assertJsonValidationErrors('verified', 'error.fields');
         $this->postJson(self::SETTLE, ['pin' => '9999'] + $payment)->assertUnprocessable()->assertJsonValidationErrors('pin', 'error.fields');
+        $withoutDiscount = $payment['operation']['body'];
+        unset($withoutDiscount['orderDiscount']);
+        $withoutDiscount['payments'] = [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10]];
+        $this->postJson('/api/v1/orders', $withoutDiscount, ['Idempotency-Key' => $payment['operation']['idempotencyKey']])
+            ->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
         $changed = $payment;
         $changed['operation']['body']['orderDiscount']['reasonCode'] = 'loyalty';
         $this->postJson(self::SETTLE, $changed)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');

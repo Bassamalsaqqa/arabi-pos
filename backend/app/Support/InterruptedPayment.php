@@ -17,10 +17,33 @@ final class InterruptedPayment
         'operation.idempotencyKey' => ['required', 'string', 'max:100'],
     ];
 
+    private static function path(Request $request, string $route): ?string
+    {
+        if (! in_array($route, ['orders', 'customers/{customerId}/payments'], true)
+            || ! $request->isMethod('POST') || ! $request->user()->tokenCan('pos.sell')) {
+            return null;
+        }
+
+        return $route === 'orders' ? 'orders' : 'customers/'.$request->route('customerId').'/payments';
+    }
+
+    /** Compare the same unfiltered command captured at cutoff, before either controller validates it. */
+    public static function checkRetry(Request $request, Store $store, string $route): void
+    {
+        $path = self::path($request, $route);
+        if ($path === null) {
+            return;
+        }
+        $original = self::original($store, TicketInput::key($request));
+        if ($original) {
+            Posting::assertRetry($original->request_hash, Posting::hash($request, 'settlement/'.$path, $request->all()));
+        }
+    }
+
     public static function remember(Request $request, Store $store, string $route): void
     {
-        if (! in_array($route, ['orders', 'customers/{customerId}/payments'], true) || ! $request->isMethod('POST')
-            || ! $request->user()->tokenCan('pos.sell') || $store->pivot->role !== 'cashier') {
+        $path = self::path($request, $route);
+        if ($path === null || $store->pivot->role !== 'cashier') {
             return;
         }
         $key = trim((string) $request->header('Idempotency-Key'));
@@ -35,7 +58,6 @@ final class InterruptedPayment
         }
 
         // Keep only the first fingerprint, even when the refused request itself is retried.
-        $path = $route === 'orders' ? 'orders' : 'customers/'.$request->route('customerId').'/payments';
         self::freeze($request, $store, $key, $path, $body, $session);
     }
 

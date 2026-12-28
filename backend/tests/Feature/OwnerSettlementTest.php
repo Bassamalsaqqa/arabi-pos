@@ -7,6 +7,7 @@ use App\Models\PlatformSubscription;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\OwnerSettlement;
 use App\Support\PlatformBillingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -202,13 +203,66 @@ final class OwnerSettlementTest extends TestCase
         }
     }
 
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_renewal_cannot_replace_a_frozen_collection_or_clear_its_drawer_hold(bool $supervised): void
+    {
+        $operation = $this->block(true);
+        $this->approved($operation);
+        $this->sub->update(['status' => 'trialing', 'billing_status' => 'ok']);
+        $this->store->users()->updateExistingPivot($this->owner->id, ['pin' => Hash::make('4231')]);
+        $headers = ['Idempotency-Key' => $operation['idempotencyKey']];
+        $path = self::API.$operation['path'];
+        $post = fn (array $body) => $supervised
+            ? $this->postJson(self::SETTLE, ['operation' => ['body' => $body] + $operation,
+                'approverUserId' => $this->owner->id, 'pin' => '4231', 'verified' => true, 'reason' => 'Recounted cash'])
+            : $this->postJson($path, $body, $headers);
+
+        $post(['amount' => 1] + $operation['body'])->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->assertTrue(OwnerSettlement::pending($this->store, $this->id));
+        $this->assertDatabaseCount('customer_debt_movements', 0);
+        $this->assertDatabaseCount('cash_drawer_events', 1);
+        $this->assertSame(30.0, (float) $this->store->customers()->sole()->total_debt);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+
+        $receipt = $post($operation['body'])->assertCreated()->assertJsonPath('data.balanceAfter', 20)->json();
+        $post($operation['body'])->assertOk()->assertExactJson($receipt);
+        $this->postJson($path, $operation['body'], $headers)->assertOk()->assertExactJson($receipt);
+        $this->assertFalse(OwnerSettlement::pending($this->store, $this->id));
+        $this->assertDatabaseCount('customer_debt_movements', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertDatabaseHas('cash_drawer_events', ['amount' => 10, 'type' => 'collection', 'cash_session_id' => $this->id]);
+        $this->assertSame(20.0, (float) $this->store->customers()->sole()->total_debt);
+        $this->assertSame((int) $supervised, BusinessAuditLog::where('action', 'settlement.recorded')->count());
+    }
+
+    public function test_ordinary_collection_wins_before_pin_settlement_without_a_false_supervisor_audit(): void
+    {
+        $operation = $this->block(true);
+        $this->approved($operation);
+        $this->sub->update(['status' => 'trialing', 'billing_status' => 'ok']);
+        $receipt = $this->postJson(self::API.$operation['path'], $operation['body'], ['Idempotency-Key' => $operation['idempotencyKey']])
+            ->assertCreated()->assertJsonPath('data.balanceAfter', 20)->json();
+        $this->store->users()->updateExistingPivot($this->owner->id, ['pin' => Hash::make('4231')]);
+        $payment = ['operation' => $operation, 'approverUserId' => $this->owner->id,
+            'pin' => '4231', 'verified' => true, 'reason' => 'Recounted cash'];
+        $this->postJson(self::SETTLE, $payment)->assertOk()->assertExactJson($receipt);
+        $this->postJson(self::SETTLE, $payment)->assertOk()->assertExactJson($receipt);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);
+        $this->assertDatabaseCount('customer_debt_movements', 1);
+        $this->assertDatabaseCount('cash_drawer_events', 2);
+        $this->assertSame(20.0, (float) $this->store->customers()->sole()->total_debt);
+    }
+
     public function test_an_approved_review_cannot_recover_a_different_ordinary_collection_with_the_same_key(): void
     {
         $operation = $this->block(true);
         $decision = $this->approved($operation);
         $this->sub->update(['status' => 'trialing', 'billing_status' => 'ok']);
-        $this->postJson(self::API.$operation['path'], ['amount' => 7] + $operation['body'], ['Idempotency-Key' => $operation['idempotencyKey']])
+        // Simulate a conflicting receipt saved before ordinary posts checked the frozen fingerprint.
+        $this->postJson(self::API.$operation['path'], ['amount' => 7] + $operation['body'], ['Idempotency-Key' => 'legacy'])
             ->assertCreated()->assertJsonPath('data.balanceAfter', 23);
+        $this->store->customers()->sole()->debtMovements()->sole()->update(['idempotency_key' => $operation['idempotencyKey']]);
 
         $this->postJson(self::SETTLE, $decision)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
         $this->assertDatabaseMissing('business_audit_logs', ['action' => 'settlement.recorded']);

@@ -53,11 +53,9 @@ final class EnsureSubscriptionAccess
             $request->user()->setRelation('tenant', $tenant);
             $store->setRelation('tenant', $tenant);
             $access = SubscriptionAccess::for($tenant);
-            if ($access['mode'] !== 'restricted') {
-                return $this->dispatch($request, $next);
-            }
+            if ($access['mode'] !== 'restricted' || $this->recovery($request, $store, $path) || $this->replay($request, $store, $path)) {
+                InterruptedPayment::checkRetry($request, $store, $path);
 
-            if ($this->recovery($request, $store, $path) || $this->replay($request, $store, $path)) {
                 return $this->dispatch($request, $next);
             }
 

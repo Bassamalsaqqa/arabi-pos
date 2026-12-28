@@ -44,6 +44,7 @@ final class SettlementController extends Controller
 
         $operation = $data['operation'];
         $path = $operation['path'];
+        $incoming = $path === 'orders' || str_ends_with(strtolower($path), '/payments');
         $cashCents = (int) ($data['returnedCashCents'] ?? 0);
         if ($cashCents && $path !== 'orders/refunds' && ! str_ends_with($path, '/void')) {
             throw ValidationException::withMessages(['returnedCashCents' => ['Only a receipt reversal can include returned cash.']]);
@@ -54,8 +55,8 @@ final class SettlementController extends Controller
         $prior = BusinessAuditLog::where('store_id', $store->id)->where('idempotency_key', $key)->lockForUpdate()->first();
         if ($prior) {
             Posting::assertRetry($prior->request_hash, $hash);
-        } elseif (! $remote && $path === 'orders') {
-            // A new PIN can replace expired approval, never the sale frozen before renewal.
+        } elseif (! $remote && $incoming) {
+            // A new PIN can replace expired approval, never the frozen sale or collection.
             $original = InterruptedPayment::original($store, $operation['idempotencyKey']);
             if ($original) {
                 Posting::assertRetry($original->request_hash, $hash);
@@ -84,7 +85,7 @@ final class SettlementController extends Controller
 
         // The ordinary retry won after renewal. Its controller verified the exact receipt.
         // Leave the approval to expire so a lost reply can be retried without claiming the sale or collection.
-        if (($remote || $path === 'orders') && ! $prior && $response->getStatusCode() === 200) {
+        if (($remote || $incoming) && ! $prior && $response->getStatusCode() === 200) {
             return $response;
         }
 

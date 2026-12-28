@@ -4,7 +4,7 @@ Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMA
 
 ## Protect an interrupted shift
 
-Keep the original tab, device and browser storage. Match the ticket, receipt, drawer and terminal before retrying the unchanged request with its saved key. Never take or return money twice. Release a hold only after proving it is unpaid.
+Keep the original tab, device and browser storage. Match the ticket, receipt, drawer and terminal. After renewal, retry only the original sale or collection with its saved key, even with supervisor approval. Never take or return money twice. Release a hold only after proving it is unpaid.
 
 If no PIN supervisor is available after cutoff, have the owner check the cashier’s reference in **الصندوق / Drawer** on another signed-in device. Match cash, card, credit, debt, discounts and change. Keep the drawer open during payment review. After renewal, look up the original receipt. If approval expired and the sale is missing, choose **التحقّق مع المشرف / Verify with a supervisor** on the original till. Confirm the saved amounts and discounts before entering a supervisor PIN. If no PIN is available, check the drawer with the owner and contact support.
 
