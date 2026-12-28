@@ -112,7 +112,7 @@ export function ReversalApproval({ command, order, direct, onReserve, reservatio
   const card = payments.some(p => p.method === "card");
   const title = refund ? t(`orders.return.mode.${command.input.mode}`) : t("orders.void");
   const customer = refund ? command.quote.customerLabel : order.customerLabel;
-  const measured = refund ? measuredRefundReview(order, command.quote, locale) : [];
+  const measured = refund ? measuredRefundReview(order, command.quote, locale, t("products.unit.box")) : [];
   const summary = [
     [title, order.receiptNumber, money(refund ? command.quote.amountCents / 100 : order.total)].join(" · "),
     ...measured.map(line => [line.name, line.quantity, money(line.amount)].join(" · ")),

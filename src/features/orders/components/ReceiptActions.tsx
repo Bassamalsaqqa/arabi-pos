@@ -50,7 +50,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const { abilities, user, register } = useAuth();
+  const { abilities, user, register, selectedStore } = useAuth();
   const expectedRegisterId = register?.id ?? null;
   const money = useMoney();
   const client = useQueryClient();
@@ -65,10 +65,10 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   const [error, setError] = useState("");
   const forVoid = selection.kind === "void";
   const receipt = useQuery({
-    queryKey: ["receipt", selection.id, forVoid], queryFn: () => api.orders.getById(selection.id, forVoid),
+    queryKey: ["receipt", selection.id, forVoid, selectedStore?.id], queryFn: () => api.orders.getById(selection.id, forVoid),
     staleTime: 0, retry: false, refetchOnWindowFocus: false,
   });
-  const order = receipt.data;
+  const order = receipt.data?.id === selection.id && receipt.data.storeId === selectedStore?.id ? receipt.data : undefined;
   const reversal = order && !refund && selection.kind !== "copy";
   const tender = useTenderWriter(reversal ? order.id : undefined);
   const access = tender.ready;
@@ -121,13 +121,17 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       const rejected = cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408;
       // A fresh validation refusal is safe to correct. A lost reply, a prior
       // terminal payout or any later retry must survive until reconciled.
-      if (!unconfirmedPost && cause instanceof ApiError && cause.status === 422
-        && !cause.fields?.idempotencyKey && !cause.fields?.reconciled && !cause.fields?.competingVoid) tender.rejectReversal();
+      const freshRefusal = !unconfirmedPost && cause instanceof ApiError && cause.status === 422
+        && !cause.fields?.idempotencyKey && !cause.fields?.reconciled && !cause.fields?.competingVoid;
+      if (freshRefusal) tender.rejectReversal();
       setUnconfirmedPost(runtimeConfig.apiMode === "remote" && !rejected ? command : undefined);
       if (cause instanceof ApiError && cause.fields?.restock) {
         if (command.proof?.terminalConfirmed || unconfirmedPost) setError(t("cardReturn.elsewhere"));
         else reviewStock(command);
       } else if (cause instanceof ApiError && cause.status === 422 && command.action === "pos.refund" && !cause.fields?.approval) {
+        // A rejected cash quote needs a new review. Never abandon a card reservation or a retry.
+        if (freshRefusal && !command.proof?.terminalConfirmed && !command.input.terminalConfirmed
+          && !command.quote.payments.some(part => part.method === "card")) setApproval(undefined);
         setError(t("orders.returnChange"));
         void client.invalidateQueries({ queryKey: ["orders"] });
       } else setError(ledger.explain(cause));
@@ -212,10 +216,12 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       <Button onClick={close}>{t("common.close")}</Button></DialogContent>
     </Dialog>;
   }
-  if (!order || (!approval && ((reversal && !access) || receipt.isFetching || receipt.isError))) {
+  const checkingReceipt = receipt.fetchStatus !== "idle" || receipt.isError;
+  const editingRefund = selection.kind === "refund" && !refund && access;
+  if (!order || (!approval && ((reversal && !access) || (!editingRefund && checkingReceipt)))) {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent><DialogHeader><DialogTitle>{t("history.detail")}</DialogTitle></DialogHeader>
-        <QueryState query={{ isError: receipt.isError || receipt.data === null, refetch: receipt.refetch }} />
+        <QueryState query={{ isError: receipt.isError || (!order && receipt.fetchStatus === "idle"), refetch: receipt.refetch }} />
       </DialogContent>
     </Dialog>;
   }
@@ -227,7 +233,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
   return <>
     {!direct.data && (selection.kind === "refund"
       ? <RefundDialog open order={order} sessionId={sessionId} cashierId={user?.id} onClose={close}
-        managerRequired={managerRequired}
+        managerRequired={managerRequired} receiptCheck={checkingReceipt ? receipt : undefined}
         onSubmit={(input, quote) => request({ action: "pos.refund", input: { ...input, expectedRegisterId }, quote })} submitting={busy} failure={error} />
       : <Dialog open onOpenChange={open => !open && close()}>
         <DialogContent className="gap-3">

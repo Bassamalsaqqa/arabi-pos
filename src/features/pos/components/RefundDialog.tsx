@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { QueryState } from "@/components/QueryState";
 import { QuantityInput } from "@/components/QuantityInput";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -30,15 +31,16 @@ interface RefundDialogProps {
   managerRequired?: boolean;
   onSubmit: (input: CreateRefundInput, quote: RefundQuote) => void;
   submitting?: boolean;
+  receiptCheck?: { isError: boolean; refetch: () => Promise<unknown> };
   failure?: string;
 }
 
 export function RefundDialog(props: RefundDialogProps) {
   if (!props.open || !props.order) return null;
-  return <ReturnForm key={props.order.id} {...props} order={props.order} />;
+  return <ReturnForm key={props.order.storeId + ":" + props.order.id} {...props} order={props.order} />;
 }
 
-function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onSubmit, submitting, failure }: RefundDialogProps & { order: Order }) {
+function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onSubmit, submitting, failure, receiptCheck }: RefundDialogProps & { order: Order }) {
   const { t, locale } = useI18n();
   const { store } = useStore();
   const money = useMoney();
@@ -77,7 +79,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   const account = useTicketCustomer(needsCustomer ? customerId : undefined);
   const customer = account.isSuccess && !account.isFetching && account.data?.id === customerId ? account.data : null;
   const input = useMemo<CreateRefundInput | null>(() => {
-    if (!sessionId || !cashierId || !returned.isSuccess || returned.isFetching || rows.some(row => row.invalid)
+    if (receiptCheck || !sessionId || !cashierId || !returned.isSuccess || returned.fetchStatus !== "idle" || rows.some(row => row.invalid)
       || (mode === "exchange" && !replacement) || (needsCustomer && !customer)) return null;
     const lines = rows.flatMap(({ item, quantity }) => quantity ? [{
       orderItemId: item.id, quantity, disposition: dispositions[item.id] ?? "restock",
@@ -88,7 +90,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
       customerId: order.customerId ?? (needsCustomer ? customer?.id : undefined),
       exchangeOrderId: mode === "exchange" ? replacement?.id : undefined,
     } : null;
-  }, [sessionId, cashierId, returned.isSuccess, returned.isFetching, rows, method, mode, customer, needsCustomer, replacement, dispositions, order, detail, reasonCode]);
+  }, [receiptCheck, sessionId, cashierId, returned.isSuccess, returned.fetchStatus, rows, method, mode, customer, needsCustomer, replacement, dispositions, order, detail, reasonCode]);
   const settled = useDebouncedValue(input, 120);
   const quote = useQuery({
     queryKey: ["orders", "refund-quote", order.storeId, settled],
@@ -97,8 +99,8 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
     staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false,
   });
   const current = input && input === settled && detail === reason.trim();
-  const result = current && !quote.isFetching && quote.isSuccess ? quote.data : null;
-  const review = result ? measuredRefundReview(order, result, locale) : [];
+  const result = current && quote.fetchStatus === "idle" && quote.isSuccess ? quote.data : null;
+  const review = result ? measuredRefundReview(order, result, locale, t("products.unit.box")) : [];
   const single = order.items.length === 1 && review.length === 1 ? review[0] : undefined;
   const soldLabel = locale === "ar" ? "صافي البيع" : "Sold for";
   const destination = locale === "ar"
@@ -114,6 +116,13 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
     if (!input || !result || submitting) return;
     onSubmit({ ...input, quoteId: result.quoteId }, result);
   };
+  // Keep this receipt's drafts mounted but expose no actions until the receipt is current.
+  if (receiptCheck) return <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
+    <DialogContent>
+      <DialogHeader><DialogTitle>{t("history.detail")}</DialogTitle></DialogHeader>
+      <QueryState query={receiptCheck} />
+    </DialogContent>
+  </Dialog>;
   return (
     <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
       <DialogContent className="max-h-[94dvh] max-w-2xl grid-rows-[auto_minmax(6rem,1fr)_auto] gap-3 [overflow-wrap:anywhere] sm:p-5">

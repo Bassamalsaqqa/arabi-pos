@@ -13,13 +13,14 @@ export function receiptCustomer(label: CustomerLabel) {
 }
 
 /** Keep the cashier and approver on the same quoted quantities, including mixed baskets. */
-export function measuredRefundReview(order: Order, quote: RefundQuote, locale: StoreLocale) {
+export function measuredRefundReview(order: Order, quote: RefundQuote, locale: StoreLocale, boxLabel: string) {
   const items = new Map(order.items.map(item => [item.id, item]));
   if (!quote.lines.some(line => measuredUnit(items.get(line.orderItemId)?.unit))) return [];
   return quote.lines.flatMap(line => {
     const item = items.get(line.orderItemId);
     if (!item) return [];
     const name = [stockLabel(catalogName(item, locale), item), ...item.modifiers.map(m => catalogName(m, locale))].join(" · ");
-    return [{ id: item.id, name, quantity: formatQuantity(line.quantity, item.unit, locale), amount: line.amountCents / 100 }];
+    const quantity = formatQuantity(line.quantity, item.unit, locale) + (item.unit === "box" ? " " + boxLabel : "");
+    return [{ id: item.id, name, quantity, amount: line.amountCents / 100 }];
   });
 }
