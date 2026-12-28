@@ -174,7 +174,6 @@ for (const [profile, chromium, webkit] of [
     try {
       const page = await context.newPage();
       const { stats, product } = await prepare(request, page);
-      expect(await page.evaluate(() => navigator.maxTouchPoints)).toBeGreaterThan(0);
       const ticket = () => page.evaluate(() => {
         for (const store of [sessionStorage, localStorage]) {
           const key = Object.keys(store).find(k => /\.counter\.(draft|accepted)$/.test(k));
@@ -210,12 +209,24 @@ for (const [profile, chromium, webkit] of [
       const dialog = page.getByRole("dialog", { name: "لوحة الأرقام" });
       await checkKeys(dialog);
       const output = dialog.locator("output");
+      // WebKit can report zero maxTouchPoints even while dispatching touch input.
+      const touches = await dialog.evaluateHandle(el => {
+        const keys: string[] = [];
+        el.addEventListener("pointerdown", event => {
+          if (event instanceof PointerEvent && event.isTrusted && event.pointerType === "touch" && event.target instanceof Element) {
+            keys.push(event.target.closest("button")?.getAttribute("aria-label") ?? "");
+          }
+        }, true);
+        return keys;
+      });
       const points = await dialog.evaluate(el => ["1", "0"].map(label => {
         const key = el.querySelector(`button[aria-label="${label}"]`)!;
         const box = key.getBoundingClientRect();
         return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       }));
       for (const { x, y } of points) await page.touchscreen.tap(x, y);
+      expect(await touches.jsonValue()).toEqual(["1", "0"]);
+      await touches.dispose();
       await expect(output).toHaveText("10");
       await page.setViewportSize(landscape);
       await checkKeys(dialog);
