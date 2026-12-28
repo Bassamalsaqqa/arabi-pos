@@ -147,7 +147,16 @@ for (const locale of ["ar", "en"] as const) {
     await expectSearchHint(search, platformText.billSelect[language]);
     await capture(page, "hint-follow-up-" + locale + "-320-125");
     await findTarget(tenant.companyCode);
-    await expect(target).toContainText(platformText.periodUntil[language]);
+    // A payment warning can describe either a trial or a paid period.
+    const row = overview.attention.find(item => item.tenantId === tenant.id)!;
+    expect(row.reasons).toContain("due");
+    expect(row.oldestDue).toBeNull();
+    expect(row.deadline).toBeTruthy();
+    const end = await page.evaluate(({ deadline, locale }) => new Intl.DateTimeFormat(
+      locale === "ar" ? "ar-EG" : "en-US",
+      { dateStyle: "medium", numberingSystem: "latn", timeZone: "Asia/Hebron" },
+    ).format(new Date(deadline)), { deadline: row.deadline!, locale });
+    await expect(target).toContainText(platformText.trialOrServiceEnd[language] + " " + end);
     await expect(target).not.toContainText(platformText.oldestInvoiceDue[language]);
     for (const width of [320, 640]) {
       await page.setViewportSize({ width, height: 740 });
