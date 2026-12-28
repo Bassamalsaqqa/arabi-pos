@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { signInCatalogManager } from "./demoCatalog";
+import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { productsApi } from "@/services/api/products";
 import { categories, products, stockMovements } from "@/services/api/mockData";
 import { ordersApi } from "@/services/api/orders";
+
+beforeEach(signInCatalogManager);
 
 const initialProducts = products.slice();
 const initialMovements = stockMovements.slice();

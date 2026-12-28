@@ -5,12 +5,14 @@ import { fitsUnit, readMoney, readQuantity, toWesternDigits } from "@/utils/numb
 import type { CatalogImportPreview, CatalogImportRow, ImportPolicy } from "./products";
 import { categories, products } from "./mockData";
 import { getCurrentStoreId, uid } from "./_utils";
+import { catalogAccess } from "./catalogAccess.mock";
 import { recordStock } from "./stock.mock";
 
 export const codeKey = (text?: string) => toWesternDigits(text ?? "").trim().toLowerCase();
 export const matchesCode = (p: Product, code: string) => !!codeKey(code) && [p.sku, p.barcode].some(text => codeKey(text) === codeKey(code));
 
 export function previewCatalog(rows: CatalogImportRow[], policy: ImportPolicy): CatalogImportPreview {
+  catalogAccess("catalog.write");
   if (!rows.length || rows.length > 1000) throw new Error("Invalid row count");
   const storeId = getCurrentStoreId();
   const available = products.filter(p => p.storeId === storeId);
@@ -101,6 +103,7 @@ export function applyCatalog(rows: CatalogImportRow[], policy: ImportPolicy, pre
     };
     return { existing, product, openingQty };
   });
+  if (staged.some(s => s.openingQty)) catalogAccess("inventory.adjust");
   recordStock(staged.filter(s => s.openingQty).map(s => ({
     product: s.product, delta: s.openingQty, reason: "correction",
   })), "catalog_import", uid("batch"));

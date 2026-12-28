@@ -1,3 +1,4 @@
+import { signInCatalogManager } from "./demoCatalog";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { purchaseOrdersApi as purchases } from "@/services/api/purchaseOrders";
 import { supplierBillsApi as bills } from "@/services/api/supplierBills";
@@ -7,6 +8,8 @@ import { SESSION_KEYS } from "@/services/session";
 import { productsApi } from "@/services/api/products";
 import { reportsApi } from "@/services/api/reports";
 import { expenses, orders, products, purchaseOrders, stockMovements, supplierBills, supplierCredits, suppliers, STORE_ID } from "@/services/api/mockData";
+
+beforeEach(signInCatalogManager);
 
 afterEach(() => {
   vi.useRealTimers();

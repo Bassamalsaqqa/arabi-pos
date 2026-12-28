@@ -1,3 +1,4 @@
+import { catalogAccess } from "./catalogAccess.mock";
 import { adjustedPrice, editProduct, matchesBasis } from "./costs.mock";
 import { ApiError } from "@/services/http";
 import { costPreview } from "@/utils/purchases";
@@ -6,7 +7,7 @@ import { matchesCode, previewCatalog, applyCatalog } from "./catalogImport.mock"
 import { recordStock, stockBalance } from "./stock.mock";
 import { fitsUnit, readMoney } from "@/utils/numbers";
 import { categories, products, stockMovements } from "./mockData";
-import { getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
+import { getCurrentStoreId, ok, uid } from "./_utils";
 
 export interface ProductListParams {
   till?: boolean;
@@ -84,14 +85,22 @@ function stalePreview(): never {
   throw new ApiError(422, "validation_failed", message, { expectedValues: [message] });
 }
 
-function productView(till = false) {
-  const hideCost = till || getCurrentUser()?.role === "cashier";
-  return ({ cost, costBasis, ...product }: Product): Product => hideCost ? product : { ...product, cost, costBasis };
+function productView(showCost: boolean) {
+  return ({ cost, costBasis, recipe, modifierGroupIds, ...product }: Product): Product => ({
+    ...product, modifierGroupIds: [...modifierGroupIds],
+    ...(showCost ? { cost, costBasis, recipe } : {}),
+  });
+}
+
+function codeMatches(code: string) {
+  const { storeId, canEdit } = catalogAccess();
+  return products.filter(p => p.active && p.storeId === storeId && matchesCode(p, code)).map(productView(canEdit));
 }
 
 export const productsApi = {
   list: (params?: ProductListParams) => {
-    let arr = products.filter((p) => p.storeId === getCurrentStoreId());
+    const { storeId, canEdit } = catalogAccess();
+    let arr = products.filter((p) => p.storeId === storeId);
     if (params?.categoryId) arr = arr.filter((p) => p.categoryId === params.categoryId);
     if (params?.search) {
       const q = params.search.trim().toLowerCase();
@@ -105,17 +114,18 @@ export const productsApi = {
     else if (params?.active === "inactive") arr = arr.filter((p) => !p.active);
     else if (params?.includeInactive === false) arr = arr.filter((p) => p.active);
     if (params?.lowStock) arr = arr.filter(isLow);
-    return ok(arr.map(productView(params?.till)));
+    return ok(arr.map(productView(canEdit && !params?.till)));
   },
-  matches: (code: string) => ok(products.filter(p => p.active && p.storeId === getCurrentStoreId() && matchesCode(p, code)).map(productView())),
+  matches: (code: string) => ok(codeMatches(code)),
   findByCode: (code: string) => {
-    const matches = products.filter(p => p.active && p.storeId === getCurrentStoreId() && matchesCode(p, code));
+    const matches = codeMatches(code);
     if (matches.length > 1) throw new Error("Ambiguous product");
-    return ok<Product | null>(matches[0] ? productView()(matches[0]) : null);
+    return ok<Product | null>(matches[0] ?? null);
   },
   create: (data: Omit<Product, "id" | "storeId">) => {
+    const { storeId } = catalogAccess("catalog.write");
+    if (data.stockQty) catalogAccess("inventory.adjust");
     validateProduct(data);
-    const storeId = getCurrentStoreId();
     const p: Product = { ...data, costBasis: undefined, id: uid("p"), storeId, stockQty: 0 };
     if ((data.stockQty ?? 0) < 0 || (data.stockQty && (!fitsUnit(data.stockQty, data.unit) || !data.active || !data.trackStock))) throw new Error("Check stock");
     if (!p.categoryId) {
@@ -131,6 +141,7 @@ export const productsApi = {
     return ok({ ...p });
   },
   duplicate: (id: string) => {
+    catalogAccess("catalog.write");
     const p = item(id);
     const copy: Product = { ...p, id: uid("p"), name: p.name + " (Copy)", nameAr: p.nameAr && p.nameAr + " (نسخة)",
       sku: undefined, barcode: undefined, stockQty: 0, menuVisible: false, active: false };
@@ -138,6 +149,7 @@ export const productsApi = {
     return ok({ ...copy });
   },
   update: (id: string, { expectedCost, ...patch }: ProductPatch) => {
+    catalogAccess("catalog.write");
     const p = item(id);
     validateProduct(patch, p);
     if ("cost" in patch) {
@@ -155,38 +167,50 @@ export const productsApi = {
     return ok({ ...p });
   },
   archive: (id: string) => {
+    catalogAccess("catalog.write");
     const p = item(id);
     p.active = false;
     return ok({ ...p });
   },
   restore: (id: string) => {
+    catalogAccess("catalog.write");
     const p = item(id);
     validateProduct({ categoryId: p.categoryId }, p);
     p.active = true;
     return ok({ ...p });
   },
   remove: (id: string) => {
+    catalogAccess("catalog.write");
     item(id).active = false;
     return ok({ ok: true });
   },
   pendingAdjustment: () => null,
   adjustStock: (id: string, data: { delta: number; reason: StockMovementReason; note?: string; userId?: string }, _retryKey?: string) => {
+    catalogAccess("inventory.adjust");
     const allowed = data.reason === "correction" || (data.reason === "restock" && data.delta > 0) ||
       (["damage", "waste"].includes(data.reason) && data.delta < 0);
     if (!allowed) throw new Error("Check movement");
-    return ok(recordStock([{ product: item(id), ...data }], "manual", id)[0]);
+    return ok(recordStock([{ ...data, product: item(id) }], "manual", id)[0]);
   },
-  balance: (id: string) => ok(stockBalance(item(id))),
+  balance: (id: string) => {
+    catalogAccess("inventory.adjust");
+    return ok(stockBalance(item(id)));
+  },
   movements: (productId?: string, before?: string) => {
-    let arr = stockMovements.filter((m) => m.storeId === getCurrentStoreId());
+    const { storeId } = catalogAccess("inventory.adjust");
+    let arr = stockMovements.filter((m) => m.storeId === storeId);
     if (productId) arr = arr.filter((m) => m.productId === productId);
     const start = before ? arr.findIndex(row => row.id === before) + 1 : 0;
     return ok(arr.slice(start, start + 50).map((m) => ({ ...m })));
   },
-  lowStock: () => ok(products.filter((p) => p.storeId === getCurrentStoreId() && p.active && isLow(p)).map(productView())),
+  lowStock: () => {
+    const { storeId } = catalogAccess("catalog.write");
+    return ok(products.filter((p) => p.storeId === storeId && p.active && isLow(p)).map(productView(true)));
+  },
   previewImport: async (rows: CatalogImportRow[], policy: ImportPolicy) => ok(previewCatalog(rows, policy)),
   applyImport: async (rows: CatalogImportRow[], policy: ImportPolicy, previewId: string) => ok(applyCatalog(rows, policy, previewId)),
   bulkUpdate: (input: ProductBulkUpdate) => {
+    catalogAccess("catalog.write");
     if (!input.productIds.length || new Set(input.productIds).size !== input.productIds.length) throw new Error("Check products");
     if (input.expectedValues && Object.keys(input.expectedValues).length !== input.productIds.length) stalePreview();
     const staged = input.productIds.map(id => {

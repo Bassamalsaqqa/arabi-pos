@@ -1,3 +1,4 @@
+import { signInCatalogManager } from "./demoCatalog";
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -9,6 +10,8 @@ import { products, STORE_ID } from "@/services/api/mockData";
 import * as http from "@/services/http";
 import { remoteProductsApi } from "@/services/api/products.remote";
 import type { Product } from "@/types";
+
+beforeEach(signInCatalogManager);
 
 vi.mock("@/services/api", async () => ({
   api: { products: (await import("@/services/api/products")).productsApi, modifiers: { list: async () => [] } },

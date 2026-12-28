@@ -164,6 +164,7 @@ it("keeps space for each pending card restock until posting, including repeated 
   const cashierId = "u_ak_owner";
   localStorage.setItem(SESSION_KEYS.user, cashierId);
   const { ordersApi, cashSessionsApi } = await demo();
+  localStorage.setItem(SESSION_KEYS.store, "store_1");
   const { productsApi } = await import("@/services/api/products");
   const { products } = await import("@/services/api/mockData");
   const session = await cashSessionsApi.open({ openingFloat: 0, openedByUserId: cashierId });
