@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Request } from "@playwright/test";
 import { base, shop, visit } from "./shop";
 import { pause } from "./till";
 
@@ -16,13 +16,15 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
     expect(drawer.ok()).toBeTruthy();
 
     const lookup = pending ? pause() : undefined;
-    let held = false;
+    const held: Request[] = [];
     if (lookup) {
+      // Keep interception active while the one-shot asset route expires.
+      // Removing the last handler also continues in-flight requests.
       await page.route("**/api/v1/auth/me", async route => {
-        held = true;
+        held.push(route.request());
         await lookup.gate;
         await route.continue();
-      }, { times: 1 });
+      });
     }
 
     let dropped = false;
@@ -38,7 +40,9 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
     await expect(page.locator(".till-workspace, #cash-received, .pos-action-primary")).toHaveCount(0);
     await expect(error).toBeVisible();
     if (lookup) {
-      expect(held).toBe(true);
+      expect(held).toHaveLength(1);
+      expect(held[0].existingResponse()).toBeNull();
+      expect(held[0].failure()).toBeNull();
       lookup.release();
     }
 
@@ -52,6 +56,7 @@ for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pend
     await expect(page.locator("[data-barcode]")).toBeEditable();
     await expect(page.getByRole("button", { name: "إتمام البيع" })).toBeVisible();
     await expect(error).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
   });
 }
 
