@@ -439,6 +439,91 @@ class PurchaseOrderApiTest extends TestCase
         $this->assertEquals(40, $bill->fresh()->remaining_amount);
     }
 
+    public function test_a_new_batch_blocks_an_open_estimate_but_not_an_exact_replay_or_deliberately_free_delivery(): void
+    {
+        [, $product, $path, $line, $draft] = $this->purchase(1000);
+        $draft['items'][0]['unitCost'] = 0;
+        $other = $this->withHeader('Idempotency-Key', 'repeat')->postJson('/api/v1/purchase-orders', $draft)->assertCreated()->json('data');
+        $repeat = '/api/v1/purchase-orders/'.$other['id'];
+        $this->postJson("$repeat/send")->assertOk();
+        $row = ['itemId' => $other['items'][0]['id'], 'acceptedQuantity' => 1, 'unitCost' => 0,
+            'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0];
+        $payload = ['items' => [$row], 'expectedRevision' => 2];
+        $post = fn (string $key, array $input) => $this->withHeader('Idempotency-Key', $key)->postJson("$repeat/receipts", $input);
+        $post('first', $payload)->assertCreated();
+
+        $this->receive($path, $line, 1000, 0.01, 'Batch', 6);
+        $post('first', $payload)->assertOk();
+        $payload['expectedRevision'] = 3;
+        $post('unconfirmed', $payload)->assertUnprocessable()->assertJsonValidationErrors('supplierCost', 'error.fields');
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 1001, 'cost_basis_cents' => 400, 'cost_basis_units' => 1000000]);
+        $this->getJson($repeat)->assertJsonCount(1, 'data.receipts')->assertJsonPath('data.revision', 3);
+
+        $damage = array_replace($row, ['acceptedQuantity' => 0, 'damagedQuantity' => 1]);
+        $post('damaged', ['items' => [$damage], 'expectedRevision' => 3])->assertCreated();
+        $this->assertEquals(400, $product->fresh()->cost_basis_cents);
+        $payload['expectedRevision'] = 4;
+        $confirmed = $payload;
+        $confirmed['items'][0]['supplierCostEntered'] = true;
+        $post('free', $confirmed)->assertCreated();
+        $post('free', $confirmed)->assertOk();
+        $post('free', $payload)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 1002, 'cost' => 0, 'cost_basis_units' => null]);
+        $this->getJson($path)->assertJsonPath('data.receipts.0.netAmount', 4);
+    }
+
+    public static function repeatPurchases(): iterable
+    {
+        yield 'zero estimate without bill' => [0.01, 6, 4, 0, false];
+        yield 'zero estimate on mixed bill' => [0.01, 6, 4, 0, true];
+        yield 'rounded up estimate on mixed bill' => [1, 4, 996, 1, true];
+    }
+
+    #[DataProvider('repeatPurchases')]
+    public function test_repeat_delivery_keeps_the_actual_batch_cost_in_the_next_sale(
+        float $quote, int $discount, int $net, int $estimate, bool $bill
+    ): void {
+        $this->freezeTime();
+        [, $product, $path, $line, $draft] = $this->purchase(1000);
+        $this->receive($path, $line, 1000, $quote, 'Previous', $discount);
+        $draft['items'][0]['unitCost'] = $estimate;
+        if ($bill) {
+            // Equal accepted gross amounts split the discount in half.
+            $other = $product->replicate()->fill(['name' => 'Other']);
+            $other->save();
+            $draft['items'][] = ['productId' => $other->id, 'quantity' => 1, 'unitCost' => 1000 * $quote];
+        }
+        $order = $this->withHeader('Idempotency-Key', 'repeat')->postJson('/api/v1/purchase-orders', $draft)->assertCreated()->json('data');
+        $repeat = '/api/v1/purchase-orders/'.$order['id'];
+        $this->postJson("$repeat/send")->assertOk();
+        $input = ['createBill' => $bill, 'supplierInvoiceNumber' => $bill ? 'Mixed' : null, 'expectedRevision' => 2];
+        foreach ($order['items'] as $item) {
+            $input['items'][] = ['itemId' => $item['id'], 'unitCost' => $item['estimatedUnitCost'], 'acceptedQuantity' => $item['orderedQuantity'],
+                'rejectedQuantity' => 0, 'damagedQuantity' => 0, 'backorderedQuantity' => 0];
+        }
+        $this->withHeader('Idempotency-Key', 'estimate')->postJson("$repeat/receipts", $input)
+            ->assertUnprocessable()->assertJsonValidationErrors('supplierCost', 'error.fields');
+        $this->getJson($repeat)->assertJsonCount(0, 'data.receipts');
+        $this->assertEquals(1000, $product->fresh()->stock_qty);
+        $input['items'][0]['unitCost'] = $quote;
+        $input['items'][0]['supplierCostEntered'] = true;
+        $input['discountAmount'] = $bill ? 2 * $discount : $discount;
+        $this->withHeader('Idempotency-Key', 'quoted')->postJson("$repeat/receipts", $input)->assertCreated()
+            ->assertJsonPath('data.receipts.0.netAmount', $bill ? 2 * $net : $net)
+            ->assertJsonPath('data.receipts.0.bill.totalAmount', $bill ? 2 * $net : null);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_qty' => 2000, 'cost_basis_cents' => $net * 100, 'cost_basis_units' => 1000000]);
+
+        $session = $this->withHeader('Idempotency-Key', 'drawer')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])
+            ->assertCreated()->json('data.id');
+        $this->withHeader('Idempotency-Key', 'sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => 1000]],
+            'payments' => [['method' => 'cash', 'amount' => 8000, 'tenderedAmount' => 8000]],
+        ])->assertCreated();
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 8000 - $net);
+        $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.products.0.margin', 8000 - $net);
+        $this->getJson($path)->assertJsonPath('data.receipts.0.netAmount', $net);
+    }
+
     public static function discountedBatches(): iterable
     {
         // POS_TEST_INDIVIDUAL_SALES=1 adds 2,000 real one-unit checkouts to the two bulk sales.

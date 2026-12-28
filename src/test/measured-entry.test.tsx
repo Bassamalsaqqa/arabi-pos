@@ -131,6 +131,8 @@ const purchase: PurchaseOrder = { id: "po", storeId: "s", orderNumber: "PO", sup
 
 it("fills outstanding after damage and prices the delivery per kg", async () => {
   mount(<ReceivePurchase order={purchase} {...props} />);
+  expect(button("Confirm delivery")).toBeDisabled();
+  await waitFor(() => expect(field(/Unit cost.*kg/)).toHaveValue("20.00"));
   const damage = screen.getByLabelText(/Damaged.*Cheese.*\bg\b/);
   fill(damage, "25");
   fireEvent.click(button("Fill outstanding quantities"));
@@ -262,7 +264,7 @@ it("edits an existing order in grams and retains cost per kg", async () => {
   mount(<DraftPurchase order={{ ...purchase, status: "draft" }} {...props} />);
   const input = field(/Qty.*Cheese.*\bg\b/);
   expect(input).toHaveValue("150");
-  expect(field(/Unit cost.*kg/)).toHaveValue("20.00");
+  await waitFor(() => expect(field(/Unit cost.*kg/)).toHaveValue("20.00"));
   fill(input, "125");
   await waitFor(() => expect(button("Save draft")).toBeEnabled());
   fireEvent.click(button("Save draft"));

@@ -905,7 +905,8 @@ export interface PurchaseOrderDraftInput {
 }
 export interface PurchaseReceiptInput {
   supplierInvoiceNumber?: string; createBill?: boolean; billDueDate?: string; note?: string;
-  expectedRevision: number; billTotal?: number; discountAmount?: number; items: PurchaseReceiptRow[];
+  expectedRevision: number; billTotal?: number; discountAmount?: number;
+  items: (PurchaseReceiptRow & { supplierCostEntered?: true })[];
 }
 export interface PurchaseBillInput {
   expectedRevision: number; invoiceNumber: string; amount: number; billId?: ID; billDueDate?: string;

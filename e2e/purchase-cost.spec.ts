@@ -1,0 +1,176 @@
+import { expect, test } from "@playwright/test";
+import { accessibilityFailures } from "./accessibility";
+import { base, shop, visit } from "./shop";
+
+for (const ar of [false, true]) {
+  const locale = ar ? "ar" : "en";
+  const net = ar ? 996 : 4;
+  const quote = ar ? 1 : 0.01;
+  const discount = ar ? 4 : 6;
+  const rounded = ar ? 1 : 0;
+  test(`repeat delivery after ${net} per 1000 · ${locale}`, async ({ page, request }) => {
+    await page.setViewportSize(ar ? { width: 320, height: 568 } : { width: 1280, height: 720 });
+    const { headers, session } = await shop(request, "blank");
+    const post = async (path: string, data: object) => {
+      const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+      expect(response.ok(), await response.text()).toBeTruthy();
+      return (await response.json()).data;
+    };
+    const get = async (path: string) => (await (await request.get(base + path, { headers })).json()).data;
+    const { id: supplierId } = await post("/suppliers", { name: "Nablus" });
+    const product = await post("/products", { name: "Coffee", nameAr: "قهوة", barcode: "002001", price: 2,
+      unit: "piece", trackStock: true, stockQty: 0, lowStockThreshold: 2000 });
+    const order = async (unitCost: number) => {
+      const draft = await post("/purchase-orders", { supplierId, items: [{ productId: product.id, quantity: 1000, unitCost }] });
+      const path = "/purchase-orders/" + draft.id;
+      await post(path + "/send", {});
+      return { path, draft };
+    };
+    const stale = await order(rounded);
+    const first = await order(quote);
+    await post(first.path + "/receipts", { discountAmount: discount, items: [{ itemId: first.draft.items[0].id,
+      acceptedQuantity: 1000, unitCost: quote, rejectedQuantity: 0, damagedQuantity: 0, backorderedQuantity: 0 }] });
+    const lookup = () => get("/products/find-by-code?code=002001");
+    expect(await lookup()).toMatchObject({ stockQty: 1000, cost: rounded, costBasis: { amount: net, quantity: 1000 } });
+    const main = page.getByRole("main");
+    const button = (name: string) => main.getByRole("button", { name, exact: true });
+    const cost = main.getByRole("textbox", { name: ar ? /تكلفة الوحدة.*قهوة/ : /Unit cost.*Coffee/ });
+    await visit(page, session.token, "/purchase-orders", locale);
+    await button(ar ? "طلب شراء جديد" : "New purchase").click();
+    await main.getByRole("combobox").selectOption({ label: "Nablus" });
+    if (ar) await main.getByRole("button", { name: /تعبئة النواقص/ }).click();
+    else {
+      await main.getByRole("searchbox").fill("002001");
+      await main.getByRole("button", { name: /Coffee/ }).click();
+    }
+    const basis = new RegExp(net + "\\.00.*/ 1000");
+    const save = button(ar ? "حفظ المسودة" : "Save draft");
+    await expect(cost).toHaveValue("");
+    await expect(cost).toHaveAccessibleDescription(basis);
+    await expect(save).toBeDisabled();
+    if (!ar) await main.getByRole("textbox", { name: /Qty.*Coffee/ }).fill("1000");
+    await cost.fill(ar ? "١٫٠٠" : "0.01");
+    const created = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/purchase-orders"));
+    await save.click();
+    const saved = (await (await created).json()).data;
+    expect(saved.items[0]).toMatchObject({ orderedQuantity: 1000, estimatedUnitCost: quote });
+    await button(ar ? "تعديل" : "Edit").click();
+    await expect(cost).toHaveAccessibleDescription(basis);
+    await expect(cost).toHaveValue("");
+    await expect(save).toBeDisabled();
+    await page.goto("/purchase-orders?purchase=" + stale.draft.id);
+    await button(ar ? "استلام شحنة" : "Receive delivery").click();
+    await button(ar ? "استلام كل المتبقي" : "Fill outstanding quantities").click();
+    const confirm = button(ar ? "تأكيد الاستلام" : "Confirm delivery");
+    await expect(cost).toHaveValue("");
+    await expect(cost).toHaveAccessibleDescription(basis);
+    await expect(confirm).toBeDisabled();
+    if (ar) {
+      await main.getByRole("checkbox").check();
+      await main.getByLabel("رقم الفاتورة").fill("NBL-02");
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.getByRole("button", { name: "English", exact: true }).click();
+      await expect(main).toHaveCSS("direction", "ltr");
+      await page.getByRole("button", { name: "العربية", exact: true }).click();
+      await expect(main).toHaveCSS("direction", "rtl");
+      await page.setViewportSize({ width: 320, height: 568 });
+      await expect(confirm).toBeDisabled();
+    }
+    await main.getByRole("textbox", { name: ar ? /المقبول.*قهوة/ : /Accepted.*Coffee/ }).focus();
+    await page.keyboard.press("Tab");
+    await expect(cost).toBeFocused();
+    await cost.fill("0.004");
+    await expect(confirm).toBeDisabled();
+    await cost.fill(ar ? "١" : "0.01");
+    await main.getByLabel(ar ? "خصم الفاتورة" : "Bill discount").fill(String(discount));
+    await expect(confirm).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    expect(await accessibilityFailures(page)).toEqual([]);
+
+    const attempts: { key: string; data: string }[] = [];
+    const endpoint = stale.path + "/receipts";
+    await page.route("**" + endpoint, async route => {
+      const req = route.request();
+      attempts.push({ key: req.headers()["idempotency-key"], data: req.postData()! });
+      if (attempts.length > 1) return route.continue();
+      expect((await route.fetch()).status()).toBe(201);
+      await route.abort("failed");
+    });
+    await confirm.click();
+    await expect(main.getByRole("alert")).toBeVisible();
+    await page.reload();
+    await expect(cost).toHaveValue(quote.toFixed(2));
+    await expect(cost).toBeDisabled();
+    const replay = page.waitForResponse(r => r.url().endsWith(endpoint));
+    await button(ar ? "حاول مرة أخرى" : "Try again").click();
+    expect((await replay).status()).toBe(200);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toEqual(attempts[0]);
+    const persisted = await get(stale.path);
+    expect(persisted.items[0].estimatedUnitCost).toBe(rounded);
+    expect(persisted.receipts).toHaveLength(1);
+    expect(persisted.receipts[0]).toMatchObject({ discountAmount: discount, netAmount: net, items: [{ unitCost: quote }],
+      bill: ar ? { totalAmount: net } : null });
+    expect((await get(first.path)).receipts[0].netAmount).toBe(net);
+    expect(await lookup()).toMatchObject({ stockQty: 2000, cost: rounded, costBasis: { amount: net, quantity: 1000 } });
+  });
+}
+
+test("a newer discount blocks an open free estimate until the supplier confirms zero", async ({ page, request }) => {
+  const { headers, session } = await shop(request, "blank");
+  const post = async (path: string, data: object) => {
+    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).data;
+  };
+  const { id: supplierId } = await post("/suppliers", { name: "Nablus" });
+  const common = { unit: "piece", price: 2, trackStock: true, stockQty: 0, lowStockThreshold: 1 };
+  const free = await post("/products", { ...common, name: "Free", cost: 0, barcode: "005501" });
+  await post("/products", { ...common, name: "Missing" });
+  await visit(page, session.token, "/purchase-orders");
+  const main = page.getByRole("main");
+  const button = (name: string) => main.getByRole("button", { name, exact: true });
+  const cost = main.getByRole("textbox", { name: /Unit cost.*Free/ });
+  await button("New purchase").click();
+  await main.getByRole("combobox").selectOption({ label: "Nablus" });
+  await main.getByRole("button", { name: /Add low stock/ }).click();
+  await expect(cost).toHaveValue("0.00");
+  const unknown = main.getByRole("textbox", { name: /Unit cost.*Missing/ });
+  await expect(unknown).toHaveValue("");
+  await expect(button("Save draft")).toBeDisabled();
+  await unknown.fill("1.25");
+  await button("Save draft").click();
+  await button("Mark as sent").click();
+  await button("Receive delivery").click();
+  await button("Fill outstanding quantities").click();
+  await expect(cost).toHaveValue("0.00");
+  await main.getByRole("checkbox").check();
+  await main.getByLabel("Invoice number").fill("Mixed-1");
+  await main.getByLabel("Note", { exact: true }).fill("Keep me");
+
+  const other = await post("/purchase-orders", { supplierId, items: [{ productId: free.id, unitCost: 0.01, quantity: 1000 }] });
+  const path = "/purchase-orders/" + other.id;
+  await post(path + "/send", {});
+  await post(path + "/receipts", { discountAmount: 6, items: [{ itemId: other.items[0].id, acceptedQuantity: 1000,
+    unitCost: 0.01, rejectedQuantity: 0, damagedQuantity: 0, backorderedQuantity: 0 }] });
+  const confirm = button("Confirm delivery");
+  const submit = async () => {
+    const posted = page.waitForResponse(r => r.url().endsWith("/receipts") && r.request().method() === "POST");
+    await confirm.click();
+    return posted;
+  };
+  expect((await submit()).status()).toBe(422);
+  await expect(main.getByRole("alert")).toContainText("The cost changed");
+  await expect(cost).toHaveAccessibleDescription(/4\.00.*\/ 1000/);
+  await expect(cost).toHaveValue("");
+  await expect(confirm).toBeDisabled();
+  await expect(unknown).toHaveValue("1.25");
+  await expect(main.getByLabel("Note", { exact: true })).toHaveValue("Keep me");
+  await cost.fill("0");
+  const saved = await submit();
+  expect(saved.status()).toBe(201);
+  expect((await saved.json()).data.receipts).toMatchObject([{ netAmount: 1.25, bill: { totalAmount: 1.25 }, note: "Keep me" }]);
+  const fresh = (await (await request.get(base + "/products/find-by-code?code=005501", { headers })).json()).data;
+  expect(fresh).toMatchObject({ cost: 0, stockQty: 1001 });
+  expect(fresh).not.toHaveProperty("costBasis");
+});

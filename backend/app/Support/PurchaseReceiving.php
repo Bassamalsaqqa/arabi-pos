@@ -38,6 +38,12 @@ final class PurchaseReceiving
                 throw ValidationException::withMessages(["items.$index" => ['Enter positive quantities within the outstanding order.']]);
             }
             $price = Money::cents($input['unitCost']);
+            // A different delivery can change the cost basis without changing this order's revision.
+            // Check under the product lock, after the original posting has been looked up for replay.
+            if ($counts['accepted'] && $item->product->cost_basis_units && $price === Money::cents($item->estimated_unit_cost)
+                && ($input['supplierCostEntered'] ?? false) !== true) {
+                throw ValidationException::withMessages(['supplierCost' => ['Enter the supplier unit cost before discount.']]);
+            }
             $gross = PurchaseAmounts::gross($price, $counts['accepted']);
             $total = PurchaseAmounts::bounded($total + $gross);
             $rows[] = compact('item', 'counts', 'price', 'gross');

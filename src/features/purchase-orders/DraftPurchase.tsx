@@ -20,11 +20,13 @@ import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { measuredUnit, quantityDraft, readMoney, type QuantityDraft } from "@/utils/numbers";
 import { lineAmount, qtyUnits } from "@/utils/purchases";
 import { countOf, productName, purchaseError } from "./purchase";
+import { SupplierCostHint } from "./SupplierCostHint";
+import { usePurchaseCatalog } from "./usePurchaseCatalog";
 
-type Draft = { productId: string; quantity: QuantityDraft; unit: ProductUnit; unitCost: string };
+type Draft = { productId: string; quantity: QuantityDraft; unit: ProductUnit; estimate?: number; unitCost?: string };
 
 function draft(product: Product, quantity = measuredUnit(product.unit) ? undefined : 1): Draft {
-  return { productId: product.id, unit: product.unit ?? "piece", quantity: quantityDraft(product.unit, quantity), unitCost: product.cost?.toFixed(2) ?? "" };
+  return { productId: product.id, unit: product.unit ?? "piece", quantity: quantityDraft(product.unit, quantity), estimate: product.costBasis ? undefined : product.cost };
 }
 
 export function DraftPurchase({ order, onSaved, onCancel }: {
@@ -38,27 +40,30 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
   const [note, setNote] = useState(order?.note ?? "");
   const [date, setDate] = useState(order?.expectedDate ?? "");
   const [lines, setLines] = useState<Draft[]>(() => order?.items.map(item => ({
-    productId: item.productId, unit: item.unit, quantity: quantityDraft(item.unit, item.orderedQuantity), unitCost: item.estimatedUnitCost.toFixed(2),
+    productId: item.productId, unit: item.unit, quantity: quantityDraft(item.unit, item.orderedQuantity), estimate: item.estimatedUnitCost,
   })) ?? []);
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
-  const catalog = useQuery({ queryKey: ["products", "purchase-orders"], queryFn: () => api.products.list({ active: "active" }) });
-  const products = catalog.data ?? [];
-  const byId = new Map(products.map(product => [product.id, product]));
+  const { catalog, products, byId, costText } = usePurchaseCatalog();
+  const costs = lines.map(line => costText(line.productId, line.unitCost, line.estimate));
   const selected = new Set(lines.map(line => line.productId));
   const low = products.filter(p => p.trackStock && p.active && !selected.has(p.id) && (p.stockQty ?? 0) <= (p.lowStockThreshold ?? 0));
-  const changes = lines.map(line => {
+  const changes = lines.map((line, i) => {
     const product = byId.get(line.productId);
     const quantity = countOf(line.quantity, line.unit);
-    const unitCost = readMoney(line.unitCost);
+    const unitCost = readMoney(costs[i]);
     return product?.trackStock && line.unit === (product.unit ?? "piece") && quantity && unitCost != null ? { productId: product.id, quantity, unitCost } : null;
   });
   const items = changes.flatMap(row => row ? [row] : []);
   const total = items.reduce((n, row) => n + lineAmount(row.quantity, row.unitCost), 0);
-  const valid = !!supplier && !!lines.length && items.length === lines.length && total < 1e12 && lines.length <= 200;
+  const valid = catalog.isSuccess && !catalog.isFetching && !!supplier && !!lines.length && items.length === lines.length && total < 1e12 && lines.length <= 200;
+  const [submitted, setSubmitted] = useState<{ costs: string[]; items: typeof items; total: number }>();
   const save = useDocumentSave(() => {
-      const data = { supplierId: supplier, expectedDate: date || undefined, note: note.trim() || undefined, items };
-      return order ? api.purchaseOrders.update(order.id, { ...data, expectedRevision: order.revision }) : api.purchaseOrders.create(data);
-    }, onSaved);
+    setSubmitted({ costs, items, total });
+    const data = { supplierId: supplier, expectedDate: date || undefined, note: note.trim() || undefined, items };
+    return order ? api.purchaseOrders.update(order.id, { ...data, expectedRevision: order.revision }) : api.purchaseOrders.create(data);
+  }, onSaved);
+  // The retry closure owns the original command. Keep its prices visible across catalog refetches.
+  const locked = save.locked ? submitted : undefined;
   function update(line: Draft, patch: Partial<Draft>) {
     setLines(rows => rows.map(row => row === line ? { ...row, ...patch } : row));
   }
@@ -89,7 +94,7 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
       {!lines.length ? <p className="text-sm text-muted-foreground">{t("purchase.addHint")}</p> :
         <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">{lines.map((line, index) => {
           const product = byId.get(line.productId);
-          const item = changes[index];
+          const item = locked?.items[index] ?? changes[index];
           const source = product ?? order?.items.find(i => i.productId === line.productId);
           const name = source && ("productName" in source ? productName(source, locale) : catalogName(source, locale));
           const label = stockLabel(name ?? "", source);
@@ -101,6 +106,7 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
               <div className="min-w-0 [overflow-wrap:anywhere]">
                 <bdi className="block font-semibold">{name}</bdi>
                 <span className="text-sm text-muted-foreground">{t(`products.unit.${unit}`)} <bdi>{stockCodes(source)}</bdi></span>
+                <SupplierCostHint product={product} id={"basis-" + line.productId} />
               </div>
               <Button size="icon" variant="ghost" className="shrink-0" aria-label={t("stock.remove") + " " + label} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
             </div>
@@ -108,7 +114,8 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
               <QuantityInput unit={unit} value={line.quantity} onValueChange={quantity => update(line, { quantity })}
                 label={t("common.quantity")} nameDetail={label} aria-invalid={invalid} />
               <label className="grid min-w-0 gap-1 font-medium">{costLabel}
-                <AmountInput value={line.unitCost} onValueChange={unitCost => update(line, { unitCost })} aria-label={costLabel + " " + label} />
+                <AmountInput value={locked?.costs[index] ?? costs[index]} required aria-describedby={product?.costBasis ? "basis-" + line.productId : undefined}
+                  onValueChange={unitCost => update(line, { unitCost })} aria-label={costLabel + " " + label} />
               </label>
             </div>
             {((!product?.trackStock || line.unit !== (product.unit ?? "piece")) && catalog.isSuccess) ? <p role="alert" className="text-sm text-destructive">{t("purchase.changedProduct")}</p> :
@@ -124,10 +131,10 @@ export function DraftPurchase({ order, onSaved, onCancel }: {
         </div>
       </details>
     </fieldset>
-    <DocumentBar label={t("purchase.save")} disabled={!valid} busy={save.isPending} onConfirm={() => save.mutate()} onCancel={onCancel}
+    <DocumentBar label={t("purchase.save")} disabled={!save.retryOnly && !valid} busy={save.isPending} onConfirm={() => save.mutate()} onCancel={onCancel}
       error={save.error ? t(purchaseError(save.error)) : total >= 1e12 ? t("purchase.invalid") : undefined}>
       <span className="text-sm">{t("purchase.estimate")}</span>
-      <bdi className="num text-xl font-bold">{items.length === lines.length && total < 1e12 ? money(total / 100) : "—"}</bdi>
+      <bdi className="num text-xl font-bold">{locked || (items.length === lines.length && total < 1e12) ? money((locked?.total ?? total) / 100) : "—"}</bdi>
     </DocumentBar>
     {adding && <SupplierEditor onClose={() => setAdding(false)} onSave={s => choose(s.id)} />}
   </>;

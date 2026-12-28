@@ -210,3 +210,21 @@ it("flags stale ordinary and fractional bulk previews without applying earlier r
     expect(products[1].cost).toBe(3);
   }
 });
+
+it("rejects an unchanged estimate after a discounted batch until the supplier explicitly quotes it", async () => {
+  const order = await sent();
+  const product = products[1];
+  product.costBasis = { amount: 8.99, quantity: 3 };
+  const input = { expectedRevision: order.revision, createBill: true, supplierInvoiceNumber: "New",
+    items: order.items.map(item => row(item.id, 1, 3)) };
+  await expect(async () => purchases.receive(order.id, input)).rejects.toMatchObject({ fields: { supplierCost: expect.any(Array) } });
+  expect(stockMovements).toHaveLength(0);
+  expect(supplierBills).toHaveLength(0);
+  expect(product.costBasis).toEqual({ amount: 8.99, quantity: 3 });
+  const saved = await purchases.receive(order.id, {
+    ...input, items: [input.items[0], { ...input.items[1], supplierCostEntered: true }],
+  });
+  expect(saved.receipts[0].netAmount).toBe(6);
+  expect(saved.receipts[0].items[1]).not.toHaveProperty("supplierCostEntered");
+  expect(product.costBasis).toBeUndefined();
+});

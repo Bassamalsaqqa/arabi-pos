@@ -1,4 +1,5 @@
 import type { PurchaseBillInput, PurchaseOrder, PurchaseOrderDraftInput, PurchaseOrderStatus, PurchaseReceiptInput, PurchaseReceiptItem, SupplierBill, SupplierReturnInput } from "@/types";
+import { ApiError } from "@/services/http";
 import { receiptCost } from "./costs.mock";
 import { fitsUnit, readMoney } from "@/utils/numbers";
 import { lineAmount, minor, outstanding, qtyUnits, receiptAmounts, returnCents } from "@/utils/purchases";
@@ -80,9 +81,14 @@ function receive(id: string, data: PurchaseReceiptInput) {
     item.acceptedQuantity = (qtyUnits(item.acceptedQuantity) + qtyUnits(row.acceptedQuantity)) / 1000;
     item.damagedQuantity = (qtyUnits(item.damagedQuantity) + qtyUnits(row.damagedQuantity)) / 1000;
     item.rejectedQuantity = (qtyUnits(item.rejectedQuantity) + qtyUnits(row.rejectedQuantity)) / 1000;
-    return productFor(item.productId, item.unit);
+    const product = productFor(item.productId, item.unit);
+    if (row.acceptedQuantity && product.costBasis && row.unitCost === item.estimatedUnitCost && row.supplierCostEntered !== true) {
+      const message = "Enter the supplier unit cost before discount.";
+      throw new ApiError(422, "validation_failed", message, { supplierCost: [message] });
+    }
+    return product;
   });
-  const amounts = receiptAmounts(data.items, discountAmount);
+  const amounts = receiptAmounts(data.items.map(({ supplierCostEntered: _, ...row }) => row), discountAmount);
   check(amounts && (data.billTotal == null || data.billTotal === amounts.total));
   let bill: SupplierBill | undefined;
   if (data.createBill) {

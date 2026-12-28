@@ -20,6 +20,7 @@ export function purchaseError(error: unknown): TranslationKey {
     if (fields.reconcile) return "purchase.review";
     if (fields.billId) return "purchase.linkExisting";
     if (fields.supplierInvoiceNumber || fields.invoiceNumber) return "ledger.duplicate";
+    if (fields.supplierCost) return "purchase.costChanged";
     if (fields.billTotal || fields.expectedAmount) return "purchase.amountCheck";
     if (error.status === 422) return "purchase.changedProduct";
   }

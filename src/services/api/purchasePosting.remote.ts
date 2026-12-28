@@ -44,7 +44,8 @@ export const deliveries = pendingDocument<PurchaseReceiptInput, Posted>({
     && (body.supplierInvoiceNumber === undefined || text(body.supplierInvoiceNumber, 120))
     && (body.billDueDate === undefined || (!!body.createBill && typeof body.billDueDate === "string" && /^\d{4}-\d\d-\d\d$/.test(body.billDueDate)))
     && (body.discountAmount === undefined || money(body.discountAmount))
-    && body.items.every(row => only(row, ["itemId", "unitCost", ...quantities]) && money(row.unitCost)
+    && body.items.every(row => only(row, ["itemId", "unitCost", "supplierCostEntered", ...quantities]) && money(row.unitCost)
+      && (row.supplierCostEntered === undefined || row.supplierCostEntered === true)
       && quantities.every(field => quantity(row[field])) && quantities.some(field => row[field] > 0))
     && validTotal(body),
   confirmed: (order, body, id, key) => {
@@ -59,7 +60,7 @@ export const deliveries = pendingDocument<PurchaseReceiptInput, Posted>({
         item.itemId === row.itemId && item.unitCost === row.unitCost && quantities.every(field => item[field] === row[field])));
   },
   rejected: ({ fields, status }) => status === 409 ? !!fields?.expectedRevision
-    : !!(fields?.supplierInvoiceNumber || fields?.billTotal || fields?.items || fields?.productId || fields?.delta),
+    : !!(fields?.supplierCost || fields?.supplierInvoiceNumber || fields?.billTotal || fields?.items || fields?.productId || fields?.delta),
 });
 
 export const returns = pendingDocument<SupplierReturnInput, Posted>({

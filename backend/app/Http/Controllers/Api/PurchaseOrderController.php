@@ -157,6 +157,7 @@ class PurchaseOrderController extends Controller
             'items.*.acceptedQuantity' => $quantity, 'items.*.damagedQuantity' => $quantity,
             'items.*.rejectedQuantity' => $quantity, 'items.*.backorderedQuantity' => $quantity,
             'items.*.unitCost' => ['required', 'numeric', Money::AMOUNT], 'supplierInvoiceNumber' => ['nullable', 'string', 'max:120'],
+            'items.*.supplierCostEntered' => ['sometimes', 'boolean'],
             'createBill' => ['boolean'], 'billDueDate' => ['nullable', 'date_format:Y-m-d'], 'note' => ['nullable', 'string', 'max:2000'],
             'discountAmount' => ['sometimes', 'numeric', Money::AMOUNT], 'billTotal' => ['sometimes', 'numeric', Money::AMOUNT],
             'expectedRevision' => ['sometimes', 'integer', 'min:1'],
