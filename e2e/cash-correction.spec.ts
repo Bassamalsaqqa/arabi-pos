@@ -164,7 +164,16 @@ for (const locale of ["ar", "en"] as const) {
     const dialog = page.getByRole("alertdialog");
     const amount = dialog.locator("#corrected-cash");
     await amount.fill(ar ? "۱۰٫۰۰" : "10.00");
-    await failNextWrite(page, ".accepted");
+    await page.evaluate(() => {
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key.endsWith(".accepted")) {
+          Storage.prototype.getItem = read;
+          throw new DOMException("Blocked", "SecurityError");
+        }
+        return read.call(this, key);
+      };
+    });
     await dialog.getByRole("button", { name: ar ? "أكّد المبلغ" : "Confirm amount" }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("F8");
@@ -176,11 +185,31 @@ for (const locale of ["ar", "en"] as const) {
     await expect(page.locator(".till-lines article button:enabled")).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText(handback);
     expect(await cashRecords(page)).toEqual([]);
-    await dialog.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again" }).click();
+    const retry = dialog.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again" });
+    await failNextWrite(page, ".accepted");
+    await retry.click();
+    await expect(amount).toHaveValue("10.00");
+    expect(await cashRecords(page)).toEqual([]);
+    await page.evaluate(() => {
+      const remove = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function (key) {
+        if (this === sessionStorage && key.endsWith(".draft")) {
+          Storage.prototype.removeItem = remove;
+          throw new DOMException("Blocked", "SecurityError");
+        }
+        remove.call(this, key);
+      };
+    });
+    await retry.click();
     await expect(page.locator(".till-amounts")).toContainText(ar ? "أعد المبلغ كاملًا" : "Return the full amount");
     await expect(page.locator(".till-amounts")).toContainText("10.00");
     await page.reload();
     await expect(dialog).toContainText("10.00");
+    await failNextWrite(page, ".draft");
+    await dialog.getByRole("button", { name: ar ? "أعدتُ النقد" : "Cash returned" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(ar ? "خلّي الصفحة مفتوحة" : "Keep this tab open");
+    await expect(dialog.getByRole("button", { name: ar ? "النقد لسه معي" : "I still have the cash" })).toBeDisabled();
+    await expect(page.locator(".till-amounts")).not.toContainText(handback);
     await dialog.getByRole("button", { name: ar ? "أعدتُ النقد" : "Cash returned" }).click();
     await expect(dialog).toBeHidden();
     expect(await cashRecords(page)).toEqual([]);
@@ -222,11 +251,13 @@ for (const locale of ["ar", "en"] as const) {
     });
   }
 
-  test(`a peer takes over a handback before storage events reach the first till · ${locale}`, async ({ request, page, context }) => {
+  test(`a peer waits for the visible handback to end even with storage events delayed · ${locale}`, async ({ request, page, context }) => {
     const { session, product, post, stats } = await prepare(request, page);
     if (ar) await page.getByRole("button", { name: "العربية", exact: true }).click();
     await page.locator("#cash-received").fill("10.00");
     await post(`/products/${product.id}/stock-movements`, { delta: -1, reason: "damage" });
+    // Cover mixed availability in English and two tabs without Web Locks in Arabic.
+    if (ar) await page.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
     await page.reload();
     const instruction = ar ? "أعد المبلغ كاملًا" : "Return the full amount";
     await expect(page.locator(".till-amounts")).toContainText(instruction);
@@ -249,22 +280,40 @@ for (const locale of ["ar", "en"] as const) {
         for (const event of queued) window.dispatchEvent(event);
       }, { once: true });
     });
-    await dialog.getByRole("button", { name: ar ? "النقد لسه معي" : "I still have the cash" }).click();
+    const held = dialog.getByRole("button", { name: ar ? "النقد لسه معي" : "I still have the cash" });
+    const returned = dialog.getByRole("button", { name: ar ? "أعدتُ النقد" : "Cash returned" });
+    await expect(dialog).toContainText(ar ? "أكمل الدفع في التبويب الآخر" : "Finish payment in the other tab");
+    await expect(held).toBeDisabled();
+    await expect(returned).toBeDisabled();
+    await held.evaluate((button: HTMLButtonElement) => button.click());
+    await returned.evaluate((button: HTMLButtonElement) => button.click());
+    await expect(page.locator(".till-amounts")).toContainText(instruction);
+    await expect(peer.locator(".till-amounts")).not.toContainText(instruction);
+    expect(await cashRecords(peer)).toEqual(original);
+    if (ar) await page.close();
+    else await page.getByRole("button", { name: "Return cash and clear the amount" }).click();
+    await expect(held).toBeEnabled();
+    await expect(peer.locator(".till-amounts")).not.toContainText(instruction);
+    await held.click();
     await expect(peer.locator(".till-amounts")).toContainText(instruction);
     const replacement = await cashRecords(peer);
     expect(replacement).toHaveLength(2);
     expect(replacement).not.toEqual(original);
-    await page.evaluate(() => window.dispatchEvent(new Event("test:resume-handback")));
-    await expect(page.getByRole("alertdialog")).toContainText("10.00");
-    await expect(page.locator(".till-amounts")).not.toContainText(instruction);
+    if (!ar) {
+      await expect(page.locator(".till-amounts")).not.toContainText(instruction);
+      await page.evaluate(() => window.dispatchEvent(new Event("test:resume-handback")));
+      await expect(page.getByRole("alertdialog")).toContainText("10.00");
+      await expect(page.getByRole("button", { name: "Cash returned" })).toBeDisabled();
+      await expect(page.locator(".till-amounts")).not.toContainText(instruction);
+    }
     await expect(peer.locator(".till-amounts")).toContainText(instruction);
     await peer.reload();
     await expect(dialog).toContainText("10.00");
     expect(await cashRecords(peer)).toEqual(replacement);
-    await dialog.getByRole("button", { name: ar ? "أعدتُ النقد" : "Cash returned" }).click();
+    await returned.click();
     await expect(peer.locator("#cash-received")).toHaveValue("");
-    await expect(page.locator(".till-amounts")).not.toContainText(instruction);
-    expect(await cashRecords(page)).toEqual([]);
+    if (!ar) await expect(page.locator(".till-amounts")).not.toContainText(instruction);
+    expect(await cashRecords(peer)).toEqual([]);
     expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
     await peer.close();
   });

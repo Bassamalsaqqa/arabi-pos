@@ -44,7 +44,7 @@ export function CashCorrection({ legacy, storageFailed, failedAmount, canRetry, 
         <AlertDialogTitle>{legacy ? (ar ? "تأكّد من النقد" : "Check the cash") : correct}</AlertDialogTitle>
         <AlertDialogDescription className="text-base">{check}</AlertDialogDescription>
         {storageFailed && <p role="alert" className="text-destructive">{t("pos.storageFailed")}{" "}
-          {ar ? "خلّي الصفحة مفتوحة وحاول مرة أخرى." : "Keep this tab open and try again."}</p>}
+          {t("pos.keepCashOpen")}</p>}
         {failedAmount === "" ? <p className="text-lg font-semibold">{noCash}</p> : <div className="grid gap-2">
           <label htmlFor="corrected-cash">{ar ? "المبلغ اللي استلمته نقدًا" : "Cash actually received"}</label>
           <div className="flex items-start gap-2">

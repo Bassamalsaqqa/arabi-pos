@@ -460,6 +460,7 @@ it.each(["en", "ar"] as const)("requires an explicit decision in %s after reload
   expect(loadDraft(scope)?.cashText).toBe("10.00");
   const kept = locale === "en";
   const decision = within(dialog).getByRole("button", { name: kept ? /I still have the cash/ : labels["pos.returnedTender"] });
+  await waitFor(() => expect(decision).toBeEnabled());
   if (kept) {
     vi.spyOn(Storage.prototype, "removeItem").mockImplementationOnce(() => { throw new Error("blocked"); });
     fireEvent.click(decision);
@@ -507,6 +508,7 @@ it.each(["confirm", "retry save", "cash still held"])("keeps a cash return open 
     vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
     fireEvent.click(decision);
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(dictionaries.en["pos.storageFailed"]);
+    expect(dialog).toHaveTextContent(dictionaries.en["pos.keepCashOpen"]);
     expect(loadDraft(scope)?.cashText).toBe("10.00");
     expect(complete).toBeDisabled();
   }
@@ -721,6 +723,7 @@ it("keeps a failed paste visible and retries against the last saved tender witho
   fireEvent.change(cash, { target: { value: "۱۰٫۰۰۹" } });
   expect(cash).toHaveValue("10.009");
   expect(screen.getByText(labels["pos.storageFailed"])).toBeVisible();
+  expect(screen.getByText(labels["pos.keepCashOpen"])).toBeVisible();
   expect(localStorage.getItem(acceptedKey(scope))).toBe(journal);
   expect(container.querySelector(".pos-action-primary")).toBeDisabled();
   expectNoCashReturn("en");

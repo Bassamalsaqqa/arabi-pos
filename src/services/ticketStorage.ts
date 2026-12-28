@@ -236,13 +236,24 @@ export function readDraft(raw: string | null): TicketDraft | null {
   return draft;
 }
 
+// The exact accepted replacement supersedes the old session copy even if
+// browser storage refuses cleanup. Never assume another tab's write is ours.
+function removeSessionCopy(scope: string, replacement?: string) {
+  try { sessionStorage.removeItem(draftKey(scope)); }
+  catch (error) {
+    if (!replacement || localStorage.getItem(acceptedKey(scope)) !== replacement) throw error;
+  }
+}
+
 export function loadDraft(scope: string) {
   const own = readDraft(sessionStorage.getItem(draftKey(scope)));
-  const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
+  const raw = localStorage.getItem(acceptedKey(scope));
+  const accepted = readDraft(raw);
   if (own) {
     own.ticketId = ticketIdentity(own);
-    if (!sameTicket(own, accepted) && !ticketClosed(scope, own.ticketId) && !completed(scope, own.commandId)) return own;
-    sessionStorage.removeItem(draftKey(scope));
+    const replaced = sameTicket(own, accepted);
+    if (!replaced && !ticketClosed(scope, own.ticketId) && !completed(scope, own.commandId)) return own;
+    removeSessionCopy(scope, replaced && raw ? raw : undefined);
   }
   return accepted && !completed(scope, saleId(scope, accepted)) ? accepted : null;
 }
@@ -301,7 +312,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   if (protectedTender) {
     deviceId();
     localStorage.setItem(acceptedKey(scope), raw);
-    sessionStorage.removeItem(draftKey(scope));
+    removeSessionCopy(scope, raw);
     return draft.commandId;
   } else {
     sessionStorage.setItem(draftKey(scope), raw);

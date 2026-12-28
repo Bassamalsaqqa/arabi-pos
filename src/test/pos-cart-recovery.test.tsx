@@ -108,6 +108,9 @@ it.each([false, true])("transfers the checkpoint from a duplicate to the registe
 it("blocks stale cash before a storage event but lets the terminal owner apply the checkpoint once", () => {
   const { original, peer, journal } = duplicateAtCheckpoint();
   act(() => peer.result.current.cart.setCashReceived(7));
+  expect(peer.result.current.cart.stale).toBe(true);
+  expect(peer.result.current.cart.failedCash).toBeUndefined();
+  expect(peer.result.current.cart.storageFailed).toBe(false);
   expect(localStorage.getItem(acceptedKey(counter))).toBe(journal);
   act(() => { expect(original.result.current.cart.addSplitPayment(card)).toBe(true); });
   expect(loadDraft(counter)?.payments).toEqual([card]);
@@ -508,6 +511,7 @@ it.each(["handback", "checkout"])("admits only the first tab when %s queues firs
     const cart = usePosCart(scope, "drawer", { cashEnabled: true, cardEnabled: false, debtEnabled: false, storeCreditEnabled: false });
     return useCashReturn(cashier, cart, false, true);
   }, { wrapper });
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(first === "handback" ? 1 : 2));
   if (first === "handback") submit();
   const before = returning.result.current.action;
   await act(async () => { release(); await queue; });
@@ -665,6 +669,137 @@ function openHandback() {
   }, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
 }
 
+it.each(["held", "clear"] as const)("blocks a peer's %s while a handback instruction is visible, even without storage events", async choice => {
+  saveDraft(counter, draft);
+  const key = cashReturnKey(counter, draft.commandId);
+  const first = openHandback();
+  await waitFor(() => expect(first.result.current.action).toBe("return"));
+  const original = localStorage.getItem(key)!;
+  const probe = vi.spyOn(indexedDB, "deleteDatabase");
+  const peer = openHandback();
+  const request = probe.mock.results[0].value as IDBOpenDBRequest;
+  probe.mockRestore();
+  await new Promise<void>(resolve => request.addEventListener("blocked", () => resolve(), { once: true }));
+  expect(peer.result.current.awaitingOwner).toBe(true);
+  const dispatch = window.dispatchEvent.bind(window);
+  const isolated = vi.spyOn(window, "dispatchEvent").mockImplementation(event =>
+    event.type === "pos:payment-access" ? true : dispatch(event));
+  try {
+    await act(async () => { await peer.result.current.decide(choice); });
+    peer.rerender();
+    expect.soft(first.result.current.action).toBe("return");
+    expect.soft(peer.result.current.action).toBe("confirm");
+    expect.soft(localStorage.getItem(key)).toBe(original);
+    expect.soft(loadDraft(counter)?.cashText).toBe("10");
+    first.unmount();
+    await waitFor(() => expect(peer.result.current.awaitingOwner).toBe(false));
+    expect(peer.result.current.action).toBe("confirm");
+    expect(localStorage.getItem(key)).toBe(original);
+    await act(async () => { await peer.result.current.decide(choice); });
+    expect(peer.result.current.action).toBe(choice === "held" ? "return" : "normal");
+    expect(loadDraft(counter)?.cashText).toBe(choice === "held" ? "10" : "");
+  } finally { isolated.mockRestore(); }
+});
+
+function failAcceptedRead() {
+  const get = Storage.prototype.getItem;
+  const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+    if (key === acceptedKey(counter)) {
+      read.mockRestore();
+      throw new Error("blocked");
+    }
+    return get.call(this, key);
+  });
+  return read;
+}
+
+it.each(["entry", "correction"] as const)("locks the exact cash %s when the accepted preflight read throws", kind => {
+  saveDraft(counter, { ...draft, cashText: "10.009", cashReceived: 0 });
+  const { result } = openTicket();
+  failAcceptedRead();
+  act(() => {
+    if (kind === "entry") result.current.cart.setCashReceived("10.00");
+    else result.current.cart.resolveCash("10.00");
+  });
+  expect(result.current.cart.failedCash).toMatchObject({ kind, cashText: "10.00" });
+  expect(result.current.cart.locked).toBe(true);
+  expect(result.current.cart.stale).toBe(false);
+  act(() => result.current.cart.removeLine("line"));
+  expect(loadDraft(counter)?.cashText).toBe("10.009");
+  act(() => {
+    if (kind === "entry") result.current.cart.retryCashEdit();
+    else result.current.cart.resolveCash("10.00");
+  });
+  expect(loadDraft(counter)?.cashText).toBe("10.00");
+  expect(result.current.cart.failedCash).toBeUndefined();
+});
+
+it("retains a returned-cash decision if the accepted preflight read fails", async () => {
+  saveDraft(counter, draft);
+  const owner = openHandback();
+  await waitFor(() => expect(owner.result.current.action).toBe("return"));
+  act(() => owner.result.current.show());
+  const claim = owner.result.current.claim;
+  const read = failAcceptedRead();
+  try {
+    await act(async () => { await owner.result.current.decide("clear"); });
+    expect(owner.result.current.canRetry).toBe(true);
+    await act(async () => { await owner.result.current.decide("held"); });
+    expect(owner.result.current.action).toBe("confirm");
+    expect(owner.result.current.claim).toBe(claim);
+    await act(async () => { await owner.result.current.decide("clear"); });
+    expect(loadDraft(counter)?.cashText).toBe("");
+  } finally { read.mockRestore(); }
+});
+
+it("recognizes the exact committed cash correction after session cleanup fails", () => {
+  saveDraft(counter, { ...draft, cashText: "10.009", cashReceived: 0 });
+  const { result } = openTicket();
+  const remove = Storage.prototype.removeItem;
+  const failure = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+    if (key === draftKey(counter)) throw new Error("blocked");
+    remove.call(this, key);
+  });
+  try {
+    act(() => { result.current.cart.resolveCash("10.00"); });
+    expect(JSON.parse(sessionStorage.getItem(draftKey(counter))!)).toMatchObject({ cashText: "10.009" });
+    expect(loadDraft(counter)?.cashText).toBe("10.00");
+  } finally { failure.mockRestore(); }
+  expect(result.current.cart.otherPayment).toBe(false);
+  expect(result.current.cart.failedCash).toBeUndefined();
+  expect(result.current.cart.cashText).toBe("10.00");
+  expect(result.current.cart.canComplete).toBe(true);
+});
+
+it("never reopens a handback instruction after page restoration without confirmation", async () => {
+  saveDraft(counter, draft);
+  const owner = openHandback();
+  await waitFor(() => expect(owner.result.current.action).toBe("return"));
+  const original = owner.result.current.claim;
+  act(() => window.dispatchEvent(new Event("pagehide")));
+  act(() => window.dispatchEvent(new Event("pageshow")));
+  await waitFor(() => expect(owner.result.current.awaitingOwner).toBe(false));
+  expect(owner.result.current.action).toBe("confirm");
+  expect(owner.result.current.claim).toBe(original);
+  expect(loadDraft(counter)?.cashText).toBe("10");
+});
+
+it("rejects a different accepted command after session cleanup fails", () => {
+  saveDraft(counter, { ...draft, cashText: "10.009", cashReceived: 0 });
+  const remove = Storage.prototype.removeItem;
+  const failure = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+    if (key === draftKey(counter)) {
+      localStorage.setItem(acceptedKey(counter), JSON.stringify({ ...draft, commandId: "peer" }));
+      throw new Error("blocked");
+    }
+    remove.call(this, key);
+  });
+  try {
+    expect(() => saveDraft(counter, draft)).toThrow("blocked");
+    expect(JSON.parse(localStorage.getItem(acceptedKey(counter))!).commandId).toBe("peer");
+  } finally { failure.mockRestore(); }
+});
+
 it("retires an offer when a peer reclaims the same handback before either storage event arrives", async () => {
   saveDraft(counter, draft);
   const key = cashReturnKey(counter, draft.commandId);
@@ -673,6 +808,8 @@ it("retires an offer when a peer reclaims the same handback before either storag
   const original = localStorage.getItem(key)!;
   const peer = openHandback();
   expect(peer.result.current.action).toBe("confirm");
+  act(() => first.result.current.show());
+  await waitFor(() => expect(peer.result.current.awaitingOwner).toBe(false));
   const staleConfirm = peer.result.current.decide;
   // A real tab does not receive another tab's same-window notification.
   const dispatch = window.dispatchEvent.bind(window);
@@ -713,7 +850,9 @@ it.each(["held", "clear"] as const)("rejects a stale legacy confirmation (%s) af
   await act(async () => { await stale(choice); });
   expect(localStorage.getItem(key)).toBe(replacement);
   expect(loadDraft(counter)?.cashText).toBe("10");
+  peer.unmount();
   const recovered = openHandback();
+  await waitFor(() => expect(recovered.result.current.awaitingOwner).toBe(false));
   expect(recovered.result.current.action).toBe("confirm");
   await act(async () => { await recovered.result.current.decide("clear"); });
   expect(localStorage.getItem(key)).toBeNull();
@@ -733,6 +872,7 @@ it("will not retry a failed handback against a new claim for the same ticket and
   expect(owner.result.current.canRetry).toBe(true);
   const failed = owner.result.current.decide;
   const peer = openHandback();
+  await waitFor(() => expect(peer.result.current.awaitingOwner).toBe(false));
   await act(async () => { await peer.result.current.decide("held"); });
   const replacement = localStorage.getItem(key)!;
   expect(replacement).not.toBe(original);

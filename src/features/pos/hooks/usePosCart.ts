@@ -128,16 +128,21 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   }, [scope, draft, payments.length, restoreFailed, stale]);
 
   // The storage event may still be queued when a duplicate tries to edit or clear.
-  const peerRecordedPayment = () => {
-    try {
-      if (paidVersion.current || !sameTicket(draft, readDraft(localStorage.getItem(acceptedKey(scope))))) return false;
-      setStale(true);
-    } catch { setStorageFailed(true); }
-    return true;
+  const peerRecordedPayment = (requireAccepted = false) => {
+    if (!requireAccepted && paidVersion.current) return false;
+    const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
+    const changed = requireAccepted ? accepted?.commandId !== draft.commandId : sameTicket(draft, accepted);
+    if (changed) setStale(true);
+    return changed;
   };
-  const canEdit = (retryCash = false) => {
-    if ((failedCash && !retryCash) || restoreFailed || peerRecordedPayment()) return false;
+  const failedWrite = (attempt?: CashWrite) => {
+    setStorageFailed(true);
+    if (attempt) setFailedEdit({ ...attempt, commandId: draft.commandId });
+  };
+  const canEdit = (attempt?: CashWrite) => {
+    if ((failedCash && !attempt) || restoreFailed) return false;
     try {
+      if (peerRecordedPayment(attempt?.kind === "return")) return false;
       if (lines.length && ticketClosed(scope, draft.ticketId)) {
         setStale(true);
         return false;
@@ -145,7 +150,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       return draft.pendingRemoval === undefined && !stale && !completed(scope, draft.commandId)
         && !pendingCheckout(scope) && !pendingHold(scope) && (!paidVersion.current || canTakeTender(scope, draft.commandId));
     } catch {
-      setStorageFailed(true);
+      failedWrite(attempt);
       return false;
     }
   };
@@ -166,7 +171,9 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     });
   };
   const reset = () => {
-    if (failedCash || peerRecordedPayment()) return;
+    try {
+      if (failedCash || peerRecordedPayment()) return;
+    } catch { return failedWrite(); }
     if (restoreFailed) {
       // Clear is also available for unpaid tickets. Only a matching completion
       // that left no unresolved draft can release the failed restore.
@@ -237,12 +244,10 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   // Keep the exact attempted write separate from the journal until storage accepts it.
   // In particular, an empty correction means "no cash taken", not an unfinished edit.
   const writeCash = (attempt: CashWrite) => {
+    if (!canEdit(attempt)) return false;
     const { cashText, priorCashText } = attempt;
     const result = persistPayment({ cashText, priorCashText });
-    if (result === "storage") {
-      setStorageFailed(true);
-      setFailedEdit({ ...attempt, commandId: draft.commandId });
-    }
+    if (result === "storage") failedWrite(attempt);
     if (result === true && failedCash) setFailedEdit(undefined);
     return result === true;
   };
@@ -253,7 +258,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     accountBlocked, checkingAccount, accountIssue: issue,
     failedCash,
     retryCashEdit: () => {
-      if (failedCash?.kind === "entry" && canEdit(true)) writeCash(failedCash);
+      if (failedCash?.kind === "entry") writeCash(failedCash);
     },
     note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
     setNote: (note: string) => mutate(() => ({ note })),
@@ -269,7 +274,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     applyLineDiscount: (key: string, value?: DiscountInput) => editLines(current => current.map(line =>
       line.key === key ? { ...line, discount: value } : line)),
     setCashReceived: (value: number | string) => {
-      if ((accountBlocked && value !== "") || !canEdit()) return;
+      if (failedCash || (accountBlocked && value !== "")) return;
       // Publish this key before React compares the new draft with the other tabs.
       // A transient mismatch disables the field and drops the remaining keystrokes.
       const next = typeof value === "string" ? moneyText(value) : value.toFixed(2);
@@ -279,7 +284,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     resolveCash: (amount: string, claim?: string) => {
       const kind = claim ? "return" : "correction";
       if (failedCash && (failedCash.kind !== kind || failedCash.cashText !== amount || failedCash.claim !== claim)) return false;
-      return canEdit(true) && (amount === "" || !!readMoney(amount)) && writeCash({ kind, claim, cashText: amount });
+      return (amount === "" || !!readMoney(amount)) && writeCash({ kind, claim, cashText: amount });
     },
     setCustomerId: (id?: string) => {
       if (!paymentCustomer && !paidCash && !locked) mutate(() => ({ customerId: id }));
