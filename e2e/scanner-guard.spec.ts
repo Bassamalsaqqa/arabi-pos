@@ -120,47 +120,77 @@ for (const change of ["price", "barcode owner"] as const) {
   });
 }
 
-test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({ page, request }) => {
-  // Observe Enter before the scanner guard can consume it with stopImmediatePropagation.
-  await page.addInitScript(() => {
-    const events: { time: number; cash: boolean }[] = [];
-    window.addEventListener("keydown", e => events.push({ time: e.timeStamp, cash: e.target === document.querySelector("#cash-received") }), true);
-    Object.defineProperty(window, "scanIntervals", { value: () => events.map(({ time, cash }, i) => ({
-      cash, gap: i && time - events[i - 1].time,
-    })) });
-  });
-  const { stats } = await prepare(request, page);
-  const cash = page.locator("#cash-received");
-  await cash.focus();
-  await expect(cash).toBeFocused();
-  await page.keyboard.type("007");
-  await page.keyboard.press("Enter");
-  const timing: { cash: boolean; gap: number }[] = await page.evaluate(() => Reflect.get(window, "scanIntervals")());
-  await test.info().attach("007 key intervals", { body: JSON.stringify(timing), contentType: "application/json" });
-  expect(timing.map(event => event.cash)).toEqual([true, true, true, true]);
-  const saved = () => page.evaluate(() => {
+function savedCash(page: Page) {
+  return page.evaluate(() => {
     const accepted = Object.keys(localStorage).find(name => name.endsWith(".counter.accepted"));
     const key = Object.keys(sessionStorage).find(name => name.endsWith(".counter.draft"));
     if (!!accepted === !!key) throw new Error("Expected exactly one saved ticket");
     const draft = JSON.parse(accepted ? localStorage.getItem(accepted)! : sessionStorage.getItem(key!)!);
     return {
-      cash: draft.cashText, previous: draft.priorCashText, payments: draft.payments,
-      quantities: draft.lines.map((line: { quantity: number }) => line.quantity),
-      journal: Object.keys(localStorage).some(k => k.endsWith(".accepted") || k.endsWith(".pending") || k.includes(".cash-return.")),
+      cash: draft.cashText, previous: draft.priorCashText, unconfirmed: draft.unconfirmedCashText,
+      payments: draft.payments, quantities: draft.lines.map((line: { quantity: number }) => line.quantity),
+      journal: !!accepted,
+      extraJournal: Object.keys(localStorage).some(k => k !== accepted &&
+        (k.endsWith(".accepted") || k.endsWith(".pending") || k.includes(".cash-return."))),
     };
   });
-  const empty = { cash: "", previous: undefined, payments: [], quantities: [1], journal: false };
-  expect(await saved(), JSON.stringify(timing)).toEqual(empty);
-  await expect(cash).toHaveValue("");
-  await expect(page.locator(".pos-action-primary")).toBeDisabled();
-  await expect(page.getByText("Scan in product search. No payment was recorded.")).toBeVisible();
-  await page.reload();
-  await expect(cash).toBeEnabled();
-  await expect(cash).toHaveValue("");
-  await expect(page.locator(".pos-action-primary")).toBeDisabled();
-  expect(await saved()).toEqual(empty);
-  await cash.focus();
+}
 
+const emptyTender = {
+  cash: "", previous: undefined, unconfirmed: undefined, payments: [], quantities: [1], journal: false, extraJournal: false,
+};
+
+test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({ page, request }) => {
+  // Observe suffixes before the scanner guard consumes them with stopImmediatePropagation.
+  await page.addInitScript(() => {
+    const events: { time: number; cash: boolean }[] = [];
+    window.addEventListener("keydown", e => events.push({ time: e.timeStamp, cash: e.target === document.querySelector("#cash-received") }), true);
+    Object.defineProperty(window, "scanIntervals", { value: () => {
+      const burst = events.slice(-4);
+      return burst.map(({ time, cash }, i) => ({ cash, gap: i && time - burst[i - 1].time }));
+    } });
+  });
+  const { stats } = await prepare(request, page);
+  const cash = page.locator("#cash-received");
+  const complete = page.locator(".pos-action-primary");
+  const tender = { ...emptyTender, cash: "10.00", journal: true };
+
+  async function scanAndReopen(suffix: "Enter" | "Tab") {
+    const expected = suffix === "Enter" ? emptyTender : tender;
+    await expect(cash).toBeFocused();
+    await page.keyboard.type("007");
+    await page.keyboard.press(suffix);
+    const timing: { cash: boolean; gap: number }[] = await page.evaluate(() => Reflect.get(window, "scanIntervals")());
+    await test.info().attach("007 " + suffix + " key intervals", { body: JSON.stringify(timing), contentType: "application/json" });
+    const before = await savedCash(page);
+    const value = await cash.inputValue();
+    const focused = await cash.evaluate(el => el === document.activeElement);
+    const disabled = await complete.isDisabled();
+    const change = await page.getByTestId("change-due").allTextContents();
+    const warned = await page.getByText("Scan in product search. No payment was recorded.").isVisible();
+    await page.reload();
+    await expect(cash).toBeEnabled();
+    const after = await savedCash(page);
+    await test.info().attach("007 " + suffix + " ticket", {
+      body: JSON.stringify({ before, after, value, focused, disabled, change, warned }), contentType: "application/json",
+    });
+    expect(timing.map(event => event.cash)).toEqual([true, true, true, true]);
+    expect(before).toEqual(expected);
+    expect(after).toEqual(expected);
+    expect(value).toBe(expected.cash);
+    expect(focused).toBe(true);
+    expect(warned).toBe(true);
+    expect(disabled).toBe(!expected.cash);
+    await expect(cash).toHaveValue(expected.cash);
+    if (expected.cash) {
+      expect(change.join("")).toContain("7.00");
+      await expect(page.getByTestId("change-due")).toContainText("7.00");
+    } else await expect(complete).toBeDisabled();
+  }
+
+  await cash.focus();
+  await scanAndReopen("Enter");
+  await cash.focus();
   await page.keyboard.type("07");
   await page.keyboard.press("Tab");
   await expect(cash).toHaveValue("");
@@ -168,23 +198,57 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
 
   await cash.fill("10.00");
   await cash.selectText();
-  await page.keyboard.type("007");
-  await page.keyboard.press("Tab");
-  await expect(cash).toHaveValue("10.00");
-  await expect(cash).toBeFocused();
-  await expect(page.getByTestId("change-due")).toContainText("7.00");
+  expect(await savedCash(page)).toEqual(tender);
+  await scanAndReopen("Tab");
+  await cash.focus();
   await page.keyboard.press("F9");
   await page.keyboard.type("10");
   await page.keyboard.press("Tab");
   await expect(page.locator(".till-products [data-barcode]")).toHaveValue("10");
-  const tender = await saved();
-  expect(tender).toEqual({ ...empty, cash: "10.00", journal: true });
+  expect(await savedCash(page)).toEqual(tender);
   await page.reload();
   await expect(cash).toBeEnabled();
-  expect(await saved()).toEqual(tender);
+  expect(await savedCash(page)).toEqual(tender);
   await expect(cash).toHaveValue("10.00");
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 });
+
+for (const action of ["F8", "F8 over previous cash", "F5", "Control+r", "pointer", "reload"] as const) {
+  test(`a scan interrupted by ${action} before its suffix cannot post cash`, async ({ page, request }) => {
+    const { stats } = await prepare(request, page);
+    let posts = 0;
+    page.on("request", req => {
+      if (req.method() === "POST" && req.url().endsWith("/api/v1/orders")) posts++;
+    });
+    const cash = page.locator("#cash-received");
+    const complete = page.locator(".pos-action-primary");
+    const selected = action === "F8 over previous cash";
+    const digits = selected ? "007" : "000003";
+    const target = (await page.locator(".till-amounts").boundingBox())!;
+    if (selected) {
+      await cash.fill("10.00");
+      await cash.selectText();
+    } else await cash.focus();
+    await page.keyboard.type(digits);
+    if (action === "pointer") await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
+    else if (action !== "reload") await page.keyboard.press(selected ? "F8" : action);
+    const expected = { ...emptyTender, previous: selected ? "10.00" : undefined, unconfirmed: digits, journal: true };
+    // Browser automation can deliver reload shortcuts without performing the navigation.
+    if (action !== "reload") {
+      await expect(complete).toBeDisabled();
+      expect(await savedCash(page)).toEqual(expected);
+    }
+    await page.reload();
+    await expect(cash).toBeEnabled();
+    await expect(cash).toHaveValue("");
+    await expect(complete).toBeDisabled();
+    await expect(page.getByRole("button", { name: "No cash taken" })).toBeVisible();
+    await expect(page.locator(".till-amounts")).not.toContainText("Return the full amount");
+    expect(await savedCash(page)).toEqual(expected);
+    expect(posts).toBe(0);
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+}
 
 for (const locale of ["ar", "en"] as const) {
   test(`${locale} a misplaced scan protects cash and leaves Note reachable before and after F2`, async ({ page, request }) => {
