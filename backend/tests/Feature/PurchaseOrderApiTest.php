@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\BusinessAuditLog;
+use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\StockMovement;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\SupplierReturnItem;
@@ -14,6 +16,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PurchaseOrderApiTest extends TestCase
@@ -434,6 +437,97 @@ class PurchaseOrderApiTest extends TestCase
         $this->postJson("/api/v1/supplier-bills/{$bill->id}/payments", ['method' => 'transfer', 'amount' => 15])->assertUnprocessable();
         $this->assertEquals(8, $product->fresh()->stock_qty);
         $this->assertEquals(40, $bill->fresh()->remaining_amount);
+    }
+
+    public static function discountedBatches(): iterable
+    {
+        // POS_TEST_INDIVIDUAL_SALES=1 adds 2,000 real one-unit checkouts to the two bulk sales.
+        foreach (getenv('POS_TEST_INDIVIDUAL_SALES') === '1' ? [1000, 1] : [1000] as $quantity) {
+            yield "996 net, $quantity per sale" => [$quantity, 1, 4, 996, 1.20, 204];
+            yield "4 net, $quantity per sale" => [$quantity, 0.01, 6, 4, 0.01, 6];
+        }
+    }
+
+    #[DataProvider('discountedBatches')]
+    public function test_thousand_unit_batch_keeps_its_net_cost_through_checkout_and_reports(
+        int $quantity, float $unitCost, int $discount, int $net, float $price, int $margin
+    ): void {
+        $this->travelTo(CarbonImmutable::parse('2026-12-15 10:00:00', 'Asia/Hebron')->utc());
+        [, $product, $path, $line] = $this->purchase(1000);
+        $product->update(['price' => $price]);
+        $receipt = $this->receive($path, $line, 1000, $unitCost, 'Batch', $discount);
+        $this->assertEquals($net, $receipt['netAmount']);
+        $this->assertEquals($net, $receipt['bill']['totalAmount']);
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])
+            ->assertCreated()->json('data.id');
+        $count = intdiv(1000, $quantity);
+        $amount = $quantity * $price;
+        for ($i = 0; $i < $count; $i++) {
+            // Spread requests over the trading day within the normal API rate limit.
+            if ($i > 0 && $i % 100 === 0) {
+                $this->travel(1)->minute();
+            }
+            $this->withHeader('Idempotency-Key', "sale-$i")->postJson('/api/v1/orders', [
+                'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => $quantity]],
+                'payments' => [['method' => 'cash', 'amount' => $amount, 'tenderedAmount' => $amount]],
+            ])->assertCreated();
+        }
+
+        $basis = ['product_id' => $product->id, 'cost_basis_cents' => $net * 100, 'cost_basis_units' => 1_000_000];
+        $this->assertSame($count, OrderItem::where($basis)->where('quantity', $quantity)->count());
+        $this->assertSame($count, StockMovement::where($basis)->where('reason', 'sale')->where('delta', -$quantity)->count());
+        $this->assertEquals(0, $product->fresh()->stock_qty);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', $margin);
+        $this->getJson('/api/v1/reports/range')->assertOk()
+            ->assertJsonPath('data.summary.orderCount', $count)->assertJsonPath('data.summary.costKnownLines', $count)
+            ->assertJsonPath('data.summary.netSales', $net + $margin)->assertJsonPath('data.summary.grossMargin', $margin)
+            ->assertJsonPath('data.products.0.margin', $margin)->assertJsonPath('data.categories.0.margin', $margin);
+        $this->assertStringContainsString("estimatedProfit,$margin.00", $this->getJson('/api/v1/reports/range.csv')->assertOk()->json('data.content'));
+    }
+
+    public function test_ten_shekel_thirds_refund_exactly_and_only_restocked_weight_recovers_cost(): void
+    {
+        $this->freezeTime();
+        [, $product, $path, $line] = $this->purchase(3.75, 'kg');
+        $product->update(['price' => 3.20]);
+        $this->receive($path, $line, 3.75, 1, 'Weighed', 2.75);
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])
+            ->assertCreated()->json('data.id');
+        $sale = $this->withHeader('Idempotency-Key', 'sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => 3.75]],
+            'orderDiscount' => ['type' => 'fixed', 'value' => 2, 'reasonCode' => 'promotion'],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10]],
+        ])->assertCreated()->assertJsonPath('data.total', 10)->json('data');
+
+        // The 3.75 kg cost ₪1 in total. The damaged third remains a cost even after a full refund.
+        $returns = [
+            ['damaged', 333, 0, 5.67],
+            ['restock', 334, 1.25, 2.66],
+            ['restock', 333, 2.50, -0.33],
+        ];
+        foreach ($returns as $index => [$disposition, $cents, $stock, $profit]) {
+            $input = [
+                'originalOrderId' => $sale['id'], 'cashSessionId' => $session,
+                'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1.25, 'disposition' => $disposition]],
+                'refundMethod' => 'cash', 'reasonCode' => $disposition === 'damaged' ? 'damaged' : 'changed_mind', 'mode' => 'refund',
+            ];
+            $quote = $this->postJson('/api/v1/orders/refunds/quote', $input)->assertOk()
+                ->assertJsonPath('data.amountCents', $cents)->json('data.quoteId');
+            $refund = $this->withHeader('Idempotency-Key', "third-$index")
+                ->postJson('/api/v1/orders/refunds', $input + ['quoteId' => $quote])->assertCreated()
+                ->assertJsonPath('data.total', -$cents / 100)->assertJsonPath('data.payments.0.amount', -$cents / 100)->json('data.id');
+            $this->assertDatabaseHas('order_items', ['order_id' => $refund, 'return_disposition' => $disposition,
+                'quantity' => -1.25, 'cost_basis_cents' => 100, 'cost_basis_units' => 3750]);
+            $this->assertEquals($stock, $product->fresh()->stock_qty);
+            $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', $profit);
+        }
+        $this->postJson('/api/v1/orders/refunds/quote', $input)->assertUnprocessable();
+        $this->assertDatabaseHas('orders', ['id' => $sale['id'], 'status' => 'refunded', 'refunded_amount' => 10]);
+        $this->getJson("/api/v1/products/{$product->id}/stock-balance")->assertOk()
+            ->assertJsonPath('data.returnedDamaged', 1.25)->assertJsonPath('data.changes.return', 2.5);
+        $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.summary.cashReturned', 10)
+            ->assertJsonPath('data.summary.netSales', 0)->assertJsonPath('data.summary.grossMargin', -0.33)
+            ->assertJsonPath('data.products.0.margin', -0.33)->assertJsonPath('data.categories.0.margin', -0.33);
     }
 
     public function test_discounted_receipt_cost_survives_split_sales_repricing_and_partial_restock(): void
