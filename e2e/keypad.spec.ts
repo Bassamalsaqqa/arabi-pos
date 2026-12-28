@@ -203,8 +203,10 @@ for (const [profile, chromium, webkit] of [
   ["desktop", "Desktop Chrome", "Desktop Safari"],
   ["phone", "Pixel 5", "iPhone 13"],
   ["tablet", "Galaxy Tab S4", "iPad Mini"],
-] as const) {
-  test(`touch rotation on ${profile} keeps one ticket across Arabic, English and Arabic`, async ({ browser, browserName, request, baseURL }) => {
+] as const) for (const locale of ["ar", "en"] as const) {
+  const ar = locale === "ar";
+  const sequence = ar ? "Arabic, English and Arabic" : "English, Arabic and English";
+  test(`touch rotation on ${profile} keeps one ticket across ${sequence}`, async ({ browser, browserName, request, baseURL }) => {
     const device = devices[browserName === "webkit" ? webkit : chromium];
     const context = await browser.newContext({ ...device, baseURL, hasTouch: true, isMobile: profile !== "desktop", reducedMotion: "reduce" });
     try {
@@ -221,13 +223,16 @@ for (const [profile, chromium, webkit] of [
       const navigation = page.getByRole("button", { name: "More", exact: true });
       const mobileMenu = await navigation.isVisible();
       if (mobileMenu) await tap(page, navigation);
-      for (const [label, dir] of [["العربية", "rtl"], ["English", "ltr"], ["العربية", "rtl"]]) {
+      const arabic = ["العربية", "rtl"];
+      const english = ["English", "ltr"];
+      await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+      for (const [label, dir] of ar ? [arabic, english, arabic] : [arabic, english]) {
         await tap(page, page.getByRole("button", { name: label, exact: true }));
         await expect(page.locator("html")).toHaveAttribute("dir", dir);
         expect(await ticket()).toBe(original);
       }
       if (mobileMenu) {
-        await tap(page, page.getByRole("dialog").getByRole("button", { name: "إغلاق", exact: true }));
+        await tap(page, page.getByRole("dialog").getByRole("button", { name: ar ? "إغلاق" : "Close", exact: true }));
         await expect(page.getByRole("dialog")).toBeHidden();
       }
 
@@ -240,9 +245,9 @@ for (const [profile, chromium, webkit] of [
       const cash = page.locator("#cash-received");
       await tap(page, cash);
       await expect(cash).toBeFocused();
-      const open = page.getByRole("button", { name: "فتح لوحة الأرقام", exact: true });
+      const open = page.getByRole("button", { name: ar ? "فتح لوحة الأرقام" : "Open numeric keypad", exact: true });
       await tap(page, open);
-      const dialog = page.getByRole("dialog", { name: "لوحة الأرقام" });
+      const dialog = page.getByRole("dialog", { name: ar ? "لوحة الأرقام" : "Numeric keypad" });
       await checkKeys(dialog);
       const output = dialog.locator("output");
       // WebKit can report zero maxTouchPoints even while dispatching touch input.
@@ -274,7 +279,7 @@ for (const [profile, chromium, webkit] of [
       expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 
       await page.reload();
-      // The loading status occupies a row above the pane switch until the till is ready.
+      // Check a ready till here. The early-touch cases separately probe Pay across loading.
       await expect(page.locator(".pos-canvas")).toHaveAttribute("data-scan-ready", "true");
       await expect(page.locator(".pos-canvas > [role=status]")).toHaveCount(0);
       if (profile === "phone") {
@@ -287,7 +292,7 @@ for (const [profile, chromium, webkit] of [
       await tap(page, open);
       await checkKeys(dialog);
       await expect(output).toHaveText("10");
-      await tap(page, dialog.getByRole("button", { name: "تم", exact: true }));
+      await tap(page, dialog.getByRole("button", { name: ar ? "تم" : "Done", exact: true }));
       await expect(dialog).toBeHidden();
       await expect(page.getByTestId("change-due")).toContainText("7.00");
       expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
