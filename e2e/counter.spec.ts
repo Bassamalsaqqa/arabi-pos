@@ -182,6 +182,17 @@ for (const locale of ["ar", "en"] as const) {
         await cash.fill("١٠٠");
         await expect(page.getByTestId("change-due")).toContainText("9.25");
         await expect(page.getByTestId("change-due")).toBeInViewport({ ratio: 1 });
+        const labels = page.locator(".till-amounts > div > span");
+        await expect(labels).toHaveCount(2);
+        for (const label of await labels.all()) {
+          await expect(label).toBeInViewport({ ratio: 1 });
+          expect(await label.evaluate(el => {
+            const box = el.getBoundingClientRect();
+            return box.height >= parseFloat(getComputedStyle(el).fontSize) &&
+              el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+              box.bottom <= el.nextElementSibling!.getBoundingClientRect().top + 1;
+          })).toBe(true);
+        }
         await expect(page.locator(".pos-action-primary")).toBeEnabled();
         expect(await page.locator(".till-payment").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
         await save(page, `basket-${locale}-${width}x${height}`);
