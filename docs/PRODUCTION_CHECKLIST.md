@@ -4,8 +4,8 @@ A software release and permission to handle client money are separate decisions.
 
 ## Release evidence · 2026-12-28
 
-- [Deployed revision](NEXT_SESSION.md#deployed-2026-12-28) passed 348 Vitest and 35 Node tests. MySQL and MariaDB each passed 507 PHP tests and 70 concurrency tests. All 178 API paths recorded a successful response. See [browser coverage by revision](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only).
-- Hostinger applied 25 migrations (31 → 56). All seven health probes and 21 live acceptance checks passed. Isolated restores passed before and after cutover. The final off-host restore matched the frozen pre-migration snapshot across all 45 tables checked.
+- [Deployed revision](NEXT_SESSION.md#deployed-2026-12-28) passed 447 Vitest, 35 Node and 16 kit tests. The unchanged backend on MySQL and MariaDB passed 507 PHP tests and 70 concurrency tests. All 178 API paths recorded a successful response. See [browser coverage by revision](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only).
+- The POS-only update passed seven public probes over IPv4 and 21 route and asset checks. The preceding API release applied 25 migrations (31 → 56). Isolated restores passed before and after cutover. The final off-host restore matched the frozen pre-migration snapshot across all 45 tables checked.
 
 ## Software and recovery
 

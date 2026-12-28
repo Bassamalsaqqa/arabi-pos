@@ -4,7 +4,9 @@ Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMA
 
 ## Deployed 2026-12-28
 
-Hostinger runs the backend from `v2026.12.21` at `14c579df0c6f52453556e973f3ceb3fdac4dd377`. The downloaded release package matched its SHA-256 checksum. Start the next migration comparison at **56 applied**. Check the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data) before a pilot.
+Hostinger serves the POS from [v2026.12.28](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28) (`84b64f1`). Both downloaded files matched the published checksums. ZIP SHA-256 `1f7baaf62e6d430de7da1b914ed78e49a54e4bb5be581e5697fb23a52ae6162d`.
+
+The API and menu remain on `v2026.12.21` (`14c579d`), with **56 migrations applied**. The POS update required no database changes. Check the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data) before a pilot.
 
 ## Protect an interrupted shift
 

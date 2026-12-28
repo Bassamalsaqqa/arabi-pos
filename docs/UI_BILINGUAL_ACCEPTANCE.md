@@ -38,6 +38,6 @@ Log each locale privately with build, role, browser/OS, device, viewport, periph
 
 ## Automated evidence only
 
-For the 2026-12-28 release, all 469 real-API browser cases passed on `65d511a`. In `14c579d`, the health probe began accepting whitespace inside the React root and the public menu controller gained a conditional caching fix. The frontend was unchanged. All 14 menu cases passed again, including Arabic and English menu requests, stale baskets and recovery after a network failure.
+All 475 real-API browser cases passed on `84b64f1` without retries. Coverage includes a rejected ₪3 sale after ₪10 received, reopening a cash return, splitting a ₪20 return between ₪8 cash and ₪12 debt, interrupted checkouts, admin deadlines and menu revalidation.
 
 Browser checks cannot certify print output, assistive technology or operator success.
