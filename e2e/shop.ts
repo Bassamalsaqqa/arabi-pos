@@ -46,3 +46,21 @@ export async function visit(page: Page, token: string, path: string, locale: "ar
   }, { token, locale });
   await page.goto(path);
 }
+
+export async function billing(request: APIRequestContext, tenant: string) {
+  const headers = await admin(request);
+  const current = async () => {
+    const response = await request.get(base + "/admin/tenants/" + tenant + "/subscription", { headers });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).data;
+  };
+  return async (operation: "pause" | "resume" | "due") => {
+    const terms = await current();
+    const edit = operation === "due";
+    const res = await request.fetch(base + "/admin/subscriptions/" + terms.id + (edit ? "" : "/" + operation), {
+      method: edit ? "PATCH" : "POST", headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+      data: { revision: terms.revision, reason: "Test access", ...(edit ? { billingStatus: "due" } : {}) },
+    });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
+}

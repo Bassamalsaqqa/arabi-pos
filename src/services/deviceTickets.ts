@@ -64,6 +64,13 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   return {
     identity, ensureCurrent, beginReview,
     ...(cash && { uncertainCash: cash }),
+    // Incomplete edits and legacy approvals need verification, never an inferred observed amount.
+    ...(!pending && draft && { saleNotes: {
+      pendingRemoval: draft.pendingRemoval,
+      uncertainCash: claim !== null || !!cash
+        || (!!draft.cashText && readMoney(draft.cashText) === null),
+      uncertainCard: !!draft.terminal?.terminalConfirmed,
+    } }),
     tenders(): TenderPart[] {
       ensureCurrent();
       if (pending) return pending.payments;

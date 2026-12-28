@@ -165,6 +165,32 @@ it("keeps a restricted account sale pending without asking anyone to attest to r
   expect(journal()).toEqual(saved);
 });
 
+it.each([
+  { edit: { unconfirmedCashText: "9999" }, note: "drawer.cashUncertain", check: "drawer.reviewCash" },
+  { edit: { priorCashText: "12" }, note: "drawer.cashUncertain", check: "drawer.reviewCash" },
+  { edit: { cashText: "12.343" }, note: "drawer.cashUncertain", check: "drawer.reviewCash" },
+  { edit: { terminal: { terminalConfirmed: true, terminalReference: "legacy" } }, note: "drawer.cardUncertain", check: "drawer.reviewCard" },
+])("keeps uncertain evidence separate from an account entry in manager review · $edit", async ({ edit, note, check }) => {
+  localStorage.clear();
+  const payments = [{ method: "debt" as const, customerId: "buyer", amount: 4 }];
+  saveDraft(scope, { ...draft, payments, cashReceived: 0, cashText: "", ...edit });
+  const saved = journal();
+  calls.inspectTicket.mockResolvedValue({ status: "unposted", cashier: "Cashier" });
+  open(<DeviceReview storeId="shop" onClose={vi.fn()} onDone={vi.fn()} />);
+  expect(await screen.findByText(note)).toBeVisible();
+  expect(screen.getByText("4.00")).toBeVisible();
+  expect(screen.getByRole("checkbox")).toHaveAccessibleName(check);
+  expect(screen.queryByText("drawer.reviewAccount")).toBeNull();
+  expect(screen.getByText("drawer.reviewLocal").parentElement).not.toHaveTextContent(/9999|12[.]/);
+  if ("priorCashText" in edit) {
+    const reference = screen.getByRole("group", { name: "Unconfirmed cash" });
+    expect(reference).toHaveTextContent("For reference only 12.00");
+    expect(screen.getAllByText("12.00")).toHaveLength(1);
+  } else expect(screen.queryByText(/9999|12[.]/)).toBeNull();
+  expect(deviceTickets("shop")[0].tenders()).toEqual(payments);
+  expect(journal()).toEqual(saved);
+});
+
 it("preserves a replaced claim when automatic cashier recovery receives confirmed reconciliation", async () => {
   localStorage.removeItem(pendingKey(scope));
   const marker = cashReturnKey(scope, draft.commandId);
@@ -439,7 +465,8 @@ it("withholds uncertain cash and release controls when the original cashier is a
 it("keeps a corrected positive entry on the ordinary tender review", async () => {
   interruptCash({ cashText: "2.50", cashReceived: 2.5, priorCashText: undefined });
   const save = await checkSale();
-  expect(screen.getByText("drawer.reviewRefund")).toBeVisible();
+  expect(screen.getByRole("checkbox")).toHaveAccessibleName("drawer.reviewCash");
+  expect(screen.queryByText("drawer.reviewRefund")).toBeNull();
   expect(screen.queryByRole("radio")).toBeNull();
   fireEvent.click(save);
   await waitFor(() => expect(calls.completed).toHaveBeenCalledOnce());

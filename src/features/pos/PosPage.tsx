@@ -8,6 +8,8 @@ import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
+import { RecordedTenders } from "@/components/RecordedTenders";
+import { saleReview } from "@/utils/saleReview";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useHeldOrders } from "./hooks/useHeldOrders";
@@ -17,7 +19,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ticketScope } from "@/services/ticketStorage";
 import { scanEvent, ScanFeedbackContext } from "@/hooks/useScannerGuard";
-import { measuredUnit, toWesternDigits } from "@/utils/numbers";
+import { measuredUnit, readMoney, toWesternDigits } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { catalogName, stockLabel } from "@/utils/catalog";
 import type { Order, Product } from "@/types";
@@ -389,18 +391,23 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
 
   if (restricted) {
     const hasTender = cart.paidCash || cart.locked;
-    const accountOnly = !cart.paidCash && !cart.priorCashText && cart.payments.length > 0
-      && cart.payments.every(p => p.method === "debt" || p.method === "store_credit");
-    const reviewLabel = t(accountOnly ? "pos.reviewTicket" : "access.reviewTender");
+    const parts = cart.paidCash ? [...cart.payments, { method: "cash" as const, amount: cart.cashReceived }] : cart.payments;
+    const review = saleReview(parts, {
+      pendingRemoval: cart.pendingRemoval,
+      uncertainCash: cart.unconfirmedCash || !!cart.priorCashText || !!cart.failedCash || cashReturn.blocked
+        || (!!cart.cashText && readMoney(cart.cashText) === null),
+      uncertainCard: !!cart.snapshot.terminal?.terminalConfirmed,
+    });
     return <section className="mx-auto flex max-w-xl flex-col gap-5 p-5 pt-8 sm:pt-16">
       <PauseCircle className="size-9 text-muted-foreground" aria-hidden />
       <h1 className="text-2xl font-bold">{t("access.paused")}</h1>
       <p className="leading-relaxed">{t("access.stopped")}</p>
       {hasTender && !checkout.pending && <div role="status" className="space-y-2 border-s-2 border-primary ps-4">
-        <strong>{reviewLabel} · <bdi>{money(cart.total)}</bdi></strong>
-        <p>{t(accountOnly ? "access.reviewAccount" : "access.contact")}</p>
+        <strong>{t("pos.reviewTicket")} · <bdi>{money(cart.total)}</bdi></strong>
+        <RecordedTenders parts={parts} review={review} />
+        <p>{t("access.contact")}</p>
         {cart.canComplete && !cashReturn.blocked && !needsRegister && <Button variant="outline" disabled={checkout.busy || !claims.valid || cart.otherPayment}
-          onClick={() => { if (cashReturn.canProceed()) checkout.submit(cart.snapshot); }}>{reviewLabel}</Button>}
+          onClick={() => { if (cashReturn.canProceed()) checkout.submit(cart.snapshot); }}>{t(review.account ? "pos.reviewTicket" : "access.reviewTender")}</Button>}
       </div>}
       {!hasTender && !!cart.lines.length && <p className="text-muted-foreground">{t("access.unpaid")}</p>}
       <div className="grid gap-2">

@@ -1,5 +1,5 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { base, shop, visit } from "./shop";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { base, billing, shop, visit } from "./shop";
 import { capture } from "./platform";
 import { pause } from "./till";
 
@@ -11,7 +11,7 @@ const person = { name: "Aya", phone: "0590000111", creditLimit: 4, paymentTermsD
 const customer = (page: Page) => dialog(page).getByRole("button", { name: /0590000111/ });
 
 async function ticket(request: APIRequestContext, page: Page, credit = 0, locale: "en" | "ar" = "en", phone = locale === "ar") {
-  const { headers, owner } = await shop(request, "blank");
+  const { headers, owner, session } = await shop(request, "blank");
   const post = async (url: string, data: object) => {
     const response = await request.post(base + url, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
     expect(response.ok(), await response.text()).toBeTruthy();
@@ -54,7 +54,7 @@ async function ticket(request: APIRequestContext, page: Page, credit = 0, locale
   await expect(other(page)).toBeEnabled();
   const account = (id = first.id) => get("/customers/" + id);
   const stats = () => get("/cash-sessions/" + drawer.id + "/stats");
-  return { first, second, headers, post, get, cashier, account, stats, creditRefund,
+  return { first, second, headers, post, get, cashier, account, stats, creditRefund, session, cashierToken: login.token,
     spend: () => order(bread.id, credit, true) };
 }
 
@@ -191,6 +191,85 @@ test("a cashier can intentionally link a customer to cash after distinguishing i
 });
 
 for (const locale of ["ar", "en"] as const) {
+  for (const scenario of ["cash-debt", "card-credit", "debt", "credit", "removed"] as const) {
+    test("paused ticket and manager review show only recorded methods · " + scenario + " · " + locale, async ({ page, request }) => {
+      const ar = locale === "ar";
+      const credit = scenario === "card-credit" || scenario === "credit";
+      const cash = scenario === "cash-debt" || scenario === "removed";
+      const card = scenario === "card-credit";
+      const method = credit ? "store_credit" : "debt";
+      const { account, stats, session, cashierToken } = await ticket(request, page, credit ? 4 : 0, locale, false);
+      const change = await billing(request, session.tenant.id);
+      const before = await stats();
+      const customerBefore = await account();
+      if (cash || card) {
+        await other(page).click();
+        await dialog(page).getByRole("button", { name: cash ? /^(Cash|نقداً)$/ : /^(Card|بطاقة)$/ }).click();
+        await page.locator("#split-amount").fill("6");
+        if (card) await dialog(page).getByRole("checkbox").check();
+        await record(page).click();
+      }
+      await choose(page, method);
+      await apply(page, "4", method);
+      await other(page).click();
+      await dialog(page).getByRole("button", { name: /^(Remove|إزالة) .*4\.00/ }).click();
+      const warning = page.getByRole("alertdialog");
+      await expect(warning).toBeVisible();
+      if (scenario === "removed") {
+        await warning.getByRole("button", { name: /^(Remove|إزالة)$/ }).click();
+        await expect(warning).toHaveCount(0);
+      }
+      await change("pause");
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.reload();
+      const review = page.getByRole("status").filter({ hasText: "10.00" });
+      await expect(review).toBeVisible();
+      await capture(page, "register-" + scenario + "-" + locale);
+      const checkEntries = async (panel: Locator) => {
+        if (cash || card) {
+          await expect(panel.getByText(cash ? /^(Cash|نقداً).*6\.00/ : /^(Card|بطاقة).*6\.00/)).toBeVisible();
+          await expect(panel).toContainText(cash ? /Never return cash twice|لا تُعد النقد مرتين/ : /Never reverse a charge twice|لا تُكرّر إلغاء العملية/);
+        }
+        if (!cash) await expect(panel).not.toContainText(/cash received|return cash|نقد/i);
+        if (!card) await expect(panel).not.toContainText(/terminal|card charge|بطاقة/i);
+        if (scenario === "removed") {
+          await expect(panel).not.toContainText(/4\.00|On account|آجل|unconfirmed|لم تتأكّد/);
+        } else {
+          await expect(panel.getByText(credit ? /^(Store credit|رصيد المتجر).*4\.00/ : /^(On account|آجل).*4\.00/)).toBeVisible();
+          await expect(panel).toContainText(ar ? "لا تدفع له هذا المبلغ" : "No payout for this amount");
+          await expect(panel).toContainText(ar ? "لم تتأكّد إزالة هذا المبلغ" : "Removal of this amount is unconfirmed");
+        }
+      };
+      await expect(review).toContainText(ar ? "مراجعة الفاتورة" : "Review ticket");
+      await expect(review).not.toContainText(/received money|returned or partial|مبلغ مستلم|لردّ المبلغ/i);
+      await checkEntries(review);
+      await visit(page, session.token, "/cash-sessions", locale);
+      await page.getByRole("button", { name: ar ? "مراجعة فواتير الجهاز" : "Review tickets on this device" }).click();
+      const manager = dialog(page);
+      await expect(manager.getByRole("checkbox")).toBeVisible();
+      await capture(page, "manager-" + scenario + "-" + locale);
+      await checkEntries(manager);
+      const attestation = cash ? /cash received was returned once|نقد استُلم أُعيد مرة واحدة/
+        : card ? /card charge was reversed once|خصم على البطاقة أُلغيت مرة واحدة/
+        : /balance is unchanged and no payment was taken|رصيد الزبون لم يتغيّر ولم تُستلم أي دفعة/;
+      await expect(manager.getByRole("checkbox")).toHaveAccessibleName(attestation);
+      const save = manager.getByRole("button", { name: ar ? "حفظ المراجعة" : "Save review" });
+      await expect(save).toBeDisabled();
+      await manager.getByRole("textbox").fill("Checked the recorded entries");
+      await expect(save).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await change("resume");
+      await visit(page, cashierToken, "/pos", locale);
+      await page.getByTestId("show-ticket").click();
+      await expect(page.locator(".pos-action-primary")).toBeDisabled();
+      if (scenario === "removed") await expect(other(page)).toBeEnabled();
+      else await expect(page.getByRole("button", { name: /Review removal|راجع إزالة المبلغ/ })).toBeEnabled();
+      expect(await stats()).toMatchObject({ orders: before.orders, expectedCash: before.expectedCash });
+      expect(await account()).toMatchObject({ customer: customerBefore.customer, movements: customerBefore.movements,
+        storeCreditMovements: customerBefore.storeCreditMovements });
+    });
+  }
+
   for (const method of ["debt", "store_credit", "cash", "card"] as const) {
     test("removal follows the saved method through reload and a failed save · " + method + " · " + locale, async ({ page, request }) => {
       const ar = locale === "ar";

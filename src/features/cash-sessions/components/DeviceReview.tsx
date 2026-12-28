@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { RecordedTenders } from "@/components/RecordedTenders";
+import { saleReview } from "@/utils/saleReview";
 import { QueryState } from "@/components/QueryState";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMerchantSession } from "@/hooks/useMerchantSession";
@@ -106,6 +108,8 @@ export function DeviceReview({ storeId, onClose, onDone }: {
   const hold = review?.ticket.identity.kind === "hold";
   const payment = !!review?.ticket.identity.subjectId;
   const receiptReversal = review?.ticket.identity.kind === "refund" || review?.ticket.identity.kind === "void";
+  const sale = match?.status === "unposted" && !already && review?.ticket.identity.kind === "sale"
+    ? saleReview(review.tenders, review.ticket.saleNotes) : undefined;
   const disabled = save.isPending || check.isFetching;
   return <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
     <DialogContent className="max-h-[94dvh] overflow-y-auto">
@@ -113,7 +117,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
         <DialogTitle>{t(movement ? "drawer.reviewMove" : "drawer.review")}</DialogTitle>
         {competing
           ? <DialogDescription role="alert" className="text-base font-semibold text-warning">{t("tender.voidedElsewhere")}</DialogDescription>
-          : <DialogDescription>{t(movement ? "drawer.moveHint" : "drawer.reviewHint")}</DialogDescription>}
+          : <DialogDescription>{t(movement ? "drawer.moveHint" : sale ? "drawer.saleHint" : "drawer.reviewHint")}</DialogDescription>}
       </DialogHeader>
       {check.error instanceof CashReviewConflict || status === "conflict" ? <p role="alert">{t("drawer.reviewClaimChanged")}</p>
         : !check.isSuccess ? <QueryState query={check} /> : !current ? <p role="alert">{t("drawer.reviewRetry")}</p>
@@ -127,19 +131,8 @@ export function DeviceReview({ storeId, onClose, onDone }: {
             {match.number && <bdi>{match.number}</bdi>}
             {match.total != null && <bdi className="num">{money(match.total)}</bdi>}
           </div>
-          {!!review?.tenders.length && <div className="space-y-1 rounded-lg bg-muted p-3">
-            <p className="text-sm text-muted-foreground">{t("drawer.reviewLocal")}</p>
-            {review.tenders.map((part, i) => <div key={i}>
-              <div className="flex flex-wrap justify-between gap-2 font-semibold">
-                {t(movement ? manualLabels[movement] : part.method === "transfer" ? "expenses.method.transfer" : `receipt.method.${part.method}`)}
-                {part.terminalReference && <bdi className="break-all">{part.terminalReference}</bdi>}
-                <bdi className="num">{money(part.tenderedAmount ?? part.amount)}</bdi>
-              </div>
-              {match.status === "posted" && !!part.changeAmount && <div className="flex justify-between text-sm">
-                {t("receipt.change")} <bdi className="num">{money(part.changeAmount)}</bdi>
-              </div>}
-            </div>)}
-          </div>}
+          <RecordedTenders parts={review.tenders} posted={match.status === "posted"} review={sale}
+            movementLabel={movement ? t(manualLabels[movement]) : undefined} />
         </section>
         {cash && <fieldset aria-labelledby="review-cash-label" className="surface-warning min-w-0 space-y-2 p-3" disabled={disabled}>
           <div className="space-y-1 text-warning" role="status">
@@ -167,9 +160,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           <label className="flex min-h-11 cursor-pointer items-start gap-3 leading-6">
             <Checkbox checked={verified} disabled={disabled} className="mt-1 size-5"
               onCheckedChange={value => setVerified(value === true)} />
-            {cash && match.status === "unposted"
-              ? (ar ? "تأكّدت إنّ البيع ما تسجّل، وما في نقد مستحق، وأي دفعة بطاقة انلغت" : "I verified no sale was recorded, no cash is owed and any card charge was reversed")
-              : t(competing ? "tender.voidChecked" : movement ? "drawer.moveChecked" : receiptReversal ? "tender.noPayout" : payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
+            {t(competing ? "tender.voidChecked" : movement ? "drawer.moveChecked" : receiptReversal ? "tender.noPayout" : payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : sale?.attestation ?? "drawer.reviewRefund")}
           </label>
         </>}
       </>}
