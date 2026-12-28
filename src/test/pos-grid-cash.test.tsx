@@ -1534,6 +1534,31 @@ it.each(["en", "ar"] as const)("requires the refreshed price on an ambiguous sca
   expect(api.products.matches).not.toHaveBeenCalled();
 });
 
+it.each([0, 1])("skips the price prompt when a queued item has no stock left to add (%i on hand)", async stockQty => {
+  const [item, next] = products;
+  vi.spyOn(api.products, "list").mockResolvedValue([item, next]);
+  const finish = delayScanLookup();
+  const { container, client } = openTill("en");
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  const tile = () => within(grid).getByText(item.name).closest("button")!;
+  await waitFor(() => expect(tile()).toBeEnabled());
+  scanCode("007");
+  await waitFor(() => expect(api.products.matches).toHaveBeenCalledWith("007"));
+  scanCode("1000");
+  scanCode("1001");
+  // A tap during lookup can consume the last unit after the scan was queued.
+  if (stockQty) fireEvent.click(tile());
+  client.setQueryData(["products", "pos", "shop"], [{ ...item, price: 9, stockQty }, next]);
+  await waitFor(() => expect(grid).toHaveTextContent("9.00"));
+  vi.mocked(toast.error).mockClear();
+  await act(async () => { finish([]); });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(toast.error).toHaveBeenCalledWith(dictionaries.en["pos.stock.out"]);
+  const lines = loadDraft(scope)?.lines;
+  expect(lines?.map(line => line.product.id)).toEqual(stockQty ? [item.id, next.id] : [next.id]);
+  expect(lines?.every(line => line.quantity === 1)).toBe(true);
+});
+
 it("checks stock again after a queued single match needs a new price confirmed", async () => {
   const [item, next] = products;
   vi.spyOn(api.products, "list").mockResolvedValue([item, next]);

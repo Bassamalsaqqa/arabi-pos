@@ -224,10 +224,11 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       searchInputRef.current?.focus({ preventScroll: true });
     });
   }, []);
+  const canAdd = (item: Product) => lineAvailable(item, cart.lines, measuredUnit(item.unit) ? 0.001 : 1);
   const onProductClick = (product: Product, scan?: BarcodeScan) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
-    if (!lineAvailable(product, cart.lines, measuredUnit(product.unit) ? 0.001 : 1)) { toast.error(t("pos.stock.out")); return; }
+    if (!canAdd(product)) { toast.error(t("pos.stock.out")); return; }
     if (needsOptions(product)) {
       // Reserve this turn even while the groups load. Only confirmation adds the item.
       let resolve!: () => void;
@@ -249,7 +250,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   }, [scanSession, closeOptions]);
   const active = useRef(true);
   const choose = useRef(onProductClick);
-  const committedCatalog = useRef(catalog);
+  const committed = useRef({ catalog, canAdd });
   useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; options.current?.resolve(); acceptBarcode.current?.(); };
@@ -286,7 +287,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       if (options.current) await options.current.done;
       if (!stillCurrent()) return;
       // Keep a known barcode bound to the products that owned it when scanned.
-      const source = matches ? catalog : committedCatalog.current;
+      const source = matches ? catalog : committed.current.catalog;
       const local = source.codes.get(key);
       const items = local ?? (await api.products.matches(code)).filter(p => p.active && p.storeId === storeId);
       if (!stillCurrent()) return;
@@ -305,7 +306,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           await options.current.done;
           continue;
         }
-        const latest = currentScanItems(scan, committedCatalog.current);
+        const latest = currentScanItems(scan, committed.current.catalog);
         if (!latest) {
           toast.error(t("pos.scan.changed", { code }));
           return;
@@ -313,6 +314,11 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         const current = latest.find(p => p.id === selected?.id);
         if (current && current.price === selected?.price) {
           await addScan(current, scan);
+          return;
+        }
+        // A price prompt with no available unit would block every later scan.
+        if (current && !committed.current.canAdd(current)) {
+          toast.error(t("pos.stock.out"));
           return;
         }
         selected = await new Promise<Product | undefined>(resolve => {
@@ -331,7 +337,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const scan = useRef(handleScanCode);
   // Keep grid callbacks stable while clicks and queued scans use the latest committed ticket and locks.
   useLayoutEffect(() => {
-    committedCatalog.current = catalog;
+    committed.current = { catalog, canAdd };
     choose.current = onProductClick;
     scan.current = handleScanCode;
   });
@@ -501,7 +507,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           </DialogHeader>
           <div className="flex flex-col gap-2">
             {barcodeChoice.items.map(item => <Button key={item.id} variant="outline" className="h-auto justify-between whitespace-normal py-3 text-start"
-              disabled={!lineAvailable(item, cart.lines, measuredUnit(item.unit) ? 0.001 : 1)} onClick={() => selectBarcode(item)}>
+              disabled={!canAdd(item)} onClick={() => selectBarcode(item)}>
               <span className="min-w-0 [overflow-wrap:anywhere]">{catalogName(item, locale)}
                 <small className="block text-muted-foreground"><bdi>{[item.sku, item.barcode].filter(Boolean).join(" · ")}</bdi></small>
               </span>
