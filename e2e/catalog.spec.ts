@@ -1,13 +1,13 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
-import { base, shop, visit } from "./shop";
+import { base, bearer, shop, visit } from "./shop";
 import { pause } from "./till";
 import type { StockMovement } from "../src/types";
 
 async function prepare(page: Page, request: APIRequestContext, locale: "ar" | "en" = "en") {
-  const { headers, session } = await shop(request);
-  const post = async (path: string, data: object) => {
-    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+  const { headers, session, login } = await shop(request);
+  const post = async (path: string, data: object, auth = headers) => {
+    const response = await request.post(base + path, { headers: { ...auth, "Idempotency-Key": crypto.randomUUID() }, data });
     expect(response.ok(), await response.text()).toBeTruthy();
     return (await response.json()).data;
   };
@@ -16,8 +16,106 @@ async function prepare(page: Page, request: APIRequestContext, locale: "ar" | "e
   const create = (name: string, data: object) => post("/products", { name, categoryId: category.id, price: 8, active: true,
     trackStock: true, stockQty: 3, unit: "piece", ...data });
   const open = (path: string) => visit(page, session.token, path, locale);
-  return { headers, session, create, category, open, post };
+  return { headers, session, create, category, open, post, login };
 }
+
+for (const locale of ["ar", "en"] as const) {
+  test(`a newer shipment at the same rounded cost keeps the product draft for review · ${locale}`, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { open, create, headers, post, login } = await prepare(page, request, locale);
+    const receiver = bearer((await login()).token);
+    const product = await create("Coffee", { nameAr: "قهوة", barcode: "062001", stockQty: 0 });
+    const supplier = await post("/suppliers", { name: "Nablus" });
+    const order = await post("/purchase-orders", {
+      supplierId: supplier.id, items: [{ productId: product.id, quantity: 12, unitCost: 1 }],
+    });
+    const path = "/purchase-orders/" + order.id;
+    const sent = await post(path + "/send", { expectedRevision: order.revision });
+    const receive = (expectedRevision: number, acceptedQuantity: number, discountAmount: number) =>
+      post(path + "/receipts", { expectedRevision, discountAmount, items: [{
+        itemId: order.items[0].id, unitCost: 1, acceptedQuantity, damagedQuantity: 0, rejectedQuantity: 0, backorderedQuantity: 0,
+      }] }, receiver);
+    const first = await receive(sent.revision, 3, 2);
+    await open("/products");
+    await page.getByRole("button", { name: ar ? /^قهوة/ : /^Coffee/ }).click();
+    const dialog = page.getByRole("dialog");
+    const cost = dialog.locator("#product-cost");
+    const price = dialog.locator("#product-price");
+    const save = dialog.getByRole("button", { name: ar ? "حفظ" : "Save", exact: true });
+    await expect(dialog).toContainText(/1\.00.*\/ 3/);
+    await cost.fill(ar ? "٢٫٥٠" : "2.50");
+    await price.fill("9");
+    await receive(first.revision, 9, 5.99);
+    const submit = async (status: number, amountCents: number, quantityUnits: number) => {
+      const reply = page.waitForResponse(r => r.request().method() === "PATCH" && r.url().endsWith("/products/" + product.id));
+      await save.click();
+      const response = await reply;
+      expect(response.request().postDataJSON()).toMatchObject({ price: 9, cost: 2.5, expectedCost: { amountCents, quantityUnits } });
+      expect(response.status()).toBe(status);
+    };
+    await submit(422, 100, 3000);
+    await expect(dialog.getByRole("alert")).toContainText(ar ? "تغيّرت التكلفة" : "The cost changed");
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("button", { name: ar ? "عرض التكلفة الحالية" : "Show current cost" }).click();
+    await expect(dialog.getByRole("status")).toContainText(/3\.01.*\/ 9.*2\.50/);
+    await expect(cost).toHaveValue("2.50");
+    await expect(price).toHaveValue("9");
+    const lookup = async () => (await (await request.get(base + "/products/find-by-code?code=062001", { headers })).json()).data;
+    expect(await lookup()).toMatchObject({ price: 8, stockQty: 12, cost: 0.33, costBasis: { amount: 3.01, quantity: 9 } });
+    await submit(200, 301, 9000);
+    await expect(dialog).toBeHidden();
+    const saved = await lookup();
+    expect(saved).toMatchObject({ price: 9, cost: 2.5, stockQty: 12 });
+    expect(saved).not.toHaveProperty("costBasis");
+  });
+}
+
+test("a duplicate of the unpaid ticket restores the later card payment before accepting the balance", async ({ page, request }) => {
+  const { create, open } = await prepare(page, request);
+  await create("Sesame", { price: 7 });
+  await open("/pos");
+  await page.getByRole("button", { name: /^Sesame/ }).click();
+  await expect(page.locator(".till-amounts")).toContainText("7.00");
+
+  // A popup inherits the opener's sessionStorage. Leave that copy dormant during payment.
+  const popup = page.waitForEvent("popup");
+  await page.evaluate(() => { window.open("about:blank", "_blank"); });
+  const duplicate = await popup;
+  const draft = (tab: Page) => tab.evaluate(() => {
+    const key = Object.keys(sessionStorage).find(k => k.endsWith(".counter.draft"));
+    return key && JSON.parse(sessionStorage.getItem(key)!).commandId;
+  });
+  const original = await draft(page);
+  expect(original).toBeTruthy();
+  expect(await draft(duplicate)).toBe(original);
+
+  await page.getByRole("button", { name: "Other methods" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Card", exact: true }).click();
+  await dialog.locator("#split-amount").fill("2");
+  await dialog.getByLabel(/Terminal reference/).fill("CARD-TWO");
+  await dialog.getByRole("checkbox").check();
+  const journal = () => duplicate.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => k.endsWith(".counter.accepted"));
+    return key && JSON.parse(localStorage.getItem(key)!);
+  });
+  const card = { method: "card", amount: 2, terminalReference: "CARD-TWO" };
+  expect(await journal()).toMatchObject({ commandId: original, payments: [card] });
+  // Interrupt after approval, before "Record payment" assigns a new command.
+  await page.goto("about:blank");
+  await expect.poll(() => duplicate.evaluate(() => Object.keys(localStorage).filter(k => k.endsWith(".taking")))).toEqual([]);
+  await duplicate.goto("/pos");
+  await expect(duplicate.getByTestId("ticket-lines")).toContainText("2.00");
+  await expect(duplicate.locator(".till-amounts > div > bdi").first()).toContainText("5.00");
+  expect(await journal()).toMatchObject({ commandId: original, payments: [card] });
+  await duplicate.locator("#cash-received").fill("5");
+  const sale = duplicate.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
+  await duplicate.locator(".pos-action-primary").click();
+  const response = await sale;
+  expect(response.status()).toBe(201);
+  expect((await response.json()).data).toMatchObject({ total: 7, payments: [card, { method: "cash", amount: 5 }] });
+  await expect(duplicate.locator("[data-receipt]")).toContainText("CARD-TWO");
+});
 
 async function sellAndCheckStock(page: Page, request: APIRequestContext, headers: Record<string, string>,
   productId: string, total: number, balances: number[]) {
