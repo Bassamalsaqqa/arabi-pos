@@ -16,6 +16,8 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 For a POS-only update, compare the live shell and hashed assets with the new package. Verify the unchanged API and menu against their deployed manifests.
 
+Run `e2e/asset-reload.spec.ts` against the local production build. If a till asset fails while the session lookup is pending, the cashier should see Retry with payment blocked. A fresh reload should restore the styled till.
+
 After changing dependencies, run `npm audit` and `composer audit --locked` in their respective roots. Confirm a clean install and run the complete suite, including the Vitest 4 tests.
 
 Run the [local checks](LOCAL_DEVELOPMENT.md#checks) on a clean commit, including both disposable MySQL groups, real-API browser tests and both production builds. On small screens, check the return reason and payment method with enlarged text and confirm unavailable menu items cannot be sent. For layout changes, switch from Arabic RTL to English LTR and back in the running app. Use the [device checklist](UI_BILINGUAL_ACCEPTANCE.md).

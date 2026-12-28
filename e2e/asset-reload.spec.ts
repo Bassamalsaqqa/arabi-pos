@@ -1,18 +1,29 @@
 import { expect, test } from "@playwright/test";
 import { base, shop, visit } from "./shop";
+import { pause } from "./till";
 
 const built = process.env.E2E_BUILD === "1" || (!!process.env.CI && process.env.E2E_BUILD !== "0");
 test.skip(!built, "Requires the hashed production assets");
 
 const posAsset = /^http:\/\/127\.0\.0\.1:4173\/assets\/PosPage-[A-Za-z0-9_-]+\.(css|js)$/;
 
-for (const ext of ["css", "js"]) {
-  test(`missing POS ${ext} blocks payment until a fresh Arabic reload`, async ({ request, page }) => {
+for (const { ext, pending } of [{ ext: "css" }, { ext: "js" }, { ext: "js", pending: true }]) {
+  test(`missing POS ${ext} blocks payment until a fresh Arabic reload${pending ? " with session lookup pending" : ""}`, async ({ request, page }) => {
     const { session, headers } = await shop(request);
     const drawer = await request.post(base + "/cash-sessions", {
       headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 },
     });
     expect(drawer.ok()).toBeTruthy();
+
+    const lookup = pending ? pause() : undefined;
+    let held = false;
+    if (lookup) {
+      await page.route("**/api/v1/auth/me", async route => {
+        held = true;
+        await lookup.gate;
+        await route.continue();
+      }, { times: 1 });
+    }
 
     let dropped = false;
     await page.route(url => posAsset.exec(url.href)?.[1] === ext, route => {
@@ -26,6 +37,10 @@ for (const ext of ["css", "js"]) {
     await expect(error.or(till)).toBeVisible();
     await expect(page.locator(".till-workspace, #cash-received, .pos-action-primary")).toHaveCount(0);
     await expect(error).toBeVisible();
+    if (lookup) {
+      expect(held).toBe(true);
+      lookup.release();
+    }
 
     await Promise.all([
       page.waitForEvent("load"),
