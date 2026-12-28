@@ -32,7 +32,7 @@ function parseJson(body, label) {
 }
 
 function assertHtml(body, label) {
-  assert(/<div\s+id=["']root["']><\/div>/i.test(body), `${label} did not return the React application shell.`);
+  assert(/<div\s+id=["']root["']>\s*<\/div>/i.test(body), `${label} did not return the React application shell.`);
 }
 
 function assertSecurityHeaders(headers, label) {

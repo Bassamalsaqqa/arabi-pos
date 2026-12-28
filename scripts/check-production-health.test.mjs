@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  productionChecks,
   productionHealthConfig,
   runProductionHealthChecks,
 } from "./check-production-health.mjs";
@@ -69,6 +70,24 @@ test("production monitor validates every expected surface and retries once", asy
   ].sort());
   assert.equal(results.find((result) => result.name === "API and database health")?.attempts, 2);
   assert.ok(results.every((result) => result.status === 200 || result.status === 404));
+});
+
+const menuShell = productionChecks(productionHealthConfig(env))
+  .find((check) => check.url === "https://menu.example/demo-store");
+
+test("production monitor accepts whitespace inside the built menu's empty React root", () => {
+  menuShell.validate('<div id="root">\n</div>');
+  menuShell.validate('<div id="root">\r\n  \t</div>');
+});
+
+test("production monitor rejects menu shells with content or the wrong root", () => {
+  for (const html of [
+    '<div id="root">\nUnavailable\n</div>',
+    '<div id="root"><span></span></div>',
+    '<div id="app">\n</div>',
+  ]) {
+    assert.throws(() => menuShell.validate(html), /did not return the React application shell/);
+  }
 });
 
 test("production monitor rejects invalid published slugs", () => {
