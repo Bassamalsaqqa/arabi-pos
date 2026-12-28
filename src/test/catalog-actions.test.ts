@@ -73,7 +73,7 @@ describe("demo catalog", () => {
 
   it("checks the sale unit even when costs match and never carries a hidden threshold into a new unit", async () => {
     const { id } = await productsApi.create({ ...data, stockQty: 0, lowStockThreshold: 0.125 });
-    const change = { unit: "piece" as const, expectedSaleUnit: "kg" as const, price: 10 };
+    const change = { unit: "piece" as const, expectedSaleUnit: "kg" as const, price: 1 };
     for (const patch of [{}, { lowStockThreshold: 0.125 }, { lowStockThreshold: -1 }]) {
       await expect(async () => productsApi.update(id, { ...change, ...patch }))
         .rejects.toMatchObject({ status: 422, fields: { lowStockThreshold: expect.any(Array) } });
@@ -81,12 +81,15 @@ describe("demo catalog", () => {
     expect(await productsApi.findByCode(data.sku)).toMatchObject({ unit: "kg", lowStockThreshold: 0.125, price: 8 });
     const saved = await productsApi.update(id, { ...change, lowStockThreshold: 3 });
     expect(await productsApi.update(id, { ...change, lowStockThreshold: 3 })).toEqual(saved);
-    for (const patch of [{ cost: 2.5, expectedCost: 400 }, { lowStockThreshold: 0.5 }, { trackStock: false },
+    for (const patch of [{ price: 9 }, { cost: 2.5, expectedCost: 400 }, { lowStockThreshold: 0.5 }, { trackStock: false },
       { unit: "piece" as const, lowStockThreshold: 4 }]) {
       await expect(async () => productsApi.update(id, { ...patch, expectedSaleUnit: "kg" }))
         .rejects.toMatchObject({ status: 422, fields: { expectedSaleUnit: expect.any(Array) } });
     }
-    expect(await productsApi.findByCode(data.sku)).toMatchObject({ unit: "piece", cost: 4, trackStock: true, lowStockThreshold: 3 });
+    expect(await productsApi.findByCode(data.sku)).toMatchObject({ unit: "piece", price: 1, cost: 4, trackStock: true, lowStockThreshold: 3 });
+    expect(await productsApi.update(id, { trackStock: false, expectedSaleUnit: "piece" })).toMatchObject({ trackStock: false, lowStockThreshold: 3 });
+    await productsApi.update(id, { trackStock: true, expectedSaleUnit: "piece", lowStockThreshold: 0 });
+    expect(await productsApi.findByCode(data.sku)).toMatchObject({ unit: "piece", trackStock: true, lowStockThreshold: 0 });
     await productsApi.update(id, { unit: "kg", lowStockThreshold: 0.125 });
     expect(await productsApi.update(id, { unit: "piece", trackStock: false })).toMatchObject({ lowStockThreshold: 0 });
   });

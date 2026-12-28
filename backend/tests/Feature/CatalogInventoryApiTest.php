@@ -567,7 +567,7 @@ class CatalogInventoryApiTest extends TestCase
             'track_stock' => true, 'low_stock_threshold' => 0.125]);
         $url = "/api/v1/products/$product->id";
         $this->withToken($token);
-        $change = ['unit' => 'piece', 'price' => 7, 'expectedSaleUnit' => 'kg'];
+        $change = ['unit' => 'piece', 'price' => 1, 'expectedSaleUnit' => 'kg'];
         foreach ([[], ['lowStockThreshold' => 0.125], ['lowStockThreshold' => null]] as $threshold) {
             $this->patchJson($url, $change + $threshold)->assertUnprocessable()->assertJsonValidationErrors('lowStockThreshold', 'error.fields');
         }
@@ -575,13 +575,17 @@ class CatalogInventoryApiTest extends TestCase
         $change['lowStockThreshold'] = 3;
         $this->patchJson($url, $change)->assertOk()->assertJsonPath('data.lowStockThreshold', 3);
         $this->patchJson($url, $change)->assertOk();
-        foreach ([['cost' => 2.50, 'expectedCost' => 200], ['lowStockThreshold' => 0.5], ['lowStockThreshold' => 1],
+        foreach ([['price' => 9], ['cost' => 2.50, 'expectedCost' => 200], ['lowStockThreshold' => 0.5], ['lowStockThreshold' => 1],
             ['trackStock' => false], ['unit' => 'piece', 'lowStockThreshold' => 4], ['unit' => 'piece', 'stockQty' => 3]] as $patch) {
             $this->patchJson($url, $patch + ['expectedSaleUnit' => 'kg'])->assertUnprocessable()
                 ->assertJsonValidationErrors('expectedSaleUnit', 'error.fields');
         }
-        $this->assertDatabaseHas('products', ['id' => $product->id, 'unit' => 'piece', 'track_stock' => true, 'cost' => 2, 'low_stock_threshold' => 3]);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'unit' => 'piece', 'price' => 1, 'track_stock' => true, 'cost' => 2, 'low_stock_threshold' => 3]);
         $this->patchJson($url, ['unit' => 'box'])->assertUnprocessable()->assertJsonValidationErrors('lowStockThreshold', 'error.fields');
+        $this->patchJson($url, ['trackStock' => false, 'expectedSaleUnit' => 'piece'])->assertOk()
+            ->assertJsonPath('data.trackStock', false)->assertJsonPath('data.lowStockThreshold', 3);
+        $this->patchJson($url, ['trackStock' => true, 'expectedSaleUnit' => 'piece', 'lowStockThreshold' => 0])->assertOk();
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'unit' => 'piece', 'track_stock' => true, 'low_stock_threshold' => 0]);
         $this->patchJson($url, ['unit' => 'kg', 'lowStockThreshold' => 0.125])->assertOk();
         $this->patchJson($url, ['unit' => 'piece', 'trackStock' => false])->assertOk()->assertJsonPath('data.lowStockThreshold', 0);
         $this->patchJson($url, ['unit' => 'kg', 'trackStock' => true])->assertUnprocessable()->assertJsonValidationErrors('lowStockThreshold', 'error.fields');
