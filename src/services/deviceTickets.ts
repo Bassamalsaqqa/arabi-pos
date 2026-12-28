@@ -3,7 +3,7 @@ import { branchTenders, finishTender, readTender, type TenderPart } from "./save
 import type { TicketIdentity } from "@/types";
 import {
   acceptedKey, assignmentKey, branchTickets, closeAcceptedTicket, completionKey, deviceId, finishHold, holdKey, pendingCheckout, pendingHold,
-  pendingKey, readDraft, reviewKey, saleId, ticketScope, terminalKey,
+  pendingKey, readDraft, reviewedCash, reviewKey, saleId, ticketScope, terminalKey,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
 
@@ -24,6 +24,8 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   const identity: TicketIdentity = { key, kind: hold ? "hold" : "sale", registerId, cashierId, cashSessionId: sessionId ?? null };
   const ensureCurrent = () => {
     if (keys.some((item, index) => localStorage.getItem(item) !== original[index])) throw new Error("Device ticket changed");
+    const review = localStorage.getItem(reviewKey(scope));
+    if (review !== null && review !== key) throw new Error("Device review changed");
     // The device identity can change independently of the ticket during inspection.
     if (pending && pendingCheckout(scope, cashierId, registerId)?.idempotencyKey !== key) throw new Error("Device ticket changed");
   };
@@ -72,7 +74,7 @@ export function deviceTickets(storeId: string) {
   const scopes = new Set<string>();
   for (let i = 0; i < localStorage.length; i++) {
     const name = localStorage.key(i);
-    if (name?.startsWith(prefix) && /\.(accepted|pending|hold)$/.test(name)) scopes.add(name.slice(prefix.length, name.lastIndexOf(".")));
+    if (name?.startsWith(prefix) && /\.(accepted|pending|hold|review)$/.test(name)) scopes.add(name.slice(prefix.length, name.lastIndexOf(".")));
   }
   const payments: DeviceTicket[] = branchTenders(storeId).map(({ scope, record }) => {
     const ensureCurrent = () => {
@@ -90,7 +92,10 @@ export function deviceTickets(storeId: string) {
   });
   const movement = savedMovement(storeId);
   if (movement) payments.unshift(movement);
-  return payments.concat(Array.from(scopes).map(scope => {
+  return payments.concat(Array.from(scopes).filter(scope => {
+    const full = prefix + scope;
+    return localStorage.getItem(reviewKey(full)) === null || reviewedCash(full) !== null;
+  }).map(scope => {
     const [cashier, counter] = scope.split(".");
     return candidate(storeId, cashier, counter === "counter" ? null : counter);
   }));

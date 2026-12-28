@@ -24,6 +24,10 @@ function receivedMoney(command: PendingCheckout) {
   return command.payments.some(part => part.method === "cash" || (part.method === "card" && part.terminalConfirmed));
 }
 
+function accountOnly(command: PendingCheckout) {
+  return command.payments.every(part => part.method === "debt" || part.method === "store_credit");
+}
+
 // A lookup by key alone must never clear a different tender after a conflict.
 // Receipt rows may be returned out of order. Compare each part, including duplicates.
 function matchesReceipt(saved: PendingCheckout, posted: Order) {
@@ -52,19 +56,21 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   const { pending, corrupt } = state;
   const [busy, setBusy] = useState(false);
   // Keep the live decision in memory only, and bind it to the exact lookup and access mode.
-  const [recovery, setRecovery] = useState<{ key: string; status: SaleReviewStatus; supervisors?: PinUser[] }>();
+  const [recovery, setRecovery] = useState<{ key: string; status: SaleReviewStatus; supervisors?: PinUser[]; discountApproval?: boolean }>();
   const mode = restricted ? "paused" : approvalRequired ? "review" : "active";
   const lookupKey = mode + "." + pending?.idempotencyKey;
   const ownerReview = pending && recovery?.key === lookupKey ? recovery.status : undefined;
   const unposted = !!ownerReview;
-  const supervisors = ownerReview?.state === "unavailable" && pending?.cashSessionId === sessionId
-    && user?.role === "cashier" && user.id === userId && (!register || (register.active && register.storeId === storeId))
-    ? recovery?.supervisors : undefined;
+  const currentCashier = pending?.cashSessionId === sessionId && user?.role === "cashier" && user.id === userId
+    && (!register || (register.active && register.storeId === storeId));
+  const supervisors = ownerReview?.state === "unavailable" && currentCashier ? recovery?.supervisors : undefined;
+  const discountApproval = ownerReview?.state === "none" && currentCashier && !!recovery?.discountApproval;
+  const canSettle = restricted && !!pending && receivedMoney(pending);
   const verifying = useRef<PendingCheckout | null>();
   useLayoutEffect(() => {
-    verifying.current = (restricted && unposted) || supervisors?.length ? pending : null;
+    verifying.current = (canSettle && unposted) || supervisors?.length || discountApproval ? pending : null;
     return () => { verifying.current = null; };
-  }, [pending, restricted, unposted, supervisors]);
+  }, [pending, canSettle, unposted, supervisors, discountApproval]);
   const missingGrant = useRef("");
   const [reviewPrice, setReviewPrice] = useState(false);
   const lock = useRef(false);
@@ -182,7 +188,8 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       const { fields, status } = error as { status?: number; fields?: Record<string, string[]> };
       // A rejected decision or missing grant cannot undo receipt of money. Check the original
       // key again, including after a lost reply, before showing any further action.
-      if (decision || (pending && !approvalToken && receivedMoney(command) && error instanceof ApiError && status === 422 && fields?.approval)) {
+      if (decision || (pending && error instanceof ApiError && status === 422 && fields?.approval
+        && ((!approvalToken && receivedMoney(command)) || accountOnly(command)))) {
         if (fields?.approval) missingGrant.current = command.idempotencyKey;
         setRecovery(undefined);
         setState(readState());
@@ -275,7 +282,11 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         }
         if (denied && status.state === "none") status = { state: "unavailable" };
       }
-      if (stillCurrent(command)) setRecovery({ key, status, supervisors });
+      // No cash or card was received. Renew the discount approval through the
+      // normal checkout path, never through a received-payment settlement.
+      const discountApproval = denied && mode !== "paused" && accountOnly(command) && !!storeId
+        && matchesAcceptedSale(scope, command, storeId, userId, registerId);
+      if (stillCurrent(command)) setRecovery({ key, status, supervisors, discountApproval });
     } catch (error) {
       if (!reviewed(command, error)) toast.error(t("pos.lookupFailed"));
     } finally {
@@ -335,6 +346,8 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       const admit = () => {
         if (!cart) {
           if (!pending || !unposted || restricted || !stillCurrent(pending)) return;
+          if (approvalToken && (!discountApproval || verifying.current !== pending || !storeId
+            || !matchesAcceptedSale(scope, pending, storeId, userId, registerId))) return;
           checked.current = "";
           return () => send(pending, approvalToken, decision);
         }
@@ -367,7 +380,8 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }
 
   return {
-    busy, pending, unposted, corrupt, reviewPrice, ownerReview, supervisors, verifySupervisor,
+    busy, pending, unposted, corrupt, reviewPrice, ownerReview, supervisors, verifySupervisor, discountApproval, canSettle,
+    approveDiscount: (token: string) => { if (discountApproval && token) void run(undefined, token); },
     dismissReview: () => setReviewPrice(false),
     submit: (cart: PosCartSnapshot, token?: string) => void run(cart, token),
     check: () => pending && stillCurrent(pending) && void lookup(pending),

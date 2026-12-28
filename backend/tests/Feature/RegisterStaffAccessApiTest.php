@@ -12,6 +12,7 @@ use App\Support\StoreDefaults;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class RegisterStaffAccessApiTest extends TestCase
@@ -340,6 +341,43 @@ class RegisterStaffAccessApiTest extends TestCase
         $this->postJson('/api/v1/'.$path, array_reverse($body, true))->assertCreated();
         $this->postJson('/api/v1/'.$path, $body)->assertOk();
         $this->assertSame(1, BusinessAuditLog::where('action', 'approval.used')->count());
+    }
+
+    #[TestWith(['debt'])]
+    #[TestWith(['store_credit'])]
+    public function test_a_lost_discounted_account_sale_can_use_a_fresh_grant_on_the_same_key(string $method): void
+    {
+        [$store, , $token, $manager, $cashier, $product] = $this->fixture();
+        $drawer = $this->withToken($token)->withHeader('Idempotency-Key', 'drawer')
+            ->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data.id');
+        $buyer = $store->customers()->create(['name' => 'Buyer', 'total_debt' => 0, 'store_credit_balance' => 12]);
+        $cashierToken = $this->postJson('/api/v1/staff/switch', [
+            'userId' => $cashier->id, 'pin' => '2468',
+        ])->assertOk()->json('data.token');
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $this->withToken($cashierToken);
+        $body = [
+            'expectedRegisterId' => null, 'cashSessionId' => $drawer, 'customerId' => $buyer->id,
+            'items' => [['productId' => $product->id, 'expectedUnitPrice' => 10, 'quantity' => 1, 'modifiers' => []]],
+            'orderDiscount' => ['type' => 'percentage', 'value' => 20, 'reasonCode' => 'promotion'],
+            'payments' => [['method' => $method, 'amount' => 8, 'customerId' => $buyer->id]],
+        ];
+        $key = ['Idempotency-Key' => 'saved-sale'];
+        $retry = $key + ['X-Checkout-Recovery' => $store->id.'/'.$cashier->id];
+        $this->postJson('/api/v1/orders', $body, $retry)->assertUnprocessable()->assertJsonValidationErrors('approval', 'error.fields');
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseMissing('business_audit_logs', ['action' => 'checkout.rejected']);
+        $grant = $this->postJson('/api/v1/staff/approvals', [
+            'approverUserId' => $manager->id, 'pin' => '1357', 'action' => 'pos.discount',
+            'operation' => ['path' => 'orders', 'body' => $body, 'total' => 8, 'discount' => 2],
+        ])->assertCreated()->json('data.token');
+        $id = $this->postJson('/api/v1/orders', $body, $retry + ['X-Approval-Token' => $grant])->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/orders', $body, $key)->assertOk()->assertJsonPath('data.id', $id);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseHas('customers', ['id' => $buyer->id, 'total_debt' => $method === 'debt' ? 8 : 0,
+            'store_credit_balance' => $method === 'store_credit' ? 4 : 12]);
     }
 
     public function test_manager_approval_is_bound_single_use_and_audited(): void

@@ -20,7 +20,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
   const network = useNetworkStatus();
   const { restricted } = useAuth();
   const navigate = useNavigate();
-  const { pending, corrupt, busy, unposted, ownerReview, supervisors } = checkout;
+  const { pending, corrupt, busy, unposted, ownerReview, supervisors, discountApproval, canSettle } = checkout;
   const descriptionId = useId();
   const [verify, setVerify] = useState<typeof pending>(null);
   const openVerification = () => { if (checkout.isSaleCurrent()) setVerify(pending); };
@@ -28,7 +28,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
   const recovery = supervisors?.length ? { supervisors, verify: checkout.verifySupervisor } : undefined;
   const resumed = !restricted && ownerReview?.state !== "none" ? ownerReview : undefined;
   if (!pending && !corrupt) return null;
-  if (pending && verify === pending && (restricted || recovery)) {
+  if (pending && verify === pending && (canSettle || recovery || discountApproval)) {
     const discount = (label: "access.itemDiscount" | "access.ticketDiscount", d: DiscountInput, base: number) => [
       t(label), money(discountAmount(base, d)), d.type === "percentage" && d.value + "%",
       t(`discount.reason.${d.reasonCode}`), d.reasonNote,
@@ -45,11 +45,19 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
       part.tenderedAmount == null ? "" : t("access.returned") + " " + money(part.tenderedAmount),
       part.changeAmount == null ? "" : t("access.change") + " " + money(part.changeAmount),
     ].filter(Boolean).join(" · "));
-    return <ManagerApprovalDialog action="settle" recovery={recovery} isSaleCurrent={checkout.isSaleCurrent} operation={{
-      path: "orders", idempotencyKey: pending.idempotencyKey, body: orderBody(pending),
-    }} summary={[t("access.saved"), t("receipt.total") + " · " + money(paymentTotal(pending.payments)), ...amounts,
-      ...lines, pending.orderDiscount && discount("access.ticketDiscount", pending.orderDiscount, base)].filter(Boolean).join("\n")}
-      onClose={() => { setVerify(null); checkout.check(); }}
+    const total = paymentTotal(pending.payments);
+    const summary = [!discountApproval && t("access.saved"), t("receipt.total") + " · " + money(total), ...amounts,
+      ...lines, pending.orderDiscount && discount("access.ticketDiscount", pending.orderDiscount, base)].filter(Boolean).join("\n");
+    const close = () => { setVerify(null); checkout.check(); };
+    const body = orderBody(pending);
+    if (discountApproval) {
+      const gross = pending.items.reduce((sum, item) => sum + cents(item.lineTotal ?? 0), 0);
+      return <ManagerApprovalDialog action="pos.discount" summary={summary} onClose={close}
+        operation={{ path: "orders", body, total, discount: (gross - cents(total)) / 100 }}
+        onApproved={grant => { setVerify(null); checkout.approveDiscount(grant.token); }} />;
+    }
+    return <ManagerApprovalDialog action="settle" recovery={recovery} isSaleCurrent={checkout.isSaleCurrent}
+      operation={{ path: "orders", idempotencyKey: pending.idempotencyKey, body }} summary={summary} onClose={close}
       onSettled={async document => {
         if (!("receiptNumber" in document)) throw new Error("Expected the saved receipt");
         await checkout.settle(pending, document);
@@ -104,8 +112,9 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
               {supervisors?.length === 0 && <p>{t("access.noSupervisorPin")}</p>}
               {!recovery && <p>{t("access.reviewNext")}</p>}
             </div>
-            : unposted && <p role="status">{t(restricted ? "access.saved" : "pos.notFoundYet")}</p>}
-          {restricted && <p className="text-sm text-muted-foreground">{t("access.contact")}</p>}
+            : unposted && <p role="status">{t(canSettle ? "access.saved" : restricted ? "access.paused"
+              : discountApproval ? "pos.checkApproval" : "pos.notFoundYet")}</p>}
+          {canSettle && <p className="text-sm text-muted-foreground">{t("access.contact")}</p>}
           <DialogFooter className="[&>button]:whitespace-normal">
             <Button disabled={busy} variant={unposted && resumed?.state !== "waiting" ? "outline" : "default"}
               onClick={async () => { await network.retry(); checkout.check(); }}>
@@ -117,9 +126,11 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
               onClick={openVerification}>{t("access.verifyWithManager")}</Button>}
             {resumed?.state === "approved" && <Button data-testid="record-reviewed-payment" className="h-auto min-h-11 whitespace-normal"
               disabled={busy || network.status === "offline"} onClick={checkout.recordReviewed}>{t("access.record")}</Button>}
-            {unposted && !resumed && (restricted ? <Button disabled={busy || network.status === "offline"} className="h-auto min-h-11 whitespace-normal"
+            {unposted && !resumed && (canSettle ? <Button disabled={busy || network.status === "offline"} className="h-auto min-h-11 whitespace-normal"
               onClick={openVerification}>{t("access.settle")}</Button>
-              : <Button disabled={busy || network.status === "offline"} onClick={checkout.retry}>{t("pos.pendingRetry")}</Button>)}
+              : !restricted && <Button disabled={busy || network.status === "offline"} onClick={discountApproval ? openVerification : checkout.retry}>
+                {t(discountApproval ? "approval.request" : "pos.pendingRetry")}
+              </Button>)}
           </DialogFooter>
         </>}
       </DialogContent>

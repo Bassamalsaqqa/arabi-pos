@@ -12,6 +12,7 @@ import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { manualLabels } from "../movements";
 import { deviceTickets } from "@/services/deviceTickets";
+import { unresolvedCount } from "@/services/ticketStorage";
 
 export function DeviceReview({ storeId, onClose, onDone }: {
   storeId: string;
@@ -28,7 +29,10 @@ export function DeviceReview({ storeId, onClose, onDone }: {
     queryKey: ["device-review", storeId, index], retry: false, staleTime: 0, gcTime: 0,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: async () => {
+      const before = unresolvedCount(storeId);
       const list = deviceTickets(storeId);
+      // Discovery may have finished the last confirmed review after a crash.
+      if (before && !list.length && unresolvedCount(storeId) === 0) return null;
       const ticket = list[index];
       if (!ticket) throw new Error("Device tickets changed");
       if (network.status === "offline") await network.retry();
@@ -75,7 +79,8 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           ? <DialogDescription role="alert" className="text-base font-semibold text-warning">{t("tender.voidedElsewhere")}</DialogDescription>
           : <DialogDescription>{t(movement ? "drawer.moveHint" : "drawer.reviewHint")}</DialogDescription>}
       </DialogHeader>
-      {!check.isSuccess ? <QueryState query={check} /> : !match ? <p>{t("drawer.reviewActive")}</p>
+      {!check.isSuccess ? <QueryState query={check} /> : !review ? <p role="status">{t("drawer.reviewSaved")}</p>
+        : !match ? <p>{t("drawer.reviewActive")}</p>
         : match.cardReturnId ? <p role="status">{t("cardReturn.pending")}</p> : match.returnClaimId ? <p role="status">{t("collection.pending")}</p> : <>
         <section className="space-y-2">
           <div className="text-sm"><bdi>{match.cashier}</bdi>{match.register && <> · <bdi>{match.register}</bdi></>}</div>

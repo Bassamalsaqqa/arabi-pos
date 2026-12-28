@@ -15,7 +15,7 @@ const auth = vi.hoisted(() => ({ restricted: false, register: undefined as { id:
 const calls = vi.hoisted(() => ({
   recoverCheckout: vi.fn(), checkout: vi.fn(), resumeSaleReview: vi.fn(), settleReviewed: vi.fn(),
   listRegisters: vi.fn(), listPinUsers: vi.fn(), settle: vi.fn(), current: vi.fn(), requestPaymentReview: vi.fn(),
-  completed: vi.fn(), refresh: vi.fn(), reconciled: vi.fn(),
+  completed: vi.fn(), refresh: vi.fn(), reconciled: vi.fn(), approve: vi.fn(),
 }));
 vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote" } }));
 vi.mock("@/services/api", () => ({ api: { orders: calls, staffAccess: calls, cashSessions: calls } }));
@@ -379,6 +379,68 @@ it("keeps an accepted tender and its pending key when an ordinary retry lacks a 
   expect(journal()).toEqual(saved);
   expect(calls.checkout).toHaveBeenCalledTimes(1);
   expect(calls.settleReviewed).not.toHaveBeenCalled();
+  expect(calls.completed).not.toHaveBeenCalled();
+});
+
+async function requestAccountApproval(method: "debt" | "store_credit") {
+  localStorage.clear();
+  const ticket = { ...draft, cashText: "", cashReceived: 0, changeDue: 0, customerId: "buyer",
+    payments: [{ method, amount: 8, customerId: "buyer" }] };
+  saveDraft(scope, ticket);
+  const original = startCheckout(scope, { ...buildPosOrderInput(ticket, "cashier", "drawer", ticket.commandId), expectedRegisterId: null });
+  const saved = journal();
+  calls.listPinUsers.mockResolvedValue([manager]);
+  calls.checkout.mockRejectedValueOnce(rejected("approval"));
+  calls.approve.mockResolvedValue({ token: "fresh-grant" });
+  openTill();
+  fireEvent.click(await screen.findByText("pos.pendingRetry"));
+  fireEvent.click(await screen.findByText("approval.request"));
+  await screen.findByText(manager.name);
+  expect(screen.getByRole("dialog")).toHaveTextContent("receipt.method." + method);
+  expect(screen.getByRole("dialog")).toHaveTextContent("20%");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(journal()).toEqual(saved);
+  fireEvent.change(screen.getByLabelText("staff.pin"), { target: { value: "٤٢٣١" } });
+  return original;
+}
+
+it.each(["debt", "store_credit"] as const)("renews the discount grant on the unchanged saved %s sale", async method => {
+  const original = await requestAccountApproval(method);
+  const posted = { ...receipt, customerId: "buyer", payments: original.payments };
+  calls.checkout.mockResolvedValue({ data: posted, stock: [] });
+  fireEvent.click(screen.getByText("approval.authorize"));
+  await waitFor(() => expect(calls.completed).toHaveBeenCalledWith(posted, true));
+  expect(calls.approve).toHaveBeenCalledExactlyOnceWith(manager.id, "4231", "pos.discount",
+    { path: "orders", body: orderBody(original), total: 8, discount: 2 });
+  expect(calls.checkout).toHaveBeenCalledTimes(2);
+  expect(calls.checkout).toHaveBeenLastCalledWith({ ...original, approvalToken: "fresh-grant" }, "shop");
+  expect(calls.resumeSaleReview).not.toHaveBeenCalled();
+  expect(calls.settle).not.toHaveBeenCalled();
+  expect(journal()).toEqual([null, null]);
+  expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(/4231|fresh-grant/);
+});
+
+it("refuses to apply a discount grant after the saved checkout changes", async () => {
+  const original = await requestAccountApproval("debt");
+  localStorage.setItem(pendingKey(scope), JSON.stringify({ ...original, note: "Changed" }));
+  const saved = journal();
+  fireEvent.click(screen.getByText("approval.authorize"));
+  await waitFor(() => expect(calls.recoverCheckout).toHaveBeenCalledTimes(3));
+  expect(calls.checkout).toHaveBeenCalledTimes(1);
+  expect(calls.completed).not.toHaveBeenCalled();
+  expect(journal()).toEqual(saved);
+});
+
+it("keeps an uncertain account sale pending without persisting a new discount grant", async () => {
+  const original = await requestAccountApproval("store_credit");
+  const saved = journal();
+  calls.checkout.mockRejectedValueOnce(new ApiError(0, "unknown", "Lost reply"));
+  calls.recoverCheckout.mockRejectedValueOnce(new ApiError(0, "unknown", "Offline"));
+  fireEvent.click(screen.getByText("approval.authorize"));
+  await waitFor(() => expect(calls.recoverCheckout).toHaveBeenCalledTimes(3));
+  expect(calls.checkout).toHaveBeenLastCalledWith({ ...original, approvalToken: "fresh-grant" }, "shop");
+  expect(journal()).toEqual(saved);
+  expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(/4231|fresh-grant/);
   expect(calls.completed).not.toHaveBeenCalled();
 });
 

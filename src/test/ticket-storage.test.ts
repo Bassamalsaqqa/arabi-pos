@@ -3,7 +3,7 @@ import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
   acceptedKey, cashReturnKey, completionKey, deviceId, draftKey, finishHold, holdKey, prepareAssignment, finishAssignment, unresolvedCount, finishCheckout, loadDraft, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, unsettledTicket,
-  openTicketKey, retireCheckout, ticketClosed, type TicketDraft,
+  clearReviewedCash, openTicketKey, retireCheckout, reviewedCash, reviewKey, ticketClosed, type TicketDraft,
 } from "@/services/ticketStorage";
 
 const scope = ticketScope("store", "cashier", "one");
@@ -274,6 +274,58 @@ describe("register checkout journal", () => {
     review.finish("decision");
     expect(loadDraft(from)).toBeNull();
     expect(unresolvedCount("store")).toBe(0);
+  });
+
+  it.each(["device", "cashier"])("resumes confirmed %s cleanup after each interrupted removal", actor => {
+    const ticketId = "replacement";
+    for (const stop of [acceptedKey(scope), openTicketKey(scope, ticketId), reviewKey(scope)]) {
+      localStorage.clear();
+      saveDraft(scope, { ...draft, ticketId }, undefined, true);
+      retireCheckout(scope, startCheckout(scope, input, ticketId));
+      const [ticket] = deviceTickets("store");
+      const { key } = ticket.identity;
+      ticket.beginReview();
+      const remove = Storage.prototype.removeItem;
+      const failure = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, item) {
+        if (item === stop) throw new Error("Interrupted");
+        remove.call(this, item);
+      });
+      try {
+        expect(() => actor === "device" ? ticket.finish("confirmed") : clearReviewedCash(scope, key)).toThrow("Interrupted");
+      } finally { failure.mockRestore(); }
+      sessionStorage.clear();
+      expect(localStorage.getItem(completionKey(scope))).toBe(key);
+      if (actor === "cashier") {
+        const remaining = reviewedCash(scope);
+        if (remaining) expect(clearReviewedCash(scope, remaining.key)).toBe(true);
+      } else {
+        const [remaining] = deviceTickets("store");
+        if (remaining) remaining.finish("confirmed");
+      }
+      expect(localStorage.getItem(reviewKey(scope))).toBeNull();
+      expect(reviewedCash(scope)).toBeNull();
+      expect(deviceTickets("store")).toEqual([]);
+      expect(unsettledTicket(scope)).toBe(false);
+      expect(ticketClosed(scope, ticketId)).toBe(true);
+      expect(() => startCheckout(scope, { ...input, idempotencyKey: "independent" })).not.toThrow();
+    }
+  });
+
+  it.each(["missing", "different completion", "changed device", "pending checkout"])("preserves review evidence with %s after losing the accepted record", change => {
+    saveDraft(scope, draft);
+    const [ticket] = deviceTickets("store");
+    ticket.beginReview();
+    localStorage.removeItem(acceptedKey(scope));
+    if (change !== "missing") localStorage.setItem(completionKey(scope), ticket.identity.key);
+    if (change === "different completion") localStorage.setItem(completionKey(scope), deviceId() + ".another");
+    if (change === "changed device") localStorage.setItem("pos.v2.device", "changed");
+    if (change === "pending checkout") localStorage.setItem(pendingKey(scope), JSON.stringify(input));
+    expect(() => reviewedCash(scope)).toThrow();
+    expect(() => deviceTickets("store")).toThrow();
+    expect(unresolvedCount("store")).toBe(1);
+    expect(unsettledTicket(scope)).toBe(true);
+    expect(() => startCheckout(scope, { ...input, idempotencyKey: "independent" })).toThrow();
+    expect(localStorage.getItem(reviewKey(scope))).toBe(ticket.identity.key);
   });
 
   it("retains the original payment identity across a review and a reload before first checkout", () => {

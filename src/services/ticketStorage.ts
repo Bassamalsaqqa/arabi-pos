@@ -457,15 +457,27 @@ export function finishCheckout(scope: string, key: string, posted: boolean, expe
 
 export function unsettledTicket(scope: string) {
   const draft = loadDraft(scope);
-  return !!localStorage.getItem(movementKey(scope)) || !!savedTenderKey(scope) || !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(terminalKey(scope)) || !!localStorage.getItem(acceptedKey(scope))
+  return !!localStorage.getItem(movementKey(scope)) || !!savedTenderKey(scope) || !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(terminalKey(scope)) || !!localStorage.getItem(acceptedKey(scope)) || !!localStorage.getItem(reviewKey(scope))
     || (!!draft && needsTenderJournal(scope, draft));
 }
 
 export function reviewedCash(scope: string) {
   const key = localStorage.getItem(reviewKey(scope));
   if (!key) return null;
-  const record = readDraft(localStorage.getItem(acceptedKey(scope)));
-  if (!record?.cashSessionId || key !== deviceId() + "." + saleId(scope, record)) throw new Error("Review identity changed");
+  const device = localStorage.getItem(deviceKey);
+  const raw = localStorage.getItem(acceptedKey(scope));
+  if (!device || !key.startsWith(device + ".") || key.length <= device.length + 1) throw new Error("Review identity changed");
+  // Both supervisor and cashier publish the exact completion before removing
+  // the accepted tender. A crash can leave only the final review lock behind.
+  if (raw === null && localStorage.getItem(completionKey(scope)) === key
+    && localStorage.getItem(pendingKey(scope)) === null && localStorage.getItem(holdKey(scope)) === null
+    && localStorage.getItem(reviewKey(scope)) === key) {
+    localStorage.removeItem(reviewKey(scope));
+    window.dispatchEvent(new Event("pos:payment-access"));
+    return null;
+  }
+  const record = readDraft(raw);
+  if (!record?.cashSessionId || key !== device + "." + saleId(scope, record)) throw new Error("Review identity changed");
   return { key, cashSessionId: record.cashSessionId };
 }
 
@@ -475,7 +487,7 @@ export function clearReviewedCash(scope: string, key: string) {
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   localStorage.setItem(completionKey(scope), key);
   if (accepted) closeAcceptedTicket(scope, accepted);
-  localStorage.removeItem(reviewKey(scope));
+  if (localStorage.getItem(reviewKey(scope)) === key) localStorage.removeItem(reviewKey(scope));
   return !own || sameTicket(own, accepted);
 }
 
@@ -486,7 +498,7 @@ export function unresolvedCount(storeId: string): number | null {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (!key?.startsWith(prefix) || !/\.(accepted|pending|hold|taking|tender|movement)$/.test(key)) continue;
+      if (!key?.startsWith(prefix) || !/\.(accepted|pending|hold|review|taking|tender|movement)$/.test(key)) continue;
       scopes.add(key.slice(0, key.lastIndexOf(".")));
     }
     return scopes.size;

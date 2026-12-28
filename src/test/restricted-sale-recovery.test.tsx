@@ -7,7 +7,7 @@ import { DeviceReview } from "@/features/cash-sessions/components/DeviceReview";
 import { RecoveryDialog } from "@/features/pos/components/RecoveryDialog";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
-import { acceptedKey, pendingCheckout, pendingKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
+import { acceptedKey, completionKey, pendingCheckout, pendingKey, reviewKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
 
 const calls = vi.hoisted(() => ({
   recoverCheckout: vi.fn(), listPinUsers: vi.fn(), settle: vi.fn(), requestPaymentReview: vi.fn(),
@@ -146,6 +146,32 @@ it.each(["manager", "owner"])("allows the unchanged restricted sale to be verifi
   }
   await waitFor(() => expect(calls.completed).toHaveBeenCalledExactlyOnceWith(receipt, true));
   expect(journal()).toEqual([null, null]);
+});
+
+it("keeps a restricted account sale pending without asking anyone to attest to received money", async () => {
+  localStorage.clear();
+  const account: TicketDraft = { ...draft, cashText: "", cashReceived: 0, customerId: "buyer",
+    payments: [{ method: "debt", customerId: "buyer", amount: 10 }] };
+  saveDraft(scope, account);
+  startCheckout(scope, { ...buildPosOrderInput(account, "cashier", "drawer", account.commandId), expectedRegisterId: null });
+  const saved = journal();
+  open();
+  await screen.findByText("access.paused");
+  for (const label of ["access.settle", "approval.request", "pos.pendingRetry"]) expect(screen.queryByText(label)).toBeNull();
+  expect(journal()).toEqual(saved);
+});
+
+it("finishes the final confirmed review lock without asking the supervisor to reconcile twice", async () => {
+  const { idempotencyKey } = pendingCheckout(scope)!;
+  localStorage.setItem(reviewKey(scope), idempotencyKey);
+  localStorage.setItem(completionKey(scope), idempotencyKey);
+  localStorage.removeItem(pendingKey(scope));
+  localStorage.removeItem(acceptedKey(scope));
+  open(<DeviceReview storeId="shop" onClose={vi.fn()} onDone={vi.fn()} />);
+  await screen.findByText("drawer.reviewSaved");
+  expect(localStorage.getItem(reviewKey(scope))).toBeNull();
+  expect(calls.inspectTicket).not.toHaveBeenCalled();
+  expect(calls.resolveTicket).not.toHaveBeenCalled();
 });
 
 it("withholds tenders if the device identity changes during drawer inspection", async () => {
