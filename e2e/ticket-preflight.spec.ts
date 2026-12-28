@@ -68,7 +68,7 @@ test("a reduced line must cover its original fixed discount before tender", asyn
   await blocked(page);
   await expect(page.getByRole("alert").filter({ hasText: "مياه" })).toContainText("4.00");
   await discount.click();
-  await expect(page.locator("#controlled-discount-value")).toHaveValue("4");
+  await expect(page.locator("#controlled-discount-value")).toHaveValue("4.00");
   await page.locator("#controlled-discount-value").fill("٢");
   await dialog(page).getByRole("button", { name: "تطبيق الخصم" }).click();
   await expect(other(page)).toBeEnabled();
