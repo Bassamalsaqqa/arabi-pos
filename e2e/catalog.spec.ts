@@ -11,31 +11,37 @@ async function prepare(page: Page, request: APIRequestContext, locale: "ar" | "e
     expect(response.ok(), await response.text()).toBeTruthy();
     return (await response.json()).data;
   };
-  await post("/cash-sessions", { openingFloat: 0 });
+  const drawer = await post("/cash-sessions", { openingFloat: 0 });
   const category = await post("/categories", { name: "Olives", nameAr: "زيتون" });
   const create = (name: string, data: object) => post("/products", { name, categoryId: category.id, price: 8, active: true,
     trackStock: true, stockQty: 3, unit: "piece", ...data });
   const open = (path: string) => visit(page, session.token, path, locale);
-  return { headers, session, create, category, open, post, login };
+  return { headers, session, create, category, open, post, login, drawer };
+}
+
+async function prepareShipment(page: Page, request: APIRequestContext, locale: "ar" | "en") {
+  const { open, create, headers, post, login } = await prepare(page, request, locale);
+  const receiver = bearer((await login()).token);
+  const product = await create("Coffee", { nameAr: "قهوة", barcode: "062001", stockQty: 0 });
+  const supplier = await post("/suppliers", { name: "Nablus" });
+  const order = await post("/purchase-orders", {
+    supplierId: supplier.id, items: [{ productId: product.id, quantity: 12, unitCost: 1 }],
+  });
+  const path = "/purchase-orders/" + order.id;
+  const sent = await post(path + "/send", { expectedRevision: order.revision });
+  const receive = (expectedRevision: number, acceptedQuantity: number, discountAmount: number) =>
+    post(path + "/receipts", { expectedRevision, discountAmount, items: [{
+      itemId: order.items[0].id, unitCost: 1, acceptedQuantity, damagedQuantity: 0, rejectedQuantity: 0, backorderedQuantity: 0,
+    }] }, receiver);
+  const first = await receive(sent.revision, 3, 2);
+  const lookup = async () => (await (await request.get(base + "/products/find-by-code?code=062001", { headers })).json()).data;
+  return { open, product, lookup, receiveRest: () => receive(first.revision, 9, 5.99) };
 }
 
 for (const locale of ["ar", "en"] as const) {
   test(`a newer shipment at the same rounded cost keeps the product draft for review · ${locale}`, async ({ page, request }) => {
     const ar = locale === "ar";
-    const { open, create, headers, post, login } = await prepare(page, request, locale);
-    const receiver = bearer((await login()).token);
-    const product = await create("Coffee", { nameAr: "قهوة", barcode: "062001", stockQty: 0 });
-    const supplier = await post("/suppliers", { name: "Nablus" });
-    const order = await post("/purchase-orders", {
-      supplierId: supplier.id, items: [{ productId: product.id, quantity: 12, unitCost: 1 }],
-    });
-    const path = "/purchase-orders/" + order.id;
-    const sent = await post(path + "/send", { expectedRevision: order.revision });
-    const receive = (expectedRevision: number, acceptedQuantity: number, discountAmount: number) =>
-      post(path + "/receipts", { expectedRevision, discountAmount, items: [{
-        itemId: order.items[0].id, unitCost: 1, acceptedQuantity, damagedQuantity: 0, rejectedQuantity: 0, backorderedQuantity: 0,
-      }] }, receiver);
-    const first = await receive(sent.revision, 3, 2);
+    const { open, product, lookup, receiveRest } = await prepareShipment(page, request, locale);
     await open("/products");
     await page.getByRole("button", { name: ar ? /^قهوة/ : /^Coffee/ }).click();
     const dialog = page.getByRole("dialog");
@@ -45,7 +51,7 @@ for (const locale of ["ar", "en"] as const) {
     await expect(dialog).toContainText(/1\.00.*\/ 3/);
     await cost.fill(ar ? "٢٫٥٠" : "2.50");
     await price.fill("9");
-    await receive(first.revision, 9, 5.99);
+    await receiveRest();
     const submit = async (status: number, amountCents: number, quantityUnits: number) => {
       const reply = page.waitForResponse(r => r.request().method() === "PATCH" && r.url().endsWith("/products/" + product.id));
       await save.click();
@@ -60,7 +66,6 @@ for (const locale of ["ar", "en"] as const) {
     await expect(dialog.getByRole("status")).toContainText(/3\.01.*\/ 9.*2\.50/);
     await expect(cost).toHaveValue("2.50");
     await expect(price).toHaveValue("9");
-    const lookup = async () => (await (await request.get(base + "/products/find-by-code?code=062001", { headers })).json()).data;
     expect(await lookup()).toMatchObject({ price: 8, stockQty: 12, cost: 0.33, costBasis: { amount: 3.01, quantity: 9 } });
     await submit(200, 301, 9000);
     await expect(dialog).toBeHidden();
@@ -68,11 +73,50 @@ for (const locale of ["ar", "en"] as const) {
     expect(saved).toMatchObject({ price: 9, cost: 2.5, stockQty: 12 });
     expect(saved).not.toHaveProperty("costBasis");
   });
+
+  test(`a stale CSV preview requires review of the newer shipment without losing the mapping · ${locale}`, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { open, lookup, receiveRest } = await prepareShipment(page, request, locale);
+    await page.setViewportSize({ width: ar ? 320 : 1440, height: 740 });
+    await open("/products");
+    await page.getByRole("button", { name: ar ? "استيراد CSV" : "Import CSV" }).click();
+    const dialog = page.getByRole("dialog");
+    const preview = dialog.getByRole("button", { name: ar ? "معاينة" : "Preview", exact: true });
+    const row = dialog.getByRole("listitem");
+    const csv = "name,category,price,barcode,Invoice\nCoffee,Olives,8,062001,2.00";
+    await dialog.locator("input[type=file]").setInputFiles({ name: "coffee.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await dialog.getByRole("checkbox").check();
+    const mapping = dialog.getByRole("combobox", { name: "Invoice" });
+    await mapping.selectOption("cost");
+    const apply = async () => {
+      const reply = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/products/import/apply"));
+      await dialog.getByRole("button", { name: ar ? "تنفيذ الاستيراد" : "Apply import" }).click();
+      return reply;
+    };
+    await preview.click();
+    await expect(row).toContainText(ar ? /التكلفة الحالية.*1\.00.*3 قطعة/ : /Current cost.*1\.00.*3 Piece/);
+    await expect(row).toContainText(ar ? /التكلفة التي أدخلتها.*2\.00/ : /Your cost.*2\.00/);
+    await receiveRest();
+    expect((await apply()).status()).toBe(422);
+    await expect(dialog.getByRole("alert")).toContainText(ar ? "راجع المعاينة مجدداً" : "Preview the file again");
+    await expect(dialog).toContainText("coffee.csv");
+    await expect(mapping).toHaveValue("cost");
+    await expect(dialog.getByRole("checkbox")).toBeChecked();
+    await preview.click();
+    await expect(row).toContainText(ar ? /التكلفة الحالية.*3\.01.*9 قطعة/ : /Current cost.*3\.01.*9 Piece/);
+    await expect(row).toContainText(ar ? /التكلفة التي أدخلتها.*2\.00/ : /Your cost.*2\.00/);
+    expect(await lookup()).toMatchObject({ stockQty: 12, cost: 0.33, costBasis: { amount: 3.01, quantity: 9 } });
+    expect((await apply()).ok()).toBeTruthy();
+    await expect(dialog).toBeHidden();
+    const saved = await lookup();
+    expect(saved).toMatchObject({ price: 8, stockQty: 12, cost: 2 });
+    expect(saved).not.toHaveProperty("costBasis");
+  });
 }
 
-test("a duplicate of the unpaid ticket restores the later card payment before accepting the balance", async ({ page, request }) => {
-  const { create, open } = await prepare(page, request);
-  await create("Sesame", { price: 7 });
+async function duplicateBeforeCard(page: Page, request: APIRequestContext) {
+  const { create, open, headers, drawer } = await prepare(page, request);
+  const product = await create("Sesame", { price: 7 });
   await open("/pos");
   await page.getByRole("button", { name: /^Sesame/ }).click();
   await expect(page.locator(".till-amounts")).toContainText("7.00");
@@ -101,6 +145,11 @@ test("a duplicate of the unpaid ticket restores the later card payment before ac
   });
   const card = { method: "card", amount: 2, terminalReference: "CARD-TWO" };
   expect(await journal()).toMatchObject({ commandId: original, payments: [card] });
+  return { duplicate, draft, original, journal, card, headers, drawer, product };
+}
+
+test("a duplicate of the unpaid ticket restores the later card payment before accepting the balance", async ({ page, request }) => {
+  const { duplicate, original, journal, card } = await duplicateBeforeCard(page, request);
   // Interrupt after approval, before "Record payment" assigns a new command.
   await page.goto("about:blank");
   await expect.poll(() => duplicate.evaluate(() => Object.keys(localStorage).filter(k => k.endsWith(".taking")))).toEqual([]);
@@ -117,9 +166,30 @@ test("a duplicate of the unpaid ticket restores the later card payment before ac
   await expect(duplicate.locator("[data-receipt]")).toContainText("CARD-TWO");
 });
 
+test("a duplicate cannot sell the original basket again after recording a card changes the command", async ({ page, request }) => {
+  const { duplicate, draft, original, journal, card, headers, drawer, product } = await duplicateBeforeCard(page, request);
+  await page.getByRole("button", { name: /Record payment/ }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  const applied = await draft(page);
+  expect(applied).toBeTruthy();
+  expect(applied).not.toBe(original);
+  expect(await journal()).toMatchObject({ commandId: applied, payments: [card] });
+  await duplicate.goto("/pos");
+  await expect(duplicate.getByRole("button", { name: /^Sesame/ })).toBeVisible();
+  const order = await sellAndCheckStock(page, request, headers, product.id, 7, [2], 5);
+  await expect(page.locator("[data-receipt]")).toContainText("CARD-TWO");
+  await expect(duplicate.locator(".till-lines article")).toHaveCount(0);
+  await duplicate.reload();
+  await expect(duplicate.getByRole("button", { name: /^Sesame/ })).toBeVisible();
+  await expect(duplicate.locator(".till-lines article")).toHaveCount(0);
+  const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
+  expect((await stats.json()).data).toMatchObject({ orders: 1, totalSales: 7 });
+  expect(order.payments).toMatchObject([card, { method: "cash", amount: 5 }]);
+});
+
 async function sellAndCheckStock(page: Page, request: APIRequestContext, headers: Record<string, string>,
-  productId: string, total: number, balances: number[]) {
-  await page.locator("#cash-received").fill(total.toFixed(2));
+  productId: string, total: number, balances: number[], cash = total) {
+  await page.locator("#cash-received").fill(cash.toFixed(2));
   const sale = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
   await page.locator(".pos-action-primary").click();
   const response = await sale;
