@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
-import { visit } from "./shop";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { base, visit } from "./shop";
 import { pause, prepare } from "./till";
+import type { StockMovement } from "../src/types";
 
 const withoutWebLocks = (page: Page) => page.addInitScript(() => {
   Object.defineProperty(navigator, "locks", { value: undefined });
@@ -149,22 +150,49 @@ test("a queued fallback checkout rechecks a handback claimed by a Web Locks tab"
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 });
 
+// Keep admission held until the tab really closes. Wait for the transport outcome
+// first, since closing a page can release a paused route to the upstream server.
+async function withholdCheckoutReply(page: Page) {
+  await page.evaluate(() => {
+    const send = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const request = new Request(...args);
+      if (request.method !== "POST" || new URL(request.url).pathname !== "/api/v1/orders") return send(...args);
+      await Promise.allSettled([send(...args)]);
+      return new Promise<Response>(() => {});
+    };
+  });
+}
+
+type Fixture = Awaited<ReturnType<typeof prepare>>;
+
+async function loseBeforeSend(page: Page, request: APIRequestContext, { drawer, headers, stats }: Fixture) {
+  await withholdCheckoutReply(page);
+  await page.route("**/api/v1/orders", route => route.abort("failed"), { times: 1 });
+  const failed = page.waitForEvent("requestfailed", r => r.method() === "POST" && r.url().endsWith("/api/v1/orders"));
+  await page.locator(".pos-action-primary").click();
+  const original = await failed;
+  const key = original.headers()["idempotency-key"];
+  expect(key).toBeTruthy();
+  expect(original.headers()["x-checkout-recovery"]).toBeUndefined();
+  const saved = await journal(page);
+  expect(saved).toHaveLength(2);
+  await page.close();
+  const check = await request.get(base + "/orders/checkout-result?cashSessionId=" + drawer.id, {
+    headers: { ...headers, "Idempotency-Key": key },
+  });
+  expect(check.status()).toBe(200);
+  expect((await check.json()).data).toBeNull();
+  expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  return { key, saved, original };
+}
+
 test("closing the sending tab releases fallback admission for the original saved sale", async ({ page, context, request }) => {
   await withoutWebLocks(page);
-  const { session, stats } = await prepare(request, page);
+  const fixture = await prepare(request, page);
+  const { session, stats } = fixture;
   await page.locator("#cash-received").fill("10.00");
-  const paused = pause();
-  await page.route("**/api/v1/orders", async route => {
-    await paused.gate;
-    await route.abort();
-  });
-  const sending = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/v1/orders"));
-  await page.locator(".pos-action-primary").click();
-  const key = (await sending).headers()["idempotency-key"];
-  expect(key).toBeTruthy();
-  const saved = await journal(page);
-  try { await page.close(); }
-  finally { paused.release(); }
+  const { key, saved } = await loseBeforeSend(page, request, fixture);
 
   const peer = await context.newPage();
   await withoutWebLocks(peer);
@@ -180,19 +208,52 @@ test("closing the sending tab releases fallback admission for the original saved
   expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
 });
 
+test("closing after commit recovers one receipt even when the original arrives again", async ({ page, context, request }) => {
+  await withoutWebLocks(page);
+  const { session, headers, product, drawer } = await prepare(request, page);
+  await page.locator("#cash-received").fill("10.00");
+  await withholdCheckoutReply(page);
+  const posting = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
+  await page.locator(".pos-action-primary").click();
+  const response = await posting;
+  expect(response.status()).toBe(201);
+  const sale = (await response.json()).data;
+  const original = response.request();
+  const key = original.headers()["idempotency-key"];
+  expect(key).toBeTruthy();
+  expect(await journal(page)).toHaveLength(2);
+  await page.close();
+  const peer = await context.newPage();
+  await withoutWebLocks(peer);
+  const proof = peer.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders/checkout-result"));
+  await visit(peer, session.token, "/pos");
+  const verified = await proof;
+  expect(verified.status()).toBe(200);
+  expect(verified.request().headers()["idempotency-key"]).toBe(key);
+  expect((await verified.json()).data.matchedOrderId).toBe(sale.id);
+  await expect(peer.locator("[data-receipt]")).toContainText(sale.receiptNumber);
+  await expect(peer.locator("[data-receipt]")).toContainText("7.00");
+  expect(await journal(peer)).toEqual([]);
+  const delayed = await request.post(original.url(), { headers: { ...headers, "Idempotency-Key": key }, data: original.postDataJSON() });
+  expect(delayed.status()).toBe(200);
+  expect((await delayed.json()).data).toMatchObject({ id: sale.id, receiptNumber: sale.receiptNumber });
+  const report = await request.get(base + "/cash-sessions/" + drawer.id + "/report", { headers });
+  expect((await report.json()).data).toMatchObject({
+    stats: { orders: 1, expectedCash: 3, totalSales: 3 },
+    events: [{ type: "opening_float", amount: 0 }, { type: "sale", sourceId: sale.payments[0].id, amount: 3 }],
+  });
+  const history = await request.get(base + "/products/" + product.id + "/stock-movements", { headers });
+  const movements: StockMovement[] = (await history.json()).data;
+  expect(movements.filter(row => row.reason === "sale")).toMatchObject([{ referenceId: sale.id, delta: -1, balanceAfter: 0 }]);
+});
+
 test("an upstream original cannot post after a rejected retry and cash handback", async ({ page, context, request }) => {
-  const { session, product, headers, post, stats } = await prepare(request, page);
+  const fixture = await prepare(request, page);
+  const { session, product, headers, post, stats } = fixture;
   await page.locator("#cash-received").fill("10.00");
   // Capture the entire original upstream. Losing the tab cannot recall a forwarded POST.
-  await page.route("**/api/v1/orders", route => route.abort("failed"), { times: 1 });
-  const sending = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/v1/orders"));
-  await page.locator(".pos-action-primary").click();
-  const original = await sending;
-  const key = original.headers()["idempotency-key"];
+  const { key, original } = await loseBeforeSend(page, request, fixture);
   const data = original.postDataJSON();
-  expect(key).toBeTruthy();
-  expect(original.headers()["x-checkout-recovery"]).toBeUndefined();
-  await page.close();
   await post(`/products/${product.id}/stock-movements`, { delta: -1, reason: "damage" });
   const fresh = await context.newPage();
   await visit(fresh, session.token, "/pos");
