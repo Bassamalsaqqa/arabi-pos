@@ -8,7 +8,9 @@ Hostinger serves the POS, menu and API from [v2026.12.28.1](https://github.com/B
 
 Maintenance ran from 21:09:40 to 21:12:32 UTC (172 seconds). Both sites reopened with **57 migrations applied and none pending**. See [release and restore evidence](PRODUCTION_CHECKLIST.md#release-evidence--2026-12-28) and the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data).
 
-**Menu follow-up.** After a crawler visit, a normal request sometimes received cached preview metadata for the same store. Only the metadata differed. No cross-store content was observed. Recheck both request orders after the cache fix.
+**Menu cache fix awaiting deployment.** A browser sometimes received cached crawler metadata for the same store. No cross-store content was observed. Both variants now vary by `User-Agent` and disallow shared caching. Browsers must revalidate. Previews use `no-store` and take the store slug only from the path.
+
+The [HTTP check](../scripts/check-menu-cache.mjs) failed on the released rules and passed on local Apache with two synthetic stores in both request orders. Deploy only the menu root’s `.htaccess` and `social.php`. Recheck the same URLs without cache busters on the live CDN using a published test fixture.
 
 ## Protect an interrupted shift
 
