@@ -65,7 +65,7 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
   return (
     <div ref={panel} role="group" aria-label={t("nav.categories")} className="till-categories rounded-xl bg-card">
       {arrow(false)}
-      <div ref={strip} className="scroll-soft flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory overflow-auto [flex-direction:inherit]">
+      <div ref={strip} className="till-category-strip scroll-soft flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory overflow-auto [flex-direction:inherit]">
         <div className="flex min-w-full shrink-0 gap-1 [flex-direction:inherit]">
           <RailButton
             active={activeCategoryId === null}
@@ -126,7 +126,7 @@ function RailButton({ active, onClick, label, count, leading }: RailButtonProps)
     >
       <span className="flex items-center gap-2 min-w-0">
         {leading}
-        <span className="truncate">{label}</span>
+        <span className="till-category-label truncate">{label}</span>
       </span>
       <bdi className={cn("num text-sm", !active && "text-muted-foreground")}>{count}</bdi>
     </button>

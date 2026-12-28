@@ -199,6 +199,19 @@
 }
 
 @layer components {
+  /* The store identity shares this row on tablets. Size the shortcuts
+     against the remaining space and keep whole labels ahead of icons. */
+  .counter-nav { container: counter-nav / inline-size; }
+  @container counter-nav (width < 26rem) {
+    .counter-nav > a svg { display: none; }
+  }
+  @container counter-nav (width < 16rem) {
+    .counter-nav > button svg { display: none; }
+  }
+  @container counter-nav (width < 14rem) {
+    .counter-nav > :is(a, button) { font-size: .875rem; }
+  }
+
   /* Opt in for sections that don't already own their vertical spacing. */
   .page-grid {
     @apply grid min-w-0 grid-cols-1 content-start gap-4 sm:gap-6;

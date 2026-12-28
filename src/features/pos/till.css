@@ -282,6 +282,25 @@
   }
 }
 
+/* On narrow phones the arrows still need 44px each. Let All categories
+   wrap within the visible strip when the product count needs more room. */
+@container till (width < 20rem) {
+  .till-categories > button { width: 44px; }
+  .till-category-strip { container-type: inline-size; }
+  .till-category-strip button { padding-inline: .375rem; gap: .25rem; font-size: 1rem; }
+  .till-category-strip button:first-child { max-width: 100cqi; }
+  .till-category-strip button:first-child .till-category-label { white-space: normal; }
+  .till-category-strip svg { display: none; }
+}
+
+/* Short tills use icons alone. Keep their text alternatives visible on
+   taller phones, with space for Recent to wrap between Arabic words. */
+@container till (width < min(20rem, 640px)) and (height > 384px) {
+  .till-filters button[aria-pressed] { flex-grow: 1; padding-inline: 4px; }
+  .till-filters button[aria-pressed] svg { display: none; }
+  .till-filters button:last-child { width: 44px; }
+}
+
 /* Reserve space for a tappable result on short tills. */
 @container till (max-height: 384px) {
   .till-workspace .till-products { gap: 4px; }

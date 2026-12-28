@@ -191,14 +191,14 @@ function Workspace({ children }: { children: ReactNode }) {
               {register && <>· <bdi className="max-w-24 truncate">{register.code}</bdi></>}
               · <bdi className="truncate">{user?.name}</bdi>
             </div>}
-            <nav aria-label={t("nav.group.workspace")} className="flex min-w-0 flex-1 gap-1 px-1 py-1">
+            <nav aria-label={t("nav.group.workspace")} className="counter-nav flex min-w-0 flex-1 flex-wrap gap-1 whitespace-nowrap p-1">
             {sell && counter.map(([to, key, Icon]) =>
-              <NavLink key={to} to={to} className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md text-center font-medium [overflow-wrap:anywhere] hover:bg-muted"
+              <NavLink key={to} to={to} className="flex min-h-11 min-w-[44px] flex-auto items-center justify-center gap-1.5 rounded-md font-medium hover:bg-muted"
                 activeClassName="bg-primary/10 font-bold text-primary hover:bg-primary/10">
-                <Icon aria-hidden className="hidden size-5 shrink-0 min-[430px]:block" />{t(key)}
+                <Icon aria-hidden className="size-5 shrink-0" />{t(key)}
               </NavLink>)}
             <SheetTrigger asChild>
-              <Button variant="ghost" className="min-w-0 flex-1 gap-1 px-1 text-base"><Menu />{t("nav.more")}</Button>
+              <Button variant="ghost" className="min-w-[44px] flex-auto gap-1 px-1"><Menu aria-hidden />{t("nav.more")}</Button>
             </SheetTrigger>
             </nav>
           </header>
