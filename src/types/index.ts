@@ -313,6 +313,9 @@ export interface Product {
   recipe?: RecipeIngredient[];
 }
 
+export type CostPreview = number | null | { amountCents: number; quantityUnits: number };
+export type ProductPatch = Partial<Product> & { expectedCost?: CostPreview };
+
 export type StockMovementReason = "restock" | "correction" | "damage" | "waste" | "return" | "sale" | "purchase_receipt" | "supplier_return" | "transfer_out" | "transfer_in" | "transfer_return";
 
 export interface CheckoutStock {

@@ -543,7 +543,9 @@ class PurchaseOrderApiTest extends TestCase
             'cashSessionId' => $session, 'items' => [['productId' => $product->id, 'quantity' => 3]],
             'payments' => [['method' => 'cash', 'amount' => 24, 'tenderedAmount' => 24]],
         ])->assertCreated()->json('data.id');
-        $this->patchJson("/api/v1/products/{$product->id}", ['cost' => 5])->assertOk()->assertJsonMissingPath('data.costBasis');
+        $this->patchJson("/api/v1/products/{$product->id}", [
+            'cost' => 5, 'expectedCost' => ['amountCents' => 1, 'quantityUnits' => 6000],
+        ])->assertOk()->assertJsonMissingPath('data.costBasis');
         $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 23.99);
         $history = $store->orders()->findOrFail($sale)->items();
         $history->update(['cost_basis_units' => null]);
@@ -584,6 +586,51 @@ class PurchaseOrderApiTest extends TestCase
         $this->assertDatabaseCount('catalog_import_batches', 1);
         $this->assertDatabaseCount('stock_movements', 2);
         $this->assertDatabaseHas('products', ['id' => $product->id, 'cost' => 2, 'cost_basis_cents' => null, 'cost_basis_units' => null]);
+    }
+
+    public function test_single_product_cost_checks_the_exact_shipment_and_preserves_unrelated_edits(): void
+    {
+        [, $product, $path, $line] = $this->purchase(12);
+        $url = "/api/v1/products/{$product->id}";
+        $this->receive($path, $line, 3, 1, 'First', 2);
+        $first = ['amountCents' => 100, 'quantityUnits' => 3000];
+        $this->receive($path, $line, 9, 1, 'Second', 5.99);
+        $edit = ['cost' => 5, 'name' => 'Tea', 'modifierGroupIds' => []];
+        foreach ([['expectedCost' => $first], ['expectedCost' => 33], ['expectedCost' => null], [],
+            ['expectedCost' => ['amountCents' => 301, 'quantityUnits' => 9000, 'extra' => true]]] as $preview) {
+            $this->patchJson($url, $edit + $preview)->assertUnprocessable()->assertJsonValidationErrors('expectedCost', 'error.fields');
+        }
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'name' => 'Coffee', 'cost' => 0.33,
+            'cost_basis_cents' => 301, 'cost_basis_units' => 9000]);
+        $this->patchJson($url, ['price' => 9])->assertOk()->assertJsonPath('data.costBasis.amount', 3.01);
+        $this->patchJson($url, ['cost' => 0.33, 'name' => 'Beans'])->assertOk()->assertJsonPath('data.costBasis.quantity', 9);
+
+        $fresh = $edit + ['expectedCost' => ['amountCents' => 301, 'quantityUnits' => 9000]];
+        $this->patchJson($url, $fresh)->assertOk()->assertJsonPath('data.cost', 5)->assertJsonMissingPath('data.costBasis');
+        $this->patchJson($url, $fresh)->assertOk()->assertJsonPath('data.cost', 5);
+        $this->patchJson($url, ['name' => 'Restored'])->assertOk();
+        $this->patchJson($url, $fresh)->assertUnprocessable()->assertJsonValidationErrors('expectedCost', 'error.fields');
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'name' => 'Restored', 'cost' => 5,
+            'cost_basis_cents' => null, 'cost_basis_units' => null]);
+    }
+
+    public function test_single_product_cost_checks_ordinary_cents_and_distinguishes_missing_from_zero(): void
+    {
+        [, $product, $path, $line] = $this->purchase(1);
+        $url = "/api/v1/products/{$product->id}";
+        $this->receive($path, $line, 1, 3.01);
+        foreach ([[], ['expectedCost' => 300], ['expectedCost' => '301'], ['expectedCost' => null]] as $preview) {
+            $this->patchJson($url, ['cost' => null] + $preview)->assertUnprocessable()->assertJsonValidationErrors('expectedCost', 'error.fields');
+        }
+        $clear = ['cost' => null, 'expectedCost' => 301];
+        $this->patchJson($url, $clear)->assertOk()->assertJsonPath('data.cost', null);
+        $this->patchJson($url, $clear)->assertOk()->assertJsonPath('data.cost', null);
+        $this->patchJson($url, ['cost' => 4])->assertUnprocessable();
+        $this->patchJson($url, ['cost' => 4, 'expectedCost' => 0])->assertUnprocessable();
+        $this->patchJson($url, ['cost' => 0, 'expectedCost' => null])->assertOk()->assertJsonPath('data.cost', 0);
+        $this->patchJson($url, $clear)->assertUnprocessable();
+        $this->patchJson($url, ['cost' => 4, 'expectedCost' => null])->assertUnprocessable();
+        $this->patchJson($url, ['cost' => 4, 'expectedCost' => 0])->assertOk()->assertJsonPath('data.cost', 4);
     }
 
     public function test_bulk_cost_uses_the_exact_receipt_basis_once_and_rejects_an_equally_rounded_stale_preview(): void

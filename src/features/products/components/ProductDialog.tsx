@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountInput } from "@/components/AmountInput";
+import { Money } from "@/components/Money";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,6 +14,7 @@ import { api } from "@/services/api";
 import type { Category, Product, ProductType, ProductUnit } from "@/types";
 import { catalogImage, catalogName } from "@/utils/catalog";
 import { formatQuantity, measuredUnit } from "@/utils/numbers";
+import { costPreview } from "@/utils/purchases";
 import { PurchaseCost } from "./PurchaseCost";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
 import { productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
@@ -32,6 +34,8 @@ const disclosure = "cursor-pointer py-3 font-semibold";
 
 export function ProductDialog({ product, copyFrom, categories, onClose, onChanged }: Props) {
   const { locale, t } = useI18n();
+  const client = useQueryClient();
+  const [opened] = useState(() => product && { ...product, costBasis: product.costBasis && { ...product.costBasis } });
   const [initial] = useState(() => {
     if (!copyFrom) return productDraft(product, locale);
     // Keep the useful defaults. A cancelled copy must create no rows and carry no sellable identity.
@@ -43,17 +47,33 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
   const [badPhoto, setBadPhoto] = useState("");
   const image = catalogImage(draft.imageUrl);
   const invalidPhoto = draft.imageUrl !== initial.imageUrl && !!draft.imageUrl.trim() && (!image || badPhoto === image);
+  const refresh = useMutation({
+    mutationFn: async () => {
+      if (!opened) throw new Error("Product unavailable");
+      const rows = await client.fetchQuery({
+        queryKey: ["products", "catalog", opened.storeId], queryFn: () => api.products.list({ active: "all" }), staleTime: 0,
+      });
+      const latest = rows.find(row => row.id === opened.id && row.storeId === opened.storeId);
+      if (!latest || !("cost" in latest)) throw new Error("Cost unavailable");
+      return { ...latest, costBasis: latest.costBasis && { ...latest.costBasis } };
+    },
+    onSuccess: () => resetError(),
+  });
+  // Only an explicit review changes the cost baseline. Keep every other original field and draft.
+  const reviewed = refresh.data ?? opened;
   const before = readProduct(initial, locale);
   const data = readProduct(draft, locale);
-  const patch = product && data && before ? productChanges(before, data) : null;
+  const patch = reviewed && data && before ? productChanges({ ...before, cost: reviewed.cost ?? undefined }, data) : {};
   const sameName = copyFrom && data && !data.barcode && !data.sku &&
     (["ar", "en"] as const).some(lang => catalogName(copyFrom, lang).trim().toLowerCase() === catalogName(data, lang).trim().toLowerCase());
-  const disabled = !data || !!sameName || (product && (!patch || !Object.keys(patch).length)) || invalidPhoto;
-  const { submit, error, pending, resetError } = useCatalogSave(
-    () => product ? api.products.update(product.id, patch!) : api.products.create(data!), onChanged,
-  );
+  const disabled = !data || !!sameName || (reviewed && !Object.keys(patch).length) || invalidPhoto;
+  const { submit, error, errorKey, pending, resetError } = useCatalogSave(() => {
+    if (!reviewed) return api.products.create(data!);
+    return api.products.update(reviewed.id, "cost" in patch ? { ...patch, expectedCost: costPreview(reviewed) } : patch);
+  }, onChanged);
+  const stale = errorKey === "catalog.costChanged";
   const change = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => {
-    if (error) resetError();
+    if (error && !stale) resetError();
     setDraft(old => ({ ...old, [key]: value }));
   };
   const bind = (key: "primary" | "secondary" | "barcode" | "sku" | "imageUrl" | "description" | "descriptionAr" | "menuSortOrder") =>
@@ -68,8 +88,8 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
   </label>;
   const cost = <div className={field}><label htmlFor="product-cost">{t("common.cost")}</label>
     <AmountInput id="product-cost" value={draft.cost} onValueChange={v => change("cost", v)} placeholder="0.00" />
-    {product?.costBasis && data?.cost === product.cost && <span className="text-sm text-muted-foreground">
-      {t("purchase.net")} <PurchaseCost product={product} />
+    {reviewed?.costBasis && data?.cost === reviewed.cost && <span className="text-sm text-muted-foreground">
+      {t("purchase.net")} <PurchaseCost product={reviewed} />
     </span>}</div>;
   const unit = <label className={field}>{t("products.unit")}
     <NativeSelect value={draft.unit} disabled={!!product?.stockQty} onChange={event => change("unit", event.target.value as ProductUnit)}>
@@ -157,10 +177,23 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
         </fieldset>
       </div>
       <div className="space-y-2 border-t pt-3">
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{stale && refresh.isError ? t("catalog.costUnavailable") : error}</p>}
+        {stale && <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+          {t(refresh.isPending ? "common.loading" : "catalog.reviewCost")}
+        </Button>}
+        {!stale && refresh.data && <div role="status" className="space-y-1 text-sm [overflow-wrap:anywhere]">
+          <p>{t("catalog.currentCost")} · {refresh.data.costBasis ? <PurchaseCost product={refresh.data} /> :
+            refresh.data.cost == null ? t("transfer.unknownCost") : <Money value={refresh.data.cost} />}</p>
+          {"cost" in patch && <>
+            <p>{t("catalog.draftCost")} · {patch.cost == null ? t("transfer.unknownCost") : <Money value={patch.cost} />}</p>
+            <Button variant="outline" disabled={pending} onClick={() => change("cost", refresh.data.cost?.toFixed(2) ?? "")}>
+              {t("catalog.keepCost")}
+            </Button>
+          </>}
+        </div>}
         <DialogFooter className="flex-row [&>button]:w-auto">
           <Button variant="outline" onClick={onClose} disabled={pending}>{t("common.cancel")}</Button>
-          <Button disabled={pending || disabled} className="flex-1 sm:flex-none sm:min-w-32" onClick={() => submit()}>{t(pending ? "common.loading" : "common.save")}</Button>
+          <Button disabled={pending || stale || disabled} className="flex-1 sm:flex-none sm:min-w-32" onClick={() => submit()}>{t(pending ? "common.loading" : "common.save")}</Button>
         </DialogFooter>
       </div>
     </DialogContent>

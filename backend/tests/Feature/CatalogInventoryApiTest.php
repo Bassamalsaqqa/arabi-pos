@@ -92,6 +92,8 @@ class CatalogInventoryApiTest extends TestCase
         $product = $this->withToken($token)->withHeader('Idempotency-Key', (string) str()->ulid())->postJson('/api/v1/products', $this->productPayload($category->id))
             ->assertCreated()->assertJsonPath('data.stockQty', 4)->json('data');
 
+        $foreign = $otherStore->products()->create(['name' => 'Other', 'price' => 5, 'cost' => 3]);
+        $this->patchJson("/api/v1/products/{$foreign->id}", ['cost' => 4, 'expectedCost' => 300])->assertNotFound();
         $this->assertDatabaseHas('stock_movements', ['product_id' => $product['id'], 'reason' => 'correction', 'balance_after' => 4]);
         $this->withToken($token)->getJson('/api/v1/products/find-by-code?code=sku-1')
             ->assertOk()->assertJsonPath('data.id', $product['id']);
@@ -220,6 +222,7 @@ class CatalogInventoryApiTest extends TestCase
 
         $this->withToken($token)->getJson('/api/v1/categories')->assertOk();
         $product = $store->products()->create(['name' => 'Rice', 'price' => 2]);
+        $this->withToken($token)->patchJson("/api/v1/products/{$product->id}", ['cost' => 3, 'expectedCost' => null])->assertForbidden();
         $this->withToken($token)->getJson("/api/v1/products/{$product->id}/stock-movements")->assertForbidden();
         $this->getJson("/api/v1/products/{$product->id}/stock-balance")->assertForbidden();
         $this->getJson('/api/v1/products/low-stock')->assertForbidden();

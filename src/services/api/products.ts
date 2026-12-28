@@ -1,6 +1,7 @@
 import { adjustedPrice, editProduct, matchesBasis } from "./costs.mock";
 import { ApiError } from "@/services/http";
-import type { Product, StockMovement, StockMovementReason } from "@/types";
+import { costPreview } from "@/utils/purchases";
+import type { CostPreview, Product, ProductPatch, StockMovement, StockMovementReason } from "@/types";
 import { matchesCode, previewCatalog, applyCatalog } from "./catalogImport.mock";
 import { recordStock, stockBalance } from "./stock.mock";
 import { fitsUnit, readMoney } from "@/utils/numbers";
@@ -51,7 +52,7 @@ export interface CatalogImportPreview {
 }
 
 export type ProductBulkUpdate = {
-  expectedValues?: Record<string, number | boolean | null | { amountCents: number; quantityUnits: number }>;
+  expectedValues?: Record<string, CostPreview | boolean>;
 } & (
   | { productIds: string[]; operation: "set_price" | "set_cost" | "adjust_price_percent" | "adjust_cost_percent"; value: number }
   | { productIds: string[]; operation: "set_sold_out"; value: boolean });
@@ -136,9 +137,20 @@ export const productsApi = {
     products.push(copy);
     return ok({ ...copy });
   },
-  update: (id: string, patch: Partial<Product>) => {
+  update: (id: string, { expectedCost, ...patch }: ProductPatch) => {
     const p = item(id);
     validateProduct(patch, p);
+    if ("cost" in patch) {
+      const matches = expectedCost === undefined ? (patch.cost ?? null) === (p.cost ?? null)
+        : p.costBasis ? matchesBasis(p.costBasis, expectedCost) : expectedCost === costPreview(p);
+      if (!matches) {
+        const unchanged = !p.costBasis && (Object.keys(patch) as (keyof Product)[]).every(key =>
+          key === "modifierGroupIds" ? patch[key]?.length === p[key].length && patch[key].every(id => p[key].includes(id))
+            : (patch[key] ?? null) === (p[key] ?? null));
+        if (unchanged) return ok({ ...p });
+        throw new ApiError(422, "validation_failed", "Review the latest product cost.", { expectedCost: ["Changed"] });
+      }
+    }
     Object.assign(p, editProduct(p, { ...patch, storeId: p.storeId, id: p.id }));
     return ok({ ...p });
   },

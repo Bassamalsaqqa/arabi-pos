@@ -1,8 +1,14 @@
-import type { PurchaseOrderItem, PurchaseReceiptItem, PurchaseReceiptRow } from "@/types";
+import type { CostPreview, Product, PurchaseOrderItem, PurchaseReceiptItem, PurchaseReceiptRow } from "@/types";
 import { prorate } from "@/features/pos/utils/refundPreview";
 
 export const qtyUnits = (qty: number) => Math.round(qty * 1000);
 export const minor = (amount: number) => Math.round(amount * 100);
+
+export function costPreview({ cost, costBasis }: Pick<Product, "cost" | "costBasis">): CostPreview {
+  if (costBasis) return { amountCents: minor(costBasis.amount), quantityUnits: qtyUnits(costBasis.quantity) };
+  return cost == null ? null : minor(cost);
+}
+
 export const outstanding = (line: PurchaseOrderItem) =>
   (qtyUnits(line.orderedQuantity) - qtyUnits(line.acceptedQuantity) - qtyUnits(line.damagedQuantity) - qtyUnits(line.rejectedQuantity)) / 1000;
 export const lineAmount = (quantity: number, cost: number) => prorate(minor(cost), qtyUnits(quantity), 1000);

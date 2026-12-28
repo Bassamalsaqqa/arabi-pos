@@ -14,7 +14,7 @@ import type { Product } from "@/types";
 import { catalogName } from "@/utils/catalog";
 import { readMoney } from "@/utils/numbers";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
-import { minor, qtyUnits } from "@/utils/purchases";
+import { costPreview, minor } from "@/utils/purchases";
 import { PurchaseCost } from "./PurchaseCost";
 
 type Operation = ProductBulkUpdate["operation"];
@@ -46,9 +46,9 @@ export function BulkDialog({ selected, onClose, onChanged }: {
   const preview = products.map(product => {
     const current = price ? product.price : product.cost;
     const before = availability ? !!product.soldOut : current == null ? null : minor(current);
-    const basis = !availability && !price && product.costBasis
-      ? { amountCents: minor(product.costBasis.amount), quantityUnits: qtyUnits(product.costBasis.quantity) } : null;
-    expectedValues[product.id] = basis ?? before;
+    const expected = availability || price ? before : costPreview(product);
+    const basis = typeof expected === "object" ? expected : null;
+    expectedValues[product.id] = expected;
     let after: number | boolean | null = value;
     if (typeof value === "number") {
       const cents = minor(value);

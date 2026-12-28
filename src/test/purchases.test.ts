@@ -163,7 +163,7 @@ it("rounds mixed half-cent costs once and reverses the same margin on a later vo
 });
 
 it("preserves legacy cents and clears the rounded basis on an explicit replacement", async () => {
-  await productsApi.update("a", { cost: 0.33 });
+  await productsApi.update("a", { cost: 0.33, expectedCost: 300 });
   await productsApi.adjustStock("a", { delta: 3, reason: "restock" });
   await sell(3);
   const order = await sent();

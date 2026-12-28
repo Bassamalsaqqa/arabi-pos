@@ -54,7 +54,8 @@ it.each([
   const unitCostSnapshot = cost ?? null;
   expect(sent.items[0].unitCostSnapshot).toBe(unitCostSnapshot);
   expect(!!sent.items[0].costRounded).toBe(!!basis);
-  await productsApi.update("north1", { cost: 9 });
+  const expectedCost = basis ? { amountCents: 1, quantityUnits: 6000 } : cost == null ? null : Math.round(cost * 100);
+  await productsApi.update("north1", { cost: 9, expectedCost });
   expect(products[0].costBasis).toBeUndefined();
   expect((await api.send(order.id, order.revision)).items[0].unitCostSnapshot).toBe(unitCostSnapshot);
   branch("south");

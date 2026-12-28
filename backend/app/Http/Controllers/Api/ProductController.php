@@ -220,7 +220,24 @@ class ProductController extends Controller
             if (($data['active'] ?? false) && ! $locked->active) {
                 $this->assertRelations($store, ['categoryId' => $data['categoryId'] ?? $locked->category_id]);
             }
-            $locked->update(CatalogPayload::attributes($data));
+            $current = CostBasis::snapshot($locked);
+            $locked->fill(CatalogPayload::attributes($data));
+            if (array_key_exists('cost', $data)) {
+                // A legacy form may echo the displayed cost but cannot change it without a preview.
+                $matches = $request->has('expectedCost')
+                    ? $current->matchesPreview($request->input('expectedCost'))
+                    : ! $locked->isDirty('cost');
+                if (! $matches) {
+                    // An already applied PATCH is safe to retry only if it would write nothing.
+                    if ($locked->isClean() && $locked->cost_basis_units === null &&
+                        (! isset($data['modifierGroupIds']) || collect($data['modifierGroupIds'])->sort()->values()->all() ===
+                            $locked->modifierGroups->pluck('id')->sort()->values()->all())) {
+                        return $locked->loadMissing('modifierGroups:id');
+                    }
+                    throw ValidationException::withMessages(['expectedCost' => ['Review the latest product cost.']]);
+                }
+            }
+            $locked->save();
             if (array_key_exists('modifierGroupIds', $data)) {
                 $locked->modifierGroups()->sync($data['modifierGroupIds']);
             }
