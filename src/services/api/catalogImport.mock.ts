@@ -1,7 +1,7 @@
 import { editProduct } from "./costs.mock";
 import { ApiError } from "@/services/http";
 import type { Product, ProductType, ProductUnit } from "@/types";
-import { fitsUnit, readMoney, readQuantity, toWesternDigits } from "@/utils/numbers";
+import { fitsUnit, moneyText, readMoney, readQuantity, toWesternDigits } from "@/utils/numbers";
 import { minor, qtyUnits } from "@/utils/purchases";
 import { prorate } from "@/features/pos/utils/refundPreview";
 import type { CatalogImportPreview, CatalogImportRow, ImportPolicy } from "./products";
@@ -12,6 +12,13 @@ import { recordStock } from "./stock.mock";
 
 export const codeKey = (text?: string) => toWesternDigits(text ?? "").trim().toLowerCase();
 export const matchesCode = (p: Product, code: string) => !!codeKey(code) && [p.sku, p.barcode].some(text => codeKey(text) === codeKey(code));
+
+// Unlike unfinished edits, CSV numbers must have digits on both sides of a decimal point.
+function csvNumber(value: string | number | undefined, quantity = false) {
+  const text = moneyText(String(value ?? ""));
+  if (text.startsWith(".") || text.endsWith(".")) return null;
+  return quantity ? readQuantity(text) : readMoney(text);
+}
 
 export function previewCatalog(rows: CatalogImportRow[], policy: ImportPolicy): CatalogImportPreview {
   catalogAccess("catalog.write");
@@ -74,13 +81,13 @@ export function previewCatalog(rows: CatalogImportRow[], policy: ImportPolicy): 
       const text = String(raw[field] ?? "");
       if (!text && field !== "price") continue;
       const quantity = field === "openingQty" || field === "lowStockThreshold";
-      const value = quantity ? readQuantity(text) : readMoney(text);
+      const value = csvNumber(text, quantity);
       if (value == null || (quantity && !fitsUnit(value, data.unit ?? previous?.unit))) errors.push(field + "_invalid");
       else data[field] = value;
     }
     if (String(raw.costAmount ?? "").trim() || String(raw.costQuantity ?? "").trim()) {
-      const amount = readMoney(String(raw.costAmount ?? ""));
-      const quantity = readQuantity(String(raw.costQuantity ?? ""));
+      const amount = csvNumber(raw.costAmount);
+      const quantity = csvNumber(raw.costQuantity, true);
       const cents = amount && quantity ? prorate(minor(amount), 1000, qtyUnits(quantity)) : null;
       if (String(raw.cost ?? "").trim() || !amount || !quantity || !fitsUnit(quantity, data.unit ?? previous?.unit)
         || cents == null || cents >= 1e12) errors.push("cost_basis_invalid");

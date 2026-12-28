@@ -27,6 +27,8 @@ use Illuminate\Validation\ValidationException;
 
 class ProductController extends Controller
 {
+    private const UNITS = ['piece', 'box', 'kg', 'liter'];
+
     public function index(Request $request, Store $store): JsonResponse
     {
         $query = $store->products()->with('modifierGroups:id');
@@ -204,6 +206,17 @@ class ProductController extends Controller
         $product = DB::transaction(function () use ($store, $productId, $request): Product {
             Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             $locked = $store->products()->whereKey($productId)->lockForUpdate()->firstOrFail();
+            if ($request->has('expectedSaleUnit') && $request->input('expectedSaleUnit') !== $locked->unit) {
+                // A lost response may leave an explicit change to this unit already applied.
+                if ($request->input('unit') === $locked->unit && in_array($request->input('expectedSaleUnit'), self::UNITS, true)) {
+                    $retry = $this->validated($request, $store, $locked);
+                    $locked->fill(CatalogPayload::attributes($retry));
+                    if ($this->unchanged($locked, $retry)) {
+                        return $locked->loadMissing('modifierGroups:id');
+                    }
+                }
+                throw ValidationException::withMessages(['expectedSaleUnit' => ['Review the current sale unit.']]);
+            }
             $data = $this->validated($request, $store, $locked);
             $this->assertRelations($store, $data);
             if (isset($data['stockQty']) && StockQuantity::units($data['stockQty']) !== StockQuantity::units($locked->stock_qty)) {
@@ -214,6 +227,12 @@ class ProductController extends Controller
                 ($locked->stock_qty != 0 || $locked->stockMovements()->exists() ||
                 DB::table('order_items')->join('orders', 'orders.id', '=', 'order_items.order_id')->where('orders.store_id', $store->id)->where('order_items.product_id', $locked->id)->exists())) {
                 throw ValidationException::withMessages(['unit' => ['A product with history must keep its unit.']]);
+            }
+            if ($unitChanged && ! isset($data['lowStockThreshold'])) {
+                if ($data['trackStock'] ?? $locked->track_stock) {
+                    throw ValidationException::withMessages(['lowStockThreshold' => ['Set the alert quantity for the new unit.']]);
+                }
+                $data['lowStockThreshold'] = 0;
             }
             if (isset($data['trackStock']) && ! $data['trackStock'] && $locked->stock_qty != 0) {
                 throw ValidationException::withMessages(['trackStock' => ['Resolve the stock balance before disabling tracking.']]);
@@ -232,9 +251,7 @@ class ProductController extends Controller
                     : ! $replaceBasis && ! $locked->isDirty('cost'));
                 if (! $matches) {
                     // An already applied PATCH is safe to retry only if it would write nothing.
-                    if ($locked->isClean() && $locked->cost_basis_units === null &&
-                        (! isset($data['modifierGroupIds']) || collect($data['modifierGroupIds'])->sort()->values()->all() ===
-                            $locked->modifierGroups->pluck('id')->sort()->values()->all())) {
+                    if ($this->unchanged($locked, $data)) {
                         return $locked->loadMissing('modifierGroups:id');
                     }
                     throw ValidationException::withMessages(['expectedCost' => ['Review the latest product cost.']]);
@@ -253,6 +270,14 @@ class ProductController extends Controller
         }, 3);
 
         return response()->json(['data' => CatalogPayload::product($product)]);
+    }
+
+    private function unchanged(Product $product, array $data): bool
+    {
+        return $product->isClean() && $product->cost_basis_units === null &&
+            (! isset($data['stockQty']) || StockQuantity::units($data['stockQty']) === StockQuantity::units($product->stock_qty)) &&
+            (! isset($data['modifierGroupIds']) || collect($data['modifierGroupIds'])->sort()->values()->all() ===
+                $product->modifierGroups->pluck('id')->sort()->values()->all());
     }
 
     public function duplicate(Request $request, Store $store, string $productId): JsonResponse
@@ -388,7 +413,7 @@ class ProductController extends Controller
             'modifierGroupIds' => ['sometimes', 'array'], 'modifierGroupIds.*' => ['string', 'ulid', 'distinct'],
             'trackStock' => ['sometimes', 'boolean'], 'stockQty' => ['sometimes', 'numeric', Money::QUANTITY],
             'lowStockThreshold' => ['sometimes', 'numeric', Money::QUANTITY, 'min:0'],
-            'unit' => ['sometimes', Rule::in(['piece', 'box', 'kg', 'liter'])],
+            'unit' => ['sometimes', Rule::in(self::UNITS)],
             'productType' => ['sometimes', Rule::in(['retail_item', 'prepared_item', 'service'])],
             'recipe' => ['nullable', 'array'],
         ]);

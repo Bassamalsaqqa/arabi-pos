@@ -47,7 +47,7 @@ describe("demo catalog", () => {
     const preview = await productsApi.previewImport(rows, "create");
     const { products: [tea] } = await productsApi.applyImport(rows, "create", preview.previewId!);
     const expectedCost = { amountCents: 100, quantityUnits: 1500 };
-    const edit = { unit: "piece" as const, cost: 0.67, expectedCost };
+    const edit = { unit: "piece" as const, cost: 0.67, expectedCost, expectedSaleUnit: "kg" as const };
     for (const patch of [{}, { expectedCost }, { cost: 0.67 }, { cost: 0.67, expectedCost: 67 },
       { cost: 0, expectedCost: { amountCents: 200, quantityUnits: 3000 } }]) {
       await expect(async () => productsApi.update(tea.id, { unit: "piece", price: 5, ...patch }))
@@ -55,11 +55,40 @@ describe("demo catalog", () => {
     }
     expect(await productsApi.findByCode("UNIT-1")).toMatchObject({ unit: "kg", price: 1, costBasis: { amount: 1, quantity: 1.5 } });
     const updated = await productsApi.update(tea.id, edit);
+    expect(updated).not.toHaveProperty("expectedSaleUnit");
     expect(await productsApi.update(tea.id, edit)).toEqual(updated);
     const exported = parseCatalogCsv(productsToCsv([updated], [category]));
     expect(exported[0]).toMatchObject({ unit: "piece", cost: "0.67", costAmount: "", costQuantity: "" });
     expect((await productsApi.previewImport(exported, "update")).summary.update).toBe(1);
     expect(await productsApi.update(tea.id, { unit: "box" })).toMatchObject({ unit: "box", cost: 0.67 });
+  });
+
+  it("rejects incomplete CSV decimals while accepting localized purchase amounts", async () => {
+    const row = { name: "Rice", category: category.name, price: 5, unit: "kg", costAmount: "٠٫٥٠", costQuantity: "1.5" };
+    expect((await productsApi.previewImport([row], "create")).summary.create).toBe(1);
+    for (const patch of [{ costAmount: ".50" }, { costAmount: "1." }, { costQuantity: ".25" }, { costQuantity: "2." }]) {
+      expect((await productsApi.previewImport([{ ...row, ...patch }], "create")).rows[0].errors).toEqual(["cost_basis_invalid"]);
+    }
+  });
+
+  it("checks the sale unit even when costs match and never carries a hidden threshold into a new unit", async () => {
+    const { id } = await productsApi.create({ ...data, stockQty: 0, lowStockThreshold: 0.125 });
+    const change = { unit: "piece" as const, expectedSaleUnit: "kg" as const, price: 10 };
+    for (const patch of [{}, { lowStockThreshold: 0.125 }, { lowStockThreshold: -1 }]) {
+      await expect(async () => productsApi.update(id, { ...change, ...patch }))
+        .rejects.toMatchObject({ status: 422, fields: { lowStockThreshold: expect.any(Array) } });
+    }
+    expect(await productsApi.findByCode(data.sku)).toMatchObject({ unit: "kg", lowStockThreshold: 0.125, price: 8 });
+    const saved = await productsApi.update(id, { ...change, lowStockThreshold: 3 });
+    expect(await productsApi.update(id, { ...change, lowStockThreshold: 3 })).toEqual(saved);
+    for (const patch of [{ cost: 2.5, expectedCost: 400 }, { lowStockThreshold: 0.5 }, { trackStock: false },
+      { unit: "piece" as const, lowStockThreshold: 4 }]) {
+      await expect(async () => productsApi.update(id, { ...patch, expectedSaleUnit: "kg" }))
+        .rejects.toMatchObject({ status: 422, fields: { expectedSaleUnit: expect.any(Array) } });
+    }
+    expect(await productsApi.findByCode(data.sku)).toMatchObject({ unit: "piece", cost: 4, trackStock: true, lowStockThreshold: 3 });
+    await productsApi.update(id, { unit: "kg", lowStockThreshold: 0.125 });
+    expect(await productsApi.update(id, { unit: "piece", trackStock: false })).toMatchObject({ lowStockThreshold: 0 });
   });
 
   it("checks history before reconciling a cost even when the stock balance is back to zero", async () => {

@@ -77,12 +77,15 @@ function validateProduct(data: Partial<Product>, original?: Product) {
     if (code && products.some(p => p.storeId === getCurrentStoreId() && p.id !== original?.id && matchesCode(p, code))) throw new Error("Duplicate code");
   }
   if (original && data.stockQty != null && original.stockQty !== data.stockQty) throw new Error("Use a stock movement");
-  if (original && data.unit && data.unit !== original.unit && (original.stockQty ||
+  if (original && data.unit && data.unit !== (original.unit ?? "piece") && (original.stockQty ||
     stockMovements.some(m => m.storeId === original.storeId && m.productId === original.id) ||
     orders.some(o => o.storeId === original.storeId && o.items.some(i => i.productId === original.id)))) {
     throw new ApiError(422, "validation_failed", "A product with history must keep its unit.", { unit: ["Check history"] });
   }
   if (original?.stockQty && data.trackStock === false) throw new Error("Verify stock");
+  if (data.lowStockThreshold !== undefined && (data.lowStockThreshold < 0 || !fitsUnit(data.lowStockThreshold, data.unit ?? original?.unit))) {
+    throw new ApiError(422, "validation_failed", "Check the alert quantity.", { lowStockThreshold: ["Check quantity"] });
+  }
   if (data.categoryId && !categories.some(c => c.active && c.storeId === getCurrentStoreId() && c.id === data.categoryId)) throw new Error("Choose a category");
   if ((data.price != null && readMoney(String(data.price)) === null) || (data.cost != null && readMoney(String(data.cost)) === null)) throw new Error("Check amounts");
 }
@@ -155,20 +158,36 @@ export const productsApi = {
     products.push(copy);
     return ok({ ...copy });
   },
-  update: (id: string, { expectedCost, ...patch }: ProductPatch) => {
+  update: (id: string, { expectedCost, expectedSaleUnit, ...patch }: ProductPatch) => {
     catalogAccess("catalog.write");
     const p = item(id);
+    const unit = p.unit ?? "piece";
+    // JSON omits undefined values. Only cost has an explicit clear operation.
+    if (patch.unit === undefined) delete patch.unit;
+    if (patch.trackStock === undefined) delete patch.trackStock;
+    if (patch.lowStockThreshold === undefined) delete patch.lowStockThreshold;
+    const unchanged = () => !p.costBasis && (Object.keys(patch) as (keyof Product)[]).every(key =>
+      key === "modifierGroupIds" ? patch[key]?.length === p[key].length && patch[key].every(id => p[key].includes(id))
+        : (patch[key] ?? null) === (p[key] ?? null));
+    if (expectedSaleUnit !== undefined && expectedSaleUnit !== unit) {
+      if (patch.unit === unit && ["piece", "box", "kg", "liter"].includes(expectedSaleUnit) && unchanged()) return ok({ ...p });
+      throw new ApiError(422, "validation_failed", "Review the current sale unit.", { expectedSaleUnit: ["Changed"] });
+    }
     validateProduct(patch, p);
-    const replaceBasis = !!p.costBasis && "unit" in patch && patch.unit !== p.unit;
+    const unitChanged = patch.unit !== undefined && patch.unit !== unit;
+    if (unitChanged && patch.lowStockThreshold === undefined) {
+      if (patch.trackStock ?? p.trackStock) {
+        throw new ApiError(422, "validation_failed", "Set the alert quantity for the new unit.", { lowStockThreshold: ["Required"] });
+      }
+      patch.lowStockThreshold = 0;
+    }
+    const replaceBasis = !!p.costBasis && unitChanged;
     const hasCost = "cost" in patch;
     if (replaceBasis || hasCost) {
       const matches = hasCost && (expectedCost === undefined ? !replaceBasis && (patch.cost ?? null) === (p.cost ?? null)
         : p.costBasis ? matchesBasis(p.costBasis, expectedCost) : expectedCost === costPreview(p));
       if (!matches) {
-        const unchanged = !p.costBasis && (Object.keys(patch) as (keyof Product)[]).every(key =>
-          key === "modifierGroupIds" ? patch[key]?.length === p[key].length && patch[key].every(id => p[key].includes(id))
-            : (patch[key] ?? null) === (p[key] ?? null));
-        if (unchanged) return ok({ ...p });
+        if (unchanged()) return ok({ ...p });
         throw new ApiError(422, "validation_failed", "Review the latest product cost.", { expectedCost: ["Changed"] });
       }
     }
