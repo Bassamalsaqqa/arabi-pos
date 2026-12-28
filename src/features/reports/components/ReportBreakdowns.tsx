@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
-import { Link } from "react-router-dom";
+import { ReportRow } from "./ReportRow";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { receiptLink } from "@/features/orders/receiptLinks";
@@ -48,25 +47,20 @@ export function ReportBreakdowns({ report }: { report: SalesRangeReport }) {
   return <section className="space-y-3">
     <h2 className="text-lg font-bold">{t("figures.trend")}</h2>
     <Tabs dir={dir} value={group} onValueChange={value => { setGroup(value as Group); setLimit(8); }}>
-      <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-5">
+      <TabsList aria-label={t("figures.trend")} className="grid h-auto w-full grid-cols-2 items-stretch sm:grid-cols-5">
         {tabs.map(tab => <TabsTrigger key={tab} value={tab} className="min-h-11 whitespace-normal px-2 last:col-span-2 sm:last:col-span-1">{t(`figures.${tab}`)}</TabsTrigger>)}
       </TabsList>
-      <TabsContent value={group} className="rounded-2xl border bg-card px-4">
+      <TabsContent value={group} className="surface-panel mt-3 px-4 sm:px-5">
         {!rows.length ? <p className="py-6 text-muted-foreground">{t("figures.emptyBreakdown")}</p> : <ul className="divide-y">
-          {rows.slice(0,limit).map(({label, quantity, info, value, filter}, index) => {
-            const display = <>
-              <span className="min-w-0 break-words font-semibold">{label}
-                {(quantity || info) && <span className="mt-0.5 block text-sm font-normal text-muted-foreground">
+          {rows.slice(0, limit).map(({ label, quantity, info, value, filter }, index) => (
+            <ReportRow key={index} to={filter && receiptLink({ from, to, kind: "posted", ...filter })}
+              value={money(value)} label={<>
+                <bdi className="font-semibold">{label}</bdi>
+                {(quantity || info) && <span className="mt-0.5 block text-sm text-muted-foreground">
                   {quantity && <bdi dir="ltr">{quantity}</bdi>}{quantity && info && " · "}{info}
                 </span>}
-              </span>
-              <bdi className="num ms-auto font-semibold">{money(value)}</bdi>
-              {filter && <ChevronRight className="size-4 shrink-0 rtl:rotate-180" />}
-            </>;
-            return <li key={index}>{filter
-              ? <Link to={receiptLink({ from, to, kind: "posted", ...filter })} className="flex min-h-12 items-center gap-3 py-3 hover:text-primary">{display}</Link>
-              : <div className="flex min-h-12 items-center justify-between gap-3 py-3">{display}</div>}</li>;
-          })}
+              </>} />
+          ))}
         </ul>}
         {count > limit && <Button variant="ghost" className="mb-2 w-full" onClick={() => setLimit(current => current + 40)}>{t("figures.showMore")}</Button>}
       </TabsContent>

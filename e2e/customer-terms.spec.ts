@@ -61,8 +61,10 @@ for (const locale of ["ar", "en"] as const) {
       const form = manager.getByRole("dialog");
       const credit = form.getByLabel(limit, { exact: true });
       const days = form.getByLabel(terms, { exact: true });
-      await expect(credit).toHaveValue("0");
+      await expect(credit).toHaveValue("0.00");
       await expect(days).toHaveValue("0");
+      await credit.fill(ar ? "١٠٫" : "10.");
+      await expect(credit).toHaveValue("10.");
       await credit.fill(ar ? "١٠٫٢٥" : "10.25");
       await days.fill(ar ? "٣٦٦" : "366");
       await expect(days).toHaveAttribute("aria-invalid", "true");

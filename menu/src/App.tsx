@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronUp, MapPin, Moon, Plus, Search, ShoppingBag, Sun } from "lucide-react";
+import { ChevronUp, MapPin, Moon, Plus, Search, ShoppingBag, Sun, X } from "lucide-react";
 import { cents, lineLimit, serviceLabel, total, unitLabel, validLine, words, type Line, type Menu, type Product, type Service } from "./basket";
 import { slug, subscribeMenu, type MenuProblem } from "./menuRequest";
 import { localizedName, safeTableCode, setMenuDocumentMetadata, type MenuLocale } from "./menuUtils";
@@ -176,10 +176,14 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
           </div>
           {showTable && <p className="mode-line" id="menu-table">{ar ? "طاولة " : "Table "}<bdi dir="ltr">{table}</bdi></p>}
         </div>
-        <label className="search"><Search aria-hidden />
+        <div className="search"><Search aria-hidden />
           <input ref={searchInput} type="search" dir={term ? "auto" : undefined} value={term} onChange={event => search(event.target.value)}
             aria-label={ar ? "البحث في القائمة" : "Search the menu"} placeholder={ar ? "ابحث عن صنف" : "Find an item"} />
-        </label>
+          {term && <button type="button" aria-label={ar ? "مسح البحث" : "Clear search"} onClick={() => {
+            search("");
+            searchInput.current?.focus();
+          }}><X aria-hidden /></button>}
+        </div>
       </div>
       {orderNote && <p className="instruction">{orderNote}</p>}
       {filtered.length > 1 && <nav aria-label={ar ? "أقسام القائمة" : "Categories"}>
@@ -188,10 +192,6 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
       {!filtered.length && <div className="empty">
         <p role="status">{term ? ar ? "لم نجد صنفًا مطابقًا" : "No matching items"
           : ar ? "لا توجد أصناف متاحة حاليًا" : "There are no available items right now"}</p>
-        {term && <button className="quiet" type="button" onClick={() => {
-          search("");
-          searchInput.current?.focus();
-        }}>{ar ? "مسح البحث" : "Clear search"}</button>}
       </div>}
       {filtered.map(group => <section className="category" key={group.key} id={"group-" + group.key}>
         <h2>{localizedName(group, locale)} <small>{group.products.length}</small></h2>
@@ -206,11 +206,11 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
               {item.imageUrl && /^https:\/\//i.test(item.imageUrl) &&
                 <ProductThumbnail key={item.imageUrl} src={item.imageUrl} thumbnailUrl={item.thumbnailUrl} size={80} />}
               <span className="item-text">
-                <strong>{localizedName(item, locale)}</strong>
-                {description && <span className="description">{description}</span>}
+                <strong><bdi>{localizedName(item, locale)}</bdi></strong>
+                {description && <span className="description" dir="auto">{description}</span>}
                 <bdi className="price">{money(cents(item.price))}{unit && " / " + unit}</bdi>
               </span>
-              {isOpen && <span className="plus"><Plus /></span>}
+              {isOpen && <span className="plus" aria-hidden><Plus /></span>}
             </button>;
           })}
         </div>

@@ -4,12 +4,12 @@ import { useSearchParams } from "react-router-dom";
 import { BusinessDates } from "@/components/BusinessDates";
 import { isRangeValid, periodDates, type Period } from "@/utils/storeTime";
 import { CsvExport } from "@/components/CsvExport";
-import { EmptyState, PageContainer } from "@/components/PageHeader";
+import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { runtimeConfig } from "@/config/env";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
-import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
+import { formatDate, formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { Balances, ReportSummaryGrid } from "./components/ReportSummaryGrid";
 import { TradingStatement, Comparison } from "./components/TradingStatement";
@@ -42,20 +42,23 @@ export default function ReportsPage() {
       { label: t("file.controls"), download: () => api.reports.accountantCsv(from, to, true) });
   }
   return <PageContainer>
-    <div className="mb-5 flex min-w-0 flex-wrap items-center gap-3">
-      <h1 className="me-auto text-xl font-bold tracking-tight sm:text-2xl">{t("reports.title")}</h1>
-      <div className="flex max-w-full flex-wrap items-center gap-2">
-        <Button variant="ghost" size="icon" disabled={!valid || query.isFetching}
-          aria-label={t("figures.refresh")} onClick={() => { void query.refetch(); void client.invalidateQueries({ queryKey: ["session"] }); }}><RefreshCw /></Button>
-        <CsvExport choices={choices} disabled={!report || query.isFetching} />
-      </div>
-      <div className="min-w-0 max-w-full">
-        <BusinessDates period={preset} options={["today","week","month","custom"]} range={range}
-          onChange={value => update({ ...value }, { replace: true })}
-          onPeriod={period => update(period === "custom" ? { ...range } : { period }, { replace: true })} />
-      </div>
-    </div>
-    <div className="space-y-5">
+    <div className="page-grid">
+      <PageHeader title={t("reports.title")} divider={false}
+        subtitle={preset !== "custom" && <>
+          <bdi>{formatDate(from, locale)}</bdi>{to !== from && <> – <bdi>{formatDate(to, locale)}</bdi></>}
+        </>}
+        actions={<>
+          <div className="min-w-0 max-w-full">
+            <BusinessDates period={preset} options={["today", "week", "month", "custom"]} range={range}
+              onChange={value => update({ ...value }, { replace: true })}
+              onPeriod={period => update(period === "custom" ? { ...range } : { period }, { replace: true })} />
+          </div>
+          <Button variant="ghost" size="sm" disabled={!valid || query.isFetching}
+            onClick={() => { void query.refetch(); void client.invalidateQueries({ queryKey: ["session"] }); }}>
+            <RefreshCw aria-hidden />{t("figures.refresh")}
+          </Button>
+          <CsvExport choices={choices} disabled={!report || query.isFetching} />
+        </>} />
       {valid && !report && <QueryState query={query} />}
       {report && <>
         <div className="space-y-3">

@@ -29,7 +29,7 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
       email: customer?.email ?? "",
       address: customer?.address ?? "",
       note: customer?.note ?? "",
-      creditLimit: customer?.creditLimit == null ? "" : String(customer.creditLimit),
+      creditLimit: customer?.creditLimit == null ? "" : customer.creditLimit.toFixed(2),
       paymentTermsDays: String(customer?.paymentTermsDays ?? 0),
     });
   }, [customer, open]);

@@ -244,7 +244,10 @@ test("retry, search, service choice, night theme, remembered language and total 
   await page.getByRole("button", { name: "English" }).click();
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await expect(page.getByRole("button", { name: /Hummus/ })).toBeVisible();
-  await search.clear();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(page.getByRole("button", { name: /Cardamom coffee/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "Dark mode" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Delivery" }).click();

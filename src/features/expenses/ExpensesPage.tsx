@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Receipt, Undo2 } from "lucide-react";
+import { Plus, Receipt } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
+import { useBusinessDay } from "@/hooks/useBusinessDay";
+import { ExpenseTable } from "./components/ExpenseTable";
 import { AccountSummary } from "@/components/AccountSummary";
 import { AmountInput } from "@/components/AmountInput";
 import { PageContainer, PageHeader, EmptyState } from "@/components/PageHeader";
@@ -22,69 +24,44 @@ import { readMoney } from "@/utils/numbers";
 import { ApiError } from "@/services/http";
 
 export default function ExpensesPage() {
-  const { t, locale } = useI18n();
-  const { store } = useStore();
-  const zone = store?.settings?.localization.timezone;
+  const { t } = useI18n();
+  const { day, zone } = useBusinessDay();
   const money = useMoney();
   const [today, setToday] = useState(true);
   const [includeReversed, showReversed] = useState(false);
   const [editing, setEditing] = useState<Expense | "new">();
   const pendingExpense = api.expenses.pendingCreate();
-  const list = useQuery({ queryKey: ["expenses", { today, includeReversed }],
+  const list = useQuery({ queryKey: ["expenses", { day, today, includeReversed }],
     queryFn: () => api.expenses.list({ today, includeReversed }), staleTime: 0, refetchOnWindowFocus: true });
   const active = list.data?.filter(e => !e.reversedAt) ?? [];
   const total = (cashOnly = false) => active.reduce((sum, e) => sum + (cashOnly && e.paymentMethod !== "cash" ? 0 : Math.round(e.amount * 100)), 0) / 100;
 
   return (
     <PageContainer>
-      <PageHeader title={t("expenses.title")} actions={
-        <Button onClick={() => setEditing("new")}>
-          {!pendingExpense && <Plus />}{t(pendingExpense ? "expense.review" : "expenses.add")}
-        </Button>
-      } />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1 rounded-xl bg-muted p-1">
-          {[true, false].map(value => <Button key={String(value)} variant={today === value ? "outline" : "ghost"}
-            aria-pressed={today === value} onClick={() => setToday(value)}>{t(value ? "common.today" : "common.all")}</Button>)}
+      <div className="page-grid">
+        <PageHeader title={t("expenses.title")} actions={
+          <Button onClick={() => setEditing("new")}>
+            {!pendingExpense && <Plus />}{t(pendingExpense ? "expense.review" : "expenses.add")}
+          </Button>
+        } />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div role="group" aria-label={t("common.date")} className="grid max-w-full grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+            {[true, false].map(value => <Button key={String(value)} variant={today === value ? "outline" : "ghost"}
+              className="whitespace-normal px-3" aria-pressed={today === value} onClick={() => setToday(value)}>{t(value ? "common.today" : "history.all")}</Button>)}
+          </div>
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
+            <Switch checked={includeReversed} onCheckedChange={showReversed} />{t("expense.includeReversed")}
+          </label>
         </div>
-        <label className="flex min-h-11 items-center gap-3 text-sm">
-          <Switch checked={includeReversed} onCheckedChange={showReversed} />{t("expense.includeReversed")}
-        </label>
+        {list.isError || list.isPending ? <QueryState query={list} /> : !list.data.length ?
+          <EmptyState icon={<Receipt />} title={t(today ? "expense.emptyToday" : "expense.empty")} /> : <>
+            <AccountSummary items={[
+              { label: t("expense.total"), emphasis: true, value: money(total()) },
+              { label: t("ledger.expenseCash"), value: money(total(true)) },
+            ]} />
+            <ExpenseTable expenses={list.data} zone={zone} updating={list.isFetching} onReverse={setEditing} />
+          </>}
       </div>
-      {list.isError || list.isPending ? <QueryState query={list} /> : !list.data.length ?
-        <EmptyState icon={<Receipt />} title={t(today ? "expense.emptyToday" : "expense.empty")} /> : <>
-          <AccountSummary className="mb-5" items={[
-            { label: t("expense.total"), value: money(total()) },
-            { label: t("ledger.expenseCash"), value: money(total(true)) },
-          ]} />
-          <ul className="surface-panel divide-y">
-            {list.data.map(e => {
-              const reversible = !e.reversedAt && e.canReverse === true;
-              return (
-                <li key={e.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-4 [overflow-wrap:anywhere]">
-                  <div className="min-w-0 flex-1 basis-36">
-                    <h2 className="font-semibold"><bdi>{e.category}</bdi></h2>
-                    <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground">
-                      <span>{t(`expenses.method.${e.paymentMethod}`)}</span>
-                      <time dateTime={e.createdAt}><bdi>{formatDateTime(e.createdAt, locale, zone)}</bdi></time>
-                    </p>
-                    {(e.reference || e.note) && <p className="text-sm"><bdi>{e.reference}</bdi>{e.reference && e.note && " · "}<bdi>{e.note}</bdi></p>}
-                    {!e.reversedAt && e.canReverse === false && <span className="text-sm text-muted-foreground">{t("expense.periodClosed")}</span>}
-                    {e.reversedAt && <p className="text-sm font-medium">{t("ledger.reversed")} · <bdi>{e.reversalReason}</bdi></p>}
-                  </div>
-                  <div className="ms-auto flex max-w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 max-sm:has-[button]:grow">
-                    <bdi className={`num max-w-full text-lg font-bold ${e.reversedAt ? "text-muted-foreground line-through" : ""}`}>{money(e.amount)}</bdi>
-                    {reversible && <Button disabled={list.isFetching} variant="ghost" size="sm"
-                      className="ms-auto text-destructive hover:text-destructive"
-                      aria-label={t("expense.reverse") + " · " + e.category} onClick={() => setEditing(e)}>
-                      <Undo2 aria-hidden className="rtl:-scale-x-100" />{t("expense.reverse")}
-                    </Button>}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>}
       {editing && <ExpenseDialog original={editing === "new" ? undefined : editing}
         categories={[...new Set(active.map(e => e.category))].slice(0, 12)} onClose={() => setEditing(undefined)} />}
     </PageContainer>
@@ -155,7 +132,7 @@ function ExpenseDialog({ original, categories, onClose }: { original?: Expense; 
             </label>
             <PaymentMethodField methods={["cash", "card", "transfer", "other"]} value={method} onChange={setMethod} />
             {!save.locked && method === "cash" && (session.isError || session.isPending ? <QueryState query={session} /> : !session.data &&
-              <Link to="/cash-sessions" className="text-sm font-semibold text-primary underline">{t("expenses.requireSession")}</Link>)}
+              <Link to="/cash-sessions" className="flex min-h-11 items-center font-semibold text-primary underline">{t("expenses.requireSession")}</Link>)}
             <label className="space-y-1 text-sm font-medium">{t("ledger.reference")}{!required && " (" + t("common.optional") + ")"}
               <Input required={required} maxLength={120} value={reference} onChange={e => setReference(e.target.value)} />
             </label>

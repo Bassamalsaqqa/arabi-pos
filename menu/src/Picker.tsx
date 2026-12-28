@@ -38,7 +38,7 @@ export function Stepper({ ar, name, count, onChange, canIncrease = true }: {
   return <div className="stepper">
     <button type="button" disabled={count <= 1} onClick={() => onChange(count - 1)}
       aria-label={(ar ? "إنقاص الكمية" : "Decrease quantity") + suffix}><Minus /></button>
-    <output>{count}</output>
+    <output aria-label={(ar ? "الكمية" : "Quantity") + suffix}>{count}</output>
     <button type="button" disabled={!canIncrease || count >= quantityLimit} onClick={() => onChange(count + 1)}
       aria-label={(ar ? "زيادة الكمية" : "Increase quantity") + suffix}><Plus /></button>
   </div>;

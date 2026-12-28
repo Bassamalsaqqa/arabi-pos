@@ -92,7 +92,7 @@ function PaymentEntry({ customer, opening, onClose, onRecorded }: PaymentEvents 
 
   return (
     <Dialog open onOpenChange={next => !next && !post.isPending && onClose()}>
-      <DialogContent className="max-h-[94dvh] max-w-md overflow-y-auto">
+      <DialogContent className="max-h-[94dvh] max-w-md overflow-y-auto [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{opening ? t("ledger.openingHelp") : customer.name}</DialogDescription>
@@ -102,13 +102,13 @@ function PaymentEntry({ customer, opening, onClose, onRecorded }: PaymentEvents 
           <bdi className="num text-xl font-bold">{money(customer.totalDebt)}</bdi>
         </div>
         {!opening && devices.isError && <QueryState query={devices} />}
-        {wrongRegister && <Link to="/cash-sessions" className="font-semibold text-primary underline">{t("pos.checkRegister")}</Link>}
-        {tender.ready === false && <Link to="/cash-sessions" className="font-semibold text-primary underline">{t("tender.reconcile")}</Link>}
+        {wrongRegister && <Link to="/cash-sessions" className="flex min-h-11 items-center font-semibold text-primary underline">{t("pos.checkRegister")}</Link>}
+        {tender.ready === false && <Link to="/cash-sessions" className="flex min-h-11 items-center font-semibold text-primary underline">{t("tender.reconcile")}</Link>}
         <fieldset className="grid min-w-0 gap-4" disabled={locked || post.isPending || !tender.ready || wrongRegister}>
         {!opening && <PaymentMethodField methods={methods} value={method}
           onChange={m => { setMethod(m); setConfirmed(false); setReference(""); }} />}
         {cash && (session.isPending || session.isError ? <QueryState query={session} /> :
-          !session.data && <Link className="text-sm font-medium text-primary underline" to="/cash-sessions">{t("ledger.needDrawer")}</Link>)}
+          !session.data && <Link className="flex min-h-11 items-center font-medium text-primary underline" to="/cash-sessions">{t("ledger.needDrawer")}</Link>)}
         {opening && <label className="space-y-1 text-sm font-medium">{t("ledger.date")}
           <Input type="date" value={day} max={today} required onChange={event => setDay(event.target.value)} />
         </label>}
@@ -139,11 +139,11 @@ function PaymentEntry({ customer, opening, onClose, onRecorded }: PaymentEvents 
           {t("ledger.received")}
         </label>}
         {amount != null && (balance < 0 ? <p role="alert" className="text-destructive">{t("ledger.invalidBalance")}</p> :
-          <div className="flex flex-wrap justify-between gap-1 rounded-xl bg-muted p-3">
+          <div role="status" className="flex flex-wrap justify-between gap-1 border-t pt-3">
             {t(opening ? "debts.balance" : "ledger.remaining")}<bdi className="num font-bold">{money(balance)}</bdi>
           </div>)}
         {post.isError && <p role="alert" className="text-destructive">{explain(post.error)}</p>}
-        {locked && <Link to="/cash-sessions" className="font-semibold text-primary underline">{t("tender.link")}</Link>}
+        {locked && <Link to="/cash-sessions" className="flex min-h-11 items-center font-semibold text-primary underline">{t("tender.link")}</Link>}
         <DialogFooter className="sticky bottom-0 bg-card py-2">
           <Button variant="outline" disabled={post.isPending} onClick={onClose}>{t("common.cancel")}</Button>
           <Button size="lg" disabled={!valid || post.isPending} onClick={() => post.mutate()}>

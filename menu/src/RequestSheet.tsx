@@ -131,12 +131,12 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, langua
       <bdi dir="ltr">+{menu.whatsappNumber}</bdi>
       <textarea ref={requestText} aria-label={ar ? "نص الطلب" : "Request text"} readOnly rows={6} value={manual} onFocus={event => event.currentTarget.select()} />
     </label>}
-    <fieldset disabled={busy} className="lines">
+    <fieldset disabled={busy} className="lines" aria-label={ar ? "أصناف الطلب" : "Requested items"}>
       {lines.map(line => {
         const name = localizedName(line.product, locale);
         return <article key={line.id}>
           <div className="price-line">
-            <strong>{name} {unitLabel(line.product, locale)}</strong>
+            <strong><bdi>{name}</bdi> {unitLabel(line.product, locale)}</strong>
             <bdi>{line.issue === "price" && line.previous !== undefined && <del>{money(line.previous)}</del>} {money(amount(line))}</bdi>
           </div>
           {!!line.choices.length && <p>{line.choices.map(choice => localizedName(choice, locale)).join(ar ? "، " : ", ")}</p>}

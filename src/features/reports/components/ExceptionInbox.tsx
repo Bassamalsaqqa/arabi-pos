@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
+import { ReportRow } from "./ReportRow";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { receiptLink } from "@/features/orders/receiptLinks";
@@ -33,7 +32,7 @@ export function ExceptionInbox({ items, counts, zone }: SalesRangeReport["except
       {!!counts.total && <StatusPill tone={counts.high ? "warning" : "neutral"}>{counts.total}</StatusPill>}
     </div>
     {!items.length ? <p className="text-sm text-muted-foreground">{t("figures.noFlags")}</p> :
-      <ul className="divide-y rounded-2xl border bg-card px-4">
+      <ul className="surface-panel divide-y px-4 sm:px-5">
         {items.slice(0, limit).map(item => {
           const link = linkFor(item);
           const label = item.type === "negative_stock"
@@ -42,20 +41,13 @@ export function ExceptionInbox({ items, counts, zone }: SalesRangeReport["except
             + (item.unit === "piece" || item.unit === "box" ? " " + t(`products.unit.${item.unit}`) : "")
             : item.type === "high_discount" ? formatNumber(item.value, locale, { maximumFractionDigits: 2 }) + "%"
             : item.type === "integration_failure" ? null : money(item.value);
-          const contents = <>
-            <span className="min-w-0 space-y-1 break-words">
+          return <ReportRow key={item.id} to={link} value={value} direction={item.type === "negative_stock" ? "ltr" : "auto"}
+            label={<>
               <span className="block font-semibold">{t(`flags.${item.type}`)} {label && <>· <bdi>{label}</bdi></>}</span>
               <span className="block text-sm text-muted-foreground">
                 {[item.scope === "current" && t("figures.now"), item.occurredAt && formatDateTime(item.occurredAt, locale, zone)].filter(Boolean).join(" · ")}
               </span>
-            </span>
-            {!!value && <bdi dir={item.type === "negative_stock" ? "ltr" : "auto"} className="num ms-auto font-semibold">{value}</bdi>}
-            {link && <ChevronRight className="size-4 shrink-0 rtl:rotate-180" />}
-          </>;
-          return <li key={item.id}>
-            {link ? <Link className="flex items-center gap-2 py-3 hover:text-primary" to={link}>{contents}</Link>
-              : <div className="py-3">{contents}</div>}
-          </li>;
+            </>} />;
         })}
       </ul>}
     {items.length > limit && <Button variant="outline" className="w-full" onClick={() => setLimit(n => n + 20)}>{t("figures.showMore")}</Button>}
