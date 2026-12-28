@@ -1,3 +1,4 @@
+import { snapshotBasis } from "./costs.mock";
 import { allocateCards, refundPayments } from "./cardAllocation.mock";
 import { cardReturnCommands, checkCardReturn, reserveCardReturn } from "./cardReturns.mock";
 import type { TerminalReturn } from "@/types/cardReturns";
@@ -139,7 +140,8 @@ const sales = {
       if (price < 0) throw new Error("Review price");
       const lineTotal = extendedPrice(price / 100, it.quantity);
       return {
-        ...it, id: uid("oi"), sku: product.sku, barcode: product.barcode, unit: product.unit, stockTracked: product.trackStock, unitCostSnapshot: product?.cost ?? null, categoryIdSnapshot: product?.categoryId,
+        ...it, id: uid("oi"), sku: product.sku, barcode: product.barcode, unit: product.unit, stockTracked: product.trackStock,
+        unitCostSnapshot: product.cost ?? null, costBasis: snapshotBasis(product), categoryIdSnapshot: product.categoryId,
         categoryNameSnapshot: categories.find(c => c.storeId === getCurrentStoreId() && c.id === product?.categoryId)?.name,
         modifiers, lineTotal,
         lineDiscount: discountAmount(lineTotal, it.discount),
@@ -243,7 +245,8 @@ const reversals = cardReturnCommands({
       return {
         id: uid("oi"), productId: item.productId, name: item.name, nameAr: item.nameAr, unit: item.unit,
         sku: item.sku, barcode: item.barcode,
-        unitCostSnapshot: item.unitCostSnapshot, categoryIdSnapshot: item.categoryIdSnapshot, categoryNameSnapshot: item.categoryNameSnapshot,
+        unitCostSnapshot: item.unitCostSnapshot, costBasis: snapshotBasis(item),
+        categoryIdSnapshot: item.categoryIdSnapshot, categoryNameSnapshot: item.categoryNameSnapshot,
         unitPrice: item.unitPrice, modifiers: item.modifiers.map(m => ({ ...m })),
         quantity: -line.quantity, lineTotal: -line.amountCents / 100,
         refundOfOrderItemId: item.id, returnDisposition: line.disposition,

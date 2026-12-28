@@ -28,6 +28,18 @@ describe("demo catalog", () => {
     expect((await productsApi.movements(p.id))).toHaveLength(1);
   });
 
+  it("preserves a rounded purchase on import until the cost actually changes", async () => {
+    const product = await productsApi.create(data);
+    const basis = { amount: 11.99, quantity: 3 };
+    products.find(p => p.id === product.id)!.costBasis = basis;
+    for (const cost of [4, 5]) {
+      const rows = [{ sku: data.sku, name: data.name, category: category.name, price: data.price, cost }];
+      const preview = await productsApi.previewImport(rows, "update");
+      const result = await productsApi.applyImport(rows, "update", preview.previewId!);
+      expect(result.products[0].costBasis).toEqual(cost === 4 ? basis : undefined);
+    }
+  });
+
   it("rolls back a second invalid row and rejects code reuse, negative balances and stale edit stock", async () => {
     const p = await productsApi.create(data);
     const rows = [{ name: data.name, category: category.name, sku: data.sku, price: 4 },

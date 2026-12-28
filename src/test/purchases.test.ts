@@ -1,12 +1,19 @@
-import { beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { purchaseOrdersApi as purchases } from "@/services/api/purchaseOrders";
 import { supplierBillsApi as bills } from "@/services/api/supplierBills";
-import { products, purchaseOrders, stockMovements, supplierBills, supplierCredits, suppliers, STORE_ID } from "@/services/api/mockData";
+import { ordersApi } from "@/services/api/orders";
+import { productsApi } from "@/services/api/products";
+import { reportsApi } from "@/services/api/reports";
+import { expenses, orders, products, purchaseOrders, stockMovements, supplierBills, supplierCredits, suppliers, STORE_ID } from "@/services/api/mockData";
 
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
-  const base = { ...products[0], storeId: STORE_ID, active: true, trackStock: true, stockQty: 0, unit: "piece" as const, cost: 3 };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2025-12-15T10:00:00Z"));
+  const base = { ...products[0], storeId: STORE_ID, active: true, trackStock: true, stockQty: 0, unit: "piece" as const,
+    cost: 3, costBasis: undefined, price: 8, modifierGroupIds: [] };
   products.splice(0, products.length, { ...base, id: "a" }, { ...base, id: "b" });
-  supplierCredits.length = stockMovements.length = purchaseOrders.length = supplierBills.length = 0;
+  expenses.length = orders.length = supplierCredits.length = stockMovements.length = purchaseOrders.length = supplierBills.length = 0;
   suppliers.splice(0, suppliers.length, { id: "supplier", storeId: STORE_ID, name: "Supplier" });
 });
 async function sent() {
@@ -70,4 +77,89 @@ it("applies discounted returns to the original supplier without inventing cash",
   await bills.applyCredit(other.id, data);
   await expect(async () => bills.applyCredit(other.id, data)).rejects.toThrow();
   expect(await bills.totals()).toMatchObject({ paid: 0.5, credited: 0.83, availableCredit: 0.17, outstanding: 4.67 });
+});
+
+const till = { cashierId: "cashier", cashSessionId: "drawer" };
+const sell = (quantity: number) => ordersApi.create({ ...till, items: [
+  { productId: "a", name: "Coffee", quantity, unitPrice: 8, modifiers: [] },
+], payments: [{ method: "cash", amount: 8 * quantity }] });
+
+it("uses the discounted net across tickets and restocks at the original cost after repricing", async () => {
+  const order = await sent();
+  const itemId = order.items[0].id;
+  const received = await purchases.receive(order.id, { expectedRevision: order.revision,
+    items: [row(itemId, 3, 1)], discountAmount: 2 });
+  await productsApi.update("a", { name: "Coffee", cost: 0.33 });
+  await sell(1);
+  const sale = await sell(2);
+  const daily = await reportsApi.daily();
+  expect(daily.estimatedProfit).toBe(23);
+  expect(products[0]).toMatchObject({ stockQty: 0, cost: 0.33, costBasis: { amount: 1, quantity: 3 } });
+  expect((await productsApi.list({ till: true }))[0].costBasis).toBeUndefined();
+  await purchases.receive(order.id, { expectedRevision: received.revision, items: [row(itemId, 1, 7)] });
+  expect(products[0].costBasis).toBeUndefined();
+  const report = await reportsApi.range(daily.date, daily.date);
+  expect(report).toMatchObject({ summary: { grossMargin: 23 }, products: [{ margin: 23 }], categories: [{ margin: 23 }] });
+  expect((await reportsApi.rangeCsv(daily.date, daily.date)).content).toContain('"estimatedProfit","23.00"');
+  await ordersApi.refund({ ...till, originalOrderId: sale.id, refundMethod: "cash", mode: "refund", reasonCode: "changed_mind",
+    lines: [{ orderItemId: sale.items[0].id, quantity: 1, disposition: "restock" }] });
+  expect((await reportsApi.daily()).estimatedProfit).toBe(15.33);
+  expect(products[0]).toMatchObject({ stockQty: 2, cost: 7 });
+});
+
+it("keeps an undiscounted quote and divides discounted net by accepted weight", async () => {
+  products[0].unit = "kg";
+  const order = await sent();
+  for (const [revision, discountAmount, cost] of [[2, 0, 1.01], [3, 0.01, 0.96]]) {
+    await purchases.receive(order.id, { expectedRevision: revision, items: [row(order.items[0].id, 0.125, 1.01)], discountAmount });
+    expect(products[0].cost).toBe(cost);
+    expect(products[0].costBasis).toBeUndefined();
+  }
+});
+
+it("rounds mixed half-cent costs once and reverses the same margin on a later void day", async () => {
+  let order = await sent();
+  const sales = [];
+  for (const [count, price, discountAmount] of [[3, 0.01, 0.02], [6, 0.01, 0.05], [1, 0.50, 0]]) {
+    order = await purchases.receive(order.id, { expectedRevision: order.revision, items: [row(order.items[0].id, count, price)], discountAmount });
+    sales.push(await sell(1));
+  }
+  vi.setSystemTime(new Date("2025-12-16T10:00:00Z"));
+  for (const sale of sales) await ordersApi.voidCompleted({ orderId: sale.id, reason: "Mistake" });
+  const report = await reportsApi.range("2025-12-16", "2025-12-16");
+  expect(report.summary.grossMargin).toBe(-23.49);
+  expect(report.comparison.summary.grossMargin).toBe(23.49);
+});
+
+it("preserves legacy cents and clears the rounded basis on an explicit replacement", async () => {
+  await productsApi.update("a", { cost: 0.33 });
+  await productsApi.adjustStock("a", { delta: 3, reason: "restock" });
+  await sell(3);
+  const order = await sent();
+  await purchases.receive(order.id, { expectedRevision: order.revision, items: [row(order.items[0].id, 6, 0.01)], discountAmount: 0.05 });
+  expect((await reportsApi.daily()).estimatedProfit).toBe(23.01);
+  expect(products[0]).toMatchObject({ cost: 0, costBasis: { amount: 0.01, quantity: 6 } });
+  const replace = { productIds: ["a"], operation: "set_cost" as const, value: 0 };
+  const expectedValues = { a: { amountCents: 1, quantityUnits: 6000 } };
+  expect(() => productsApi.bulkUpdate({ ...replace, expectedValues: { a: 0 } })).toThrow("Review");
+  await productsApi.bulkUpdate({ ...replace, expectedValues });
+  expect(products[0].costBasis).toBeUndefined();
+});
+
+it.each([
+  { quantity: 3, quote: 1, discount: 2, amountCents: 100, percent: 100, expected: 0.67 },
+  { quantity: 6, quote: 0.01, discount: 0.05, amountCents: 1, percent: -100, expected: 0 },
+])("applies $percent% to the exact net before replacing it with a cent cost", async ({ quantity, quote, discount, amountCents, percent, expected }) => {
+  const order = await sent();
+  await purchases.receive(order.id, { expectedRevision: order.revision, items: [row(order.items[0].id, quantity, quote)], discountAmount: discount });
+  const edit = { productIds: ["a"], operation: "adjust_cost_percent" as const, value: percent };
+  const quantityUnits = quantity * 1000;
+  const expectedValues = { a: { amountCents, quantityUnits } };
+  expect(() => productsApi.bulkUpdate(edit)).toThrow("Review");
+  expect(() => productsApi.bulkUpdate({ ...edit, expectedValues: { a: { amountCents, quantityUnits: quantityUnits + 1 } } })).toThrow("Review");
+  await productsApi.bulkUpdate({ ...edit, expectedValues, value: 0 });
+  expect(products[0].costBasis).toBeDefined();
+  await productsApi.bulkUpdate({ ...edit, expectedValues });
+  expect(products[0].cost).toBe(expected);
+  expect(products[0].costBasis).toBeUndefined();
 });

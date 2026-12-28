@@ -1,3 +1,4 @@
+import { lineCost, margin } from "./costs.mock";
 import type { CurrentBalances, DailySalesSummary, Order, PaymentMethod, ReportEntry, ReportEntryType, PageResult, ReportException, ReportSummary, SalesRangeReport } from "@/types";
 import { cents } from "@/features/pos/utils/cart";
 import { addDays } from "@/utils/storeTime";
@@ -75,12 +76,9 @@ function period(from: string, to: string) {
   const expenseAmount = sum(expensesPosted.map(e => e.amount));
   const lines = entries.flatMap(({ o, sign }) => o.items.map(item => {
     const units = sign * Math.round(item.quantity * 1000);
-    const cost = item.unitCostSnapshot == null ? null : o.refundOfOrderId && item.returnDisposition !== "restock"
-      ? 0 : cents(item.unitCostSnapshot) * units;
+    const cost = lineCost(item, o.refundOfOrderId && item.returnDisposition !== "restock" ? 0 : units);
     return { item, units, cost, amount: sign * (cents(item.lineTotal) - cents(item.discountShare ?? 0)) };
   }));
-  const margin = (rows: typeof lines) => rows.some(r => r.cost === null) ? null :
-    (rows.reduce((total, r) => total + r.amount, 0) - Math.round(rows.reduce((n, r) => n + (r.cost ?? 0), 0) / 1000)) / 100;
   const grossMargin = margin(lines);
   const summary: ReportSummary = {
     grossSales, netSales: sum(entries.map(({ o, sign }) => o.total * sign)), orderCount: sales.length,

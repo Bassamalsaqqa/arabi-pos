@@ -1,5 +1,5 @@
 import type { PurchaseBillInput, PurchaseOrder, PurchaseOrderDraftInput, PurchaseOrderStatus, PurchaseReceiptInput, PurchaseReceiptItem, SupplierBill, SupplierReturnInput } from "@/types";
-import { prorate } from "@/features/pos/utils/refundPreview";
+import { receiptCost } from "./costs.mock";
 import { fitsUnit, readMoney } from "@/utils/numbers";
 import { lineAmount, minor, outstanding, qtyUnits, receiptAmounts, returnCents } from "@/utils/purchases";
 import { products, purchaseOrders, supplierBills, suppliers } from "./mockData";
@@ -96,9 +96,7 @@ function receive(id: string, data: PurchaseReceiptInput) {
   recordStock(items.flatMap((row, index) => row.acceptedQuantity ? [{ product: staged[index], delta: row.acceptedQuantity,
     reason: "purchase_receipt" as const, note: order.orderNumber }] : []), "purchase_receipt", receiptId);
   items.forEach((row, index) => {
-    const net = minor(row.netAmount);
-    if (row.acceptedQuantity) staged[index].cost = row.discountAmount ?
-      prorate(minor(row.unitCost), net, net + minor(row.discountAmount)) / 100 : row.unitCost;
+    if (row.acceptedQuantity) Object.assign(staged[index], receiptCost(row));
   });
   if (bill) supplierBills.unshift(bill);
   order.receipts.push({ id: receiptId, receivedAt: now(), supplierInvoiceNumber: data.supplierInvoiceNumber, note: data.note,

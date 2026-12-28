@@ -1,10 +1,10 @@
+import { adjustedPrice, editProduct, matchesBasis } from "./costs.mock";
 import type { Product, StockMovement, StockMovementReason } from "@/types";
 import { matchesCode, previewCatalog, applyCatalog } from "./catalogImport.mock";
 import { recordStock, stockBalance } from "./stock.mock";
 import { fitsUnit, readMoney } from "@/utils/numbers";
-import { prorate } from "@/features/pos/utils/refundPreview";
 import { categories, products, stockMovements } from "./mockData";
-import { getCurrentStoreId, ok, uid } from "./_utils";
+import { getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
 
 export interface ProductListParams {
   till?: boolean;
@@ -77,6 +77,11 @@ function validateProduct(data: Partial<Product>, original?: Product) {
   if ((data.price != null && readMoney(String(data.price)) === null) || (data.cost != null && readMoney(String(data.cost)) === null)) throw new Error("Check amounts");
 }
 
+function productView(till = false) {
+  const hideCost = till || getCurrentUser()?.role === "cashier";
+  return ({ cost, costBasis, ...product }: Product): Product => hideCost ? product : { ...product, cost, costBasis };
+}
+
 export const productsApi = {
   list: (params?: ProductListParams) => {
     let arr = products.filter((p) => p.storeId === getCurrentStoreId());
@@ -93,18 +98,18 @@ export const productsApi = {
     else if (params?.active === "inactive") arr = arr.filter((p) => !p.active);
     else if (params?.includeInactive === false) arr = arr.filter((p) => p.active);
     if (params?.lowStock) arr = arr.filter(isLow);
-    return ok(arr.map((p) => ({ ...p })));
+    return ok(arr.map(productView(params?.till)));
   },
-  matches: (code: string) => ok(products.filter(p => p.active && p.storeId === getCurrentStoreId() && matchesCode(p, code)).map(p => ({ ...p }))),
+  matches: (code: string) => ok(products.filter(p => p.active && p.storeId === getCurrentStoreId() && matchesCode(p, code)).map(productView())),
   findByCode: (code: string) => {
     const matches = products.filter(p => p.active && p.storeId === getCurrentStoreId() && matchesCode(p, code));
     if (matches.length > 1) throw new Error("Ambiguous product");
-    return ok<Product | null>(matches[0] ? { ...matches[0] } : null);
+    return ok<Product | null>(matches[0] ? productView()(matches[0]) : null);
   },
   create: (data: Omit<Product, "id" | "storeId">) => {
     validateProduct(data);
     const storeId = getCurrentStoreId();
-    const p: Product = { ...data, id: uid("p"), storeId, stockQty: 0 };
+    const p: Product = { ...data, costBasis: undefined, id: uid("p"), storeId, stockQty: 0 };
     if ((data.stockQty ?? 0) < 0 || (data.stockQty && (!fitsUnit(data.stockQty, data.unit) || !data.active || !data.trackStock))) throw new Error("Check stock");
     if (!p.categoryId) {
       let general = categories.find(c => c.storeId === storeId && c.active && c.name === "General");
@@ -128,7 +133,7 @@ export const productsApi = {
   update: (id: string, patch: Partial<Product>) => {
     const p = item(id);
     validateProduct(patch, p);
-    Object.assign(p, { ...patch, storeId: p.storeId, id: p.id });
+    Object.assign(p, editProduct(p, { ...patch, storeId: p.storeId, id: p.id }));
     return ok({ ...p });
   },
   archive: (id: string) => {
@@ -160,7 +165,7 @@ export const productsApi = {
     const start = before ? arr.findIndex(row => row.id === before) + 1 : 0;
     return ok(arr.slice(start, start + 50).map((m) => ({ ...m })));
   },
-  lowStock: () => ok(products.filter((p) => p.storeId === getCurrentStoreId() && p.active && isLow(p)).map((p) => ({ ...p }))),
+  lowStock: () => ok(products.filter((p) => p.storeId === getCurrentStoreId() && p.active && isLow(p)).map(productView())),
   previewImport: async (rows: CatalogImportRow[], policy: ImportPolicy) => ok(previewCatalog(rows, policy)),
   applyImport: async (rows: CatalogImportRow[], policy: ImportPolicy, previewId: string) => ok(applyCatalog(rows, policy, previewId)),
   bulkUpdate: (input: ProductBulkUpdate) => {
@@ -168,7 +173,10 @@ export const productsApi = {
     const staged = input.productIds.map(id => {
       const p = item(id);
       if (!p.active) throw new Error("Inactive product");
-      if (input.expectedValues) {
+      const costEdit = input.operation === "set_cost" || input.operation === "adjust_cost_percent";
+      if (costEdit && p.costBasis) {
+        if (!matchesBasis(p.costBasis, input.expectedValues?.[id])) throw new Error("Review the latest product values");
+      } else if (input.expectedValues) {
         const current = input.operation.includes("price") ? p.price : p.cost;
         const expected = input.operation === "set_sold_out" ? !!p.soldOut : current == null ? null : Math.round(current * 100);
         if (input.expectedValues[id] !== expected) throw new Error("Review the latest product values");
@@ -178,9 +186,9 @@ export const productsApi = {
       const key = input.operation.includes("price") ? "price" : "cost";
       const amount = readMoney(String(input.value), percent);
       if (amount == null || (percent && (amount < -100 || amount > 10000 || p[key] == null))) throw new Error("Check value");
-      const price = percent ? prorate(Math.round(p[key]! * 100), 10000 + Math.round(amount * 100), 10000) / 100 : amount;
+      const price = percent ? adjustedPrice(p, key, amount) : amount;
       if (price > 9999999999.99) throw new Error("Check value");
-      return { ...p, [key]: price };
+      return editProduct(p, { [key]: price }, costEdit && (!percent || amount !== 0));
     });
     staged.forEach(p => Object.assign(item(p.id), p));
     return ok(staged);

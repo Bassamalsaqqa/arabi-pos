@@ -1,3 +1,4 @@
+import { editProduct } from "./costs.mock";
 import type { Product, ProductType, ProductUnit } from "@/types";
 import { fitsUnit, readMoney, readQuantity, toWesternDigits } from "@/utils/numbers";
 import type { CatalogImportPreview, CatalogImportRow, ImportPolicy } from "./products";
@@ -89,7 +90,7 @@ export function applyCatalog(rows: CatalogImportRow[], policy: ImportPolicy, pre
   const staged = preview.rows.map(({ data, productId }) => {
     const { openingQty = 0, ...fields } = data;
     const existing = products.find(p => p.id === productId && p.storeId === getCurrentStoreId());
-    const product: Product = existing ? { ...existing, ...fields } : {
+    const product: Product = existing ? editProduct(existing, fields) : {
       id: uid("p"), storeId: getCurrentStoreId(), active: true, categoryId: fields.categoryId!, name: fields.name!,
       price: fields.price!, stockQty: 0, modifierGroupIds: [], unit: "piece", ...fields,
     };
