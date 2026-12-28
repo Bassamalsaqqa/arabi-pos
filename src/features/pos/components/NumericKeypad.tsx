@@ -130,8 +130,8 @@ function KeypadKey({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "h-[clamp(44px,14dvh,3.5rem)] touch-manipulation rounded-xl border text-2xl font-bold flex items-center justify-center transition-all",
-        "active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+        "h-[clamp(44px,14dvh,3.5rem)] touch-manipulation rounded-xl border text-2xl font-bold flex items-center justify-center transition-colors",
+        "active:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
         "disabled:opacity-40 disabled:cursor-not-allowed",
         variant === "secondary"
           ? "bg-muted text-foreground hover:bg-muted/80"

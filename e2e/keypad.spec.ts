@@ -246,7 +246,8 @@ test.describe("touch tender", () => {
         await expect(page.locator(".till-workspace")).toHaveAttribute("data-separate", String(separate));
         if (separate) await tap(page, pay);
         else if (await ticket.isVisible()) await tap(page, ticket);
-        await tap(page, page.getByRole("button", { name: ar ? "فتح لوحة الأرقام" : "Open numeric keypad" }));
+        const open = page.getByRole("button", { name: ar ? "فتح لوحة الأرقام" : "Open numeric keypad" });
+        await tap(page, open);
 
         const dialog = page.getByRole("dialog", { name: ar ? "لوحة الأرقام" : "Numeric keypad" });
         const key = (name: string) => dialog.getByRole("button", { name, exact: true });
@@ -266,6 +267,32 @@ test.describe("touch tender", () => {
         await expect(dialog.getByRole("alert")).toContainText(ar ? "منزلتين" : "2 decimals");
         await checkKeys(dialog);
         expect(await key("0").boundingBox()).toEqual(zero);
+        if (width === 800 || width === 568) {
+          // Check the last zero through a focus change and a held press, including
+          // the pressed state that a quick tap can miss between rendered frames.
+          const digit = key("0");
+          await digit.focus();
+          await page.keyboard.press("Tab");
+          await expect(key(ar ? "حذف" : "Backspace")).toBeFocused();
+          const refreshed = page.waitForResponse("**/api/v1/auth/me");
+          await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+          expect((await refreshed).ok()).toBeTruthy();
+          await expect(output).toHaveText("10.00");
+          await page.keyboard.press("Enter");
+          await expect(output).toHaveText("10.0");
+          await page.keyboard.press("Shift+Tab");
+          await expect(digit).toBeFocused();
+          await page.keyboard.down("Space");
+          try {
+            await digit.evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished)); });
+            expect(await digit.boundingBox()).toEqual(zero);
+          } finally {
+            await page.keyboard.up("Space");
+          }
+          await expect(output).toHaveText("10.00");
+          await tap(page, key("9"));
+          await expect(dialog.getByRole("alert")).toContainText(ar ? "منزلتين" : "2 decimals");
+        }
         if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
           path: process.env.POS_EVIDENCE_DIR + `/keypad-${browserName}-${locale}-${width}${reduced ? "-reduced" : ""}.png`,
         });
@@ -295,6 +322,7 @@ test.describe("touch tender", () => {
         const firstFrame = await probe.evaluate(p => p.firstFrame);
         await probe.dispose();
         expect({ firstFrame, immediate }).toEqual({ firstFrame: true, immediate: true });
+        if (width === 800 || width === 568) await expect(open).toBeFocused();
         await expect(page.locator("#cash-received")).toHaveValue("10.00");
         const change = page.getByTestId("change-due");
         await expect(change).toContainText("7.00");
