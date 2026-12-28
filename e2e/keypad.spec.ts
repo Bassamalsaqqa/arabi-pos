@@ -132,6 +132,8 @@ test.describe("touch tender", () => {
         });
         // No locator scrolling or swipe should be needed to discover the decision.
         await expect(none).toBeInViewport({ ratio: 1 });
+        const warning = ar ? "لا تدفع أي مبلغ" : "Don’t pay out any cash";
+        await expect(page.locator(".till-payment [role=status]").filter({ hasText: warning })).toBeInViewport({ ratio: 1 });
         expect(await none.evaluate(button => {
           const box = button.getBoundingClientRect();
           return box.height >= 44 && box.width >= 44 &&
@@ -141,6 +143,8 @@ test.describe("touch tender", () => {
         await tap(page, none);
         const dialog = page.getByRole("alertdialog");
         await expect(dialog).toContainText(due);
+        await expect(dialog).toContainText(warning);
+        await expect(dialog).toContainText(ar ? "رح ينمسح المبلغ السابق" : "This clears the previous entry");
         await expect(dialog.locator("bdi")).toContainText(["3.00", "10.00"]);
         const cancel = dialog.getByRole("button", { name: ar ? "إلغاء" : "Cancel" });
         await expect(cancel).toBeFocused();

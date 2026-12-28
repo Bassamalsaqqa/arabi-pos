@@ -28,7 +28,7 @@ export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, st
   // A partial amount must never be published as a handback while the cashier types.
   const [amount, setAmount] = useState("");
   const value = readMoney(amount);
-  const check = ar ? "تأكّد من النقد مع الزبون. لا تدفع أي مبلغ." : "Check the cash with the customer. Don’t pay out any cash.";
+  const check = ar ? "تأكّد من النقد مع الزبون. لا تدفع أي مبلغ." : "Check cash with the customer. Don’t pay out any cash.";
   const correct = ar ? "صحّح المبلغ" : "Correct amount";
   const retry = failedAmount !== undefined;
   const clearing = retry ? failedAmount === "" : decision === "clear";
@@ -46,7 +46,7 @@ export function CashCorrection({ legacy, inlineEntry, previous, remainingDue, st
         trigger.current = event.currentTarget;
         setDecision("edit");
       }}>{correct}</Button>}
-      <p role="status" className="col-span-full font-medium">{check}</p>
+      <p role="status" className="col-span-full font-medium leading-snug">{check}</p>
       {inlineEntry && <p>{ar ? "أدخل المبلغ الصحيح فوق." : "Enter the correct amount above."}</p>}
     </div>}
     <AlertDialog open={legacy || !!decision || retry} onOpenChange={open => {
