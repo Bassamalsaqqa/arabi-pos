@@ -43,7 +43,7 @@ final class SalesTotals
             'priorVoidCount' => (int) $row->prior_void_count, 'priorVoidAmount' => Money::decimal($voids),
             'grossSales' => Money::decimal($sales), 'returns' => Money::decimal($returned),
             'totalSales' => Money::decimal($net), 'discounts' => round((float) $row->discounts, 2),
-            'averageSale' => $count ? Money::decimal((int) round($sales / $count)) : 0,
+            'averageSale' => Money::decimal($count ? (int) round($sales / $count) : 0),
             'cashSales' => $amount('cash'), 'cardSales' => $amount('card'),
             'debtSales' => $amount('debt'), 'storeCreditSales' => $amount('store_credit'),
             'cashReceived' => $amount('cash', 'applied'), 'cashReturned' => $amount('cash', 'returned'),

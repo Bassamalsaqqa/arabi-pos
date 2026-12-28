@@ -88,6 +88,17 @@ class ReportApiTest extends TestCase
         $this->assertStringContainsString('exceptions', $rangeCsv['content']);
     }
 
+    public function test_empty_period_exports_keep_average_order_value_in_money_format(): void
+    {
+        [$token] = $this->fixture();
+        $daily = $this->withToken($token)->getJson('/api/v1/reports/daily.csv')->assertOk()->json('data.content');
+        $range = $this->getJson('/api/v1/reports/range.csv')->assertOk()->json('data.content');
+
+        $this->assertStringContainsString("\r\naverageOrderValue,0.00\r\n", $daily);
+        $this->assertStringContainsString("\r\naverageOrderValue,0.00,0.00,\r\n", $range);
+        $this->assertStringContainsString("\r\norderCount,0,0,\r\n", $range);
+    }
+
     public function test_reports_keep_money_but_only_total_comparable_quantities(): void
     {
         [$token, $piece] = $this->fixture();
