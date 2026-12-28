@@ -79,7 +79,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   const changeDue = cashChangeDue(remainingDue, cashReceived);
   const paidCash = cashReceived > 0;
   // A legacy handback still locks edits even when its amount is unusable.
-  const locked = payments.length > 0 || (!paidCash && !!cashText && initial.paidVersion === draft.commandId);
+  const locked = payments.length > 0 || (!paidCash && initial.paidVersion === draft.commandId);
   const sessionChanged = !!sessionId && !!draft.cashSessionId && draft.cashSessionId !== sessionId;
   const snapshot: PosCartSnapshot = { ...draft, customerId, paymentMethod: "cash", cashReceived, changeDue };
   const policy = { enabled, ...accountLimits(customer.data) };
@@ -88,7 +88,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     ? "customer" : accountIssue(payments, customerId, policy);
   const accountBlocked = checkingAccount || !!issue;
   const canComplete = draft.pendingRemoval === undefined && !stale && !sessionChanged && !storageFailed && !accountBlocked
-    && canCompleteCart(snapshot, !!sessionId, policy);
+    && (!cashText || remainingDue > 0) && canCompleteCart(snapshot, !!sessionId, policy);
 
   useLayoutEffect(() => {
     const changed = (event: StorageEvent) => {

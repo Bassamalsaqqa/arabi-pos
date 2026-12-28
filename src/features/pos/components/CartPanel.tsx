@@ -65,8 +65,9 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const checkEntry = cashAction === "check";
   const returnTitle = useRef<HTMLHeadingElement>(null);
   const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
+  const takeCash = takePayment && cart.remainingDue > 0;
   const setCash = (value: string | number) => {
-    if (takePayment && cashReturn.canProceed()) cart.setCashReceived(value);
+    if (takeCash && cashReturn.canProceed()) cart.setCashReceived(value);
   };
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
@@ -186,23 +187,23 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
               <span>{t("pos.saleDue")}{discount > 0 && <small className="ms-1 text-muted-foreground">{t("common.discount")} <bdi>{money(discount)}</bdi></small>}</span>
               <bdi className="num">{money(cart.remainingDue)}</bdi>
             </div>
-            <div className={validCash && !outstanding ? "text-primary" : "text-muted-foreground"}>
+            {(outstanding > 0 || cart.paidCash) && <div className={validCash && !outstanding ? "text-primary" : "text-muted-foreground"}>
               <span>{t(outstanding > 0 ? "pos.stillDue" : "pos.changeBack")}</span>
               <bdi className="num" data-testid="change-due">{cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}</bdi>
-            </div>
+            </div>}
           </>}
         </div>
         {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
-        {(hasCash || cart.cashText) && cart.remainingDue > 0 && <>
+        {((hasCash && cart.remainingDue > 0) || !!cart.cashText) && <>
           <div className="till-cash">
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
               <Banknote className="size-5" />{t("pos.cashTender")}
             </label>
             <AmountInput id="cash-received" className="h-12 text-xl font-semibold" value={cart.cashText} placeholder="0.00"
-              disabled={!takePayment} onValueChange={setCash} onFocus={event => event.target.select()}
+              disabled={!takeCash} onValueChange={setCash} onFocus={event => event.target.select()}
               onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
-            <NumericKeypad disabled={!takePayment} value={cart.cashText} onChange={setCash} triggerClassName="size-11" />
+            <NumericKeypad disabled={!takeCash} value={cart.cashText} onChange={setCash} triggerClassName="size-11" />
           </div>
           {cashAction === "return" &&
             <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
@@ -210,9 +211,9 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => {
               if (cashReturn.canProceed()) cart.setCashReceived("");
             }}>{locale === "ar" ? "امسح الرقم" : "Clear entry"}</Button>
-          : !disabledMethod && <div className="till-notes">
+          : !disabledMethod && cart.remainingDue > 0 && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
-              <button key={amount} type="button" className="cash-chip" disabled={!takePayment}
+              <button key={amount} type="button" className="cash-chip" disabled={!takeCash}
                 aria-pressed={cart.cashReceived === amount} onClick={() => setCash(amount)}>
                 {index === 0 ? (locale === "ar" ? "بالضبط" : "Exact amount") : <bdi className="num">{money(amount)}</bdi>}
               </button>)}

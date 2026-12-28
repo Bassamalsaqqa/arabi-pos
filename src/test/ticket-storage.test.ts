@@ -134,20 +134,34 @@ describe("register checkout journal", () => {
     expect(unresolvedCount("store")).toBe(1);
   });
 
-  it("keeps a legacy zero return protected on the assigned register without counting it as cash", () => {
+  it.each(["0.00", ""])("protects legacy return %j across register assignment without counting it as cash", cashText => {
     const from = ticketScope("store", "cashier");
-    const entry = { ...draft, cashText: "0.00" };
+    const entry = { ...draft, cashText };
     localStorage.setItem(acceptedKey(from), JSON.stringify(entry));
     const key = cashReturnKey(from, entry.commandId);
     const marker = JSON.stringify([deviceId(), entry.cashText]);
     localStorage.setItem(key, marker);
     prepareAssignment("store", "cashier", "one", entry.commandId);
+    sessionStorage.clear(); // Another tab finishes the confirmed assignment.
     finishAssignment("store", "cashier", "one");
     expect(loadDraft(from)).toBeNull();
+    expect(loadDraft(scope)).toMatchObject({ commandId: entry.commandId, cashText });
     expect(localStorage.getItem(acceptedKey(scope))).not.toBeNull();
     expect(localStorage.getItem(key)).toBe(marker);
     expect(deviceTickets("store")[0].tenders()).toEqual([]);
     expect(unsettledTicket(scope)).toBe(true);
+  });
+
+  it("does not let a stale tab demote an unresolved return by naming its previous command", () => {
+    const saved = JSON.stringify({ ...draft, cashText: "" });
+    const key = cashReturnKey(ticketScope("store", "cashier"), draft.commandId);
+    const marker = JSON.stringify([deviceId(), ""]);
+    localStorage.setItem(acceptedKey(scope), saved);
+    localStorage.setItem(key, marker);
+    saveDraft(scope, { ...draft, cashText: "", commandId: "stale", previousCommandId: draft.commandId });
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+    expect(localStorage.getItem(key)).toBe(marker);
+    expect(unresolvedCount("store")).toBe(1);
   });
 
   it("keeps a tab's invalid cash separate from a peer's counted cash", () => {

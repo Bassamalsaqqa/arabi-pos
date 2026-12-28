@@ -61,8 +61,7 @@ export function hasTender(draft: TicketDraft) {
 
 export function needsTenderJournal(scope: string, draft: TicketDraft) {
   if (hasTender(draft)) return true;
-  if (!draft.cashText) return false;
-  // Older tills could offer a return for invalid input. Keep its journal protected
+  // Older tills could offer a return even for blank or invalid input. Keep its journal protected
   // across register changes until the cashier explicitly checks the cash.
   const cashierScope = scope.slice(0, scope.lastIndexOf(".") + 1) + "counter";
   return localStorage.getItem(cashReturnKey(cashierScope, draft.commandId)) !== null;
@@ -190,7 +189,10 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
     return draft.commandId;
   } else {
     sessionStorage.setItem(draftKey(scope), raw);
-    if (owns) localStorage.removeItem(acceptedKey(scope));
+    // A stale tab can name a previous command without having restored its journal.
+    if (owns && (draft.commandId === accepted.commandId || previousAccepted === accepted.commandId)) {
+      localStorage.removeItem(acceptedKey(scope));
+    }
   }
 }
 

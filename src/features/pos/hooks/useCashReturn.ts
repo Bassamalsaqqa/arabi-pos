@@ -22,10 +22,10 @@ export function useCashReturn(cashierScope: string, cart: PosCart, waiting: bool
   const { commandId, scope, cashText, paidCash, enabled } = cart;
   const disabledMethod = cart.payments.find(p => !enabled.includes(p.method))?.method ??
     (cashText && !enabled.includes("cash") ? "cash" : undefined);
-  const required = paidCash && !waiting && (needsReturn || !!disabledMethod);
+  const needsCorrection = needsReturn || !!disabledMethod || cart.remainingDue === 0;
+  const required = paidCash && !waiting && needsCorrection;
   const key = cashReturnKey(cashierScope, commandId);
   const read = () => {
-    if (!cashText) return "clear";
     try {
       const saved = localStorage.getItem(key);
       if (saved === null) return "clear";
@@ -75,7 +75,7 @@ export function useCashReturn(cashierScope: string, cart: PosCart, waiting: bool
   };
 
   const pending = status === "pending";
-  const canClearEntry = !!cashText && !paidCash && !waiting && !failed && !pending && (needsReturn || !!disabledMethod);
+  const canClearEntry = !!cashText && !paidCash && !waiting && !failed && !pending && needsCorrection;
   const action = !paidCash && !pending && !failed ? "normal"
     : cart.stale || cart.otherPayment ? "wait"
     : pending && !paidCash ? "check"

@@ -117,6 +117,32 @@ it.each([["en", "0", "0"], ["ar", "٠٫٠٠", "0.00"], ["en", ".", "."], ["ar", 
   },
 );
 
+it.each([["en", "0.00"], ["ar", "١٠٫٠٠١"]] as const)(
+  "clears %s entry %s after a 100% discount without offering change", async (locale, entry) => {
+    const labels = dictionaries[locale];
+    const ar = locale === "ar";
+    vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+    const { container } = openTill(locale);
+    fireEvent.click((await screen.findByText(ar ? "صنف 0" : "Item 0")).closest("button")!);
+    fireEvent.change(screen.getByLabelText(labels["pos.cashTender"]), { target: { value: entry } });
+    fireEvent.click(within(container.querySelector<HTMLElement>("header.till-head")!).getByText(labels["pos.discount"]));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.keyDown(dialog.getByLabelText(ar ? "نوع الخصم" : "Discount type"), { key: ar ? "ن" : "p" });
+    fireEvent.change(dialog.getByLabelText(ar ? "القيمة" : "Value"), { target: { value: "100" } });
+    fireEvent.click(dialog.getByText(ar ? "تطبيق الخصم" : "Apply discount"));
+    expect(loadDraft(scope)?.orderDiscount).toMatchObject({ type: "percentage", value: 100 });
+    expectNoCashReturn(locale);
+    expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+    expect(screen.getByLabelText(labels["pos.cashTender"])).toBeDisabled();
+    const clear = ar ? "امسح الرقم" : "Clear entry";
+    fireEvent.click(screen.getByRole("button", { name: clear }));
+    expect(loadDraft(scope)).toMatchObject({ cashText: "", orderDiscount: { value: 100 } });
+    expect(screen.queryByText(clear)).toBeNull();
+    expectNoCashReturn(locale);
+    expect(unsettledTicket(scope)).toBe(false);
+  },
+);
+
 it("protects the first positive cent after a zero prefix and restores it on a new tab", async () => {
   const labels = dictionaries.ar;
   vi.spyOn(api.products, "list").mockResolvedValueOnce([products[0]]).mockResolvedValue([{ ...products[0], stockQty: 0 }]);
@@ -152,26 +178,69 @@ it("keeps a recorded split when clearing unusable cash during a correction", asy
   expect(screen.getByText(dictionaries.en["pos.otherMethods"]).closest("button")).toBeEnabled();
 });
 
-it("requires an explicit check for an older invalid cash return before clearing the entry", async () => {
+it("clears only the stray entry when recorded payments cover the balance", async () => {
   restoreCash();
-  const saved = JSON.stringify({ ...loadDraft(scope), cashText: "0.00" });
+  const payments = [2, 5].map(amount => ({ method: "cash" as const, amount, tenderedAmount: amount, changeAmount: 0 }));
+  saveDraft(scope, { ...loadDraft(scope)!, payments, cashText: "10.001" });
+  const { container } = openTill("ar");
+  const clear = await screen.findByText("امسح الرقم");
+  expectNoCashReturn("ar");
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  fireEvent.click(clear);
+  expect(readDraft(localStorage.getItem(acceptedKey(scope)))).toMatchObject({ cashText: "", payments });
+  expect(container.querySelector(".pos-action-primary")).toBeEnabled();
+  expect(screen.getByText(dictionaries.ar["pos.clearCart"]).closest("button")).toBeDisabled();
+  expectNoCashReturn("ar");
+});
+
+it.each([["en", "0.00"], ["en", ""], ["ar", ""]] as const)("checks a legacy %s cash return for %j before clearing the entry", async (locale, cashText) => {
+  restoreCash();
+  const saved = JSON.stringify({ ...loadDraft(scope), cashText });
   localStorage.setItem(acceptedKey(scope), saved);
   const key = cashReturnKey(scope, "sale");
-  localStorage.setItem(key, JSON.stringify([deviceId(), "0.00"]));
-  const { container } = openTill("en");
+  const marker = JSON.stringify([deviceId(), cashText]);
+  localStorage.setItem(key, marker);
+  openTill(locale);
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+  cleanup();
+  sessionStorage.clear();
+  const { container } = openTill(locale);
   const dialog = await screen.findByRole("alertdialog");
-  expect(dialog).not.toHaveTextContent(/return/i);
-  expect(dialog).toHaveTextContent("Check the cash");
+  expect(dialog).not.toHaveTextContent(/return|أعدت/i);
+  expect(dialog).toHaveTextContent(locale === "ar" ? "تأكّد من النقد" : "Check the cash");
+  expect(dialog).toHaveTextContent(locale === "ar" ? "لا تدفع أي مبلغ" : "Don’t pay out any cash");
   fireEvent.keyDown(dialog, { key: "Escape" });
   fireEvent.keyDown(window, { key: "F8" });
   expect(dialog).toBeVisible();
   expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
   expect(container.querySelector(".pos-action-primary")).toBeDisabled();
-  fireEvent.click(within(dialog).getByText("I checked. Clear entry"));
+  expect(localStorage.getItem(key)).toBe(marker);
+  fireEvent.click(within(dialog).getByText(locale === "ar" ? "تأكّدت، امسح الرقم" : "I checked. Clear entry"));
   expect(loadDraft(scope)?.cashText).toBe("");
   expect(localStorage.getItem(key)).toBeNull();
   expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
   expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it.each(["en", "ar"] as const)("blocks %s ticket edits when an empty entry conflicts with a saved return", async locale => {
+  restoreCash();
+  const saved = JSON.stringify({ ...loadDraft(scope), cashText: "" });
+  localStorage.setItem(acceptedKey(scope), saved);
+  const key = cashReturnKey(scope, "sale");
+  const marker = JSON.stringify([deviceId(), "10.00"]);
+  localStorage.setItem(key, marker);
+  const { container } = openTill(locale);
+  const labels = dictionaries[locale];
+  fireEvent.click((await screen.findByText(locale === "ar" ? "صنف 1" : "Item 1")).closest("button")!);
+  fireEvent.keyDown(window, { key: "F8" });
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+  expect(localStorage.getItem(key)).toBe(marker);
+  expect(loadDraft(scope)?.commandId).toBe("sale");
+  expect(screen.getByText(labels["pos.storageFailed"])).toBeVisible();
+  expect(screen.getByText(labels["pos.clearCart"]).closest("button")).toBeDisabled();
+  expect(screen.getByLabelText(labels["pos.cashTender"])).toBeDisabled();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  expectNoCashReturn(locale);
 });
 
 async function expectNeutralCash(container: HTMLElement, locale: "en" | "ar") {
