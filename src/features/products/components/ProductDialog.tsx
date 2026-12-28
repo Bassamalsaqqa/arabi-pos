@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountInput } from "@/components/AmountInput";
 import { Money } from "@/components/Money";
+import { QuantityInput } from "@/components/QuantityInput";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,11 +14,11 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { Category, Product, ProductType, ProductUnit } from "@/types";
 import { catalogImage, catalogName } from "@/utils/catalog";
-import { formatQuantity, measuredUnit } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, readQuantityDraft } from "@/utils/numbers";
 import { costPreview } from "@/utils/purchases";
 import { PurchaseCost } from "./PurchaseCost";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
-import { productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
+import { changeProductUnit, productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
 
 interface Props {
   product?: Product;
@@ -91,12 +92,29 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
     {reviewed?.costBasis && data?.cost === reviewed.cost && <span className="text-sm text-muted-foreground">
       {t("purchase.net")} <PurchaseCost product={reviewed} />
     </span>}</div>;
-  const unit = <label className={field}>{t("products.unit")}
-    <NativeSelect value={draft.unit} disabled={!!product?.stockQty} onChange={event => change("unit", event.target.value as ProductUnit)}>
+  const unit = <label className={field}>{locale === "ar" ? "وحدة البيع" : "Sale unit"}
+    <NativeSelect value={draft.unit} disabled={!!product?.stockQty} onChange={event => {
+      if (error && !stale) resetError();
+      setDraft(changeProductUnit(draft, event.target.value as ProductUnit));
+    }}>
       {units.map(key => <option key={key} value={key}>{t(`products.unit.${key}`)}</option>)}
     </NativeSelect>
   </label>;
-  const whole = !measuredUnit(draft.unit) && [draft.opening, draft.threshold].some(raw => raw && Number(raw) % 1 !== 0);
+  const quantity = (key: "opening" | "threshold") => {
+    const value = draft[key];
+    const amount = readQuantityDraft(value);
+    const missing = draft.reenter[key] && !value.text;
+    const whole = amount != null && !fitsUnit(amount, draft.unit);
+    const id = "product-" + key;
+    return <div className={field}>
+      <QuantityInput id={id} label={t(key === "opening" ? "catalog.opening" : "products.lowStockThreshold")}
+        unit={draft.unit} value={value} onValueChange={v => change(key, v)} placeholder="0"
+        aria-invalid={missing || whole} aria-describedby={missing || whole ? id + "-error" : undefined} />
+      {(missing || whole) && <span role="alert" id={id + "-error"} className="text-destructive">
+        {whole ? t("catalog.whole") : locale === "ar" ? "تغيّرت وحدة البيع. أدخل الكمية من جديد." : "Sale unit changed. Enter the quantity again."}
+      </span>}
+    </div>;
+  };
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
     <DialogContent className="max-w-2xl gap-3 [@media(min-height:32rem)]:grid-rows-[auto_minmax(0,1fr)_auto] [@media(min-height:32rem)]:overflow-hidden" aria-busy={pending}>
       <DialogHeader>
@@ -122,17 +140,13 @@ export function ProductDialog({ product, copyFrom, categories, onClose, onChange
             {!!product?.stockQty && <p className="pb-2 text-sm text-muted-foreground">{product.trackStock ? t("catalog.trackingLock") :
               <>{t("catalog.trackingResume")} · <bdi>{formatQuantity(product.stockQty, product.unit, locale)}</bdi></>}</p>}
             {draft.trackStock && <div className="space-y-2 pb-3 pt-1">
-              <div className="grid grid-cols-2 gap-3 [overflow-wrap:anywhere]">
+              <div className={grid + " [overflow-wrap:anywhere]"}>
                 {unit}
                 {product ? <div className={field}>{t("products.stock.current")}
-                  <bdi className="py-2 text-lg">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> :
-                  <div className={field}><label htmlFor="product-opening">{t("catalog.opening")}</label>
-                    <AmountInput quantity id="product-opening" value={draft.opening} placeholder="0" onValueChange={v => change("opening", v)} /></div>}
+                  <bdi className="py-2 text-lg">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> : quantity("opening")}
                 {cost}
-                <div className={field}><label htmlFor="product-threshold">{t("products.lowStockThreshold")}</label>
-                  <AmountInput quantity id="product-threshold" value={draft.threshold} placeholder="0" onValueChange={v => change("threshold", v)} /></div>
+                {quantity("threshold")}
               </div>
-              {whole && <p role="alert" className="text-sm text-destructive">{t("catalog.whole")}</p>}
             </div>}
           </div>
           <details>

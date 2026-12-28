@@ -651,7 +651,11 @@ for (const locale of ["ar", "en"] as const) {
     const opening = dialog.getByRole("textbox", { name: ar ? /الكمية الافتتاحية/ : /Opening quantity/ });
     await opening.fill("٠٫٢٥٠");
     await expect(save).toBeDisabled();
-    await dialog.getByRole("combobox", { name: ar ? "الوحدة" : "Unit" }).selectOption("kg");
+    await dialog.getByRole("combobox", { name: ar ? "وحدة البيع" : "Sale unit", exact: true }).selectOption("kg");
+    await expect(opening).toBeEmpty();
+    await expect(save).toBeDisabled();
+    await expect(opening).toHaveAccessibleName(ar ? / غ$/ : / g$/);
+    await opening.fill(ar ? "٢٥٠" : "250");
     await expect(save).toBeEnabled();
     expect(await accessibilityFailures(page)).toEqual([]);
     await capture("product-tracked");

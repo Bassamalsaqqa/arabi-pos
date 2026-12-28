@@ -16,6 +16,7 @@ import { readMoney } from "@/utils/numbers";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
 import { costPreview, minor } from "@/utils/purchases";
 import { PurchaseCost } from "./PurchaseCost";
+import { ChangeDirection } from "./StockDialogs";
 
 type Operation = ProductBulkUpdate["operation"];
 const names: Record<Operation, TranslationKey> = {
@@ -33,10 +34,12 @@ export function BulkDialog({ selected, onClose, onChanged }: {
   const [products] = useState(selected);
   const [operation, setOperation] = useState<Operation>("set_price");
   const [draft, setDraft] = useState("");
+  const [decrease, setDecrease] = useState(false);
   const percent = operation.startsWith("adjust");
   const price = operation.includes("price");
   const availability = operation === "set_sold_out";
-  const amount = readMoney(draft, percent);
+  const parsed = readMoney(draft, percent);
+  const amount = percent && decrease && parsed != null ? -Math.abs(parsed) : parsed;
   const value = availability ? (draft ? draft === "true" : null) : amount;
   const noChange = percent && value === 0;
   const expectedValues: NonNullable<ProductBulkUpdate["expectedValues"]> = {};
@@ -79,12 +82,19 @@ export function BulkDialog({ selected, onClose, onChanged }: {
     <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" aria-busy={pending}>
       <DialogHeader><DialogTitle>{t("products.bulk")} · {products.length}</DialogTitle></DialogHeader>
       <div className="scroll-soft min-h-0 space-y-3 overflow-y-auto p-1">
-        <fieldset disabled={pending} className="grid min-w-0 gap-3 text-sm font-medium sm:grid-cols-2">
+        <fieldset disabled={pending} className={`grid min-w-0 gap-3 text-sm font-medium ${percent ? "" : "sm:grid-cols-2"}`}>
           <label className="grid min-w-0 content-start gap-1">{t("common.actions")}
-            <NativeSelect value={operation} onChange={event => { setOperation(event.target.value as Operation); setDraft(""); resetError(); }}>
+            <NativeSelect value={operation} onChange={event => {
+              setOperation(event.target.value as Operation);
+              setDecrease(false);
+              setDraft("");
+              resetError();
+            }}>
               {Object.entries(names).map(([op, key]) => <option value={op} key={op}>{t(key)}</option>)}
             </NativeSelect>
           </label>
+          {percent && <ChangeDirection label={t("catalog.percent")} text={draft} decrease={decrease}
+            onChange={(subtract, text) => { setDecrease(subtract); setDraft(text); }} />}
           {availability ? <label className="grid gap-1">{t("common.status")}
             <NativeSelect value={draft} onChange={event => setDraft(event.target.value)}>
               <option value="" disabled>—</option>

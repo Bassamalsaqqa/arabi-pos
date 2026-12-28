@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useStore } from "@/app/StoreProvider";
 import { QuantityInput } from "@/components/QuantityInput";
@@ -43,6 +44,22 @@ interface Props {
   onClose: () => void;
 }
 
+// A typed minus and the Decrease button express the same direction, never two negatives.
+export function ChangeDirection({ label, text, decrease, onChange }: {
+  label: string; text: string; decrease: boolean; onChange: (decrease: boolean, magnitude: string) => void;
+}) {
+  const { locale } = useI18n();
+  const negative = decrease || text.startsWith("-");
+  return <div role="group" aria-label={label} className="col-span-full grid grid-cols-2 gap-2">
+    {[false, true].map(subtract => <Button key={String(subtract)} type="button" size="sm"
+      variant={negative === subtract ? "default" : "outline"} aria-pressed={negative === subtract}
+      onClick={() => onChange(subtract, text.replace(/^-/, ""))}>
+      {subtract ? <Minus aria-hidden /> : <Plus aria-hidden />}
+      {subtract ? (locale === "ar" ? "إنقاص" : "Decrease") : (locale === "ar" ? "زيادة" : "Increase")}
+    </Button>)}
+  </div>;
+}
+
 export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onChanged: () => void }) {
   const { t, locale } = useI18n();
   const [scope] = useState(documentScope);
@@ -51,9 +68,11 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
   const [reason, setReason] = useState<(typeof manual)[number]>(() => manual.find(key => key === original?.reason) ?? "restock");
   const [quantity, setQuantity] = useState(() => quantityDraft(product.unit, original ? (reason === "correction" ? original.delta : Math.abs(original.delta)) : undefined));
   const [note, setNote] = useState(original?.note ?? "");
+  const [decrease, setDecrease] = useState(false);
   const correction = reason === "correction";
   const parsed = readQuantityDraft(quantity, correction);
-  const delta = (parsed ?? 0) * (reason === "damage" || reason === "waste" ? -1 : 1);
+  const subtract = reason === "damage" || reason === "waste" || (correction && decrease);
+  const delta = subtract ? -Math.abs(parsed ?? 0) : parsed ?? 0;
   const current = product.stockQty ?? 0;
   const after = (Math.round(current * 1000) + Math.round(delta * 1000)) / 1000;
   // The current balance may already include this movement. Never apply it twice in the preview.
@@ -69,6 +88,7 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         if (saved && saved !== "unavailable") {
           const reason = manual.find(key => key === saved.body.reason) ?? "restock";
           setReason(reason);
+          setDecrease(false);
           setQuantity(quantityDraft(product.unit, reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
           setNote(saved.body.note ?? "");
         }
@@ -82,14 +102,20 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-3 text-sm">
         <div>{t("products.stock.current")}<bdi className="block text-lg font-semibold">{formatQuantity(current, product.unit, locale)}</bdi></div>
-        <div>{t("products.stock.preview")}<bdi className="block text-lg font-semibold">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
+        <div aria-live="polite">{t("products.stock.preview")}<bdi className="block text-lg font-semibold">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
       </div>
-      <fieldset disabled={pending || !!retry} className="grid min-w-0 gap-3 text-sm font-medium sm:grid-cols-2">
+      <fieldset disabled={pending || !!retry} className={`grid min-w-0 gap-3 text-sm font-medium ${correction ? "" : "sm:grid-cols-2"}`}>
         <label className="grid min-w-0 content-start gap-1">{t("products.adjust.reason")}
-          <NativeSelect value={reason} onChange={event => { setReason(event.target.value as typeof reason); setQuantity({ ...quantity, text: "" }); }}>
+          <NativeSelect value={reason} onChange={event => {
+            setReason(event.target.value as typeof reason);
+            setDecrease(false);
+            setQuantity({ ...quantity, text: "" });
+          }}>
             {manual.map(key => <option value={key} key={key}>{t(reasonKeys[key])}</option>)}
           </NativeSelect></label>
-        <div className="grid gap-1">
+        {correction && <ChangeDirection label={t("products.adjust.delta")} text={quantity.text} decrease={decrease}
+          onChange={(subtract, text) => { setDecrease(subtract); setQuantity({ ...quantity, text }); }} />}
+        <div className="grid min-w-0 gap-1">
           <QuantityInput id="adjust-quantity" autoFocus unit={product.unit ?? "piece"} signed={correction}
             label={t(correction ? "products.adjust.delta" : "products.stockQty")} value={quantity} onValueChange={setQuantity} />
           {!retry && after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
